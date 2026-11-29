@@ -2715,6 +2715,7 @@ all: \
 	docs/rfc2754.html \
 	docs/rfc2738.html \
 	docs/rfc2732.html \
+	docs/rfc2711.html \
 	docs/rfc2698.html \
 	docs/rfc2697.html \
 	docs/rfc2685.html \
@@ -14651,6 +14652,10 @@ src/en/rfc2738.xml: src/en-txt/rfc2738.xml
 docs/rfc2732.html: src/en/rfc2732.xml src/rfcs/rfc2732.json src/ja/rfc2732.xml scripts/xml2html.py data/xml2rfc-ja.js
 	scripts/xml2html.py 2732
 src/en/rfc2732.xml: src/en-txt/rfc2732.xml
+	cp $< $@
+docs/rfc2711.html: src/en/rfc2711.xml src/rfcs/rfc2711.json src/ja/rfc2711.xml scripts/xml2html.py data/xml2rfc-ja.js
+	scripts/xml2html.py 2711
+src/en/rfc2711.xml: src/en-txt/rfc2711.xml
 	cp $< $@
 docs/rfc2698.html: src/en/rfc2698.xml src/rfcs/rfc2698.json src/ja/rfc2698.xml scripts/xml2html.py data/xml2rfc-ja.js
 	scripts/xml2html.py 2698

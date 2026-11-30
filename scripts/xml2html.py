@@ -995,8 +995,18 @@ class HtmlWriter:
         header.append(a_title)
         return header
 
+    # <p> の中に置けないブロック要素（<t> の子に来る可能性があるもの）
+    BLOCK_IN_T = {'artwork', 'artset', 'sourcecode', 'figure', 'table',
+                  'ul', 'ol', 'dl', 'blockquote', 'aside'}
+
     def render1_t(self, h, x):
-        p = build('p')
+        # ブロック要素を含む段落を <p> で出力すると、HTML の解析で <p> が
+        # 直前に閉じられ、ID が空の段落を指してしまう。そのため <div> で出力する。
+        if any(isinstance(c.tag, str) and c.tag.lower() in self.BLOCK_IN_T for c in x):
+            p = build('div')
+            p.set('class', 't')
+        else:
+            p = build('p')
         h.append(p)
 
         # 段落の anchor（xref の参照先）
@@ -1614,10 +1624,21 @@ class HtmlWriter:
         anchor = x.get('anchor')
         if anchor and anchor != x.get('pn'):
             div.append(build('span', id='%s-%s'%(anchor,self.lang)))
+        # markers="true" のときは <CODE BEGINS>/<CODE ENDS> の行を表示する。
+        # コードをコピーしたときに含まれないよう、<pre> の外に置く。
+        markers = x.get('markers') == 'true'
+        if markers:
+            begin = '<CODE BEGINS>'
+            name = (x.get('name') or '').strip()
+            if name:
+                begin += ' file "%s"' % name
+            div.append(build('div', begin, **{'class': 'code-marker'}))
         pre = build('pre')
         pre.text = x.text
         self.set_scrollable_attrs(pre, x, 'Source code', 'ソースコード')
         div.append(pre)
+        if markers:
+            div.append(build('div', '<CODE ENDS>', **{'class': 'code-marker'}))
         return div
 
     def sourcecode_lang(self, x):

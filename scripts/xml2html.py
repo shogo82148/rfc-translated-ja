@@ -1332,6 +1332,13 @@ class HtmlWriter:
             self.render1(tbody, c)
         return tbody
 
+    def render1_tfoot(self, h, x):
+        tfoot = build('tfoot')
+        h.append(tfoot)
+        for c in x:
+            self.render1(tfoot, c)
+        return tfoot
+
     def render1_tr(self, h, x):
         tr = build('tr')
         h.append(tr)

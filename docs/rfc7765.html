@@ -1,0 +1,1215 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="initial-scale=1.0">
+<title>RFC 7765: TCPおよびStream Control Transmission Protocol（SCTP）のRTO再開（RTO Restart）（日本語訳）</title>
+<link rel="stylesheet" href="xml2rfc-ja.css">
+</head>
+<body>
+<nav id="site-nav"><a href="index.html">RFC日本語訳の一覧</a></nav><div id="external-metadata"><dl id="external-updates">
+<dt>ステータス:</dt>
+<dd>EXPERIMENTAL</dd>
+<dt>発行日:</dt>
+<dd><time datetime="2016-02">2016年2月</time></dd>
+<dt>原文:</dt>
+<dd><a href="https://www.rfc-editor.org/rfc/rfc7765.html">RFC 7765</a></dd>
+<dt>その他の情報:</dt>
+<dd>
+<a href="https://datatracker.ietf.org/doc/rfc7765">Datatracker</a>|<a href="https://www.rfc-editor.org/info/rfc7765">Info page</a>
+</dd>
+</dl></div>
+<div class="row">
+<div lang="en" class="col">
+<span></span><h1 id="rfcnum-en">RFC 7765</h1>
+<h1 id="title-en">TCP and Stream Control Transmission Protocol (SCTP) RTO Restart</h1>
+</div>
+<div lang="ja" class="col">
+<span></span><h1 id="rfcnum-ja">RFC 7765</h1>
+<h1 id="title-ja">TCPおよびStream Control Transmission Protocol（SCTP）のRTO再開（RTO Restart）</h1>
+</div>
+</div>
+<div class="row">
+<div lang="en" class="col"><h2>Abstract</h2></div>
+<div lang="ja" class="col"><h2>概要</h2></div>
+</div>
+<section><div class="row">
+<div lang="en" class="col"><p id="section-abstract-1-en">This document describes a modified sender-side algorithm for managing
+the TCP and Stream Control Transmission Protocol (SCTP)
+retransmission timers that provides faster loss recovery when there
+is a small amount of outstanding data for a connection.  The
+modification, RTO Restart (RTOR), allows the transport to restart its
+retransmission timer using a smaller timeout duration, so that the
+effective retransmission timeout (RTO) becomes more aggressive in
+situations where fast retransmit cannot be used.  This enables faster
+loss detection and recovery for connections that are short lived or
+application limited.</p></div>
+<div lang="ja" class="col"><p id="section-abstract-1-ja">この文書は、TCPおよびStream Control Transmission Protocol（SCTP）の再送タイマーを管理するための、送信側のアルゴリズムの変更について説明します。この変更により、コネクションの未確認（outstanding）のデータが少ない場合に、より速く損失から回復できるようになります。この変更であるRTO再開（RTO Restart: RTOR）により、トランスポートはより短いタイムアウト時間を使って再送タイマーを再開できるようになり、高速再送を使えない状況で実質的な再送タイムアウト（RTO）がより積極的になります。これにより、短命なコネクションやアプリケーションによって制限されたコネクションで、より速く損失を検出して回復できるようになります。</p></div>
+</div></section><section><span id="section-boilerplate.1"></span><span id="status-of-memo-en"></span><span id="status-of-memo-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-status-of-this-memo-en" lang="en">
+<span id="section-boilerplate.1-en"></span><a href="#name-status-of-this-memo-en" class="section-name selfRef">Status of This Memo</a>
+        </h2></div>
+<div lang="ja" class="col"><h2 id="name-status-of-this-memo-ja" lang="ja">
+<span id="section-boilerplate.1-ja"></span><a href="#name-status-of-this-memo-ja" class="section-name selfRef">このメモのステータス</a>
+        </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-boilerplate.1-1-en">This document is not an Internet Standards Track specification; it is
+published for examination, experimental implementation, and
+evaluation.</p></div>
+<div lang="ja" class="col"><p id="section-boilerplate.1-1-ja">この文書はインターネット標準化過程（Internet Standards Track）の仕様ではなく、検討、実験的な実装、評価のために公開されています。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-boilerplate.1-2-en">This document defines an Experimental Protocol for the Internet
+community.  This document is a product of the Internet Engineering
+Task Force (IETF).  It represents the consensus of the IETF
+community.  It has received public review and has been approved for
+publication by the Internet Engineering Steering Group (IESG).  Not
+all documents approved by the IESG are a candidate for any level of
+Internet Standard; see Section 2 of RFC 5741.</p></div>
+<div lang="ja" class="col"><p id="section-boilerplate.1-2-ja">この文書は、インターネットコミュニティーのための実験的なプロトコルを定義します。この文書は、インターネット技術タスクフォース（IETF）の成果物です。この文書は、IETFコミュニティーのコンセンサスを代表するものです。この文書は公開レビューを受けており、インターネット技術運営グループ（IESG）により発行が承認されています。IESGによって承認された文書のすべてが、いずれかのレベルのインターネット標準の候補となるわけではありません。RFC 5741のセクション2を参照してください。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-boilerplate.1-3-en">Information about the current status of this document, any errata,
+and how to provide feedback on it may be obtained at
+<span><a href="http://www.rfc-editor.org/info/rfc7765" class="eref">http://www.rfc-editor.org/info/rfc7765</a>.</span></p></div>
+<div lang="ja" class="col"><p id="section-boilerplate.1-3-ja">この文書の現在の状態、正誤表、それに対するフィードバックの提供方法に関する情報は、<span><a href="http://www.rfc-editor.org/info/rfc7765" class="eref">http://www.rfc-editor.org/info/rfc7765</a>で入手できます。</span></p></div>
+</div></section><section><span id="section-boilerplate.2"></span><span id="copyright-en"></span><span id="copyright-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-copyright-notice-en" lang="en">
+<span id="section-boilerplate.2-en"></span><a href="#name-copyright-notice-en" class="section-name selfRef">Copyright Notice</a>
+        </h2></div>
+<div lang="ja" class="col"><h2 id="name-copyright-notice-ja" lang="ja">
+<span id="section-boilerplate.2-ja"></span><a href="#name-copyright-notice-ja" class="section-name selfRef">著作権表示</a>
+        </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-boilerplate.2-1-en">Copyright (c) 2016 IETF Trust and the persons identified as the
+document authors.  All rights reserved.</p></div>
+<div lang="ja" class="col"><p id="section-boilerplate.2-1-ja">Copyright (c) 2016 IETF Trust and the persons identified as the
+document authors.  All rights reserved.</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-boilerplate.2-2-en">This document is subject to BCP 78 and the IETF Trust's Legal
+Provisions Relating to IETF Documents
+(<span><a href="http://trustee.ietf.org/license-info" class="eref">http://trustee.ietf.org/license-info</a>) in effect on the date of
+publication of this document.  Please review these documents
+carefully, as they describe your rights and restrictions with respect
+to this document.  Code Components extracted from this document must
+include Simplified BSD License text as described in Section 4.e of
+the Trust Legal Provisions and are provided without warranty as
+described in the Simplified BSD License.</span></p></div>
+<div lang="ja" class="col"><p id="section-boilerplate.2-2-ja">この文書は、この文書の発行日に有効なBCP 78およびIETFトラストのIETF文書に関する法的規定（<span><a href="http://trustee.ietf.org/license-info" class="eref">http://trustee.ietf.org/license-info</a>）に従うものとします。これらの文書は、この文書に関するあなたの権利と制限を記述しているので、注意深く確認してください。この文書から抽出されたコードコンポーネントには、Trust Legal Provisionsのセクション4.eに記載されているように、Simplified BSD Licenseのテキストを含める必要があり、Simplified BSD Licenseに記載されているように保証なしで提供されます。</span></p></div>
+</div></section><section><span id="section-toc.1"></span><span id="toc-en"></span><span id="toc-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-table-of-contents-en" lang="en">
+<span id="section-toc.1-en"></span><a href="#name-table-of-contents-en" class="section-name selfRef">Table of Contents</a>
+        </h2></div>
+<div lang="ja" class="col"><h2 id="name-table-of-contents-ja" lang="ja">
+<span id="section-toc.1-ja"></span><a href="#name-table-of-contents-ja" class="section-name selfRef">目次</a>
+        </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><ul class="empty bare compact" style="padding-left: 1em" id="section-toc.1-1-en">
+<li id="section-toc.1-1.1-en">
+            <p id="section-toc.1-1.1.1-en"><a href="#section-1-en">1</a>.  <a href="#name-introduction-en">Introduction</a></p>
+</li>
+          <li id="section-toc.1-1.2-en">
+            <p id="section-toc.1-1.2.1-en"><a href="#section-2-en">2</a>.  <a href="#name-terminology-en">Terminology</a></p>
+</li>
+          <li id="section-toc.1-1.3-en">
+            <p id="section-toc.1-1.3.1-en"><a href="#section-3-en">3</a>.  <a href="#name-rto-overview-and-rationale-for-rtor-en">RTO Overview and Rationale for RTOR</a></p>
+</li>
+          <li id="section-toc.1-1.4-en">
+            <p id="section-toc.1-1.4.1-en"><a href="#section-4-en">4</a>.  <a href="#name-rtor-algorithm-en">RTOR Algorithm</a></p>
+</li>
+          <li id="section-toc.1-1.5-en">
+            <p id="section-toc.1-1.5.1-en"><a href="#section-5-en">5</a>.  <a href="#name-discussion-en">Discussion</a></p>
+<ul class="empty bare compact" style="padding-left: 1em">
+<li>
+              <p id="section-toc.1-1.5.1.1-en"><a href="#section-5.1-en">5.1</a>.  <a href="#name-applicability-en">Applicability</a></p>
+</li>
+            <li id="section-toc.1-1.5.2-en">
+              <p id="section-toc.1-1.5.2.1-en"><a href="#section-5.2-en">5.2</a>.  <a href="#name-spurious-timeouts-en">Spurious Timeouts</a></p>
+</li>
+            <li id="section-toc.1-1.5.3-en">
+              <p id="section-toc.1-1.5.3.1-en"><a href="#section-5.3-en">5.3</a>.  <a href="#name-tracking-outstanding-and-previously-unsent-segments-en">Tracking Outstanding and Previously Unsent Segments</a></p>
+</li>
+            </ul>
+</li>
+          <li id="section-toc.1-1.6-en">
+            <p id="section-toc.1-1.6.1-en"><a href="#section-6-en">6</a>.  <a href="#name-related-work-en">Related Work</a></p>
+</li>
+          <li id="section-toc.1-1.7-en">
+            <p id="section-toc.1-1.7.1-en"><a href="#section-7-en">7</a>.  <a href="#name-sctp-socket-api-considerations-en">SCTP Socket API Considerations</a></p>
+<ul class="empty bare compact" style="padding-left: 1em">
+<li>
+              <p id="section-toc.1-1.7.1.1-en"><a href="#section-7.1-en">7.1</a>.  <a href="#name-data-types-en">Data Types</a></p>
+</li>
+            <li id="section-toc.1-1.7.2-en">
+              <p id="section-toc.1-1.7.2.1-en"><a href="#section-7.2-en">7.2</a>.  <a href="#name-socket-option-for-controlling-the-rto-restart-support-en">Socket Option for Controlling the RTO Restart Support (SCTP_RTO_RESTART)</a></p>
+</li>
+            </ul>
+</li>
+          <li id="section-toc.1-1.8-en">
+            <p id="section-toc.1-1.8.1-en"><a href="#section-8-en">8</a>.  <a href="#name-security-considerations-en">Security Considerations</a></p>
+</li>
+          <li id="section-toc.1-1.9-en">
+            <p id="section-toc.1-1.9.1-en"><a href="#section-9-en">9</a>.  <a href="#name-references-en">References</a></p>
+<ul class="empty bare compact" style="padding-left: 1em">
+<li>
+              <p id="section-toc.1-1.9.1.1-en"><a href="#section-9.1-en">9.1</a>.  <a href="#name-normative-references-en">Normative References</a></p>
+</li>
+            <li id="section-toc.1-1.9.2-en">
+              <p id="section-toc.1-1.9.2.1-en"><a href="#section-9.2-en">9.2</a>.  <a href="#name-informative-references-en">Informative References</a></p>
+</li>
+            </ul>
+</li>
+          <li id="section-toc.1-1.10-en">
+            <p id="section-toc.1-1.10.1-en"><a href="#name-acknowledgements-en">Acknowledgements</a></p>
+</li>
+          <li id="section-toc.1-1.11-en">
+            <p id="section-toc.1-1.11.1-en"><a href="#name-authors-addresses-en">Authors' Addresses</a></p>
+</li>
+      </ul></div>
+<div lang="ja" class="col"><ul class="empty bare compact" style="padding-left: 1em" id="section-toc.1-1-ja">
+<li id="section-toc.1-1.1-ja">
+            <p id="section-toc.1-1.1.1-ja"><a href="#section-1-ja">1</a>.  <a href="#name-introduction-ja">はじめに</a></p>
+</li>
+          <li id="section-toc.1-1.2-ja">
+            <p id="section-toc.1-1.2.1-ja"><a href="#section-2-ja">2</a>.  <a href="#name-terminology-ja">用語</a></p>
+</li>
+          <li id="section-toc.1-1.3-ja">
+            <p id="section-toc.1-1.3.1-ja"><a href="#section-3-ja">3</a>.  <a href="#name-rto-overview-and-rationale-for-rtor-ja">RTOの概要とRTORの根拠</a></p>
+</li>
+          <li id="section-toc.1-1.4-ja">
+            <p id="section-toc.1-1.4.1-ja"><a href="#section-4-ja">4</a>.  <a href="#name-rtor-algorithm-ja">RTORアルゴリズム</a></p>
+</li>
+          <li id="section-toc.1-1.5-ja">
+            <p id="section-toc.1-1.5.1-ja"><a href="#section-5-ja">5</a>.  <a href="#name-discussion-ja">議論</a></p>
+<ul class="empty bare compact" style="padding-left: 1em">
+<li>
+              <p id="section-toc.1-1.5.1.1-ja"><a href="#section-5.1-ja">5.1</a>.  <a href="#name-applicability-ja">適用可能性</a></p>
+</li>
+            <li id="section-toc.1-1.5.2-ja">
+              <p id="section-toc.1-1.5.2.1-ja"><a href="#section-5.2-ja">5.2</a>.  <a href="#name-spurious-timeouts-ja">偽のタイムアウト</a></p>
+</li>
+            <li id="section-toc.1-1.5.3-ja">
+              <p id="section-toc.1-1.5.3.1-ja"><a href="#section-5.3-ja">5.3</a>.  <a href="#name-tracking-outstanding-and-previously-unsent-segments-ja">未確認のセグメントと未送信のセグメントの追跡</a></p>
+</li>
+            </ul>
+</li>
+          <li id="section-toc.1-1.6-ja">
+            <p id="section-toc.1-1.6.1-ja"><a href="#section-6-ja">6</a>.  <a href="#name-related-work-ja">関連研究</a></p>
+</li>
+          <li id="section-toc.1-1.7-ja">
+            <p id="section-toc.1-1.7.1-ja"><a href="#section-7-ja">7</a>.  <a href="#name-sctp-socket-api-considerations-ja">SCTPソケットAPIに関する考慮事項</a></p>
+<ul class="empty bare compact" style="padding-left: 1em">
+<li>
+              <p id="section-toc.1-1.7.1.1-ja"><a href="#section-7.1-ja">7.1</a>.  <a href="#name-data-types-ja">データ型</a></p>
+</li>
+            <li id="section-toc.1-1.7.2-ja">
+              <p id="section-toc.1-1.7.2.1-ja"><a href="#section-7.2-ja">7.2</a>.  <a href="#name-socket-option-for-controlling-the-rto-restart-support-ja">RTO再開のサポートを制御するためのソケットオプション（SCTP_RTO_RESTART）</a></p>
+</li>
+            </ul>
+</li>
+          <li id="section-toc.1-1.8-ja">
+            <p id="section-toc.1-1.8.1-ja"><a href="#section-8-ja">8</a>.  <a href="#name-security-considerations-ja">セキュリティーに関する考慮事項</a></p>
+</li>
+          <li id="section-toc.1-1.9-ja">
+            <p id="section-toc.1-1.9.1-ja"><a href="#section-9-ja">9</a>.  <a href="#name-references-ja">参考文献</a></p>
+<ul class="empty bare compact" style="padding-left: 1em">
+<li>
+              <p id="section-toc.1-1.9.1.1-ja"><a href="#section-9.1-ja">9.1</a>.  <a href="#name-normative-references-ja">引用規格</a></p>
+</li>
+            <li id="section-toc.1-1.9.2-ja">
+              <p id="section-toc.1-1.9.2.1-ja"><a href="#section-9.2-ja">9.2</a>.  <a href="#name-informative-references-ja">参考文献</a></p>
+</li>
+            </ul>
+</li>
+          <li id="section-toc.1-1.10-ja">
+            <p id="section-toc.1-1.10.1-ja"><a href="#name-acknowledgements-ja">謝辞</a></p>
+</li>
+          <li id="section-toc.1-1.11-ja">
+            <p id="section-toc.1-1.11.1-ja"><a href="#name-authors-addresses-ja">著者の連絡先</a></p>
+</li>
+      </ul></div>
+</div></section><section><span id="section-1"></span><span id="introduction-en"></span><span id="introduction-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-introduction-en" lang="en">
+<a id="section-1-en" href="#section-1-en" class="section-number selfRef">1.</a> <a href="#name-introduction-en" class="section-name selfRef">Introduction</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-introduction-ja" lang="ja">
+<a id="section-1-ja" href="#section-1-ja" class="section-number selfRef">1.</a> <a href="#name-introduction-ja" class="section-name selfRef">はじめに</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-1-1-en">TCP and SCTP use two almost identical mechanisms to detect and
+recover from data loss, specified in <span>[<a href="#RFC6298-en">RFC6298</a>]</span> and <span>[<a href="#RFC5681-en">RFC5681</a>]</span> for TCP
+and <span>[<a href="#RFC4960-en">RFC4960</a>]</span> for SCTP.  First, if transmitted data is not
+acknowledged within a certain amount of time, a retransmission
+timeout (RTO) occurs and the data is retransmitted.  While the RTO is
+based on measured round-trip times (RTTs) between the sender and
+receiver, it also has a conservative lower bound of 1 second to
+ensure that delayed data are not mistaken as lost.  Second, when a
+sender receives duplicate acknowledgments or similar information via
+selective acknowledgments, the fast retransmit algorithm suspects
+data loss and can trigger a retransmission.  Duplicate (and
+selective) acknowledgments are generated by a receiver when data
+arrives out of order.  As both data loss and data reordering cause
+out-of-order arrival, fast retransmit waits for three out-of-order
+notifications before considering the corresponding data as lost.  In
+some situations, however, the amount of outstanding data is not
+enough to trigger three such acknowledgments, and the sender must
+rely on lengthy RTOs for loss recovery.</p></div>
+<div lang="ja" class="col"><p id="section-1-1-ja">TCPとSCTPは、データの損失を検出してそこから回復するために、ほぼ同一の2つのメカニズムを使います。これらは、TCPについては<span>[<a href="#RFC6298-ja">RFC6298</a>]</span>と<span>[<a href="#RFC5681-ja">RFC5681</a>]</span>、SCTPについては<span>[<a href="#RFC4960-ja">RFC4960</a>]</span>で規定されています。1つ目は、送信したデータが一定時間内に確認応答されない場合に、再送タイムアウト（RTO）が発生してデータが再送されるものです。RTOは送信者と受信者の間で測定された往復時間（RTT）に基づきますが、遅延したデータを失われたものと誤認しないように、1秒という保守的な下限も設けられています。2つ目は、送信者が重複確認応答、または選択的確認応答による同様の情報を受信したときに、高速再送アルゴリズムがデータの損失を疑い、再送を引き起こすことができるものです。重複（および選択的）確認応答は、データが順序どおりに到着しなかった場合に受信者が生成します。データの損失とデータの並べ替えはどちらも順序外の到着を引き起こすので、高速再送は、対応するデータを失われたものとみなす前に、順序外を示す3つの通知を待ちます。しかし状況によっては、未確認のデータの量がそのような確認応答を3つ引き起こすのに十分でないことがあり、その場合、送信者は損失からの回復を時間のかかるRTOに頼らなければなりません。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-1-2-en">The amount of outstanding data can be small for several reasons:</p></div>
+<div lang="ja" class="col"><p id="section-1-2-ja">未確認のデータの量は、いくつかの理由で少なくなる場合があります。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><ol style="padding-left: 2.5em" id="section-1-3-en">
+<li style='list-style-type: "(1) "' id="section-1-3.1-en">The connection is limited by congestion control when the path
+has a low total capacity (bandwidth-delay product) or the
+connection's share of the capacity is small.  It is also limited
+by congestion control in the first few RTTs of a connection or
+after an RTO when the available capacity is probed using
+slow-start.</li>
+        <li style='list-style-type: "(2) "' id="section-1-3.2-en">The connection is limited by the receiver's available buffer
+space.</li>
+        <li style='list-style-type: "(3) "' id="section-1-3.3-en">The connection is limited by the application if the available
+capacity of the path is not fully utilized (e.g., interactive
+applications) or is at the end of a transfer.</li>
+      </ol></div>
+<div lang="ja" class="col"><ol style="padding-left: 2.5em" id="section-1-3-ja">
+<li style='list-style-type: "(1) "' id="section-1-3.1-ja">パスの総容量（帯域幅遅延積）が小さい場合や、容量のうちコネクションが占める割合が小さい場合に、コネクションが輻輳制御によって制限されます。また、コネクションの最初の数RTTの間や、RTOの後にスロースタートを使って利用可能な容量を探っている間も、コネクションは輻輳制御によって制限されます。</li>
+        <li style='list-style-type: "(2) "' id="section-1-3.2-ja">コネクションが受信者の利用可能なバッファー空間によって制限されます。</li>
+        <li style='list-style-type: "(3) "' id="section-1-3.3-ja">パスの利用可能な容量が十分に使われていない場合（たとえば、対話型のアプリケーション）や、転送の終わりにある場合に、コネクションがアプリケーションによって制限されます。</li>
+      </ol></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-1-4-en">While the reasons listed above are valid for any flow, the third
+reason is most common for applications that transmit short flows or
+use a bursty transmission pattern.  A typical example of applications
+that produce short flows are web-based applications.  <span>[<a href="#RJ10-en">RJ10</a>]</span> shows
+that 70% of all web objects, found at the top 500 sites, are too
+small for fast retransmit to work.  <span>[<a href="#FDT13-en">FDT13</a>]</span> shows that about 77% of
+all retransmissions sent by a major web service are sent after RTO
+expiry.  Applications with bursty transmission patterns often send
+data in response to actions or as a reaction to real life events.
+Typical examples of such applications are stock-trading systems,
+remote computer operations, online games, and web-based applications
+using persistent connections.  What is special about this class of
+applications is that they are often time dependent, and extra latency
+can reduce the application service level <span>[<a href="#P09-en">P09</a>]</span>.</p></div>
+<div lang="ja" class="col"><p id="section-1-4-ja">上に挙げた理由はどのフローにも当てはまりますが、3つ目の理由は、短いフローを送信したり、バースト的な送信パターンを使ったりするアプリケーションで最もよく見られます。短いフローを生み出すアプリケーションの典型例は、Webベースのアプリケーションです。<span>[<a href="#RJ10-ja">RJ10</a>]</span>は、上位500サイトにあるすべてのWebオブジェクトの70%が、高速再送が機能するには小さすぎることを示しています。<span>[<a href="#FDT13-ja">FDT13</a>]</span>は、ある主要なWebサービスが送信したすべての再送のうち約77%が、RTOの期限切れの後に送信されていることを示しています。バースト的な送信パターンを持つアプリケーションは、多くの場合、操作に応じて、あるいは現実世界の出来事への反応としてデータを送信します。そのようなアプリケーションの典型例は、株取引システム、リモートコンピューター操作、オンラインゲーム、そして持続的コネクションを使うWebベースのアプリケーションです。この種のアプリケーションの特徴は、多くの場合に時間に依存していて、余分な遅延によってアプリケーションのサービスレベルが低下しうることです<span>[<a href="#P09-ja">P09</a>]</span>。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-1-5-en">The RTO Restart (RTOR) mechanism described in this document makes the
+effective RTO slightly more aggressive when the amount of outstanding
+data is too small for fast retransmit to work, in an attempt to
+enable faster loss recovery while being robust to reordering.  While
+RTOR still conforms to the requirement for when a segment can be
+retransmitted, specified in <span>[<a href="#RFC6298-en">RFC6298</a>]</span> for TCP and <span>[<a href="#RFC4960-en">RFC4960</a>]</span> for SCTP,
+it could increase the risk of spurious timeouts.  To determine
+whether this modification is safe to deploy and enable by default,
+further experimentation is required.  <a href="#discussion-en">Section 5</a> discusses experiments
+still needed, including evaluations in environments where the risk of
+spurious retransmissions are increased, e.g., mobile networks with
+highly varying RTTs.</p></div>
+<div lang="ja" class="col"><p id="section-1-5-ja">この文書で説明するRTO再開（RTO Restart: RTOR）メカニズムは、未確認のデータの量が少なすぎて高速再送が機能しない場合に、実質的なRTOをわずかに積極的にします。これは、並べ替えに対して堅牢でありながら、より速く損失から回復できるようにすることを目指したものです。RTORは、TCPについては<span>[<a href="#RFC6298-ja">RFC6298</a>]</span>、SCTPについては<span>[<a href="#RFC4960-ja">RFC4960</a>]</span>で規定された、セグメントを再送してよい時期に関する要件に引き続き準拠していますが、偽のタイムアウトのリスクを高める可能性があります。この変更を展開し、デフォルトで有効にしても安全かどうかを判断するには、さらなる実験が必要です。<a href="#discussion-ja">セクション5</a>では、まだ必要な実験について議論します。これには、RTTが大きく変動するモバイルネットワークなど、不要な再送のリスクが高まる環境での評価も含まれます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-1-6-en">The remainder of this document describes RTOR and its implementation
+for TCP only, to make the document easier to read.  However, the RTOR
+algorithm described in <a href="#rtor-algorithm-en">Section 4</a> is applicable also for SCTP.
+Furthermore, <a href="#sctp-socket-api-considerations-en">Section 7</a> details the SCTP socket API needed to control
+RTOR.</p></div>
+<div lang="ja" class="col"><p id="section-1-6-ja">この文書の残りの部分では、文書を読みやすくするために、RTORとその実装についてTCPに限って説明します。ただし、<a href="#rtor-algorithm-ja">セクション4</a>で説明するRTORアルゴリズムはSCTPにも適用できます。さらに、<a href="#sctp-socket-api-considerations-ja">セクション7</a>では、RTORを制御するために必要なSCTPソケットAPIを詳しく説明します。</p></div>
+</div></section><section><span id="section-2"></span><span id="terminology-en"></span><span id="terminology-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-terminology-en" lang="en">
+<a id="section-2-en" href="#section-2-en" class="section-number selfRef">2.</a> <a href="#name-terminology-en" class="section-name selfRef">Terminology</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-terminology-ja" lang="ja">
+<a id="section-2-ja" href="#section-2-ja" class="section-number selfRef">2.</a> <a href="#name-terminology-ja" class="section-name selfRef">用語</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-2-1-en">The key words "<span class="bcp14">MUST</span>", "<span class="bcp14">MUST NOT</span>", "<span class="bcp14">REQUIRED</span>", "<span class="bcp14">SHALL</span>", "<span class="bcp14">SHALL NOT</span>",
+"<span class="bcp14">SHOULD</span>", "<span class="bcp14">SHOULD NOT</span>", "<span class="bcp14">RECOMMENDED</span>", "<span class="bcp14">MAY</span>", and "<span class="bcp14">OPTIONAL</span>" in this
+document are to be interpreted as described in RFC 2119 <span>[<a href="#RFC2119-en">RFC2119</a>]</span>.</p></div>
+<div lang="ja" class="col"><p id="section-2-1-ja">この文書におけるキーワード「<span class="bcp14">しなければなりません（MUST）</span>」、「<span class="bcp14">してはなりません（MUST NOT）</span>」、「<span class="bcp14">要求されています（REQUIRED）</span>」、「<span class="bcp14">することになります（SHALL）</span>」、「<span class="bcp14">することはありません（SHALL NOT）</span>」、「<span class="bcp14">すべきです（SHOULD）</span>」、「<span class="bcp14">すべきではありません（SHOULD NOT）</span>」、「<span class="bcp14">推奨されます（RECOMMENDED）</span>」、「<span class="bcp14">してもよいです（MAY）</span>」、「<span class="bcp14">選択できます（OPTIONAL）</span>」は、RFC 2119 <span>[<a href="#RFC2119-ja">RFC2119</a>]</span>に記載されているとおりに解釈されるものとします。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-2-2-en">This document introduces the following variables:</p></div>
+<div lang="ja" class="col"><p id="section-2-2-ja">この文書では、次の変数を導入します。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><ul style="padding-left: 1.5em" id="section-2-3-en">
+<li id="section-2-3.1-en">The number of previously unsent segments (prevunsnt): The number
+of segments that a sender has queued for transmission, but has not
+yet sent.</li>
+        <li id="section-2-3.2-en">RTO Restart threshold (rrthresh): RTOR is enabled whenever the sum
+of the number of outstanding and previously unsent segments
+(prevunsnt) is below this threshold.</li>
+      </ul></div>
+<div lang="ja" class="col"><ul style="padding-left: 1.5em" id="section-2-3-ja">
+<li id="section-2-3.1-ja">未送信のセグメントの数（prevunsnt）：送信者が送信のためにキューに入れたものの、まだ送信していないセグメントの数です。</li>
+        <li id="section-2-3.2-ja">RTO再開しきい値（rrthresh）：未確認のセグメントの数と未送信のセグメントの数（prevunsnt）の合計がこのしきい値を下回っている場合は常に、RTORが有効になります。</li>
+      </ul></div>
+</div></section><section><span id="section-3"></span><span id="rto-overview-and-rationale-for-rtor-en"></span><span id="rto-overview-and-rationale-for-rtor-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-rto-overview-and-rationale-for-rtor-en" lang="en">
+<a id="section-3-en" href="#section-3-en" class="section-number selfRef">3.</a> <a href="#name-rto-overview-and-rationale-for-rtor-en" class="section-name selfRef">RTO Overview and Rationale for RTOR</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-rto-overview-and-rationale-for-rtor-ja" lang="ja">
+<a id="section-3-ja" href="#section-3-ja" class="section-number selfRef">3.</a> <a href="#name-rto-overview-and-rationale-for-rtor-ja" class="section-name selfRef">RTOの概要とRTORの根拠</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3-1-en">The RTO management algorithm described in <span>[<a href="#RFC6298-en">RFC6298</a>]</span> recommends that
+the retransmission timer be restarted when an acknowledgment (ACK)
+that acknowledges new data is received and there is still outstanding
+data.  The restart is conducted to guarantee that unacknowledged
+segments will be retransmitted after approximately RTO seconds.  The
+standardized RTO timer management is illustrated in <a href="#figure-1-en">Figure 1</a>, where a
+TCP sender transmits three segments to a receiver.  The arrival of
+the first and second segment triggers a delayed ACK (delACK)
+<span>[<a href="#RFC1122-en">RFC1122</a>]</span>, which restarts the RTO timer at the sender.  The RTO is
+restarted approximately one RTT after the transmission of the third
+segment.  Thus, if the third segment is lost, as indicated in
+<a href="#figure-1-en">Figure 1</a>, the effective loss detection time becomes "RTO + RTT"
+seconds.  In some situations, the effective loss detection time
+becomes even longer.  Consider a scenario where only two segments are
+outstanding.  If the second segment is lost, the time to expire the
+delACK timer will also be included in the effective loss detection
+time.</p></div>
+<div lang="ja" class="col"><p id="section-3-1-ja"><span>[<a href="#RFC6298-ja">RFC6298</a>]</span>で説明されているRTO管理アルゴリズムは、新しいデータを確認応答する確認応答（ACK）を受信し、なお未確認のデータがある場合に、再送タイマーを再開することを推奨しています。この再開は、確認応答されていないセグメントがおよそRTO秒後に再送されることを保証するために行われます。標準化されたRTOタイマーの管理を<a href="#figure-1-ja">図1</a>に示します。ここでは、TCP送信者が受信者に3つのセグメントを送信しています。1つ目と2つ目のセグメントの到着が遅延ACK（delACK）<span>[<a href="#RFC1122-ja">RFC1122</a>]</span>を引き起こし、それによって送信者のRTOタイマーが再開されます。RTOは、3つ目のセグメントの送信からおよそ1 RTT後に再開されます。したがって、<a href="#figure-1-ja">図1</a>に示すように3つ目のセグメントが失われた場合、実質的な損失検出時間は「RTO + RTT」秒になります。状況によっては、実質的な損失検出時間はさらに長くなります。2つのセグメントだけが未確認であるシナリオを考えてみてください。2つ目のセグメントが失われた場合、delACKタイマーが期限切れになるまでの時間も、実質的な損失検出時間に含まれることになります。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><figure id="figure-1-en"><div lang="" id="section-3-2.1-en"><pre tabindex="0" role="region" aria-label="Figure 1: RTO Restart Example">
+         Sender                               Receiver
+                       ...
+         DATA [SEG 1] ----------------------&gt; (ack delayed)
+         DATA [SEG 2] ----------------------&gt; (send ack)
+         DATA [SEG 3] ----X         /-------- ACK
+         (restart RTO)  &lt;----------/
+                       ...
+         (RTO expiry)
+         DATA [SEG 3] ----------------------&gt;
+</pre></div>
+<figcaption><span>Figure 1</span>:
+<span>RTO Restart Example</span>
+        </figcaption></figure></div>
+<div lang="ja" class="col"><figure id="figure-1-ja"><div lang="" id="section-3-2.1-ja"><pre tabindex="0" role="region" aria-label="図1: RTO再開の例">
+         Sender                               Receiver
+                       ...
+         DATA [SEG 1] ----------------------&gt; (ack delayed)
+         DATA [SEG 2] ----------------------&gt; (send ack)
+         DATA [SEG 3] ----X         /-------- ACK
+         (restart RTO)  &lt;----------/
+                       ...
+         (RTO expiry)
+         DATA [SEG 3] ----------------------&gt;
+</pre></div>
+<figcaption><span>図1</span>:
+<span>RTO再開の例</span>
+        </figcaption></figure></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3-3-en">For bulk traffic, the current approach is beneficial -- it is
+described in <span>[<a href="#EL04-en">EL04</a>]</span> to act as a "safety margin" that compensates for
+some of the problems that the authors have identified with the
+standard RTO calculation.  Notably, the authors of <span>[<a href="#EL04-en">EL04</a>]</span> also state
+that "this safety margin does not exist for highly interactive
+applications where often only a single packet is in flight."  In
+general, however, as long as enough segments arrive at a receiver to
+enable fast retransmit, RTO-based loss recovery should be avoided.
+RTOs should only be used as a last resort, as they drastically lower
+the congestion window as compared to fast retransmit.</p></div>
+<div lang="ja" class="col"><p id="section-3-3-ja">バルクトラフィックにとっては、現在のアプローチは有益です。<span>[<a href="#EL04-ja">EL04</a>]</span>では、これが「安全マージン」として働き、著者らが標準のRTO計算に見いだしたいくつかの問題を補っていると説明されています。注目すべきことに、<span>[<a href="#EL04-ja">EL04</a>]</span>の著者らは、「この安全マージンは、多くの場合に1つのパケットしか送信中でない、高度に対話的なアプリケーションには存在しない」とも述べています。しかし一般には、高速再送を可能にするのに十分なセグメントが受信者に到着する限り、RTOに基づく損失回復は避けるべきです。RTOは高速再送と比べて輻輳ウィンドウを大幅に小さくするので、最後の手段としてのみ使うべきです。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3-4-en">Although fast retransmit is preferable, there are situations where
+timeouts are appropriate or are the only choice.  For example, if the
+network is severely congested and no segments arrive, RTO-based
+recovery should be used.  In this situation, the time to recover from
+the loss(es) will not be the performance bottleneck.  However, for
+connections that do not utilize enough capacity to enable fast
+retransmit, RTO-based loss detection is the only choice, and the time
+required for this can become a performance bottleneck.</p></div>
+<div lang="ja" class="col"><p id="section-3-4-ja">高速再送のほうが望ましいものの、タイムアウトが適切である状況や、タイムアウトしか選択肢がない状況もあります。たとえば、ネットワークが深刻な輻輳状態にあり、セグメントがまったく到着しない場合は、RTOに基づく回復を使うべきです。この状況では、損失から回復するまでの時間が性能のボトルネックになることはありません。しかし、高速再送を可能にするのに十分な容量を使っていないコネクションでは、RTOに基づく損失検出が唯一の選択肢であり、これに必要な時間が性能のボトルネックになりえます。</p></div>
+</div></section><section><span id="section-4"></span><span id="rtor-algorithm-en"></span><span id="rtor-algorithm-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-rtor-algorithm-en" lang="en">
+<a id="section-4-en" href="#section-4-en" class="section-number selfRef">4.</a> <a href="#name-rtor-algorithm-en" class="section-name selfRef">RTOR Algorithm</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-rtor-algorithm-ja" lang="ja">
+<a id="section-4-ja" href="#section-4-ja" class="section-number selfRef">4.</a> <a href="#name-rtor-algorithm-ja" class="section-name selfRef">RTORアルゴリズム</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4-1-en">To enable faster loss recovery for connections that are unable to use
+fast retransmit, RTOR can be used.  This section specifies the
+modifications required to use RTOR.  By resetting the timer to "RTO -
+T_earliest", where T_earliest is the time elapsed since the earliest
+outstanding segment was transmitted, retransmissions will always
+occur after exactly RTO seconds.</p></div>
+<div lang="ja" class="col"><p id="section-4-1-ja">高速再送を使えないコネクションでより速く損失から回復できるようにするために、RTORを使えます。このセクションでは、RTORを使うために必要な変更を規定します。最も古い未確認のセグメントが送信されてからの経過時間をT_earliestとして、タイマーを「RTO - T_earliest」にリセットすることで、再送は常にちょうどRTO秒後に行われるようになります。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4-2-en">This document specifies an <span class="bcp14">OPTIONAL</span> sender-only modification to TCP
+and SCTP, which updates step 5.3 in <span><a href="https://www.rfc-editor.org/rfc/rfc6298#section-5">Section 5</a> of [<a href="#RFC6298-en">RFC6298</a>]</span> (and a
+similar update in <span><a href="https://www.rfc-editor.org/rfc/rfc4960#section-6.3.2">Section 6.3.2</a> of [<a href="#RFC4960-en">RFC4960</a>]</span> for SCTP).  A sender
+that implements this method <span class="bcp14">MUST</span> follow the algorithm below:</p></div>
+<div lang="ja" class="col"><p id="section-4-2-ja">この文書は、TCPとSCTPに対する、<span class="bcp14">選択可能な（OPTIONAL）</span>送信者のみの変更を規定します。この変更は、<span>[<a href="#RFC6298-ja">RFC6298</a>]の<a href="https://www.rfc-editor.org/rfc/rfc6298#section-5">セクション5</a></span>のステップ5.3を更新します（SCTPについては、<span>[<a href="#RFC4960-ja">RFC4960</a>]の<a href="https://www.rfc-editor.org/rfc/rfc4960#section-6.3.2">セクション6.3.2</a></span>に対して同様の更新を行います）。この方法を実装する送信者は、次のアルゴリズムに従わ<span class="bcp14">なければなりません（MUST）</span>。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4-3-en">When an ACK is received that acknowledges new data:</p></div>
+<div lang="ja" class="col"><p id="section-4-3-ja">新しいデータを確認応答するACKを受信したとき：</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><ol style="padding-left: 2.5em" id="section-4-4-en">
+<li style='list-style-type: "(1) "' id="section-4-4.1-en">Set T_earliest = 0.</li>
+        <li style='list-style-type: "(2) "' id="section-4-4.2-en">If the sum of the number of outstanding and previously unsent
+segments (prevunsnt) is less than an RTOR threshold
+(rrthresh), set T_earliest to the time elapsed since the
+earliest outstanding segment was sent.</li>
+        <li style='list-style-type: "(3) "' id="section-4-4.3-en">
+          <p id="section-4-4.3.1-en">Restart the retransmission timer so that it will expire after
+(for the current value of RTO):</p>
+<ol style="padding-left: 2.5em" id="section-4-4.3.2-en">
+<li style='list-style-type: "(a) "' id="section-4-4.3.2.1-en">RTO - T_earliest, if RTO - T_earliest &gt; 0.</li>
+            <li style='list-style-type: "(b) "' id="section-4-4.3.2.2-en">RTO, otherwise.</li>
+          </ol>
+</li>
+      </ol></div>
+<div lang="ja" class="col"><ol style="padding-left: 2.5em" id="section-4-4-ja">
+<li style='list-style-type: "(1) "' id="section-4-4.1-ja">T_earliest = 0に設定します。</li>
+        <li style='list-style-type: "(2) "' id="section-4-4.2-ja">未確認のセグメントの数と未送信のセグメントの数（prevunsnt）の合計がRTORしきい値（rrthresh）より小さい場合は、最も古い未確認のセグメントが送信されてからの経過時間をT_earliestに設定します。</li>
+        <li style='list-style-type: "(3) "' id="section-4-4.3-ja">
+          <p id="section-4-4.3.1-ja">（現在のRTOの値について）次の時間の後に期限切れになるように、再送タイマーを再開します。</p>
+<ol style="padding-left: 2.5em" id="section-4-4.3.2-ja">
+<li style='list-style-type: "(a) "' id="section-4-4.3.2.1-ja">RTO - T_earliest &gt; 0の場合は、RTO - T_earliest。</li>
+            <li style='list-style-type: "(b) "' id="section-4-4.3.2.2-ja">それ以外の場合は、RTO。</li>
+          </ol>
+</li>
+      </ol></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4-5-en">The <span class="bcp14">RECOMMENDED</span> value of rrthresh is four, as this value will ensure
+that RTOR is only used when fast retransmit cannot be triggered.
+With this update, TCP implementations <span class="bcp14">MUST</span> track the time elapsed
+since the transmission of the earliest outstanding segment
+(T_earliest).  As RTOR is only used when the amount of outstanding
+and previously unsent data is less than rrthresh segments, TCP
+implementations also need to track whether the amount of outstanding
+and previously unsent data is more, equal, or less than rrthresh
+segments.  Although some packet-based TCP implementations (e.g.,
+Linux TCP) already track both the transmission times of all segments
+and also the number of outstanding segments, not all implementations
+do.  <a href="#tracking-outstanding-and-previously-unsent-segments-en">Section 5.3</a> describes how to implement segment tracking for a
+general TCP implementation.  To use RTOR, the calculated expiration
+time <span class="bcp14">MUST</span> be positive (step 3(a) in the list above); this is required
+to ensure that RTOR does not trigger retransmissions prematurely when
+previously retransmitted segments are acknowledged.</p></div>
+<div lang="ja" class="col"><p id="section-4-5-ja">rrthreshの値は4が<span class="bcp14">推奨されます（RECOMMENDED）</span>。この値であれば、高速再送を引き起こせない場合にだけRTORが使われることが保証されるからです。この更新により、TCP実装は、最も古い未確認のセグメントの送信からの経過時間（T_earliest）を追跡<span class="bcp14">しなければなりません（MUST）</span>。RTORは未確認のデータと未送信のデータの量がrrthreshセグメントより少ない場合にのみ使われるので、TCP実装は、未確認のデータと未送信のデータの量がrrthreshセグメントより多いか、等しいか、少ないかも追跡する必要があります。パケットベースのTCP実装の中には（たとえば、Linux TCP）、すべてのセグメントの送信時刻と未確認のセグメントの数の両方をすでに追跡しているものもありますが、すべての実装がそうしているわけではありません。<a href="#tracking-outstanding-and-previously-unsent-segments-ja">セクション5.3</a>では、一般的なTCP実装でセグメントの追跡を実装する方法を説明します。RTORを使うには、計算された期限切れまでの時間が正で<span class="bcp14">なければなりません（MUST）</span>（上のリストのステップ3(a)）。これは、以前に再送されたセグメントが確認応答されたときに、RTORが早すぎる再送を引き起こさないようにするために必要です。</p></div>
+</div></section><section><span id="section-5"></span><span id="discussion-en"></span><span id="discussion-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-discussion-en" lang="en">
+<a id="section-5-en" href="#section-5-en" class="section-number selfRef">5.</a> <a href="#name-discussion-en" class="section-name selfRef">Discussion</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-discussion-ja" lang="ja">
+<a id="section-5-ja" href="#section-5-ja" class="section-number selfRef">5.</a> <a href="#name-discussion-ja" class="section-name selfRef">議論</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5-1-en">Although RTOR conforms to the requirement in <span>[<a href="#RFC6298-en">RFC6298</a>]</span> that segments
+must not be retransmitted earlier than RTO seconds after their
+original transmission, RTOR makes the effective RTO more aggressive.
+In this section, we discuss the applicability and the issues related
+to RTOR.</p></div>
+<div lang="ja" class="col"><p id="section-5-1-ja">RTORは、セグメントを最初の送信からRTO秒より前に再送してはならないという<span>[<a href="#RFC6298-ja">RFC6298</a>]</span>の要件に準拠していますが、実質的なRTOをより積極的にします。このセクションでは、RTORの適用可能性とRTORに関連する問題について議論します。</p></div>
+</div>
+<section><span id="section-5.1"></span><span id="applicability-en"></span><span id="applicability-ja"></span><div class="row">
+<div lang="en" class="col"><h3 id="name-applicability-en" lang="en">
+<a id="section-5.1-en" href="#section-5.1-en" class="section-number selfRef">5.1.</a> <a href="#name-applicability-en" class="section-name selfRef">Applicability</a>
+        </h3></div>
+<div lang="ja" class="col"><h3 id="name-applicability-ja" lang="ja">
+<a id="section-5.1-ja" href="#section-5.1-ja" class="section-number selfRef">5.1.</a> <a href="#name-applicability-ja" class="section-name selfRef">適用可能性</a>
+        </h3></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.1-1-en">The currently standardized algorithm has been shown to add at least
+one RTT to the loss recovery process in TCP <span>[<a href="#LS00-en">LS00</a>]</span> and SCTP <span>[<a href="#HB11-en">HB11</a>]</span>
+<span>[<a href="#PBP09-en">PBP09</a>]</span>.  For applications that have strict timing requirements
+(e.g., interactive web) rather than throughput requirements, using
+RTOR could be beneficial because the RTT and the delACK timer of
+receivers are often large components of the effective loss recovery
+time.  Measurements in <span>[<a href="#HB11-en">HB11</a>]</span> have shown that the total transfer time
+of a lost segment (including the original transmission time and the
+loss recovery time) can be reduced by 35% using RTOR.  These results
+match those presented in <span>[<a href="#PGH06-en">PGH06</a>]</span> and <span>[<a href="#PBP09-en">PBP09</a>]</span>, where RTOR is shown to
+significantly reduce retransmission latency.</p></div>
+<div lang="ja" class="col"><p id="section-5.1-1-ja">現在標準化されているアルゴリズムは、TCP <span>[<a href="#LS00-ja">LS00</a>]</span>とSCTP <span>[<a href="#HB11-ja">HB11</a>]</span> <span>[<a href="#PBP09-ja">PBP09</a>]</span>で、損失回復の処理に少なくとも1 RTTを追加することが示されています。スループットの要件よりも厳しいタイミングの要件を持つアプリケーション（たとえば、対話型のWeb）では、RTTと受信者のdelACKタイマーが実質的な損失回復時間の大きな部分を占めることが多いので、RTORを使うと有益な場合があります。<span>[<a href="#HB11-ja">HB11</a>]</span>の測定では、RTORを使うことで、失われたセグメントの総転送時間（最初の送信時間と損失回復時間を含む）を35%削減できることが示されています。これらの結果は、RTORによって再送の遅延が大幅に短縮されることを示した<span>[<a href="#PGH06-ja">PGH06</a>]</span>と<span>[<a href="#PBP09-ja">PBP09</a>]</span>の結果と一致しています。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.1-2-en">There are also traffic types that do not benefit from RTOR.  One
+example of such traffic is bulk transmission.  The reason why bulk
+traffic does not benefit from RTOR is that such traffic flows mostly
+have four or more segments outstanding, allowing loss recovery by
+fast retransmit.  However, there is no harm in using RTOR for such
+traffic as the algorithm is only active when the amount of
+outstanding and unsent segments are less than rrthresh (default 4).</p></div>
+<div lang="ja" class="col"><p id="section-5.1-2-ja">RTORの恩恵を受けないトラフィックの種類もあります。そのようなトラフィックの一例はバルク転送です。バルクトラフィックがRTORの恩恵を受けない理由は、そのようなトラフィックのフローでは、ほとんどの場合に4つ以上のセグメントが未確認であり、高速再送による損失回復が可能だからです。しかし、このアルゴリズムは未確認のセグメントと未送信のセグメントの量がrrthresh（デフォルトは4）より少ない場合にのみ動作するので、そのようなトラフィックにRTORを使っても害はありません。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.1-3-en">Given that RTOR is a mostly conservative algorithm, it is suitable
+for experimentation as a system-wide default for TCP traffic.</p></div>
+<div lang="ja" class="col"><p id="section-5.1-3-ja">RTORがおおむね保守的なアルゴリズムであることを踏まえると、RTORは、TCPトラフィックに対するシステム全体のデフォルトとして実験するのに適しています。</p></div>
+</div></section><section><span id="section-5.2"></span><span id="spurious-timeouts-en"></span><span id="spurious-timeouts-ja"></span><div class="row">
+<div lang="en" class="col"><h3 id="name-spurious-timeouts-en" lang="en">
+<a id="section-5.2-en" href="#section-5.2-en" class="section-number selfRef">5.2.</a> <a href="#name-spurious-timeouts-en" class="section-name selfRef">Spurious Timeouts</a>
+        </h3></div>
+<div lang="ja" class="col"><h3 id="name-spurious-timeouts-ja" lang="ja">
+<a id="section-5.2-ja" href="#section-5.2-ja" class="section-number selfRef">5.2.</a> <a href="#name-spurious-timeouts-ja" class="section-name selfRef">偽のタイムアウト</a>
+        </h3></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.2-1-en">RTOR can in some situations reduce the loss detection time and
+thereby increase the risk of spurious timeouts.  In theory, the
+retransmission timer has a lower bound of 1 second <span>[<a href="#RFC6298-en">RFC6298</a>]</span>, which
+limits the risk of having spurious timeouts.  However, in practice,
+most implementations use a significantly lower value.  Initial
+measurements show slight increases in the number of spurious timeouts
+when such lower values are used <span>[<a href="#RHB15-en">RHB15</a>]</span>.  However, further
+experiments, in different environments and with different types of
+traffic, are encouraged to quantify such increases more reliably.</p></div>
+<div lang="ja" class="col"><p id="section-5.2-1-ja">RTORは、状況によっては損失検出時間を短くし、その結果として偽のタイムアウト（spurious timeout）のリスクを高める場合があります。理論上は、再送タイマーには1秒の下限があり<span>[<a href="#RFC6298-ja">RFC6298</a>]</span>、これによって偽のタイムアウトが発生するリスクが抑えられています。しかし実際には、ほとんどの実装はこれよりかなり小さい値を使っています。初期の測定では、そのような小さい値を使う場合に、偽のタイムアウトの数がわずかに増えることが示されています<span>[<a href="#RHB15-ja">RHB15</a>]</span>。しかし、そのような増加をより確実に定量化するために、さまざまな環境で、さまざまな種類のトラフィックを使った、さらなる実験が奨励されます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.2-2-en">Does a slightly increased risk matter?  Generally, spurious timeouts
+have a negative effect on the network as segments are transmitted
+needlessly.  However, recent experiments do not show a significant
+increase in network load for a number of realistic scenarios <span>[<a href="#RHB15-en">RHB15</a>]</span>.
+Another problem with spurious retransmissions is related to the
+performance of TCP/SCTP, as the congestion window is reduced to one
+segment when timeouts occur <span>[<a href="#RFC5681-en">RFC5681</a>]</span>.  This could be a potential
+problem for applications transmitting multiple bursts of data within
+a single flow, e.g., web-based HTTP/1.1 and HTTP/2.0 applications.
+However, results from recent experiments involving persistent web
+traffic <span>[<a href="#RHB15-en">RHB15</a>]</span> revealed a net gain using RTOR.  Other types of
+flows, e.g., long-lived bulk flows, are not affected as the algorithm
+is only applied when the amount of outstanding and unsent segments is
+less than rrthresh.  Furthermore, short-lived and application-limited
+flows are typically not affected as they are too short to experience
+the effect of congestion control or have a transmission rate that is
+quickly attainable.</p></div>
+<div lang="ja" class="col"><p id="section-5.2-2-ja">わずかに増えたリスクは問題になるのでしょうか。一般に、偽のタイムアウトは、セグメントが不必要に送信されるので、ネットワークに悪影響を及ぼします。しかし最近の実験では、いくつかの現実的なシナリオにおいて、ネットワーク負荷の大幅な増加は見られていません<span>[<a href="#RHB15-ja">RHB15</a>]</span>。不要な再送に関するもう1つの問題は、TCP/SCTPの性能に関するものです。タイムアウトが発生すると、輻輳ウィンドウが1セグメントに縮小されるからです<span>[<a href="#RFC5681-ja">RFC5681</a>]</span>。これは、WebベースのHTTP/1.1やHTTP/2.0のアプリケーションのように、1つのフロー内で複数のデータのバーストを送信するアプリケーションにとって、潜在的な問題になりえます。しかし、持続的なWebトラフィックを用いた最近の実験の結果<span>[<a href="#RHB15-ja">RHB15</a>]</span>では、RTORを使うことで正味の利得が得られることが明らかになりました。長命なバルクフローなど、その他の種類のフローは影響を受けません。このアルゴリズムは、未確認のセグメントと未送信のセグメントの量がrrthreshより少ない場合にのみ適用されるからです。さらに、短命なフローやアプリケーションによって制限されたフローも、通常は影響を受けません。そのようなフローは、輻輳制御の影響を受けるには短すぎるか、すぐに達成できる送信レートしか持たないからです。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.2-3-en">While a slight increase in spurious timeouts has been observed using
+RTOR, it is not clear whether or not the effects of this increase
+mandate any future algorithmic changes -- especially since most
+modern operating systems already include mechanisms to detect
+<span>[<a href="#RFC3522-en">RFC3522</a>]</span> <span>[<a href="#RFC3708-en">RFC3708</a>]</span> <span>[<a href="#RFC5682-en">RFC5682</a>]</span> and resolve <span>[<a href="#RFC4015-en">RFC4015</a>]</span> possible problems
+with spurious retransmissions.  Further experimentation is needed to
+determine this and thereby move this specification from Experimental
+to the Standards Track.  For instance, RTOR has not been evaluated in
+the context of mobile networks.  Mobile networks often incur highly
+variable RTTs (delay spikes), due to e.g., handovers, and would
+therefore be a useful scenario for further experimentation.</p></div>
+<div lang="ja" class="col"><p id="section-5.2-3-ja">RTORを使うと偽のタイムアウトがわずかに増えることが観察されていますが、この増加の影響によって将来アルゴリズムの変更が必要になるかどうかは明らかではありません。特に、ほとんどの最新のオペレーティングシステムには、不要な再送によって起こりうる問題を検出するメカニズム<span>[<a href="#RFC3522-ja">RFC3522</a>]</span> <span>[<a href="#RFC3708-ja">RFC3708</a>]</span> <span>[<a href="#RFC5682-ja">RFC5682</a>]</span>と解決するメカニズム<span>[<a href="#RFC4015-ja">RFC4015</a>]</span>がすでに含まれているからです。これを判断し、それによってこの仕様を実験的（Experimental）から標準化過程（Standards Track）に移行するには、さらなる実験が必要です。たとえば、RTORはモバイルネットワークの文脈では評価されていません。モバイルネットワークでは、ハンドオーバーなどによってRTTが大きく変動すること（遅延スパイク）がよくあるので、さらなる実験に役立つシナリオになるでしょう。</p></div>
+</div></section><section><span id="section-5.3"></span><span id="tracking-outstanding-and-previously-unsent-segments-en"></span><span id="tracking-outstanding-and-previously-unsent-segments-ja"></span><div class="row">
+<div lang="en" class="col"><h3 id="name-tracking-outstanding-and-previously-unsent-segments-en" lang="en">
+<a id="section-5.3-en" href="#section-5.3-en" class="section-number selfRef">5.3.</a> <a href="#name-tracking-outstanding-and-previously-unsent-segments-en" class="section-name selfRef">Tracking Outstanding and Previously Unsent Segments</a>
+        </h3></div>
+<div lang="ja" class="col"><h3 id="name-tracking-outstanding-and-previously-unsent-segments-ja" lang="ja">
+<a id="section-5.3-ja" href="#section-5.3-ja" class="section-number selfRef">5.3.</a> <a href="#name-tracking-outstanding-and-previously-unsent-segments-ja" class="section-name selfRef">未確認のセグメントと未送信のセグメントの追跡</a>
+        </h3></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.3-1-en">The method of tracking outstanding and previously unsent segments
+will probably differ depending on the actual TCP implementation.  For
+packet-based TCP implementations, tracking outstanding segments is
+often straightforward and can be implemented using a simple counter.
+For byte-based TCP stacks, it is a more complex task.  <span><a href="https://www.rfc-editor.org/rfc/rfc5827#section-3.2">Section 3.2</a> of [<a href="#RFC5827-en">RFC5827</a>]</span> outlines a general method of tracking the number of
+outstanding segments.  The same method can be used for RTOR.  The
+implementation will have to track segment boundaries to form an
+understanding as to how many actual segments have been transmitted
+but not acknowledged.  This can be done by the sender tracking the
+boundaries of the rrthresh segments on the right side of the current
+window (which involves tracking rrthresh + 1 sequence numbers in
+TCP).  This could be done by keeping a circular list of the segment
+boundaries, for instance.  Cumulative ACKs that do not fall within
+this region indicate that at least rrthresh segments are outstanding,
+and therefore RTOR is not enabled.  When the outstanding window
+becomes small enough that RTOR can be invoked, a full understanding
+of the number of outstanding segments will be available from the
+rrthresh + 1 sequence numbers retained.  (Note: the implicit sequence
+number consumed by the TCP FIN bit can also be included in the
+tracking of segment boundaries.)</p></div>
+<div lang="ja" class="col"><p id="section-5.3-1-ja">未確認のセグメントと未送信のセグメントを追跡する方法は、実際のTCP実装によっておそらく異なるでしょう。パケットベースのTCP実装では、未確認のセグメントの追跡は多くの場合簡単で、単純なカウンターを使って実装できます。バイトベースのTCPスタックでは、これはより複雑な作業になります。<span>[<a href="#RFC5827-ja">RFC5827</a>]の<a href="https://www.rfc-editor.org/rfc/rfc5827#section-3.2">セクション3.2</a></span>は、未確認のセグメントの数を追跡する一般的な方法の概要を示しています。RTORにも同じ方法を使えます。実装は、実際にいくつのセグメントが送信されたものの確認応答されていないかを把握するために、セグメントの境界を追跡する必要があります。これは、送信者が現在のウィンドウの右端にあるrrthresh個のセグメントの境界を追跡することで行えます（これには、TCPでrrthresh + 1個のシーケンス番号を追跡することが含まれます）。これは、たとえば、セグメントの境界の循環リストを保持することで行えるでしょう。この領域内に収まらない累積ACKは、少なくともrrthresh個のセグメントが未確認であることを示しているので、RTORは有効になりません。未確認のウィンドウがRTORを起動できるほど小さくなったときには、保持しているrrthresh + 1個のシーケンス番号から、未確認のセグメントの数を完全に把握できます。（注：TCPのFINビットが消費する暗黙のシーケンス番号も、セグメントの境界の追跡に含めることができます。）</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.3-2-en">Tracking the number of previously unsent segments depends on the
+segmentation strategy used by the TCP implementation, not whether it
+is packet based or byte based.  In the case where segments are formed
+directly on socket writes, the process of determining the number of
+previously unsent segments should be trivial.  In the case that
+unsent data can be segmented (or resegmented) as long as it is still
+unsent, a straightforward strategy could be to divide the amount of
+unsent data (in bytes) with the Sender Maximum Segment Size (SMSS) to
+obtain an estimate.  In some cases, such an estimation could be too
+simplistic, depending on the segmentation strategy of the TCP
+implementation.  However, this estimation is not critical to RTOR.
+The tracking of prevunsnt is only made to optimize a corner case in
+which RTOR was unnecessarily disabled.  Implementations can use a
+simplified method by setting prevunsnt to rrthresh whenever
+previously unsent data is available, and set prevunsnt to zero when
+no new data is available.  This will disable RTOR in the presence of
+unsent data and only use the number of outstanding segments to
+enable/disable RTOR.</p></div>
+<div lang="ja" class="col"><p id="section-5.3-2-ja">未送信のセグメントの数の追跡は、TCP実装がパケットベースかバイトベースかではなく、TCP実装が使うセグメント化の戦略に依存します。ソケットへの書き込み時にセグメントが直接形成される場合、未送信のセグメントの数を求める処理は自明なはずです。未送信のデータが、まだ未送信である限りセグメント化（または再セグメント化）されうる場合は、未送信のデータの量（バイト単位）を送信者最大セグメントサイズ（SMSS）で割って推定値を得るのが、単純な戦略になるでしょう。TCP実装のセグメント化の戦略によっては、そのような推定が単純すぎる場合もあります。しかし、この推定はRTORにとって重要ではありません。prevunsntの追跡は、RTORが不必要に無効になっていたコーナーケースを最適化するためだけに行われます。実装は、未送信のデータがある場合は常にprevunsntをrrthreshに設定し、新しいデータがない場合はprevunsntを0に設定するという、簡略化した方法を使えます。こうすると、未送信のデータがある場合はRTORが無効になり、RTORの有効化と無効化には未確認のセグメントの数だけが使われることになります。</p></div>
+</div></section></section><section><span id="section-6"></span><span id="related-work-en"></span><span id="related-work-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-related-work-en" lang="en">
+<a id="section-6-en" href="#section-6-en" class="section-number selfRef">6.</a> <a href="#name-related-work-en" class="section-name selfRef">Related Work</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-related-work-ja" lang="ja">
+<a id="section-6-ja" href="#section-6-ja" class="section-number selfRef">6.</a> <a href="#name-related-work-ja" class="section-name selfRef">関連研究</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-6-1-en">There are several proposals that address the problem of not having
+enough ACKs for loss recovery.  In what follows, we explain why the
+mechanism described here is complementary to these approaches:</p></div>
+<div lang="ja" class="col"><p id="section-6-1-ja">損失回復のためのACKが十分にないという問題に取り組む提案がいくつかあります。以下では、ここで説明するメカニズムがこれらのアプローチを補完するものである理由を説明します。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-6-2-en">The limited transmit mechanism <span>[<a href="#RFC3042-en">RFC3042</a>]</span> allows a TCP sender to
+transmit a previously unsent segment for each of the first two
+duplicate acknowledgements (dupACKs).  By transmitting new segments,
+the sender attempts to generate additional dupACKs to enable fast
+retransmit.  However, limited transmit does not help if no previously
+unsent data is ready for transmission.  <span>[<a href="#RFC5827-en">RFC5827</a>]</span> specifies an early
+retransmit algorithm to enable fast loss recovery in such situations.
+By dynamically lowering the number of dupACKs needed for fast
+retransmit (dupthresh), based on the number of outstanding segments,
+a smaller number of dupACKs is needed to trigger a retransmission.
+In some situations, however, the algorithm is of no use or might not
+work properly.  First, if a single segment is outstanding and lost,
+it is impossible to use early retransmit.  Second, if ACKs are lost,
+early retransmit cannot help.  Third, if the network path reorders
+segments, the algorithm might cause more spurious retransmissions
+than fast retransmit.  The recommended value of RTOR's rrthresh
+variable is based on the dupthresh, but it is possible to adapt to
+allow tighter integration with other experimental algorithms such as
+early retransmit.</p></div>
+<div lang="ja" class="col"><p id="section-6-2-ja">限定送信（limited transmit）メカニズム<span>[<a href="#RFC3042-ja">RFC3042</a>]</span>では、TCP送信者は、最初の2つの重複確認応答（dupACK）のそれぞれについて、未送信のセグメントを1つ送信できます。新しいセグメントを送信することで、送信者は追加のdupACKを生成させ、高速再送を可能にしようとします。しかし、送信の準備ができている未送信のデータがない場合、限定送信は役に立ちません。<span>[<a href="#RFC5827-ja">RFC5827</a>]</span>は、そのような状況で高速な損失回復を可能にするための早期再送（early retransmit）アルゴリズムを規定しています。高速再送に必要なdupACKの数（dupthresh）を未確認のセグメントの数に基づいて動的に下げることで、再送を引き起こすのに必要なdupACKの数が少なくなります。しかし状況によっては、このアルゴリズムは役に立たないか、正しく機能しない可能性があります。第一に、未確認のセグメントが1つだけでそれが失われた場合、早期再送は使えません。第二に、ACKが失われた場合、早期再送は役に立ちません。第三に、ネットワークのパスがセグメントを並べ替える場合、このアルゴリズムは高速再送よりも多くの不要な再送を引き起こす可能性があります。RTORのrrthresh変数の推奨値はdupthreshに基づいていますが、早期再送などの他の実験的なアルゴリズムとより緊密に統合できるように調整することも可能です。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-6-3-en">Tail Loss Probe <span>[<a href="#TLP-en">TLP</a>]</span> is a proposal to send up to two "probe
+segments" when a timer fires that is set to a value smaller than the
+RTO.  A "probe segment" is a new segment if new data is available,
+else it is a retransmission.  The intention is to compensate for
+sluggish RTO behavior in situations where the RTO greatly exceeds the
+RTT, which, according to measurements reported in <span>[<a href="#TLP-en">TLP</a>]</span>, is not
+uncommon.  Furthermore, TLP also tries to circumvent the congestion
+window reset to one segment by instead enabling fast recovery.  The
+probe timeout (PTO) is normally two RTTs, and a spurious PTO is less
+risky than a spurious RTO because it would not have the same negative
+effects (clearing the scoreboard and restarting with slow-start).
+TLP is a more advanced mechanism than RTOR, requiring e.g., SACK to
+work, and is often able to further reduce loss recovery times.
+However, it also noticeably increases the amount of spurious
+retransmissions, as compared to RTOR <span>[<a href="#RHB15-en">RHB15</a>]</span>.</p></div>
+<div lang="ja" class="col"><p id="section-6-3-ja">Tail Loss Probe <span>[<a href="#TLP-ja">TLP</a>]</span>は、RTOより小さい値に設定されたタイマーが発火したときに、最大2つの「プローブセグメント」を送信するという提案です。「プローブセグメント」は、新しいデータがあれば新しいセグメントであり、なければ再送です。その意図は、RTOがRTTを大きく上回る状況での、RTOの緩慢な振る舞いを補うことです。<span>[<a href="#TLP-ja">TLP</a>]</span>で報告されている測定によれば、そのような状況は珍しくありません。さらにTLPは、代わりに高速回復を可能にすることで、輻輳ウィンドウが1セグメントにリセットされるのを回避しようとします。プローブタイムアウト（PTO）は通常2 RTTであり、偽のPTOは偽のRTOほど悪影響（スコアボードの消去とスロースタートでの再開）がないので、偽のRTOよりリスクが小さくなります。TLPはRTORよりも高度なメカニズムであり、機能するにはたとえばSACKが必要ですが、多くの場合に損失回復時間をさらに短縮できます。しかし、RTORと比べると、不要な再送の量も目に見えて増加します<span>[<a href="#RHB15-ja">RHB15</a>]</span>。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-6-4-en">TLP is applicable in situations where RTOR does not apply, and it
+could overrule (yielding a similar general behavior, but with a lower
+timeout) RTOR in cases where the number of outstanding segments is
+smaller than four and no new segments are available for transmission.
+The PTO has the same inherent problem of restarting the timer on an
+incoming ACK and could be combined with a strategy similar to RTOR's
+to offer more consistent timeouts.</p></div>
+<div lang="ja" class="col"><p id="section-6-4-ja">TLPはRTORが適用されない状況でも適用でき、未確認のセグメントの数が4より少なく、送信できる新しいセグメントがない場合には、RTORを（全体としては同様の振る舞いになるものの、より短いタイムアウトで）上書きする可能性があります。PTOには、ACKの到着時にタイマーを再開するという同じ本質的な問題があり、より一貫したタイムアウトを提供するために、RTORと同様の戦略と組み合わせることもできるでしょう。</p></div>
+</div></section><section><span id="section-7"></span><span id="sctp-socket-api-considerations-en"></span><span id="sctp-socket-api-considerations-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-sctp-socket-api-considerations-en" lang="en">
+<a id="section-7-en" href="#section-7-en" class="section-number selfRef">7.</a> <a href="#name-sctp-socket-api-considerations-en" class="section-name selfRef">SCTP Socket API Considerations</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-sctp-socket-api-considerations-ja" lang="ja">
+<a id="section-7-ja" href="#section-7-ja" class="section-number selfRef">7.</a> <a href="#name-sctp-socket-api-considerations-ja" class="section-name selfRef">SCTPソケットAPIに関する考慮事項</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-7-1-en">This section describes how the socket API for SCTP defined in
+<span>[<a href="#RFC6458-en">RFC6458</a>]</span> is extended to control the usage of RTO restart for SCTP.</p></div>
+<div lang="ja" class="col"><p id="section-7-1-ja">このセクションでは、<span>[<a href="#RFC6458-ja">RFC6458</a>]</span>で定義されているSCTPのソケットAPIを、SCTPでのRTO再開の使用を制御するためにどのように拡張するかを説明します。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-7-2-en">Please note that this section is informational only.</p></div>
+<div lang="ja" class="col"><p id="section-7-2-ja">このセクションは情報提供のみを目的としていることに注意してください。</p></div>
+</div>
+<section><span id="section-7.1"></span><span id="data-types-en"></span><span id="data-types-ja"></span><div class="row">
+<div lang="en" class="col"><h3 id="name-data-types-en" lang="en">
+<a id="section-7.1-en" href="#section-7.1-en" class="section-number selfRef">7.1.</a> <a href="#name-data-types-en" class="section-name selfRef">Data Types</a>
+        </h3></div>
+<div lang="ja" class="col"><h3 id="name-data-types-ja" lang="ja">
+<a id="section-7.1-ja" href="#section-7.1-ja" class="section-number selfRef">7.1.</a> <a href="#name-data-types-ja" class="section-name selfRef">データ型</a>
+        </h3></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-7.1-1-en">This section uses data types from <span>[<a href="#IEEE.9945-en">IEEE.9945</a>]</span>: uintN_t means an
+unsigned integer of exactly N bits (e.g., uint16_t).  This is the
+same as in <span>[<a href="#RFC6458-en">RFC6458</a>]</span>.</p></div>
+<div lang="ja" class="col"><p id="section-7.1-1-ja">このセクションでは、<span>[<a href="#IEEE.9945-ja">IEEE.9945</a>]</span>のデータ型を使います。uintN_tは、ちょうどNビットの符号なし整数（たとえば、uint16_t）を意味します。これは<span>[<a href="#RFC6458-ja">RFC6458</a>]</span>と同じです。</p></div>
+</div></section><section><span id="section-7.2"></span><span id="socket-option-for-controlling-the-rto-restart-support-en"></span><span id="socket-option-for-controlling-the-rto-restart-support-ja"></span><div class="row">
+<div lang="en" class="col"><h3 id="name-socket-option-for-controlling-the-rto-restart-support-en" lang="en">
+<a id="section-7.2-en" href="#section-7.2-en" class="section-number selfRef">7.2.</a> <a href="#name-socket-option-for-controlling-the-rto-restart-support-en" class="section-name selfRef">Socket Option for Controlling the RTO Restart Support (SCTP_RTO_RESTART)</a>
+        </h3></div>
+<div lang="ja" class="col"><h3 id="name-socket-option-for-controlling-the-rto-restart-support-ja" lang="ja">
+<a id="section-7.2-ja" href="#section-7.2-ja" class="section-number selfRef">7.2.</a> <a href="#name-socket-option-for-controlling-the-rto-restart-support-ja" class="section-name selfRef">RTO再開のサポートを制御するためのソケットオプション（SCTP_RTO_RESTART）</a>
+        </h3></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-7.2-1-en">This socket option allows the enabling or disabling of RTO Restart
+for SCTP associations.</p></div>
+<div lang="ja" class="col"><p id="section-7.2-1-ja">このソケットオプションにより、SCTPアソシエーションに対してRTO再開を有効または無効にできます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-7.2-2-en">Whether or not RTO restart is enabled per default is implementation
+specific.</p></div>
+<div lang="ja" class="col"><p id="section-7.2-2-ja">RTO再開がデフォルトで有効かどうかは実装固有です。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-7.2-3-en">This socket option uses IPPROTO_SCTP as its level and
+SCTP_RTO_RESTART as its name.  It can be used with getsockopt() and
+setsockopt().  The socket option value uses the following structure
+defined in <span>[<a href="#RFC6458-en">RFC6458</a>]</span>:</p></div>
+<div lang="ja" class="col"><p id="section-7.2-3-ja">このソケットオプションは、レベルとしてIPPROTO_SCTPを、名前としてSCTP_RTO_RESTARTを使います。これはgetsockopt()とsetsockopt()で使えます。ソケットオプションの値には、<span>[<a href="#RFC6458-ja">RFC6458</a>]</span>で定義されている次の構造体を使います。</p></div>
+</div>
+<div class="row">
+<div class="col">
+<div class="sourcecode lang-c" lang="en" id="section-7.2-4-en"><pre tabindex="0" role="region" aria-label="Source code">
+struct sctp_assoc_value {
+  sctp_assoc_t assoc_id;
+  uint32_t assoc_value;
+};
+</pre></div>
+        </div>
+<div class="col">
+<div class="sourcecode lang-c" lang="en" id="section-7.2-4-ja"><pre tabindex="0" role="region" aria-label="ソースコード">
+struct sctp_assoc_value {
+  sctp_assoc_t assoc_id;
+  uint32_t assoc_value;
+};
+</pre></div>
+        </div>
+</div>
+<div class="row">
+<div lang="en" class="col"><dl id="section-7.2-5-en">
+<dt id="section-7.2-5.1-en">assoc_id:</dt>
+          <dd style="margin-left: 1.5em" id="section-7.2-5.2-en">This parameter is ignored for one-to-one style sockets.
+For one-to-many style sockets, this parameter indicates upon which
+association the user is performing an action.  The special
+sctp_assoc_t SCTP_{FUTURE|CURRENT|ALL}_ASSOC can also be used in
+assoc_id for setsockopt().  For getsockopt(), the special value
+SCTP_FUTURE_ASSOC can be used in assoc_id, but it is an error to
+use SCTP_{CURRENT|ALL}_ASSOC in assoc_id.</dd>
+          <dt id="section-7.2-5.3-en">assoc_value:</dt>
+          <dd style="margin-left: 1.5em" id="section-7.2-5.4-en">A non-zero value encodes the enabling of RTO restart
+whereas a value of 0 encodes the disabling of RTO restart.</dd>
+        </dl></div>
+<div lang="ja" class="col"><dl id="section-7.2-5-ja">
+<dt id="section-7.2-5.1-ja">assoc_id:</dt>
+          <dd style="margin-left: 1.5em" id="section-7.2-5.2-ja">このパラメーターは、1対1スタイルのソケットでは無視されます。1対多スタイルのソケットでは、このパラメーターは、ユーザーがどのアソシエーションに対して操作を行っているかを示します。setsockopt()では、特別なsctp_assoc_tであるSCTP_{FUTURE|CURRENT|ALL}_ASSOCもassoc_idに使えます。getsockopt()では、特別な値SCTP_FUTURE_ASSOCをassoc_idに使えますが、SCTP_{CURRENT|ALL}_ASSOCをassoc_idに使うとエラーになります。</dd>
+          <dt id="section-7.2-5.3-ja">assoc_value:</dt>
+          <dd style="margin-left: 1.5em" id="section-7.2-5.4-ja">0以外の値はRTO再開の有効化を表し、0の値はRTO再開の無効化を表します。</dd>
+        </dl></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-7.2-6-en">sctp_opt_info() needs to be extended to support SCTP_RTO_RESTART.</p></div>
+<div lang="ja" class="col"><p id="section-7.2-6-ja">SCTP_RTO_RESTARTをサポートするように、sctp_opt_info()を拡張する必要があります。</p></div>
+</div></section></section><section><span id="section-8"></span><span id="security-considerations-en"></span><span id="security-considerations-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-security-considerations-en" lang="en">
+<a id="section-8-en" href="#section-8-en" class="section-number selfRef">8.</a> <a href="#name-security-considerations-en" class="section-name selfRef">Security Considerations</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-security-considerations-ja" lang="ja">
+<a id="section-8-ja" href="#section-8-ja" class="section-number selfRef">8.</a> <a href="#name-security-considerations-ja" class="section-name selfRef">セキュリティーに関する考慮事項</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-8-1-en">This document specifies an experimental sender-only modification to
+TCP and SCTP.  The modification introduces a change in how to set the
+retransmission timer's value when restarted.  Therefore, the security
+considerations found in <span>[<a href="#RFC6298-en">RFC6298</a>]</span> apply to this document.  No
+additional security problems have been identified with RTO Restart at
+this time.</p></div>
+<div lang="ja" class="col"><p id="section-8-1-ja">この文書は、TCPとSCTPに対する実験的な送信者のみの変更を規定します。この変更は、再開時に再送タイマーの値をどのように設定するかについての変更を導入します。したがって、<span>[<a href="#RFC6298-ja">RFC6298</a>]</span>にあるセキュリティーに関する考慮事項がこの文書にも当てはまります。現時点では、RTO再開に関して追加のセキュリティー上の問題は確認されていません。</p></div>
+</div></section><div class="row">
+<div lang="en" class="col"><section><h2 id="name-references-en" lang="en">
+<span id="section-9-en"></span><a href="#name-references-en" class="section-name selfRef">References</a>
+      </h2>
+<section><h3 id="name-normative-references-en" lang="en">
+<span id="section-9.1-en"></span><a href="#name-normative-references-en" class="section-name selfRef">Normative References</a>
+        </h3>
+<dl class="references">
+<dt id="RFC1122-en">[RFC1122]</dt>
+<dd class="break">
+<span class="refAuthor">Braden, R., Ed.</span>, <span></span><span class="refTitle">"Requirements for Internet Hosts - Communication Layers"</span>, <span class="seriesInfo">STD 3</span>, <span class="seriesInfo">RFC 1122</span>, <span class="seriesInfo">DOI 10.17487/RFC1122</span>, <time datetime="1989-10" class="refDate">October 1989</time>, <span>&lt;<a href="http://www.rfc-editor.org/info/rfc1122">http://www.rfc-editor.org/info/rfc1122</a>&gt;</span>
+</dd>
+<dt id="RFC2119-en">[RFC2119]</dt>
+<dd class="break">
+<span class="refAuthor">Bradner, S.</span>, <span></span><span class="refTitle">"Key words for use in RFCs to Indicate Requirement Levels"</span>, <span class="seriesInfo">BCP 14</span>, <span class="seriesInfo">RFC 2119</span>, <span class="seriesInfo">DOI 10.17487/RFC2119</span>, <time datetime="1997-03" class="refDate">March 1997</time>, <span>&lt;<a href="http://www.rfc-editor.org/info/rfc2119">http://www.rfc-editor.org/info/rfc2119</a>&gt;</span>
+</dd>
+<dt id="RFC3042-en">[RFC3042]</dt>
+<dd class="break">
+<span class="refAuthor">Allman, M.</span>, <span class="refAuthor">Balakrishnan, H.</span>, and <span class="refAuthor">S. Floyd</span>, <span></span><span class="refTitle">"Enhancing TCP's Loss Recovery Using Limited Transmit"</span>, <span class="seriesInfo">RFC 3042</span>, <span class="seriesInfo">DOI 10.17487/RFC3042</span>, <time datetime="2001-01" class="refDate">January 2001</time>, <span>&lt;<a href="http://www.rfc-editor.org/info/rfc3042">http://www.rfc-editor.org/info/rfc3042</a>&gt;</span>
+</dd>
+<dt id="RFC3522-en">[RFC3522]</dt>
+<dd class="break">
+<span class="refAuthor">Ludwig, R.</span> and <span class="refAuthor">M. Meyer</span>, <span></span><span class="refTitle">"The Eifel Detection Algorithm for TCP"</span>, <span class="seriesInfo">RFC 3522</span>, <span class="seriesInfo">DOI 10.17487/RFC3522</span>, <time datetime="2003-04" class="refDate">April 2003</time>, <span>&lt;<a href="http://www.rfc-editor.org/info/rfc3522">http://www.rfc-editor.org/info/rfc3522</a>&gt;</span>
+</dd>
+<dt id="RFC3708-en">[RFC3708]</dt>
+<dd class="break">
+<span class="refAuthor">Blanton, E.</span> and <span class="refAuthor">M. Allman</span>, <span></span><span class="refTitle">"Using TCP Duplicate Selective Acknowledgement (DSACKs) and Stream Control Transmission Protocol (SCTP) Duplicate Transmission Sequence Numbers (TSNs) to Detect Spurious Retransmissions"</span>, <span class="seriesInfo">RFC 3708</span>, <span class="seriesInfo">DOI 10.17487/RFC3708</span>, <time datetime="2004-02" class="refDate">February 2004</time>, <span>&lt;<a href="http://www.rfc-editor.org/info/rfc3708">http://www.rfc-editor.org/info/rfc3708</a>&gt;</span>
+</dd>
+<dt id="RFC4015-en">[RFC4015]</dt>
+<dd class="break">
+<span class="refAuthor">Ludwig, R.</span> and <span class="refAuthor">A. Gurtov</span>, <span></span><span class="refTitle">"The Eifel Response Algorithm for TCP"</span>, <span class="seriesInfo">RFC 4015</span>, <span class="seriesInfo">DOI 10.17487/RFC4015</span>, <time datetime="2005-02" class="refDate">February 2005</time>, <span>&lt;<a href="http://www.rfc-editor.org/info/rfc4015">http://www.rfc-editor.org/info/rfc4015</a>&gt;</span>
+</dd>
+<dt id="RFC4960-en">[RFC4960]</dt>
+<dd class="break">
+<span class="refAuthor">Stewart, R., Ed.</span>, <span></span><span class="refTitle">"Stream Control Transmission Protocol"</span>, <span class="seriesInfo">RFC 4960</span>, <span class="seriesInfo">DOI 10.17487/RFC4960</span>, <time datetime="2007-09" class="refDate">September 2007</time>, <span>&lt;<a href="http://www.rfc-editor.org/info/rfc4960">http://www.rfc-editor.org/info/rfc4960</a>&gt;</span>
+</dd>
+<dt id="RFC5681-en">[RFC5681]</dt>
+<dd class="break">
+<span class="refAuthor">Allman, M.</span>, <span class="refAuthor">Paxson, V.</span>, and <span class="refAuthor">E. Blanton</span>, <span></span><span class="refTitle">"TCP Congestion Control"</span>, <span class="seriesInfo">RFC 5681</span>, <span class="seriesInfo">DOI 10.17487/RFC5681</span>, <time datetime="2009-09" class="refDate">September 2009</time>, <span>&lt;<a href="http://www.rfc-editor.org/info/rfc5681">http://www.rfc-editor.org/info/rfc5681</a>&gt;</span>
+</dd>
+<dt id="RFC5682-en">[RFC5682]</dt>
+<dd class="break">
+<span class="refAuthor">Sarolahti, P.</span>, <span class="refAuthor">Kojo, M.</span>, <span class="refAuthor">Yamamoto, K.</span>, and <span class="refAuthor">M. Hata</span>, <span></span><span class="refTitle">"Forward RTO-Recovery (F-RTO): An Algorithm for Detecting Spurious Retransmission Timeouts with TCP"</span>, <span class="seriesInfo">RFC 5682</span>, <span class="seriesInfo">DOI 10.17487/RFC5682</span>, <time datetime="2009-09" class="refDate">September 2009</time>, <span>&lt;<a href="http://www.rfc-editor.org/info/rfc5682">http://www.rfc-editor.org/info/rfc5682</a>&gt;</span>
+</dd>
+<dt id="RFC5827-en">[RFC5827]</dt>
+<dd class="break">
+<span class="refAuthor">Allman, M.</span>, <span class="refAuthor">Avrachenkov, K.</span>, <span class="refAuthor">Ayesta, U.</span>, <span class="refAuthor">Blanton, J.</span>, and <span class="refAuthor">P. Hurtig</span>, <span></span><span class="refTitle">"Early Retransmit for TCP and Stream Control Transmission Protocol (SCTP)"</span>, <span class="seriesInfo">RFC 5827</span>, <span class="seriesInfo">DOI 10.17487/RFC5827</span>, <time datetime="2010-05" class="refDate">May 2010</time>, <span>&lt;<a href="http://www.rfc-editor.org/info/rfc5827">http://www.rfc-editor.org/info/rfc5827</a>&gt;</span>
+</dd>
+<dt id="RFC6298-en">[RFC6298]</dt>
+<dd class="break">
+<span class="refAuthor">Paxson, V.</span>, <span class="refAuthor">Allman, M.</span>, <span class="refAuthor">Chu, J.</span>, and <span class="refAuthor">M. Sargent</span>, <span></span><span class="refTitle">"Computing TCP's Retransmission Timer"</span>, <span class="seriesInfo">RFC 6298</span>, <span class="seriesInfo">DOI 10.17487/RFC6298</span>, <time datetime="2011-06" class="refDate">June 2011</time>, <span>&lt;<a href="http://www.rfc-editor.org/info/rfc6298">http://www.rfc-editor.org/info/rfc6298</a>&gt;</span>
+</dd>
+</dl></section><section><h3 id="name-informative-references-en" lang="en">
+<span id="section-9.2-en"></span><a href="#name-informative-references-en" class="section-name selfRef">Informative References</a>
+        </h3>
+<dl class="references">
+<dt id="EL04-en">[EL04]</dt>
+<dd class="break">
+<span class="refAuthor">Ekstroem, H.</span> and <span class="refAuthor">R. Ludwig</span>, <span></span><span class="refTitle">"The Peak-Hopper: A New End-to-End Retransmission Timer for Reliable Unicast Transport"</span>, <span class="refContent">IEEE INFOCOM 2004</span>, <span class="seriesInfo">DOI 10.1109/INFCOM.2004.1354671</span>, <time datetime="2004-03" class="refDate">March 2004</time>
+</dd>
+<dt id="FDT13-en">[FDT13]</dt>
+<dd class="break">
+<span class="refAuthor">Flach, T.</span>, <span class="refAuthor">Dukkipati, N.</span>, <span class="refAuthor">Terzis, A.</span>, <span class="refAuthor">Raghavan, B.</span>, <span class="refAuthor">Cardwell, N.</span>, <span class="refAuthor">Cheng, Y.</span>, <span class="refAuthor">Jain, A.</span>, <span class="refAuthor">Hao, S.</span>, <span class="refAuthor">Katz-Bassett, E.</span>, and <span class="refAuthor">R. Govindan</span>, <span></span><span class="refTitle">"Reducing Web Latency: the Virtue of Gentle Aggression"</span>, <span class="refContent">Proc. ACM SIGCOMM Conf.</span>, <span class="seriesInfo">DOI 10.1145/2486001.2486014</span>, <time datetime="2013-08" class="refDate">August 2013</time>
+</dd>
+<dt id="HB11-en">[HB11]</dt>
+<dd class="break">
+<span class="refAuthor">Hurtig, P.</span> and <span class="refAuthor">A. Brunstrom</span>, <span></span><span class="refTitle">"SCTP: designed for timely message delivery?"</span>, <span class="refContent">Springer Telecommunication Systems 47 (3-4)</span>, <span class="seriesInfo">DOI 10.1007/s11235-010-9321-3</span>, <time datetime="2011-08" class="refDate">August 2011</time>
+</dd>
+<dt id="IEEE.9945-en">[IEEE.9945]</dt>
+<dd class="break">
+<span class="refAuthor">IEEE/ISO/IEC</span>, <span></span><span class="refTitle">"International Standard - Information technology Portable Operating System Interface (POSIX) Base Specifications, Issue 7"</span>, <span class="refContent">IEEE 9945-2009</span>, <span>&lt;<a href="http://standards.ieee.org/findstds/standard/9945-2009.html">http://standards.ieee.org/findstds/standard/9945-2009.html</a>&gt;</span>
+</dd>
+<dt id="LS00-en">[LS00]</dt>
+<dd class="break">
+<span class="refAuthor">Ludwig, R.</span> and <span class="refAuthor">K. Sklower</span>, <span></span><span class="refTitle">"The Eifel retransmission timer"</span>, <span class="refContent">ACM SIGCOMM Comput. Commun. Rev., 30(3)</span>, <span class="seriesInfo">DOI 10.1145/382179.383014</span>, <time datetime="2000-07" class="refDate">July 2000</time>
+</dd>
+<dt id="P09-en">[P09]</dt>
+<dd class="break">
+<span class="refAuthor">Petlund, A.</span>, <span></span><span class="refTitle">"Improving latency for interactive, thin-stream applications over reliable transport"</span>, <span class="refContent">Unipub PhD Thesis</span>, <time datetime="2009-10" class="refDate">October 2009</time>
+</dd>
+<dt id="PBP09-en">[PBP09]</dt>
+<dd class="break">
+<span class="refAuthor">Petlund, A.</span>, <span class="refAuthor">Beskow, P.</span>, <span class="refAuthor">Pedersen, J.</span>, <span class="refAuthor">Paaby, E.</span>, <span class="refAuthor">Griwodz, C.</span>, and <span class="refAuthor">P. Halvorsen</span>, <span></span><span class="refTitle">"Improving SCTP retransmission delays for time-dependent thin streams"</span>, <span class="refContent">Springer Multimedia Tools and Applications, 45(1-3)</span>, <span class="seriesInfo">DOI 10.1007/s11042-009-0286-8</span>, <time datetime="2009-10" class="refDate">October 2009</time>
+</dd>
+<dt id="PGH06-en">[PGH06]</dt>
+<dd class="break">
+<span class="refAuthor">Pedersen, J.</span>, <span class="refAuthor">Griwodz, C.</span>, and <span class="refAuthor">P. Halvorsen</span>, <span></span><span class="refTitle">"Considerations of SCTP Retransmission Delays for Thin Streams"</span>, <span class="refContent">IEEE LCN 2006</span>, <span class="seriesInfo">DOI 10.1109/LCN.2006.322082</span>, <time datetime="2006-11" class="refDate">November 2006</time>
+</dd>
+<dt id="RFC6458-en">[RFC6458]</dt>
+<dd class="break">
+<span class="refAuthor">Stewart, R.</span>, <span class="refAuthor">Tuexen, M.</span>, <span class="refAuthor">Poon, K.</span>, <span class="refAuthor">Lei, P.</span>, and <span class="refAuthor">V. Yasevich</span>, <span></span><span class="refTitle">"Sockets API Extensions for the Stream Control Transmission Protocol (SCTP)"</span>, <span class="seriesInfo">RFC 6458</span>, <span class="seriesInfo">DOI 10.17487/RFC6458</span>, <time datetime="2011-12" class="refDate">December 2011</time>, <span>&lt;<a href="http://www.rfc-editor.org/info/rfc6458">http://www.rfc-editor.org/info/rfc6458</a>&gt;</span>
+</dd>
+<dt id="RHB15-en">[RHB15]</dt>
+<dd class="break">
+<span class="refAuthor">Rajiullah, M.</span>, <span class="refAuthor">Hurtig, P.</span>, <span class="refAuthor">Brunstrom, A.</span>, <span class="refAuthor">Petlund, A.</span>, and <span class="refAuthor">M. Welzl</span>, <span></span><span class="refTitle">"An Evaluation of Tail Loss Recovery Mechanisms for TCP"</span>, <span class="refContent">ACM SIGCOMM CCR 45 (1)</span>, <span class="seriesInfo">DOI 10.1145/2717646.2717648</span>, <time datetime="2015-01" class="refDate">January 2015</time>
+</dd>
+<dt id="RJ10-en">[RJ10]</dt>
+<dd class="break">
+<span class="refAuthor">Ramachandran, S.</span>, <span></span><span class="refTitle">"Web metrics: Size and number of resources"</span>, <time datetime="2010-05" class="refDate">May 2010</time>, <span>&lt;<a href="https://goo.gl/0a6Q9A">https://goo.gl/0a6Q9A</a>&gt;</span>
+</dd>
+<dt id="TLP-en">[TLP]</dt>
+<dd class="break">
+<span class="refAuthor">Dukkipati, N.</span>, <span class="refAuthor">Cardwell, N.</span>, <span class="refAuthor">Cheng, Y.</span>, and <span class="refAuthor">M. Mathis</span>, <span></span><span class="refTitle">"Tail Loss Probe (TLP): An Algorithm for Fast Recovery of Tail Losses"</span>, <span class="refContent">Work in Progress</span>, <span class="seriesInfo">Internet-Draft draft-dukkipati-tcpm-tcp-loss-probe-01</span>, <time datetime="2013-02" class="refDate">February 2013</time>
+</dd>
+</dl></section></section></div>
+<div lang="ja" class="col"><section><h2 id="name-references-ja" lang="ja">
+<span id="section-9-ja"></span><a href="#name-references-ja" class="section-name selfRef">参考文献</a>
+      </h2>
+<section><h3 id="name-normative-references-ja" lang="ja">
+<span id="section-9.1-ja"></span><a href="#name-normative-references-ja" class="section-name selfRef">引用規格</a>
+        </h3>
+<dl class="references">
+<dt id="RFC1122-ja">[RFC1122]</dt>
+<dd class="break">
+<span class="refAuthor">Braden, R., Ed.</span>, <span></span><span class="refTitle">"Requirements for Internet Hosts - Communication Layers"</span>, <span class="seriesInfo">STD 3</span>, <span class="seriesInfo">RFC 1122</span>, <span class="seriesInfo">DOI 10.17487/RFC1122</span>, <time datetime="1989-10" class="refDate">October 1989</time>, <span>&lt;<a href="http://www.rfc-editor.org/info/rfc1122">http://www.rfc-editor.org/info/rfc1122</a>&gt;</span>
+</dd>
+<dt id="RFC2119-ja">[RFC2119]</dt>
+<dd class="break">
+<span class="refAuthor">Bradner, S.</span>, <span></span><span class="refTitle">"Key words for use in RFCs to Indicate Requirement Levels"</span>, <span class="seriesInfo">BCP 14</span>, <span class="seriesInfo">RFC 2119</span>, <span class="seriesInfo">DOI 10.17487/RFC2119</span>, <time datetime="1997-03" class="refDate">March 1997</time>, <span>&lt;<a href="http://www.rfc-editor.org/info/rfc2119">http://www.rfc-editor.org/info/rfc2119</a>&gt;</span>
+</dd>
+<dt id="RFC3042-ja">[RFC3042]</dt>
+<dd class="break">
+<span class="refAuthor">Allman, M.</span>, <span class="refAuthor">Balakrishnan, H.</span>, and <span class="refAuthor">S. Floyd</span>, <span></span><span class="refTitle">"Enhancing TCP's Loss Recovery Using Limited Transmit"</span>, <span class="seriesInfo">RFC 3042</span>, <span class="seriesInfo">DOI 10.17487/RFC3042</span>, <time datetime="2001-01" class="refDate">January 2001</time>, <span>&lt;<a href="http://www.rfc-editor.org/info/rfc3042">http://www.rfc-editor.org/info/rfc3042</a>&gt;</span>
+</dd>
+<dt id="RFC3522-ja">[RFC3522]</dt>
+<dd class="break">
+<span class="refAuthor">Ludwig, R.</span> and <span class="refAuthor">M. Meyer</span>, <span></span><span class="refTitle">"The Eifel Detection Algorithm for TCP"</span>, <span class="seriesInfo">RFC 3522</span>, <span class="seriesInfo">DOI 10.17487/RFC3522</span>, <time datetime="2003-04" class="refDate">April 2003</time>, <span>&lt;<a href="http://www.rfc-editor.org/info/rfc3522">http://www.rfc-editor.org/info/rfc3522</a>&gt;</span>
+</dd>
+<dt id="RFC3708-ja">[RFC3708]</dt>
+<dd class="break">
+<span class="refAuthor">Blanton, E.</span> and <span class="refAuthor">M. Allman</span>, <span></span><span class="refTitle">"Using TCP Duplicate Selective Acknowledgement (DSACKs) and Stream Control Transmission Protocol (SCTP) Duplicate Transmission Sequence Numbers (TSNs) to Detect Spurious Retransmissions"</span>, <span class="seriesInfo">RFC 3708</span>, <span class="seriesInfo">DOI 10.17487/RFC3708</span>, <time datetime="2004-02" class="refDate">February 2004</time>, <span>&lt;<a href="http://www.rfc-editor.org/info/rfc3708">http://www.rfc-editor.org/info/rfc3708</a>&gt;</span>
+</dd>
+<dt id="RFC4015-ja">[RFC4015]</dt>
+<dd class="break">
+<span class="refAuthor">Ludwig, R.</span> and <span class="refAuthor">A. Gurtov</span>, <span></span><span class="refTitle">"The Eifel Response Algorithm for TCP"</span>, <span class="seriesInfo">RFC 4015</span>, <span class="seriesInfo">DOI 10.17487/RFC4015</span>, <time datetime="2005-02" class="refDate">February 2005</time>, <span>&lt;<a href="http://www.rfc-editor.org/info/rfc4015">http://www.rfc-editor.org/info/rfc4015</a>&gt;</span>
+</dd>
+<dt id="RFC4960-ja">[RFC4960]</dt>
+<dd class="break">
+<span class="refAuthor">Stewart, R., Ed.</span>, <span></span><span class="refTitle">"Stream Control Transmission Protocol"</span>, <span class="seriesInfo">RFC 4960</span>, <span class="seriesInfo">DOI 10.17487/RFC4960</span>, <time datetime="2007-09" class="refDate">September 2007</time>, <span>&lt;<a href="http://www.rfc-editor.org/info/rfc4960">http://www.rfc-editor.org/info/rfc4960</a>&gt;</span>
+</dd>
+<dt id="RFC5681-ja">[RFC5681]</dt>
+<dd class="break">
+<span class="refAuthor">Allman, M.</span>, <span class="refAuthor">Paxson, V.</span>, and <span class="refAuthor">E. Blanton</span>, <span></span><span class="refTitle">"TCP Congestion Control"</span>, <span class="seriesInfo">RFC 5681</span>, <span class="seriesInfo">DOI 10.17487/RFC5681</span>, <time datetime="2009-09" class="refDate">September 2009</time>, <span>&lt;<a href="http://www.rfc-editor.org/info/rfc5681">http://www.rfc-editor.org/info/rfc5681</a>&gt;</span>
+</dd>
+<dt id="RFC5682-ja">[RFC5682]</dt>
+<dd class="break">
+<span class="refAuthor">Sarolahti, P.</span>, <span class="refAuthor">Kojo, M.</span>, <span class="refAuthor">Yamamoto, K.</span>, and <span class="refAuthor">M. Hata</span>, <span></span><span class="refTitle">"Forward RTO-Recovery (F-RTO): An Algorithm for Detecting Spurious Retransmission Timeouts with TCP"</span>, <span class="seriesInfo">RFC 5682</span>, <span class="seriesInfo">DOI 10.17487/RFC5682</span>, <time datetime="2009-09" class="refDate">September 2009</time>, <span>&lt;<a href="http://www.rfc-editor.org/info/rfc5682">http://www.rfc-editor.org/info/rfc5682</a>&gt;</span>
+</dd>
+<dt id="RFC5827-ja">[RFC5827]</dt>
+<dd class="break">
+<span class="refAuthor">Allman, M.</span>, <span class="refAuthor">Avrachenkov, K.</span>, <span class="refAuthor">Ayesta, U.</span>, <span class="refAuthor">Blanton, J.</span>, and <span class="refAuthor">P. Hurtig</span>, <span></span><span class="refTitle">"Early Retransmit for TCP and Stream Control Transmission Protocol (SCTP)"</span>, <span class="seriesInfo">RFC 5827</span>, <span class="seriesInfo">DOI 10.17487/RFC5827</span>, <time datetime="2010-05" class="refDate">May 2010</time>, <span>&lt;<a href="http://www.rfc-editor.org/info/rfc5827">http://www.rfc-editor.org/info/rfc5827</a>&gt;</span>
+</dd>
+<dt id="RFC6298-ja">[RFC6298]</dt>
+<dd class="break">
+<span class="refAuthor">Paxson, V.</span>, <span class="refAuthor">Allman, M.</span>, <span class="refAuthor">Chu, J.</span>, and <span class="refAuthor">M. Sargent</span>, <span></span><span class="refTitle">"Computing TCP's Retransmission Timer"</span>, <span class="seriesInfo">RFC 6298</span>, <span class="seriesInfo">DOI 10.17487/RFC6298</span>, <time datetime="2011-06" class="refDate">June 2011</time>, <span>&lt;<a href="http://www.rfc-editor.org/info/rfc6298">http://www.rfc-editor.org/info/rfc6298</a>&gt;</span>
+</dd>
+</dl></section><section><h3 id="name-informative-references-ja" lang="ja">
+<span id="section-9.2-ja"></span><a href="#name-informative-references-ja" class="section-name selfRef">参考文献</a>
+        </h3>
+<dl class="references">
+<dt id="EL04-ja">[EL04]</dt>
+<dd class="break">
+<span class="refAuthor">Ekstroem, H.</span> and <span class="refAuthor">R. Ludwig</span>, <span></span><span class="refTitle">"The Peak-Hopper: A New End-to-End Retransmission Timer for Reliable Unicast Transport"</span>, <span class="refContent">IEEE INFOCOM 2004</span>, <span class="seriesInfo">DOI 10.1109/INFCOM.2004.1354671</span>, <time datetime="2004-03" class="refDate">March 2004</time>
+</dd>
+<dt id="FDT13-ja">[FDT13]</dt>
+<dd class="break">
+<span class="refAuthor">Flach, T.</span>, <span class="refAuthor">Dukkipati, N.</span>, <span class="refAuthor">Terzis, A.</span>, <span class="refAuthor">Raghavan, B.</span>, <span class="refAuthor">Cardwell, N.</span>, <span class="refAuthor">Cheng, Y.</span>, <span class="refAuthor">Jain, A.</span>, <span class="refAuthor">Hao, S.</span>, <span class="refAuthor">Katz-Bassett, E.</span>, and <span class="refAuthor">R. Govindan</span>, <span></span><span class="refTitle">"Reducing Web Latency: the Virtue of Gentle Aggression"</span>, <span class="refContent">Proc. ACM SIGCOMM Conf.</span>, <span class="seriesInfo">DOI 10.1145/2486001.2486014</span>, <time datetime="2013-08" class="refDate">August 2013</time>
+</dd>
+<dt id="HB11-ja">[HB11]</dt>
+<dd class="break">
+<span class="refAuthor">Hurtig, P.</span> and <span class="refAuthor">A. Brunstrom</span>, <span></span><span class="refTitle">"SCTP: designed for timely message delivery?"</span>, <span class="refContent">Springer Telecommunication Systems 47 (3-4)</span>, <span class="seriesInfo">DOI 10.1007/s11235-010-9321-3</span>, <time datetime="2011-08" class="refDate">August 2011</time>
+</dd>
+<dt id="IEEE.9945-ja">[IEEE.9945]</dt>
+<dd class="break">
+<span class="refAuthor">IEEE/ISO/IEC</span>, <span></span><span class="refTitle">"International Standard - Information technology Portable Operating System Interface (POSIX) Base Specifications, Issue 7"</span>, <span class="refContent">IEEE 9945-2009</span>, <span>&lt;<a href="http://standards.ieee.org/findstds/standard/9945-2009.html">http://standards.ieee.org/findstds/standard/9945-2009.html</a>&gt;</span>
+</dd>
+<dt id="LS00-ja">[LS00]</dt>
+<dd class="break">
+<span class="refAuthor">Ludwig, R.</span> and <span class="refAuthor">K. Sklower</span>, <span></span><span class="refTitle">"The Eifel retransmission timer"</span>, <span class="refContent">ACM SIGCOMM Comput. Commun. Rev., 30(3)</span>, <span class="seriesInfo">DOI 10.1145/382179.383014</span>, <time datetime="2000-07" class="refDate">July 2000</time>
+</dd>
+<dt id="P09-ja">[P09]</dt>
+<dd class="break">
+<span class="refAuthor">Petlund, A.</span>, <span></span><span class="refTitle">"Improving latency for interactive, thin-stream applications over reliable transport"</span>, <span class="refContent">Unipub PhD Thesis</span>, <time datetime="2009-10" class="refDate">October 2009</time>
+</dd>
+<dt id="PBP09-ja">[PBP09]</dt>
+<dd class="break">
+<span class="refAuthor">Petlund, A.</span>, <span class="refAuthor">Beskow, P.</span>, <span class="refAuthor">Pedersen, J.</span>, <span class="refAuthor">Paaby, E.</span>, <span class="refAuthor">Griwodz, C.</span>, and <span class="refAuthor">P. Halvorsen</span>, <span></span><span class="refTitle">"Improving SCTP retransmission delays for time-dependent thin streams"</span>, <span class="refContent">Springer Multimedia Tools and Applications, 45(1-3)</span>, <span class="seriesInfo">DOI 10.1007/s11042-009-0286-8</span>, <time datetime="2009-10" class="refDate">October 2009</time>
+</dd>
+<dt id="PGH06-ja">[PGH06]</dt>
+<dd class="break">
+<span class="refAuthor">Pedersen, J.</span>, <span class="refAuthor">Griwodz, C.</span>, and <span class="refAuthor">P. Halvorsen</span>, <span></span><span class="refTitle">"Considerations of SCTP Retransmission Delays for Thin Streams"</span>, <span class="refContent">IEEE LCN 2006</span>, <span class="seriesInfo">DOI 10.1109/LCN.2006.322082</span>, <time datetime="2006-11" class="refDate">November 2006</time>
+</dd>
+<dt id="RFC6458-ja">[RFC6458]</dt>
+<dd class="break">
+<span class="refAuthor">Stewart, R.</span>, <span class="refAuthor">Tuexen, M.</span>, <span class="refAuthor">Poon, K.</span>, <span class="refAuthor">Lei, P.</span>, and <span class="refAuthor">V. Yasevich</span>, <span></span><span class="refTitle">"Sockets API Extensions for the Stream Control Transmission Protocol (SCTP)"</span>, <span class="seriesInfo">RFC 6458</span>, <span class="seriesInfo">DOI 10.17487/RFC6458</span>, <time datetime="2011-12" class="refDate">December 2011</time>, <span>&lt;<a href="http://www.rfc-editor.org/info/rfc6458">http://www.rfc-editor.org/info/rfc6458</a>&gt;</span>
+</dd>
+<dt id="RHB15-ja">[RHB15]</dt>
+<dd class="break">
+<span class="refAuthor">Rajiullah, M.</span>, <span class="refAuthor">Hurtig, P.</span>, <span class="refAuthor">Brunstrom, A.</span>, <span class="refAuthor">Petlund, A.</span>, and <span class="refAuthor">M. Welzl</span>, <span></span><span class="refTitle">"An Evaluation of Tail Loss Recovery Mechanisms for TCP"</span>, <span class="refContent">ACM SIGCOMM CCR 45 (1)</span>, <span class="seriesInfo">DOI 10.1145/2717646.2717648</span>, <time datetime="2015-01" class="refDate">January 2015</time>
+</dd>
+<dt id="RJ10-ja">[RJ10]</dt>
+<dd class="break">
+<span class="refAuthor">Ramachandran, S.</span>, <span></span><span class="refTitle">"Web metrics: Size and number of resources"</span>, <time datetime="2010-05" class="refDate">May 2010</time>, <span>&lt;<a href="https://goo.gl/0a6Q9A">https://goo.gl/0a6Q9A</a>&gt;</span>
+</dd>
+<dt id="TLP-ja">[TLP]</dt>
+<dd class="break">
+<span class="refAuthor">Dukkipati, N.</span>, <span class="refAuthor">Cardwell, N.</span>, <span class="refAuthor">Cheng, Y.</span>, and <span class="refAuthor">M. Mathis</span>, <span></span><span class="refTitle">"Tail Loss Probe (TLP): An Algorithm for Fast Recovery of Tail Losses"</span>, <span class="refContent">Work in Progress</span>, <span class="seriesInfo">Internet-Draft draft-dukkipati-tcpm-tcp-loss-probe-01</span>, <time datetime="2013-02" class="refDate">February 2013</time>
+</dd>
+</dl></section></section></div>
+</div>
+<section><span id="appendix-A"></span><span id="acknowledgements-en"></span><span id="acknowledgements-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-acknowledgements-en" lang="en">
+<span id="section-appendix.a-en"></span><a href="#name-acknowledgements-en" class="section-name selfRef">Acknowledgements</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-acknowledgements-ja" lang="ja">
+<span id="section-appendix.a-ja"></span><a href="#name-acknowledgements-ja" class="section-name selfRef">謝辞</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-appendix.a-1-en">The authors wish to thank Michael Tuexen for contributing the SCTP
+Socket API considerations and Godred Fairhurst, Yuchung Cheng, Mark
+Allman, Anantha Ramaiah, Richard Scheffenegger, Nicolas Kuhn,
+Alexander Zimmermann, and Michael Scharf for commenting on the
+document and the ideas behind it.</p></div>
+<div lang="ja" class="col"><p id="section-appendix.a-1-ja">著者らは、SCTPソケットAPIに関する考慮事項を寄稿してくれたMichael Tuexen、およびこの文書とその背後にあるアイデアについてコメントをくれたGodred Fairhurst、Yuchung Cheng、Mark Allman、Anantha Ramaiah、Richard Scheffenegger、Nicolas Kuhn、Alexander Zimmermann、Michael Scharfに感謝します。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-appendix.a-2-en">All the authors are supported by RITE (<span><a href="http://riteproject.eu/" class="eref">http://riteproject.eu/</a>), a
+research project (ICT-317700) funded by the European Community under
+its Seventh Framework Program.  The views expressed here are those of
+the author(s) only.  The European Commission is not liable for any
+use that may be made of the information in this document.</span></p></div>
+<div lang="ja" class="col"><p id="section-appendix.a-2-ja">著者全員は、欧州共同体の第7次研究枠組み計画（Seventh Framework Program）のもとで資金提供を受けた研究プロジェクト（ICT-317700）であるRITE（<span><a href="http://riteproject.eu/" class="eref">http://riteproject.eu/</a>）の支援を受けています。ここで述べられている見解は著者のみのものです。欧州委員会は、この文書の情報のいかなる利用についても責任を負いません。</span></p></div>
+</div></section><section><span id="appendix-B"></span><span id="authors-addresses-en"></span><span id="authors-addresses-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-authors-addresses-en" lang="en">
+<span id="section-appendix.b-en"></span><a href="#name-authors-addresses-en" class="section-name selfRef">Authors' Addresses</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-authors-addresses-ja" lang="ja">
+<span id="section-appendix.b-ja"></span><a href="#name-authors-addresses-ja" class="section-name selfRef">著者の連絡先</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col">
+<address>
+<div class="author-name">Per Hurtig</div>
+<div class="author-org">Karlstad University</div>
+<div class="author-postal"><span class="street-address">Universitetsgatan 2</span></div>
+<div class="author-postal">
+<span class="locality">Karlstad</span> <span class="postal-code">651 88</span>
+</div>
+<div class="author-postal"><span class="country-name">Sweden</span></div>
+<div class="author-phone">
+<span>Phone:</span> <a href="tel:+46547002335">+46 54 700 23 35</a>
+</div>
+<div class="author-email"><a href="mailto:per.hurtig@kau.se">per.hurtig@kau.se</a></div>
+</address>
+      </div>
+<div lang="ja" class="col">
+<address>
+<div class="author-name">Per Hurtig</div>
+<div class="author-org">Karlstad University</div>
+<div class="author-postal"><span class="street-address">Universitetsgatan 2</span></div>
+<div class="author-postal">
+<span class="locality">Karlstad</span> <span class="postal-code">651 88</span>
+</div>
+<div class="author-postal"><span class="country-name">Sweden</span></div>
+<div class="author-phone">
+<span>Phone:</span> <a href="tel:+46547002335">+46 54 700 23 35</a>
+</div>
+<div class="author-email"><a href="mailto:per.hurtig@kau.se">per.hurtig@kau.se</a></div>
+</address>
+      </div>
+</div>
+<div class="row">
+<div lang="en" class="col">
+<address>
+<div class="author-name">Anna Brunstrom</div>
+<div class="author-org">Karlstad University</div>
+<div class="author-postal"><span class="street-address">Universitetsgatan 2</span></div>
+<div class="author-postal">
+<span class="locality">Karlstad</span> <span class="postal-code">651 88</span>
+</div>
+<div class="author-postal"><span class="country-name">Sweden</span></div>
+<div class="author-phone">
+<span>Phone:</span> <a href="tel:+46547001795">+46 54 700 17 95</a>
+</div>
+<div class="author-email"><a href="mailto:anna.brunstrom@kau.se">anna.brunstrom@kau.se</a></div>
+</address>
+      </div>
+<div lang="ja" class="col">
+<address>
+<div class="author-name">Anna Brunstrom</div>
+<div class="author-org">Karlstad University</div>
+<div class="author-postal"><span class="street-address">Universitetsgatan 2</span></div>
+<div class="author-postal">
+<span class="locality">Karlstad</span> <span class="postal-code">651 88</span>
+</div>
+<div class="author-postal"><span class="country-name">Sweden</span></div>
+<div class="author-phone">
+<span>Phone:</span> <a href="tel:+46547001795">+46 54 700 17 95</a>
+</div>
+<div class="author-email"><a href="mailto:anna.brunstrom@kau.se">anna.brunstrom@kau.se</a></div>
+</address>
+      </div>
+</div>
+<div class="row">
+<div lang="en" class="col">
+<address>
+<div class="author-name">Andreas Petlund</div>
+<div class="author-org">Simula Research Laboratory AS</div>
+<div class="author-postal"><span class="street-address">P.O. Box 134</span></div>
+<div class="author-postal">
+<span class="locality">Lysaker</span> <span class="postal-code">1325</span>
+</div>
+<div class="author-postal"><span class="country-name">Norway</span></div>
+<div class="author-phone">
+<span>Phone:</span> <a href="tel:+4767828200">+47 67 82 82 00</a>
+</div>
+<div class="author-email"><a href="mailto:apetlund@simula.no">apetlund@simula.no</a></div>
+</address>
+      </div>
+<div lang="ja" class="col">
+<address>
+<div class="author-name">Andreas Petlund</div>
+<div class="author-org">Simula Research Laboratory AS</div>
+<div class="author-postal"><span class="street-address">P.O. Box 134</span></div>
+<div class="author-postal">
+<span class="locality">Lysaker</span> <span class="postal-code">1325</span>
+</div>
+<div class="author-postal"><span class="country-name">Norway</span></div>
+<div class="author-phone">
+<span>Phone:</span> <a href="tel:+4767828200">+47 67 82 82 00</a>
+</div>
+<div class="author-email"><a href="mailto:apetlund@simula.no">apetlund@simula.no</a></div>
+</address>
+      </div>
+</div>
+<div class="row">
+<div lang="en" class="col">
+<address>
+<div class="author-name">Michael Welzl</div>
+<div class="author-org">University of Oslo</div>
+<div class="author-postal"><span class="street-address">PO Box 1080 Blindern</span></div>
+<div class="author-postal">
+<span class="locality">Oslo</span> <span class="postal-code">N-0316</span>
+</div>
+<div class="author-postal"><span class="country-name">Norway</span></div>
+<div class="author-phone">
+<span>Phone:</span> <a href="tel:+4722852420">+47 22 85 24 20</a>
+</div>
+<div class="author-email"><a href="mailto:michawe@ifi.uio.no">michawe@ifi.uio.no</a></div>
+</address>
+    </div>
+<div lang="ja" class="col">
+<address>
+<div class="author-name">Michael Welzl</div>
+<div class="author-org">University of Oslo</div>
+<div class="author-postal"><span class="street-address">PO Box 1080 Blindern</span></div>
+<div class="author-postal">
+<span class="locality">Oslo</span> <span class="postal-code">N-0316</span>
+</div>
+<div class="author-postal"><span class="country-name">Norway</span></div>
+<div class="author-phone">
+<span>Phone:</span> <a href="tel:+4722852420">+47 22 85 24 20</a>
+</div>
+<div class="author-email"><a href="mailto:michawe@ifi.uio.no">michawe@ifi.uio.no</a></div>
+</address>
+    </div>
+</div></section>
+</body>
+</html>

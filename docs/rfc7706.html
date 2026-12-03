@@ -1,0 +1,957 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="initial-scale=1.0">
+<title>RFC 7706: ループバック上でルートサーバーを動かすことによるルートサーバーへのアクセス時間の短縮（日本語訳）</title>
+<link rel="stylesheet" href="xml2rfc-ja.css">
+</head>
+<body>
+<nav id="site-nav"><a href="index.html">RFC日本語訳の一覧</a></nav><div id="external-metadata">
+<dl id="external-updates">
+<dt>ステータス:</dt>
+<dd>INFORMATIONAL</dd>
+<dt>発行日:</dt>
+<dd><time datetime="2015-11">2015年11月</time></dd>
+<dt>原文:</dt>
+<dd><a href="https://www.rfc-editor.org/rfc/rfc7706.html">RFC 7706</a></dd>
+<dt>その他の情報:</dt>
+<dd>
+<a href="https://datatracker.ietf.org/doc/rfc7706">Datatracker</a>|<a href="https://www.rfc-editor.org/info/rfc7706">Info page</a>
+</dd>
+</dl>
+<div id="obsoleted-by">このRFCは廃止されました。後継は<a href="rfc8806.html">RFC8806</a>です。</div>
+</div>
+<div class="row">
+<div lang="en" class="col">
+<span></span><h1 id="rfcnum-en">RFC 7706</h1>
+<h1 id="title-en">Decreasing Access Time to Root Servers by Running One on Loopback</h1>
+</div>
+<div lang="ja" class="col">
+<span></span><h1 id="rfcnum-ja">RFC 7706</h1>
+<h1 id="title-ja">ループバック上でルートサーバーを動かすことによるルートサーバーへのアクセス時間の短縮</h1>
+</div>
+</div>
+<div class="row">
+<div lang="en" class="col"><h2>Abstract</h2></div>
+<div lang="ja" class="col"><h2>概要</h2></div>
+</div>
+<section><div class="row">
+<div lang="en" class="col"><p id="section-abstract-1-en">Some DNS recursive resolvers have longer-than-desired round-trip
+times to the closest DNS root server.  Some DNS recursive resolver
+operators want to prevent snooping of requests sent to DNS root
+servers by third parties.  Such resolvers can greatly decrease the
+round-trip time and prevent observation of requests by running a copy
+of the full root zone on a loopback address (such as 127.0.0.1).
+This document shows how to start and maintain such a copy of the root
+zone that does not pose a threat to other users of the DNS, at the
+cost of adding some operational fragility for the operator.</p></div>
+<div lang="ja" class="col"><p id="section-abstract-1-ja">一部のDNS再帰リゾルバーは、最も近いDNSルートサーバーまでのラウンドトリップ時間が望ましい値より長くなっています。また、一部のDNS再帰リゾルバーの運用者は、DNSルートサーバーに送られるリクエストを第三者に盗聴されることを防ぎたいと考えています。このようなリゾルバーは、ルートゾーン全体のコピーをループバックアドレス（127.0.0.1など）上で動かすことにより、ラウンドトリップ時間を大幅に短縮し、リクエストの観測を防ぐことができます。この文書では、DNSの他の利用者に脅威を与えないような、ルートゾーンのコピーを開始して維持する方法を示します。ただし、その代償として、運用者にとっての運用上の脆さがいくらか増えます。</p></div>
+</div></section><section><span id="section-boilerplate.1"></span><span id="status-of-memo-en"></span><span id="status-of-memo-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-status-of-this-memo-en" lang="en">
+<span id="section-boilerplate.1-en"></span><a href="#name-status-of-this-memo-en" class="section-name selfRef">Status of This Memo</a>
+        </h2></div>
+<div lang="ja" class="col"><h2 id="name-status-of-this-memo-ja" lang="ja">
+<span id="section-boilerplate.1-ja"></span><a href="#name-status-of-this-memo-ja" class="section-name selfRef">このメモのステータス</a>
+        </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-boilerplate.1.1-en">This document is not an Internet Standards Track specification; it is
+published for informational purposes.</p></div>
+<div lang="ja" class="col"><p id="section-boilerplate.1.1-ja">この文書はインターネット標準化過程（Internet Standards Track）の仕様ではなく、情報提供のために公開されています。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-boilerplate.1.2-en">This document is a product of the Internet Engineering Task Force
+(IETF).  It represents the consensus of the IETF community.  It has
+received public review and has been approved for publication by the
+Internet Engineering Steering Group (IESG).  Not all documents
+approved by the IESG are a candidate for any level of Internet
+Standard; see Section 2 of RFC 5741.</p></div>
+<div lang="ja" class="col"><p id="section-boilerplate.1.2-ja">この文書は、インターネット技術タスクフォース（IETF）の成果物です。この文書は、IETFコミュニティーのコンセンサスを代表するものです。この文書は公開レビューを受けており、インターネット技術運営グループ（IESG）により発行が承認されています。IESGによって承認された文書のすべてが、いずれかのレベルのインターネット標準の候補となるわけではありません。RFC 5741のセクション2を参照してください。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-boilerplate.1.3-en">Information about the current status of this document, any errata,
+and how to provide feedback on it may be obtained at
+http://www.rfc-editor.org/info/rfc7706.</p></div>
+<div lang="ja" class="col"><p id="section-boilerplate.1.3-ja">この文書の現在の状態、正誤表、それに対するフィードバックの提供方法に関する情報は、http://www.rfc-editor.org/info/rfc7706で入手できます。</p></div>
+</div></section><section><span id="section-boilerplate.2"></span><span id="copyright-en"></span><span id="copyright-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-copyright-notice-en" lang="en">
+<span id="section-boilerplate.2-en"></span><a href="#name-copyright-notice-en" class="section-name selfRef">Copyright Notice</a>
+        </h2></div>
+<div lang="ja" class="col"><h2 id="name-copyright-notice-ja" lang="ja">
+<span id="section-boilerplate.2-ja"></span><a href="#name-copyright-notice-ja" class="section-name selfRef">著作権表示</a>
+        </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-boilerplate.2-1-en">Copyright (c) 2015 IETF Trust and the persons identified as the
+document authors.  All rights reserved.</p></div>
+<div lang="ja" class="col"><p id="section-boilerplate.2-1-ja">Copyright (c) 2015 IETF Trust and the persons identified as the
+document authors.  All rights reserved.</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-boilerplate.2-2-en">This document is subject to BCP 78 and the IETF Trust's Legal
+Provisions Relating to IETF Documents
+(http://trustee.ietf.org/license-info) in effect on the date of
+publication of this document.  Please review these documents
+carefully, as they describe your rights and restrictions with respect
+to this document.  Code Components extracted from this document must
+include Simplified BSD License text as described in Section 4.e of
+the Trust Legal Provisions and are provided without warranty as
+described in the Simplified BSD License.</p></div>
+<div lang="ja" class="col"><p id="section-boilerplate.2-2-ja">この文書は、この文書の発行日に有効なBCP 78およびIETFトラストのIETF文書に関する法的規定（http://trustee.ietf.org/license-info）に従うものとします。これらの文書は、この文書に関するあなたの権利と制限を記述しているので、注意深く確認してください。この文書から抽出されたコードコンポーネントには、Trust Legal Provisionsのセクション4.eに記載されているように、Simplified BSD Licenseのテキストを含める必要があり、Simplified BSD Licenseに記載されているように保証なしで提供されます。</p></div>
+</div></section><section><span id="section-toc.1"></span><span id="toc-en"></span><span id="toc-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-table-of-contents-en" lang="en">
+<span id="section-toc.1-en"></span><a href="#name-table-of-contents-en" class="section-name selfRef">Table of Contents</a>
+        </h2></div>
+<div lang="ja" class="col"><h2 id="name-table-of-contents-ja" lang="ja">
+<span id="section-toc.1-ja"></span><a href="#name-table-of-contents-ja" class="section-name selfRef">目次</a>
+        </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><ul class="empty bare compact" style="padding-left: 1em" id="section-toc.1-1-en">
+<li id="section-toc.1-1.1-en">
+            <p id="section-toc.1-1.1.1-en"><a href="#section-1-en">1</a>.  <a href="#name-introduction-en">Introduction</a></p>
+<ul class="empty bare compact" style="padding-left: 1em" id="section-toc.1-1.1.2-en">
+<li>
+              <p id="section-toc.1-1.1.1.1-en"><a href="#section-1.1-en">1.1</a>.  <a href="#name-requirements-notation-en">Requirements Notation</a></p>
+</li>
+            </ul>
+</li>
+          <li id="section-toc.1-1.2-en">
+            <p id="section-toc.1-1.2.1-en"><a href="#section-2-en">2</a>.  <a href="#name-requirements-en">Requirements</a></p>
+</li>
+          <li id="section-toc.1-1.3-en">
+            <p id="section-toc.1-1.3.1-en"><a href="#section-3-en">3</a>.  <a href="#name-operation-of-the-root-zone-on-the-loopback-address-en">Operation of the Root Zone on the Loopback Address</a></p>
+</li>
+          <li id="section-toc.1-1.4-en">
+            <p id="section-toc.1-1.4.1-en"><a href="#section-4-en">4</a>.  <a href="#name-using-the-root-zone-server-on-the-loopback-address-en">Using the Root Zone Server on the Loopback Address</a></p>
+</li>
+          <li id="section-toc.1-1.5-en">
+            <p id="section-toc.1-1.5.1-en"><a href="#section-5-en">5</a>.  <a href="#name-security-considerations-en">Security Considerations</a></p>
+</li>
+          <li id="section-toc.1-1.6-en">
+            <p id="section-toc.1-1.6.1-en"><a href="#section-6-en">6</a>.  <a href="#name-references-en">References</a></p>
+<ul class="empty bare compact" style="padding-left: 1em">
+<li>
+              <p id="section-toc.1-1.6.1.1-en"><a href="#section-6.1-en">6.1</a>.  <a href="#name-normative-references-en">Normative References</a></p>
+</li>
+            <li id="section-toc.1-1.6.2-en">
+              <p id="section-toc.1-1.6.2.1-en"><a href="#section-6.2-en">6.2</a>.  <a href="#name-informative-references-en">Informative References</a></p>
+</li>
+            </ul>
+</li>
+          <li id="section-toc.1-1.A-en">
+            <p id="section-toc.1-1.A.1-en"><a href="#section-appendix.a-en">Appendix A</a>.  <a href="#name-current-sources-of-the-root-zone-en">Current Sources of the Root Zone</a></p>
+</li>
+          <li id="section-toc.1-1.B-en">
+            <p id="section-toc.1-1.B.1-en"><a href="#section-appendix.b-en">Appendix B</a>.  <a href="#name-example-configurations-of-common-implementations-en">Example Configurations of Common Implementations</a></p>
+<ul class="empty bare compact" style="padding-left: 1em">
+<li>
+              <p id="section-toc.1-1.B.1.1-en"><a href="#section-b.1-en">B.1</a>.  <a href="#name-example-configuration:-bind-9.9-en">Example Configuration: BIND 9.9</a></p>
+</li>
+            <li id="section-toc.1-1.B.2-en">
+              <p id="section-toc.1-1.B.2.1-en"><a href="#section-b.2-en">B.2</a>.  <a href="#name-example-configuration:-unbound-1.4-and-nsd-4-en">Example Configuration: Unbound 1.4 and NSD 4</a></p>
+</li>
+            <li id="section-toc.1-1.B.3-en">
+              <p id="section-toc.1-1.B.3.1-en"><a href="#section-b.3-en">B.3</a>.  <a href="#name-example-configuration:-microsoft-windows-server-2012-en">Example Configuration: Microsoft Windows Server 2012</a></p>
+</li>
+            </ul>
+</li>
+          <li id="section-toc.1-1.C-en">
+            <p id="section-toc.1-1.C.1-en"><a href="#name-acknowledgements-en">Acknowledgements</a></p>
+</li>
+          <li id="section-toc.1-1.D-en">
+            <p id="section-toc.1-1.D.1-en"><a href="#name-authors-addresses-en">Authors' Addresses</a></p>
+</li>
+        </ul></div>
+<div lang="ja" class="col"><ul class="empty bare compact" style="padding-left: 1em" id="section-toc.1-1-ja">
+<li id="section-toc.1-1.1-ja">
+            <p id="section-toc.1-1.1.1-ja"><a href="#section-1-ja">1</a>.  <a href="#name-introduction-ja">はじめに</a></p>
+<ul class="empty bare compact" style="padding-left: 1em" id="section-toc.1-1.1.2-ja">
+<li>
+              <p id="section-toc.1-1.1.1.1-ja"><a href="#section-1.1-ja">1.1</a>.  <a href="#name-requirements-notation-ja">要件の表記</a></p>
+</li>
+            </ul>
+</li>
+          <li id="section-toc.1-1.2-ja">
+            <p id="section-toc.1-1.2.1-ja"><a href="#section-2-ja">2</a>.  <a href="#name-requirements-ja">要件</a></p>
+</li>
+          <li id="section-toc.1-1.3-ja">
+            <p id="section-toc.1-1.3.1-ja"><a href="#section-3-ja">3</a>.  <a href="#name-operation-of-the-root-zone-on-the-loopback-address-ja">ループバックアドレス上でのルートゾーンの運用</a></p>
+</li>
+          <li id="section-toc.1-1.4-ja">
+            <p id="section-toc.1-1.4.1-ja"><a href="#section-4-ja">4</a>.  <a href="#name-using-the-root-zone-server-on-the-loopback-address-ja">ループバックアドレス上のルートゾーンサーバーの利用</a></p>
+</li>
+          <li id="section-toc.1-1.5-ja">
+            <p id="section-toc.1-1.5.1-ja"><a href="#section-5-ja">5</a>.  <a href="#name-security-considerations-ja">セキュリティーに関する考慮事項</a></p>
+</li>
+          <li id="section-toc.1-1.6-ja">
+            <p id="section-toc.1-1.6.1-ja"><a href="#section-6-ja">6</a>.  <a href="#name-references-ja">参考文献</a></p>
+<ul class="empty bare compact" style="padding-left: 1em">
+<li>
+              <p id="section-toc.1-1.6.1.1-ja"><a href="#section-6.1-ja">6.1</a>.  <a href="#name-normative-references-ja">引用規格</a></p>
+</li>
+            <li id="section-toc.1-1.6.2-ja">
+              <p id="section-toc.1-1.6.2.1-ja"><a href="#section-6.2-ja">6.2</a>.  <a href="#name-informative-references-ja">参考文献</a></p>
+</li>
+            </ul>
+</li>
+          <li id="section-toc.1-1.A-ja">
+            <p id="section-toc.1-1.A.1-ja"><a href="#section-appendix.a-ja">付録A</a>.  <a href="#name-current-sources-of-the-root-zone-ja">ルートゾーンの現在の取得元</a></p>
+</li>
+          <li id="section-toc.1-1.B-ja">
+            <p id="section-toc.1-1.B.1-ja"><a href="#section-appendix.b-ja">付録B</a>.  <a href="#name-example-configurations-of-common-implementations-ja">一般的な実装の設定例</a></p>
+<ul class="empty bare compact" style="padding-left: 1em">
+<li>
+              <p id="section-toc.1-1.B.1.1-ja"><a href="#section-b.1-ja">B.1</a>.  <a href="#name-example-configuration:-bind-9.9-ja">設定例：BIND 9.9</a></p>
+</li>
+            <li id="section-toc.1-1.B.2-ja">
+              <p id="section-toc.1-1.B.2.1-ja"><a href="#section-b.2-ja">B.2</a>.  <a href="#name-example-configuration:-unbound-1.4-and-nsd-4-ja">設定例：Unbound 1.4とNSD 4</a></p>
+</li>
+            <li id="section-toc.1-1.B.3-ja">
+              <p id="section-toc.1-1.B.3.1-ja"><a href="#section-b.3-ja">B.3</a>.  <a href="#name-example-configuration:-microsoft-windows-server-2012-ja">設定例：Microsoft Windows Server 2012</a></p>
+</li>
+            </ul>
+</li>
+          <li id="section-toc.1-1.C-ja">
+            <p id="section-toc.1-1.C.1-ja"><a href="#name-acknowledgements-ja">謝辞</a></p>
+</li>
+          <li id="section-toc.1-1.D-ja">
+            <p id="section-toc.1-1.D.1-ja"><a href="#name-authors-addresses-ja">著者の連絡先</a></p>
+</li>
+        </ul></div>
+</div></section><section><span id="section-1"></span><span id="introduction-en"></span><span id="introduction-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-introduction-en" lang="en">
+<a id="section-1-en" href="#section-1-en" class="section-number selfRef">1.</a> <a href="#name-introduction-en" class="section-name selfRef">Introduction</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-introduction-ja" lang="ja">
+<a id="section-1-ja" href="#section-1-ja" class="section-number selfRef">1.</a> <a href="#name-introduction-ja" class="section-name selfRef">はじめに</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-1-1-en">DNS recursive resolvers have to provide answers to all queries from
+their customers, even those for domain names that do not exist.  For
+each queried name that has a top-level domain (TLD) that is not in
+the recursive resolver's cache, the resolver must send a query to a
+root server to get the information for that TLD, or to find out that
+the TLD does not exist.  Typically, the vast majority of queries
+going to the root are for names that do not exist in the root zone,
+and the negative answers are cached for a much shorter period of
+time.  A slow path between the recursive resolver and the closest
+root server has a negative effect on the resolver's customers.</p></div>
+<div lang="ja" class="col"><p id="section-1-1-ja">DNS再帰リゾルバーは、顧客からのすべてのクエリーに、存在しないドメイン名に対するものも含めて、回答を返さなければなりません。クエリーされた名前のトップレベルドメイン（TLD）が再帰リゾルバーのキャッシュにない場合、リゾルバーはそのTLDの情報を得るため、あるいはそのTLDが存在しないことを確かめるために、ルートサーバーにクエリーを送らなければなりません。通常、ルートに送られるクエリーの大多数はルートゾーンに存在しない名前に対するものであり、その否定応答がキャッシュされる期間ははるかに短くなります。再帰リゾルバーと最も近いルートサーバーとの間の経路が遅いと、リゾルバーの顧客に悪影響が生じます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-1-2-en">Recursive resolvers currently send queries for all TLDs that are not
+in their caches to root servers, even though most of those queries
+get answers that are referrals to other servers.  Malicious third
+parties might be able to observe that traffic on the network between
+the recursive resolver and one or more of the DNS roots.</p></div>
+<div lang="ja" class="col"><p id="section-1-2-ja">現在、再帰リゾルバーは、キャッシュにないすべてのTLDについてのクエリーをルートサーバーに送っています。そうしたクエリーのほとんどは、他のサーバーへのリファラルを回答として受け取るだけであるにもかかわらずです。悪意のある第三者は、再帰リゾルバーと1つ以上のDNSルートとの間のネットワーク上で、そのトラフィックを観測できるかもしれません。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-1-3-en">This document describes a method for the operator of a recursive
+resolver to greatly speed these queries and to hide them from
+outsiders.  The basic idea is to create an up-to-date root zone
+server on a loopback address on the same host as the recursive
+server, and use that server when the recursive resolver looks up root
+information.  The recursive resolver validates all responses from the
+root server on the loopback address, just as it would all responses
+from a remote root server.</p></div>
+<div lang="ja" class="col"><p id="section-1-3-ja">この文書では、再帰リゾルバーの運用者がこれらのクエリーを大幅に高速化し、外部の者から隠すための方法を説明します。基本的な考え方は、再帰サーバーと同じホスト上のループバックアドレスに最新のルートゾーンサーバーを作成し、再帰リゾルバーがルートの情報を検索するときにそのサーバーを使うというものです。再帰リゾルバーは、リモートのルートサーバーからのすべての応答を検証するのと同様に、ループバックアドレス上のルートサーバーからのすべての応答を検証します。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-1-4-en">The primary goals of this design are to provide faster negative
+responses to stub resolver queries that contain junk queries, and to
+prevent queries and responses from being visible on the network.
+This design will probably have little effect on getting faster
+positive responses to stub resolver for good queries on TLDs, because
+the data for those zones is usually long-lived and already in the
+cache of the recursive resolver; thus, getting faster positive
+responses is a non-goal of this design.</p></div>
+<div lang="ja" class="col"><p id="section-1-4-ja">この設計の主な目的は、ジャンククエリーを含むスタブリゾルバーのクエリーに対してより速く否定応答を返すことと、クエリーと応答がネットワーク上で見えないようにすることです。この設計は、TLDに対する正当なクエリーについてスタブリゾルバーへの肯定応答を速くすることには、おそらくほとんど効果がありません。そうしたゾーンのデータは通常、長期間有効であり、すでに再帰リゾルバーのキャッシュにあるからです。したがって、肯定応答を速くすることはこの設計の目的ではありません。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-1-5-en">This design explicitly only allows the new root zone server to be run
+on a loopback address, in order to prevent the server from serving
+authoritative answers to any system other than the recursive
+resolver.</p></div>
+<div lang="ja" class="col"><p id="section-1-5-ja">この設計では、新しいルートゾーンサーバーをループバックアドレス上で動かすことだけを明示的に許可しています。これは、そのサーバーが再帰リゾルバー以外のシステムに権威ある回答を提供しないようにするためです。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-1-6-en">It is important to note that the design being described here is not
+considered a "best practice".  In fact, many people feel that it is
+an excessively risky practice because it introduces a new operational
+piece to local DNS operations where there was not one before.  The
+advantages listed above do not come free: if this new system does not
+work correctly, users can get bad data, or the entire recursive
+resolution system might fail in ways that are hard to diagnose.</p></div>
+<div lang="ja" class="col"><p id="section-1-6-ja">ここで説明する設計は「ベストプラクティス」とは考えられていないことに注意することが重要です。実際、多くの人々は、これまで存在しなかった新しい運用上の部品をローカルのDNS運用に持ち込むため、過度にリスクの高い運用方法だと感じています。上に挙げた利点はただで得られるわけではありません。この新しいシステムが正しく動作しないと、ユーザーが誤ったデータを受け取ったり、再帰的な名前解決システム全体が診断の難しい形で失敗したりする可能性があります。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-1-7-en">This design requires the addition of authoritative name server
+software running on the same machine as the recursive resolver.
+Thus, recursive resolver software such as BIND will not need to add
+much new functionality, but recursive resolver software such as
+Unbound will need to be able to talk to an authoritative server (such
+as NSD) running on the same host.</p></div>
+<div lang="ja" class="col"><p id="section-1-7-ja">この設計では、再帰リゾルバーと同じマシン上で動作する権威ネームサーバーソフトウェアを追加する必要があります。したがって、BINDのような再帰リゾルバーソフトウェアでは新しい機能をあまり追加する必要はありませんが、Unboundのような再帰リゾルバーソフトウェアでは、同じホスト上で動作する権威サーバー（NSDなど）と通信できる必要があります。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-1-8-en">Because of the significant operational risks described in this
+document, distributions of recursive DNS servers <span class="bcp14">MUST NOT</span> include
+configuration for the design described here.  It is acceptable to
+point to this document, but not to indicate that this configuration
+is something that should be considered without reading the entire
+document.</p></div>
+<div lang="ja" class="col"><p id="section-1-8-ja">この文書で説明する重大な運用上のリスクのため、再帰DNSサーバーのディストリビューションは、ここで説明する設計のための設定を含めては<span class="bcp14">なりません（MUST NOT）</span>。この文書を参照するよう案内することは構いませんが、この文書全体を読まずにこの設定を検討してよいかのように示すことは許されません。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-1-9-en">A different approach to solving the problems discussed in this
+document is described in <span>[<a href="#AggressiveNSEC-en">AggressiveNSEC</a>]</span>.</p></div>
+<div lang="ja" class="col"><p id="section-1-9-ja">この文書で論じている問題を解決するための別のアプローチが、<span>[<a href="#AggressiveNSEC-ja">AggressiveNSEC</a>]</span>で説明されています。</p></div>
+</div>
+<section><span id="section-1.1"></span><span id="requirements-notation-en"></span><span id="requirements-notation-ja"></span><div class="row">
+<div lang="en" class="col"><h3 id="name-requirements-notation-en" lang="en">
+<a id="section-1.1-en" href="#section-1.1-en" class="section-number selfRef">1.1.</a> <a href="#name-requirements-notation-en" class="section-name selfRef">Requirements Notation</a>
+        </h3></div>
+<div lang="ja" class="col"><h3 id="name-requirements-notation-ja" lang="ja">
+<a id="section-1.1-ja" href="#section-1.1-ja" class="section-number selfRef">1.1.</a> <a href="#name-requirements-notation-ja" class="section-name selfRef">要件の表記</a>
+        </h3></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-1.1-1-en">The key words "<span class="bcp14">MUST</span>", "<span class="bcp14">MUST NOT</span>", "<span class="bcp14">REQUIRED</span>", "<span class="bcp14">SHALL</span>", "<span class="bcp14">SHALL NOT</span>",
+"<span class="bcp14">SHOULD</span>", "<span class="bcp14">SHOULD NOT</span>", "<span class="bcp14">RECOMMENDED</span>", "<span class="bcp14">MAY</span>", and "<span class="bcp14">OPTIONAL</span>" in this
+document are to be interpreted as described in <span>[<a href="#RFC2119-en">RFC2119</a>]</span>.</p></div>
+<div lang="ja" class="col"><p id="section-1.1-1-ja">この文書におけるキーワード「<span class="bcp14">MUST</span>」「<span class="bcp14">MUST NOT</span>」「<span class="bcp14">REQUIRED</span>」「<span class="bcp14">SHALL</span>」「<span class="bcp14">SHALL NOT</span>」「<span class="bcp14">SHOULD</span>」「<span class="bcp14">SHOULD NOT</span>」「<span class="bcp14">RECOMMENDED</span>」「<span class="bcp14">MAY</span>」「<span class="bcp14">OPTIONAL</span>」は、<span>[<a href="#RFC2119-ja">RFC2119</a>]</span>で説明されているように解釈されます。</p></div>
+</div></section></section><section><span id="section-2"></span><span id="requirements-en"></span><span id="requirements-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-requirements-en" lang="en">
+<a id="section-2-en" href="#section-2-en" class="section-number selfRef">2.</a> <a href="#name-requirements-en" class="section-name selfRef">Requirements</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-requirements-ja" lang="ja">
+<a id="section-2-ja" href="#section-2-ja" class="section-number selfRef">2.</a> <a href="#name-requirements-ja" class="section-name selfRef">要件</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-2-1-en">In order to implement the mechanism described in this document:</p></div>
+<div lang="ja" class="col"><p id="section-2-1-ja">この文書で説明する仕組みを実装するには、次のことが必要です。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><ul style="padding-left: 1.5em" id="section-2-2-en">
+<li id="section-2-2.1-en">The system <span class="bcp14">MUST</span> be able to validate a zone with DNSSEC <span>[<a href="#RFC4033-en">RFC4033</a>]</span>.</li>
+        <li id="section-2-2.2-en">The system <span class="bcp14">MUST</span> have an up-to-date copy of the DNS root key.</li>
+        <li id="section-2-2.3-en">The system <span class="bcp14">MUST</span> be able to retrieve a copy of the entire root zone
+(including all DNSSEC-related records).</li>
+        <li id="section-2-2.4-en">The system <span class="bcp14">MUST</span> be able to run an authoritative server on one of
+the IPv4 loopback addresses (that is, an address in the range
+127/8 for IPv4 or ::1 in IPv6).</li>
+      </ul></div>
+<div lang="ja" class="col"><ul style="padding-left: 1.5em" id="section-2-2-ja">
+<li id="section-2-2.1-ja">システムは、DNSSEC <span>[<a href="#RFC4033-ja">RFC4033</a>]</span>を用いてゾーンを検証できなければ<span class="bcp14">なりません（MUST）</span>。</li>
+        <li id="section-2-2.2-ja">システムは、DNSルート鍵の最新のコピーを持た<span class="bcp14">なければなりません（MUST）</span>。</li>
+        <li id="section-2-2.3-ja">システムは、（DNSSEC関連のすべてのレコードを含む）ルートゾーン全体のコピーを取得できなければ<span class="bcp14">なりません（MUST）</span>。</li>
+        <li id="section-2-2.4-ja">システムは、IPv4ループバックアドレスのうちの1つ（つまり、IPv4では127/8の範囲のアドレス、IPv6では::1）で権威サーバーを動かせなければ<span class="bcp14">なりません（MUST）</span>。</li>
+      </ul></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-2-3-en">A corollary of the above list is that authoritative data in the root
+zone used on the local authoritative server <span class="bcp14">MUST</span> be identical to the
+same data in the root zone for the DNS.  It is possible to change the
+unsigned data (the glue records) in the copy of the root zone, but
+such changes could cause problems for the recursive server that
+accesses the local root zone, and therefore any changes to the glue
+records <span class="bcp14">SHOULD NOT</span> be made.</p></div>
+<div lang="ja" class="col"><p id="section-2-3-ja">上の一覧から導かれる帰結として、ローカルの権威サーバーで使われるルートゾーン内の権威データは、DNSのルートゾーン内の同じデータと同一で<span class="bcp14">なければなりません（MUST）</span>。ルートゾーンのコピー内の署名されていないデータ（グルーレコード）を変更することは可能ですが、そのような変更はローカルのルートゾーンにアクセスする再帰サーバーに問題を引き起こす可能性があるため、グルーレコードへの変更は行う<span class="bcp14">べきではありません（SHOULD NOT）</span>。</p></div>
+</div></section><section><span id="section-3"></span><span id="operation-of-the-root-zone-on-the-loopback-address-en"></span><span id="operation-of-the-root-zone-on-the-loopback-address-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-operation-of-the-root-zone-on-the-loopback-address-en" lang="en">
+<a id="section-3-en" href="#section-3-en" class="section-number selfRef">3.</a> <a href="#name-operation-of-the-root-zone-on-the-loopback-address-en" class="section-name selfRef">Operation of the Root Zone on the Loopback Address</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-operation-of-the-root-zone-on-the-loopback-address-ja" lang="ja">
+<a id="section-3-ja" href="#section-3-ja" class="section-number selfRef">3.</a> <a href="#name-operation-of-the-root-zone-on-the-loopback-address-ja" class="section-name selfRef">ループバックアドレス上でのルートゾーンの運用</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3-1-en">The operation of an authoritative server for the root in the system
+described here can be done separately from the operation of the
+recursive resolver.</p></div>
+<div lang="ja" class="col"><p id="section-3-1-ja">ここで説明するシステムにおけるルートの権威サーバーの運用は、再帰リゾルバーの運用とは別に行うことができます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3-2-en">The steps to set up the root zone are:</p></div>
+<div lang="ja" class="col"><p id="section-3-2-ja">ルートゾーンを設定する手順は次のとおりです。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><ol style="padding-left: 2em" id="section-3-3-en">
+<li id="section-3-3.1-en">Retrieve a copy of the root zone.  (See <a href="#section-appendix.a-en">Appendix A</a> for some
+current locations of sources.)</li>
+        <li id="section-3-3.2-en">Start the authoritative server with the root zone on a loopback
+address that is not in use.  For IPv4, this would typically be
+127.0.0.1, but if that address is in use, any address in 127/8 is
+acceptable.  For IPv6, this would be ::1.</li>
+      </ol></div>
+<div lang="ja" class="col"><ol style="padding-left: 2em" id="section-3-3-ja">
+<li id="section-3-3.1-ja">ルートゾーンのコピーを取得します（現在の取得元のいくつかについては<a href="#section-appendix.a-ja">付録A</a>を参照してください）。</li>
+        <li id="section-3-3.2-ja">使われていないループバックアドレス上で、ルートゾーンを持たせた権威サーバーを起動します。IPv4では通常127.0.0.1になりますが、そのアドレスが使われている場合は、127/8の範囲のどのアドレスでも構いません。IPv6では::1になります。</li>
+      </ol></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3-4-en">The contents of the root zone <span class="bcp14">MUST</span> be refreshed using the timers from
+the SOA record in the root zone, as described in <span>[<a href="#RFC1035-en">RFC1035</a>]</span>.  This
+inherently means that the contents of the local root zone will likely
+be a little behind those of the global root servers because those
+servers are updated when triggered by NOTIFY messages.  If the
+contents of the zone cannot be refreshed before the expire time, the
+server <span class="bcp14">MUST</span> return a SERVFAIL error response for all queries until
+the zone can be successfully be set up again.</p></div>
+<div lang="ja" class="col"><p id="section-3-4-ja"><span>[<a href="#RFC1035-ja">RFC1035</a>]</span>で説明されているように、ルートゾーンの内容は、ルートゾーンのSOAレコードのタイマーを使ってリフレッシュし<span class="bcp14">なければなりません（MUST）</span>。これは本質的に、ローカルのルートゾーンの内容がグローバルなルートサーバーの内容よりも少し遅れる可能性が高いことを意味します。グローバルなルートサーバーは、NOTIFYメッセージを契機として更新されるからです。有効期限（expire time）までにゾーンの内容をリフレッシュできない場合、サーバーは、ゾーンを再び正常に設定できるまで、すべてのクエリーに対してSERVFAILエラー応答を返さ<span class="bcp14">なければなりません（MUST）</span>。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3-5-en">In the event that refreshing the contents of the root zone fails, the
+results can be disastrous.  For example, sometimes all the NS records
+for a TLD are changed in a short period of time (such as 2 days); if
+the refreshing of the local root zone is broken during that time, the
+recursive resolver will have bad data for the entire TLD zone.</p></div>
+<div lang="ja" class="col"><p id="section-3-5-ja">ルートゾーンの内容のリフレッシュに失敗した場合、その結果は壊滅的なものになりえます。たとえば、あるTLDのすべてのNSレコードが短期間（2日間など）のうちに変更されることがあります。その期間中にローカルのルートゾーンのリフレッシュが壊れていると、再帰リゾルバーはそのTLDゾーン全体について誤ったデータを持つことになります。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3-6-en">An administrator using the procedure in this document <span class="bcp14">SHOULD</span> have an
+automated method to check that the contents of the local root zone
+are being refreshed.  One way to do this is to have a separate
+process that periodically checks the SOA of the root zone from the
+local root zone and makes sure that it is changing.  At the time that
+this document is published, the SOA for the root zone is the digital
+representation of the current date with a two-digit counter appended,
+and the SOA is changed every day even if the contents of the root
+zone are unchanged.  For example, the SOA of the root zone on January
+2, 2015 was 2015010201.  A process can use this fact to create a
+check for the contents of the local root zone (using a program not
+specified in this document).</p></div>
+<div lang="ja" class="col"><p id="section-3-6-ja">この文書の手順を使う管理者は、ローカルのルートゾーンの内容がリフレッシュされていることを確認する自動化された方法を持つ<span class="bcp14">べきです（SHOULD）</span>。その方法の1つは、ローカルのルートゾーンからルートゾーンのSOAを定期的に確認し、それが変化していることを確かめる別のプロセスを用意することです。この文書の発行時点では、ルートゾーンのSOAは現在の日付を数字で表したものに2桁のカウンターを付け加えたものであり、ルートゾーンの内容が変わらなくてもSOAは毎日変更されます。たとえば、2015年1月2日のルートゾーンのSOAは2015010201でした。プロセスはこの事実を利用して、（この文書では規定しないプログラムを使って）ローカルのルートゾーンの内容の確認を行うことができます。</p></div>
+</div></section><section><span id="section-4"></span><span id="using-the-root-zone-server-on-the-loopback-address-en"></span><span id="using-the-root-zone-server-on-the-loopback-address-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-using-the-root-zone-server-on-the-loopback-address-en" lang="en">
+<a id="section-4-en" href="#section-4-en" class="section-number selfRef">4.</a> <a href="#name-using-the-root-zone-server-on-the-loopback-address-en" class="section-name selfRef">Using the Root Zone Server on the Loopback Address</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-using-the-root-zone-server-on-the-loopback-address-ja" lang="ja">
+<a id="section-4-ja" href="#section-4-ja" class="section-number selfRef">4.</a> <a href="#name-using-the-root-zone-server-on-the-loopback-address-ja" class="section-name selfRef">ループバックアドレス上のルートゾーンサーバーの利用</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4-1-en">A recursive resolver that wants to use a root zone server operating
+as described in <a href="#operation-of-the-root-zone-on-the-loopback-address-en">Section 3</a> simply specifies the local address as the
+place to look when it is looking for information from the root.  All
+responses from the root server must be validated using DNSSEC.</p></div>
+<div lang="ja" class="col"><p id="section-4-1-ja"><a href="#operation-of-the-root-zone-on-the-loopback-address-ja">セクション3</a>で説明したように動作するルートゾーンサーバーを使いたい再帰リゾルバーは、ルートからの情報を探すときの問い合わせ先として、単にそのローカルアドレスを指定します。ルートサーバーからのすべての応答は、DNSSECを使って検証されなければなりません。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4-2-en">Note that using this configuration will cause the recursive resolver
+to fail if the local root zone server fails.  See <a href="#section-appendix.b-en">Appendix B</a> for more
+discussion of this for specific software.</p></div>
+<div lang="ja" class="col"><p id="section-4-2-ja">この設定を使うと、ローカルのルートゾーンサーバーが故障した場合に再帰リゾルバーも動作しなくなることに注意してください。特定のソフトウェアについてのこの点に関する詳しい議論は、<a href="#section-appendix.b-ja">付録B</a>を参照してください。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4-3-en">To test the proper operation of the recursive resolver with the local
+root server, use a DNS client to send a query for the SOA of the root
+to the recursive server.  Make sure the response that comes back has
+the AA bit in the message header set to 0.</p></div>
+<div lang="ja" class="col"><p id="section-4-3-ja">ローカルのルートサーバーと組み合わせた再帰リゾルバーが正しく動作しているかをテストするには、DNSクライアントを使ってルートのSOAに対するクエリーを再帰サーバーに送ります。返ってきた応答のメッセージヘッダーのAAビットが0に設定されていることを確認してください。</p></div>
+</div></section><section><span id="section-5"></span><span id="security-considerations-en"></span><span id="security-considerations-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-security-considerations-en" lang="en">
+<a id="section-5-en" href="#section-5-en" class="section-number selfRef">5.</a> <a href="#name-security-considerations-en" class="section-name selfRef">Security Considerations</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-security-considerations-ja" lang="ja">
+<a id="section-5-ja" href="#section-5-ja" class="section-number selfRef">5.</a> <a href="#name-security-considerations-ja" class="section-name selfRef">セキュリティーに関する考慮事項</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5-1-en">A system that does not follow the DNSSEC-related requirements given
+in <a href="#requirements-en">Section 2</a> can be fooled into giving bad responses in the same way
+as any recursive resolver that does not do DNSSEC validation on
+responses from a remote root server.  Anyone deploying the method
+described in this document should be familiar with the operational
+benefits and costs of deploying DNSSEC <span>[<a href="#RFC4033-en">RFC4033</a>]</span>.</p></div>
+<div lang="ja" class="col"><p id="section-5-1-ja"><a href="#requirements-ja">セクション2</a>で示したDNSSEC関連の要件に従わないシステムは、リモートのルートサーバーからの応答に対してDNSSEC検証を行わない再帰リゾルバーと同じように、だまされて誤った応答を返す可能性があります。この文書で説明する方法を展開する者は、DNSSEC <span>[<a href="#RFC4033-ja">RFC4033</a>]</span>を展開することの運用上の利点とコストをよく理解しておくべきです。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5-2-en">As stated in <a href="#introduction-en">Section 1</a>, this design explicitly only allows the new
+root zone server to be run on a loopback address, in order to prevent
+the server from serving authoritative answers to any system other
+than the recursive resolver.  This has the security property of
+limiting damage to any other system that might try to rely on an
+altered copy of the root.</p></div>
+<div lang="ja" class="col"><p id="section-5-2-ja"><a href="#introduction-ja">セクション1</a>で述べたように、この設計では、新しいルートゾーンサーバーが再帰リゾルバー以外のシステムに権威ある回答を提供しないようにするため、そのサーバーをループバックアドレス上で動かすことだけを明示的に許可しています。これには、改変されたルートのコピーに依存しようとする他のシステムへの被害を限定するというセキュリティー上の性質があります。</p></div>
+</div></section><div class="row">
+<div lang="en" class="col"><section><h2 id="name-references-en" lang="en">
+<span id="section-6-en"></span><a href="#name-references-en" class="section-name selfRef">References</a>
+      </h2>
+<section><h3 id="name-normative-references-en" lang="en">
+<span id="section-6.1-en"></span><a href="#name-normative-references-en" class="section-name selfRef">Normative References</a>
+        </h3>
+<dl class="references">
+<dt id="RFC1035-en">[RFC1035]</dt>
+<dd class="break">
+<span class="refAuthor">Mockapetris, P.</span>, <span></span><span class="refTitle">"Domain names - implementation and specification"</span>, <span class="seriesInfo">STD 13</span>, <span class="seriesInfo">RFC 1035</span>, <span class="seriesInfo">DOI 10.17487/RFC1035</span>, <time datetime="1987-11" class="refDate">November 1987</time>, <span>&lt;<a href="http://www.rfc-editor.org/info/rfc1035">http://www.rfc-editor.org/info/rfc1035</a>&gt;</span>
+</dd>
+<dt id="RFC2119-en">[RFC2119]</dt>
+<dd class="break">
+<span class="refAuthor">Bradner, S.</span>, <span></span><span class="refTitle">"Key words for use in RFCs to Indicate Requirement Levels"</span>, <span class="seriesInfo">BCP 14</span>, <span class="seriesInfo">RFC 2119</span>, <span class="seriesInfo">DOI 10.17487/RFC2119</span>, <time datetime="1997-03" class="refDate">March 1997</time>, <span>&lt;<a href="http://www.rfc-editor.org/info/rfc2119">http://www.rfc-editor.org/info/rfc2119</a>&gt;</span>
+</dd>
+<dt id="RFC4033-en">[RFC4033]</dt>
+<dd class="break">
+<span class="refAuthor">Arends, R.</span>, <span class="refAuthor">Austein, R.</span>, <span class="refAuthor">Larson, M.</span>, <span class="refAuthor">Massey, D.</span>, and <span class="refAuthor">S. Rose</span>, <span></span><span class="refTitle">"DNS Security Introduction and Requirements"</span>, <span class="seriesInfo">RFC 4033</span>, <span class="seriesInfo">DOI 10.17487/RFC4033</span>, <time datetime="2005-03" class="refDate">March 2005</time>, <span>&lt;<a href="http://www.rfc-editor.org/info/rfc4033">http://www.rfc-editor.org/info/rfc4033</a>&gt;</span>
+</dd>
+</dl></section><section><h3 id="name-informative-references-en" lang="en">
+<span id="section-6.2-en"></span><a href="#name-informative-references-en" class="section-name selfRef">Informative References</a>
+        </h3>
+<dl class="references">
+<dt id="AggressiveNSEC-en">[AggressiveNSEC]</dt>
+<dd class="break">
+<span class="refAuthor">Fujiwara, K.</span> and <span class="refAuthor">A. Kato</span>, <span></span><span class="refTitle">"Aggressive use of NSEC/NSEC3"</span>, <span class="refContent">Work in Progress</span>, <span class="seriesInfo">Internet-Draft draft-fujiwara-dnsop-nsec-aggressiveuse-02</span>, <time datetime="2015-10" class="refDate">October 2015</time>
+</dd>
+<dt id="Manning2013-en">[Manning2013]</dt>
+<dd class="break">
+<span class="refAuthor">Manning, W.</span>, <span></span><span class="refTitle">"Client Based Naming"</span>, <time datetime="2013" class="refDate">2013</time>, <span>&lt;<a href="http://www.sfc.wide.ad.jp/dissertation/bill_e.html">http://www.sfc.wide.ad.jp/dissertation/bill_e.html</a>&gt;</span>
+</dd>
+</dl></section></section></div>
+<div lang="ja" class="col"><section><h2 id="name-references-ja" lang="ja">
+<span id="section-6-ja"></span><a href="#name-references-ja" class="section-name selfRef">参考文献</a>
+      </h2>
+<section><h3 id="name-normative-references-ja" lang="ja">
+<span id="section-6.1-ja"></span><a href="#name-normative-references-ja" class="section-name selfRef">引用規格</a>
+        </h3>
+<dl class="references">
+<dt id="RFC1035-ja">[RFC1035]</dt>
+<dd class="break">
+<span class="refAuthor">Mockapetris, P.</span>, <span></span><span class="refTitle">"Domain names - implementation and specification"</span>, <span class="seriesInfo">STD 13</span>, <span class="seriesInfo">RFC 1035</span>, <span class="seriesInfo">DOI 10.17487/RFC1035</span>, <time datetime="1987-11" class="refDate">November 1987</time>, <span>&lt;<a href="http://www.rfc-editor.org/info/rfc1035">http://www.rfc-editor.org/info/rfc1035</a>&gt;</span>
+</dd>
+<dt id="RFC2119-ja">[RFC2119]</dt>
+<dd class="break">
+<span class="refAuthor">Bradner, S.</span>, <span></span><span class="refTitle">"Key words for use in RFCs to Indicate Requirement Levels"</span>, <span class="seriesInfo">BCP 14</span>, <span class="seriesInfo">RFC 2119</span>, <span class="seriesInfo">DOI 10.17487/RFC2119</span>, <time datetime="1997-03" class="refDate">March 1997</time>, <span>&lt;<a href="http://www.rfc-editor.org/info/rfc2119">http://www.rfc-editor.org/info/rfc2119</a>&gt;</span>
+</dd>
+<dt id="RFC4033-ja">[RFC4033]</dt>
+<dd class="break">
+<span class="refAuthor">Arends, R.</span>, <span class="refAuthor">Austein, R.</span>, <span class="refAuthor">Larson, M.</span>, <span class="refAuthor">Massey, D.</span>, and <span class="refAuthor">S. Rose</span>, <span></span><span class="refTitle">"DNS Security Introduction and Requirements"</span>, <span class="seriesInfo">RFC 4033</span>, <span class="seriesInfo">DOI 10.17487/RFC4033</span>, <time datetime="2005-03" class="refDate">March 2005</time>, <span>&lt;<a href="http://www.rfc-editor.org/info/rfc4033">http://www.rfc-editor.org/info/rfc4033</a>&gt;</span>
+</dd>
+</dl></section><section><h3 id="name-informative-references-ja" lang="ja">
+<span id="section-6.2-ja"></span><a href="#name-informative-references-ja" class="section-name selfRef">参考文献</a>
+        </h3>
+<dl class="references">
+<dt id="AggressiveNSEC-ja">[AggressiveNSEC]</dt>
+<dd class="break">
+<span class="refAuthor">Fujiwara, K.</span> and <span class="refAuthor">A. Kato</span>, <span></span><span class="refTitle">"Aggressive use of NSEC/NSEC3"</span>, <span class="refContent">Work in Progress</span>, <span class="seriesInfo">Internet-Draft draft-fujiwara-dnsop-nsec-aggressiveuse-02</span>, <time datetime="2015-10" class="refDate">October 2015</time>
+</dd>
+<dt id="Manning2013-ja">[Manning2013]</dt>
+<dd class="break">
+<span class="refAuthor">Manning, W.</span>, <span></span><span class="refTitle">"Client Based Naming"</span>, <time datetime="2013" class="refDate">2013</time>, <span>&lt;<a href="http://www.sfc.wide.ad.jp/dissertation/bill_e.html">http://www.sfc.wide.ad.jp/dissertation/bill_e.html</a>&gt;</span>
+</dd>
+</dl></section></section></div>
+</div>
+<section><span id="appendix-A"></span><span id="current-sources-of-the-root-zone-en"></span><span id="current-sources-of-the-root-zone-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-current-sources-of-the-root-zone-en" lang="en">
+<span id="section-appendix.a-en"></span><a id="appendix-A-en" href="#appendix-A-en" class="section-number selfRef">Appendix A.</a> <a href="#name-current-sources-of-the-root-zone-en" class="section-name selfRef">Current Sources of the Root Zone</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-current-sources-of-the-root-zone-ja" lang="ja">
+<span id="section-appendix.a-ja"></span><a id="appendix-A-ja" href="#appendix-A-ja" class="section-number selfRef">付録A.</a> <a href="#name-current-sources-of-the-root-zone-ja" class="section-name selfRef">ルートゾーンの現在の取得元</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-appendix.a-1-en">The root zone can be retrieved from anywhere as long as it comes with
+all the DNSSEC records needed for validation.  Currently, one can get
+the root zone from ICANN by zone transfer (AXFR) over TCP from DNS
+servers at xfr.lax.dns.icann.org and xfr.cjr.dns.icann.org.</p></div>
+<div lang="ja" class="col"><p id="section-appendix.a-1-ja">ルートゾーンは、検証に必要なすべてのDNSSECレコードが付いている限り、どこから取得しても構いません。現在、ICANNからは、xfr.lax.dns.icann.orgおよびxfr.cjr.dns.icann.orgにあるDNSサーバーから、TCP上のゾーン転送（AXFR）によってルートゾーンを取得できます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-appendix.a-2-en">Currently, the root can also be retrieved by AXFR over TCP from the
+following root server operators:</p></div>
+<div lang="ja" class="col"><p id="section-appendix.a-2-ja">現在、次のルートサーバー運用者からも、TCP上のAXFRによってルートを取得できます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><ul style="padding-left: 1.5em" id="section-appendix.a-3-en">
+<li id="section-appendix.a-3.1-en">b.root-servers.net</li>
+        <li id="section-appendix.a-3.2-en">c.root-servers.net</li>
+        <li id="section-appendix.a-3.3-en">f.root-servers.net</li>
+        <li id="section-appendix.a-3.4-en">g.root-servers.net</li>
+        <li id="section-appendix.a-3.5-en">k.root-servers.net</li>
+      </ul></div>
+<div lang="ja" class="col"><ul style="padding-left: 1.5em" id="section-appendix.a-3-ja">
+<li id="section-appendix.a-3.1-ja">b.root-servers.net</li>
+        <li id="section-appendix.a-3.2-ja">c.root-servers.net</li>
+        <li id="section-appendix.a-3.3-ja">f.root-servers.net</li>
+        <li id="section-appendix.a-3.4-ja">g.root-servers.net</li>
+        <li id="section-appendix.a-3.5-ja">k.root-servers.net</li>
+      </ul></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-appendix.a-4-en">It is crucial to note that none of the above services are guaranteed
+to be available.  It is possible that ICANN or some of the root
+server operators will turn off the AXFR capability on the servers
+listed above.  Using AXFR over TCP to addresses that are likely to be
+anycast (as the ones above are) may conceivably have transfer
+problems due to anycast, but current practice shows that to be
+unlikely.</p></div>
+<div lang="ja" class="col"><p id="section-appendix.a-4-ja">上記のサービスはいずれも利用可能であることが保証されていないことに注意することが極めて重要です。ICANNや一部のルートサーバー運用者が、上に挙げたサーバーのAXFR機能を停止する可能性があります。（上記のように）エニーキャストである可能性が高いアドレスに対してTCP上のAXFRを使うと、エニーキャストが原因で転送に問題が生じることも考えられますが、現在の実績からすると、その可能性は低いと考えられます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-appendix.a-5-en">To repeat the requirement from earlier in this document: if the
+contents of the zone cannot be refreshed before the expire time, the
+server <span class="bcp14">MUST</span> return a SERVFAIL error response for all queries until
+the zone can be successfully be set up again.</p></div>
+<div lang="ja" class="col"><p id="section-appendix.a-5-ja">この文書で前述した要件を繰り返します。有効期限までにゾーンの内容をリフレッシュできない場合、サーバーは、ゾーンを再び正常に設定できるまで、すべてのクエリーに対してSERVFAILエラー応答を返さ<span class="bcp14">なければなりません（MUST）</span>。</p></div>
+</div></section><section><span id="appendix-B"></span><span id="example-configurations-of-common-implementations-en"></span><span id="example-configurations-of-common-implementations-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-example-configurations-of-common-implementations-en" lang="en">
+<span id="section-appendix.b-en"></span><a id="appendix-B-en" href="#appendix-B-en" class="section-number selfRef">Appendix B.</a> <a href="#name-example-configurations-of-common-implementations-en" class="section-name selfRef">Example Configurations of Common Implementations</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-example-configurations-of-common-implementations-ja" lang="ja">
+<span id="section-appendix.b-ja"></span><a id="appendix-B-ja" href="#appendix-B-ja" class="section-number selfRef">付録B.</a> <a href="#name-example-configurations-of-common-implementations-ja" class="section-name selfRef">一般的な実装の設定例</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-appendix.b-1-en">This section shows fragments of configurations for some popular
+recursive server software that is believed to correctly implement the
+requirements given in this document.</p></div>
+<div lang="ja" class="col"><p id="section-appendix.b-1-ja">このセクションでは、この文書で示した要件を正しく実装していると考えられる、いくつかの一般的な再帰サーバーソフトウェアの設定の断片を示します。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-appendix.b-2-en">The IPv4 and IPv6 addresses in this section were checked recently by
+testing for AXFR over TCP from each address for the known single-letter
+names in the root-servers.net zone.</p></div>
+<div lang="ja" class="col"><p id="section-appendix.b-2-ja">このセクションのIPv4アドレスとIPv6アドレスは、root-servers.netゾーン内の既知の1文字の名前について、各アドレスからのTCP上のAXFRを試すことで、最近確認したものです。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-appendix.b-3-en">The examples here use a loopback address of 127.12.12.12, but typical
+installations will use 127.0.0.1.  The different address is used in
+order to emphasize that the root server does not need to be on the
+device at "localhost".</p></div>
+<div lang="ja" class="col"><p id="section-appendix.b-3-ja">ここでの例では127.12.12.12というループバックアドレスを使っていますが、一般的な設置環境では127.0.0.1を使うでしょう。異なるアドレスを使っているのは、ルートサーバーが「localhost」のデバイス上にある必要はないことを強調するためです。</p></div>
+</div>
+<section><span id="appendix-B.1"></span><span id="example-configuration:-bind-9.9-en"></span><span id="example-configuration:-bind-9.9-ja"></span><div class="row">
+<div lang="en" class="col"><h3 id="name-example-configuration:-bind-9.9-en" lang="en">
+<span id="section-b.1-en"></span><a id="appendix-B.1-en" href="#appendix-B.1-en" class="section-number selfRef">B.1.</a> <a href="#name-example-configuration:-bind-9.9-en" class="section-name selfRef">Example Configuration: BIND 9.9</a>
+        </h3></div>
+<div lang="ja" class="col"><h3 id="name-example-configuration:-bind-9.9-ja" lang="ja">
+<span id="section-b.1-ja"></span><a id="appendix-B.1-ja" href="#appendix-B.1-ja" class="section-number selfRef">B.1.</a> <a href="#name-example-configuration:-bind-9.9-ja" class="section-name selfRef">設定例：BIND 9.9</a>
+        </h3></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-b.1-1-en">BIND acts both as a recursive resolver and an authoritative server.
+Because of this, there is "fate-sharing" between the two servers in
+the following configuration.  That is, if the root server dies, it is
+likely that all of BIND is dead.</p></div>
+<div lang="ja" class="col"><p id="section-b.1-1-ja">BINDは、再帰リゾルバーと権威サーバーの両方として動作します。そのため、以下の設定では2つのサーバーの間で「運命共有（fate-sharing）」が生じます。つまり、ルートサーバーが停止した場合、BIND全体が停止している可能性が高いということです。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-b.1-2-en">Using this configuration, queries for information in the root zone
+are returned with the AA bit not set.</p></div>
+<div lang="ja" class="col"><p id="section-b.1-2-ja">この設定を使うと、ルートゾーン内の情報に対するクエリーは、AAビットが設定されていない状態で返されます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-b.1-3-en">When slaving a zone, BIND will treat zone data differently if the
+zone is slaved into a separate view (or a separate instance of the
+software) versus slaved into the same view or instance that is also
+performing the recursion.</p></div>
+<div lang="ja" class="col"><p id="section-b.1-3-ja">ゾーンをスレーブとして持つ場合、BINDは、ゾーンを別のビュー（またはソフトウェアの別のインスタンス）にスレーブとして持つときと、再帰処理も行っている同じビューまたはインスタンスにスレーブとして持つときとで、ゾーンデータを異なる方法で扱います。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><dl id="section-b.1-4-en">
+<dt id="section-b.1-4.1-en">Validation:</dt>
+          <dd style="margin-left: 1.5em" id="section-b.1-4.2-en">When using separate views or separate instances, the DS
+records in the slaved zone will be validated as the zone data is
+accessed by the recursive server.  When using the same view, this
+validation does not occur for the slaved zone.</dd>
+          <dt id="section-b.1-4.3-en">Caching:</dt>
+          <dd style="margin-left: 1.5em" id="section-b.1-4.4-en">When using separate views or instances, the recursive
+server will cache all of the queries for the slaved zone, just as
+it would using the traditional "root hints" method.  Thus, as the
+zone in the other view or instance is refreshed or updated,
+changed information will not appear in the recursive server until
+the TTL of the old record times out.  Currently, the TTL for DS
+and delegation NS records is two days.  When using the same view,
+all zone data in the recursive server will be updated as soon as
+it receives its copy of the zone.</dd>
+        </dl></div>
+<div lang="ja" class="col"><dl id="section-b.1-4-ja">
+<dt id="section-b.1-4.1-ja">検証：</dt>
+          <dd style="margin-left: 1.5em" id="section-b.1-4.2-ja">別のビューまたは別のインスタンスを使う場合、スレーブとして持つゾーン内のDSレコードは、再帰サーバーがゾーンデータにアクセスする際に検証されます。同じビューを使う場合、スレーブとして持つゾーンに対してこの検証は行われません。</dd>
+          <dt id="section-b.1-4.3-ja">キャッシュ：</dt>
+          <dd style="margin-left: 1.5em" id="section-b.1-4.4-ja">別のビューまたはインスタンスを使う場合、再帰サーバーは、従来の「ルートヒント（root hints）」方式を使う場合とまったく同じように、スレーブとして持つゾーンに対するすべてのクエリーをキャッシュします。したがって、もう一方のビューまたはインスタンスのゾーンがリフレッシュまたは更新されても、変更された情報は、古いレコードのTTLが切れるまで再帰サーバーには現れません。現在、DSレコードと委任のNSレコードのTTLは2日です。同じビューを使う場合、再帰サーバー内のすべてのゾーンデータは、ゾーンのコピーを受け取るとすぐに更新されます。</dd>
+        </dl></div>
+</div>
+<div class="row">
+<div class="col">
+<div class="sourcecode" lang="en" id="section-b.1-5-en"><pre tabindex="0" role="region" aria-label="Source code">
+view root {
+    match-destinations { 127.12.12.12; };
+    zone "." {
+        type slave;
+        file "rootzone.db";
+        notify no;
+        masters {
+            192.228.79.201; # b.root-servers.net
+            192.33.4.12;    # c.root-servers.net
+            192.5.5.241;    # f.root-servers.net
+            192.112.36.4;   # g.root-servers.net
+            193.0.14.129;   # k.root-servers.net
+            192.0.47.132;   # xfr.cjr.dns.icann.org
+            192.0.32.132;   # xfr.lax.dns.icann.org
+            2001:500:84::b; # b.root-servers.net
+            2001:500:2f::f; # f.root-servers.net
+            2001:7fd::1;    # k.root-servers.net
+            2620:0:2830:202::132;  # xfr.cjr.dns.icann.org
+            2620:0:2d0:202::132;  # xfr.lax.dns.icann.org
+        };
+    };
+};
+
+view recursive {
+    dnssec-validation auto;
+    allow-recursion { any; };
+    recursion yes;
+    zone "." {
+        type static-stub;
+        server-addresses { 127.12.12.12; };
+    };
+};
+</pre></div>
+      </div>
+<div class="col">
+<div class="sourcecode" lang="en" id="section-b.1-5-ja"><pre tabindex="0" role="region" aria-label="ソースコード">
+view root {
+    match-destinations { 127.12.12.12; };
+    zone "." {
+        type slave;
+        file "rootzone.db";
+        notify no;
+        masters {
+            192.228.79.201; # b.root-servers.net
+            192.33.4.12;    # c.root-servers.net
+            192.5.5.241;    # f.root-servers.net
+            192.112.36.4;   # g.root-servers.net
+            193.0.14.129;   # k.root-servers.net
+            192.0.47.132;   # xfr.cjr.dns.icann.org
+            192.0.32.132;   # xfr.lax.dns.icann.org
+            2001:500:84::b; # b.root-servers.net
+            2001:500:2f::f; # f.root-servers.net
+            2001:7fd::1;    # k.root-servers.net
+            2620:0:2830:202::132;  # xfr.cjr.dns.icann.org
+            2620:0:2d0:202::132;  # xfr.lax.dns.icann.org
+        };
+    };
+};
+
+view recursive {
+    dnssec-validation auto;
+    allow-recursion { any; };
+    recursion yes;
+    zone "." {
+        type static-stub;
+        server-addresses { 127.12.12.12; };
+    };
+};
+</pre></div>
+      </div>
+</div></section><section><span id="appendix-B.2"></span><span id="example-configuration:-unbound-1.4-and-nsd-4-en"></span><span id="example-configuration:-unbound-1.4-and-nsd-4-ja"></span><div class="row">
+<div lang="en" class="col"><h3 id="name-example-configuration:-unbound-1.4-and-nsd-4-en" lang="en">
+<span id="section-b.2-en"></span><a id="appendix-B.2-en" href="#appendix-B.2-en" class="section-number selfRef">B.2.</a> <a href="#name-example-configuration:-unbound-1.4-and-nsd-4-en" class="section-name selfRef">Example Configuration: Unbound 1.4 and NSD 4</a>
+        </h3></div>
+<div lang="ja" class="col"><h3 id="name-example-configuration:-unbound-1.4-and-nsd-4-ja" lang="ja">
+<span id="section-b.2-ja"></span><a id="appendix-B.2-ja" href="#appendix-B.2-ja" class="section-number selfRef">B.2.</a> <a href="#name-example-configuration:-unbound-1.4-and-nsd-4-ja" class="section-name selfRef">設定例：Unbound 1.4とNSD 4</a>
+        </h3></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-b.2-1-en">Unbound and NSD are separate software packages.  Because of this,
+there is no "fate-sharing" between the two servers in the following
+configurations.  That is, if the root server instance (NSD) dies, the
+recursive resolver instance (Unbound) will probably keep running but
+will not be able to resolve any queries for the root zone.
+Therefore, the administrator of this configuration might want to
+carefully monitor the NSD instance and restart it immediately if it
+dies.</p></div>
+<div lang="ja" class="col"><p id="section-b.2-1-ja">UnboundとNSDは別々のソフトウェアパッケージです。そのため、以下の設定では2つのサーバーの間に「運命共有（fate-sharing）」はありません。つまり、ルートサーバーのインスタンス（NSD）が停止しても、再帰リゾルバーのインスタンス（Unbound）はおそらく動作し続けますが、ルートゾーンに対するクエリーを解決できなくなります。したがって、この設定の管理者は、NSDのインスタンスを注意深く監視し、停止した場合にはすぐに再起動したほうがよいでしょう。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-b.2-2-en">Using this configuration, queries for information in the root zone
+are returned with the AA bit not set.</p></div>
+<div lang="ja" class="col"><p id="section-b.2-2-ja">この設定を使うと、ルートゾーン内の情報に対するクエリーは、AAビットが設定されていない状態で返されます。</p></div>
+</div>
+<div class="row">
+<div class="col">
+<div class="sourcecode" lang="en" id="section-b.2-3-en"><pre tabindex="0" role="region" aria-label="Source code">
+# Configuration for Unbound
+server:
+    do-not-query-localhost: no
+stub-zone:
+    name: "."
+    stub-prime: no
+    stub-addr: 127.12.12.12
+
+# Configuration for NSD
+server:
+    ip-address: 127.12.12.12
+zone:
+    name: "."
+    request-xfr: 192.228.79.201 NOKEY # b.root-servers.net
+    request-xfr: 192.33.4.12 NOKEY    # c.root-servers.net
+    request-xfr: 192.5.5.241 NOKEY    # f.root-servers.net
+    request-xfr: 192.112.36.4 NOKEY   # g.root-servers.net
+    request-xfr: 193.0.14.129 NOKEY   # k.root-servers.net
+    request-xfr: 192.0.47.132 NOKEY   # xfr.cjr.dns.icann.org
+    request-xfr: 192.0.32.132 NOKEY   # xfr.lax.dns.icann.org
+    request-xfr: 2001:500:84::b NOKEY # b.root-servers.net
+    request-xfr: 2001:500:2f::f NOKEY # f.root-servers.net
+    request-xfr: 2001:7fd::1 NOKEY    # k.root-servers.net
+    request-xfr: 2620:0:2830:202::132 NOKEY  # xfr.cjr.dns.icann.org
+    request-xfr: 2620:0:2d0:202::132 NOKEY  # xfr.lax.dns.icann.org
+</pre></div>
+      </div>
+<div class="col">
+<div class="sourcecode" id="section-b.2-3-ja"><pre tabindex="0" role="region" aria-label="ソースコード">
+# Unboundの設定
+server:
+    do-not-query-localhost: no
+stub-zone:
+    name: "."
+    stub-prime: no
+    stub-addr: 127.12.12.12
+
+# NSDの設定
+server:
+    ip-address: 127.12.12.12
+zone:
+    name: "."
+    request-xfr: 192.228.79.201 NOKEY # b.root-servers.net
+    request-xfr: 192.33.4.12 NOKEY    # c.root-servers.net
+    request-xfr: 192.5.5.241 NOKEY    # f.root-servers.net
+    request-xfr: 192.112.36.4 NOKEY   # g.root-servers.net
+    request-xfr: 193.0.14.129 NOKEY   # k.root-servers.net
+    request-xfr: 192.0.47.132 NOKEY   # xfr.cjr.dns.icann.org
+    request-xfr: 192.0.32.132 NOKEY   # xfr.lax.dns.icann.org
+    request-xfr: 2001:500:84::b NOKEY # b.root-servers.net
+    request-xfr: 2001:500:2f::f NOKEY # f.root-servers.net
+    request-xfr: 2001:7fd::1 NOKEY    # k.root-servers.net
+    request-xfr: 2620:0:2830:202::132 NOKEY  # xfr.cjr.dns.icann.org
+    request-xfr: 2620:0:2d0:202::132 NOKEY  # xfr.lax.dns.icann.org
+</pre></div>
+      </div>
+</div></section><section><span id="appendix-B.3"></span><span id="example-configuration:-microsoft-windows-server-2012-en"></span><span id="example-configuration:-microsoft-windows-server-2012-ja"></span><div class="row">
+<div lang="en" class="col"><h3 id="name-example-configuration:-microsoft-windows-server-2012-en" lang="en">
+<span id="section-b.3-en"></span><a id="appendix-B.3-en" href="#appendix-B.3-en" class="section-number selfRef">B.3.</a> <a href="#name-example-configuration:-microsoft-windows-server-2012-en" class="section-name selfRef">Example Configuration: Microsoft Windows Server 2012</a>
+        </h3></div>
+<div lang="ja" class="col"><h3 id="name-example-configuration:-microsoft-windows-server-2012-ja" lang="ja">
+<span id="section-b.3-ja"></span><a id="appendix-B.3-ja" href="#appendix-B.3-ja" class="section-number selfRef">B.3.</a> <a href="#name-example-configuration:-microsoft-windows-server-2012-ja" class="section-name selfRef">設定例：Microsoft Windows Server 2012</a>
+        </h3></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-b.3-1-en">Windows Server 2012 contains a DNS server in the "DNS Manager"
+component.  When activated, that component acts as a recursive
+server.  DNS Manager can also act as an authoritative server.</p></div>
+<div lang="ja" class="col"><p id="section-b.3-1-ja">Windows Server 2012には、「DNS Manager」コンポーネントとしてDNSサーバーが含まれています。有効にすると、このコンポーネントは再帰サーバーとして動作します。DNS Managerは権威サーバーとしても動作できます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-b.3-2-en">Using this configuration, queries for information in the root zone
+are returned with the AA bit set.</p></div>
+<div lang="ja" class="col"><p id="section-b.3-2-ja">この設定を使うと、ルートゾーン内の情報に対するクエリーは、AAビットが設定された状態で返されます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-b.3-3-en">The steps to configure DNS Manager to implement the requirements in
+this document are:</p></div>
+<div lang="ja" class="col"><p id="section-b.3-3-ja">この文書の要件を実装するようにDNS Managerを設定する手順は次のとおりです。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><ol style="padding-left: 2em" id="section-b.3-4-en">
+<li id="section-b.3-4.1-en">Launch the DNS Manager GUI.  This can be done from the command
+line ("dnsmgmt.msc") or from the Service Manager (the "DNS"
+command in the "Tools" menu).</li>
+          <li id="section-b.3-4.2-en">In the hierarchy under the server on which the service is
+running, right-click on the "Forward Lookup Zones", and select
+"New Zone".  This brings up a succession of dialog boxes.</li>
+          <li id="section-b.3-4.3-en">In the "Zone Type" dialog box, select "Secondary zone".</li>
+          <li id="section-b.3-4.4-en">In the "Zone Name" dialog box, enter ".".</li>
+          <li id="section-b.3-4.5-en">In the "Master DNS Servers" dialog box, enter
+"b.root-servers.net".  The system validates that it can do a zone
+transfer from that server.  (After this configuration is
+completed, the DNS Manager will attempt to transfer from all of
+the root zone servers.)</li>
+          <li id="section-b.3-4.6-en">In the "Completing the New Zone Wizard" dialog box, click
+"Finish".</li>
+          <li id="section-b.3-4.7-en">Verify that the DNS Manager is acting as a recursive resolver.
+Right-click on the server name in the hierarchy, choosing the
+"Advanced" tab in the dialog box.  See that "Disable recursion
+(also disables forwarders)" is not selected, and that "Enable
+DNSSEC validation for remote responses" is selected.</li>
+        </ol></div>
+<div lang="ja" class="col"><ol style="padding-left: 2em" id="section-b.3-4-ja">
+<li id="section-b.3-4.1-ja">DNS ManagerのGUIを起動します。これは、コマンドライン（「dnsmgmt.msc」）から、またはService Manager（「Tools」メニューの「DNS」コマンド）から行えます。</li>
+          <li id="section-b.3-4.2-ja">サービスが動作しているサーバーの下の階層で「Forward Lookup Zones」を右クリックし、「New Zone」を選択します。これにより、一連のダイアログボックスが表示されます。</li>
+          <li id="section-b.3-4.3-ja">「Zone Type」ダイアログボックスで「Secondary zone」を選択します。</li>
+          <li id="section-b.3-4.4-ja">「Zone Name」ダイアログボックスで「.」を入力します。</li>
+          <li id="section-b.3-4.5-ja">「Master DNS Servers」ダイアログボックスで「b.root-servers.net」を入力します。システムは、そのサーバーからゾーン転送ができることを検証します（この設定が完了した後、DNS Managerはすべてのルートゾーンサーバーから転送を試みます）。</li>
+          <li id="section-b.3-4.6-ja">「Completing the New Zone Wizard」ダイアログボックスで「Finish」をクリックします。</li>
+          <li id="section-b.3-4.7-ja">DNS Managerが再帰リゾルバーとして動作していることを確認します。階層内のサーバー名を右クリックし、ダイアログボックスの「Advanced」タブを選択します。「Disable recursion (also disables forwarders)」が選択されておらず、「Enable DNSSEC validation for remote responses」が選択されていることを確認してください。</li>
+        </ol></div>
+</div></section></section><section><span id="appendix-C"></span><span id="acknowledgements-en"></span><span id="acknowledgements-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-acknowledgements-en" lang="en">
+<span id="section-appendix.c-en"></span><a href="#name-acknowledgements-en" class="section-name selfRef">Acknowledgements</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-acknowledgements-ja" lang="ja">
+<span id="section-appendix.c-ja"></span><a href="#name-acknowledgements-ja" class="section-name selfRef">謝辞</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-appendix.c-1-en">The authors fully acknowledge that running a copy of the root zone on
+the loopback address is not a new concept, and that we have chatted
+with many people about that idea over time.  For example, Bill
+Manning described a similar solution but to a very different problem
+(intermittent connectivity, instead of constant but slow
+connectivity) in his doctoral dissertation in 2013 <span>[<a href="#Manning2013-en">Manning2013</a>]</span>.</p></div>
+<div lang="ja" class="col"><p id="section-appendix.c-1-ja">著者らは、ループバックアドレス上でルートゾーンのコピーを動かすことが新しい概念ではないこと、そしてこれまで多くの人々とそのアイデアについて話してきたことを十分に認識しています。たとえば、Bill Manningは2013年の博士論文<span>[<a href="#Manning2013-ja">Manning2013</a>]</span>において、似た解決策を、ただし大きく異なる問題（常時接続だが遅い接続ではなく、断続的な接続）に対して説明しています。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-appendix.c-2-en">Evan Hunt contributed greatly to the logic in the requirements.
+Other significant contributors include Wouter Wijngaards, Tony Hain,
+Doug Barton, Greg Lindsay, and Akira Kato.  The authors also received
+many offline comments about making the document clear that this is
+just a description of a way to operate a root zone on localhost, and
+not a recommendation to do so.</p></div>
+<div lang="ja" class="col"><p id="section-appendix.c-2-ja">Evan Huntは、要件の論理に大きく貢献しました。その他の重要な貢献者には、Wouter Wijngaards、Tony Hain、Doug Barton、Greg Lindsay、Akira Katoがいます。また著者らは、これはlocalhost上でルートゾーンを運用する方法の説明にすぎず、そうすることを推奨するものではないことを文書で明確にすることについて、多くのコメントを非公開で受け取りました。</p></div>
+</div></section><section><span id="appendix-D"></span><span id="authors-addresses-en"></span><span id="authors-addresses-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-authors-addresses-en" lang="en">
+<span id="section-appendix.d-en"></span><a href="#name-authors-addresses-en" class="section-name selfRef">Authors' Addresses</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-authors-addresses-ja" lang="ja">
+<span id="section-appendix.d-ja"></span><a href="#name-authors-addresses-ja" class="section-name selfRef">著者の連絡先</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col">
+<address>
+<div class="author-name">Warren Kumari</div>
+<div class="author-org">Google</div>
+<div class="author-email"><a href="mailto:Warren@kumari.net">Warren@kumari.net</a></div>
+</address>
+      </div>
+<div lang="ja" class="col">
+<address>
+<div class="author-name">Warren Kumari</div>
+<div class="author-org">Google</div>
+<div class="author-email"><a href="mailto:Warren@kumari.net">Warren@kumari.net</a></div>
+</address>
+      </div>
+</div>
+<div class="row">
+<div lang="en" class="col">
+<address>
+<div class="author-name">Paul Hoffman</div>
+<div class="author-org">ICANN</div>
+<div class="author-email"><a href="mailto:paul.hoffman@icann.org">paul.hoffman@icann.org</a></div>
+</address>
+    </div>
+<div lang="ja" class="col">
+<address>
+<div class="author-name">Paul Hoffman</div>
+<div class="author-org">ICANN</div>
+<div class="author-email"><a href="mailto:paul.hoffman@icann.org">paul.hoffman@icann.org</a></div>
+</address>
+    </div>
+</div></section>
+</body>
+</html>

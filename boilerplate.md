@@ -286,7 +286,9 @@ RFCs to Indicate Requirement Levels&quot; <xref target="RFC2119" format="default
 「<bcp14>要求されています（REQUIRED）</bcp14>」、
 「<bcp14>することになります（SHALL）</bcp14>」、「<bcp14>することはありません（SHALL NOT）</bcp14>」、
 「<bcp14>すべきです（SHOULD）</bcp14>」、「<bcp14>すべきではありません（SHOULD NOT）</bcp14>」、
-「<bcp14>推奨されます（RECOMMENDED）</bcp14>」、「<bcp14>推奨されません（NOT RECOMMENDED）</bcp14>」、
+「<bcp14>推奨されます（RECOMMENDED）</bcp14>」、
 「<bcp14>してもよいです（MAY）</bcp14>」、「<bcp14>選択できます（OPTIONAL）</bcp14>」は、
 <xref target="RFC2119" format="default" sectionFormat="of" derivedContent="RFC2119"/>に記載されているとおりに解釈されるものとします。
 ```
+
+原文に「NOT RECOMMENDED」を含む RFC では、「<bcp14>推奨されます（RECOMMENDED）</bcp14>」の後ろに「<bcp14>推奨されません（NOT RECOMMENDED）</bcp14>」を加えてください。キーワードの組み合わせは原文に合わせます。

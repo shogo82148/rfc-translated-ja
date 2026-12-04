@@ -1,0 +1,299 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" number="88" symRefs="true" tocDepth="3" tocInclude="true" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc88" rel="alternate"/>
+  <front>
+    <title>NETRJS - リモートジョブエントリーのための第3レベルプロトコル</title>
+    <seriesInfo name="RFC" value="88" stream="IETF"/>
+    <author fullname="R. Braden" initials="R." surname="Braden">
+      <organization showOnFrontPage="true">UCLA/CCN</organization>
+      <address/>
+    </author>
+    <author fullname="S. Wolfe" initials="S." surname="Wolfe">
+      <organization showOnFrontPage="true">UCLA/CCN</organization>
+      <address/>
+    </author>
+    <date year="1971" month="January" day="13"/>
+  </front>
+  <middle>
+    <section anchor="introduction" numbered="false" removeInRFC="false" toc="include" pn="section-1">
+      <name slugifiedName="name-introduction">A. はじめに</name>
+      <t indent="0" pn="section-1-1">NETRJSは、リモートホストのユーザーがCCNのリモートバッチサブシステムであるRJS（「Remote Job Service」）にアクセスできるようにする、メッセージプロトコルと一連の制御規約の名前です。RJS[1]は、通信回線を介したリモートバッチ（カードリーダー／ラインプリンター）端末をサポートするためにCCNで書かれました。</t>
+      <t indent="0" pn="section-1-2">RJSは、リモートバッチ端末のユニットレコード装置を、あたかも中央サイトにあるかのように動作させます。そのため、リモートユーザーは、JCLまで完備したOS/360のジョブをリモートのリーダーに投入します。ジョブはオペレーティングシステムにスプールされて順番に実行され、印刷やパンチの出力は、（ユーザーかオペレーターが出力の経路を変更しない限り）ジョブの発生元であるリモート端末に返されます。リモート端末にはコンソールタイプライターが含まれていてもよく、リモートオペレーターはそれを使ってメッセージを送受信し、自分の端末を制御します[2]。</t>
+      <t indent="0" pn="section-1-3">ARPAネットワーク経由でRJSを使う場合、「リモート端末」は、リモートホスト内のマルチプログラミングされたユーザープロセスであると想定されます。このようなユーザープロセスは、おそらくファイルI/Oによってユニットレコード装置をシミュレートするものであり、これに対してRJSの用語「リモートサイト」を使うことにします。さらに、同じリモートホストの複数のユーザーが同時にNETRJSを使い、_terminal-id_と呼ばれる8文字の名前で区別される独立した「リモートサイト」として振る舞うこともできます（それぞれのリモートサイトは、RJSからは別々の物理端末に見えるからです）。有効なterminal-idは、NETRJSの利用を希望するリモートホストの個々のユーザーまたはユーザーグループに割り当てられます。</t>
+      <t indent="0" pn="section-1-4">NETRJSでは、（シミュレートされた）ユニットレコード装置ごとに、このリモートサイトからCCNへ別々のARPAネットワークコネクションが開かれます。このようなコネクションをそれぞれ_チャネル_と呼び、CCNを基準にして_入力_または_出力_と呼びます。NETRJSにおける_標準_のリモートサイトは、次の5つのチャネルを持つものと定義します（図1を参照）。</t>
+      <ol spacing="normal" type="1" indent="adaptive" start="1" pn="section-1-5">
+        <li pn="section-1-5.1">_オペレーター入力チャネル_ - リモートの「オペレーター」コンソールから入力されるコマンドとメッセージ。</li>
+        <li pn="section-1-5.2">_オペレーター出力チャネル_ - 通常ならリモートオペレーターに向けられるメッセージストリーム。</li>
+        <li pn="section-1-5.3">_入力ストリーム_ - ジョブ投入のための、シミュレートされたホレリスカードリーダー1台。</li>
+        <li pn="section-1-5.4">_プリンターストリーム_ - ジョブからの印刷出力（システムメッセージとSYSOUTデータセット）を記録する、シミュレートされたラインプリンター1台。</li>
+        <li pn="section-1-5.5">_パンチストリーム_ - 任意の（すなわち透過的な）バイナリーテキストを記録できる、シミュレートされたカードパンチ1台。</li>
+      </ol>
+      <t indent="0" pn="section-1-6">実際にはRJSは、各リモート端末で2台以上のリーダー、プリンター、パンチをサポートするので、NETRJSプロトコルは、各ネットワークユーザーへの複数の同時I/Oストリームを許すように簡単に拡張できます。しかし、NETRJSでは通常ARPAネットワークの帯域幅が伝送速度の制約になるので、いまのところこれは有用とは思われません。</t>
+      <t indent="0" pn="section-1-7">NETRJSでは、1つのネットワークメッセージのテキストを_ブロック_と呼びます。ブロックは可変長で、最大900バイトです（ただし、オペレーター入力とオペレーター出力のブロックは130バイトを超えてはなりません）。ここで_バイト_という用語は、1文字を表す8ビットの組を指します。各バイトは、メッセージ（およびブロック）内で8ビット境界に整列させます。したがって、ブロックはバイトの列とみなせます。ブロックの詳細な形式は、BobrowとSutherlandがRFC #31で提案した形式的記法を基本的に使って、セクションE、F、Gで定義します。</t>
+      <t indent="0" pn="section-1-8">中央サイトのホスト（CCN）はIBM 360なので、リモートホストも内部でEBCDICを使っている場合に両方のホストで余分なコード変換が生じるのを避けるため、NETRJSはIBMのEBCDIC文字コードを使います。しかし、メッセージ形式はコードについて何も仮定しておらず、実際、（シミュレートされた）カードパンチに送られる「オブジェクトデック」は、通常、任意のバイナリーテキストを含みます。</t>
+      <t indent="0" pn="section-1-9">利用可能なネットワーク帯域幅を最大限に活用するため、入力ブロックをできるだけ大きくして送信することを強く推奨します。CCNは、NETRJSの出力をつねに完全にブロック化します。さらに、過度のオーバーヘッドを避けるため、すべてのNETRJSユーザーがマーキングを_8ビットの倍数_にして、CCNで受信されるメッセージがバイト境界で到着するようにすることを強く求めます。</t>
+    </section>
+    <section anchor="starting-a-session" numbered="false" removeInRFC="false" toc="include" pn="section-2">
+      <name slugifiedName="name-starting-a-session">B. セッションの開始[3]</name>
+      <t indent="0" pn="section-2-1">NETRJSの初期接続プロトコルは、基本的にはRFC #66のCrockerのもの（RFC #80でHarslemとHeafnerが述べ直したもの）に、いくつかの拡張を加えたものです。リモートホストのユーザーUは、おそらく、自分の発信ロガーにCCNへのNETRJSコネクションを作るよう要求します。このロガーは、まずソケット(user,aen) = (U,s)をCCNのソケット(0,5)に接続する最初のRFCを送ることで、これを行います。CCNのユーザー0は着信ロガーであり、aen = 5はNETRJSを意味します。</t>
+      <t indent="0" pn="section-2-2">CCNの着信ロガーは、ユーザーUのために連続した（6個の）aen番号A, A+1,......A+5の組を割り当て、RFC #66で規定されているとおりソケット番号(U,A)を含むメッセージを返し、最初のコネクションを閉じます。次に、リモートサイトと中央サイトは、CCNのソケット(U,A)（図1のソケットf）とリモートのソケット(U, s+1)のあいだに入力チャネルを開きます。これがリモートオペレーター入力チャネルです。ほかの装置には、Aを基準にして割り当てられた固定のaenがCCNにあります。具体的には次のとおりです。</t>
+      <table align="center" pn="section-2-3">
+        <thead>
+          <tr>
+            <th align="left" colspan="1" rowspan="1">チャネル</th>
+            <th align="left" colspan="1" rowspan="1">CCNのソケット(User,aen)</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">オペレーター入力</td>
+            <td align="left" colspan="1" rowspan="1">(U,A)</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">オペレーター出力</td>
+            <td align="left" colspan="1" rowspan="1">(U,A+1)</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">カードリーダー（No. 1）</td>
+            <td align="left" colspan="1" rowspan="1">(U,A+2)</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">プリンター（No. 1）</td>
+            <td align="left" colspan="1" rowspan="1">(U,A+3)</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">パンチ（No. 1）</td>
+            <td align="left" colspan="1" rowspan="1">(U,A+5)</td>
+          </tr>
+        </tbody>
+      </table>
+      <t indent="0" pn="section-2-4">オペレーター入力チャネルが開いたら、リモートサイトは有効なRJSのサインオンメッセージ[2]を送信しなければなりません。このメッセージは自由形式で、コマンド動詞「SIGNON」と、それに続くユーザーのterminal-idからなります。RJSがterminal-idを認識しない場合や、ネットワーク用の利用可能なラインハンドラーがない場合、RJSはオペレーター入力チャネルを閉じることで拒否を示します。中央サイトは、上に挙げたほかのチャネルについては、リモートサイトからの対応するRFCへの応答としてのみ、以降のRFCを発行します。</t>
+      <t indent="0" pn="section-2-5">セッションを終了するには、リモートサイトはコンソール入力チャネル（図1のソケット「a」）を閉じてかまいません。あるいは、ユーザーはオペレーター入力チャネルを通じてSIGNOFFコマンドを入力することもできます。この場合、RJSは現在のジョブの出力ストリームが完了するまで待ってから、セッションを終了します。RJSは、コンソール出力チャネル（ソケットg）を閉じることでセッションを終了します。また、RJSが異常終了した場合にも、ソケットgは閉じます。どちらかのサイトがセッションを終了したら、このリモートサイトのほかのすべてのコネクションを閉じるべきです。ユーザーは、いくつものジョブを投入してサインオフし、あとで再びサインオンしたときに出力を受け取れることに注意してください。</t>
+    </section>
+    <section anchor="channel-control" numbered="false" removeInRFC="false" toc="include" pn="section-3">
+      <name slugifiedName="name-channel-control">C. チャネル制御</name>
+      <t indent="0" pn="section-3-1">NETRJSのフロー制御は、ネットワークプロトコルのALLの仕組みによって処理されます。特定のチャネルでレコードのストリームの送信を始められるようにするには、その前にリモートサイトがRFCを発行し、中央サイトが応答しなければなりません。これにより、中央サイトはリモートの構成を動的に判断できます。個々のカードリーダー、プリンター、パンチのチャネルは、アクティブなあいだだけ開いているので、受信側はバッファー空間を不必要に占有しておかずに済みます。これらのチャネルはいずれも、開いているときには、受信側で少なくとも900バイトのバッファー割り当てがあるものと想定します。</t>
+      <t indent="0" pn="section-3-2">一方、オペレーター入力チャネルとオペレーター出力チャネルは、セッションのあいだずっと開いています。これらのチャネルでは、受信側は少なくとも130バイトの割り当てを提供しなければなりません。</t>
+      <t indent="0" pn="section-3-3">オペレーター入力チャネルでSIGNONコマンドを送ったあと、リモートサイトは、データを受信する準備ができているすべての出力チャネルについてRFCを送るべきです。そのサイト向けの出力が利用可能になると、中央サイトはRFCを返して送信を始めます。中央サイトは、完結したバッチジョブ1つごとに、その出力の終わりで出力チャネル（ソケットiおよびj）を閉じます。[4]その装置への別のジョブの出力を始めるには、リモートサイトが新しいRFCを送り、中央サイトがRFCで応答しなければなりません。これにより、リモートサイトは、1つのジョブの出力を途中で分断することなく、ジョブごとに新しいファイルを割り当てる機会を得られます。リモートサイトのユーザーが特定のジョブの出力を取り消したい（あるいはバックスペースしたい、延期したい）場合は、オペレーター入力チャネルで適切なRJSコマンド[2]を入力します。</t>
+      <t indent="0" pn="section-3-4">リモートサイトは、ジョブ（または連続したジョブのスタック）を投入する準備ができたら、カードリーダー入力チャネルについてRFCを発行します。リモートサイトは、ジョブの「スタック」の中のジョブごとにチャネル（ソケットc）を閉じる必要はありませんが、スタックの処理を開始させるために、スタックの最後のジョブのあとでは閉じなければなりません。</t>
+      <t indent="0" pn="section-3-5">受信側のサイトは、おそらく伝送エラー（検査については後述のセクションDを参照）やディスクI/Oエラーのために、特定のチャネルを中断する必要が生じることがあります。受信側は、（コンソール出力以外の）チャネルを閉じる（ソケットd、e、f、h）ことで、そのチャネルを中断してかまいません。この動作は、チャネルが（いつものとおりリモートサイトの主導で）再び開かれたあとに情報を再送信するよう、送信側に合図します。一方、送信側は、特定のビットの組み合わせ（BCBYTEでe = 2。セクションEを参照）を持つブロックを送ることでチャネルを中断します。</t>
+      <t indent="0" pn="section-3-6">どちらかのサイトがカードリーダー（入力）チャネルを中断した場合、RJSは、途中までスプールされた最後のジョブのテキストを破棄します。リモートサイトはこのジョブを再送信すべきです。スタック全体を繰り返すと重複したジョブがシステムに入りますが、ジョブの2つ目のコピーは、ジョブ名が重複しているために「フラッシュ」されることに注意してください。</t>
+      <t indent="0" pn="section-3-7">プリンターまたはパンチの（出力）チャネルが中断された場合、中央サイトは現在のSYSOUTデータセットの先頭から再送信します。その効果はRESTARTコマンドと同じです。[2]</t>
+      <t indent="0" pn="section-3-8">オペレーター入力チャネルが中断された場合、リモートサイトは最後の_ブロック_を再送信しなければなりません。最後に、オペレーター出力チャネルには、中断の条件が定義されていません。中央サイトがこのチャネルでチャネル中断メッセージを送ることは決してありません。リモートサイトが自身のソケット（ソケットb）を閉じた場合、中央サイトは再送信せず、チャネルが再び開かれるまでメッセージの送信を単にやめます。したがって、リモートサイトはオペレーター出力チャネルなしでも動作できます。しかし、そうするとユーザーは、差し迫ったIPLの警告といったオペレーターの注意喚起メッセージを見逃すことになるので、推奨しません。</t>
+    </section>
+    <section anchor="checking" numbered="false" removeInRFC="false" toc="include" pn="section-4">
+      <name slugifiedName="name-checking">D. 検査</name>
+      <t indent="0" pn="section-4-1">リモートジョブエントリーサービスは、その性質上、検出されないエラーの発生率が低いことが必須です。IMPは通信回線上でCRCとシーケンス番号を使うので、IMP間の実効的なエラー率は無視できるはずです。IMPとホストのあいだのインターフェイスには検査が用意されていませんが、これらのインターフェイスは、信頼できるか、破局的に故障するかのどちらかになりそうです。「ドロップアウト」やその他のランダムな障害が起こる可能性は低いと思われます。そのため、次の簡単な検査だけを用意します。</t>
+      <ol spacing="normal" type="1" indent="adaptive" start="1" pn="section-4-2">
+        <li pn="section-4-2.1">
+          <t indent="0" pn="section-4-2.1.1">各ブロックは（少なくとも当初は）、CCNの16ビットのPDAインターフェイスの各ビット経路のオンとオフの両方の状態を使う、固定ビットの検査パターンを含みます。</t>
+          <t indent="0" pn="section-4-2.1.2">IMPとホストのあいだの伝送に対するこの粗い検査でさえ、ハードウェアとソフトウェアの最初のチェックアウトのあいだも、のちにインターフェイスが不安定になった場合にも、役に立つと見込まれます。しかし、どちらのサイトも、ブロック制御バイト（BCBYTE）のビットをセットすれば、検査パターンを省略できます。セクションFを参照してください。</t>
+        </li>
+        <li pn="section-4-2.2">各ブロックはシーケンス番号を含みます。これもまた、最初のチェックアウトのためと、ハードウェアやソフトウェアの破局的な問題を知らせるためのものです。受信側は、誤った検査パターンまたはブロックシーケンス番号を検出した場合、対応するネットワークコネクションを閉じることでチャネルを中断します。その場合、リモートサイトは、ネットワークコネクションを再確立するためにRFCを発行すべきです。RFCのあとの最初のブロックのシーケンス番号は0です。コネクションが開いているあいだ、番号がリセットされることは決してありません。</li>
+      </ol>
+    </section>
+    <section anchor="block-format" numbered="false" removeInRFC="false" toc="include" pn="section-5">
+      <name slugifiedName="name-block-format">E. ブロックの形式</name>
+      <artwork name="" type="" align="left" alt="" pn="section-5-1"><![CDATA[
+BLOCK <---- BLOCKHEAD + (RECORD = r) + ENDOFBLOCK
+]]></artwork>
+      <t indent="0" pn="section-5-2">ここでr &gt;= 0です。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-5-3"><![CDATA[
+BLOCKHEAD <--  BCBYTE + [e=0=>CHECK] + DEVBYTE
+]]></artwork>
+      <t indent="0" pn="section-5-4">Blockheadフィールドは、ブロック制御バイト、32ビットの検査フィールドCHECK、装置バイトからなります。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-5-5"><![CDATA[
+BCBYTE <----   '1'BIT + e:ERRORCONTROL + b:BLKSEQ
+]]></artwork>
+      <t indent="0" pn="section-5-6">ここでBLKSEQは、32を法とする5ビットのブロックシーケンス番号bを含みます。ERRORCONTROLは2ビットのフィールドで、次の意味を持ちます。</t>
+      <dl newline="false" spacing="normal" indent="3" pn="section-5-7">
+        <dt pn="section-5-7.1">e=0 :</dt>
+        <dd pn="section-5-7.2">通常のブロック。（おそらく有効な）検査フィールドCHECKを含みます。</dd>
+        <dt pn="section-5-7.3">e=1 :</dt>
+        <dd pn="section-5-7.4">ブロックは検査フィールドCHECKを含みません。</dd>
+        <dt pn="section-5-7.5">e=2 :</dt>
+        <dd pn="section-5-7.6">送信側が開始したチャネルの中断。チャネルは閉じられず、送信はジョブに関連する境界から再開します。</dd>
+      </dl>
+      <artwork name="" type="" align="left" alt="" pn="section-5-8"><![CDATA[
+DEVBYTE <----  '1'BIT + n:DEVNO + t:DEVTYPE
+]]></artwork>
+      <t indent="0" pn="section-5-9">このバイトは特定のリモート装置を識別します。つまり、ストリームを識別します。DEVTYPEは、次のように装置の種類を指定します。</t>
+      <dl newline="false" spacing="normal" indent="3" pn="section-5-10">
+        <dt pn="section-5-10.1">t=1:</dt>
+        <dd pn="section-5-10.2">リモートオペレーターコンソールへの出力。</dd>
+        <dt pn="section-5-10.3">2:</dt>
+        <dd pn="section-5-10.4">リモートオペレーターコンソールからの入力。</dd>
+        <dt pn="section-5-10.5">3:</dt>
+        <dd pn="section-5-10.6">カードリーダーからの入力。</dd>
+        <dt pn="section-5-10.7">4:</dt>
+        <dd pn="section-5-10.8">プリンターへの出力。</dd>
+        <dt pn="section-5-10.9">5:</dt>
+        <dd pn="section-5-10.10">カードパンチへの出力。</dd>
+        <dt pn="section-5-10.11">6,7:</dt>
+        <dd pn="section-5-10.12">未使用。</dd>
+      </dl>
+      <t indent="0" pn="section-5-11">DEVNOは3ビットの整数で、このリモートサイトにある種類tの装置のうちの特定の1台を識別します。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-5-12"><![CDATA[
+CHECK <---     '10101111'BYTE + 01010000'BYTE + '11111010'BYTE +
+                                                '00000101'BYTE
+ENDOFBLOCK<----'0'BYTE
+]]></artwork>
+    </section>
+    <section anchor="record-format" numbered="false" removeInRFC="false" toc="include" pn="section-6">
+      <name slugifiedName="name-record-format">レコードの形式</name>
+      <artwork name="" type="" align="left" alt="" pn="section-6-1"><![CDATA[
+RECORD <------ DATA RECORD | JOBNAMERECORD
+]]></artwork>
+      <t indent="0" pn="section-6-2">プリンターまたはパンチの出力チャネルで送られる最初のレコードはJOBNAMERECORDであり、あとに続く出力を生成したジョブのOS/360ジョブ名を識別します。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-6-3"><![CDATA[
+DATARECORD <---   '10'BIT2 + DEVCNTRL + (STRING=p) + ENDOFRECORD
+
+JOBNAMERECORD <-- '11000000'BYTE + '11001000'BYTE + JOBNAME +
+                  ENDOFRECORD
+]]></artwork>
+      <artwork name="" type="" align="left" alt="" pn="section-6-4"><![CDATA[
+JOBNAME <----     (TEXTBYTE = 8)
+]]></artwork>
+      <t indent="0" pn="section-6-5">これは、あとに続くジョブの8文字のOS/360ジョブ名です。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-6-6"><![CDATA[
+DEVCNTRL <-----    d:BIT2 + k:BIT4
+]]></artwork>
+      <t indent="0" pn="section-6-7">DEVCNTRLはプリンターのキャリッジ制御を指定するので、装置がプリンターでない場合、DEVCNTRLは'000000'であるべきです。プリンターの場合は次のとおりです。</t>
+      <dl newline="false" spacing="normal" indent="3" pn="section-6-8">
+        <dt pn="section-6-8.1">d=0     :</dt>
+        <dd pn="section-6-8.2">印刷後にk行送ります。0 &lt;= k &lt;= 3が許されます。</dd>
+        <dt pn="section-6-8.3">d=2     :</dt>
+        <dd pn="section-6-8.4">ただちにk行送ります。</dd>
+        <dt pn="section-6-8.5">d=1, k=1:</dt>
+        <dd pn="section-6-8.6">印刷後に新しいページの先頭まで送ります。</dd>
+        <dt pn="section-6-8.7">d=3, k=1:</dt>
+        <dd pn="section-6-8.8">ただちに新しいページの先頭まで送ります。</dd>
+      </dl>
+      <artwork name="" type="" align="left" alt="" pn="section-6-9"><![CDATA[
+STRING <---         ('100' + i:DUPCOUNT)|
+]]></artwork>
+      <t indent="0" pn="section-6-10">これは、i個の連続した空白の列です。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-6-11"><![CDATA[
+                    ('101' + i:DUPCOUNT + TEXTBYTE)|
+]]></artwork>
+      <t indent="0" pn="section-6-12">これは、TEXTBYTEをi個連続して複製した列です。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-6-13"><![CDATA[
+                    ('11' + j:LENGTH + (TEXTBYTE=j)|
+]]></artwork>
+      <t indent="0" pn="section-6-14">これは、圧縮されていないj文字の列です。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-6-15"><![CDATA[
+ENDOFRECORD <----   '0'BYTE
+]]></artwork>
+    </section>
+    <section anchor="field-definitions" numbered="false" removeInRFC="false" toc="include" pn="section-7">
+      <name slugifiedName="name-field-definitions">G. フィールドの定義</name>
+      <table align="center" pn="section-7-1">
+        <thead>
+          <tr>
+            <th align="left" colspan="1" rowspan="1">名前*</th>
+            <th align="left" colspan="1" rowspan="1">意味</th>
+            <th align="left" colspan="1" rowspan="1">長さ（ビット）</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">BIT</td>
+            <td align="left" colspan="1" rowspan="1">1ビットのフィールド</td>
+            <td align="left" colspan="1" rowspan="1">1</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">BIT2</td>
+            <td align="left" colspan="1" rowspan="1">2ビットのフィールド</td>
+            <td align="left" colspan="1" rowspan="1">2</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">BIT4</td>
+            <td align="left" colspan="1" rowspan="1">4ビットのフィールド</td>
+            <td align="left" colspan="1" rowspan="1">4</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">BLKSEQ</td>
+            <td align="left" colspan="1" rowspan="1">ブロックシーケンス番号</td>
+            <td align="left" colspan="1" rowspan="1">5</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">BYTE</td>
+            <td align="left" colspan="1" rowspan="1">8ビット境界に整列した8ビットのフィールド</td>
+            <td align="left" colspan="1" rowspan="1">8</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">CHECK</td>
+            <td align="left" colspan="1" rowspan="1">ブロック検査番号</td>
+            <td align="left" colspan="1" rowspan="1">32</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">DEVNO</td>
+            <td align="left" colspan="1" rowspan="1">ある種類の装置の装置番号</td>
+            <td align="left" colspan="1" rowspan="1">3</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">DEVTYPE</td>
+            <td align="left" colspan="1" rowspan="1">装置の種類</td>
+            <td align="left" colspan="1" rowspan="1">4</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">DUPCOUNT</td>
+            <td align="left" colspan="1" rowspan="1">圧縮されたテキストで、重複する文字を繰り返す回数。</td>
+            <td align="left" colspan="1" rowspan="1">5</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">ERRORCONTROL</td>
+            <td align="left" colspan="1" rowspan="1">ブロック伝送のエラー制御。</td>
+            <td align="left" colspan="1" rowspan="1">2</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">LENGTH</td>
+            <td align="left" colspan="1" rowspan="1">あとに続くテキストの列のバイト単位の長さ。</td>
+            <td align="left" colspan="1" rowspan="1">6</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">TEXTBYTE</td>
+            <td align="left" colspan="1" rowspan="1">テキストの8ビットのバイト</td>
+            <td align="left" colspan="1" rowspan="1">8</td>
+          </tr>
+        </tbody>
+      </table>
+      <t indent="0" pn="section-7-2">*注: 名前が「...BYTE」で終わるすべての非終端フィールドは、長さと整列の両方の点でバイトを表します。</t>
+    </section>
+    <section anchor="notes-and-references" numbered="false" removeInRFC="false" toc="include" pn="section-8">
+      <name slugifiedName="name-notes-and-references">H. 注記と参考文献</name>
+      <ol spacing="normal" type="1" indent="adaptive" start="1" pn="section-8-1">
+        <li pn="section-8-1.1">Martin, V.A. and Springer, T.W., "Implementation of A Remote Job Service", Technical Report TR2, Campus Computing Network, UCLA, Los Angeles,（日付なし）。</li>
+        <li pn="section-8-1.2">RJSのオペレーターコマンドとメッセージは、参考文献1で詳しく説明されています。</li>
+        <li pn="section-8-1.3">「ログオン」ではなく「セッションの開始」という言い方を使うのは、RJSが独自のログオン手順を持っているからです。それは第4レベルのプロトコルなのだろうと私たちは考えています。</li>
+        <li pn="section-8-1.4">NETRJSは、コネクションを閉じることをファイルの終わりの合図として使うことに注意してください。</li>
+      </ol>
+      <figure align="left" suppress-title="false" pn="figure-1">
+        <name slugifiedName="name-arpa-network-connections-channels">NETRJSにおける標準のリモートサイトのARPAネットワークコネクション（チャネル）</name>
+        <artwork name="" type="" align="left" alt="" pn="section-8-2.1"><![CDATA[
+     REMOTE SITE             CENTRAL SITE (CCN)
++---------------------+    +--------------------+
+|                 a   |    |                    |
+| Console Input  o----------->o f               |
+|                 b   |    |                    |
+| Console Output o<-----------o g               |
+|                 c   |    |                    |
+| Card Reader    o------------o h               |
+|                 d   |    |                    |
+| Printer        o<-----------o i               |
+|                 e   |    |                    |
+| Card Punch     o<-----------o j               |
+|                     |    |                    |
++---------------------+    +--------------------+
+]]></artwork>
+      </figure>
+      <artwork name="" type="" align="left" alt="" pn="section-8-3"><![CDATA[
+R.T. Braden/rb.
+S.M. Wolfe
+]]></artwork>
+      <t indent="0" pn="section-8-4">[このRFCは、Lorrie Shiotaによって機械可読形式にされ、オンラインRFCアーカイブに登録されました。10/01]</t>
+    </section>
+  </middle>
+  <back>
+  </back>
+</rfc>

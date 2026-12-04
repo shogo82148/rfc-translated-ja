@@ -1,0 +1,387 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" number="83" symRefs="true" tocDepth="3" tocInclude="true" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc83" rel="alternate"/>
+  <front>
+    <title>データ再構成のための言語マシン</title>
+    <seriesInfo name="RFC" value="83" stream="IETF"/>
+    <author fullname="R. Anderson" initials="R." surname="Anderson">
+      <organization showOnFrontPage="true">RAND</organization>
+      <address/>
+    </author>
+    <author fullname="A. Harslem" initials="A." surname="Harslem">
+      <organization showOnFrontPage="true">RAND</organization>
+      <address/>
+    </author>
+    <author fullname="J. Heafner" initials="J." surname="Heafner">
+      <organization showOnFrontPage="true">RAND</organization>
+      <address/>
+    </author>
+    <date year="1970" month="December" day="18"/>
+  </front>
+  <middle>
+    <section anchor="introduction" numbered="false" removeInRFC="false" toc="include" pn="section-1">
+      <name slugifiedName="name-introduction">はじめに</name>
+      <t indent="0" pn="section-1-1">NWG/RFC #80では、データ再構成の必要性と、その操作を行うコンパイラー/エグゼキューター版のForm Machineについて述べました。</t>
+      <t indent="0" pn="section-1-2">このノートでは、Form Machineに対する別の方式を提案します。具体的には、置換規則の順序付き集合である文法に基づいて動作する、構文駆動のインタープリターを説明します。インタープリターの説明のあとに、RANDのコンソールとUCLAの360/91上のRemote Job Systemとの間で行わなければならないデータ再構成の「実世界の」例をいくつか示します。最後に、NWG/RFC #80で述べたProtocol Managerは、Form Machineと2つのシステムフォーム（コードの中であらかじめ規定します）を使うことで簡素化できることを提案します。</t>
+      <t indent="0" pn="section-1-3">注意: Form Machineは、汎用のプログラミング言語を意図したものではありません。宣言文などがないことに注意してください。</t>
+    </section>
+    <section anchor="the-form-machine" numbered="false" removeInRFC="false" toc="include" pn="section-2">
+      <name slugifiedName="name-the-form-machine">Form Machine</name>
+      <section anchor="i-forms" numbered="false" removeInRFC="false" toc="include" pn="section-2.1">
+        <name slugifiedName="name-i-forms">I. フォーム</name>
+        <t indent="0" pn="section-2.1-1">フォームは、規則の順序付き集合です。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-2.1-2"><![CDATA[
+F = {R1, ...,Rn}
+]]></artwork>
+        <t indent="0" pn="section-2.1-3">最初の規則（R1）は優先度が最も高い規則で、最後の規則（Rn）は優先度が最も低い規則です。</t>
+        <t indent="0" pn="section-2.1-4">Form Machineは、入力として次のものを受け取ります。1) 入力ストリームを区切るアドレスと長さのリスト、2) 出力領域を区切るアドレスと長さのリスト、3) フォームのリストへのポインター、4) 入力ストリームの開始位置へのポインター、5) 出力領域の開始位置へのポインター。Form Machineは、フォームを入力文字列に適用し、出力領域に出力文字列を出力します。フォームは次のように適用します。</t>
+        <dl newline="false" spacing="normal" indent="3" pn="section-2.1-5">
+          <dt pn="section-2.1-5.1">手順1:</dt>
+          <dd pn="section-2.1-5.2">R1を現在の規則にします。</dd>
+          <dt pn="section-2.1-5.3">手順2:</dt>
+          <dd pn="section-2.1-5.4">現在の規則を入力データに適用します。</dd>
+          <dt pn="section-2.1-5.5">手順3:</dt>
+          <dd pn="section-2.1-5.6">
+            <ol spacing="normal" type="%c)" indent="adaptive" start="1" pn="section-2.1-5.6.1">
+              <li pn="section-2.1-5.6.1.1" derivedCounter="a)">規則が失敗した場合、優先度が1つ低い規則を現在の規則にします。</li>
+              <li pn="section-2.1-5.6.1.2" derivedCounter="b)">規則が成功した場合、優先度が最も高い規則を現在の規則にします。</li>
+              <li pn="section-2.1-5.6.1.3" derivedCounter="c)">優先度が最も低い規則が失敗した場合、フォームは失敗し、入力データへのフォームの適用は終了します。</li>
+            </ol>
+          </dd>
+          <dt pn="section-2.1-5.7">手順4:</dt>
+          <dd pn="section-2.1-5.8">手順2から続けます。</dd>
+        </dl>
+        <t indent="0" pn="section-2.1-6">さらに、手順2の間に、入力文字列の残りが規則を満たすのに不十分な場合、その規則は失敗し、部分的な結果は出力されません。規則によって出力文字列がいっぱいになった場合、フォームの適用は終了します。</t>
+      </section>
+      <section anchor="ii-rules" numbered="false" removeInRFC="false" toc="include" pn="section-2.2">
+        <name slugifiedName="name-ii-rules">II. 規則</name>
+        <t indent="0" pn="section-2.2-1">規則は、次の形式の置換操作です。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-2.2-2"><![CDATA[
+left-hand-side -> right-hand-side
+]]></artwork>
+        <t indent="0" pn="section-2.2-3">規則の両辺は、コンマで区切られた0個以上の_項_（後述）の並びからなります。</t>
+        <t indent="0" pn="section-2.2-4">規則の左辺は、パターンマッチ操作として、入力文字列の現在位置に適用されます。左辺が入力を正確に記述している場合、1) 現在の入力位置ポインターが、マッチした入力の分だけ進められ、2) 右辺が出力文字列の現在位置にデータを出力し、3) 現在の出力位置ポインターが、出力されたデータの分だけ進められます。</t>
+      </section>
+      <section anchor="iii-terms" numbered="false" removeInRFC="false" toc="include" pn="section-2.3">
+        <name slugifiedName="name-iii-terms">III. 項</name>
+        <t indent="0" pn="section-2.3-1">項は、マッチさせる入力文字列、または出力する出力文字列を記述する変数です。項には3つの形式があります。</t>
+        <section anchor="term-format-1" numbered="false" removeInRFC="false" toc="include" pn="section-2.3.1">
+          <name slugifiedName="name-term-format-1">項の形式1</name>
+          <artwork name="" type="" align="left" alt="" pn="section-2.3.1-1"><![CDATA[
++---------------------------------------------------------------------+
+|                                                                     |
+|     name ( data  replication  .   value     :    length    )        |
+|            type   expression    expression      expression          |
+|                                                                     |
+|_____________________________________________________________________|
+]]></artwork>
+          <t indent="0" pn="section-2.3.1-2">どのフィールドも省略できます。</t>
+          <t indent="0" pn="section-2.3.1-3">_名前（name）_は、通常のプログラミング言語における意味での、項のシンボル名です。規則内で一意な、英小文字1文字です。</t>
+          <t indent="0" pn="section-2.3.1-4">_データ型（data type）_は、項が表すデータの種類を記述します。次の集合の要素です。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-2.3.1-5"><![CDATA[
+{D, O, X, A, E, B}
+]]></artwork>
+          <t indent="0" pn="section-2.3.1-6">データ型の意味と、暗黙の単位長は次のとおりです。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-2.3.1-7"><![CDATA[
+Char.       Meaning               Length
+-----       --------              -------
+ D          decimal number        1 bit
+ O          octal number          3 bits
+ X          hexadecimal number    4 bits
+ A          ASCII character       8 bits
+ E          EBCDIC character      8 bits
+ B          binary number         1 bit
+]]></artwork>
+          <t indent="0" pn="section-2.3.1-8">_反復式（replication expression）_は、値式の乗数です。反復式には次の形式があります。</t>
+          <t indent="0" pn="section-2.3.1-9">1) 次の集合の要素からなる算術式</t>
+          <artwork name="" type="" align="left" alt="" pn="section-2.3.1-10"><![CDATA[
+{v(name), L(name) , numerals, programming variables}
+]]></artwork>
+          <t indent="0" pn="section-2.3.1-11">v(name)は、指定された名前のデータ型の数値を生成する値演算子で、L(name)は、指定された名前の文字列長の数値を生成する長さ演算子です。</t>
+          <t indent="0" pn="section-2.3.1-12">プログラミング変数は、項の形式3で説明します。算術演算子は次のとおりで、通常の意味を持ちます。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-2.3.1-13"><![CDATA[
+{*, /, +, -}
+]]></artwork>
+          <t indent="0" pn="section-2.3.1-14">または2) 終端記号'#'。これは、値式の任意の倍数を意味します。</t>
+          <t indent="0" pn="section-2.3.1-15">_値式（value expression）_は、データ型が示す形式で表された、項の単位値です。値式は、反復式に従って繰り返されます。値式には次の形式があります。</t>
+          <t indent="0" pn="section-2.3.1-16">1) 反復式の1)と同じ。ここでも、v(name)は数値を生成します。</t>
+          <t indent="0" pn="section-2.3.1-17">または2) 次の集合の単一の要素</t>
+          <artwork name="" type="" align="left" alt="" pn="section-2.3.1-18"><![CDATA[
+{v(name), quoted literal}
+]]></artwork>
+          <t indent="0" pn="section-2.3.1-19">ここで、v(name)はデータ型（EまたはA）の値を生成します（連結は複数の項によって行うことに注意してください）。</t>
+          <t indent="0" pn="section-2.3.1-20">_長さ式（length expression）_は、反復式で修飾された値式を収めるフィールドの長さです。反復式と同じ形式を持ちます。</t>
+          <t indent="0" pn="section-2.3.1-21">したがって、次の項を例にとると、</t>
+          <t indent="0" pn="section-2.3.1-22">x(E(7.'F'):L(x))は、名前がx、型がEBCDIC、値が'FFFFFFF'、長さが7です。</t>
+          <t indent="0" pn="section-2.3.1-23">また、次の項を例にとると、</t>
+          <t indent="0" pn="section-2.3.1-24">y(A:8)は、規則の左辺では、入力の次の64ビットが値として代入されます。右辺では、出力領域にデータを生成するための値式（内容）を持たないので、出力ポインターを64ビット位置分進めるだけです。</t>
+        </section>
+        <section anchor="term-format-2" numbered="false" removeInRFC="false" toc="include" pn="section-2.3.2">
+          <name slugifiedName="name-term-format-2">項の形式2</name>
+          <artwork name="" type="" align="left" alt="" pn="section-2.3.2-1"><![CDATA[
++---------------------------------------------------------------------+
+|                                                                     |
+|           name (label)                                              |
+|                                                                     |
++---------------------------------------------------------------------+
+]]></artwork>
+          <t indent="0" pn="section-2.3.2-2">_ラベル（label）_は、規則内で先に名前を付けられた項へのシンボル参照です。その名前の項と同じ値を持ちます。</t>
+          <t indent="0" pn="section-2.3.2-3">次の恒等操作は、_ラベル_表記の使い方を示しています。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-2.3.2-4"><![CDATA[
+a(A:10) -> (a)
+]]></artwork>
+          <t indent="0" pn="section-2.3.2-5">右辺の(a)により、項aが出力領域に出力されます。これは次の規則と等価です。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-2.3.2-6"><![CDATA[
+a(A:10) -> (Av(a):L(a))
+]]></artwork>
+        </section>
+        <section anchor="term-format-3" numbered="false" removeInRFC="false" toc="include" pn="section-2.3.3">
+          <name slugifiedName="name-term-format-3">項の形式3</name>
+          <artwork name="" type="" align="left" alt="" pn="section-2.3.3-1"><![CDATA[
++---------------------------------------------------------------------+
+|                                                                     |
+|   name    (  programming    connective        operand  )            |
+|              variable                       expression              |
+|                                                                     |
++---------------------------------------------------------------------+
+]]></artwork>
+          <t indent="0" pn="section-2.3.3-2">_プログラミング変数（programming variable）_は、入出力ストリームには明示的に現れない、ユーザーが制御するデータ項目です。その値は、入力データや定数と比較でき、出力データの生成に使えます。プログラミング変数は、ギリシャ文字の小文字1文字です。</t>
+          <t indent="0" pn="section-2.3.3-3">プログラミング変数は、出力領域にインデックスやカウンターなどを生成するため、入力領域のインデックスやカウンターなどを比較するため、そしてデータが文脈依存である場合に置換規則を束縛するため（後述）に使います。</t>
+          <t indent="0" pn="section-2.3.3-4">_結合子（connective）_は、次の集合の要素です。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-2.3.3-5"><![CDATA[
+{<-, =, !=, >=, <=, <, >}
+]]></artwork>
+          <t indent="0" pn="section-2.3.3-6">左矢印は、左の部分を右の部分で置き換えることを表します。その他の結合子は比較演算子です。</t>
+          <t indent="0" pn="section-2.3.3-7">_オペランド式（operand expression）_は、次の集合の要素からなる算術式です。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-2.3.3-8"><![CDATA[
+{programming variables, v(name), l(name), numerals}
+]]></artwork>
+          <t indent="0" pn="section-2.3.3-9">たとえば、プログラミング変数[alpha]の値が0で、次の規則を</t>
+          <artwork name="" type="" align="left" alt="" pn="section-2.3.3-10"><![CDATA[
+a(H[alpha]:1) -> (a), ([alpha]<-[alpha]+1), (H[alpha]:1)
+]]></artwork>
+          <t indent="0" pn="section-2.3.3-11">次の16進数字の文字列に、適用できなくなるまで繰り返し適用すると、</t>
+          <artwork name="" type="" align="left" alt="" pn="section-2.3.3-12"><![CDATA[
+0 1 2 3 4 5
+]]></artwork>
+          <t indent="0" pn="section-2.3.3-13">出力は次の16進文字列になります。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-2.3.3-14"><![CDATA[
+0 1 1 2 2 3 3 4 4 5 5 6 .
+]]></artwork>
+          <t indent="0" pn="section-2.3.3-15">注: 上記の規則は、次の規則と等価です。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-2.3.3-16"><![CDATA[
+a(B[alpha]:4) -> (a), ([alpha]<-[alpha]+1), (B[alpha]:4)
+]]></artwork>
+        </section>
+      </section>
+      <section anchor="iv-restrictions-and-interpretations-of-term-functions" numbered="false" removeInRFC="false" toc="include" pn="section-2.4">
+        <name slugifiedName="name-iv-restrictions-and-interpretations-of-term-functions">IV. 項の機能に関する制限と解釈</name>
+        <t indent="0" pn="section-2.4-1">規則が成功すると、出力が生成されます。次の規則では、</t>
+        <artwork name="" type="" align="left" alt="" pn="section-2.4-2"><![CDATA[
+a(A:#),(A'/':1)->(Ev(a):74),(E'?':1)
+]]></artwork>
+        <t indent="0" pn="section-2.4-3">入力文字列から、任意の個数のASCII文字と、それに続く終端の'/'を探します。ASCII文字（a）は、74バイトのフィールドのEBCDICに変換され、そのあとに終端の'?'が続きます。このことから、3つの論点が明らかになります。</t>
+        <ol spacing="normal" type="1" indent="adaptive" start="1" pn="section-2.4-4">
+          <li pn="section-2.4-4.1" derivedCounter="1.">データは型に固有ではないので、任意長の項はリテラルで区切らなければなりません。</li>
+          <li pn="section-2.4-4.2" derivedCounter="2.">#は、規則の左辺でのみ使えます。</li>
+          <li pn="section-2.4-4.3" derivedCounter="3.">切り詰めとパディングの方式が必要です。</li>
+        </ol>
+        <t indent="0" pn="section-2.4-5">切り詰めとパディングの方式は次のとおりです。</t>
+        <ol spacing="normal" type="a" indent="adaptive" start="1" pn="section-2.4-6">
+          <li pn="section-2.4-6.1" derivedCounter="a.">
+            <t indent="0" pn="section-2.4-6.1.1">文字から文字（型: A、E）</t>
+            <t indent="0" pn="section-2.4-6.1.2">出力は左詰めにし、右側で切り詰めるか（空白で）パディングします。</t>
+          </li>
+          <li pn="section-2.4-6.2" derivedCounter="b.">
+            <t indent="0" pn="section-2.4-6.2.1">文字から数値（A、EからD、O、H、B）</t>
+          </li>
+          <li pn="section-2.4-6.3" derivedCounter="c.">
+            <t indent="0" pn="section-2.4-6.3.1">数値から文字（D、O、H、BからA、E）</t>
+          </li>
+          <li pn="section-2.4-6.4" derivedCounter="d.">
+            <t indent="0" pn="section-2.4-6.4.1">数値から数値（D、O、H、B）</t>
+            <t indent="0" pn="section-2.4-6.4.2">出力は右詰めにし、左側でパディングするか切り詰めます。出力が数値の場合、パディングはゼロです。</t>
+          </li>
+        </ol>
+      </section>
+    </section>
+    <section anchor="examples-of-some-data-reconfigurations" numbered="false" removeInRFC="false" toc="include" pn="section-3">
+      <name slugifiedName="name-examples-of-some-data-reconfigurations">データ再構成の例</name>
+      <t indent="0" pn="section-3-1">以下は、具体的に必要とされる用途のための、置換規則の種類の例です。</t>
+      <section anchor="literal-insertion" numbered="false" removeInRFC="false" toc="include" pn="section-3.1">
+        <name slugifiedName="name-literal-insertion">リテラルの挿入</name>
+        <t indent="0" pn="section-3.1-1">リテラルを挿入するには、右辺で挿入できるように、左辺の項を分けます。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-3.1-2"><![CDATA[
+a(A:10),b(A:70)->(a),(E'LIT':3),(b)
+]]></artwork>
+        <t indent="0" pn="section-3.1-3">80文字のASCII文字が出力領域に出力され、最初の10文字のASCII文字のあとにEBCDICのリテラルLITが挿入されます。</t>
+      </section>
+      <section anchor="deletion" numbered="false" removeInRFC="false" toc="include" pn="section-3.2">
+        <name slugifiedName="name-deletion">削除</name>
+        <t indent="0" pn="section-3.2-1">右辺で不要な項を省略できるように、左辺の項を分けます。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-3.2-2"><![CDATA[
+(B:7),a(A:10)->(Ev(a):L(a))
+]]></artwork>
+        <t indent="0" pn="section-3.2-3">10文字のASCII文字だけが（EBCDICとして）出力領域に出力され、7桁の2進数字は破棄されます。</t>
+      </section>
+      <section anchor="spacing-in-the-output-buffer" numbered="false" removeInRFC="false" toc="include" pn="section-3.3">
+        <name slugifiedName="name-spacing-in-the-output-buffer">出力バッファー内の間隔あけ</name>
+        <t indent="0" pn="section-3.3-1">あらかじめ書式が決められた出力バッファー（典型的には表示バッファー）がある場合、右辺の項から反復と値の機能を省略することで、間隔をあけられます。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-3.3-2"><![CDATA[
+a(A:74)->(E:6),(Ev(a):74)
+]]></artwork>
+        <t indent="0" pn="section-3.3-3">(E:6)により、出力領域で48ビット位置がスキップされ、次に74文字のASCII文字がEBCDICに変換されて、現在の出力位置に出力されます。</t>
+      </section>
+      <section anchor="arbitrary-lengths" numbered="false" removeInRFC="false" toc="include" pn="section-3.4">
+        <name slugifiedName="name-arbitrary-lengths">任意の長さ</name>
+        <t indent="0" pn="section-3.4-1">装置やプログラムの中には、1行あたりの文字数が可変であるものがあり、それらから固定長のレコードを生成することが望まれます。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-3.4-2"><![CDATA[
+a(A:#) -> (Ev(a):74)
+]]></artwork>
+        <t indent="0" pn="section-3.4-3">ASCII文字は、必要に応じて切り詰めまたはパディングされ、74文字のフィールドのEBCDICに変換されます。</t>
+      </section>
+      <section anchor="transposition" numbered="false" removeInRFC="false" toc="include" pn="section-3.5">
+        <name slugifiedName="name-transposition">転置</name>
+        <t indent="0" pn="section-3.5-1">転置するフィールドは、左辺で項として分離すべきです。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-3.5-2"><![CDATA[
+a(X:2),b(A:#)->(Ev(b):L(b)),(a)
+]]></artwork>
+      </section>
+      <section anchor="string-length-computation" numbered="false" removeInRFC="false" toc="include" pn="section-3.6">
+        <name slugifiedName="name-string-length-computation">文字列長の計算</name>
+        <t indent="0" pn="section-3.6-1">形式によっては、データストリームの一部として文字列長が必要です。これは、長さの機能によって実現できます。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-3.6-2"><![CDATA[
+a(E:10),b(X'FF':2)->(BL(a)+L(b)+8:8),(Av(a):L(a)),(b)
+]]></artwork>
+        <t indent="0" pn="section-3.6-3">長さの項が最初に、8ビットのフィールドで出力されます。この場合、長さには、ASCII文字のフィールドだけでなく、長さフィールドも含まれます。</t>
+      </section>
+      <section anchor="expansion-and-compression-of-repeated-symbols" numbered="false" removeInRFC="false" toc="include" pn="section-3.7">
+        <name slugifiedName="name-expansion-and-compression-of-repeated-symbols">繰り返される記号の展開と圧縮</name>
+        <t indent="0" pn="section-3.7-1">次の規則は、繰り返される記号を圧縮します。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-3.7-2"><![CDATA[
+a(E:1), b(E#*v(a):L(b)) -> (BL(b)+1:8),(a)
+]]></artwork>
+        <t indent="0" pn="section-3.7-3">以下の入力文字列が与えられた場合、規則を3回続けて適用すると、示されている出力文字列が出力されます。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-3.7-4"><![CDATA[
+Input: XXXXYYZZZZZZZ
+
+Output: 4X2Y7Z
+]]></artwork>
+      </section>
+    </section>
+    <section anchor="application-of-the-form-machine-to-program-protocols" numbered="false" removeInRFC="false" toc="include" pn="section-4">
+      <name slugifiedName="name-application-of-the-form-machine-to-program-protocols">プログラムプロトコルへのForm Machineの応用</name>
+      <t indent="0" pn="section-4-1">NWG/RFC #80で述べたProtocol Managerには、上記のForm Machineが特性として備えている興味深い機能がいくつか必要です。</t>
+      <t indent="0" pn="section-4-2">プロトコルの対話中のある場面では、コネクションAでの受け入れと、コネクションBでの割り当てのどちらを受け取ってもかまわないことがあります。つまり、順序が重要でないことがあります。規則を適用するために定義した手順は、順序に依存しないことを可能にします。</t>
+      <t indent="0" pn="section-4-3">ロガーは、通常のメッセージに埋め込んでソケット番号を送ってくることがあります。このソケット番号は、あるプログラムとのコネクションを確立するために使える、連続したソケットの集合の最初のものであることが意図されています。私たちは、通常のメッセージからソケット番号フィールドを取り出し、場合によっては別の形式に変換し、それに加算して追加のソケット名を得たいと考えます。この通常のメッセージの結果として、計算したソケット番号を含む複数のINITシステムコールを出力したいのです。Form Machineの値演算子と算術演算子で、これを行えます。</t>
+      <t indent="0" pn="section-4-4">プロトコルに適用できるForm Machineの3つ目の特性は、文脈依存の情報を解決するための、規則間および規則内の束縛です。一般に、規則は順序に依存しないものにしたいのですが、場合によっては順序を課したいことがあります。NWG/RFC #66のロガーを例にとると、ロガーが送信するクローズは、文脈によって2つの異なる意味を持つことがあります。ソケット番号を含む通常のメッセージの前にクローズが送信された場合は、呼び出しの拒否を意味します。通常のメッセージがクローズより先にあれば、呼び出しは受け入れられています。クローズは文脈に依存する意味を持つので、Form Machineの言語にIFとTHENを導入することを避けるには、クローズを通常のメッセージに束縛しなければなりません。</t>
+      <t indent="0" pn="section-4-5">ここでしばらく、システムコールをForm Machineの表記で表現できると仮定します（以下の表記は_説明のためだけ_のもので、Form Machineの言語の一部ではありません）。通常のメッセージをクローズに束縛する方法は2つあります。規則内の束縛では、クローズの前に通常のメッセージがあることを要求します。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-4-6"><![CDATA[
+Reg. Msg , Close ->
+]]></artwork>
+      <t indent="0" pn="section-4-7">次に、相手側が各送信のあとにエコーを必要とすると、しばらく仮定します。通常のメッセージを受信したあと、クローズが送信される前にエコーを出力しなければならないので、規則間の束縛を使わなければなりません。これは、プログラミング変数によって実現できます。通常のメッセージを受信したときに値を代入し、クローズを受信したときにその値を検査します。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-4-8"><![CDATA[
+Reg. Msg -> Echo , ([lambda]+1)
+
+Close, ([lambda]=1) ->
+]]></artwork>
+      <t indent="0" pn="section-4-9">プログラミング変数による規則間の束縛を示すために、NWG/RFC #66のコネクションプロトコルは、次のフォームをProtocol Managerに渡すことで表現できます（以下の表記は_説明のためだけ_のもので、Form Machineの言語の一部ではありません）。</t>
+      <ol spacing="normal" type="1" indent="adaptive" start="1" pn="section-4-10">
+        <li pn="section-4-10.1" derivedCounter="1.">
+          <artwork name="" type="" align="left" alt="" pn="section-4-10.1.1"><![CDATA[
+->INIT(parameters) , ([alpha]<-0)
+]]></artwork>
+          <t indent="0" pn="section-4-10.1.2">INIT(RTS)を送信します。</t>
+        </li>
+        <li pn="section-4-10.2" derivedCounter="2.">
+          <artwork name="" type="" align="left" alt="" pn="section-4-10.2.1"><![CDATA[
+INIT(parameters) -> ALLOCATE(parameters)
+]]></artwork>
+          <t indent="0" pn="section-4-10.2.2">コネクションの完成（STRの受信）に応じて、割り当てを送信します。</t>
+        </li>
+        <li pn="section-4-10.3" derivedCounter="3.">
+          <artwork name="" type="" align="left" alt="" pn="section-4-10.3.1"><![CDATA[
+Reg. Msg (parameters) -> ([alpha]<-1)
+]]></artwork>
+          <t indent="0" pn="section-4-10.3.2">リンク番号を運ぶメッセージを受信したら、内部の標識を設定します（リンクの取り出しは示していません）。</t>
+        </li>
+        <li pn="section-4-10.4" derivedCounter="4.">
+          <artwork name="" type="" align="left" alt="" pn="section-4-10.4.1"><![CDATA[
+CLOSE(parameters),([alpha]=1) ->
+                       INIT(parameters),INIT(parameters)
+]]></artwork>
+          <t indent="0" pn="section-4-10.4.2">通常のメッセージに続いてクローズを受信したとき、双方向コネクションを確立する前に、通常のメッセージが受信済みであることを確かめるために[2]を検査します。先行する通常のメッセージなしにクローズを受信した場合（呼び出しの拒否）、フォームは失敗します（どの規則も満たされないためです）。</t>
+        </li>
+      </ol>
+      <t indent="0" pn="section-4-11">このプロトコルは、4つの置換規則を含む単一のフォームで扱えます。私たちは、より複雑なプロトコルシーケンスについても、同様の表現を検討しました。名前を付けて保存されたこのようなプロトコルシーケンスは、ユーザーにとって有用な資産です。ユーザーは、あらかじめ定義されたシーケンスを自動的に実行するよう要求できます。</t>
+      <section anchor="two-system-forms-to-handle-protocol-statements" numbered="false" removeInRFC="false" toc="include" pn="section-4.1">
+        <name slugifiedName="name-two-system-forms-to-handle-protocol-statements">プロトコル文を扱う2つのシステムフォーム</name>
+        <t indent="0" pn="section-4.1-1">コンソールとネットワークの間のプロトコルシーケンスを管理するProtocol Managerがあると仮定します。コンソールはEBCDICの文字列を生成して受け取り、ネットワークは2進数字を伝送します。コンソールのユーザーは、システムコールに似た言語を持ち、その言語でProtocol Managerを通じてプロトコルシーケンスを作成して保存でき、同時に、どのコマンドが送信されるはずで、どのコマンドが受信されるはずかを指示できます。Protocol Managerは、指示があるとこのシーケンスをネットワークとの間で実行し、コマンドを生成し、受信したコマンドを検証できます。また、Protocol Managerは、対話の進行に合わせて、その対話をコンソールのユーザーに表示すると仮定します。</t>
+        <t indent="0" pn="section-4.1-2">コマンドの生成、比較、表示のためにコンソールとネットワークの間で変換を行うには、Protocol ManagerはForm Machineを使えます。2つのシステムフォームが必要です（図1を参照）。1つは、コンソールからネットワークへの規則の集合で、すべての正当なコマンドについてのEBCDICから2進への変換を含みます。もう1つは、その鏡像で、ネットワークからコンソールへのものです。</t>
+      </section>
+    </section>
+    <section anchor="request" numbered="false" removeInRFC="false" toc="include" pn="section-5">
+      <name slugifiedName="name-request">依頼</name>
+      <t indent="0" pn="section-5-1">言語設計は私たちの得意分野ではないので、私たちより経験のある方々からのコメントをいただきたいと思います。</t>
+      <figure align="left" suppress-title="false" pn="figure-1">
+        <name slugifiedName="name-application-of-system-form-for-protocol-management">プロトコル管理へのシステムフォームの応用</name>
+        <artwork name="" type="" align="left" alt="" pn="section-5-2.1"><![CDATA[
+                        System form:
+                          C -> N
+                        +----------+
+                        | one rule |
+                        | for each |
+                        | legal    |
+                        | command  |
+                +-------|- - - - - |<----+
+                |       +----------+     |
+         Binary |                        | EBCDIC
+                |                        |
++----------+    |                        |      +----------+
+|          |<---+                        +------|          |
+| Network  |                                    | Consoles |
+|          |----+                        +----->|          |
++----------+    |                        |      +----------+
+                | Binary          EBCDIC |
+                |                        |
+                |                        |
+                |       System form:     |
+                |          N -> C        |
+                |       +----------+     |
+                +------>|- - - - - |-----+
+                        | one rule |
+                        | for each |
+                        | legal    |
+                        | response |
+                        +----------+
+]]></artwork>
+      </figure>
+    </section>
+    <section anchor="distribution-list" numbered="false" removeInRFC="false" toc="include" pn="section-6">
+      <name slugifiedName="name-distribution-list">配布リスト</name>
+      <ul empty="true" spacing="compact" bare="false" indent="3" pn="section-6-1">
+        <li pn="section-6-1.1">Alfred Cocanower - MERIT</li>
+        <li pn="section-6-1.2">Gerry Cole - SDC</li>
+        <li pn="section-6-1.3">Les Earnest - Stanford</li>
+        <li pn="section-6-1.4">Bill English - SRI</li>
+        <li pn="section-6-1.5">James Forgie - リンカーン研究所</li>
+        <li pn="section-6-1.6">Jennings計算機センター - Case</li>
+        <li pn="section-6-1.7">Nico Haberman - Carnegie-Melon</li>
+        <li pn="section-6-1.8">Robert Kahn - BB&amp;N</li>
+        <li pn="section-6-1.9">Peggy Karp - MITRE</li>
+        <li pn="section-6-1.10">Benita Kirstel - UCLA</li>
+        <li pn="section-6-1.11">Tom Lawrence - RADC/ISIM</li>
+        <li pn="section-6-1.12">James Madden - イリノイ大学</li>
+        <li pn="section-6-1.13">George Mealy - Harvard</li>
+        <li pn="section-6-1.14">Thomas O'Sullivan - Raytheon</li>
+        <li pn="section-6-1.15">Larry Roberts - ARPA</li>
+        <li pn="section-6-1.16">Ron Stoughton - UCSB</li>
+        <li pn="section-6-1.17">Albert Vezza- MIT</li>
+        <li pn="section-6-1.18">Barry Wessler - Utah</li>
+      </ul>
+      <t indent="0" pn="section-6-2">[原本には非ASCII文字が含まれていました。ギリシャ文字のアルファとラムダは、つづりで書いて角括弧「[ ]」で囲んでいます。筆記体の「l」の文字は、大文字のLに置き換えています。左矢印と右矢印は、それぞれ「&lt;-」と「-&gt;」に置き換えています。RFC-Editor]</t>
+      <t indent="0" pn="section-6-3">[このRFCは、Lorrie Shiotaによって機械可読形式にされ、オンラインRFCアーカイブに登録されました。10/01]</t>
+    </section>
+  </middle>
+  <back/>
+</rfc>

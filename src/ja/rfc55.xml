@@ -1,0 +1,634 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" number="55" symRefs="true" tocDepth="3" tocInclude="true" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc55" rel="alternate"/>
+  <front>
+    <title>NCPのプロトタイプ実装</title>
+    <seriesInfo name="RFC" value="55" stream="IETF"/>
+    <author fullname="J. Newkirk" initials="J." surname="Newkirk">
+      <organization showOnFrontPage="true">Harvard</organization>
+      <address/>
+    </author>
+    <author fullname="M. Kraley" initials="M." surname="Kraley">
+      <organization showOnFrontPage="true">Harvard</organization>
+      <address/>
+    </author>
+    <author fullname="J. Postel" initials="J." surname="Postel">
+      <organization showOnFrontPage="true">UCLA</organization>
+      <address/>
+    </author>
+    <author fullname="S. Crocker" initials="S." surname="Crocker">
+      <organization showOnFrontPage="true">UCLA</organization>
+      <address/>
+    </author>
+    <date year="1970" month="June" day="19"/>
+    <abstract pn="section-abstract">
+      <t indent="0" pn="section-abstract-1">正式なプロトコルを規定しようとする作業に携わるかたわら、私たちはALGOL風の言語でプロトタイプのNCPを書き表すことも試みました。数週間にわたって集中的に取り組みましたが、コードが読めないものになりつつあることに気づき、このプロジェクトは断念しました。それでも私たちは、NCPをどのように実装できると考えているかを示す必要を感じていました。そうすれば、正式な仕様を既存のシステムに合わせ込もうとするときに生じうる問題の解決策を示唆する助けになると考えたのです。この文書は、NCPがどのようなものになりうるかを散文の形式で規定しようとする、その試みです。</t>
+      <t indent="0" pn="section-abstract-2">この種のプロジェクトには明らかな限界があります。私たちは、NCPを書かなければならないさまざまなシステムの癖のすべてを知りませんし、知ることもできません。環境、システムコールなどについて、いくつかの仮定を置かざるをえません。できるだけ一般的になるよう努めましたが、多くのサイトがNCPをまったく異なる形で概念化することは間違いないでしょう。物事の見方がまったく異なる人々に、私たちの概念と、それらの概念を扱う仕組みを伝えることには、大きな困難が伴います。しかし、私たちの架空のマシン向けにこのプログラムを実際にコーディングしてみることで、私たちは大きな恩恵を受けました。コーディングの間に予期していなかった多くの問題が表面化しました。この文書を発行することで、個々の事例で生じうる同様の問題を軽減する助けになれば幸いです。</t>
+      <t indent="0" pn="section-abstract-3">もちろん、この文書に含まれているものを実装しなければならないという要件は、まったくありません。NCPが従わ_なければならない_厳格な規則は、NWG/RFC#54に述べられているものだけです。この記述は例として意図したものにすぎず、手本として意図したものでは_ありません_。</t>
+      <t indent="0" pn="section-abstract-4">以下の議論では、まず前提とする環境を説明し、一連のシステムコールを仮定します。NCPの全体的なアーキテクチャーと、関連する情報を保持するために使うテーブルについて論じます。続いて、ネットワーク操作を叙述します。次に、イベントの因果的な順序づけを概念化する便利な方法として、状態図を示します。その後、ネットワークイベントの種類（システムコールまたは到着するネットワークメッセージ）ごとの詳細な処理について論じます。</t>
+    </abstract>
+  </front>
+  <middle>
+    <section anchor="environment" numbered="false" removeInRFC="false" toc="include" pn="section-2">
+      <name slugifiedName="name-ii-environment">II. 環境</name>
+      <t indent="0" pn="section-2-1">ホストには、CPUを複数のプロセスで共有するタイムシェアリングオペレーティングシステムがあると仮定します。</t>
+      <t indent="0" pn="section-2-2">各プロセスにはユーザー番号のタグが付いていると想定します。同じユーザー番号を持つプロセスは複数あってもかまいません。その場合、それらのプロセスはすべて、ネットワークの使用に関して協調しているべきです。</t>
+      <t indent="0" pn="section-2-3">各プロセスは、そのプロセスに固有のポートの集合を持つと想定します。これらのポートは、プロセスへの入力またはプロセスからの出力に使われ、その相手はファイル、デバイス、またはほかのプロセスです。</t>
+      <t indent="0" pn="section-2-4">また、プロセスがLISTENまたはCONNECTを試みたときに、プロセスはスリープ状態にされない（つまり、ブロックも休止もされない）と想定します。その代わりに、何らかの動作が完了したときにプロセスに通知されます。もちろん、プロセスは、何らかの外部イベントでのみ目覚めるように自分自身を休止させてもかまいません。</t>
+      <t indent="0" pn="section-2-5">ネットワーク活動を行うために、プロセスはローカルソケットを自分のポートの1つに接続します。ソケットは、ユーザー番号、ホスト、AENによって識別されます。ソケットとプロセスのユーザー番号が一致し、両者が同じホストにある場合、そのソケットはそのプロセスにとってローカルです。したがって、プロセスがローカルソケットを参照するときは、AENだけを指定すれば済みます。</t>
+      <t indent="0" pn="section-2-6">各ポートにはステータスがあり、システムコールと、プロセスの外部で並行して起こるイベント（たとえば、外部ホストからの「コネクションをクローズする」コマンド）によって変更されます。プロセスは、（STATUSシステムコールによって）いつでもポートのステータスを見ることができます。</t>
+      <t indent="0" pn="section-2-7">ポートとソケットは1対1に対応すると仮定します。</t>
+    </section>
+    <section anchor="system-calls" numbered="false" removeInRFC="false" toc="include" pn="section-3">
+      <name slugifiedName="name-iii-system-calls">III. システムコール</name>
+      <t indent="0" pn="section-3-1">以下は、ユーザープロセスが実行するであろう典型的なシステムコールです。</t>
+      <t indent="0" pn="section-3-2">次の表記を使います。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-3-3"><![CDATA[
+SYSCALL (ARG1, ARG2....)
+]]></artwork>
+      <t indent="0" pn="section-3-4">ここで、</t>
+      <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-5">
+        <li pn="section-3-5.1">SYSCALLはシステムコールの名前です。</li>
+      </ul>
+      <t indent="0" pn="section-3-6">また、</t>
+      <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-7">
+        <li pn="section-3-7.1">ARGkなどはシステムコールのパラメーターです。</li>
+      </ul>
+      <section anchor="connect" numbered="false" removeInRFC="false" toc="include" pn="section-3.1">
+        <name slugifiedName="name-connect-p-aen-fs-cr">CONNECT (P, AEN, FS, CR)</name>
+        <dl newline="false" spacing="normal" indent="3" pn="section-3.1-1">
+          <dt pn="section-3.1-1.1">P</dt>
+          <dd pn="section-3.1-1.2">プロセスのポートを指定します。</dd>
+          <dt pn="section-3.1-1.3">AEN</dt>
+          <dd pn="section-3.1-1.4">ローカルソケットを指定します。ユーザー番号とホストは暗黙に決まります。</dd>
+          <dt pn="section-3.1-1.5">FS</dt>
+          <dd pn="section-3.1-1.6">任意のホストにある、任意のユーザー番号、任意のAENを持つソケットを指定します。</dd>
+          <dt pn="section-3.1-1.7">CR</dt>
+          <dd pn="section-3.1-1.8">返される条件コードです。</dd>
+        </dl>
+        <t indent="0" pn="section-3.1-2">CONNECTは、AENで指定されたローカルソケットをポートPに接続し、特定の外部ソケットFSとのコネクションを開始しようと試みます。CRがとりうる値は次のとおりです。</t>
+        <dl newline="false" spacing="normal" indent="3" pn="section-3.1-3">
+          <dt pn="section-3.1-3.1">CR=OK</dt>
+          <dd pn="section-3.1-3.2">CONNECTは正当であり、ソケットFSに連絡をとっているところです。コネクションが確立または拒否されると、ステータスが更新されます。</dd>
+          <dt pn="section-3.1-3.3">CR = BUSY</dt>
+          <dd pn="section-3.1-3.4">ローカルソケットは使用中です（不正なコマンドシーケンス）。</dd>
+          <dt pn="section-3.1-3.5">CR = BADSKT</dt>
+          <dd pn="section-3.1-3.6">ソケットの指定が不正でした。</dd>
+          <dt pn="section-3.1-3.7">CR = NOROOM</dt>
+          <dd pn="section-3.1-3.8">ローカルホストの資源が枯渇しています。</dd>
+          <dt pn="section-3.1-3.9">CR = HOMOSEX</dt>
+          <dd pn="section-3.1-3.10">送信／受信の組み合わせが正しくありません。</dd>
+          <dt pn="section-3.1-3.11">CR = IMP DEAD</dt>
+          <dd pn="section-3.1-3.12">自分のIMPが停止しました。</dd>
+          <dt pn="section-3.1-3.13">CR = LINK DEAD</dt>
+          <dd pn="section-3.1-3.14">
+            <t indent="0" pn="section-3.1-3.14.1">次の理由により、外部ホストへのリンクが停止しています。</t>
+            <ol spacing="normal" type="1" indent="adaptive" start="1" pn="section-3.1-3.14.2">
+              <li pn="section-3.1-3.14.2.1" derivedCounter="1.">外部のIMPが停止している。</li>
+              <li pn="section-3.1-3.14.2.2" derivedCounter="2.">外部ホストが停止している。または、</li>
+              <li pn="section-3.1-3.14.2.3" derivedCounter="3.">外部のNCPが応答しない。</li>
+            </ol>
+          </dd>
+        </dl>
+      </section>
+      <section anchor="listen" numbered="false" removeInRFC="false" toc="include" pn="section-3.2">
+        <name slugifiedName="name-listen-p-aen-cr">LISTEN (P, AEN, CR)</name>
+        <dl newline="false" spacing="normal" indent="3" pn="section-3.2-1">
+          <dt pn="section-3.2-1.1">P</dt>
+          <dd pn="section-3.2-1.2">プロセスのポートを指定します。</dd>
+          <dt pn="section-3.2-1.3">AEN</dt>
+          <dd pn="section-3.2-1.4">ローカルソケットを指定します。</dd>
+          <dt pn="section-3.2-1.5">CR</dt>
+          <dd pn="section-3.2-1.6">返される条件コードです。</dd>
+        </dl>
+        <t indent="0" pn="section-3.2-2">AENで指定されたローカルソケットがポートPに接続されます。保留中の呼び出しがあれば、それが処理されます。なければ、何も行われません。呼び出しが到着すると、ユーザーに通知されます。ユーザーは、その呼び出しを調べたあと、それを受け入れることも拒否することもできます。CRがとりうる値は次のとおりです。</t>
+        <dl newline="false" spacing="normal" indent="3" pn="section-3.2-3">
+          <dt pn="section-3.2-3.1">CR = OK</dt>
+          <dd pn="section-3.2-3.2">コネクションが開始され、リッスンしています。</dd>
+          <dt pn="section-3.2-3.3">CR = BUSY</dt>
+          <dd pn="section-3.2-3.4"/>
+          <dt pn="section-3.2-3.5">CR = NOROOM</dt>
+          <dd pn="section-3.2-3.6"/>
+          <dt pn="section-3.2-3.7">CR = IMP DEAD</dt>
+          <dd pn="section-3.2-3.8"/>
+          <dt pn="section-3.2-3.9">CR = LINK DEAD</dt>
+          <dd pn="section-3.2-3.10"/>
+        </dl>
+      </section>
+      <section anchor="accept" numbered="false" removeInRFC="false" toc="include" pn="section-3.3">
+        <name slugifiedName="name-accept-p-cr">ACCEPT (P, CR)</name>
+        <dl newline="false" spacing="normal" indent="3" pn="section-3.3-1">
+          <dt pn="section-3.3-1.1">P</dt>
+          <dd pn="section-3.3-1.2">プロセスのポートを指定します。</dd>
+          <dt pn="section-3.3-1.3">CR</dt>
+          <dd pn="section-3.3-1.4">返される条件コードです。</dd>
+        </dl>
+        <t indent="0" pn="section-3.3-2">Acceptは、ユーザープロセスが、誰が呼び出しているかを判断するために外部ソケットを調べ終えており、その呼び出しを受け入れることを意味します。（注: 興味深い代案として、ACCEPTを暗黙のデフォルトの条件と定義するものがあります。その場合、到着する任意のRFCが自動的にLISTENを満たします。）CRがとりうる値は次のとおりです。</t>
+        <dl newline="false" spacing="normal" indent="3" pn="section-3.3-3">
+          <dt pn="section-3.3-3.1">CR = BADSKT</dt>
+          <dd pn="section-3.3-3.2"/>
+          <dt pn="section-3.3-3.3">CR = NOROOM</dt>
+          <dd pn="section-3.3-3.4"/>
+          <dt pn="section-3.3-3.5">CR = IMP DEAD</dt>
+          <dd pn="section-3.3-3.6"/>
+          <dt pn="section-3.3-3.7">CR = LINK DEAD</dt>
+          <dd pn="section-3.3-3.8"/>
+          <dt pn="section-3.3-3.9">CR = BADCOMM</dt>
+          <dd pn="section-3.3-3.10">不正なコマンドシーケンスです。（たとえば、LISTENの前にAcceptが発行された。）</dd>
+          <dt pn="section-3.3-3.11">CR = PREMCLS</dt>
+          <dd pn="section-3.3-3.12">RFCがローカルで受信されたあと、Acceptが実行される前に、外部のユーザーがコネクションを中断しました。</dd>
+        </dl>
+      </section>
+      <section anchor="transmit" numbered="false" removeInRFC="false" toc="include" pn="section-3.4">
+        <name slugifiedName="name-transmit-p-buff-bitsrqst-bitsacc-cr">TRANSMIT (P, BUFF, BITSRQST, BITSACC, CR)</name>
+        <dl newline="false" spacing="normal" indent="3" pn="section-3.4-1">
+          <dt pn="section-3.4-1.1">P</dt>
+          <dd pn="section-3.4-1.2">プロセスのポートを指定します。</dd>
+          <dt pn="section-3.4-1.3">BUFF</dt>
+          <dd pn="section-3.4-1.4">転送に使うテキストバッファーを指定します。</dd>
+          <dt pn="section-3.4-1.5">BITSRQST</dt>
+          <dd pn="section-3.4-1.6">転送する長さをビット単位で指定します。</dd>
+          <dt pn="section-3.4-1.7">BITSACC</dt>
+          <dd pn="section-3.4-1.8">実際に転送されたビット数を返します。</dd>
+          <dt pn="section-3.4-1.9">CR</dt>
+          <dd pn="section-3.4-1.10">返される条件コードです。</dd>
+        </dl>
+        <t indent="0" pn="section-3.4-2">転送が行われます。CRがとりうる値は次のとおりです。</t>
+        <dl newline="false" spacing="normal" indent="3" pn="section-3.4-3">
+          <dt pn="section-3.4-3.1">CR = OK</dt>
+          <dd pn="section-3.4-3.2"/>
+          <dt pn="section-3.4-3.3">CR = IMP DEAD</dt>
+          <dd pn="section-3.4-3.4"/>
+          <dt pn="section-3.4-3.5">CR = LINK DEAD</dt>
+          <dd pn="section-3.4-3.6"/>
+          <dt pn="section-3.4-3.7">CR = NOT OPEN</dt>
+          <dd pn="section-3.4-3.8">コネクションがオープンされていません（不正なコマンドシーケンス）。</dd>
+          <dt pn="section-3.4-3.9">CR = BAD BOUND</dt>
+          <dd pn="section-3.4-3.10">BITSRQSTが範囲外です（たとえば、受信ソケットで、BUFFがBITSRQSTの示す長さより短かった）。</dd>
+        </dl>
+      </section>
+      <section anchor="int" numbered="false" removeInRFC="false" toc="include" pn="section-3.5">
+        <name slugifiedName="name-int-p-cr">INT (P, CR)</name>
+        <dl newline="false" spacing="normal" indent="3" pn="section-3.5-1">
+          <dt pn="section-3.5-1.1">P</dt>
+          <dd pn="section-3.5-1.2">このプロセスのローカルソケットを指定します。</dd>
+          <dt pn="section-3.5-1.3">CR</dt>
+          <dd pn="section-3.5-1.4">返される条件コードです。</dd>
+        </dl>
+        <t indent="0" pn="section-3.5-2">このポートの反対側（外部側）にあるプロセスに割り込みをかけます。CRがとりうる値は次のとおりです。</t>
+        <dl newline="false" spacing="normal" indent="3" pn="section-3.5-3">
+          <dt pn="section-3.5-3.1">CR = OK</dt>
+          <dd pn="section-3.5-3.2"/>
+          <dt pn="section-3.5-3.3">CR = BADSKT</dt>
+          <dd pn="section-3.5-3.4"/>
+          <dt pn="section-3.5-3.5">CR = BADCOMM</dt>
+          <dd pn="section-3.5-3.6"/>
+          <dt pn="section-3.5-3.7">CR = IMP DEAD</dt>
+          <dd pn="section-3.5-3.8"/>
+          <dt pn="section-3.5-3.9">CR = LINK DEAD</dt>
+          <dd pn="section-3.5-3.10"/>
+        </dl>
+      </section>
+      <section anchor="status" numbered="false" removeInRFC="false" toc="include" pn="section-3.6">
+        <name slugifiedName="name-status-p-rtab-cr">STATUS (P, RTAB, CR)</name>
+        <dl newline="false" spacing="normal" indent="3" pn="section-3.6-1">
+          <dt pn="section-3.6-1.1">P</dt>
+          <dd pn="section-3.6-1.2">このプロセスのポートを指定します。</dd>
+          <dt pn="section-3.6-1.3">RTAB</dt>
+          <dd pn="section-3.6-1.4">返されるランデブーテーブルのエントリーです。</dd>
+          <dt pn="section-3.6-1.5">CR</dt>
+          <dd pn="section-3.6-1.6">返される条件コードです。</dd>
+        </dl>
+        <t indent="0" pn="section-3.6-2">このポートに関連づけられたランデブーテーブルのエントリーのうち、関連するフィールドがRTABに返されます。これは、ユーザープロセスがコネクションの状態を監視するために用いる仕組みです。CRがとりうる値は次のとおりです。</t>
+        <dl newline="false" spacing="normal" indent="3" pn="section-3.6-3">
+          <dt pn="section-3.6-3.1">CR = OK</dt>
+          <dd pn="section-3.6-3.2"/>
+          <dt pn="section-3.6-3.3">CR = BADSKT</dt>
+          <dd pn="section-3.6-3.4"/>
+        </dl>
+      </section>
+      <section anchor="close" numbered="false" removeInRFC="false" toc="include" pn="section-3.7">
+        <name slugifiedName="name-close-p-cr">CLOSE (P, CR)</name>
+        <dl newline="false" spacing="normal" indent="3" pn="section-3.7-1">
+          <dt pn="section-3.7-1.1">P</dt>
+          <dd pn="section-3.7-1.2">このプロセスのポートを指定します。</dd>
+          <dt pn="section-3.7-1.3">CR</dt>
+          <dd pn="section-3.7-1.4">返される条件コードです。</dd>
+        </dl>
+        <t indent="0" pn="section-3.7-2">このポートに接続されたコネクション上の活動が停止し、コネクションが切断され、ポートはほかの用途に使えるようになります。CRがとりうる値は次のとおりです。</t>
+        <dl newline="false" spacing="normal" indent="3" pn="section-3.7-3">
+          <dt pn="section-3.7-3.1">CR = OK</dt>
+          <dd pn="section-3.7-3.2"/>
+          <dt pn="section-3.7-3.3">CR = BADSKT</dt>
+          <dd pn="section-3.7-3.4"/>
+          <dt pn="section-3.7-3.5">CR = BADCOMM</dt>
+          <dd pn="section-3.7-3.6"/>
+          <dt pn="section-3.7-3.7">CR = IMP DEAD</dt>
+          <dd pn="section-3.7-3.8"/>
+          <dt pn="section-3.7-3.9">CR = LINK DEAD</dt>
+          <dd pn="section-3.7-3.10"/>
+        </dl>
+      </section>
+    </section>
+    <section anchor="the-ncp-gross-structure" numbered="false" removeInRFC="false" toc="include" pn="section-4">
+      <name slugifiedName="name-iv-the-ncp-gross-structure">IV. NCP - 全体構造</name>
+      <t indent="0" pn="section-4-1">私たちは、NCPを、5つの構成プログラム、いくつかの連想テーブル、いくつかのキューとバッファーを持つものとして捉えています。</t>
+      <t indent="0" pn="section-4-2">構成プログラム（図4.1を参照）</t>
+      <ol spacing="normal" type="1" indent="adaptive" start="1" pn="section-4-3">
+        <li pn="section-4-3.1" derivedCounter="1.">
+          <t indent="0" pn="section-4-3.1.1">入力ハンドラー</t>
+          <t indent="0" pn="section-4-3.1.2">これは割り込み駆動のルーチンです。常駐バッファーへのIMPからホストへの転送を開始し、転送が完了すると入力インタープリターを起こします。</t>
+        </li>
+        <li pn="section-4-3.2" derivedCounter="2.">
+          <t indent="0" pn="section-4-3.2.1">出力ハンドラー</t>
+          <t indent="0" pn="section-4-3.2.2">これは割り込み駆動の出力ルーチンです。常駐バッファーからのホストからIMPへの転送を開始し、転送が完了すると出力スケジューラーを起こします。</t>
+        </li>
+        <li pn="section-4-3.3" derivedCounter="3.">
+          <t indent="0" pn="section-4-3.3.1">入力インタープリター</t>
+          <t indent="0" pn="section-4-3.3.2">このプログラムは、入力が、ユーザー宛ての通常メッセージ、ネットワーク制御メッセージ、IMPからホストへのメッセージ、エラーのいずれであるかを判定します。このプログラムは、メッセージのクラスごとにサブルーチンを呼び出して、適切な動作を行います。</t>
+        </li>
+        <li pn="section-4-3.4" derivedCounter="4.">
+          <t indent="0" pn="section-4-3.4.1">出力スケジューラー</t>
+          <t indent="0" pn="section-4-3.4.2">IMPには、次の3つのクラスのメッセージが送られます。</t>
+          <ol spacing="normal" type="(%c)" indent="adaptive" start="1" pn="section-4-3.4.3">
+            <li pn="section-4-3.4.3.1" derivedCounter="(a)">ホストからIMPへのメッセージ</li>
+            <li pn="section-4-3.4.3.2" derivedCounter="(b)">制御メッセージ</li>
+            <li pn="section-4-3.4.3.3" derivedCounter="(c)">通常メッセージ</li>
+          </ol>
+          <t indent="0" pn="section-4-3.4.4">私たちは、これらのクラスの間に優先順位を設けるべきだと考えています。私たちが提案する優先順位は、上記の並び順です。出力スケジューラーは、優先順位が最も高いメッセージを選択し、それを出力ハンドラーに渡します。</t>
+          <t indent="0" pn="section-4-3.4.5">ホストからIMPへのメッセージは、先着順に処理されます。制御メッセージは、ホストごとに個別に処理され、各ホストが順番に取り上げられます。外部ホストごとに制御メッセージキューが用意されます。ある特定のホストが出力の対象としてスケジュールされると、そのホスト宛ての制御コマンドが、収まるかぎり多く、1つのメッセージに連結されます。通常メッセージは、ホストとリンクごとにまとめて処理され、それぞれの一意な組み合わせが順番に取り上げられます。</t>
+        </li>
+        <li pn="section-4-3.5" derivedCounter="5.">
+          <t indent="0" pn="section-4-3.5.1">システムコールインタープリター</t>
+          <t indent="0" pn="section-4-3.5.2">このプログラムは、ユーザーからのリクエストを解釈します。各システムコールには、適切な動作を行う対応するルーチンがあります。</t>
+        </li>
+      </ol>
+      <t indent="0" pn="section-4-4">興味深い構成要素は、入力インタープリターとシステムコールインタープリターの2つです。入力インタープリターは外部からのリクエストを処理し、システムコールインタープリターはローカルのリクエストを処理するという点で、この2つは似ています。</t>
+      <t indent="0" pn="section-4-5">図4.1の図は、私たちが考えるネットワーク制御プログラム（Network Control Program）です。ぐにゃぐにゃしたアメーバのような物体は構成プログラムを表し、円柱はキューを表し、矢印はデータの経路を表します。この簡略化した図には、テーブルは示していません。</t>
+      <t indent="0" pn="section-4-6">[原本の手書きの図にあった「アメーバのような」物体は、現在はしっかりした長方形の箱になっています: 編者]</t>
+      <t indent="0" pn="section-4-7">図中の省略形のラベルは、次の意味を持ちます。</t>
+      <dl newline="false" spacing="normal" indent="3" pn="section-4-8">
+        <dt pn="section-4-8.1">HIQ</dt>
+        <dd pn="section-4-8.2">- ホストからIMPへのキュー（Host-to-Imp Queue）</dd>
+        <dt pn="section-4-8.3">OCCQ</dt>
+        <dd pn="section-4-8.4">- 出力制御コマンドキュー（Output Control Command Queue）</dd>
+        <dt pn="section-4-8.5">DQ</dt>
+        <dd pn="section-4-8.6">- データキュー（Data Queue）</dd>
+        <dt pn="section-4-8.7">IHBUF</dt>
+        <dd pn="section-4-8.8">- 入力ハンドラーバッファー（Input Handler Buffer）</dd>
+        <dt pn="section-4-8.9">OHBUF</dt>
+        <dd pn="section-4-8.10">- 出力ハンドラーバッファー（Output Handler Buffer）</dd>
+      </dl>
+      <artwork name="" type="" align="left" alt="" pn="section-4-9"><![CDATA[
+    ____________
+   |    USER    |    STRUCTURE OF THE NETWORK CONTROL PROGRAM
+   |____________|
+      ^      |                      Fig. 4.1
+ _____|______V____
+|                 |
+|     System      |
+|      Call       |
+|   Interpreter   |
+|_________________|              _____________
+   ^  |      |                  |             |
+   |  |      |  +---------------|    Input    |
+   |  |      |  |         +-----| Interpreter |
+   |  |      |  |         |     |             |
+   |  V      V  V         V      -------------
+ |======| |=========| |=======|     |      ^
+ | D Q  | | O C C Q | | H I Q |     |      |
+ |======| |=========| |=======|     |      |
+   |  ^        |          |         |      |
+   |  |        |          |         |      |
+   |  +--------)----------)---------+      |
+   |           |          |                |
+   +-------+   |   +------+                |
+         __V___V___V__                     |
+        |             |                    |
+        |   Output    |                    |
+        |  Scheduler  |                    |
+        |_____________|                    |
+               |                           |
+               V                           |
+         (===========)               (===========)
+         ( O H B U F )               ( I H B U F )
+         (===========)               (===========)
+               |                           ^
+         ______V______               ______|______
+        |             |             |             |
+        |   Output    |             |    Input    |
+        |   Handler   |             |   Handler   |
+        |             |             |             |
+         -------------               -------------
+               |                           ^
+               |                           |
+               +----------+    +-----------+
+                          |    |
+                      ____V____|____
+                     |              |
+                     |     I M P    |
+                     |______________|
+]]></artwork>
+    </section>
+    <section anchor="tables-in-the-ncp" numbered="false" removeInRFC="false" toc="include" pn="section-5">
+      <name slugifiedName="name-v-tables-in-the-ncp">V. NCPのテーブル</name>
+      <t indent="0" pn="section-5-1">私たちは、NCPのデータベースの大部分は連想テーブルにあると想定しています。「連想」とは、キーを与えると、対応するエントリーへのポインターを返して成功するか、そのキーに対応するエントリーがなければ失敗する、何らかの検索ルーチンがあるという意味です。主要なテーブルは次のとおりです。</t>
+      <ol spacing="normal" type="1" indent="adaptive" start="1" pn="section-5-2">
+        <li pn="section-5-2.1" derivedCounter="1.">
+          <t indent="0" pn="section-5-2.1.1">ランデブーテーブル</t>
+          <t indent="0" pn="section-5-2.1.2">このテーブルは、コネクションの属性を保持します。このテーブルはローカルソケットによってアクセスされますが、ほかのテーブルが既存のエントリーへのポインターを持っていてもかまいません。</t>
+          <t indent="0" pn="section-5-2.1.3">エントリーの構成要素は次のとおりです。</t>
+          <ol spacing="normal" type="(%c)" indent="adaptive" start="1" pn="section-5-2.1.4">
+            <li pn="section-5-2.1.4.1" derivedCounter="(a)">ローカルソケット</li>
+            <li pn="section-5-2.1.4.2" derivedCounter="(b)">外部ソケット</li>
+            <li pn="section-5-2.1.4.3" derivedCounter="(c)">リンク</li>
+            <li pn="section-5-2.1.4.4" derivedCounter="(d)">コネクション状態</li>
+            <li pn="section-5-2.1.4.5" derivedCounter="(e)">フロー状態</li>
+            <li pn="section-5-2.1.4.6" derivedCounter="(f)">データキュー</li>
+            <li pn="section-5-2.1.4.7" derivedCounter="(g)">呼び出しキュー</li>
+            <li pn="section-5-2.1.4.8" derivedCounter="(h)">ポートポインター</li>
+            <li pn="section-5-2.1.4.9" derivedCounter="(i)">相手のバッファーサイズ（送信側でのみ必要）</li>
+            <li pn="section-5-2.1.4.10" derivedCounter="(j)">エラー状態</li>
+          </ol>
+          <t indent="0" pn="section-5-2.1.5">エントリーは、CONNECTまたはLISTENのシステムコールが実行されたとき、あるいはコネクションのリクエストを受信したときに作成されます。さまざまなフィールドは、コネクションが確立されるまで使われないままです。</t>
+        </li>
+        <li pn="section-5-2.2" derivedCounter="2.">
+          <t indent="0" pn="section-5-2.2.1">入力リンクテーブル</t>
+          <t indent="0" pn="section-5-2.2.2">入力インタープリターは、外部ホストとリンクを連結したものを、入力テーブルへのキーとして使います。このテーブルは、ランデブーテーブルへのポインターを提供することで、入力リンク上のユーザー宛てメッセージを処理するときに使われます。</t>
+        </li>
+        <li pn="section-5-2.3" derivedCounter="3.">
+          <t indent="0" pn="section-5-2.3.1">出力リンクテーブル</t>
+          <t indent="0" pn="section-5-2.3.2">入力インタープリターは、送信したメッセージに対するRFNMが返ってきたときに、出力リンクテーブルを使ってフロー状態にアクセスします。出力リンクテーブルは、ホストとリンクをキーとし、ランデブーテーブルへのポインターを提供します。</t>
+        </li>
+        <li pn="section-5-2.4" derivedCounter="4.">
+          <t indent="0" pn="section-5-2.4.1">ポートテーブル</t>
+          <t indent="0" pn="section-5-2.4.2">システムコールインタープリターは、プロセスの識別子とポートの識別子を連結したものをキーとして使い、ランデブーテーブルへのポインターを取得します。</t>
+        </li>
+        <li pn="section-5-2.5" derivedCounter="5.">
+          <t indent="0" pn="section-5-2.5.1">出力制御コマンドテーブル</t>
+          <t indent="0" pn="section-5-2.5.2">システムコールインタープリターと入力インタープリターは、このテーブルを使って、適切な出力制御コマンドキューにエントリーを作ります。コマンドは、外部ホストに対応する別々のテーブルエントリーのキューに入れられます。出力の前に、キューの内容が大きな1つの制御メッセージに連結されます。エントリーの構成要素は次のとおりです。</t>
+          <ol spacing="normal" type="(%c)" indent="adaptive" start="1" pn="section-5-2.5.3">
+            <li pn="section-5-2.5.3.1" derivedCounter="(a)">ホスト</li>
+            <li pn="section-5-2.5.3.2" derivedCounter="(b)">出力制御コマンドキュー</li>
+          </ol>
+        </li>
+        <li pn="section-5-2.6" derivedCounter="6.">
+          <t indent="0" pn="section-5-2.6.1">出力リクエストキュー</t>
+          <t indent="0" pn="section-5-2.6.2">このキューには、ネットへの転送を必要とするデータを持つコネクションごとに、エントリーが1つ入ります。エントリーはコネクションごとに1つだけで、データの最後のパケットが転送されたときに削除され、ユーザーがデータ転送のシステムリクエストを行うたびに入れられます。</t>
+          <t indent="0" pn="section-5-2.6.3">転送が完了しなかった場合（メッセージが長すぎる）、またはフロー制御の仕組みによって転送が妨げられた場合は、エントリーが再び挿入されます。エントリーの構成要素は、ローカルソケットだけです。</t>
+        </li>
+        <li pn="section-5-2.7" derivedCounter="7.">
+          <t indent="0" pn="section-5-2.7.1">ホスト稼働テーブル</t>
+          <t indent="0" pn="section-5-2.7.2">これは、稼働しているホストを列挙した単純なテーブルです。宛先ホストが実際に存在することを確かめるために、コネクションを確立する前と、データを送信する前に、このテーブルを確認します。現時点では、ホストの起動／ホストの停止という状況でとるべき手順を、プロトコルは定義していません。NWG/RFC#57を参照してください。</t>
+        </li>
+        <li pn="section-5-2.8" derivedCounter="8.">
+          <t indent="0" pn="section-5-2.8.1">リンク割り当てテーブル</t>
+          <t indent="0" pn="section-5-2.8.2">リンク番号は受信側が割り当てます。このテーブルは、どのリンクが空いていて、したがって割り当て可能であるかを記録します。</t>
+        </li>
+      </ol>
+    </section>
+    <section anchor="informal-description-of-network-operations" numbered="false" removeInRFC="false" toc="include" pn="section-6">
+      <name slugifiedName="name-vi-informal-description-of-network-opera">VI. ネットワーク操作の非形式的な説明</name>
+      <t indent="0" pn="section-6-1">ここでは、ネットワークの利用における3つの主要な段階、すなわちオープン、フロー制御、クローズの間に行われる操作を叙述します。</t>
+      <section anchor="opening" numbered="false" removeInRFC="false" toc="include" pn="section-6.1">
+        <name slugifiedName="name-a-opening">A. オープン</name>
+        <t indent="0" pn="section-6.1-1">データ転送のためのコネクションを確立するには、一対のRFCを交換しなければなりません。RTSが受信側から送信側へ送られ、STRが送信側から受信側へ発行されなければなりません。加えて、受信側は、自分のRTSの中でリンク番号を指定しなければなりません。これらのRFC（RFCは、RTSとSTRを包含する総称です）は、時間的にどのような順序で発行してもかまいません。保留中の呼び出し（つまり、ユーザープログラムがまだ処理していないRFC）をキューに入れるための備えもしなければなりません。そうすれば、ユーザーは、あるコネクションを使い終えたときに、別のプロセスからの次の保留中の呼び出しを調べ、そのコネクションのリクエストを受け入れるか拒否するかを決めることができます。ここで問題が生じます。ユーザーが保留中の呼び出しを調べようとしないかもしれず、その場合、それらはNCPのキューの領域を占有するだけになってしまうからです。この問題に対するいくつかの代替の解決策は、あとで述べます。</t>
+        <t indent="0" pn="section-6.1-2">前述のプロトタイプのシステムコールの枠組みを利用して、コネクションのオープンに成功するまでの時間的な順序として、少なくとも次の4つを想定しています。</t>
+        <ol spacing="normal" type="1" indent="adaptive" start="1" pn="section-6.1-3">
+          <li pn="section-6.1-3.1" derivedCounter="1.">ユーザーはLISTENを発行して、自分にRFCを送ってくる誰とでもコネクションを結ぶことを検討する用意があることを示せます。RFCが到着すると、ユーザーに通知されます。そこでユーザーは、このソケットとコネクションを結びたいかどうかを決め、その決定に基づいてACCEPTまたはCLOSEを発行します。CLOSEは、「クローズ」で論じるとおり、コネクションを「拒否」します。ACCEPTは、ユーザーがコネクションを結ぶ意思があることを示します。RFCが発行され、コネクションは完全にオープンされます。</li>
+          <li pn="section-6.1-3.2" derivedCounter="2.">ユーザーからのLISTENのリクエストを処理する際に、NCPは、そのローカルソケットに対する保留中の呼び出しが存在することを発見します。ユーザーにはただちに通知され、ユーザーは上記と同様にACCEPTまたはCLOSEを行えます。</li>
+          <li pn="section-6.1-3.3" derivedCounter="3.">ユーザーは、コネクションを結びたい特定の外部ソケットを指定して、CONNECTを発行します。RFCが発行されます。外部プロセスがそのリクエストを受け入れる場合は、RFCを返すことで答えます。この確認応答のRFCを受信すると、コネクションがオープンされます。</li>
+          <li pn="section-6.1-3.4" derivedCounter="4.">CONNECTを受け取ったときに、NCPは、指定された外部ソケットから当該のローカルソケットへの保留中の呼び出しが存在することを発見するかもしれません。確認応答のRFCが発行され、コネクションがオープンされます。</li>
+        </ol>
+        <t indent="0" pn="section-6.1-4">上記のすべての場合において、コネクションがオープンされるとユーザーに通知されますが、バッファー領域が割り当てられ、ALLコマンドが送信されるまで、データの流れは始められません。</t>
+        <t indent="0" pn="section-6.1-5">これらのコネクションのシナリオはいずれも、「クローズ」で論じるとおり、CLSが到着すると中断されます。</t>
+        <section anchor="pending-call-queues" numbered="false" removeInRFC="false" toc="include" pn="section-6.1.1">
+          <name slugifiedName="name-1-pending-call-queues">1. 保留呼び出しキュー</name>
+          <t indent="0" pn="section-6.1.1-1">保留中のRFCに対する何らかの形のキューイングを実装することは不可欠です。このことを理解する簡単な方法は、典型的なLISTEN-CONNECTのシーケンスを調べることです。一方の側がLISTENを発行し、他方がCONNECTを発行します。リモートのCONNECTから来るRFCが到着する前にLISTENが発行されれば、すべてうまくいきます。しかし、ネットの非同期的な性質のため、イベントがこの順序で起こることは決して保証できません。呼び出しをキューに入れない場合、LISTENが発行される前にRFCが到着すると、そのRFCは拒否され、あとから到着すると受け入れられます。このように、きわめてあいまいな状況になります。</t>
+          <t indent="0" pn="section-6.1.1-2">無限のキュー領域を持っているのでないかぎり、ユーザーがわざわざ調べようとしなかった古いRFCをキューから取り除く何らかの仕組みがあることが望まれます。分かりやすいものの非形式的な方法は、各RFCがキューに入れられた時刻を記録しておき、ある任意の時間制限を超えたRFCをすべて定期的に拒否することです。もう1つの考えは、おそらくどのような方式であってもその中に含めるべきものですが、ユーザーがログアウトするか異常終了したときに、NCPが未解決のすべてのコネクションまたは保留中の呼び出しに対してCLSを送ることです。</t>
+          <t indent="0" pn="section-6.1.1-3">この説明で利用している方式は、一見すると直観に反するように思えるかもしれません。しかし、私たちは、ほかの提案よりも現実的だと感じています。基本的に、CONNECTが発行されると、NCPは、このソケットが指定された外部ソケットと、しかもそのソケットとだけ通信したがっていると仮定します。そのため、NCPはCLSを送り返すことで、一致しないRFCをすべて保留呼び出しキューから取り除きます。同様に、コネクションがRFC-SEND状態（CONNECTが発行済み）にあるときは、一致しないRFCはすべて拒否されます。LISTEN-ACCEPTまたはLISTEN- CLOSEのシーケンスが実行された場合、保留中の残りの呼び出しはキューから取り除かれません。ユーザーが将来それらのリクエストを受け入れたくなるかもしれないと見込んでのことです。</t>
+          <t indent="0" pn="section-6.1.1-4">後者の方法は恣意的であるか、不必要に制限的であるか、あるいはその両方に見えるかもしれませんが、有能なプログラマー（つまり、競合状態とネットの非同期的な性質に用心しているプログラマー）を相手にしていると仮定するかぎり、この方法によって禁じられてしまうシナリオを、私たちはまだ思いついていません。もちろん、特定のサイトがどのような方式を選ぶかは、実装に大きく依存します。私たちは、少なくとも、前述のCONNECTでクリアする方式でRFCが保持されるのと同じ桁の長さの期間は、RFCをキューに入れておくための何らかの備えを用意することを提案します。</t>
+        </section>
+      </section>
+      <section anchor="flow-control" numbered="false" removeInRFC="false" toc="include" pn="section-6.2">
+        <name slugifiedName="name-b-flow-control">B. フロー制御</name>
+        <t indent="0" pn="section-6.2-1">意味のあるデータがコネクション上を流れることができるのは、コネクションが完全にオープンされているとき（つまり、2つのRFCが交換されており、クローズが始まっていないとき）だけです。私たちは、NCPが到着するデータを受信するためのバッファーを持っており、NCPが扱えるメッセージのサイズを示すものとして（コネクションごとに）広告できる、何らかの意味のある量が存在すると仮定します。さらに、送信側はそのサイズの広告に従って自分の送信を調整すると仮定します。</t>
+        <t indent="0" pn="section-6.2-2">コネクションがオープンされると、（「Their Size」と呼ばれる）セルがゼロに設定されます。受信側は、どれだけの領域を割り当てられるかを決め、その領域を指定したALLメッセージを送ります。送信側は、割り当てられた領域の分だけ「Their Size」を増やし、それによって「Their Size」以下の長さのメッセージを送信できるようになります。メッセージが送信されると、そのメッセージの長さが「Their Size」から引かれます。受信側がさらにバッファー領域を割り当てたとき（たとえば、ユーザーがメッセージを受け取り、それによってシステムのバッファー領域がいくらか解放されたとき）は、解放されたビット数がALLメッセージによって送信側に送られます。</t>
+        <t indent="0" pn="section-6.2-3">したがって、「Their Size」が負になることは決して許されず、「Their Size」がゼロに等しい場合は、送信を一切行えません。</t>
+        <t indent="0" pn="section-6.2-4">ALLメッセージで指定される長さは増分であり、受信バッファーの絶対的なサイズではないことに注意してください。これは、フロー制御プロトコルが全二重の性質を持つために必要になります。ALLメッセージの長さフィールドは32ビットの長さにでき（注: これは符号なし整数です）、そのため、もしそれが望まれることがあれば、実質的に無限の「ビットシンク」の機能を提供します。</t>
+      </section>
+      <section anchor="closing" numbered="false" removeInRFC="false" toc="include" pn="section-6.3">
+        <name slugifiedName="name-c-closing">C. クローズ</name>
+        <t indent="0" pn="section-6.3-1">コネクションをオープンするのに2つのRFCが必要であるのと同じように、コネクションをクローズするには2つのCLSが必要です。クローズは、さまざまな状況で起こり、いくつかの目的に役立ちます。競合状態の分析を簡単にするために、4つの場合を区別します。中断、拒否、受信側による終了、送信側による終了です。</t>
+        <t indent="0" pn="section-6.3-2">ユーザーがCONNECTを発行し、そのCONNECTが確認される前にCLOSEを発行すると、ユーザーはコネクションを「中断」したことになります。通常、ユーザーは、確認応答を長時間待ったあとで中断します。ユーザーが異常終了した場合は、システムがユーザーに代わって中断することもあります。</t>
+        <t indent="0" pn="section-6.3-3">ユーザーがLISTENを発行し、呼び出し元の候補について通知されたあとでCLOSEを発行すると、ユーザーはコネクションを「拒否」したことになります。特定のソケットからの呼び出しを待っているソケットに対する、それ以外のコネクションのリクエストも、すべて拒否されます。</t>
+        <t indent="0" pn="section-6.3-4">コネクションが確立されたあとは、どちらの側からでも終了できます。必要なイベントの順序からすると、受信側によるCLOSEの試みは、送信側が常にできるだけ早く応じる「リクエスト」とみなすべきです。まだユーザーに渡されていないデータ、あるいはネットワーク上を引き続き流れてくるデータは、すべて破棄されます。送信側によるCLOSEのリクエストは、すべてのデータ転送が完了ししだい応じられます。</t>
+        <section anchor="aborting" numbered="false" removeInRFC="false" toc="include" pn="section-6.3.1">
+          <name slugifiedName="name-1-aborting">1. 中断</name>
+          <t indent="0" pn="section-6.3.1-1">3つの場合を区別できます。</t>
+          <ol spacing="normal" type="%c)" indent="adaptive" start="1" pn="section-6.3.1-2">
+            <li pn="section-6.3.1-2.1" derivedCounter="a)">最も単純な場合、私たちはRFCを送り、あとからCLSを送ります。相手側はCLSで応答し、コネクションを結ぶ試みは終わります。</li>
+            <li pn="section-6.3.1-2.2" derivedCounter="b)">ローカルプロセスがコネクションを中断するのと並行して、外部プロセスがそのコネクションを受け入れることがあります。この場合、外部プロセスは、ローカルプロセスがオープン済みのコネクションを終了しようとしているのだと考えます。</li>
+            <li pn="section-6.3.1-2.3" derivedCounter="c)">ローカルプロセスがコネクションを中断するのと並行して、外部プロセスがそのコネクションを拒否することがあります。この場合、外部プロセスは、ローカルプロセスが自分の拒否を確認しているのだと考えます。</li>
+          </ol>
+        </section>
+        <section anchor="refusing" numbered="false" removeInRFC="false" toc="include" pn="section-6.3.2">
+          <name slugifiedName="name-2-refusing">2. 拒否</name>
+          <t indent="0" pn="section-6.3.2-1">RFCを受信したあと、ローカルホストはRFCまたはCLSで応答することもあれば、応答しないこともあります。（ローカルホストがすでに自分のRFCを送っている、といったこともありえます。）ローカルホストがCLSを送る場合、ローカルホストはコネクションのリクエストを「拒否」しているといいます。</t>
+          <t indent="0" pn="section-6.3.2-2">私たちは、コネクションをクローズするためにCLSコマンドを交換することを要求しているので、ローカルホストは、確認応答のCLSが返されるまでランデブーテーブルのエントリーを維持する必要があります。</t>
+        </section>
+        <section anchor="terminating-by-the-sender" numbered="false" removeInRFC="false" toc="include" pn="section-6.3.3">
+          <name slugifiedName="name-3-terminating-by-the-sender">3. 送信側による終了</name>
+          <t indent="0" pn="section-6.3.3-1">送信側のユーザーがCLOSEシステムコールを発行したとき、そのユーザーのNCPはただちにそれを受け付けなければなりませんが、ローカルバッファー内のすべてのデータが外部ホストに渡されるまで、CLSコマンドを送出してはなりません。したがって、CLSコマンドを送る前に、「バッファーが空」と「RFNMを受信済み」の両方を検査する必要があります。いつものとおり、エントリーを削除できるようになる前に、CLSが確認されなければなりません。</t>
+        </section>
+        <section anchor="terminating-by-the-receiver" numbered="false" removeInRFC="false" toc="include" pn="section-6.3.4">
+          <name slugifiedName="name-4-terminating-by-the-receiver">4. 受信側による終了</name>
+          <t indent="0" pn="section-6.3.4-1">受信側のユーザーがCLOSEシステムコールを発行したとき、そのユーザーのNCPはそれを受け付け、ただちにCLSコマンドを送ります。しかし、データはまだ到着するかもしれず、そのデータは破棄すべきです。送信側は、CLSを受信したら、ただちにデータの流れを終了すべきです。</t>
+        </section>
+      </section>
+    </section>
+    <section anchor="connection-status" numbered="false" removeInRFC="false" toc="include" pn="section-7">
+      <name slugifiedName="name-vii-connection-status">VII. コネクションステータス</name>
+      <t indent="0" pn="section-7-1">コネクションの確立と終了に必要なイベントの順序を説明するための優れた仕組みとして、状態図があります。各ソケットは状態機械と関連づけることができ、この状態機械は、任意の時点で、10個のとりうる状態のうちの1つにあると仮定できます。どの状態でも、ある種のネットワークイベントはコネクションステータスを別の状態に移らせ、ほかのイベントは無視され、さらにほかのイベントはエラーになります。遷移の際に、ローカルのNCPが何らかの動作を行うこともあります。図7.1は、この状態機械を描いたものです。円[現在は箱: 編者]は（後述の）状態を表し、矢印は状態間の正当な遷移を示します。矢印のラベルは、その遷移を引き起こしたイベントを示します（CLOSEはシステムコールであり、CLSは制御コマンドであることに注意してください）。スラッシュのあとの語句は、その矢印をたどる間に行うべき動作を表します。（状態0と1の間にある）「[E]RFC」というラベルの付いた矢印は、コネクションがCLOSED状態に入るたびに、そのコネクションの保留呼び出しキューが確認されるという条件を表します[原本では逆向きの「E」でした: 編者]</t>
+      <t indent="0" pn="section-7-2">キューに保留中の呼び出しが存在すれば、コネクションはPENDING状態に移ります。CLOSED状態にあるソケットに対するRFCを受信した場合も、この経路に沿ってPENDING状態に移ります。イベントとそれが引き起こす動作は、後述のセクションVIIIとIXで説明します。10個の状態の説明は次のとおりです。</t>
+      <dl newline="true" spacing="normal" indent="3" pn="section-7-3">
+        <dt pn="section-7-3.1">(0) CLOSED</dt>
+        <dd pn="section-7-3.2">ローカルソケットはどのポートにも接続されておらず、どのユーザーもこのソケットとのコネクションをリクエストしていません。（テーブルのエントリーは存在しません）。</dd>
+        <dt pn="section-7-3.3">(1) PENDING CALL</dt>
+        <dd pn="section-7-3.4">ソケットはどのポートにも接続されていませんが、コネクションのリクエストを1つ以上受信しています。LISTENシステムコールは、保留呼び出しキューの中で一致するリクエストの最初のエントリーによって、ただちに満たされます。保留中のほかの呼び出しは、すべて削除されます。</dd>
+        <dt pn="section-7-3.5">(2) LISTENING</dt>
+        <dd pn="section-7-3.6">ソケットはポートに接続されています。ユーザーがこのソケットとのコネクションをリクエストしてくるのを待っています。</dd>
+        <dt pn="section-7-3.7">(3) RFC-RCVD</dt>
+        <dd pn="section-7-3.8">リッスンしていて、RFCを受信しました。ローカルユーザーには、保留中の呼び出しについて通知済みです。ローカルユーザーは、CLOSEまたはACCEPTのいずれかで応答しなければなりません。</dd>
+        <dt pn="section-7-3.9">(4) ABORT</dt>
+        <dd pn="section-7-3.10">ユーザーのLISTENが満たされたことをユーザーに通知しましたが、ユーザーはまだ応答していません。この間に外部のユーザーがCLSを送ってコネクションを中断した場合、私たちはその中断を確認するためにCLSを送り、その事実をこの状態によって記録します。ユーザーが呼び出しを受け入れるか拒否したときに、コネクションが時期尚早に終了したことをユーザーに知らせることができます。</dd>
+        <dt pn="section-7-3.11">(5) RFC-SENT</dt>
+        <dd pn="section-7-3.12">
+          <t indent="0" pn="section-7-3.12.1">次の場合に、この状態に入ります。</t>
+          <ol spacing="normal" type="%c)" indent="adaptive" start="1" pn="section-7-3.12.2">
+            <li pn="section-7-3.12.2.1" derivedCounter="a)">ローカルユーザーが、CONNECTを発行することで、このソケットをポートに接続した。</li>
+            <li pn="section-7-3.12.2.2" derivedCounter="b)">RFCを送信済みである。かつ、</li>
+            <li pn="section-7-3.12.2.3" derivedCounter="c)">応答をまだ受信していない。</li>
+          </ol>
+          <t indent="0" pn="section-7-3.12.3">ユーザーがCONNECTを発行すると、保留呼び出しキューが検索されます。</t>
+          <t indent="0" pn="section-7-3.12.4">一致するRFCが見つからなければ、キューは削除され、この状態に入ります。新しいRFCが到着するたびに、それらはユーザーのリクエストと比較されます。一致しなければ、そのRFCはただちに拒否されます。RFCが一致すれば、それによって初期化の処理が完了し、コネクションはOPEN状態に入ります。</t>
+        </dd>
+        <dt pn="section-7-3.13">(6) OPEN</dt>
+        <dd pn="section-7-3.14">RFCが交換され、コネクションは確実に確立されています。受信側からのALLコマンドを受け取ったあとで送信を開始でき、その後はフロー制御に従って進行します。</dd>
+        <dt pn="section-7-3.15">(7) CLS-WAIT</dt>
+        <dd pn="section-7-3.16">ローカルユーザーがCLOSEを実行し、私たちがCLSを発行したあと、コネクションを完全にクローズできるようになる前に、確認応答のCLSを待たなければなりません。該当するCLSをまだ受信していなければ、この状態に入ります。</dd>
+        <dt pn="section-7-3.17">(8) DATA-WAIT</dt>
+        <dd pn="section-7-3.18">私たちが送信側にいて、ローカルユーザーがCLOSEシステムコールを実行した場合、データバッファーが空でないか、最後のデータメッセージに対するRFNMが未着であれば、CLSを発行できません。コネクションは、これらの条件が満たされるのを待つためにこの状態に入ります。出力が完了し確認されると、CLSを発行でき、コネクションはCLS-WAIT状態に入って、確認応答のCLSを待ちます。DATA-WAIT状態にある間にCLSが到着した場合は、バッファーをクリアし（このCLSは受信ソケットから来たものであり、相手がもはや私たちのデータに関心がないことを示しています）、ネットワークがクリアされるのを待つためにRFNM-WAIT状態に入ります。</dd>
+        <dt pn="section-7-3.19">(9) RFNM-WAIT</dt>
+        <dd pn="section-7-3.20">私たちが送信側にいて、CLSコマンドが到着した場合、最後のデータメッセージに対するRFNMを受信していなければ、確認応答のCLSを発行できません。RFNMを待つためにこの状態に入り、以降のデータ送信をすべてやめます。RFNMが到着すると、CLSを発行できるようになり、コネクションはクローズされます。</dd>
+      </dl>
+      <artwork name="" type="" align="left" alt="" pn="section-7-4"><![CDATA[
+                      ______________
+                     |              |       CLOSE
+      CONN/          |    CLOSED    |<---------------------------+
+      send RFC       |     (0)      |       LISTEN               |
+    +----------------|              |-----------------------+    |
+    |                |______________|                       |    |
+    |                     |    ^                            |    |
+    |              [E]RFC |    |  CLS/send CLS              |    |
+    |                  ___V____|____                     ___V____|____
+    |  non-matching   |             |                   |             |
+    |  CONN/send RFC  |   PENDING   | LISTEN        RFC |  LISTENING  |
+    |   +-------------|    (1)      |----------+   +----|     (2)     |
+    |   |             |_____________|          |   |    |_____________|
+    |   |       matching     |                 |   |
+ ___V___V_____  CONN/send RFC|               __V___V______
+|             |              |     ACCEPT/  |             | CLS/
+|   RFC-SENT  | RFC          |     send RFC |   RFC-RECD  | send CLS
+|     (5)     |----------+   |   +----------|     (3)     |---------+
+|_____________|          |   |   |          |_____________|         |
+   |   |                 |   |   |               |                  |
+   |   |              ___V___V___V___  SND&CLOSE |   ____________   |
+   |   |    RCV&CLS/ |               |-----------)->|            |  |
+   |   |    send CLS |      OPEN     | SND&CLS   |  |  DATA-WAIT |  |
+   |   |   +---------|      (6)      |--------+  |  |    (8)     |  |
+   |   |   |         |_______________|        |  |  |____________|  |
+   |   |   |      RCV&CLOSE/ |                |  |   |              |
+   |   |   |       send CLS  |                |  |   |              |
+   |   |   |                 |                |  |   | CLS          |
+   |   |   |           ______V______          |  |   |              |
+   |   |   |   CLOSE/ |             |CLOSE/   |  |   |              |
+   |   |   |  send CLS|   CLS-WAIT  |send CLS |  |   |              |
+   |   +---)--------->|     (8)     |<--------)--+   |              |
+   |       |          |_____________|         |      |              |
+   |       |                 |             ___V______V_       ______V___
+   |       |                 |            |            |     |          |
+   |       |                 |            |  RFNM-WAIT |     |   ABORT  |
+   |       |             CLS |            |     (9)    |     |    (4)   |
+   |       |                 |            |____________|     |__________|
+   |       |                 |                   |                 |
+   |       |           ______V_______  RFNM/     |                 |
+   |       |          |              | send CLS  |                 |
+   |  CLS/ +--------->|    CLOSED    |<----------+                 |
+   | send CLS         |     (0)      |                ACCEPT|CLOSE |
+   +----------------->|              |<----------------------------+
+                      |______________|
+
+                         Figure 7.1
+                  Connection State Diagram
+]]></artwork>
+    </section>
+    <section anchor="algorithms-for-the-input-interpreter" numbered="false" removeInRFC="false" toc="include" pn="section-8">
+      <name slugifiedName="name-viii-algorithms-for-the-input-interprete">VIII. 入力インタープリターのアルゴリズム</name>
+      <t indent="0" pn="section-8-1">以下は、到着するネットワークコマンドに対するNCPの応答の簡潔な説明です。CSは常にコネクション状態（Connection State）を示します。CLOSEはローカルのユーザープロセスが実行するシステムコールであり、CLSはネットワークコマンドであることに注意してください。</t>
+      <dl newline="true" spacing="normal" indent="3" pn="section-8-2">
+        <dt pn="section-8-2.1">NOP</dt>
+        <dd pn="section-8-2.2">破棄します。</dd>
+        <dt pn="section-8-2.3">RFC（RTSまたはSTR）</dt>
+        <dd pn="section-8-2.4">
+          <t indent="0" pn="section-8-2.4.1">エントリーが存在しなければ、ステータス = PENDING CALLのエントリーを作成し、メッセージをキューに入れます。</t>
+          <t indent="0" pn="section-8-2.4.2">CS = LISTENINGであれば、エントリーをキューに入れ、RFC-RCVD状態に入り、ユーザーにそのリクエストを通知します。</t>
+          <t indent="0" pn="section-8-2.4.3">CS = RFC-SENTであるものの、新しいRFCがリクエストと一致しなければ、そのRFCを拒否します。</t>
+          <t indent="0" pn="section-8-2.4.4">それ以外のすべての場合は、RFCが一致するかどうかを確認します。一致するものがなければ、RFCをキューに入れます。RFCが一致する場合は、次のようにします。</t>
+          <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-8-2.4.5">
+            <li pn="section-8-2.4.5.1">CS = RFC-SENTであれば、OPEN状態に入ります。</li>
+            <li pn="section-8-2.4.5.2">CS = CLOSE-WAITであれば、RFCは無視されます。</li>
+            <li pn="section-8-2.4.5.3">それ以外の場合、RFCをすでに受信済みであることを示すすべての状態（1、3、4、6、8、9の状態）において、このリクエストは不正です。</li>
+          </ul>
+          <t indent="0" pn="section-8-2.4.6">いずれの場合も、RFCの処理によってオーバーフローの状況（資源の枯渇）が生じるなら、コネクションを拒否します（CLSを送ります）。</t>
+        </dd>
+        <dt pn="section-8-2.5">CLS</dt>
+        <dd pn="section-8-2.6">
+          <t indent="0" pn="section-8-2.6.1">保留呼び出しキューが検索されます。CLSが現在のリクエストとは一致しないものの、ほかのいずれかのリクエストと一致する場合は、そのリクエストを削除し、CLSを発行します。一致するものがなければ、CLSは無視されます。</t>
+          <t indent="0" pn="section-8-2.6.2">CLSが現在のリクエストと一致する場合は、CSに応じて次のようにします。</t>
+          <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-8-2.6.3">
+            <li pn="section-8-2.6.3.1">PENDING: 現在のリクエストを削除します。リクエストキューが空であればエントリーを削除し、そうでなければエントリーをそのままにしておきます。</li>
+            <li pn="section-8-2.6.3.2">RFC-RCVD: CLSを発行し、ABORT状態に入ります。</li>
+            <li pn="section-8-2.6.3.3">ABORT: 無視します。</li>
+            <li pn="section-8-2.6.3.4">RFC-SENT: CLSを発行します。保留呼び出しキューが空であればエントリーを削除し、そうでなければPENDING状態に入ります。</li>
+            <li pn="section-8-2.6.3.5">OPEN: 私たちが受信側にいる場合、応答はRFC-SENTに対する応答と同じです。送信側にいる場合は、データキューをクリアし、RFNMがまだ保留中であればRFNM-WAIT状態に入ります。そうでなければ、応答はRFC-SENTに対する応答と同じです。</li>
+            <li pn="section-8-2.6.3.6">CLS-WAIT: CLSを発行し、保留呼び出しキューが空であればエントリーを削除し、そうでなければCS = PENDINGとします。</li>
+            <li pn="section-8-2.6.3.7">DATA-WAIT: データキューをクリアし、RFNM-WAIT状態に入ります。一致するCLSは、CLOSED状態やLISTENING状態では起こりえません。</li>
+          </ul>
+        </dd>
+        <dt pn="section-8-2.7">ERR</dt>
+        <dd pn="section-8-2.8">エラーは、あとでシステムプログラマーが対処できるようにキューに入れられ、そのやりとりを開始したホストにおけるシステムエラーとみなされます。（どの状態とも関連づけられません）。</dd>
+        <dt pn="section-8-2.9">ECO</dt>
+        <dd pn="section-8-2.10">オペコードがERPに変更され、再送されます（どの状態とも関連づけられません）。</dd>
+        <dt pn="section-8-2.11">ERP</dt>
+        <dd pn="section-8-2.12">ERPを受信すると、システムは、そのコマンドのテキストを、ECOを発行したプロセスに返します。</dd>
+        <dt pn="section-8-2.13">INR, INS</dt>
+        <dd pn="section-8-2.14">これらのコマンドは、OPEN状態でのみ有効です。INTERRUPTを受信すると、システムは関連づけられたプロセスにイベントを送らせます。CLS-WAIT、DATA-WAIT、RFNM-WAITの各状態では、INTERRUPTは無視されます。それ以外の状態では、エラーです。</dd>
+        <dt pn="section-8-2.15">ALL</dt>
+        <dd pn="section-8-2.16">
+          <t indent="0" pn="section-8-2.16.1">ALLOCATEはOPEN状態でのみ有効であり、送信ソケットにだけ送ることができます。NCPは、関連づけられたランデブーテーブルのエントリーの「Their Size」フィールドを、ALLOCATEコマンドで指定されたサイズだけ増やします。</t>
+          <t indent="0" pn="section-8-2.16.2">CLS-WAIT状態とDATA-WAIT状態では、このコマンドは無視されます。それ以外の状態では、エラーです。</t>
+        </dd>
+        <dt pn="section-8-2.17">Data-RFNM</dt>
+        <dd pn="section-8-2.18">
+          <t indent="0" pn="section-8-2.18.1">OPEN状態にある場合は、該当するランデブーテーブルのエントリーのフロー制御ステータス（Flow Control Status）フィールドをRFNM-RECVDと記録し、必要であればさらにデータを送ります。</t>
+          <t indent="0" pn="section-8-2.18.2">DATA-WAIT状態にある場合は、フロー制御ステータスを更新します。データキューが空であれば、CLSを発行してCLS-WAIT状態に入ります。そうでなければ、次のメッセージを送信します。</t>
+          <t indent="0" pn="section-8-2.18.3">RFNM-WAIT状態にある場合は、フロー制御ステータスを更新し、CLSを発行します。保留呼び出しキューが空であればランデブーテーブルのエントリーを削除し、そうでなければCS = PENDINGとします。</t>
+          <t indent="0" pn="section-8-2.18.4">それ以外のすべての状態では、Data-RFNMはエラーです。</t>
+        </dd>
+      </dl>
+    </section>
+    <section anchor="algorithms-for-the-system-call-interpreter" numbered="false" removeInRFC="false" toc="include" pn="section-9">
+      <name slugifiedName="name-ix-algorithms-for-the-system-call-interp">IX. システムコールインタープリターのアルゴリズム</name>
+      <t indent="0" pn="section-9-1">各システムコールについて、それが引き起こしうる状態の変化を示しながら論じます。</t>
+      <dl newline="true" spacing="normal" indent="3" pn="section-9-2">
+        <dt pn="section-9-2.1">CONNECT</dt>
+        <dd pn="section-9-2.2">
+          <t indent="0" pn="section-9-2.2.1">エントリーがなければ、エントリーを作成し、RFCを発行し、RFC-SENT状態に入ります。</t>
+          <t indent="0" pn="section-9-2.2.2">CS = PENDINGであれば、キューを検索し、一致しないリクエストをすべて拒否します。一致するものが見つからなければ、RFCを発行し、RFC-SENT状態に入ります。一致するものが見つかれば、RFCを発行し、OPEN状態に入ります。バッファー領域が割り当てられしだい、送信を開始できます。</t>
+          <t indent="0" pn="section-9-2.2.3">それ以外の状態では、このコマンドは不正です。</t>
+        </dd>
+        <dt pn="section-9-2.3">LISTEN</dt>
+        <dd pn="section-9-2.4">
+          <t indent="0" pn="section-9-2.4.1">エントリーが存在しなければ、エントリーを作成し、LISTENING状態に入ります。</t>
+          <t indent="0" pn="section-9-2.4.2">CS = PENDINGであれば、ユーザーに通知し、RFC-RCVD状態に入ります。</t>
+          <t indent="0" pn="section-9-2.4.3">それ以外の状態では、このコマンドは不正です。</t>
+        </dd>
+        <dt pn="section-9-2.5">ACCEPT</dt>
+        <dd pn="section-9-2.6">
+          <t indent="0" pn="section-9-2.6.1">CS = RFC-RCVDであれば、RFCを発行し、OPEN状態に入ります。バッファー領域が割り当てられしだい、データ送信を行えます。</t>
+          <t indent="0" pn="section-9-2.6.2">CS = ABORTであれば、コネクションが時期尚早に終了したことをユーザーに通知します。保留呼び出しキューが空であればエントリーを削除し、そうでなければPENDING状態に入ります。</t>
+          <t indent="0" pn="section-9-2.6.3">それ以外の状態では、このコマンドを正当に実行できません。</t>
+        </dd>
+        <dt pn="section-9-2.7">CLOSE</dt>
+        <dd pn="section-9-2.8">
+          <t indent="0" pn="section-9-2.8.1">CSに応じて次のようにします。</t>
+          <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-9-2.8.2">
+            <li pn="section-9-2.8.2.1">LISTENING: エントリーを削除します。</li>
+            <li pn="section-9-2.8.2.2">RFC-RCVD: CLSを発行し、CLS-WAIT状態に入ります。</li>
+            <li pn="section-9-2.8.2.3">ABORT: コネクションが時期尚早に終了したことをユーザーに通知します。保留呼び出しキューが空であればエントリーを削除し、そうでなければPENDING状態に入ります。</li>
+            <li pn="section-9-2.8.2.4">RFC-SENT: CLSを発行し、CLS-WAIT状態に入ります。</li>
+            <li pn="section-9-2.8.2.5">OPEN: 私たちが送信側にいて、データキューが空でない場合、またはData-RFNMがまだ未着である場合は、DATA-WAIT状態に入ります。そうでなければ、CLSを発行し、CLS-WAIT状態に入ります。</li>
+            <li pn="section-9-2.8.2.6">CLS-WAIT: この状態でCLOSEを発行することは、ユーザーエラー（USER ERROR）です。</li>
+            <li pn="section-9-2.8.2.7">DATA-WAIT: この状態でCLOSEを発行することも、不正なシーケンスです。</li>
+            <li pn="section-9-2.8.2.8">RFNM-WAIT: CLOSEを無視します。</li>
+          </ul>
+          <t indent="0" pn="section-9-2.8.3">エントリーが存在しない場合、またはソケットがPENDING状態にある場合は、有効なCLOSEを発行できません。</t>
+        </dd>
+      </dl>
+      <t indent="0" pn="section-9-3">[このRFCは、Anthony Anderbergによって機械可読形式にされ、オンラインRFCアーカイブに登録されました。5/00]</t>
+    </section>
+  </middle>
+  <back>
+  </back>
+</rfc>

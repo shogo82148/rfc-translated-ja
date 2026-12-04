@@ -1,0 +1,540 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" number="83" symRefs="true" tocDepth="3" tocInclude="true" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc83" rel="alternate"/>
+  <front>
+    <title>Language-machine for data reconfiguration</title>
+    <seriesInfo name="RFC" value="83" stream="IETF"/>
+    <author fullname="R. Anderson" initials="R." surname="Anderson">
+      <organization showOnFrontPage="true">RAND</organization>
+      <address/>
+    </author>
+    <author fullname="A. Harslem" initials="A." surname="Harslem">
+      <organization showOnFrontPage="true">RAND</organization>
+      <address/>
+    </author>
+    <author fullname="J. Heafner" initials="J." surname="Heafner">
+      <organization showOnFrontPage="true">RAND</organization>
+      <address/>
+    </author>
+    <date year="1970" month="December" day="18"/>
+  </front>
+  <middle>
+    <section anchor="introduction" numbered="false" removeInRFC="false" toc="include" pn="section-1">
+      <name slugifiedName="name-introduction">Introduction</name>
+      <t indent="0" pn="section-1-1">In NWG/RFC #80 we mentioned the needs for data reconfiguration along
+with a complier/executor version of a Form Machine to perform those
+manipulations.</t>
+      <t indent="0" pn="section-1-2">This note proposes a different approach to the Form Machine.
+Specifically, we describe a syntax-driven interpreter that operates
+on a grammar which is an ordered set of replacement rules.  Following
+the interpreter description are some "real-world" examples of
+required data reconfigurations that must occur between RAND consoles
+and the Remote Job System on the UCLA 360/91.  Lastly, we suggest
+that the Protocol Manager mentioned in NWG/RFC #80 can be simplified
+by using the Form Machine and two system forms (specified a priori in
+the code).</t>
+      <t indent="0" pn="section-1-3">Caveat:  The Form Machine is not intended to be a general purpose
+programming language.  Note the absence of declaration statements,
+etc.</t>
+    </section>
+    <section anchor="the-form-machine" numbered="false" removeInRFC="false" toc="include" pn="section-2">
+      <name slugifiedName="name-the-form-machine">THE FORM MACHINE</name>
+      <section anchor="i-forms" numbered="false" removeInRFC="false" toc="include" pn="section-2.1">
+        <name slugifiedName="name-i-forms">I.  Forms</name>
+        <t indent="0" pn="section-2.1-1">A form is an ordered set of rules.</t>
+        <artwork name="" type="" align="left" alt="" pn="section-2.1-2"><![CDATA[
+F = {R1, ...,Rn}
+]]></artwork>
+        <t indent="0" pn="section-2.1-3">The first rule (R1) is the rule of highest priority; the last rule
+(Rn) is the rule of lowest priority.</t>
+        <t indent="0" pn="section-2.1-4">The form machine gets as input: 1) a list of addresses and lengths
+that delimit the input stream(s); 2) a list of addresses and lengths
+that delimit the output area(s); 3) a pointer to a list of form(s);
+4) a pointer to the starting position of the input stream; and 5) a
+pointer to the starting position of the output area.  The Form
+Machine applies a form to the input string emitting an output string
+in the output area.  The form is applied in the following manner:</t>
+        <dl newline="false" spacing="normal" indent="3" pn="section-2.1-5">
+          <dt pn="section-2.1-5.1">Step 1:</dt>
+          <dd pn="section-2.1-5.2">R1 is made the current rule.</dd>
+          <dt pn="section-2.1-5.3">Step 2:</dt>
+          <dd pn="section-2.1-5.4">The current rule is applied to the input data.</dd>
+          <dt pn="section-2.1-5.5">Step3:</dt>
+          <dd pn="section-2.1-5.6">
+            <ol spacing="normal" type="%c)" indent="adaptive" start="1" pn="section-2.1-5.6.1">
+              <li pn="section-2.1-5.6.1.1" derivedCounter="a)">If the rule fails, the rule of priority one lower is
+made current.</li>
+              <li pn="section-2.1-5.6.1.2" derivedCounter="b)">If the rule succeeds, the rule of highest priority is
+made current</li>
+              <li pn="section-2.1-5.6.1.3" derivedCounter="c)">When the rule of lowest priority fails, the form fails
+and application of the form to the input data
+terminates.</li>
+            </ol>
+          </dd>
+          <dt pn="section-2.1-5.7">Step 4:</dt>
+          <dd pn="section-2.1-5.8">Continue at Step 2.</dd>
+        </dl>
+        <t indent="0" pn="section-2.1-6">In addition, during Step 2, if the remainder of the input string is
+insufficient to satisfy a rule, then that rule fails and partial
+results are not emitted.  If a rule fills the output string,
+application of the form is terminated.</t>
+      </section>
+      <section anchor="ii-rules" numbered="false" removeInRFC="false" toc="include" pn="section-2.2">
+        <name slugifiedName="name-ii-rules">II.  Rules</name>
+        <t indent="0" pn="section-2.2-1">A rule is a replacement operation of the form:</t>
+        <artwork name="" type="" align="left" alt="" pn="section-2.2-2"><![CDATA[
+left-hand-side -> right-hand-side
+]]></artwork>
+        <t indent="0" pn="section-2.2-3">Both sides of a rule consists of a series of zero or more _terms_
+(see below) separated by commas.</t>
+        <t indent="0" pn="section-2.2-4">The left-hand-side of the rule is applied to the input string at the
+current position as a pattern-match operation.  If it exactly
+describes the input, 1) the current input position pointer is
+advanced over the matched input, 2) the right-hand-side emits data at
+the current position in the output string, and 3) the current output
+position pointer is advanced over the emitted data.</t>
+      </section>
+      <section anchor="iii-terms" numbered="false" removeInRFC="false" toc="include" pn="section-2.3">
+        <name slugifiedName="name-iii-terms">III.  Terms</name>
+        <t indent="0" pn="section-2.3-1">A term is a variable that describes the input string to be matched or
+the output string to be emitted.  A term has three formats.</t>
+        <section anchor="term-format-1" numbered="false" removeInRFC="false" toc="include" pn="section-2.3.1">
+          <name slugifiedName="name-term-format-1">Term Format 1</name>
+          <artwork name="" type="" align="left" alt="" pn="section-2.3.1-1"><![CDATA[
++---------------------------------------------------------------------+
+|                                                                     |
+|     name ( data  replication  .   value     :    length    )        |
+|            type   expression    expression      expression          |
+|                                                                     |
+|_____________________________________________________________________|
+]]></artwork>
+          <t indent="0" pn="section-2.3.1-2">Any of the fields may be absent.</t>
+          <t indent="0" pn="section-2.3.1-3">The _name_ is a symbolic name of the term in the usual programming
+language sense.  It is a single, lower-case alphabetic that is unique
+within a rule.</t>
+          <t indent="0" pn="section-2.3.1-4">The _data type_ describes the kind of data that the term represents.
+It is a member of the set:</t>
+          <artwork name="" type="" align="left" alt="" pn="section-2.3.1-5"><![CDATA[
+{D, O, X, A, E, B}
+]]></artwork>
+          <t indent="0" pn="section-2.3.1-6">Data types have the following meanings and implied unit lengths:</t>
+          <artwork name="" type="" align="left" alt="" pn="section-2.3.1-7"><![CDATA[
+Char.       Meaning               Length
+-----       --------              -------
+ D          decimal number        1 bit
+ O          octal number          3 bits
+ X          hexadecimal number    4 bits
+ A          ASCII character       8 bits
+ E          EBCDIC character      8 bits
+ B          binary number         1 bit
+]]></artwork>
+          <t indent="0" pn="section-2.3.1-8">The _replication expression_ is a multiplier of the value expression.
+A replication expression has the formats.</t>
+          <t indent="0" pn="section-2.3.1-9">1)  an arithmetic expression of the members of the set:</t>
+          <artwork name="" type="" align="left" alt="" pn="section-2.3.1-10"><![CDATA[
+{v(name), L(name) , numerals, programming variables}
+]]></artwork>
+          <t indent="0" pn="section-2.3.1-11">The v(name) is a value operator that generates a numeric value of
+the named data type and L(name) is a length operator that
+generates a numeric value of the named string length.</t>
+          <t indent="0" pn="section-2.3.1-12">The programming variable is described under term format three.
+Arithmetic operators are shown below and have their usual
+meanings.</t>
+          <artwork name="" type="" align="left" alt="" pn="section-2.3.1-13"><![CDATA[
+{*, /, +, -}
+]]></artwork>
+          <t indent="0" pn="section-2.3.1-14">or 2) the terminal '#' which means an arbitrary multiple of the value
+expression.</t>
+          <t indent="0" pn="section-2.3.1-15">The _value expression_ is the unit value of a term expressed in the
+format indicated by the data type.  The value expression is repeated
+according to the replication expression.  A value expression has the
+format:</t>
+          <t indent="0" pn="section-2.3.1-16">1) same as part 1) of the replication expression where again
+v(name) produces a numeric value</t>
+          <t indent="0" pn="section-2.3.1-17">or 2) a single member of the set</t>
+          <artwork name="" type="" align="left" alt="" pn="section-2.3.1-18"><![CDATA[
+{v(name), quoted literal}
+]]></artwork>
+          <t indent="0" pn="section-2.3.1-19">where v(name) produces a data type (E or A) value).  (Note that
+concatenation is accomplished through multiple terms.)</t>
+          <t indent="0" pn="section-2.3.1-20">The _length expression_ is the length of the field containing the
+value expression as modified by the replication expression.  It has
+the same formats as a replication expression.</t>
+          <t indent="0" pn="section-2.3.1-21">Thus, the term</t>
+          <t indent="0" pn="section-2.3.1-22">x(E(7.'F'):L(x)) is named x, is of type EBCDIC, has the value
+'FFFFFFF' and is of length 7.</t>
+          <t indent="0" pn="section-2.3.1-23">The term</t>
+          <t indent="0" pn="section-2.3.1-24">y(A:8) on the left-hand-side of a rule would be assigned the next
+64 bits of input as its value; on the right-hand-side it would
+only cause the output pointer to be advanced 64 bit positions
+because is has no value expression (contents) to generate data in
+the output area.</t>
+        </section>
+        <section anchor="term-format-2" numbered="false" removeInRFC="false" toc="include" pn="section-2.3.2">
+          <name slugifiedName="name-term-format-2">Term Format 2</name>
+          <artwork name="" type="" align="left" alt="" pn="section-2.3.2-1"><![CDATA[
++---------------------------------------------------------------------+
+|                                                                     |
+|           name (label)                                              |
+|                                                                     |
++---------------------------------------------------------------------+
+]]></artwork>
+          <t indent="0" pn="section-2.3.2-2">The _label_ is a symbolic reference to a previously named term in the
+rule.  It has the same value as the term by that name.</t>
+          <t indent="0" pn="section-2.3.2-3">The identity operation below illustrates the use of the _label_
+notation.</t>
+          <artwork name="" type="" align="left" alt="" pn="section-2.3.2-4"><![CDATA[
+a(A:10) -> (a)
+]]></artwork>
+          <t indent="0" pn="section-2.3.2-5">The (a) on the right-hand side causes the term a to be emitted in the
+output area.  It is equivalent to the rule below.</t>
+          <artwork name="" type="" align="left" alt="" pn="section-2.3.2-6"><![CDATA[
+a(A:10) -> (Av(a):L(a))
+]]></artwork>
+        </section>
+        <section anchor="term-format-3" numbered="false" removeInRFC="false" toc="include" pn="section-2.3.3">
+          <name slugifiedName="name-term-format-3">Term Format 3</name>
+          <artwork name="" type="" align="left" alt="" pn="section-2.3.3-1"><![CDATA[
++---------------------------------------------------------------------+
+|                                                                     |
+|   name    (  programming    connective        operand  )            |
+|              variable                       expression              |
+|                                                                     |
++---------------------------------------------------------------------+
+]]></artwork>
+          <t indent="0" pn="section-2.3.3-2">A _programming variable_ is a user-controlled data item that does not
+explicitly appear in the input/output streams.  Its value can be
+compared to input data, to constants, and used to generate output
+data.  Programming variables are single, lower case Greek symbols.</t>
+          <t indent="0" pn="section-2.3.3-3">They are used: to generate indices, counters, etc. in the output
+area; to compare indices, counters, etc. in the input area, and; to
+bind replacement rules where the data is context sensitive (explained
+later).</t>
+          <t indent="0" pn="section-2.3.3-4">A _connective_ is a member of the set:</t>
+          <artwork name="" type="" align="left" alt="" pn="section-2.3.3-5"><![CDATA[
+{<-, =, !=, >=, <=, <, >}
+]]></artwork>
+          <t indent="0" pn="section-2.3.3-6">The left arrow denotes replacement of the left part by the right
+part; the other connectives are comparators.</t>
+          <t indent="0" pn="section-2.3.3-7">The _operand expression_ is an arithmetic expression of members of
+the set:</t>
+          <artwork name="" type="" align="left" alt="" pn="section-2.3.3-8"><![CDATA[
+{programming variables, v(name), l(name), numerals}
+]]></artwork>
+          <t indent="0" pn="section-2.3.3-9">For example, if the programming variable [alpha] has the value 0 and
+the rule</t>
+          <artwork name="" type="" align="left" alt="" pn="section-2.3.3-10"><![CDATA[
+a(H[alpha]:1) -> (a), ([alpha]<-[alpha]+1), (H[alpha]:1)
+]]></artwork>
+          <t indent="0" pn="section-2.3.3-11">is applied exhaustively to string of hexadecimal digits</t>
+          <artwork name="" type="" align="left" alt="" pn="section-2.3.3-12"><![CDATA[
+0 1 2 3 4 5
+]]></artwork>
+          <t indent="0" pn="section-2.3.3-13">the output would be the hexadecimal string</t>
+          <artwork name="" type="" align="left" alt="" pn="section-2.3.3-14"><![CDATA[
+0 1 1 2 2 3 3 4 4 5 5 6 .
+]]></artwork>
+          <t indent="0" pn="section-2.3.3-15">Note:  the above rule is equivalent to</t>
+          <artwork name="" type="" align="left" alt="" pn="section-2.3.3-16"><![CDATA[
+a(B[alpha]:4) -> (a), ([alpha]<-[alpha]+1), (B[alpha]:4)
+]]></artwork>
+        </section>
+      </section>
+      <section anchor="iv-restrictions-and-interpretations-of-term-functions" numbered="false" removeInRFC="false" toc="include" pn="section-2.4">
+        <name slugifiedName="name-iv-restrictions-and-interpretations-of-term-functions">IV.  Restrictions and Interpretations of Term Functions</name>
+        <t indent="0" pn="section-2.4-1">When a rule succeeds output will be generated.  In the rule</t>
+        <artwork name="" type="" align="left" alt="" pn="section-2.4-2"><![CDATA[
+a(A:#),(A'/':1)->(Ev(a):74),(E'?':1)
+]]></artwork>
+        <t indent="0" pn="section-2.4-3">the input string is searched for an arbitrary number of ASCIIs
+followed by a terminal '/'.  The ASCIIs (a) are converted to EBCDIC
+in a 74-byte field followed by a terminal '?'.  This brings out three
+issues:</t>
+        <ol spacing="normal" type="1" indent="adaptive" start="1" pn="section-2.4-4">
+          <li pn="section-2.4-4.1" derivedCounter="1.">Arbitrary length terms must be separated by literals since the
+data is not type-specific.</li>
+          <li pn="section-2.4-4.2" derivedCounter="2.">The # may only be used on the left-hand-side of a rule.</li>
+          <li pn="section-2.4-4.3" derivedCounter="3.">A truncation padding scheme is needed.</li>
+        </ol>
+        <t indent="0" pn="section-2.4-5">The truncation padding scheme is as follows:</t>
+        <ol spacing="normal" type="a" indent="adaptive" start="1" pn="section-2.4-6">
+          <li pn="section-2.4-6.1" derivedCounter="a.">
+            <t indent="0" pn="section-2.4-6.1.1">Character to Character (types: A, E)</t>
+            <t indent="0" pn="section-2.4-6.1.2">Output is left-justified with truncation or padding (with
+blanks) on the right.</t>
+          </li>
+          <li pn="section-2.4-6.2" derivedCounter="b.">
+            <t indent="0" pn="section-2.4-6.2.1">Character to Numeric (A, E to D, O, H, B)</t>
+          </li>
+          <li pn="section-2.4-6.3" derivedCounter="c.">
+            <t indent="0" pn="section-2.4-6.3.1">Numeric to Character (D, O, H, B to A, E)</t>
+          </li>
+          <li pn="section-2.4-6.4" derivedCounter="d.">
+            <t indent="0" pn="section-2.4-6.4.1">Numeric to Numeric (D, O, H, B)</t>
+            <t indent="0" pn="section-2.4-6.4.2">Output is right-justified with padding or truncation on the
+left.  Padding is zeros if output is numeric.</t>
+          </li>
+        </ol>
+      </section>
+    </section>
+    <section anchor="examples-of-some-data-reconfigurations" numbered="false" removeInRFC="false" toc="include" pn="section-3">
+      <name slugifiedName="name-examples-of-some-data-reconfigurations">EXAMPLES OF SOME DATA RECONFIGURATIONS</name>
+      <t indent="0" pn="section-3-1">The following are examples of replacement rule types for specifically
+needed applications.</t>
+      <section anchor="literal-insertion" numbered="false" removeInRFC="false" toc="include" pn="section-3.1">
+        <name slugifiedName="name-literal-insertion">Literal Insertion</name>
+        <t indent="0" pn="section-3.1-1">To insert a literal, separate the left-hand-side terms for its
+insertion on the right.</t>
+        <artwork name="" type="" align="left" alt="" pn="section-3.1-2"><![CDATA[
+a(A:10),b(A:70)->(a),(E'LIT':3),(b)
+]]></artwork>
+        <t indent="0" pn="section-3.1-3">The 80 ASCII characters are emitted in the output area with the
+EBCDIC literal LIT inserted after the first 10 ASCII characters.</t>
+      </section>
+      <section anchor="deletion" numbered="false" removeInRFC="false" toc="include" pn="section-3.2">
+        <name slugifiedName="name-deletion">Deletion</name>
+        <t indent="0" pn="section-3.2-1">Terms on the left are separated so that the right side may omit
+unwanted terms.</t>
+        <artwork name="" type="" align="left" alt="" pn="section-3.2-2"><![CDATA[
+(B:7),a(A:10)->(Ev(a):L(a))
+]]></artwork>
+        <t indent="0" pn="section-3.2-3">Only the 10 ASCII characters are emitted (as EBCDIC) in the output
+area, the 7 binary digits are discarded.</t>
+      </section>
+      <section anchor="spacing-in-the-output-buffer" numbered="false" removeInRFC="false" toc="include" pn="section-3.3">
+        <name slugifiedName="name-spacing-in-the-output-buffer">Spacing in the Output Buffer</name>
+        <t indent="0" pn="section-3.3-1">Where a pre-formatted output buffer exists (typically a display
+buffer) spacing can be realized by omitting the replication and
+value functions from a term on the right.</t>
+        <artwork name="" type="" align="left" alt="" pn="section-3.3-2"><![CDATA[
+a(A:74)->(E:6),(Ev(a):74)
+]]></artwork>
+        <t indent="0" pn="section-3.3-3">The (E:6) causes 48 bit positions to be skipped over in the output
+area, then the 74 ASCII characters are converted to EBCDIC and
+emitted at the current output position.</t>
+      </section>
+      <section anchor="arbitrary-lengths" numbered="false" removeInRFC="false" toc="include" pn="section-3.4">
+        <name slugifiedName="name-arbitrary-lengths">Arbitrary Lengths</name>
+        <t indent="0" pn="section-3.4-1">Some devices/programs generate a variable number of characters per
+line and it is desirable to produce fixed-length records from
+them.</t>
+        <artwork name="" type="" align="left" alt="" pn="section-3.4-2"><![CDATA[
+a(A:#) -> (Ev(a):74)
+]]></artwork>
+        <t indent="0" pn="section-3.4-3">The ASCII characters are truncated or padded as required and
+converted to EBCDIC in a 74 character field.</t>
+      </section>
+      <section anchor="transposition" numbered="false" removeInRFC="false" toc="include" pn="section-3.5">
+        <name slugifiedName="name-transposition">Transposition</name>
+        <t indent="0" pn="section-3.5-1">Fields to be transposed should be isolated as terms on the left.</t>
+        <artwork name="" type="" align="left" alt="" pn="section-3.5-2"><![CDATA[
+a(X:2),b(A:#)->(Ev(b):L(b)),(a)
+]]></artwork>
+      </section>
+      <section anchor="string-length-computation" numbered="false" removeInRFC="false" toc="include" pn="section-3.6">
+        <name slugifiedName="name-string-length-computation">String Length Computation</name>
+        <t indent="0" pn="section-3.6-1">Some formats require the string length as part of the data stream.
+This can be accomplished by the length function.</t>
+        <artwork name="" type="" align="left" alt="" pn="section-3.6-2"><![CDATA[
+a(E:10),b(X'FF':2)->(BL(a)+L(b)+8:8),(Av(a):L(a)),(b)
+]]></artwork>
+        <t indent="0" pn="section-3.6-3">The length term is emitted first, in a 8 bit field.  In this case
+the length includes the length field as well as the ASCII
+character field.</t>
+      </section>
+      <section anchor="expansion-and-compression-of-repeated-symbols" numbered="false" removeInRFC="false" toc="include" pn="section-3.7">
+        <name slugifiedName="name-expansion-and-compression-of-repeated-symbols">Expansion and Compression of repeated Symbols</name>
+        <t indent="0" pn="section-3.7-1">The following rule packs repeated symbols.</t>
+        <artwork name="" type="" align="left" alt="" pn="section-3.7-2"><![CDATA[
+a(E:1), b(E#*v(a):L(b)) -> (BL(b)+1:8),(a)
+]]></artwork>
+        <t indent="0" pn="section-3.7-3">Given the input string below, three successive applications of the
+rule will emit the output string shown.</t>
+        <artwork name="" type="" align="left" alt="" pn="section-3.7-4"><![CDATA[
+Input: XXXXYYZZZZZZZ
+
+Output: 4X2Y7Z
+]]></artwork>
+      </section>
+    </section>
+    <section anchor="application-of-the-form-machine-to-program-protocols" numbered="false" removeInRFC="false" toc="include" pn="section-4">
+      <name slugifiedName="name-application-of-the-form-machine-to-program-protocols">APPLICATION OF THE FORM MACHINE TO PROGRAM PROTOCOLS</name>
+      <t indent="0" pn="section-4-1">The Protocol Manager mentioned in NWG/RFC #80 needs several
+interesting features that are properties of the above Form Machine.</t>
+      <t indent="0" pn="section-4-2">In certain instances during a protocol dialog it might be acceptable
+to get either an accept on connection A or an allocation on connect
+B, that is, the order is sometimes unimportant.  The defined
+procedure for applying rules allows for order independence.</t>
+      <t indent="0" pn="section-4-3">A logger might send us a socket number embedded in a regular message
+-- the socket number is intended to be the first of a contiguous set
+of sockets that we can use to establish connections with some
+program.  We wish to extract the socket number field from the regular
+message, perhaps convert it to another format, and add to it to get
+the additional socket names.  As a result of the regular message we
+wish to emit several INIT system calls that include the socket
+numbers that we have computed.  The value operator and the arithmetic
+operators of the Form Machine can do this.</t>
+      <t indent="0" pn="section-4-4">A third property of the Form Machine that is applicable to protocols
+is inter- and intra-rule binding to resolve context sensitive
+information.  In general we wish rules to be order independent but in
+certain cases we wish to impose an ordering.  Using the logger in
+NWG/RFC #66 as an example, the close that is sent by the logger can
+have two different meanings depending upon its context.  If the close
+is sent before the regular message containing the socket number then
+it means call refused.  If the regular message precedes the close
+then the call is accepted.  Since the close has contextual meaning,
+we must bind it to the regular message to avoid introducing IF and
+THEN into the Form Machine language.</t>
+      <t indent="0" pn="section-4-5">Assume for a moment that we can express system calls in Form Machine
+notation.  (The notation below is for _illustration only_ and is not
+part of the Form Machine language.)  We have two ways to bind the
+regular message to the close.  By intra-rule binding we insist that
+the close be preceded by a regular message.</t>
+      <artwork name="" type="" align="left" alt="" pn="section-4-6"><![CDATA[
+Reg. Msg , Close ->
+]]></artwork>
+      <t indent="0" pn="section-4-7">Now assume for a moment that the remote party must have an echo after
+each transmission.  Since we must emit an echo after receiving the
+regular message and before the close is sent, then we must use
+inter-rule binding.  This can be accomplished with the programming
+variable.  It is assigned a value when the regular message is
+received and the value is tested when the close is received.</t>
+      <artwork name="" type="" align="left" alt="" pn="section-4-8"><![CDATA[
+Reg. Msg -> Echo , ([lambda]+1)
+
+Close, ([lambda]=1) ->
+]]></artwork>
+      <t indent="0" pn="section-4-9">To illustrate inter-rule binding via the programming variable the
+connection protocol in NWG/RFC #66 could be represented by passing
+the following form to a protocol manager.  (The notation below is for
+_illustration only_ and is not part of the Form Machine language).</t>
+      <ol spacing="normal" type="1" indent="adaptive" start="1" pn="section-4-10">
+        <li pn="section-4-10.1" derivedCounter="1.">
+          <artwork name="" type="" align="left" alt="" pn="section-4-10.1.1"><![CDATA[
+->INIT(parameters) , ([alpha]<-0)
+]]></artwork>
+          <t indent="0" pn="section-4-10.1.2">Send an INIT(RTS).</t>
+        </li>
+        <li pn="section-4-10.2" derivedCounter="2.">
+          <artwork name="" type="" align="left" alt="" pn="section-4-10.2.1"><![CDATA[
+INIT(parameters) -> ALLOCATE(parameters)
+]]></artwork>
+          <t indent="0" pn="section-4-10.2.2">Send an allocate in response to the connection completion (an STR
+received).</t>
+        </li>
+        <li pn="section-4-10.3" derivedCounter="3.">
+          <artwork name="" type="" align="left" alt="" pn="section-4-10.3.1"><![CDATA[
+Reg. Msg (parameters) -> ([alpha]<-1)
+]]></artwork>
+          <t indent="0" pn="section-4-10.3.2">When the messages bearing link numbers is received, set an
+internal indicator.  (The extraction of the link is not
+illustrated.)</t>
+        </li>
+        <li pn="section-4-10.4" derivedCounter="4.">
+          <artwork name="" type="" align="left" alt="" pn="section-4-10.4.1"><![CDATA[
+CLOSE(parameters),([alpha]=1) ->
+                       INIT(parameters),INIT(parameters)
+]]></artwork>
+          <t indent="0" pn="section-4-10.4.2">When the close is received following the regular message [2] is
+checked to see that the regular message was received before
+establishing the duplex connection.  If the close is received with
+no regular message preceding it (call refused) the form will fail
+(since no rules is satisfied).</t>
+        </li>
+      </ol>
+      <t indent="0" pn="section-4-11">This protocol can be handled via a single form containing four
+replacement rules.  We have examined similar representations for more
+complex protocol sequences.  Such protocol sequences, stored by name,
+are an asset to the user; he can request a predefined sequence to be
+executed automatically.</t>
+      <section anchor="two-system-forms-to-handle-protocol-statements" numbered="false" removeInRFC="false" toc="include" pn="section-4.1">
+        <name slugifiedName="name-two-system-forms-to-handle-protocol-statements">Two System Forms to Handle Protocol Statements</name>
+        <t indent="0" pn="section-4.1-1">Assume that we have a Protocol Manager that manages protocol
+sequences between consoles and the Network.  The consoles generate
+and accept EBCDIC character strings and the Network transmits binary
+digits.  The console user has a language similar to system calls in
+which he can create and store protocol sequences via Protocol
+Manager, and at the same time he can indicate which commands are
+expected to be sent and which are to be received.  Upon command the
+Protocol Manager can execute this sequence with the Network,
+generating commands and validating those received.  Assume also that
+the Protocol Manager displays the dialog for the console user as it
+progresses.</t>
+        <t indent="0" pn="section-4.1-2">In order to translate between console and Network for generating,
+comparing, and displaying commands, the Protocol Manager can use the
+Form Machine.  Two system forms are needed, see Fig. 1.  One is a
+console-to-Network set of rules containing EBCDIC to binary for all
+legal commands; the other is a mirror image for Network-to-console.</t>
+      </section>
+    </section>
+    <section anchor="request" numbered="false" removeInRFC="false" toc="include" pn="section-5">
+      <name slugifiedName="name-request">REQUEST</name>
+      <t indent="0" pn="section-5-1">Since language design is not our forte, we would like comments from
+those with more experience than we.</t>
+      <figure align="left" suppress-title="false" pn="figure-1">
+        <name slugifiedName="name-application-of-system-form-for-protocol-management">Application of System Form for Protocol Management</name>
+        <artwork name="" type="" align="left" alt="" pn="section-5-2.1"><![CDATA[
+                        System form:
+                          C -> N
+                        +----------+
+                        | one rule |
+                        | for each |
+                        | legal    |
+                        | command  |
+                +-------|- - - - - |<----+
+                |       +----------+     |
+         Binary |                        | EBCDIC
+                |                        |
++----------+    |                        |      +----------+
+|          |<---+                        +------|          |
+| Network  |                                    | Consoles |
+|          |----+                        +----->|          |
++----------+    |                        |      +----------+
+                | Binary          EBCDIC |
+                |                        |
+                |                        |
+                |       System form:     |
+                |          N -> C        |
+                |       +----------+     |
+                +------>|- - - - - |-----+
+                        | one rule |
+                        | for each |
+                        | legal    |
+                        | response |
+                        +----------+
+]]></artwork>
+      </figure>
+    </section>
+    <section anchor="distribution-list" numbered="false" removeInRFC="false" toc="include" pn="section-6">
+      <name slugifiedName="name-distribution-list">Distribution List</name>
+      <ul empty="true" spacing="compact" bare="false" indent="3" pn="section-6-1">
+        <li pn="section-6-1.1">Alfred Cocanower - MERIT</li>
+        <li pn="section-6-1.2">Gerry Cole - SDC</li>
+        <li pn="section-6-1.3">Les Earnest - Stanford</li>
+        <li pn="section-6-1.4">Bill English - SRI</li>
+        <li pn="section-6-1.5">James Forgie - Lincoln Laboratory</li>
+        <li pn="section-6-1.6">Jennings Computer Center - Case</li>
+        <li pn="section-6-1.7">Nico Haberman - Carnegie-Melon</li>
+        <li pn="section-6-1.8">Robert Kahn - BB&amp;N</li>
+        <li pn="section-6-1.9">Peggy Karp - MITRE</li>
+        <li pn="section-6-1.10">Benita Kirstel - UCLA</li>
+        <li pn="section-6-1.11">Tom Lawrence - RADC/ISIM</li>
+        <li pn="section-6-1.12">James Madden - University of Illinois</li>
+        <li pn="section-6-1.13">George Mealy - Harvard</li>
+        <li pn="section-6-1.14">Thomas O'Sullivan - Raytheon</li>
+        <li pn="section-6-1.15">Larry Roberts - ARPA</li>
+        <li pn="section-6-1.16">Ron Stoughton - UCSB</li>
+        <li pn="section-6-1.17">Albert Vezza- MIT</li>
+        <li pn="section-6-1.18">Barry Wessler - Utah</li>
+      </ul>
+      <t indent="0" pn="section-6-2">[The original document included non-ASCII characters.  The Greek
+letters Alpha and Lambda have been spelled out and enclosed in
+square brackets "[ ]".  A curly "l" character
+has been replaced by capital L.  Left and right arrows have been
+replaced by "&lt;-" and "-&gt;" respectively.  RFC-Editor]</t>
+      <t indent="0" pn="section-6-3">[This RFC was put into machine readable form for entry]
+[into the online RFC archives by Lorrie Shiota, 10/01]</t>
+    </section>
+  </middle>
+  <back/>
+</rfc>

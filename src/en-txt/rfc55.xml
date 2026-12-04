@@ -1,0 +1,634 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" number="55" symRefs="true" tocDepth="3" tocInclude="true" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc55" rel="alternate"/>
+  <front>
+    <title>A Prototypical Implementation of the NCP</title>
+    <seriesInfo name="RFC" value="55" stream="IETF"/>
+    <author fullname="J. Newkirk" initials="J." surname="Newkirk">
+      <organization showOnFrontPage="true">Harvard</organization>
+      <address/>
+    </author>
+    <author fullname="M. Kraley" initials="M." surname="Kraley">
+      <organization showOnFrontPage="true">Harvard</organization>
+      <address/>
+    </author>
+    <author fullname="J. Postel" initials="J." surname="Postel">
+      <organization showOnFrontPage="true">UCLA</organization>
+      <address/>
+    </author>
+    <author fullname="S. Crocker" initials="S." surname="Crocker">
+      <organization showOnFrontPage="true">UCLA</organization>
+      <address/>
+    </author>
+    <date year="1970" month="June" day="19"/>
+    <abstract pn="section-abstract">
+      <t indent="0" pn="section-abstract-1">While involved in attempting to specify the formal protocol, we also attempted to formulate a prototypical NCP in an Algol-like language. After some weeks of concentrated effort, the project was abandoned as we realized that the code was becoming unreadable.  We still, however, felt the need to demonstrate our conception of how an NCP might be implemented; we felt that this would help suggest solutions for problems that might arise in trying to mold the formal specifications into an existing system.  This document is that attempt to specify in a prose format what an NCP could look like.</t>
+      <t indent="0" pn="section-abstract-2">There are obvious limitations on a project of this nature.  We do not, and cannot, know all of the quirks of the various systems that must write an NCP.  We are forced to make some assumptions about the environment, system calls, and the like.  We have tried to be as general as possible, but no doubt many sites will have completely different ways of conceptualizing the NCP.  There is great difficulty involved in conveying our concepts and the mechanisms that deal with these concepts to people who have wholly different ways of looking at things.  We have, however, benefited greatly by trying to actually code this program for our fictitious machine.  Many unforeseen problems surfaced during the coding, and we hope that by issuing this document we can help to alleviate similar problems which may arise in individual cases.</t>
+      <t indent="0" pn="section-abstract-3">There is, of course, absolutely no requirement to implement anything which is contained in this document.  The only rigid rules which an NCP _must_ conform to are stated in NWG/RFC#54.  This description is intended only as an example, _not_ as a model.</t>
+      <t indent="0" pn="section-abstract-4">In the discussion which follows we first describe the environment to be assumed and postulate a set of system calls.  We discuss the overall architecture of the NCP and the tables that will be used to hold relevant information.  Narratives of network operations follow. A state diagram is then presented as a convenient method for conceptualizing the cause-effect sequencing of events.  The detailed processing of each type of network event (system calls or incoming network messages) is then discussed.</t>
+    </abstract>
+  </front>
+  <middle>
+    <section anchor="environment" numbered="false" removeInRFC="false" toc="include" pn="section-2">
+      <name slugifiedName="name-ii-environment">II. Environment</name>
+      <t indent="0" pn="section-2-1">We assume that the host will have a time-sharing operating system in which the CPU is shared by processes.</t>
+      <t indent="0" pn="section-2-2">We envision that each process is tagged with a user number.  There may be more than one process with the same user number; if so, they should all be cooperating with respect to using the network.</t>
+      <t indent="0" pn="section-2-3">We envision that each process contains a set of ports which are unique to the process.  These ports are used for input to or output from the process, from or to files, devices, or other processes.</t>
+      <t indent="0" pn="section-2-4">We also envision that a process is not put to sleep (i.e., blocked or dismissed) when it attempts to LISTEN or CONNECT.  Instead it is informed when some action is complete.  Of course, a process may dismiss itself so that it wakes up only on some external event.</t>
+      <t indent="0" pn="section-2-5">To engage in network activity, a process attaches a local socket to one of its ports.  Sockets are identified by user number, host and AEN; a socket is local to a process if the user numbers of the two match and they are in the same host.  Thus, a process need only specify an AEN when it is referring to a local socket.</t>
+      <t indent="0" pn="section-2-6">Each port has a status which is modified by system calls and concurrent events outside the process (e.g., a 'close connection' command from a foreign host).  The process may look at a port's status as any time (via the STATUS system call).</t>
+      <t indent="0" pn="section-2-7">We assume a one-to-one correspondence between ports and sockets.</t>
+    </section>
+    <section anchor="system-calls" numbered="false" removeInRFC="false" toc="include" pn="section-3">
+      <name slugifiedName="name-iii-system-calls">III. System Calls</name>
+      <t indent="0" pn="section-3-1">These are typical system calls which a user process might execute.</t>
+      <t indent="0" pn="section-3-2">We use the notation</t>
+      <artwork name="" type="" align="left" alt="" pn="section-3-3"><![CDATA[
+SYSCALL (ARG1, ARG2....)
+]]></artwork>
+      <t indent="0" pn="section-3-4">where</t>
+      <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-5">
+        <li pn="section-3-5.1">SYSCALL is the name of the system call</li>
+      </ul>
+      <t indent="0" pn="section-3-6">and</t>
+      <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-7">
+        <li pn="section-3-7.1">ARGk, etc. are the parameters of the system call.</li>
+      </ul>
+      <section anchor="connect" numbered="false" removeInRFC="false" toc="include" pn="section-3.1">
+        <name slugifiedName="name-connect-p-aen-fs-cr">CONNECT (P, AEN, FS, CR)</name>
+        <dl newline="false" spacing="normal" indent="3" pn="section-3.1-1">
+          <dt pn="section-3.1-1.1">P</dt>
+          <dd pn="section-3.1-1.2">specifies a port of the process</dd>
+          <dt pn="section-3.1-1.3">AEN</dt>
+          <dd pn="section-3.1-1.4">specifies a local socket; the user number and host are implicit</dd>
+          <dt pn="section-3.1-1.5">FS</dt>
+          <dd pn="section-3.1-1.6">specifies a socket with any user number in any hose, and with any AEN</dd>
+          <dt pn="section-3.1-1.7">CR</dt>
+          <dd pn="section-3.1-1.8">the condition code returned</dd>
+        </dl>
+        <t indent="0" pn="section-3.1-2">CONNECT attempts to attach the local socket specified by AEN to the port P and to initiate a connection with a specific foreign socket, FS.  Possible values of CR are:</t>
+        <dl newline="false" spacing="normal" indent="3" pn="section-3.1-3">
+          <dt pn="section-3.1-3.1">CR=OK</dt>
+          <dd pn="section-3.1-3.2">The CONNECT was legal and the socket FS is being contacted.  When the connection is established or refused the status will be updated.</dd>
+          <dt pn="section-3.1-3.3">CR = BUSY</dt>
+          <dd pn="section-3.1-3.4">The local socket is in use (illegal command sequence).</dd>
+          <dt pn="section-3.1-3.5">CR = BADSKT</dt>
+          <dd pn="section-3.1-3.6">The socket specification was illegal.</dd>
+          <dt pn="section-3.1-3.7">CR = NOROOM</dt>
+          <dd pn="section-3.1-3.8">Local host's resources are exhausted.</dd>
+          <dt pn="section-3.1-3.9">CR = HOMOSEX</dt>
+          <dd pn="section-3.1-3.10">Incorrect send/receive pair</dd>
+          <dt pn="section-3.1-3.11">CR = IMP DEAD</dt>
+          <dd pn="section-3.1-3.12">Our imp has died</dd>
+          <dt pn="section-3.1-3.13">CR = LINK DEAD</dt>
+          <dd pn="section-3.1-3.14">
+            <t indent="0" pn="section-3.1-3.14.1">The link to the foreign host is dead because:</t>
+            <ol spacing="normal" type="1" indent="adaptive" start="1" pn="section-3.1-3.14.2">
+              <li pn="section-3.1-3.14.2.1" derivedCounter="1.">the foreign Imp is dead,</li>
+              <li pn="section-3.1-3.14.2.2" derivedCounter="2.">the foreign host is dead, or</li>
+              <li pn="section-3.1-3.14.2.3" derivedCounter="3.">the foreign NCP does not respond.</li>
+            </ol>
+          </dd>
+        </dl>
+      </section>
+      <section anchor="listen" numbered="false" removeInRFC="false" toc="include" pn="section-3.2">
+        <name slugifiedName="name-listen-p-aen-cr">LISTEN (P, AEN, CR)</name>
+        <dl newline="false" spacing="normal" indent="3" pn="section-3.2-1">
+          <dt pn="section-3.2-1.1">P</dt>
+          <dd pn="section-3.2-1.2">specifies a port of the process</dd>
+          <dt pn="section-3.2-1.3">AEN</dt>
+          <dd pn="section-3.2-1.4">specifies a local socket</dd>
+          <dt pn="section-3.2-1.5">CR</dt>
+          <dd pn="section-3.2-1.6">the condition code returned</dd>
+        </dl>
+        <t indent="0" pn="section-3.2-2">The local socket specified by AEN is attached to port P.  If there is a pending call, it is processed; otherwise, no action is taken. When a call comes in, the user will be notified.  After examining the call, he may either accept or refuse it.  Possible values of CR are:</t>
+        <dl newline="false" spacing="normal" indent="3" pn="section-3.2-3">
+          <dt pn="section-3.2-3.1">CR = OK</dt>
+          <dd pn="section-3.2-3.2">Connection begun, listening</dd>
+          <dt pn="section-3.2-3.3">CR = BUSY</dt>
+          <dd pn="section-3.2-3.4"/>
+          <dt pn="section-3.2-3.5">CR = NOROOM</dt>
+          <dd pn="section-3.2-3.6"/>
+          <dt pn="section-3.2-3.7">CR = IMP DEAD</dt>
+          <dd pn="section-3.2-3.8"/>
+          <dt pn="section-3.2-3.9">CR = LINK DEAD</dt>
+          <dd pn="section-3.2-3.10"/>
+        </dl>
+      </section>
+      <section anchor="accept" numbered="false" removeInRFC="false" toc="include" pn="section-3.3">
+        <name slugifiedName="name-accept-p-cr">ACCEPT (P, CR)</name>
+        <dl newline="false" spacing="normal" indent="3" pn="section-3.3-1">
+          <dt pn="section-3.3-1.1">P</dt>
+          <dd pn="section-3.3-1.2">specifies a port of the process</dd>
+          <dt pn="section-3.3-1.3">CR</dt>
+          <dd pn="section-3.3-1.4">the condition code returned</dd>
+        </dl>
+        <t indent="0" pn="section-3.3-2">Accept implies that the user process has inspected the foreign socket to determine who is calling and will accept the call. (Note: an interesting alternative defines ACCEPT as the implicit default condition.  Thus any incoming RFC automatically satisfies a LISTEN.)  Possible values of CR are:</t>
+        <dl newline="false" spacing="normal" indent="3" pn="section-3.3-3">
+          <dt pn="section-3.3-3.1">CR = BADSKT</dt>
+          <dd pn="section-3.3-3.2"/>
+          <dt pn="section-3.3-3.3">CR = NOROOM</dt>
+          <dd pn="section-3.3-3.4"/>
+          <dt pn="section-3.3-3.5">CR = IMP DEAD</dt>
+          <dd pn="section-3.3-3.6"/>
+          <dt pn="section-3.3-3.7">CR = LINK DEAD</dt>
+          <dd pn="section-3.3-3.8"/>
+          <dt pn="section-3.3-3.9">CR = BADCOMM</dt>
+          <dd pn="section-3.3-3.10">Illegal command sequence. (E.g., Accept issued before a LISTEN.</dd>
+          <dt pn="section-3.3-3.11">CR = PREMCLS</dt>
+          <dd pn="section-3.3-3.12">Foreign user aborted connection after RFC was locally received but before Accept was executed.</dd>
+        </dl>
+      </section>
+      <section anchor="transmit" numbered="false" removeInRFC="false" toc="include" pn="section-3.4">
+        <name slugifiedName="name-transmit-p-buff-bitsrqst-bitsacc-cr">TRANSMIT (P, BUFF, BITSRQST, BITSACC, CR)</name>
+        <dl newline="false" spacing="normal" indent="3" pn="section-3.4-1">
+          <dt pn="section-3.4-1.1">P</dt>
+          <dd pn="section-3.4-1.2">specifies a port of the process</dd>
+          <dt pn="section-3.4-1.3">BUFF</dt>
+          <dd pn="section-3.4-1.4">specifies the text buffer for transmission</dd>
+          <dt pn="section-3.4-1.5">BITSRQST</dt>
+          <dd pn="section-3.4-1.6">specifies the length to be transmitted in bits</dd>
+          <dt pn="section-3.4-1.7">BITSACC</dt>
+          <dd pn="section-3.4-1.8">returns the number of bits actually transmitted</dd>
+          <dt pn="section-3.4-1.9">CR</dt>
+          <dd pn="section-3.4-1.10">the condition code returned</dd>
+        </dl>
+        <t indent="0" pn="section-3.4-2">Transmission takes place.   Possible values for CR are:</t>
+        <dl newline="false" spacing="normal" indent="3" pn="section-3.4-3">
+          <dt pn="section-3.4-3.1">CR = OK</dt>
+          <dd pn="section-3.4-3.2"/>
+          <dt pn="section-3.4-3.3">CR = IMP DEAD</dt>
+          <dd pn="section-3.4-3.4"/>
+          <dt pn="section-3.4-3.5">CR = LINK DEAD</dt>
+          <dd pn="section-3.4-3.6"/>
+          <dt pn="section-3.4-3.7">CR = NOT OPEN</dt>
+          <dd pn="section-3.4-3.8">Connection is not open (illegal command sequence).</dd>
+          <dt pn="section-3.4-3.9">CR = BAD BOUND</dt>
+          <dd pn="section-3.4-3.10">BITSRQST out of bounds (e.g., for a receive socket BUFF was shorter than BITSRQST indicated).</dd>
+        </dl>
+      </section>
+      <section anchor="int" numbered="false" removeInRFC="false" toc="include" pn="section-3.5">
+        <name slugifiedName="name-int-p-cr">INT (P, CR)</name>
+        <dl newline="false" spacing="normal" indent="3" pn="section-3.5-1">
+          <dt pn="section-3.5-1.1">P</dt>
+          <dd pn="section-3.5-1.2">specifies the local socket of this process</dd>
+          <dt pn="section-3.5-1.3">CR</dt>
+          <dd pn="section-3.5-1.4">the condition code returned</dd>
+        </dl>
+        <t indent="0" pn="section-3.5-2">The process on the other (foreign) side of this port is to be interrupted.  Possible values of CR are:</t>
+        <dl newline="false" spacing="normal" indent="3" pn="section-3.5-3">
+          <dt pn="section-3.5-3.1">CR = OK</dt>
+          <dd pn="section-3.5-3.2"/>
+          <dt pn="section-3.5-3.3">CR = BADSKT</dt>
+          <dd pn="section-3.5-3.4"/>
+          <dt pn="section-3.5-3.5">CR = BADCOMM</dt>
+          <dd pn="section-3.5-3.6"/>
+          <dt pn="section-3.5-3.7">CR = IMP DEAD</dt>
+          <dd pn="section-3.5-3.8"/>
+          <dt pn="section-3.5-3.9">CR = LINK DEAD</dt>
+          <dd pn="section-3.5-3.10"/>
+        </dl>
+      </section>
+      <section anchor="status" numbered="false" removeInRFC="false" toc="include" pn="section-3.6">
+        <name slugifiedName="name-status-p-rtab-cr">STATUS (P, RTAB, CR)</name>
+        <dl newline="false" spacing="normal" indent="3" pn="section-3.6-1">
+          <dt pn="section-3.6-1.1">P</dt>
+          <dd pn="section-3.6-1.2">specifies a port of this process</dd>
+          <dt pn="section-3.6-1.3">RTAB</dt>
+          <dd pn="section-3.6-1.4">the returned rendezvous table entry</dd>
+          <dt pn="section-3.6-1.5">CR</dt>
+          <dd pn="section-3.6-1.6">the condition code returned</dd>
+        </dl>
+        <t indent="0" pn="section-3.6-2">The relevant fields of the rendezvous table entry associated with this port are returned in RTAB.  This is the mechanism a user process employs for monitoring the state of a connection. Possible values of CR are:</t>
+        <dl newline="false" spacing="normal" indent="3" pn="section-3.6-3">
+          <dt pn="section-3.6-3.1">CR = OK</dt>
+          <dd pn="section-3.6-3.2"/>
+          <dt pn="section-3.6-3.3">CR = BADSKT</dt>
+          <dd pn="section-3.6-3.4"/>
+        </dl>
+      </section>
+      <section anchor="close" numbered="false" removeInRFC="false" toc="include" pn="section-3.7">
+        <name slugifiedName="name-close-p-cr">CLOSE (P, CR)</name>
+        <dl newline="false" spacing="normal" indent="3" pn="section-3.7-1">
+          <dt pn="section-3.7-1.1">P</dt>
+          <dd pn="section-3.7-1.2">specifies a port of this process</dd>
+          <dt pn="section-3.7-1.3">CR</dt>
+          <dd pn="section-3.7-1.4">the condition code returned</dd>
+        </dl>
+        <t indent="0" pn="section-3.7-2">Activity on the connection attached to this port stops, the connection is broken and the port becomes free for other use. Possible values of CR are:</t>
+        <dl newline="false" spacing="normal" indent="3" pn="section-3.7-3">
+          <dt pn="section-3.7-3.1">CR = OK</dt>
+          <dd pn="section-3.7-3.2"/>
+          <dt pn="section-3.7-3.3">CR = BADSKT</dt>
+          <dd pn="section-3.7-3.4"/>
+          <dt pn="section-3.7-3.5">CR = BADCOMM</dt>
+          <dd pn="section-3.7-3.6"/>
+          <dt pn="section-3.7-3.7">CR = IMP DEAD</dt>
+          <dd pn="section-3.7-3.8"/>
+          <dt pn="section-3.7-3.9">CR = LINK DEAD</dt>
+          <dd pn="section-3.7-3.10"/>
+        </dl>
+      </section>
+    </section>
+    <section anchor="the-ncp-gross-structure" numbered="false" removeInRFC="false" toc="include" pn="section-4">
+      <name slugifiedName="name-iv-the-ncp-gross-structure">IV.  The NCP - Gross Structure</name>
+      <t indent="0" pn="section-4-1">We view the NCP as having five component programs, several associative tables, and some queues and buffers.</t>
+      <t indent="0" pn="section-4-2">The Component Programs (see Fig. 4.1)</t>
+      <ol spacing="normal" type="1" indent="adaptive" start="1" pn="section-4-3">
+        <li pn="section-4-3.1" derivedCounter="1.">
+          <t indent="0" pn="section-4-3.1.1">The Input Handler</t>
+          <t indent="0" pn="section-4-3.1.2">This is an interrupt-driven routine.  It initiates Imp-to-Host transmission into a resident buffer and wakes up the input interpreter when transmission is complete.</t>
+        </li>
+        <li pn="section-4-3.2" derivedCounter="2.">
+          <t indent="0" pn="section-4-3.2.1">The Output Handler</t>
+          <t indent="0" pn="section-4-3.2.2">This is an interrupt-driven output routine.  It initiates Host-to-Imp transmission out of a resident buffer and wakes up the output scheduler when transmission is complete.</t>
+        </li>
+        <li pn="section-4-3.3" derivedCounter="3.">
+          <t indent="0" pn="section-4-3.3.1">The Input Interpreter</t>
+          <t indent="0" pn="section-4-3.3.2">This program decides whether the input is a regular message intended for a user, a network control message, an Imp-to Host message, or an error.  For each class of message this program invokes a subroutine to take the appropriate action.</t>
+        </li>
+        <li pn="section-4-3.4" derivedCounter="4.">
+          <t indent="0" pn="section-4-3.4.1">The Output Scheduler</t>
+          <t indent="0" pn="section-4-3.4.2">Three classes of messages are sent to the Imp</t>
+          <ol spacing="normal" type="(%c)" indent="adaptive" start="1" pn="section-4-3.4.3">
+            <li pn="section-4-3.4.3.1" derivedCounter="(a)">Host-to-Imp messages</li>
+            <li pn="section-4-3.4.3.2" derivedCounter="(b)">Control messages</li>
+            <li pn="section-4-3.4.3.3" derivedCounter="(c)">Regular messages</li>
+          </ol>
+          <t indent="0" pn="section-4-3.4.4">We believe that a priority should be imposed among these classes.  The priority we suggest is the ordering above.  The output scheduler selects the highest priority message and passes it to the output handler.</t>
+          <t indent="0" pn="section-4-3.4.5">Host-to-Imp messages are processed first come first served. Control messages are processed individually by host, each host being taken in turn.  A control message queue for each foreign host is provided.  When any particular host is scheduled for output, as many control commands for that host as will fit are concatenated into a single message.  Regular messages are processed in groups by host and link, each unique combination being taken in turn.</t>
+        </li>
+        <li pn="section-4-3.5" derivedCounter="5.">
+          <t indent="0" pn="section-4-3.5.1">The System Call Interpreter</t>
+          <t indent="0" pn="section-4-3.5.2">This program interprets requests from the user.  Each system call has a corresponding routine which takes the appropriate action.</t>
+        </li>
+      </ol>
+      <t indent="0" pn="section-4-4">The two interesting components are the input interpreter and the system call interpreter.  These are similar in that the input interpreter services foreign requests and the system call interpreter services local requests.</t>
+      <t indent="0" pn="section-4-5">The diagram in Figure 4.1  is our conception of the Network Control Program.  Squishy amoeba-like objects represent component programs, cylinders represent queues, and the arrows represent data paths.  In this simplified diagram tables are not shown.</t>
+      <t indent="0" pn="section-4-6">["Amoeba-like" objects in original hand drawing are now firm rectangular boxes: Ed.]</t>
+      <t indent="0" pn="section-4-7">The abbreviated labels in the figure have the following meanings:</t>
+      <dl newline="false" spacing="normal" indent="3" pn="section-4-8">
+        <dt pn="section-4-8.1">HIQ</dt>
+        <dd pn="section-4-8.2">-     Host-to-Imp Queue</dd>
+        <dt pn="section-4-8.3">OCCQ</dt>
+        <dd pn="section-4-8.4">-     Output Control Command Queue</dd>
+        <dt pn="section-4-8.5">DQ</dt>
+        <dd pn="section-4-8.6">-     Data Queue</dd>
+        <dt pn="section-4-8.7">IHBUF</dt>
+        <dd pn="section-4-8.8">-     Input Handler Buffer</dd>
+        <dt pn="section-4-8.9">OHBUF</dt>
+        <dd pn="section-4-8.10">-     Output Handler Buffer</dd>
+      </dl>
+      <artwork name="" type="" align="left" alt="" pn="section-4-9"><![CDATA[
+    ____________
+   |    USER    |    STRUCTURE OF THE NETWORK CONTROL PROGRAM
+   |____________|
+      ^      |                      Fig. 4.1
+ _____|______V____
+|                 |
+|     System      |
+|      Call       |
+|   Interpreter   |
+|_________________|              _____________
+   ^  |      |                  |             |
+   |  |      |  +---------------|    Input    |
+   |  |      |  |         +-----| Interpreter |
+   |  |      |  |         |     |             |
+   |  V      V  V         V      -------------
+ |======| |=========| |=======|     |      ^
+ | D Q  | | O C C Q | | H I Q |     |      |
+ |======| |=========| |=======|     |      |
+   |  ^        |          |         |      |
+   |  |        |          |         |      |
+   |  +--------)----------)---------+      |
+   |           |          |                |
+   +-------+   |   +------+                |
+         __V___V___V__                     |
+        |             |                    |
+        |   Output    |                    |
+        |  Scheduler  |                    |
+        |_____________|                    |
+               |                           |
+               V                           |
+         (===========)               (===========)
+         ( O H B U F )               ( I H B U F )
+         (===========)               (===========)
+               |                           ^
+         ______V______               ______|______
+        |             |             |             |
+        |   Output    |             |    Input    |
+        |   Handler   |             |   Handler   |
+        |             |             |             |
+         -------------               -------------
+               |                           ^
+               |                           |
+               +----------+    +-----------+
+                          |    |
+                      ____V____|____
+                     |              |
+                     |     I M P    |
+                     |______________|
+]]></artwork>
+    </section>
+    <section anchor="tables-in-the-ncp" numbered="false" removeInRFC="false" toc="include" pn="section-5">
+      <name slugifiedName="name-v-tables-in-the-ncp">V. Tables in the NCP</name>
+      <t indent="0" pn="section-5-1">We envision that the bulk of the NCP's data base is in associative tables.  By "associative" we mean that there is some lookup routine which is presented with a key and either returns successfully with a pointer to the corresponding entry, or fails if no entry corresponds to the key.  The major tables are as follows:</t>
+      <ol spacing="normal" type="1" indent="adaptive" start="1" pn="section-5-2">
+        <li pn="section-5-2.1" derivedCounter="1.">
+          <t indent="0" pn="section-5-2.1.1">The Rendezvous Table</t>
+          <t indent="0" pn="section-5-2.1.2">This table holds the attributes of a connection.  The table is accessed by the local socket, but other tables may have pointers to existing entries.</t>
+          <t indent="0" pn="section-5-2.1.3">The components of an entry are:</t>
+          <ol spacing="normal" type="(%c)" indent="adaptive" start="1" pn="section-5-2.1.4">
+            <li pn="section-5-2.1.4.1" derivedCounter="(a)">Local Socket</li>
+            <li pn="section-5-2.1.4.2" derivedCounter="(b)">Foreign Socket</li>
+            <li pn="section-5-2.1.4.3" derivedCounter="(c)">Link</li>
+            <li pn="section-5-2.1.4.4" derivedCounter="(d)">Connection State</li>
+            <li pn="section-5-2.1.4.5" derivedCounter="(e)">Flow State</li>
+            <li pn="section-5-2.1.4.6" derivedCounter="(f)">Data Queue</li>
+            <li pn="section-5-2.1.4.7" derivedCounter="(g)">Call Queue</li>
+            <li pn="section-5-2.1.4.8" derivedCounter="(h)">Port Pointer</li>
+            <li pn="section-5-2.1.4.9" derivedCounter="(i)">Their Buffer Size (only needed on the send side)</li>
+            <li pn="section-5-2.1.4.10" derivedCounter="(j)">Error State</li>
+          </ol>
+          <t indent="0" pn="section-5-2.1.5">An entry is created when either a CONNECT or a LISTEN system call is executed or when a request for connection is received. Various fields remain unused until after the connection is established.</t>
+        </li>
+        <li pn="section-5-2.2" derivedCounter="2.">
+          <t indent="0" pn="section-5-2.2.1">The Input Link Table</t>
+          <t indent="0" pn="section-5-2.2.2">The input interpreter uses the concatenation of the foreign host and link as a key into the input table.  The table is used in processing a user-destined message on an incoming link by providing a pointer into the rendezvous table.</t>
+        </li>
+        <li pn="section-5-2.3" derivedCounter="3.">
+          <t indent="0" pn="section-5-2.3.1">The Output Link Table</t>
+          <t indent="0" pn="section-5-2.3.2">The input interpreter uses the output link table to access the flow state as RFNM's return from transmitted messages.  The output link table is keyed by host and link and provides a pointer into the rendezvous table.</t>
+        </li>
+        <li pn="section-5-2.4" derivedCounter="4.">
+          <t indent="0" pn="section-5-2.4.1">The Port Table</t>
+          <t indent="0" pn="section-5-2.4.2">The system call interpreter uses the concatenation of the process identification and the port identification as a key to obtain a pointer into the rendezvous table.</t>
+        </li>
+        <li pn="section-5-2.5" derivedCounter="5.">
+          <t indent="0" pn="section-5-2.5.1">The Output Control Command Table</t>
+          <t indent="0" pn="section-5-2.5.2">The system call interpreter and the input interpreter use this table to make entries in the appropriate output control command queues.  Commands are queued in separate table entries corresponding to foreign hosts.  Before output the contents of the queue are concatenated into a large control message.  The components of an entry are:</t>
+          <ol spacing="normal" type="(%c)" indent="adaptive" start="1" pn="section-5-2.5.3">
+            <li pn="section-5-2.5.3.1" derivedCounter="(a)">Host</li>
+            <li pn="section-5-2.5.3.2" derivedCounter="(b)">Output Control Command Queue</li>
+          </ol>
+        </li>
+        <li pn="section-5-2.6" derivedCounter="6.">
+          <t indent="0" pn="section-5-2.6.1">The Output Request Queue</t>
+          <t indent="0" pn="section-5-2.6.2">This queue contains an entry for each connection which has data requiring transmission to the net.  There is only one entry per connection, which is deleted when the last packet of data is transmitted and is entered whenever a user makes a system request for data transmission.</t>
+          <t indent="0" pn="section-5-2.6.3">The entry is re-inserted if transmission is not completed (message too long) or is prevented by the flow control mechanism.  The only component of an entry is a local socket.</t>
+        </li>
+        <li pn="section-5-2.7" derivedCounter="7.">
+          <t indent="0" pn="section-5-2.7.1">The Host Live Table</t>
+          <t indent="0" pn="section-5-2.7.2">This is a simple table listing the hosts which are alive.  This table is checked before establishing a connection and before sending any data to ensure that the destination host actually exists.  At present the protocol does not define the procedure to be followed for the Host up/Host down conditions.  See NWG/RFC#57.</t>
+        </li>
+        <li pn="section-5-2.8" derivedCounter="8.">
+          <t indent="0" pn="section-5-2.8.1">The Link Assignment Table</t>
+          <t indent="0" pn="section-5-2.8.2">Link numbers are assigned by the receiver.  This table records which links are free and can, therefore, be assigned.</t>
+        </li>
+      </ol>
+    </section>
+    <section anchor="informal-description-of-network-operations" numbered="false" removeInRFC="false" toc="include" pn="section-6">
+      <name slugifiedName="name-vi-informal-description-of-network-opera">VI.  Informal Description of Network Operations</name>
+      <t indent="0" pn="section-6-1">We present here narratives describing the operation conducted during the three major phases of network usage: opening, flow control, and closing.</t>
+      <section anchor="opening" numbered="false" removeInRFC="false" toc="include" pn="section-6.1">
+        <name slugifiedName="name-a-opening">A. Opening</name>
+        <t indent="0" pn="section-6.1-1">In order to establish a connection for data transmission, a pair of RFC's must be exchanged.  An RTS must go from the receive-side to the send-side, and an STR must be issued by the send-side to the receive-side.  In addition, the receive-side, in its RTS, must specify a link number.  These RFC's (RFC is a generic term encompassing RTS and STR) may be issued in any time sequence.  A provision must also be made for queuing pending calls (i.e., RFC's which have not been dealt with by the user program).  Thus, when a user is finished with a connection, he may choose to examine the next pending call from another process and decide to either accept or refuse the request for connection.  A problem develops because the user may not choose to examine his pending calls; thus they will merely serve to occupy queue space in the NCP.  Several alternative solutions to this problem will be mentioned later.</t>
+        <t indent="0" pn="section-6.1-2">Utilizing the framework of the prototype system calls described above, we envision at least four temporal sequences for obtaining a successfully opened connection:</t>
+        <ol spacing="normal" type="1" indent="adaptive" start="1" pn="section-6.1-3">
+          <li pn="section-6.1-3.1" derivedCounter="1.">The user may issue a LISTEN, indicating he is willing to consider connecting to anyone who sends him an RFC.  When an RFC comes in the user is notified.  The user then decides whether he wishes to connect to this socket and issues an ACCEPT or a CLOSE on the basis of that decision.  A CLOSE ' refuses' the connection, as discussed under "Closing."  An ACCEPT indicates he is willing to connect; an RFC is issued, and the connection becomes fully opened.</li>
+          <li pn="section-6.1-3.2" derivedCounter="2.">Upon processing a user request for a LISTEN, the NCP discovers that a pending call exists for that local socket. The user is immediately notified, and he may ACCEPT or CLOSE, as above.</li>
+          <li pn="section-6.1-3.3" derivedCounter="3.">The user issues a CONNECT, specifying a particular foreign socket that he would like to connect to.  An RFC is issued. If the foreign process accepts the request, it answers by returning an RFC.  When this acknowledging RFC is received, the connection is opened.</li>
+          <li pn="section-6.1-3.4" derivedCounter="4.">When presented with a CONNECT, the NCP may discover that a pending call exists from the specified foreign socket to the local socket in question.  An acknowledging RFC is issued and the connection is opened.</li>
+        </ol>
+        <t indent="0" pn="section-6.1-4">In all of the above cases the user is notified when the connection is opened, but data flow cannot begin until buffer space is allocated and an ALL command is transmitted.</t>
+        <t indent="0" pn="section-6.1-5">Any of these connection scenarios will be interrupted if a CLS comes in, as discussed under "Closing."</t>
+        <section anchor="pending-call-queues" numbered="false" removeInRFC="false" toc="include" pn="section-6.1.1">
+          <name slugifiedName="name-1-pending-call-queues">1. Pending Call Queues</name>
+          <t indent="0" pn="section-6.1.1-1">It is essential that some form of queuing for pending RFC's be implemented.  A simple way to see this is to examine a typical LISTEN-CONNECT sequence.  One side issues a LISTEN, the other a CONNECT.  If the LISTEN is issued before the RFC coming from the remote CONNECT arrives, all is fine. However, due to the asynchronous nature of the net, we can never guarantee that this sequence of events will occur.  If calls are not queued, and the RFC comes in before the LISTEN is issued, it will be refused; if it arrives later, it will be accepted.  Thus we have an extremely ambiguous situation.</t>
+          <t indent="0" pn="section-6.1.1-2">Unless one has infinite queue space, it is desirable that some mechanism for purging the queues of old RFC's which the user never bothered to examine.  An obvious but informal method is to note the time when each RFC is entered into the queue, and then periodically refuse all RFC's which have exceeded some arbitrary time limit.  Another thought, which probably should be included within the context of any scheme, is for the NCP to send a CLS on all outstanding connections or pending calls when a user logs out or blows up.</t>
+          <t indent="0" pn="section-6.1.1-3">The scheme which is utilized in this description may seem at first blush to be non-intuitive; but we feel it is more realistic than other proposals.  Basically, when a CONNECT is issued, the NCP assumes that this socket wishes to talk to the specified foreign socket and to that socket only.  It therefore purges from the pending call queue all non-matching RFC's by sending back CLS's.  Similarly, when the connection is in the RFC-SEND state (a CONNECT has been issued), all non-matching RFC's are refused.  If a LISTEN-ACCEPT or LISTEN- CLOSE sequence is executed, the remainder of the pending calls are not removed from the queue, in the expectation that the user may wish to accept these requests in the future.</t>
+          <t indent="0" pn="section-6.1.1-4">Although the latter method may seem to be arbitrary and/or unnecessarily restrictive, we have not yet concocted a scenario which would be prohibited by this method, assuming that we are dealing with a competent programmer (i.e., one who is wary of race conditions and the asynchronous nature of the net).  Of course whatever scheme or schemes a particular site chooses is highly implementation dependent; we suggest that some provision for the queuing of RFC's be provided for a period of time at least of the order of magnitude that they are retained in the CONNECT-clear scheme mentioned above.</t>
+        </section>
+      </section>
+      <section anchor="flow-control" numbered="false" removeInRFC="false" toc="include" pn="section-6.2">
+        <name slugifiedName="name-b-flow-control">B. Flow Control</name>
+        <t indent="0" pn="section-6.2-1">Meaningful data can only flow on a connection when it is fully opened (i.e., two RFC's have been exchanged and closing has not begun).  We assume that the NCP's have a buffer for receiving incoming data and that there is some meaningful quantity which they can advertise (on a per connection basis) indicating the size message they can handle.  We further assume that the sending side regulates its transmission according to the advertisements of that size.</t>
+        <t indent="0" pn="section-6.2-2">When a connection is opened, a cell (called 'Their Size') is set to zero.  The receive-side will decide how much space it can allocate and send an ALL message specifying that space.  The send-side will increment 'Their Size' by the allocated space and will then be able to send messages of length less than or equal to 'Their Size' When messages are transmitted, the length of the message is subtracted from 'Their Size'.  When the receive-side allocates more buffer space (e.g. when a message is taken by the user, thus freeing some system buffer space), the number of bits released is sent to the send-side via an ALL message.</t>
+        <t indent="0" pn="section-6.2-3">Thus, 'Their Size' is never allowed to become negative and no transmission can take place if 'Their Size' equals zero.</t>
+        <t indent="0" pn="section-6.2-4">Notice that the lengths specified in ALL messages are increments not the absolute size of the receiving buffer.  This is necessitated  by the full duplex nature of the flow control protocol.  The length field of the ALL message can be 32 bits long (note: this is an unsigned integer), thus providing the facility for essentially an infinite "bit sink", if that may ever be desired.</t>
+      </section>
+      <section anchor="closing" numbered="false" removeInRFC="false" toc="include" pn="section-6.3">
+        <name slugifiedName="name-c-closing">C. Closing</name>
+        <t indent="0" pn="section-6.3-1">Just as two RFC's are required to open a connection, two CLS's are required to close a connection.  Closing occurs under various circumstances and serves several purposes.  To simplify the analysis of race conditions, we distinguish four cases: aborting, refusing, termination by receiver, termination by sender.</t>
+        <t indent="0" pn="section-6.3-2">A user "aborts" a connection when he issues a CONNECT and then a CLOSE before the CONNECT is acknowledged.  Typically a user will abort following an extended wait for the acknowledgment; his system may also abort for him if he blows up.</t>
+        <t indent="0" pn="section-6.3-3">A user "refuses" a connection when he issues a LISTEN and, after being notified of a prospective caller, issues a CLOSE.  Any requests for connection to a socket which is expecting a call from a particular socket are also refused.</t>
+        <t indent="0" pn="section-6.3-4">After a connection is established, either side may terminate.  The required sequence of events suggests that attempts to CLOSE by the receive-side should be viewed as "requests" which are always honored as soon as possible by the send-side.  Any data which has not yet been passed to the user, or which continues over the network, is discarded.  Requests to CLOSE by the send-side are honored as soon as all data transmission is complete.</t>
+        <section anchor="aborting" numbered="false" removeInRFC="false" toc="include" pn="section-6.3.1">
+          <name slugifiedName="name-1-aborting">1. Aborting</name>
+          <t indent="0" pn="section-6.3.1-1">We may distinguish three cases:</t>
+          <ol spacing="normal" type="%c)" indent="adaptive" start="1" pn="section-6.3.1-2">
+            <li pn="section-6.3.1-2.1" derivedCounter="a)">In the simplest case, we send an RFC followed later by a CLS.  The other side responds with a CLS and the attempt to connect ends.</li>
+            <li pn="section-6.3.1-2.2" derivedCounter="b)">The foreign process may accept the connection concurrently with the local process aborting it.  In this case, the foreign process will believe the local process is terminating an open connection.</li>
+            <li pn="section-6.3.1-2.3" derivedCounter="c)">The foreign process may refuse the connection concurrently with the local process aborting it.  In this case, the foreign process will believe the local process is acknowledging its refusal.</li>
+          </ol>
+        </section>
+        <section anchor="refusing" numbered="false" removeInRFC="false" toc="include" pn="section-6.3.2">
+          <name slugifiedName="name-2-refusing">2. Refusing</name>
+          <t indent="0" pn="section-6.3.2-1">After an RFC is received, the local host may respond with an RFC or a CLS, or it may fail to respond.  (The local host may have already sent its own RFC, etc.)  If the local host sends a CLS, the local host is said to be "refusing" the request for connection.</t>
+          <t indent="0" pn="section-6.3.2-2">We require that CLS commands be exchanged to close a connection, so it is necessary for the local host to maintain the rendezvous table entry until an acknowledging CLS is returned.</t>
+        </section>
+        <section anchor="terminating-by-the-sender" numbered="false" removeInRFC="false" toc="include" pn="section-6.3.3">
+          <name slugifiedName="name-3-terminating-by-the-sender">3. Terminating by the Sender</name>
+          <t indent="0" pn="section-6.3.3-1">When the user on the send side issues a CLOSE system call, his NCP must accept it immediately, but may not send out a CLS command until all the data in the local buffers has been passed to the foreign host.  It is thus necessary to test for both 'buffer-empty' and 'RFNM-received' before sending the CLS command.  As usual, the CLS must be acknowledged before the entry may be deleted.</t>
+        </section>
+        <section anchor="terminating-by-the-receiver" numbered="false" removeInRFC="false" toc="include" pn="section-6.3.4">
+          <name slugifiedName="name-4-terminating-by-the-receiver">4. Terminating by the Receiver</name>
+          <t indent="0" pn="section-6.3.4-1">When the user on the receive side issues a CLOSE system call, his NCP accepts and sends the CLS command immediately. Data may still arrive, however, and this data should be discarded.  The send side, upon receiving the CLS, should immediately terminate the data flow.</t>
+        </section>
+      </section>
+    </section>
+    <section anchor="connection-status" numbered="false" removeInRFC="false" toc="include" pn="section-7">
+      <name slugifiedName="name-vii-connection-status">VII. Connection Status</name>
+      <t indent="0" pn="section-7-1">An excellent mechanism for describing the sequence of events required to establish and terminate a connection involves a state diagram.  We may assume that each socket can be associated with a state machine, and that this state machine may, at any time, be in one of ten possible states.  In any state, certain network events cause the connection status to enter another state; other events are ignored; still others are error.  A transition may also involve the local NCP performing some action.  Figure 7.1 depicts the state machine. Circles [now boxes: Ed] represent states (described below); arrows show legal transitions between states.  The labels on the arrows identify the event which caused them (note that CLOSE is a system call, CLS is a control command).  Phrases after slashes denote the action which should  be performed while traveling over that arrow. The arrow labeled '[E]RFC' (found between states 0 and 1) represents the condition that whenever a connection enters the CLOSED state, the pending call queue for that connection is checked [Original was backwards "E": Ed.]</t>
+      <t indent="0" pn="section-7-2">If any pending calls exist in the queue, the connection moves to the PENDING state.  If an RFC is received for a socket in the CLOSED state, it is also moved along this path to the PENDING state.  Events and the actions they cause are described in sections VIII and IX below.  Descriptions of the ten states follow:</t>
+      <dl newline="true" spacing="normal" indent="3" pn="section-7-3">
+        <dt pn="section-7-3.1">(0) CLOSED</dt>
+        <dd pn="section-7-3.2">The local socket is not attached to any port and no user has requested a connection with it.  (The table entry is non-existent).</dd>
+        <dt pn="section-7-3.3">(1) PENDING CALL</dt>
+        <dd pn="section-7-3.4">The socket is not attached to any port but one or more requests for connection have been received.  A LISTEN system call will be satisfied immediately by the first entry in the pending call queue for a matching request; all other pending calls are deleted.</dd>
+        <dt pn="section-7-3.5">(2) LISTENING</dt>
+        <dd pn="section-7-3.6">The socket is attached to a port.  We are waiting for a user to request connection with this socket.</dd>
+        <dt pn="section-7-3.7">(3) RFC-RCVD</dt>
+        <dd pn="section-7-3.8">We are listening and an RFC was received.  The local user has been informed of the pending call.  He must respond with either a CLOSE or an ACCEPT.</dd>
+        <dt pn="section-7-3.9">(4) ABORT</dt>
+        <dd pn="section-7-3.10">We have notified the user that his LISTEN has been satisfied but he has not yet responded; if during this time the foreign user aborts the connection by sending a CLS, we send a CLS to acknowledge the abort and mark the fact with this state.  When the user accepts or refuses the call, we can inform him the connection has been prematurely terminated.</dd>
+        <dt pn="section-7-3.11">(5) RFC-SENT</dt>
+        <dd pn="section-7-3.12">
+          <t indent="0" pn="section-7-3.12.1">This state is entered when:</t>
+          <ol spacing="normal" type="%c)" indent="adaptive" start="1" pn="section-7-3.12.2">
+            <li pn="section-7-3.12.2.1" derivedCounter="a)">The local user has attached this socket to a port by issuing a CONNECT.</li>
+            <li pn="section-7-3.12.2.2" derivedCounter="b)">An RFC has been sent, and</li>
+            <li pn="section-7-3.12.2.3" derivedCounter="c)">No reply has been received.</li>
+          </ol>
+          <t indent="0" pn="section-7-3.12.3">When the user issues a CONNECT the pending call queue is searched.</t>
+          <t indent="0" pn="section-7-3.12.4">If a matching RFC is not found, the queue is deleted and this state is entered.  As new RFC's arrive they are compared with our user's request.  If they do not match, the RFC is immediately refused.  If the RFC matches, it completes the initialization process and the connection enters the OPEN state.</t>
+        </dd>
+        <dt pn="section-7-3.13">(6) OPEN</dt>
+        <dd pn="section-7-3.14">RFC's have been exchanged and the connection is securely established.  Transmission may begin following receipt of an ALL command from the receive side, and will then proceed subject to flow control.</dd>
+        <dt pn="section-7-3.15">(7) CLS-WAIT</dt>
+        <dd pn="section-7-3.16">After the local user has executed a CLOSE, and we have issued a CLS, we must wait for an acknowledging CLS before the connection can be completely closed.   If the appropriate CLS has not already been received, this state is entered.</dd>
+        <dt pn="section-7-3.17">(8) DATA-WAIT</dt>
+        <dd pn="section-7-3.18">If we are on the send side and the local user executes a CLOSE system call, a CLS cannot be issued if our data buffer is not empty or if a RFNM for the last data message is outstanding. The connection enters this state to wait for these conditions to be fulfilled.  Upon completion and acknowledgement of output a CLS may be issued and the connection enters the CLS-WAIT state, waiting for the acknowledging CLS.   If a CLS arrives while in the DATA-WAIT state we clear our buffer (the CLS came from a receive socket, indicating it is no longer interested in our data) and enter the RFNM-WAIT state to wait for the network to clear.</dd>
+        <dt pn="section-7-3.19">(9) RFNM-WAIT</dt>
+        <dd pn="section-7-3.20">If we are on the send side and a CLS command arrives, we cannot issue an acknowledging CLS if we have not received the RFNM for our last data message.  We enter this state to await the RFNM, and cease all further data transmission.  When the RFNM comes in, a CLS may then be issued, and the connection will be closed.</dd>
+      </dl>
+      <artwork name="" type="" align="left" alt="" pn="section-7-4"><![CDATA[
+                      ______________
+                     |              |       CLOSE
+      CONN/          |    CLOSED    |<---------------------------+
+      send RFC       |     (0)      |       LISTEN               |
+    +----------------|              |-----------------------+    |
+    |                |______________|                       |    |
+    |                     |    ^                            |    |
+    |              [E]RFC |    |  CLS/send CLS              |    |
+    |                  ___V____|____                     ___V____|____
+    |  non-matching   |             |                   |             |
+    |  CONN/send RFC  |   PENDING   | LISTEN        RFC |  LISTENING  |
+    |   +-------------|    (1)      |----------+   +----|     (2)     |
+    |   |             |_____________|          |   |    |_____________|
+    |   |       matching     |                 |   |
+ ___V___V_____  CONN/send RFC|               __V___V______
+|             |              |     ACCEPT/  |             | CLS/
+|   RFC-SENT  | RFC          |     send RFC |   RFC-RECD  | send CLS
+|     (5)     |----------+   |   +----------|     (3)     |---------+
+|_____________|          |   |   |          |_____________|         |
+   |   |                 |   |   |               |                  |
+   |   |              ___V___V___V___  SND&CLOSE |   ____________   |
+   |   |    RCV&CLS/ |               |-----------)->|            |  |
+   |   |    send CLS |      OPEN     | SND&CLS   |  |  DATA-WAIT |  |
+   |   |   +---------|      (6)      |--------+  |  |    (8)     |  |
+   |   |   |         |_______________|        |  |  |____________|  |
+   |   |   |      RCV&CLOSE/ |                |  |   |              |
+   |   |   |       send CLS  |                |  |   |              |
+   |   |   |                 |                |  |   | CLS          |
+   |   |   |           ______V______          |  |   |              |
+   |   |   |   CLOSE/ |             |CLOSE/   |  |   |              |
+   |   |   |  send CLS|   CLS-WAIT  |send CLS |  |   |              |
+   |   +---)--------->|     (8)     |<--------)--+   |              |
+   |       |          |_____________|         |      |              |
+   |       |                 |             ___V______V_       ______V___
+   |       |                 |            |            |     |          |
+   |       |                 |            |  RFNM-WAIT |     |   ABORT  |
+   |       |             CLS |            |     (9)    |     |    (4)   |
+   |       |                 |            |____________|     |__________|
+   |       |                 |                   |                 |
+   |       |           ______V_______  RFNM/     |                 |
+   |       |          |              | send CLS  |                 |
+   |  CLS/ +--------->|    CLOSED    |<----------+                 |
+   | send CLS         |     (0)      |                ACCEPT|CLOSE |
+   +----------------->|              |<----------------------------+
+                      |______________|
+
+                         Figure 7.1
+                  Connection State Diagram
+]]></artwork>
+    </section>
+    <section anchor="algorithms-for-the-input-interpreter" numbered="false" removeInRFC="false" toc="include" pn="section-8">
+      <name slugifiedName="name-viii-algorithms-for-the-input-interprete">VIII.  Algorithms for the Input Interpreter</name>
+      <t indent="0" pn="section-8-1">The following is a concise description of the NCP's responses to incoming network commands.  CS always indicates Connection State. Note, CLOSE is a system call executed by the local user process, and CLS is a network command.</t>
+      <dl newline="true" spacing="normal" indent="3" pn="section-8-2">
+        <dt pn="section-8-2.1">NOP</dt>
+        <dd pn="section-8-2.2">Discard.</dd>
+        <dt pn="section-8-2.3">RFC (RTS or STR)</dt>
+        <dd pn="section-8-2.4">
+          <t indent="0" pn="section-8-2.4.1">If no entry exists, create one with status = PENDING CALL, and queue the message.</t>
+          <t indent="0" pn="section-8-2.4.2">If CS = LISTENING, then queue the entry, enter the RFC-RCVD state, and inform the user of the request.</t>
+          <t indent="0" pn="section-8-2.4.3">If CS = RFC-SENT but the new RFC does not match the request, refuse the RFC.</t>
+          <t indent="0" pn="section-8-2.4.4">In all other cases, check the RFC for a match.  If none exists, queue the RFC.  If the RFC matches, then if:</t>
+          <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-8-2.4.5">
+            <li pn="section-8-2.4.5.1">CS = RFC-SENT, we enter the OPEN state.</li>
+            <li pn="section-8-2.4.5.2">CS = CLOSE-WAIT, the RFC is ignored.</li>
+            <li pn="section-8-2.4.5.3">otherwise, the request is illegal in all states which indicate it has already been received (these states are 1,3,4,6,8,9).</li>
+          </ul>
+          <t indent="0" pn="section-8-2.4.6">In any case, if processing the RFC causes an overflow condition (resources are exhausted), refuse the connection (send a CLS).</t>
+        </dd>
+        <dt pn="section-8-2.5">CLS</dt>
+        <dd pn="section-8-2.6">
+          <t indent="0" pn="section-8-2.6.1">The pending call queue is searched.  If the CLS doesn't match the current request, but does match some other request, then delete that request and issue a CLS.  If there is no match, the CLS is ignored.</t>
+          <t indent="0" pn="section-8-2.6.2">If the CLS matches the current request, and CS =</t>
+          <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-8-2.6.3">
+            <li pn="section-8-2.6.3.1">PENDING, then delete the current request.  If the request queue is empty, delete the entry; otherwise, leave the entry alone.</li>
+            <li pn="section-8-2.6.3.2">RFC-RCVD, Issue a CLS and enter the ABORT state.</li>
+            <li pn="section-8-2.6.3.3">ABORT, ignore.</li>
+            <li pn="section-8-2.6.3.4">RFC-SENT, issue a CLS.  If the pending call queue is empty delete the entry, else enter the PENDING state.</li>
+            <li pn="section-8-2.6.3.5">OPEN, If we are on the receive side, response is identical to the response for RFC-SENT.  If we are on the send side, clear the data queue, and if a RFNM is still pending enter the RFNM-WAIT state.  Otherwise response is identical to the response for RFC-SENT.</li>
+            <li pn="section-8-2.6.3.6">CLS-WAIT, Issue a CLS and if the pending call queue is empty, delete the entry, otherwise CS = PENDING.</li>
+            <li pn="section-8-2.6.3.7">DATA-WAIT, clear the data queue and enter the RFNM-WAIT state. A matching CLS cannot occur in the CLOSED or LISTENING states.</li>
+          </ul>
+        </dd>
+        <dt pn="section-8-2.7">ERR</dt>
+        <dd pn="section-8-2.8">Errors are queued for later attention by system programmers, and are considered to be a system error in the host that originated the exchange.  (Not associated with any state).</dd>
+        <dt pn="section-8-2.9">ECO</dt>
+        <dd pn="section-8-2.10">The op code is changed to ERP and retransmitted (Not associated with any state).</dd>
+        <dt pn="section-8-2.11">ERP</dt>
+        <dd pn="section-8-2.12">Upon receipt of an ERP, the system passes the text of the command back to the process which issued the ECO.</dd>
+        <dt pn="section-8-2.13">INR, INS</dt>
+        <dd pn="section-8-2.14">These commands are enabled only in the OPEN state.  Upon receiving an INTERRUPT, the system causes an event to be sent to the associated process.  An INTERRUPT is ignored in the CLS-WAIT, DATA-WAIT, and RFNM-WAIT states.  In any other state it is an error.</dd>
+        <dt pn="section-8-2.15">ALL</dt>
+        <dd pn="section-8-2.16">
+          <t indent="0" pn="section-8-2.16.1">ALLOCATE is valid only in the OPEN state, and may be sent only to a send socket.  The NCP increments the 'Their Size' field in the associated rendezvous table entry by the size specified in the ALLOCATE command.</t>
+          <t indent="0" pn="section-8-2.16.2">In the CLS-WAIT and DATA-WAIT states this command is ignored; in any other state it is an error.</t>
+        </dd>
+        <dt pn="section-8-2.17">Data-RFNM</dt>
+        <dd pn="section-8-2.18">
+          <t indent="0" pn="section-8-2.18.1">If in the OPEN state, mark the Flow Control Status field in the appropriate rendezvous table entry as RFNM-RECVD, and send more data if required.</t>
+          <t indent="0" pn="section-8-2.18.2">If in the DATA-WAIT state, maintenance the Flow Control Status. If the data queue is empty issue a CLS and enter the CLS-WAIT state; otherwise, transmit the next message.</t>
+          <t indent="0" pn="section-8-2.18.3">If in the RFNM-WAIT state, maintenance the Flow Control Status and issue a CLS.  If the Pending Call queue is empty delete the rendezvous table entry, otherwise CS = PENDING.</t>
+          <t indent="0" pn="section-8-2.18.4">A Data-RFNM is an error in all other states.</t>
+        </dd>
+      </dl>
+    </section>
+    <section anchor="algorithms-for-the-system-call-interpreter" numbered="false" removeInRFC="false" toc="include" pn="section-9">
+      <name slugifiedName="name-ix-algorithms-for-the-system-call-interp">IX.  Algorithms for the System Call Interpreter</name>
+      <t indent="0" pn="section-9-1">Each System Call is discussed, giving the state changes it may effect:</t>
+      <dl newline="true" spacing="normal" indent="3" pn="section-9-2">
+        <dt pn="section-9-2.1">CONNECT</dt>
+        <dd pn="section-9-2.2">
+          <t indent="0" pn="section-9-2.2.1">If there is no entry, create one, issue an RFC, and enter the RFC-SENT state.</t>
+          <t indent="0" pn="section-9-2.2.2">If CS = PENDING, search the queue and reject all non-matching requests.  If no match is found issue an RFC and enter the RFC-SENT state.  If a match is found, issue an RFC and enter the OPEN state.  Transmission can commence as soon as buffer space has been allocated.</t>
+          <t indent="0" pn="section-9-2.2.3">In any other state this command is illegal.</t>
+        </dd>
+        <dt pn="section-9-2.3">LISTEN</dt>
+        <dd pn="section-9-2.4">
+          <t indent="0" pn="section-9-2.4.1">If an entry doesn't exist, create one, and enter the LISTENING state.</t>
+          <t indent="0" pn="section-9-2.4.2">If CS = PENDING, inform the user and enter the RFC-RCVD state.</t>
+          <t indent="0" pn="section-9-2.4.3">In any other state this command is illegal.</t>
+        </dd>
+        <dt pn="section-9-2.5">ACCEPT</dt>
+        <dd pn="section-9-2.6">
+          <t indent="0" pn="section-9-2.6.1">If CS = RFC-RCVD, then issue an RFC and enter the OPEN state. Data transmission can occur as soon as buffer space is allocated.</t>
+          <t indent="0" pn="section-9-2.6.2">If CS = ABORT, inform the user of the premature termination of the connection.  If the pending call queue is empty, delete the entry; otherwise, enter the PENDING state.</t>
+          <t indent="0" pn="section-9-2.6.3">This command cannot be legally executed in any other state.</t>
+        </dd>
+        <dt pn="section-9-2.7">CLOSE</dt>
+        <dd pn="section-9-2.8">
+          <t indent="0" pn="section-9-2.8.1">If CS =</t>
+          <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-9-2.8.2">
+            <li pn="section-9-2.8.2.1">LISTENING, then delete the entry.</li>
+            <li pn="section-9-2.8.2.2">RFC-RCVD, then issue a CLS and enter the CLS-WAIT state.</li>
+            <li pn="section-9-2.8.2.3">ABORT, inform the user of the premature termination of the connection.  If the pending call queue is empty, delete the entry; otherwise, enter the PENDING state.</li>
+            <li pn="section-9-2.8.2.4">RFC-SENT, then issue a CLS and enter the CLS-WAIT state.</li>
+            <li pn="section-9-2.8.2.5">OPEN, if we are on the send side, and the data queue is not empty, or if a Data-RFNM is still outstanding, enter the DATA-WAIT state; otherwise, issue a CLS and enter the CLS-WAIT state.</li>
+            <li pn="section-9-2.8.2.6">CLS-WAIT, issuing a CLOSE in this state is a USER ERROR.</li>
+            <li pn="section-9-2.8.2.7">DATA-WAIT, issuing a CLOSE in this state is also an illegal sequence.</li>
+            <li pn="section-9-2.8.2.8">RFNM-WAIT, ignore the CLOSE.</li>
+          </ul>
+          <t indent="0" pn="section-9-2.8.3">A valid CLOSE cannot be issued if an entry does not exist, or if a socket is in the PENDING state.</t>
+        </dd>
+      </dl>
+      <t indent="0" pn="section-9-3">[ This RFC was put into machine readable form for entry   ] [ into the online RFC archives by Anthony Anderberg 5/00 ]</t>
+    </section>
+  </middle>
+  <back>
+  </back>
+</rfc>

@@ -1,0 +1,1032 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" number="11" symRefs="true" tocDepth="3" tocInclude="true" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc11" rel="alternate"/>
+  <front>
+    <title>Implementation of the Host - Host Software Procedures in GORDO</title>
+    <seriesInfo name="RFC" value="11" stream="IETF"/>
+    <author fullname="G. Deloche" initials="G." surname="Deloche">
+      <organization showOnFrontPage="true">UCLA</organization>
+      <address/>
+    </author>
+    <date year="1969" month="August"/>
+  </front>
+  <middle>
+    <section anchor="introduction" numbered="true" removeInRFC="false" toc="include" pn="section-1">
+      <name slugifiedName="name-introduction">INTRODUCTION</name>
+      <t indent="0" pn="section-1-1">[[RFC Editor Note: [s] represents subscript s]]</t>
+      <t indent="0" pn="section-1-2">This technical note concentrates upon (1) the HOST-HOST procedures
+and (2) the implementation of the corresponding programs in GORDO
+(Operating System of the UCLA HOST).</t>
+      <t indent="0" pn="section-1-3">The first section is closely related to the BBN reports No. 1822 and
+1763[1] and specifies the HOST functions for exchanging messages.  It
+mostly deals with links and connections, message structure,
+transactions, and control messages.</t>
+      <t indent="0" pn="section-1-4">The second section is software oriented; it explains how the HOST
+functions are implemented and integrated into GORDO.  It is involved
+with data structures, programs, buffers, interrupt processing, etc.</t>
+      <t indent="0" pn="section-1-5">[1]  Parts of this section are taken from or referred to those
+reports.</t>
+    </section>
+    <section anchor="host-host-procedures" numbered="true" removeInRFC="false" toc="include" pn="section-2">
+      <name slugifiedName="name-host-host-procedures">HOST-HOST PROCEDURES</name>
+      <section anchor="generalities" numbered="true" removeInRFC="false" toc="include" pn="section-2.1">
+        <name slugifiedName="name-generalities">Generalities</name>
+        <t indent="0" pn="section-2.1-1">The basic idea is that several users, at a given HOST, should
+simultaneously be able to utilize the network by time-sharing its
+physical facilities.</t>
+        <t indent="0" pn="section-2.1-2">This implies that within each HOST operating system, there must exist
+a special program that multiplexes outgoing messages from the users
+into the network and distributes incoming messages to the appropriate
+users.  We will call this special program the Network program.</t>
+      </section>
+      <section anchor="links-and-connections" numbered="true" removeInRFC="false" toc="include" pn="section-2.2">
+        <name slugifiedName="name-links-and-connections">Links and Connections  (See figure 1)</name>
+        <section anchor="definitions" numbered="true" removeInRFC="false" toc="include" pn="section-2.2.1">
+          <name slugifiedName="name-definitions">Definitions</name>
+          <t indent="0" pn="section-2.2.1-1">It is convenient to consider the Network as a black box - a system
+whose behavior is known but whose mechanisms are not - for
+communicating messages between remote users rather than between pairs
+of HOST computers.</t>
+          <ol spacing="normal" type="(%c)" indent="adaptive" start="1" pn="section-2.2.1-2">
+            <li pn="section-2.2.1-2.1">
+              <t indent="0" pn="section-2.2.1-2.1.1">Logical connections</t>
+              <t indent="0" pn="section-2.2.1-2.1.2">We define a logical connection as being a communication path
+linking two users at remote HOST[s].</t>
+              <t indent="0" pn="section-2.2.1-2.1.3">With that concept, a user (user program) in a HOST computer can
+(1) establish several logical connections to any remote HOST
+users, and (2) send or receive messages over those connections.</t>
+              <t indent="0" pn="section-2.2.1-2.1.4">Connections appear to users as full duplex.</t>
+              <t indent="0" pn="section-2.2.1-2.1.5">One of the purposes of the Network program is to serve the
+users in establishing, identifying, and maintaining these
+connections.</t>
+            </li>
+            <li pn="section-2.2.1-2.2">
+              <t indent="0" pn="section-2.2.1-2.2.1">Logical links</t>
+              <t indent="0" pn="section-2.2.1-2.2.2">Each logical connection is made of a pair of directional links:
+one for transmitting, the other for receiving.</t>
+              <t indent="0" pn="section-2.2.1-2.2.3">Those links, called logical links, are established by the
+Network programs and used by them.</t>
+              <t indent="0" pn="section-2.2.1-2.2.4">Note here that users are only interested in connections and are
+completely unaware of links.  Relationships between links and
+connections are carried out by the Network program.</t>
+              <t indent="0" pn="section-2.2.1-2.2.5">One of the advantages to define a connection as a pair of
+directional links is that a HOST will have the capability to
+loop himself through its IMP (it opens a connection to
+himself).  This feature can be useful for debugging purposes.</t>
+              <t indent="0" pn="section-2.2.1-2.2.6">Further on through this paper we will not use any more the
+attribute logical when referring either to links or
+connections.</t>
+            </li>
+          </ol>
+        </section>
+        <section anchor="connection-types" numbered="true" removeInRFC="false" toc="include" pn="section-2.2.2">
+          <name slugifiedName="name-connection-types">Connection types</name>
+          <t indent="0" pn="section-2.2.2-1">In order to reach a high flexibility in utilizing the Network there
+is advantage to classify the connections.</t>
+          <t indent="0" pn="section-2.2.2-2">Three types of connections are distinguished:  (a) control
+connection, (b) primary connection, and (c) auxiliary connection.</t>
+          <ol spacing="normal" type="(%c)" indent="adaptive" start="1" pn="section-2.2.2-3">
+            <li pn="section-2.2.2-3.1">
+              <t indent="0" pn="section-2.2.2-3.1.1">Control connection</t>
+              <t indent="0" pn="section-2.2.2-3.1.2">This connection has a special status and is unique between a pair
+of HOST[s], e.g., if the Network includes x HOST[s], there are at
+most x control connections issued from one HOST.</t>
+              <t indent="0" pn="section-2.2.2-3.1.3">This connection is used by remote Network programs for passing
+control messages back and forth.  Control messages are basic to
+the establishment/deletion of standard connections.  (See 2.4.2)</t>
+              <t indent="0" pn="section-2.2.2-3.1.4">Note here that this control connection is the only connection
+which is not used by the HOST users.</t>
+              <t indent="0" pn="section-2.2.2-3.1.5">Let us describe now the standard connections.</t>
+            </li>
+            <li pn="section-2.2.2-3.2">
+              <t indent="0" pn="section-2.2.2-3.2.1">Primary connection</t>
+              <t indent="0" pn="section-2.2.2-3.2.2">These connections connect remote users.</t>
+              <t indent="0" pn="section-2.2.2-3.2.3">A primary connection:</t>
+              <ul spacing="normal" bare="false" indent="3" pn="section-2.2.2-3.2.4">
+                <li pn="section-2.2.2-3.2.4.1">Is unique between a pair of users and is the first to be
+established.</li>
+                <li pn="section-2.2.2-3.2.4.2">
+                  <t indent="0" pn="section-2.2.2-3.2.4.2.1">Is "teletype-like", i.e.:</t>
+                  <ul spacing="normal" bare="false" indent="3" pn="section-2.2.2-3.2.4.2.2">
+                    <li pn="section-2.2.2-3.2.4.2.2.1">ASCII characters are transmitted;</li>
+                    <li pn="section-2.2.2-3.2.4.2.2.2">Echoes are generated by the remote HOST;</li>
+                    <li pn="section-2.2.2-3.2.4.2.2.3">The receiving HOST[s] scan for break characters;</li>
+                    <li pn="section-2.2.2-3.2.4.2.2.4">The transmission rate is slow (less than 20
+characters/sec).</li>
+                  </ul>
+                </li>
+                <li pn="section-2.2.2-3.2.4.3">Is mainly used for transmitting control commands, e.g.,
+for log-in into a remote HOST operating system.</li>
+              </ul>
+            </li>
+            <li pn="section-2.2.2-3.3">
+              <t indent="0" pn="section-2.2.2-3.3.1">Auxiliary connection</t>
+              <t indent="0" pn="section-2.2.2-3.3.2">These connections also connect remote users:</t>
+              <t indent="0" pn="section-2.2.2-3.3.3">An auxiliary connection:</t>
+              <ul spacing="normal" bare="false" indent="3" pn="section-2.2.2-3.3.4">
+                <li pn="section-2.2.2-3.3.4.1">Is opened in parallel to a primary connection and is not
+unique, i.e., several auxiliary connections can be
+established between users.</li>
+                <li pn="section-2.2.2-3.3.4.2">Is used for transmitting large volumes of data (file
+oriented).</li>
+                <li pn="section-2.2.2-3.3.4.3">Is used either for binary or character transmission.</li>
+              </ul>
+            </li>
+          </ol>
+          <t indent="0" pn="section-2.2.2-4">[Figure 1 - Links and Connections - see PDF file]</t>
+        </section>
+      </section>
+      <section anchor="message-structure" numbered="true" removeInRFC="false" toc="include" pn="section-2.3">
+        <name slugifiedName="name-message-structure">Message Structure</name>
+        <t indent="0" pn="section-2.3-1">The HOST[s] communicate with each other via messages.  A message may
+vary in length up to 8095 bits (See down below the structure).
+Larger transmission must therefore be broken up by HOST users into a
+sequence of such messages.</t>
+        <t indent="0" pn="section-2.3-2">A message structure is identified on figure 2.</t>
+        <t indent="0" pn="section-2.3-3">It includes the following:</t>
+        <ol spacing="normal" type="(%d)" indent="adaptive" start="1" pn="section-2.3-4">
+          <li pn="section-2.3-4.1">A leader (32 bits): Message type, Source/Destination HOST,
+link number.  (See BBN report No. 1822, pp 13, 17)</li>
+          <li pn="section-2.3-4.2">A marketing (32 bits when sent by the Sigma 7) for starting a
+message text on a word boundary.  (See BBN report No. 1822,
+pp. 17, 19)</li>
+          <li pn="section-2.3-4.3">The message text (Max: 8015 bits for the Sigma 7).  It mostly
+consists of user's text.  However, it may represent
+information for use by the Network programs.  (Control
+messages, see 2.4.2)</li>
+          <li pn="section-2.3-4.4">A checksum (16 bits).  Its purpose is to check, at the HOST
+level, the right transmission of a message.  (Changes in bit
+pattern or packet transposition; packets are defined in BBN
+report No. 1763, p. 13)  See down below for checksum
+calculation.</li>
+          <li pn="section-2.3-4.5">A padding for solving word length mismatch problems.  (See BBN
+report No. 1822, p. 17, 19.).  As far as software is
+concerned, padding is only involved at message reception for
+delineating message ends.  (At transmission the hardware takes
+care of the padding.)</li>
+        </ol>
+        <t indent="0" pn="section-2.3-5">Remark:</t>
+        <t indent="0" pn="section-2.3-6">Checksum calculation:</t>
+        <t indent="0" pn="section-2.3-7">The last 16 bits of every message sent by a HOST is a checksum.
+This checksum is computed on the whole message including any
+marking, but excluding the 32 bit leader and any padding.  To
+compute the checksum:</t>
+        <ol spacing="normal" type="%d." indent="adaptive" start="1" pn="section-2.3-8">
+          <li pn="section-2.3-8.1">Consider the message to be padded with zeroes to a length of
+8640 bits.</li>
+          <li pn="section-2.3-8.2">Section the 8640 bits into six 1440-bit segments, S0, S1...S5.</li>
+          <li pn="section-2.3-8.3">Section each 1440-bit segment S into 90 16-bit elements, T0,
+T1...T89.</li>
+          <li pn="section-2.3-8.4">
+            <t indent="0" pn="section-2.3-8.4.1">Define a function [(+)], which takes two 16-bit elements as
+inputs and outputs a 16-bit element.  This function is defined
+by</t>
+            <artwork name="" type="" align="left" alt="" pn="section-2.3-8.4.2"><![CDATA[
+Tm [(+)] Tn = Tm [(+)] Tn, if Tm + Tn < 2[exp 16]
+
+Tm [(+)] Tn = Tm [(+)] Tn - 2[exp 16] + 1, if Tm + Tn >= 2[exp 16]
+]]></artwork>
+          </li>
+          <li pn="section-2.3-8.5">
+            <t indent="0" pn="section-2.3-8.5.1">For each 1440-bit segment Si compute Ci = K(Si), where</t>
+            <artwork name="" type="" align="left" alt="" pn="section-2.3-8.5.2"><![CDATA[
+K(S) = T0 [(+)] T1 + ..... T89
+]]></artwork>
+          </li>
+          <li pn="section-2.3-8.6">
+            <t indent="0" pn="section-2.3-8.6.1">Computer C =</t>
+            <artwork name="" type="" align="left" alt="" pn="section-2.3-8.6.2"><![CDATA[
+C0[(+)]C1[(+)]C1[(+)]C2[(+)]C2[(+)]C2[(+)]C2....[(+)]C5
+]]></artwork>
+            <t indent="0" pn="section-2.3-8.6.3">(Notice that C1[(+)]C1 is just C1 rotated left one bit)</t>
+          </li>
+        </ol>
+        <t indent="0" pn="section-2.3-9">The number C is the checksum.  The reason the Ci are rotated by i
+bits is to detect packet transposition.</t>
+        <t indent="0" pn="section-2.3-10">[Figure 2 - Format of a message sent by the Sigma 7 - see PDF file]</t>
+      </section>
+      <section anchor="user-transactions" numbered="true" removeInRFC="false" toc="include" pn="section-2.4">
+        <name slugifiedName="name-user-transactions">User Transactions</name>
+        <t indent="0" pn="section-2.4-1">From what has been discussed until here, the Network appears to a
+user as a bunch of connections.  Let us now explain how one can make
+use of these connections.</t>
+        <t indent="0" pn="section-2.4-2">First, we are going to describe the set of transactions that a user
+should be able to access for utilizing the connection facilities.</t>
+        <t indent="0" pn="section-2.4-3">Then, we are going to explain the role of the Network program for the
+execution of these transactions.  This will cover a HOST-HOST
+protocol in which control messages are exchanged between network
+programs.</t>
+        <t indent="0" pn="section-2.4-4">For explanation purposes those transactions are represented, at the
+user level, in the form of subroutine calls and parameters.  However,
+this does not imply at all that the implementation will closely
+follow this pattern.  (We are more involved here with the description
+than the implementation aspect, see chapter 3.)</t>
+        <section anchor="list-of-transactions" numbered="true" removeInRFC="false" toc="include" pn="section-2.4.1">
+          <name slugifiedName="name-list-of-transactions">List of transactions</name>
+          <t indent="0" pn="section-2.4.1-1">Listed below are the descriptions of subroutines that could be at
+user's disposal for creating/breaking connections and
+transmitting/receiving data over them.  This set of subroutines can
+be considered as a kind of interface between the user level and the
+network program level.</t>
+          <ol spacing="normal" type="(%c)" indent="adaptive" start="1" pn="section-2.4.1-2">
+            <li pn="section-2.4.1-2.1">
+              <t indent="0" pn="section-2.4.1-2.1.1">Open primary connection:</t>
+              <artwork name="" type="" align="left" alt="" pn="section-2.4.1-2.1.2"><![CDATA[
+OPENPRIM (CONNECTID, HOSTID, BUFFADDR, [OPT])
+]]></artwork>
+              <dl newline="false" spacing="normal" indent="3" pn="section-2.4.1-2.1.3">
+                <dt pn="section-2.4.1-2.1.3.1">CONNECTID:</dt>
+                <dd pn="section-2.4.1-2.1.3.2">Connection identification #</dd>
+                <dt pn="section-2.4.1-2.1.3.3">HOSTID:</dt>
+                <dd pn="section-2.4.1-2.1.3.4">Remote HOST identification #</dd>
+                <dt pn="section-2.4.1-2.1.3.5">BUFFADDR:</dt>
+                <dd pn="section-2.4.1-2.1.3.6">Buffer address for incoming messages.</dd>
+                <dt pn="section-2.4.1-2.1.3.7">OPT:</dt>
+                <dd pn="section-2.4.1-2.1.3.8">Options such as message required after successful
+connection establishment, "full echo" (each message is
+transmitted back by the remote HOST for checking purpose),
+etc.</dd>
+              </dl>
+              <t indent="0" pn="section-2.4.1-2.1.4">Remark: [  ] means optional</t>
+            </li>
+            <li pn="section-2.4.1-2.2">
+              <t indent="0" pn="section-2.4.1-2.2.1">Open auxiliary connection</t>
+              <artwork name="" type="" align="left" alt="" pn="section-2.4.1-2.2.2"><![CDATA[
+OPENAUX (CONNECTID, BUFFADDR, N, [OPT])
+]]></artwork>
+              <dl newline="false" spacing="normal" indent="3" pn="section-2.4.1-2.2.3">
+                <dt pn="section-2.4.1-2.2.3.1">CONNECTID:</dt>
+                <dd pn="section-2.4.1-2.2.3.2">Connection identification #, i.e., the
+identification of the corresponding primary
+connection (First a user has to open a primary
+connection).</dd>
+                <dt pn="section-2.4.1-2.2.3.3">BUFFADDR:</dt>
+                <dd pn="section-2.4.1-2.2.3.4">Same meaning as above.</dd>
+                <dt pn="section-2.4.1-2.2.3.5">N:</dt>
+                <dd pn="section-2.4.1-2.2.3.6">Number of auxiliary connections that should be opened.</dd>
+                <dt pn="section-2.4.1-2.2.3.7">OPT:</dt>
+                <dd pn="section-2.4.1-2.2.3.8">Same meaning as above.</dd>
+              </dl>
+            </li>
+            <li pn="section-2.4.1-2.3">
+              <t indent="0" pn="section-2.4.1-2.3.1">Transmission over connection</t>
+              <artwork name="" type="" align="left" alt="" pn="section-2.4.1-2.3.2"><![CDATA[
+TRANSM (CONNECTID, NO, BUFFADDR, N, [OPT])
+]]></artwork>
+              <dl newline="false" spacing="normal" indent="3" pn="section-2.4.1-2.3.3">
+                <dt pn="section-2.4.1-2.3.3.1">CONNECTID:</dt>
+                <dd pn="section-2.4.1-2.3.3.2">Connection identification #</dd>
+                <dt pn="section-2.4.1-2.3.3.3">NO:</dt>
+                <dd pn="section-2.4.1-2.3.3.4">Connection #.  The primary connection is always referred to
+as being NO=0.  An auxiliary connection number corresponds
+to the order in which it has been established.  (The first
+auxiliary opened is referred to by NO=1, the second by
+NO=2, etc.)</dd>
+                <dt pn="section-2.4.1-2.3.3.5">BUFFADDR:</dt>
+                <dd pn="section-2.4.1-2.3.3.6">Buffer address of the message to be transmitted.</dd>
+                <dt pn="section-2.4.1-2.3.3.7">N:</dt>
+                <dd pn="section-2.4.1-2.3.3.8">Message size (byte number)</dd>
+                <dt pn="section-2.4.1-2.3.3.9">OPT:</dt>
+                <dd pn="section-2.4.1-2.3.3.10">Options such as data type (characters vs. binary), trace
+bit, etc.</dd>
+              </dl>
+            </li>
+            <li pn="section-2.4.1-2.4">
+              <t indent="0" pn="section-2.4.1-2.4.1">Close connection</t>
+              <artwork name="" type="" align="left" alt="" pn="section-2.4.1-2.4.2"><![CDATA[
+CLOSE (CONNECTID, [N], [NO])
+]]></artwork>
+              <dl newline="false" spacing="normal" indent="3" pn="section-2.4.1-2.4.3">
+                <dt pn="section-2.4.1-2.4.3.1">CONNECTID:</dt>
+                <dd pn="section-2.4.1-2.4.3.2">Connection identification #.</dd>
+                <dt pn="section-2.4.1-2.4.3.3">N:</dt>
+                <dd pn="section-2.4.1-2.4.3.4">Number of connections to be closed.  If omitted all
+connections in use by the user, included the primary link,
+are closed.</dd>
+                <dt pn="section-2.4.1-2.4.3.5">NO:</dt>
+                <dd pn="section-2.4.1-2.4.3.6">In case of N different from zero this number indicates the
+auxiliary connection # to be closed.</dd>
+              </dl>
+            </li>
+          </ol>
+        </section>
+        <section anchor="host-host-protocol-and-control-messages" numbered="true" removeInRFC="false" toc="include" pn="section-2.4.2">
+          <name slugifiedName="name-host-host-protocol-and-control-messages">HOST-HOST protocol and control messages</name>
+          <t indent="0" pn="section-2.4.2-1">The HOST-HOST protocol is carried out by the Network programs.  It
+mainly involves the execution of the previous transactions (initiated
+by users) and covers a HOST-HOST dialogue.</t>
+          <t indent="0" pn="section-2.4.2-2">This dialogue fulfills control procedures for opening or breaking
+connections and consists in exchanging control messages over the
+control link.  A control message has a structure identical to that of
+a regular message; it only differs from it by the text which is for
+use by Network programs instead of users.</t>
+          <t indent="0" pn="section-2.4.2-3">Let us insist that this control procedure is completely unrelated to
+transmission control procedures implemented in the IMP computers.  We
+are here at the HOST level (Network programs), and therefore control
+messages, that are going to be described below, are transmitted over
+the IMP[s] like regular messages.</t>
+          <t indent="0" pn="section-2.4.2-4">Consider now the previous transactions and describe for each of them
+which messages are exchanged over which links.  Each case will be
+explained by means of trivial examples.</t>
+          <t indent="0" pn="section-2.4.2-5">We suppose that a HOST(x) user wants to a remote HOST(y) program
+called URSA.</t>
+          <ol spacing="normal" type="(%c)" indent="adaptive" start="1" pn="section-2.4.2-6">
+            <li pn="section-2.4.2-6.1">
+              <t indent="0" pn="section-2.4.2-6.1.1">Open a primary connection: (OPENPRIM)</t>
+              <t indent="0" pn="section-2.4.2-6.1.2">The HOST (x)'s Network program, waken up (See 3.3) by a use for
+opening a primary connection, starts a dialogue with the HOST
+(y)'s Network program.</t>
+              <ol spacing="normal" type="(%i)" indent="adaptive" start="1" pn="section-2.4.2-6.1.3">
+                <li pn="section-2.4.2-6.1.3.1">
+                  <t indent="0" pn="section-2.4.2-6.1.3.1.1">HOST(x) sends the following control message:</t>
+                  <artwork name="" type="" align="left" alt="" pn="section-2.4.2-6.1.3.1.2"><![CDATA[
+HOST(x)       Control link                      HOST(y)
+            -------------------->
+              ENQ PRIM 0 1 2
+]]></artwork>
+                  <dl newline="false" spacing="normal" indent="3" pn="section-2.4.2-6.1.3.1.3">
+                    <dt pn="section-2.4.2-6.1.3.1.3.1">ENQ:</dt>
+                    <dd pn="section-2.4.2-6.1.3.1.3.2">Enquiry for connection establishment (one ASCII
+character)</dd>
+                    <dt pn="section-2.4.2-6.1.3.1.3.3">PRIM:</dt>
+                    <dd pn="section-2.4.2-6.1.3.1.3.4">Connection type: primary (one special character)</dd>
+                    <dt pn="section-2.4.2-6.1.3.1.3.5">0 1 2:</dt>
+                    <dd pn="section-2.4.2-6.1.3.1.3.6">
+                      <t indent="0" pn="section-2.4.2-6.1.3.1.3.6.1">Outgoing link #.  It is a decimal number (3 ASCII
+characters), e.g., link #12.</t>
+                      <t indent="0" pn="section-2.4.2-6.1.3.1.3.6.2">This link # has been determined by the HOST(x)
+Network program (See implementation: 3.3)</t>
+                    </dd>
+                  </dl>
+                </li>
+                <li pn="section-2.4.2-6.1.3.2">
+                  <t indent="0" pn="section-2.4.2-6.1.3.2.1">HOST(y) acknowledges by sending back the following control
+message:</t>
+                  <artwork name="" type="" align="left" alt="" pn="section-2.4.2-6.1.3.2.2"><![CDATA[
+HOST(x)        Control link                     HOST(y)
+            <------------------------
+             ACK ENQ PRIM 0 1 2 0 1 5
+]]></artwork>
+                  <dl newline="false" spacing="normal" indent="3" pn="section-2.4.2-6.1.3.2.3">
+                    <dt pn="section-2.4.2-6.1.3.2.3.1">ACK:</dt>
+                    <dd pn="section-2.4.2-6.1.3.2.3.2">Positive acknowledgment (one ASCII character)</dd>
+                    <dt pn="section-2.4.2-6.1.3.2.3.3">ENQ PRIM 0 1 2:</dt>
+                    <dd pn="section-2.4.2-6.1.3.2.3.4">Same meaning as above.  This part of the
+message is returned for checking purposes.</dd>
+                    <dt pn="section-2.4.2-6.1.3.2.3.5">0 1 5:</dt>
+                    <dd pn="section-2.4.2-6.1.3.2.3.6">
+                      <t indent="0" pn="section-2.4.2-6.1.3.2.3.6.1">Incoming link #.  It follows the same pattern as
+the outgoing link #.  This link # has been
+determined by the HOST(y) Network program.</t>
+                      <t indent="0" pn="section-2.4.2-6.1.3.2.3.6.2">Now the connection is established; it will use
+links #12 and 15 for exchanging user messages.
+The connection is said to be in a pre-log-in
+state, i.e., the remote HOST(y) expects its
+standard log-in procedures.</t>
+                    </dd>
+                  </dl>
+                </li>
+              </ol>
+            </li>
+            <li pn="section-2.4.2-6.2">
+              <t indent="0" pn="section-2.4.2-6.2.1">Transmission over primary connection: (TRANSM)</t>
+              <t indent="0" pn="section-2.4.2-6.2.2">By means of TRANSM subroutines referring to the primary
+connection, the HOST(x) user is able to sign-in into the
+HOST(y) operating system and then to call for the URSA program
+(HOST(y) user program).</t>
+              <t indent="0" pn="section-2.4.2-6.2.3">The Network programs at both ends will use the link #12 and #15
+for passing along messages.  These messages are standard
+messages whose contents serve for log in sequence.</t>
+              <t indent="0" pn="section-2.4.2-6.2.4">A trivial example could be:</t>
+              <artwork name="" type="" align="left" alt="" pn="section-2.4.2-6.2.5"><![CDATA[
+HOST(x)     Prim. Link #12                       HOST(y)
+            ---------------------------->
+            ! S I G N - I N : X X
+
+HOST(x)     Prim. Link #15                       HOST(y)
+            <--------------------------
+            ! ! R E A D Y
+
+HOST(x)     Prim. Link #12                       HOST(y)
+            ---------------------------->
+              ! U R S A
+]]></artwork>
+            </li>
+            <li pn="section-2.4.2-6.3">
+              <t indent="0" pn="section-2.4.2-6.3.1">Open an auxiliary connection: (OPENAUXI)</t>
+              <t indent="0" pn="section-2.4.2-6.3.2">In a very similar manner as (a) an auxiliary connection is
+established between HOST(x) and HOST(y).  For so doing control
+messages are exchanged over the control link.</t>
+              <artwork name="" type="" align="left" alt="" pn="section-2.4.2-6.3.3"><![CDATA[
+HOST(x)           Control link                  HOST(y)
+            ------------------------------>
+                  ENQ AUX 0 2 5
+
+HOST(x)           Control link                  HOST(y)
+            <--------------------------------
+                ACK ENQ AUX 0 2 5 0 2 1
+]]></artwork>
+              <t indent="0" pn="section-2.4.2-6.3.4">Now the auxiliary connection is established, it will use links
+#25 and 21 for exchanging standard messages.</t>
+            </li>
+            <li pn="section-2.4.2-6.4">
+              <t indent="0" pn="section-2.4.2-6.4.1">Transmission over auxiliary connection: (TRANSM)</t>
+              <t indent="0" pn="section-2.4.2-6.4.2">By means of TRANSM subroutines referring to the auxiliary
+connection, the users at both ends can exchange data:</t>
+              <artwork name="" type="" align="left" alt="" pn="section-2.4.2-6.4.3"><![CDATA[
+HOST(x)        Aux. Link #25                    HOST(y)
+            -------------------------------->
+                  X X ..... X X
+
+HOST(x)         Aux. Link #21                   HOST(y)
+            <--------------------------------
+                X ......... X
+]]></artwork>
+              <t indent="0" pn="section-2.4.2-6.4.4">etc.......</t>
+            </li>
+            <li pn="section-2.4.2-6.5">
+              <t indent="0" pn="section-2.4.2-6.5.1">Close connections: (CLOSE)</t>
+              <t indent="0" pn="section-2.4.2-6.5.2">This is carried out in a similar manner as (a).  The user calls
+a CLOSE subroutine and then the Network programs at both ends
+exchange control messages.</t>
+              <artwork name="" type="" align="left" alt="" pn="section-2.4.2-6.5.3"><![CDATA[
+HOST(x)           Control Link                  HOST(y)
+            ----------------------------->
+                  EOT 0 0 1 0 1 2
+]]></artwork>
+              <dl newline="false" spacing="normal" indent="3" pn="section-2.4.2-6.5.4">
+                <dt pn="section-2.4.2-6.5.4.1">EOT:</dt>
+                <dd pn="section-2.4.2-6.5.4.2">End of transmission (one ASCII character)</dd>
+                <dt pn="section-2.4.2-6.5.4.3">0 0 1 :</dt>
+                <dd pn="section-2.4.2-6.5.4.4">No. of connections to be closed (3 decimal ASCII
+characters)</dd>
+                <dt pn="section-2.4.2-6.5.4.5">0 1 2 :</dt>
+                <dd pn="section-2.4.2-6.5.4.6">Outgoing link # to be closed.</dd>
+              </dl>
+              <t indent="0" pn="section-2.4.2-6.5.5">Then HOST(y) acknowledges back as in (a).</t>
+              <artwork name="" type="" align="left" alt="" pn="section-2.4.2-6.5.6"><![CDATA[
+HOST(x)           Control Link                  HOST(y)
+            <-----------------------------
+               ACK EOT 0 0 1 0 1 2 0 1 5
+]]></artwork>
+            </li>
+          </ol>
+          <t indent="0" pn="section-2.4.2-7">Remark 1 - In (a), (c), and (e) HOST(y) may answer back a
+message including a negative acknowledgement character NAK
+instead of ACK.  This for many various reasons such as: wrong
+sequence, connection already opened, and so forth.  The message
+could be NAK IND, where IND is an alphanumerical character
+indicating, in a coded form, why the previous block has been
+refused.  Upon receiving back such acknowledgments HOST(x) will
+repeat its message until HOST(y) accepts it.  An emergency
+procedure will take place if too many successive "NAK messages"
+occur.</t>
+          <t indent="0" pn="section-2.4.2-8">Remark 2 - On each of the above illustrations (arrows) only the
+message text is represented.  In fact, complete messages (with
+leader, marking, padding...) are exchanged over these links.</t>
+        </section>
+      </section>
+    </section>
+    <section anchor="implementation-in-gordo" numbered="true" removeInRFC="false" toc="include" pn="section-3">
+      <name slugifiedName="name-implementation-in-gordo">IMPLEMENTATION IN GORDO</name>
+      <section anchor="introduction-to-gordo" numbered="true" removeInRFC="false" toc="include" pn="section-3.1">
+        <name slugifiedName="name-introduction-to-gordo">Introduction to GORDO</name>
+        <t indent="0" pn="section-3.1-1">GORDO is a time-sharing system implemented on SDS Sigma 7.  We
+outline below some of the characteristics relevant to our paper.</t>
+        <section anchor="gordo-file-system" numbered="true" removeInRFC="false" toc="include" pn="section-3.1.1">
+          <name slugifiedName="name-gordo-file-system">GORDO file system</name>
+          <t indent="0" pn="section-3.1.1-1">The file system is page oriented.  It is composed of files and
+directories.  A file consists of a heading and a number of pages
+which compose the body of the file.  A directory consists of a number
+of entries that point to either files or other directories.</t>
+        </section>
+        <section anchor="gordo-process" numbered="true" removeInRFC="false" toc="include" pn="section-3.1.2">
+          <name slugifiedName="name-gordo-process">GORDO process</name>
+          <ul spacing="normal" bare="false" indent="3" pn="section-3.1.2-1">
+            <li pn="section-3.1.2-1.1">A process is a program (procedures and data) plus its logical
+environment.  In other words a process is a program which is known
+and controlled by the GORDO scheduler.</li>
+            <li pn="section-3.1.2-1.2">A user (a job) may have several processes as different as
+compiler, loader, editor, application program, etc.  A process is
+created through a system call (FORK).</li>
+            <li pn="section-3.1.2-1.3">The space a process can refer to is the Virtual Space of 128k word
+length.  A part (8k) of it is reserved for the operating system,
+the other part (120k) is directly accessed by the user.  This
+later may fill or modify its part of the virtual space upon
+'coupling'.  (See below: service calls) pages taken from different
+files.  Figure 3 illustrates this coupling.</li>
+            <li pn="section-3.1.2-1.4">
+              <t indent="0" pn="section-3.1.2-1.4.1">A process can request for services by means of system calls.  The
+system calls relevant to our paper are:</t>
+              <dl newline="false" spacing="normal" indent="3" pn="section-3.1.2-1.4.2">
+                <dt pn="section-3.1.2-1.4.2.1">WAKE</dt>
+                <dd pn="section-3.1.2-1.4.2.2">for awaking (set active) a sleeping process</dd>
+                <dt pn="section-3.1.2-1.4.2.3">SLEEP</dt>
+                <dd pn="section-3.1.2-1.4.2.4">for putting asleep another process (or itself)</dd>
+                <dt pn="section-3.1.2-1.4.2.5">COUPLE</dt>
+                <dd pn="section-3.1.2-1.4.2.6">for coupling a page from the file space to the virtual
+space.</dd>
+              </dl>
+            </li>
+            <li pn="section-3.1.2-1.5">A process ordinarily runs in slave mode.  However if it is set up
+as an I/O process it can access privileged instructions.</li>
+            <li pn="section-3.1.2-1.6">Processes can share data through files attached to "mail box"
+directories.</li>
+          </ul>
+          <t indent="0" pn="section-3.1.2-2">Remark:  Through this note the words process and program are used
+inter-changeably.</t>
+          <t indent="0" pn="section-3.1.2-3">[Figure 3 - Virtual Space and Coupling - see PDF file]</t>
+        </section>
+      </section>
+      <section anchor="software-organization-overview" numbered="true" removeInRFC="false" toc="include" pn="section-3.2">
+        <name slugifiedName="name-software-organization-overview">Software Organization Overview</name>
+        <t indent="0" pn="section-3.2-1">Figure 4 illustrates the overall organization.</t>
+        <t indent="0" pn="section-3.2-2">The system is based upon two main programs: the "Network" and the
+"Handler".</t>
+        <t indent="0" pn="section-3.2-3">The Handler is an I/O interrupt routine closely related to the IMP-HOST
+hardware interface.  It serves the Network process in
+transmitting an receiving network messages.</t>
+        <t indent="0" pn="section-3.2-4">The Network process carries out most of the work.</t>
+        <t indent="0" pn="section-3.2-5">Its main function is to satisfy the users' requests for opening/
+closing connections and transmitting/receiving network messages.  For
+so doing,</t>
+        <ul spacing="normal" bare="false" indent="3" pn="section-3.2-6">
+          <li pn="section-3.2-6.1">it establishes, identifies, and breaks the links upon using the
+allocation tables (HOST, CONNECT, INPUT LINK; see 3.3.1.1)</li>
+          <li pn="section-3.2-6.2">it is aware of the presence of new users upon exploring the
+Network mail box directory;</li>
+          <li pn="section-3.2-6.3">it communicates with active users by means of shared pages through
+which messages and requests are exchanged (connection shared
+pages);</li>
+          <li pn="section-3.2-6.4">it formats incoming/outgoing messages in a working page.  This
+working page has an extension (emergency ring);</li>
+          <li pn="section-3.2-6.5">it communicates with the Handler by means of a shared page (I/O
+communication page) which contains the I/O communication buffers.</li>
+        </ul>
+        <t indent="0" pn="section-3.2-7">[Figure 4 - Software organization overview - see PDF file]</t>
+      </section>
+      <section anchor="software-description" numbered="true" removeInRFC="false" toc="include" pn="section-3.3">
+        <name slugifiedName="name-software-description">Software Description</name>
+        <section anchor="data-structures" numbered="true" removeInRFC="false" toc="include" pn="section-3.3.1">
+          <name slugifiedName="name-data-structures">Data Structures</name>
+          <section anchor="allocation-tables" numbered="true" removeInRFC="false" toc="include" pn="section-3.3.1.1">
+            <name slugifiedName="name-allocation-tables">Allocation tables: HOST, CONNECT, INPUT LINK</name>
+            <t indent="0" pn="section-3.3.1.1-1">The Network program establishes, identifies, and breaks links and
+connections upon using 3 tables:</t>
+            <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3.3.1.1-2">
+              <li pn="section-3.3.1.1-2.1">A table sorted by remote HOST #.</li>
+              <li pn="section-3.3.1.1-2.2">A table sorted by connection #.</li>
+              <li pn="section-3.3.1.1-2.3">A table sorted by input link #.</li>
+            </ul>
+            <ol spacing="normal" type="(%c)" indent="adaptive" start="1" pn="section-3.3.1.1-3">
+              <li pn="section-3.3.1.1-3.1">
+                <t indent="0" pn="section-3.3.1.1-3.1.1">HOST table (see figure 5)</t>
+                <t indent="0" pn="section-3.3.1.1-3.1.2">It is a bit table indicating the free outgoing links.  It
+has the following characteristics:</t>
+                <ul spacing="normal" bare="false" indent="3" pn="section-3.3.1.1-3.1.3">
+                  <li pn="section-3.3.1.1-3.1.3.1">Location: Disc resident</li>
+                  <li pn="section-3.3.1.1-3.1.3.2">Coupling: Coupled to the Network process virtual space.</li>
+                  <li pn="section-3.3.1.1-3.1.3.3">Size:  As many slots as remote HOST[s].</li>
+                  <li pn="section-3.3.1.1-3.1.3.4">Slot structure: As many bits as possible outgoing links
+to a remote HOST, i.e., 256.</li>
+                  <li pn="section-3.3.1.1-3.1.3.5">Access: Indexing.  Each slot is accessed through a remote
+HOST #.</li>
+                  <li pn="section-3.3.1.1-3.1.3.6">Specific feature:  Throughout the whole table no more
+than 64 bits can be turned on.  This
+figure corresponds to the maximum
+number of outgoing links that can be
+activated at one time (No matter what
+is the number of remote HOST[s]).</li>
+                </ul>
+              </li>
+              <li pn="section-3.3.1.1-3.2">
+                <t indent="0" pn="section-3.3.1.1-3.2.1">CONNECT table</t>
+                <t indent="0" pn="section-3.3.1.1-3.2.2">This table keeps track of all the connections' environment.</t>
+                <t indent="0" pn="section-3.3.1.1-3.2.3">It has the following characteristics:</t>
+                <ul spacing="normal" bare="false" indent="3" pn="section-3.3.1.1-3.2.4">
+                  <li pn="section-3.3.1.1-3.2.4.1">Location:  Disc resident</li>
+                  <li pn="section-3.3.1.1-3.2.4.2">Coupling:  Couples to the Network process virtual space</li>
+                  <li pn="section-3.3.1.1-3.2.4.3">Size:  As many slots as connections in use.</li>
+                  <li pn="section-3.3.1.1-3.2.4.4">Slot structure:  See figure 6.  Each slot is 2 word
+length</li>
+                  <li pn="section-3.3.1.1-3.2.4.5">Access:  Indexing.  Each slot is accessed through a
+connection #.  See 3.4 the way it is handled.</li>
+                  <li pn="section-3.3.1.1-3.2.4.6">Specific feature 1:  The slot structure corresponding to
+a primary connection is not
+identical to that of an auxiliary
+connection (See figure 7).  This
+because user identifications and
+requests are done through primary
+shared pages.</li>
+                  <li pn="section-3.3.1.1-3.2.4.7">Specific feature 2:  This table is handled in parallel
+with the connection pages (See 3.3.2
+(b))</li>
+                  <li pn="section-3.3.1.1-3.2.4.8">Specific feature 3:  This table is mainly used for
+transmitting messages.  (For each
+connection it contains the outgoing
+link # and remote HOST #, i.e., all
+the information required for
+transmitting a message.)</li>
+                </ul>
+              </li>
+              <li pn="section-3.3.1.1-3.3">
+                <t indent="0" pn="section-3.3.1.1-3.3.1">INPUT LINK table</t>
+                <t indent="0" pn="section-3.3.1.1-3.3.2">This table keeps track of all the incoming (input) links and
+so is closely related to the CONNECT table.</t>
+                <t indent="0" pn="section-3.3.1.1-3.3.3">[Figure 5 - HOST table - see PDF file]</t>
+                <t indent="0" pn="section-3.3.1.1-3.3.4">[Figure 6 - CONNECT table: Slot structure - see PDF file]</t>
+                <t indent="0" pn="section-3.3.1.1-3.3.5">[Figure 7 - INSERT LINK table: Slot structure - see PDF file]</t>
+                <t indent="0" pn="section-3.3.1.1-3.3.6">It has the following characteristics:</t>
+                <ul spacing="normal" bare="false" indent="3" pn="section-3.3.1.1-3.3.7">
+                  <li pn="section-3.3.1.1-3.3.7.1">Location:  Disc resident.</li>
+                  <li pn="section-3.3.1.1-3.3.7.2">Coupling:  Coupled to the Network process virtual space.</li>
+                  <li pn="section-3.3.1.1-3.3.7.3">Size:  As many slots as incoming links, i.e., as
+connections</li>
+                  <li pn="section-3.3.1.1-3.3.7.4">Slot structure:  See figure 7.  Each slot is 1 word
+length</li>
+                  <li pn="section-3.3.1.1-3.3.7.5">Access:  Hashing.  The hashed key value is mainly based
+upon the incoming link # and the remote HOST #.</li>
+                  <li pn="section-3.3.1.1-3.3.7.6">Specific feature 1:  This table is also used for
+momentarily memorizing the
+connection number while establishing
+the next connection.  See 3.4 the
+way it is handled.</li>
+                  <li pn="section-3.3.1.1-3.3.7.7">Specific feature 2:  This table is primarily used upon
+receiving messages.  (For each
+incoming link it contains the
+corresponding connection #, i.e.,
+indirectly the user identification
+to which the message should be
+passed along)</li>
+                </ul>
+              </li>
+            </ol>
+          </section>
+          <section anchor="buffer-pages" numbered="true" removeInRFC="false" toc="include" pn="section-3.3.1.2">
+            <name slugifiedName="name-buffer-pages">Buffer pages</name>
+            <t indent="0" pn="section-3.3.1.2-1">All the pages that are now to be described contain two buffers
+(input and output).  These buffers are used for either passing
+along or processing messages.</t>
+            <t indent="0" pn="section-3.3.1.2-2">The size of each of these buffers should at least be equal to that
+of a message, i.e., 8095 bits.  We have chosen a buffer size of
+253 words (8096 bits) so that both of the buffers are included
+within one page (512 words).  The 6 remaining words of the page
+are generally used for control.</t>
+            <t indent="0" pn="section-3.3.1.2-3">A typical buffer page structure is identified on figure 8.</t>
+            <ol spacing="normal" type="(%c)" indent="adaptive" start="1" pn="section-3.3.1.2-4">
+              <li pn="section-3.3.1.2-4.1">
+                <t indent="0" pn="section-3.3.1.2-4.1.1">I/O communication page</t>
+                <t indent="0" pn="section-3.3.1.2-4.1.2">See figure 9.</t>
+                <t indent="0" pn="section-3.3.1.2-4.1.3">This I/O communication page is used as an interface between the
+Handler and the Network program.</t>
+                <t indent="0" pn="section-3.3.1.2-4.1.4">In the buffers of this page the messages are assembled (input)
+or de-assembled (output) word by word by the Handler, e.g., a
+"ready to go" message, sorted by the Network program in the
+output buffer, is shipped out word by word by the Handler.</t>
+                <t indent="0" pn="section-3.3.1.2-4.1.5">Main characteristics:</t>
+                <ul spacing="normal" bare="false" indent="3" pn="section-3.3.1.2-4.1.6">
+                  <li pn="section-3.3.1.2-4.1.6.1">Location:  Resident in core: Locked page</li>
+                  <li pn="section-3.3.1.2-4.1.6.2">Coupling:  Coupled to the Network process virtual space</li>
+                  <li pn="section-3.3.1.2-4.1.6.3">
+                    <t indent="0" pn="section-3.3.1.2-4.1.6.3.1">Content:</t>
+                    <ul spacing="normal" bare="false" indent="3" pn="section-3.3.1.2-4.1.6.3.2">
+                      <li pn="section-3.3.1.2-4.1.6.3.2.1">Input buffer (253 words) for incoming messages</li>
+                      <li pn="section-3.3.1.2-4.1.6.3.2.2">Output buffer (253 words) for outgoing messages</li>
+                      <li pn="section-3.3.1.2-4.1.6.3.2.3">Input control zone (6 half words)</li>
+                      <li pn="section-3.3.1.2-4.1.6.3.2.4">Output control zone (6 half words)</li>
+                    </ul>
+                  </li>
+                  <li pn="section-3.3.1.2-4.1.6.4">Structure:  See figure 9.</li>
+                  <li pn="section-3.3.1.2-4.1.6.5">
+                    <t indent="0" pn="section-3.3.1.2-4.1.6.5.1">Specific feature:</t>
+                    <ul spacing="normal" bare="false" indent="3" pn="section-3.3.1.2-4.1.6.5.2">
+                      <li pn="section-3.3.1.2-4.1.6.5.2.1">The input buffer is filled by the
+Handler (read from hardware) and emptied
+by the Network program</li>
+                      <li pn="section-3.3.1.2-4.1.6.5.2.2">Vice versa for the output buffer</li>
+                    </ul>
+                  </li>
+                </ul>
+              </li>
+              <li pn="section-3.3.1.2-4.2">
+                <t indent="0" pn="section-3.3.1.2-4.2.1">Connection shared pages (User-Network shared zone)</t>
+                <t indent="0" pn="section-3.3.1.2-4.2.2">General features:</t>
+                <ul spacing="normal" bare="false" indent="3" pn="section-3.3.1.2-4.2.3">
+                  <li pn="section-3.3.1.2-4.2.3.1">There are as many shared pages as connections.</li>
+                  <li pn="section-3.3.1.2-4.2.3.2">These pages shared between the network and the user
+processes constitute a communication zone for (1) passing
+the messages back and forth, and (2) exchanging control
+information, e.g., a request for establishing new
+connections.</li>
+                </ul>
+                <t indent="0" pn="section-3.3.1.2-4.2.4">Main characteristics:</t>
+                <ul spacing="normal" bare="false" indent="3" pn="section-3.3.1.2-4.2.5">
+                  <li pn="section-3.3.1.2-4.2.5.1">Location:  Disc resident</li>
+                  <li pn="section-3.3.1.2-4.2.5.2">Coupling:  Coupled to both a user process virtual space and
+the network process virtual space.</li>
+                  <li pn="section-3.3.1.2-4.2.5.3">
+                    <t indent="0" pn="section-3.3.1.2-4.2.5.3.1">Content:</t>
+                    <ul spacing="normal" bare="false" indent="3" pn="section-3.3.1.2-4.2.5.3.2">
+                      <li pn="section-3.3.1.2-4.2.5.3.2.1">Input buffer (253 words) for incoming messages</li>
+                      <li pn="section-3.3.1.2-4.2.5.3.2.2">Output buffer (253 words) for outgoing messages</li>
+                      <li pn="section-3.3.1.2-4.2.5.3.2.3">Input control zone (6 half words)</li>
+                      <li pn="section-3.3.1.2-4.2.5.3.2.4">Output control zone (6 half words)</li>
+                    </ul>
+                  </li>
+                  <li pn="section-3.3.1.2-4.2.5.4">Structure:  See figure 10.</li>
+                  <li pn="section-3.3.1.2-4.2.5.5">
+                    <t indent="0" pn="section-3.3.1.2-4.2.5.5.1">Specific feature 1:</t>
+                    <ul spacing="normal" bare="false" indent="3" pn="section-3.3.1.2-4.2.5.5.2">
+                      <li pn="section-3.3.1.2-4.2.5.5.2.1">The input buffer is filled by the
+Network and emptied by the user.</li>
+                      <li pn="section-3.3.1.2-4.2.5.5.2.2">Vice versa for the output buffer.</li>
+                    </ul>
+                  </li>
+                  <li pn="section-3.3.1.2-4.2.5.6">Specific feature 2:  The control zone corresponding to a
+primary connection shared page differs
+from that of an auxiliary connection.
+This because it is via a "primary
+connection control zone" that
+auxiliary connection establishment
+requests are transmitted to the
+Network process.</li>
+                </ul>
+              </li>
+              <li pn="section-3.3.1.2-4.3">
+                <t indent="0" pn="section-3.3.1.2-4.3.1">Working page</t>
+                <t indent="0" pn="section-3.3.1.2-4.3.2">General feature:</t>
+                <ul spacing="normal" bare="false" indent="3" pn="section-3.3.1.2-4.3.3">
+                  <li pn="section-3.3.1.2-4.3.3.1">This page allows the Network and the Handler programs to
+work independently on different messages and so contributes to
+an overlapping.  For instance, when the Handler is busy
+transmitting a message to the hardware, the Network program can
+format (leader, marking, etc.) the reset message to be shipped
+out, so that it can reinitiate the Handler as soon as it is
+free.</li>
+                </ul>
+                <t indent="0" pn="section-3.3.1.2-4.3.4">Main characteristics:</t>
+                <ul spacing="normal" bare="false" indent="3" pn="section-3.3.1.2-4.3.5">
+                  <li pn="section-3.3.1.2-4.3.5.1">Location:  Disc resident</li>
+                  <li pn="section-3.3.1.2-4.3.5.2">Coupling:  Coupled to the Network process virtual space</li>
+                  <li pn="section-3.3.1.2-4.3.5.3">
+                    <t indent="0" pn="section-3.3.1.2-4.3.5.3.1">Content:</t>
+                    <ul spacing="normal" bare="false" indent="3" pn="section-3.3.1.2-4.3.5.3.2">
+                      <li pn="section-3.3.1.2-4.3.5.3.2.1">Input buffer (253 words) for incoming messages</li>
+                      <li pn="section-3.3.1.2-4.3.5.3.2.2">Output buffer (253 words) for outgoing messages</li>
+                    </ul>
+                  </li>
+                </ul>
+                <t indent="0" pn="section-3.3.1.2-4.3.6">Remark:</t>
+                <t indent="0" pn="section-3.3.1.2-4.3.7">During reception it may happen that a user program is not ready
+to accept a new message.  In that case, to avoid clogging up
+the system, the Network stores momentarily the incoming message
+in one of the buffer of the emergency ring.  (If this ring is
+full a help routine will be invoked.)</t>
+                <t indent="0" pn="section-3.3.1.2-4.3.8">During emission all operations are synchronized with the
+RFNM[s], therefore such procedures need not be provided.  (The
+Network program allows a user to re-emit only when having
+received the RFNM of the previous transmitted message.)</t>
+              </li>
+            </ol>
+            <t indent="0" pn="section-3.3.1.2-5">[Figure 8 - Typical buffer page - see PDF file]</t>
+            <t indent="0" pn="section-3.3.1.2-6">[Figure 9 - I/O Communication page structure - see PDF file]</t>
+            <t indent="0" pn="section-3.3.1.2-7">[Figure 10 - Connection shared page structure - see PDF file]</t>
+          </section>
+        </section>
+        <section anchor="programs" numbered="true" removeInRFC="false" toc="include" pn="section-3.3.2">
+          <name slugifiedName="name-programs">Programs</name>
+          <section anchor="handler-program" numbered="true" removeInRFC="false" toc="include" pn="section-3.3.2.1">
+            <name slugifiedName="name-handler-program">Handler program</name>
+            <t indent="0" pn="section-3.3.2.1-1">General features:</t>
+            <t indent="0" pn="section-3.3.2.1-2">It is an I/O interrupt routine which drives the IMP/HOST hardware
+interface in order to transmit or receive messages.  Transmission
+and reception are carried out in a full duplex mode.</t>
+            <t indent="0" pn="section-3.3.2.1-3">Main characteristics:</t>
+            <ul spacing="normal" bare="false" indent="3" pn="section-3.3.2.1-4">
+              <li pn="section-3.3.2.1-4.1">Location:  Core resident.  The Handler is in the same memory
+zone as the operating system and can be considered
+as part of it.</li>
+              <li pn="section-3.3.2.1-4.2">
+                <t indent="0" pn="section-3.3.2.1-4.2.1">Initiation: By the IMP-HOST hardware interrupt.  This interrupt
+is triggered either:</t>
+                <ul spacing="normal" bare="false" indent="3" pn="section-3.3.2.1-4.2.2">
+                  <li pn="section-3.3.2.1-4.2.2.1">during transmission when a message word is
+completely sent to the IMP</li>
+                  <li pn="section-3.3.2.1-4.2.2.2">during reception when a message word has been
+completely received from the IMP</li>
+                  <li pn="section-3.3.2.1-4.2.2.3">during idle time when the hardware received
+either a 'start input' or 'start output' order
+from the Sigma 7 CPU.  Those orders are issued by
+the Network program for provoking interrupts back
+(consequently for indirectly initiating the
+Handler).</li>
+                </ul>
+              </li>
+              <li pn="section-3.3.2.1-4.3">
+                <t indent="0" pn="section-3.3.2.1-4.3.1">Main functions:</t>
+                <ul spacing="normal" bare="false" indent="3" pn="section-3.3.2.1-4.3.2">
+                  <li pn="section-3.3.2.1-4.3.2.1">Empties the output buffer upon transmitting
+its content (outgoing message to the IMP.
+This operation is carried out word by word
+(32 bits) and makes use of "Write" orders for
+driving the HOST-IMP hardware.</li>
+                  <li pn="section-3.3.2.1-4.3.2.2">Fills the input buffer with data received
+from HOST-IMP hardware (incoming message).
+This operation is also carried out word by
+word and makes use of "Read" orders for
+driving the HOST-IMP hardware.</li>
+                  <li pn="section-3.3.2.1-4.3.2.3">Wakes up the Network program when any of the
+previous operations is complete.</li>
+                </ul>
+              </li>
+            </ul>
+          </section>
+          <section anchor="network-program" numbered="true" removeInRFC="false" toc="include" pn="section-3.3.2.2">
+            <name slugifiedName="name-network-program">Network program</name>
+            <t indent="0" pn="section-3.3.2.2-1">General features:</t>
+            <t indent="0" pn="section-3.3.2.2-2">This program serves the user for opening/closing connections and
+transmitting/receiving messages.  It uses the Handler as an aid
+for inter-facing with the hardware.</t>
+            <t indent="0" pn="section-3.3.2.2-3">For the GORDO point of view it is a regular process and treated as
+such.</t>
+            <t indent="0" pn="section-3.3.2.2-4">Main characteristics:</t>
+            <ul spacing="normal" bare="false" indent="3" pn="section-3.3.2.2-5">
+              <li pn="section-3.3.2.2-5.1">Location:  Disc resident.  More precisely it is on disc when
+asleep and called in core when awakened by a
+program.</li>
+              <li pn="section-3.3.2.2-5.2">Initiation:  It is initiated through 'WAKE' service calls
+issued either by a user process or by the Handler.</li>
+              <li pn="section-3.3.2.2-5.3">
+                <t indent="0" pn="section-3.3.2.2-5.3.1">Main functions:</t>
+                <ul spacing="normal" bare="false" indent="3" pn="section-3.3.2.2-5.3.2">
+                  <li pn="section-3.3.2.2-5.3.2.1">Establishes/deletes outgoing connections upon
+users' requests.  For so doing it sends
+control messages (see 2.4.2) to remote
+HOST[s] in order to get links
+established/released; it then notifies back
+the users.</li>
+                  <li pn="section-3.3.2.2-5.3.2.2">Insures the processing of incoming control
+messages (transmitted over control links),
+e.g., for contributing to
+establishments/deletions of connections
+(those requested by remote HOSTS).</li>
+                  <li pn="section-3.3.2.2-5.3.2.3">Prepares transmission of outgoing messages.
+It picks up text messages from shared pages
+(the messages are stored there by users),
+formats them (adds leader, marking,
+checksum..), and passes them along to the
+Handler for transmission.</li>
+                  <li pn="section-3.3.2.2-5.3.2.4">Insures delivery of incoming messages.  It is
+the opposite of the above operation.  The
+users to which the messages should be
+delivered are identified through the leaders.</li>
+                </ul>
+              </li>
+              <li pn="section-3.3.2.2-5.4">Virtual space configuration:  See figure 11.</li>
+              <li pn="section-3.3.2.2-5.5">Specific feature:  It is integrated as an I/O process, so that
+it can access privileged instruction (RD/WD
+for indirectly initiating the Handler).</li>
+            </ul>
+            <t indent="0" pn="section-3.3.2.2-6">[Figure 11 - Network Process Virtual Space - see PDF file]</t>
+          </section>
+        </section>
+      </section>
+      <section anchor="software-procedures" numbered="true" removeInRFC="false" toc="include" pn="section-3.4">
+        <name slugifiedName="name-software-procedures">Software Procedures</name>
+        <t indent="0" pn="section-3.4-1">The detailed software procedures are given on the flowcharts attached
+with Appendix A.</t>
+        <t indent="0" pn="section-3.4-2">However, to get a quick understanding of the implementation we list
+below some typical software procedures.</t>
+        <section anchor="description-of-some-typical-sequences" numbered="true" removeInRFC="false" toc="include" pn="section-3.4.1">
+          <name slugifiedName="name-description-of-some-typical-sequences">Description of some typical sequences</name>
+          <t indent="0" pn="section-3.4.1-1">Consider some of the transactions at user's disposal (See 2.4) and
+point out the basic software procedures they imply.  For each case we
+will delineate (i) what the user program does and (ii) what the
+Network program does.</t>
+          <ol spacing="normal" type="(%c)" indent="adaptive" start="1" pn="section-3.4.1-2">
+            <li pn="section-3.4.1-2.1">
+              <t indent="0" pn="section-3.4.1-2.1.1">Open a primary link (See also 2.4.2)</t>
+              <ol spacing="normal" type="(%i)" indent="adaptive" start="1" pn="section-3.4.1-2.1.2">
+                <li pn="section-3.4.1-2.1.2.1">
+                  <t indent="0" pn="section-3.4.1-2.1.2.1.1">What the user program does[1]:</t>
+                  <ul spacing="normal" bare="false" indent="3" pn="section-3.4.1-2.1.2.1.2">
+                    <li pn="section-3.4.1-2.1.2.1.2.1">it stores in the Network mail box directory the name of
+a file, e.g., DATA;</li>
+                    <li pn="section-3.4.1-2.1.2.1.2.2">it couples the first page of this file to its virtual
+space;</li>
+                    <li pn="section-3.4.1-2.1.2.1.2.3">it stores information in this page (its job/process #,
+the remote HOST #, e.g., (i));</li>
+                    <li pn="section-3.4.1-2.1.2.1.2.4">it wakes up the Network process;</li>
+                    <li pn="section-3.4.1-2.1.2.1.2.5">it goes to sleep.</li>
+                  </ul>
+                </li>
+                <li pn="section-3.4.1-2.1.2.2">
+                  <t indent="0" pn="section-3.4.1-2.1.2.2.1">What the Network program does:</t>
+                  <ul spacing="normal" bare="false" indent="3" pn="section-3.4.1-2.1.2.2.2">
+                    <li pn="section-3.4.1-2.1.2.2.2.1">it explores the Network mail box directory and accesses
+the file DATA;</li>
+                    <li pn="section-3.4.1-2.1.2.2.2.2">it couples the first page of this file to its virtual
+space (Shared Zone, see 3.3.1.2).  Suppose this page to
+be kth in the shared zone; k is the internal connection
+#;</li>
+                    <li pn="section-3.4.1-2.1.2.2.2.3">it explores the ith slot of the new HOST table (See
+3.3.1.1 (a)) and selects the first bit = 0, e.g., the
+(alpha)th bit; alpha corresponds to the outgoing link
+#;</li>
+                    <li pn="section-3.4.1-2.1.2.2.2.4">it stores information (job/process #, remote HOST #
+(i), outgoing link # (alpha)) in the kth slot of the
+CONNECT table (See 3.3.1.2).</li>
+                    <li pn="section-3.4.1-2.1.2.2.2.5">it momentarily stores the connection # (k) in the INPUT
+LINK table.  This is carried out upon creating an entry
+in this table (Hashing the key value:  "outgoing link #
+(alpha) + remote HOST # (i) + outgoing flag".);</li>
+                    <li pn="section-3.4.1-2.1.2.2.2.6">it prepares the message text ENQ PRIM 0 0 a and formats
+a complete message in adding leader, marking, checksum,
+etc.;</li>
+                    <li pn="section-3.4.1-2.1.2.2.2.7">it checks the Handler state (bit in I/O locked page).
+If the Handler is free, it stores the 'ready to go'
+control message in the output buffer of the I/O locked
+page, initiates the Handler, and goes to sleep.  Else
+it goes to sleep.</li>
+                  </ul>
+                </li>
+              </ol>
+              <t indent="0" pn="section-3.4.1-2.1.3">After a while the Handler wakes up the Network process because it has
+received a complete message.  We suppose this message be the control
+message sent by the remote HOST for acknowledging the establishment
+of the connection.  The message text should be:</t>
+              <artwork name="" type="" align="left" alt="" pn="section-3.4.1-2.1.4"><![CDATA[
+ACK ENQ PRIM 0 0 alpha 0 0 beta
+]]></artwork>
+              <t indent="0" pn="section-3.4.1-2.1.5">where beta is the incoming link #.  (See 2.4.2)</t>
+              <t indent="0" pn="section-3.4.1-2.1.6">Let's see now what the Network program does when receiving the above
+control message:</t>
+              <ul spacing="normal" bare="false" indent="3" pn="section-3.4.1-2.1.7">
+                <li pn="section-3.4.1-2.1.7.1">it retrieves the connection # previously stored in the
+INPUT LINK table upon re-hashing the same key value
+(See above).  Also it deletes this entry;</li>
+                <li pn="section-3.4.1-2.1.7.2">it creates an entry in the INPUT LINK table for the
+incoming link.  For so doing it hashes the key value:
+"incoming link # (beta]) + remote HOST # (i) +
+"incoming flag".  In this entry it stores the HOST #
+(i), the incoming link # (beta), and connection # (k);</li>
+                <li pn="section-3.4.1-2.1.7.3">it updates the kth slot of the CONNECT table in storing
+the incoming link # (beta);</li>
+                <li pn="section-3.4.1-2.1.7.4">it turns on the 'net-user' bit in the kth shared page
+(page corresponding to the primary connection that has
+just been opened) and wakes up the user process;</li>
+                <li pn="section-3.4.1-2.1.7.5">it goes to sleep.</li>
+              </ul>
+            </li>
+            <li pn="section-3.4.1-2.2">
+              <t indent="0" pn="section-3.4.1-2.2.1">Transmit a message over primary link</t>
+              <ol spacing="normal" type="(%i)" indent="adaptive" start="1" pn="section-3.4.1-2.2.2">
+                <li pn="section-3.4.1-2.2.2.1">
+                  <t indent="0" pn="section-3.4.1-2.2.2.1.1">What the user program does[1].</t>
+                  <ul spacing="normal" bare="false" indent="3" pn="section-3.4.1-2.2.2.1.2">
+                    <li pn="section-3.4.1-2.2.2.1.2.1">it stores the message text in the output buffer of the
+primary connection shared page (see 3.3.1.2);</li>
+                    <li pn="section-3.4.1-2.2.2.1.2.2">it turns on the 'user-net' bit of this page and wakes
+up the Network process;</li>
+                    <li pn="section-3.4.1-2.2.2.1.2.3">it goes to sleep.</li>
+                  </ul>
+                </li>
+                <li pn="section-3.4.1-2.2.2.2">
+                  <t indent="0" pn="section-3.4.1-2.2.2.2.1">What the Network program does:</t>
+                  <ul spacing="normal" bare="false" indent="3" pn="section-3.4.1-2.2.2.2.2">
+                    <li pn="section-3.4.1-2.2.2.2.2.1">it looks for user request, i.e., it explores in
+sequence the connection shared pages and selects the
+one that has its 'user-net' bit turned on.  Suppose k
+be the selected page # on the shared list, K is the
+connection #;</li>
+                    <li pn="section-3.4.1-2.2.2.2.2.2">it determines the request type in testing the 'request
+bits' of the shared page k.  It finds out that it is a
+request for transmitting a message.</li>
+                    <li pn="section-3.4.1-2.2.2.2.2.3">it takes the message text from the output buffer of the
+shared page k, formats it into a complete message and
+transmits to the Handler in a very similar way as above
+(See Open a primary link).</li>
+                    <li pn="section-3.4.1-2.2.2.2.2.4">it goes to sleep.</li>
+                  </ul>
+                </li>
+              </ol>
+            </li>
+          </ol>
+          <t indent="0" pn="section-3.4.1-3">[1]  Remark:  In a first phase the user will directly write the
+network functions in his program.  Later on
+subroutines will be put at user's disposal.  These
+subroutines will be very close to those described in
+2.4.</t>
+        </section>
+      </section>
+    </section>
+  </middle>
+  <back>
+    <section anchor="flowcharts" numbered="true" removeInRFC="false" toc="include" pn="section-appendix.a">
+      <name slugifiedName="name-flowcharts">Flowcharts</name>
+      <t indent="0" pn="section-appendix.a-1">[see PDF file for flowcharts]</t>
+      <t indent="0" pn="section-appendix.a-2">[ This RFC was put into machine readable form for entry ]
+[ into the online RFC archives by Bob German 8/99 ]</t>
+    </section>
+  </back>
+</rfc>

@@ -1,0 +1,295 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" number="61" symRefs="true" tocDepth="3" tocInclude="true" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc61" rel="alternate"/>
+  <front>
+    <title>リソース共有コンピューターネットワークにおけるプロセス間通信に関するノート</title>
+    <seriesInfo name="RFC" value="61" stream="IETF"/>
+    <author fullname="Dave Walden" initials="D." surname="Walden">
+      <organization showOnFrontPage="true">Bolt Beranek and Newman</organization>
+      <address/>
+    </author>
+    <date year="1970" month="July" day="17"/>
+    <abstract pn="section-abstract">
+      <t indent="0" pn="section-abstract-1">添付のノートは、私がまだ取り組んでいる研究の草稿です。ネットワークの参加者にとって広く興味を引くものかもしれません。</t>
+    </abstract>
+  </front>
+  <middle>
+    <section anchor="introduction" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-1">
+      <name slugifiedName="name-introduction">はじめに</name>
+      <t indent="0" pn="section-unnumbered-1-1">「リソース共有コンピューターネットワークとは、自律的で独立したコンピューターシステムの集合であって、各コンピューターシステムがほかのそれぞれのコンピューターシステムのリソースをすべて利用できるように相互接続されたものと定義されます。つまり、あるコンピューターシステムで動作しているプログラムは、通常サブルーチンを呼び出すのとほぼ同じように、ほかのコンピューターシステムのリソースを呼び出せるべきです。」ネットワークのこの定義と、そのようなネットワークが望ましいことについては、RobertsとWesslerが[1]で詳しく述べています。</t>
+      <t indent="0" pn="section-unnumbered-1-2">リソース共有という実際の行為は、2つの方法で行えます。ネットワーク内のコンピューターシステムのすべての対の間で、対ごとにその場かぎりのやり方で行う方法と、ネットワーク全体にわたる体系的な標準に従って行う方法です。この論文では、リソース共有のための、ネットワーク全体にわたるシステムとして考えられるものを1つ展開します。</t>
+      <t indent="0" pn="section-unnumbered-1-3">リソースはプロセス[2]に結び付いたものと考えるのが自然であり、したがって、リソース共有の根本的な問題はプロセス間通信の問題であると見るのが自然だと私は考えています。また私は、ネットワークを介したプロセス間通信は、マルチプログラミング環境における一般的なプロセス間通信の一部分にあたる場合であるという見方を、Carr、Crocker、Cerf[3]と共有しています。</t>
+      <t indent="0" pn="section-unnumbered-1-4">これらの見方はこの研究全体に行き渡っており、その結果、研究は2部構成になりました。まず、プロセス間通信を可能にするのに特に適した機能を持つタイムシェアリングシステムのモデルを構築します。次に、これらの機能を一般化した形で容易に利用でき、それによってコンピューターネットワーク上に分散したプロセスの間でプロセス間通信ができることを示します。</t>
+      <t indent="0" pn="section-unnumbered-1-5">このノートには、多くの情報源に基づく考えが含まれています。特に影響を受けたのは、1) Bolt Beranek and Newman Inc.（BBN）のW. CrowtherとUCLAのS. CrockerによるARPAネットワーク[1][3][4]用ホストプロトコルの初期の素案、2) MIT PDP-1タイムシェアリングシステムに関するAckermanとPlummerの論文[5]、3) ARPAネットワークのホストプロトコル、メッセージ制御、ルーティングについてのBBNのR. Kahnとの議論です。このノートには独自の考えもいくらか含まれていることを願っています。これらの考えをすべて集めて、ここで説明するシステムにまとめた責任は私だけにあり、したがって、このシステムにある矛盾やバグの責任はすべて私にあります。</t>
+      <t indent="0" pn="section-unnumbered-1-6">このノートは、ARPAコンピューターネットワークのホストプロトコルに関するBBNの公式な立場を表すものではないことを強調しておかなければなりません。</t>
+    </section>
+    <section anchor="a-model-for-a-time-sharing-system" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-2">
+      <name slugifiedName="name-a-model-for-a-time-sharing-system">タイムシェアリングシステムのモデル</name>
+      <t indent="0" pn="section-unnumbered-2-1">この節では、プロセス間通信を行うのに特に適していると私が考える、タイムシェアリングシステムのモデルを説明します。このモデルタイムシェアリングシステムの基本構造は、独自のものではありません[5][9]。</t>
+      <t indent="0" pn="section-unnumbered-2-2">モデルタイムシェアリングシステムは、モニターとプロセスという2つの部分からなります。モニターはいくつかの機能を果たします。たとえば、適切なとき（プロセスが「十分な」時間を使ったときや、割り込みが発生したときなど）にプロセスからプロセスへ制御を切り替えること、コアとスワップ媒体を管理すること、あるプロセスから別のプロセスへ制御を渡すのを制御すること（つまり保護機構）、プロセスを生成すること、スリープ中のプロセスの面倒を見ることなどです。</t>
+      <t indent="0" pn="section-unnumbered-2-3">プロセスは、通常のユーザー機能（ユーザープロセス）に加えて、タイムシェアリングシステムにおいて通常はスーパーバイザーの機能と考えられている機能の大部分（システムプロセス）を果たします。典型的なシステムプロセスは、ディスクハンドラーやファイルシステムです。効率上の理由から、システムプロセスはコアに固定されていると考えると便利かもしれません。</t>
+      <t indent="0" pn="section-unnumbered-2-4">プロセスは、モニターを呼び出していくつかの機能を実行させることができます。それは、対等で自律した別のプロセスを開始すること（つまり、プログラムをロードするか、共有できるプログラムのコピーをどこかで見つけて、それを開始し、いくつかの初期パラメーターを渡すこと）、実行中のプロセスを停止すること、指定したイベントが起きるまで現在のプロセスをスリープさせること、指定したプロセスにメッセージを送信すること、指定したプロセスからのメッセージを受信できる状態になること、任意のプロセスからのメッセージを受信できる状態になること、任意のプロセスから受信できるプロセスにメッセージを送信すること、そして一意な番号を要求することです。モニターの機能は、間違いなくほかにもあるべきでしょう。自分が背負わされているモニターにこれらの機能を提供させられることを納得するのは、読者への練習問題として残しておきます。ほとんどのモニターで可能です。</t>
+      <t indent="0" pn="section-unnumbered-2-5">ここでは保護に関する考慮事項には立ち入らず、代わりに、すべてのプロセスは決して間違いを犯さない「良い」プロセスであると仮定します。このノートを読む間に念頭に置いておく保護の構造が読者に必要であれば、[5][6][7][8]で説明されている<em>能力</em>（capability）システムで十分なはずです。</t>
+      <t indent="0" pn="section-unnumbered-2-6">ここで、プロセスがモニターに実行を依頼できる、上に挙げた8つの操作を、もう少し詳しく見ていきます。</t>
+      <t indent="0" pn="section-unnumbered-2-7">START。この操作は別のプロセスを開始します。パラメーターは2つあります。ロードするプログラムを識別する何らかのものと、そのプログラムに渡すパラメーターリストです。プログラムはロードされると、決められたエントリーポイントから開始され、よく知られた何らかの方法でパラメーターリストを渡されます。このプロセスは、自分自身を停止するまで存在し続けます。</t>
+      <t indent="0" pn="section-unnumbered-2-8">HALT。この操作は、何らかのイベントが完了するまで、現在実行中のプロセスをスリープさせます。この操作のパラメーターは1つで、待つ対象のイベントです。イベントの例としては、ハードウェア割り込みの到着、別のプロセスからのメッセージの到着などがあります。プロセスは、SLEEPコマンドの次の命令から再開されます。プロセスがクォンタムを使い切った場合を除き、モニターが一方的にプロセスをスリープさせることは決してありません。</t>
+      <t indent="0" pn="section-unnumbered-2-9">RECEIVE。この操作は、別のプロセスがこのプロセスにメッセージを送信できるようにします。この操作のパラメーターは4つあります。メッセージを待つポート（下で定義します）、メッセージを受け付ける送信元のポート、メッセージの受信に使えるバッファーの指定、そして伝送が完了したときの移行先の位置です。[言い換えれば、割り込み位置です。任意のメッセージポートを使って、割り込みやイベントチャネルなどを実現できます。何を求めるかはユーザーがプログラムします。]</t>
+      <t indent="0" pn="section-unnumbered-2-10">SEND。この操作は、ほかのプロセスにメッセージを送信します。[プロセスが自分自身にメッセージを送信することもできるだろうと思います。]パラメーターは4つあります。メッセージの送信先のポート、メッセージの送信元のポート、メッセージ、そして伝送が完了したときの移行先の位置です。</t>
+      <t indent="0" pn="section-unnumbered-2-11">RECEIVE ANY。この操作は、任意のプロセスがこのプロセスにメッセージを送信できるようにします。この操作のパラメーターは4つあります。メッセージを待つポート、メッセージの受信に使えるバッファー、メッセージを受信したときの移行先の位置、そしてメッセージを送信したポートを記録できる位置です。</t>
+      <t indent="0" pn="section-unnumbered-2-12">SEND FROM ANY。この操作は、任意のプロセスからのメッセージを受信できるプロセスに、プロセスがメッセージを送信できるようにします。パラメーターはSENDと同じ4つです。この操作が必要な理由は、あとで説明します。</t>
+      <t indent="0" pn="section-unnumbered-2-13">UNIQUE。この操作は、モニターから一意な番号を取得します。</t>
+      <t indent="0" pn="section-unnumbered-2-14"><em>ポート</em>とは、プロセスへの、またはプロセスからの特定のデータ経路です。すべてのポートには一意な番号が結び付けられており、その番号でポートを識別します。ポートは、次のようにして、あるプロセスから別のプロセスへメッセージを伝送するのに使われます。通信したい2つのプロセスAとBを考えます。プロセスAは、ポートMからのRECEIVEをポートNで実行します。プロセスBは、ポートMからポートNへのSENDを実行します。モニターはポート番号を突き合わせ、メッセージをプロセスBからプロセスAへ転送します。バッファーがプロセスBからすべて送り出されるとすぐに、プロセスBはSEND操作で指定した位置から再開されます。メッセージがプロセスAですべて受信されるとすぐに、プロセスAはRECEIVE操作で指定した位置から再開されます。ほかのプロセスと通信するための正しいポート番号をプロセスがどのようにして手に入れるかは、モニターの関知するところではありません。この問題はプロセスに任されています。</t>
+      <t indent="0" pn="section-unnumbered-2-15">例を挙げます。モデルタイムシェアリングシステムが、いくつかのプロセスが常に動作しているように初期化されているとします。さらに、これらの常駐プロセスは、誰もが知っていて恒久的に割り当てられたポートをいくつか持っています。[あるいは、恒久的に知られたポートは1つだけで、それは、常駐プロセスとウェルノウンポートの対応表を保持するディレクトリープロセスのものかもしれません。]常に動作しているプロセスのうちの2つが、ロガープロセスとテレタイプスキャナープロセスであるとします。テレタイプスキャナープロセスは、最初に動作を始めると、ハードウェアのテレタイプスキャナーからの割り込みを待って自分自身をスリープさせます。ロガープロセスは最初に、ウェルノウンで恒久的なSENDポートとRECEIVEポートを介してテレタイプスキャナープロセスから届くメッセージを待って、自分自身をスリープさせます。テレタイプスキャナープロセスは、テレタイプ番号を添字とする表を保持しており、各エントリーには、そのテレタイプからの文字の送信先となるポートと、そのテレタイプ宛ての文字を受信するポートが入っています。文字が到着し（テレタイプスキャナープロセスを起こします）、プロセスがそのテレタイプのエントリーを持っていない場合、プロセスはモニターから（UNIQUEを介して）一意な番号の対を取得し、ロガープロセスがRECEIVEを保留していることがわかっているポートを使って、この番号の対を含むメッセージをロガープロセスに送信します。[実際には、スキャナープロセスは、ポート番号の対が一度にエグゼクティブの1つのコピーにしか渡されないかぎり、特定のテレタイプに対して常に同じポート番号の対を使うこともできます。]スキャナープロセスはまた、その番号の対をテレタイプの表に記入し、その文字と、このテレタイプからの以後のすべての文字を、2番目の番号のポートから1番目の番号のポートへ送信します。スキャナープロセスはおそらく、テレタイプ出力に使ってもらうための一意な番号の2つ目の対もロガープロセスに渡し、これらの番号を使ってRECEIVEを行います。ロガープロセスは、スキャナープロセスからメッセージを受信すると、SDS 940 TSS[12]のユーザーがエグゼクティブと呼んでいるもの（ファイルディレクトリーを印字し、ほかのテレタイプに誰がいるかを教え、サブシステムを実行するなどのプログラム）のコピーを起動し、このエグゼクティブのコピーにポート番号を渡します。これにより、このエグゼクティブプロセスも、これらのポートを使ってテレタイプへの入出力を行えます。ロガープロセスは、ユーザーからジョブ番号とパスワードを得たい場合、ポート番号をエグゼクティブに渡す前に、それを一時的に使ってユーザーと通信できます。</t>
+      <t indent="0" pn="section-unnumbered-2-16"><em>ポート番号</em>は、プロセスの間で頻繁に受け渡されます。それよりまれに、ポートが別のプロセスに譲渡されることがあります。あるプロセスが<em>ポート</em>をほかのプロセスに譲渡したら、最初のプロセスがそのポートをもう使わないことがきわめて重要です。これを強制する機構を追加することもできます。[8]の保護オブジェクトシステムは、そのような機構の1つです。[もちろん、保護オブジェクトシステムを利用できるなら、伝送を行う前に2つのポート番号を指定する必要は実際にはありません。プロセスが既存のRECEIVEポート番号を知っているという事実は、そのプロセスがそのポートへ送信する権利を持つことの一応の証拠です。そうなると、RECEIVEポートとRECEIVE ANYポートの違いは、特定のポート番号のコピーがいくつ配られたかだけで決まります。ネットワーク内の自律したタイムシェアリングシステムのすべてがこの保護機構を採用すると仮定できるのであれば、この方法に基づくシステムは、ここで説明するシステムよりも明らかに望ましいでしょう。この仮定ができないのであれば、両方のポート番号を要求するほうが現実的と思われます。]</t>
+      <t indent="0" pn="section-unnumbered-2-17">モニターのどこかに、プロセスおよび再開位置と結び付けたポート番号の表がなければならないことに注意してください。この表のエントリーは、SENDとRECEIVEの突き合わせが成立するたびに消去されます。また、プロセスが動作しており（スリープ中かもしれません）、RECEIVE ANYを保留しているなら、その受信ポート番号を知っている任意のプロセスが、ロガーなどを一切経由せずにそのプロセスと対話できることにも注意してください。これはローカルのタイムシェアリングシステムの中では明らかに不可欠であり、リソース共有という理想に到達しようとするなら、より一般的なネットワークでも非常に有用と思われます。</t>
+      <t indent="0" pn="section-unnumbered-2-18">SENDが実行されても、対応するRECEIVEが実行されるまでは何も起こりません。適切なRECEIVEがある程度の時間実行されなければ、しばらくしてSENDはタイムアウトし、SENDしているプロセスに通知されます。RECEIVEが実行されたのに、対応するSENDが長い間行われなければ、RECEIVEはタイムアウトし、RECEIVEしているプロセスに通知されます。</t>
+      <t indent="0" pn="section-unnumbered-2-19">RECEIVE ANYは決してタイムアウトしませんが、取り消すことはできます。SEND FROM ANYメッセージは常にただちに送信され、適切な受信者が存在しなければ破棄されます。エラーメッセージは返されず、確認応答を行うとしても、それはプロセスに任されています。SENDとRECEIVEを突き合わせる表があふれた場合、さらにSENDまたはRECEIVEを発行したプロセスには、そのSENDまたはRECEIVEがタイムアウトしたときとまったく同じように通知されます。</t>
+      <t indent="0" pn="section-unnumbered-2-20">一般に、ウェルノウンで恒久的に割り当てられたポートは、RECEIVE ANYとSEND FROM ANYを介して使われます。恒久的なポートは、プロセスを始動させるために使われることがほとんどであり、したがって、それを介して送信されるデータはわずかです。</t>
+      <t indent="0" pn="section-unnumbered-2-21">さらにもう1つ例を挙げます。今度はFORTRANコンパイラーの使用の実演です。ユーザーがテレタイプの前に座ってエグゼクティブに接続されるまでの様子は、すでに説明しました。そこから先を続けます。ユーザーは、SENDとRECEIVEを行っているエグゼクティブとの間で入出力をしています。やがてユーザーがRUN FORTRANと打ち込むと、エグゼクティブはモニターにFORTRANコンパイラーのコピーを起動するよう依頼し、エグゼクティブがテレタイプとの対話に使っていた2つのポートを、起動時のパラメーターとしてFORTRANに渡します。FORTRANはもちろんこれらのパラメーターを期待しており、これらのポートに対してSENDとRECEIVEを行って、ユーザーがどの入力ファイルと出力ファイルを使いたいのかを調べます。FORTRANはユーザーにINPUT FILE?と印字し、ユーザーはF001と応答します。続いてFORTRANは、何かすることができるのを待ってスリープしているファイルシステムプロセスにメッセージを送信します。このメッセージはウェルノウンポートを介して送信され、F001を入力用に開くようファイルシステムに依頼します。メッセージには、ファイルシステムプロセスが返信の送信に使えるポートの対も含まれています。ファイルシステムはF001を検索して入力用に開き、オープンファイル表にいくつかのエントリーを作り、FORTRANがそのファイルを読むのに使えるポートを含むメッセージをFORTRANに送り返します。出力ファイルについても同じ手順をたどります。コンパイルが完了すると、FORTRANは、FORTRANからのメッセージを待ってスリープしていたエグゼクティブにテレタイプのポート番号を返し、それからFORTRANは自分自身を停止します。ファイルシステムプロセスは、ほかにすることがなくなるとスリープに戻ります。</t>
+      <t indent="0" pn="section-unnumbered-2-22">[読者はもう気づいているはずですが、私は、別のユーザーがプログラムを使いたいと思うたびに、新しいプロセス（プログラムの概念上の新しいコピーからなるもの）が起動されると考えるのを好みません。むしろ私は、プログラムを単一のプロセスと考えるのを好みます。そのプロセスは、自分がほかの多くのプロセスから同時に使われていることを知っており、意識的にユーザーの間で多重化を行うか、手が回るようになるまでユーザーへのサービスを遅らせます。]</t>
+      <t indent="0" pn="section-unnumbered-2-23">ここでも、ファイルシステムプロセスは、ファイルシステムのユーザーが使い終えたポート番号を返すようにさせられるなら、少数のポート番号の集まりを保持して何度も繰り返し使うことができます。もちろん、このポート番号の集まりがやがて少しずつ失われてなくなったときには、ファイルシステムはモニターから新しい一意な番号をいくつか取得できます。</t>
+      <t indent="0" pn="section-unnumbered-2-24">2つのプロセスが通信したいときには、プロセス自身がコネクションを確立し、互いに都合のよい方法で自由にそれを行えることに注意してください。たとえば、ポート番号を交換することもできますし、一方のプロセスがすべてのポート番号を選んで、どれを使うかを他方のプロセスに指示することもできます。もちろん、タイムシェアリングシステムの個々の実装では、システムの構築者が、プロセスによるSENDとRECEIVEの実行を制限することを選ぶかもしれませんし、ポート番号の自由な受け渡しを禁止して、代わりにモニター（またはほかの何らかの特別なプログラム）を呼び出してこれらの機能を実行させることを要求するかもしれません。</t>
+      <t indent="0" pn="section-unnumbered-2-25">このシステムでは、受信側がRECEIVEを実行するまで、あるプロセスからのSENDを決して開始しないという単純な方法で、フロー制御を提供しています。もちろん、プロセスが送信をやめるよう提案したり、領域を割り当てるよう提案したりするプロセス間メッセージをやり取りしてもかまいません。</t>
+    </section>
+    <section anchor="interprocess-communication-between-remote-process" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-3">
+      <name slugifiedName="name-interprocess-communication-between-remote-process">遠隔プロセス間のプロセス間通信</name>
+      <t indent="0" pn="section-unnumbered-3-1">前の節で説明したシステムは、たとえばコンピューターネットワークの中のように、地理的に異なる場所にあるプロセスの間でのプロセス間通信ができるよう、容易に一般化できます。</t>
+      <t indent="0" pn="section-unnumbered-3-2">まず、星形の各頂点に分散したプロセスという単純な構成を考えます。星形の各頂点には、自律したタイムシェアリングシステムがあります。星形の中心には、ネットワークコントローラーと呼ばれる、かなり大きくて高機能なコンピューターシステムがあります。この中心のシステムではプロセスは動作できず、むしろ、ネットワーク内の各タイムシェアリングシステムのモニターを拡張したものと考えるべきです。</t>
+      <t indent="0" pn="section-unnumbered-3-3">ネットワークコントローラーがSEND、RECEIVE、SEND FROM ANY、RECEIVE ANY、UNIQUEの各操作を実行でき、ネットワーク内のすべてのタイムシェアリングシステムのすべてのモニターが、これらの操作を自分では実行せず、代わりに実行するようネットワークコントローラーに依頼するなら、遠隔プロセス間のプロセス間通信の問題が解決したことは、読者には明らかなはずです。これ以上変更することはありません。</t>
+      <t indent="0" pn="section-unnumbered-3-4">ネットワークコントローラーの存在を仮定してもすべてがそのまま動作する理由は、ネットワークコントローラーが、どのRECEIVEが実行され、どのSENDが実行されたかを記録しておき、モデルタイムシェアリングシステムでモニターが行っていたのとまったく同じように、それらを突き合わせられるからです。ネットワーク全体にわたるポート番号付けの方式も可能であり、その場合、特定のポートが特定の時点でどこに（つまり、どのサイトに）あるかをネットワークコントローラーが把握します。</t>
+      <t indent="0" pn="section-unnumbered-3-5">次に、共通の中心点がなく、ネットワークコントローラーが果たす機能をネットワークのノードの間に分散させる必要がある、より複雑なネットワークを考えます。この節の残りでは、星形のネットワークコントローラーが果たす機能を、多数のネットワークサイトの間に効率よく都合よく分散させ、それでもなお遠隔プロセス間の一般的なプロセス間通信を可能にできることを示します。</t>
+      <t indent="0" pn="section-unnumbered-3-6">上で説明した4つのSEND/RECEIVE操作のそれぞれには、分散ネットワークで使えるようにするための変更をいくらか加えなければなりません。RECEIVEには、そのRECEIVEの送信先となるサイトを指定するパラメーターを追加します。SEND FROM ANYとSENDには、SENDの送信先のサイトを追加しますが、これは通常はローカルサイトです。RECEIVEとRECEIVE ANYのどちらにも、受信したメッセージの送信元サイトを取得するための仕組みを追加します。こうして、RECEIVEが実行されると、そのRECEIVEは指定されたサイトに送信されます。それは遠隔サイトかもしれません。それと並行して、SENDが同じサイトに送信されます。それは通常、SENDを実行するプロセスのローカルサイトです。ランデブーサイトと呼ばれるこのサイトで、RECEIVEは適切なSENDと突き合わされ、RECEIVEが来た元のサイトへのメッセージの伝送が許可されます。</t>
+      <t indent="0" pn="section-unnumbered-3-7">RECEIVE ANYは発信元のサイトを決して離れません。そこにSEND FROM ANYが必要な理由があります。RECEIVE ANYポートにメッセージを送信でき、しかもそのメッセージが送信側サイトでRECEIVEを待ってブロックされないようにできなければなりません。もちろん、SEND/RECEIVEのランデブーがRECEIVE側のサイトで行われるようにシステムを構築して、SEND FROM ANY操作をなくすこともできるでしょう。しかし私の判断では、通常のSENDの伝送を送信元サイトでブロックできることは、複雑さが増すことを補って余りあります。</t>
+      <t indent="0" pn="section-unnumbered-3-8">各サイトのどこかに、ランデブーテーブルが保持されます。この表には、そのサイトで受信された、まだ突き合わされていないSENDまたはRECEIVEごとのエントリーと、そのサイトで発行されたすべてのRECEIVE ANYのエントリーが含まれます。突き合わされたSEND/RECEIVEの対は、突き合わせが成立するとすぐに、あるいは伝送が完了したときに、表から消去されます。モデルタイムシェアリングシステムで保持されていた同様の表と同じく、SENDとRECEIVEのエントリーは、突き合わされないまま長くなりすぎるとタイムアウトし、発信者に通知されます。RECEIVE ANYのエントリーは、それを満たすメッセージが到着したときに表から消去されます。</t>
+      <t indent="0" pn="section-unnumbered-3-9">ネットワークコントローラーの機能を分散させるために必要な最後の変更は、各サイトに一意な番号の一部を与えて、そのサイトのUNIQUE操作で配布させることです。この話題については、あとでさらに論じます。</t>
+      <t indent="0" pn="section-unnumbered-3-10">分散ネットワークコントローラーがどのように動作するかを読者に明確にするために、例を示します。どのプロセスがポート番号を選ぶかといった詳細は例示にすぎず、システムの一部として規定された標準ではありません。</t>
+      <t indent="0" pn="section-unnumbered-3-11">ネットワークにKとLという2つのサイトがあるとします。サイトKのプロセスAが、サイトLのプロセスBと通信したいとします。プロセスBは、ポートMでRECEIVE ANYを保留しています。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-3-12"><![CDATA[
+      SITE K              SITE L
+    ________            ________
+   /        \          /        \
+  /          \        /          \
+ /            \      /            \
+|  Process A   |    |   Process B  |
+|              |    |              |
+|              |    |              |
+ \            /      \            /
+  \          /        \   port M /
+   \________/          \____^___/
+                            |
+                        RECEIVE ANY
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-3-13">プロセスAは、幸いにもサイトLにポートMが存在することを知っており、SEND FROM ANY操作を使って、ポートNからポートMへメッセージを送信します。このメッセージには、2つのポート番号と、プロセスBがプロセスA宛てのメッセージをポートQからポートPへSENDするようにという指示が含まれています。このメッセージには、メッセージのSENDポートNとともに、サイトKのサイト番号が付加されます。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-3-14"><![CDATA[
+      SITE K                        SITE L
+    ________                      ________
+   /        \                    /        \
+  /          \                  /          \
+ /            \                /            \
+|  Process A   |              |   Process B  |
+|              |              |              |
+|              |              |              |
+ \            /                \            /
+  \  port N  /--->SEND FROM --->\  port M  /
+   \________/       ANY          \________/
+
+              to port M, site L
+              containing K, N, P, & Q
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-3-15">プロセスAは次に、ポートQからのRECEIVEをポートPで実行します。プロセスAは、ランデブーサイトとしてサイトLを指定します。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-3-16"><![CDATA[
+      SITE K                         SITE L
+    ________                 R    ________
+   /        \                e   /        \
+  /          \               n T/          \
+ /            \              d a            \
+|              |             e b  Process B |
+|  Process A   |             z l            |
+|              |             v e            |
+ \            /              o \            /
+  \  port P  /  RECEIVE ---> u  \          /
+   \________/   MESSAGE      s   \________/
+
+                  to site L
+                  containing P, Q, & K
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-3-17">RECEIVEメッセージがサイトKからサイトLへ送信され、サイトLのランデブーテーブルに登録されます。別のある時点で、プロセスBは、サイトLをランデブーサイトとして指定して、ポートQからポートPへのSENDを実行します。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-3-18"><![CDATA[
+      SITE K                         SITE L
+    ________                 R    ________
+   /        \                e   /        \
+  /          \               n T/          \
+ /            \              d a            \
+|              |             e b  Process B |
+|  Process A   |             z l            |
+|              |             v e            |
+ \            /              o \            /
+  \  port P  /               u <--- port Q /
+   \________/    SEND        s   \________/
+                  to site L
+                  containing P & Q
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-3-19">ランデブーが成立し、ランデブーテーブルのエントリーが消去され、サイトKのポートPへの伝送が行われます。受信プロセスへの参考として、SENDサイトの番号（そして場合によってはSENDポート番号）が、伝送されるメッセージに付加されます。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-3-20"><![CDATA[
+      SITE K                                SITE L
+    ________                              ________
+   /        \                            /        \
+  /          \                          /          \
+ /            \                        /            \
+|   Process A  |                      |  Process B   |
+|              |                      |              |
+|              |                      |              |
+ \  port P    /                        \  port Q    /
+  \          / <---- transmission <---- \          /
+   \________/    to port T, site K       \________/
+                  containing data and L
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-3-21">プロセスBは同時に、ポートNからのRECEIVEをポートMで実行したいと思うかもしれません。</t>
+      <t indent="0" pn="section-unnumbered-3-22">このシステムには、サイト間を移動する重要な制御メッセージ、つまり[3]でホスト間プロトコルメッセージと呼ばれている種類のメッセージが、1つしかないことに注意してください。その制御メッセージはRECEIVEメッセージです。サイト間の制御メッセージとして考えられるものは、ほかに2つあります。RECEIVEまたはSENDがタイムアウトしたときに発信元サイトへ送るエラーメッセージと、ランデブーサイトがSENDサイトでないというまれな場合のSENDメッセージです。</t>
+      <t indent="0" pn="section-unnumbered-3-23">もちろん、ポート間のメッセージの標準フォーマットもなければなりません。たとえば、次のようなものです。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-3-24"><![CDATA[
++-----------------+  +-----------------+  +-----------------+
+| rendezvous site |  | destination site|  |  source site    |
++-----------------+  +-----------------+  +-----------------+
+| RECEIVE port    |  | RECEIVE port    |  |  RECEIVE port   |
++-----------------+  +-----------------+  +-----------------+
+| SEND port       |  | SEND port       |  |   SEND port     |
++-----------------+  +-----------------+  +-----------------+
+|                 |  | source port     |  |                 |
+|                 |  +-----------------+  |                 |
+|                 |  |                 |  |                 |
+|                 |  |                 |  |                 |
+|                 |  |                 |  |                 |
+|                 |  |                 |  |                 |
+|                 |  |                 |  |                 |
+|     data        |  |      data       |  |     data        |
+|                 |  |                 |  |                 |
+|                 |  |                 |  |                 |
+|                 |  |                 |  |                 |
+|                 |  |                 |  |                 |
+|                 |  |                 |  |                 |
+|                 |  |                 |  |                 |
++-----------------+  +-----------------+  +-----------------+
+   transmitted           transmitted          received
+   by SEND               by Network           by RECEIVE
+   process               Controller           process
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-3-25">注: SEND FROM ANYメッセージの場合、ランデブーサイトは宛先サイトです。</t>
+      <t indent="0" pn="section-unnumbered-3-26">モデルタイムシェアリングシステムでは、プロセスからプロセスへポートを渡すことができました。これは、分散ネットワークコントローラーでも可能です。[ポートを渡すことの有用性に納得できない読者は、[11]の再接続に関する節を読んでください。]</t>
+      <t indent="0" pn="section-unnumbered-3-27">あるプロセスから別のプロセスへメッセージを送信するには、ポートNからポートMへのSENDと、ポートNからのポートMでのRECEIVEが、通常はSENDサイトでランデブーしなければならないことを思い出してください。どちらのプロセスも、ランデブーサイトがどこであると考えているかを記録しておき、そのサイトを適切な操作のパラメーターとして与えます。RECEIVEプロセスはそれがSENDサイトであると考えており、SENDプロセスも通常はそれがSENDサイトであると考えています。SENDとRECEIVEがランデブーすると、伝送はRECEIVEの送信元へ送られ、ランデブーテーブルのエントリーは消去されて、NからMへのその後の伝送のたびに改めて設定しなければならないので、RECEIVEポートを移動するのは簡単です。プロセスがポート番号とランデブーサイト番号の両方をほかのサイトの新しいプロセスに送信し、そのプロセスが、これらの同じ古いポート番号とランデブーサイトの指定を使ってRECEIVEを実行すれば、SENDする側は、RECEIVEする側が移動したことにまったく気づきません。SENDポートを移動するのは、それより少し難しくなります。しかし移動する場合には、SENDに使われてきたポート番号の対と元のランデブーサイト番号を、新しいサイトに渡します。新しいSENDサイトのプロセスは、新しいサイトからの最初のSENDで、古いランデブーサイトを指定します。RECEIVEプロセスも、ランデブーサイトは古いサイトであるとまだ考えているので、SENDとRECEIVEは古いサイトで出会います。両者が出会うと、そのサイトの表のエントリーは消去され、SENDメッセージのランデブーサイト番号は、そのSENDメッセージを発信したサイトに変更され、SENDメッセージとRECEIVEメッセージの両方が、最初からそこが宛先であったかのように新しいSENDサイトへ送信されます。その後、SENDとRECEIVEは新しいランデブーサイトで再び出会い、ポートがまったく移動しなかったかのように伝送を続けられます。すべての伝送には送信元サイト番号が含まれているので、以後のRECEIVEは新しいランデブーサイトへ送信されます。この特別な操作を行わなければならないことは、SENDメッセージを発信していないサイトでSENDメッセージが受信されることからわかります。すべてがこれほど簡単に変更できるのは、かつてARPAネットワーク用に提案された再接続方式[10][11]のように、切断して移動させるべき恒久的なコネクションが存在しないからです。つまり、ここで説明するシステムでは、コネクションはつかの間しか存在せず、したがって、ある時点でたまたま互いのポート番号を知っていて、それぞれがどこにいるかの手がかりをいくらか持っている任意のプロセスの対の間で、作り直すことができます。</t>
+      <t indent="0" pn="section-unnumbered-3-28">もちろん、これらはすべて、移動の可能性と新しいサイト番号を知らせるメッセージをプロセスがやり取りすることによっても実現できたでしょう。</t>
+    </section>
+  </middle>
+  <back>
+    <references anchor="references" pn="section-unnumbered-4">
+      <name slugifiedName="name-references">参考文献</name>
+      <reference anchor="ref-1" quoteTitle="true" derivedAnchor="1">
+        <front>
+          <title>Computer Network Development to achieve Resource Sharing</title>
+          <author fullname="L. Roberts" initials="L." surname="Roberts"/>
+          <author fullname="B. Wessler" initials="B." surname="Wessler"/>
+        </front>
+        <refcontent>Proceedings 1970 SJCC</refcontent>
+      </reference>
+      <reference anchor="ref-2" quoteTitle="true" derivedAnchor="2">
+        <front>
+          <title>Structure of the MULTICS Supervisor</title>
+          <author fullname="V. Vyssotsky" initials="V." surname="Vyssotsky"/>
+          <author fullname="F. F. Corbato" initials="F. F." surname="Corbato"/>
+          <author fullname="R. Graham" initials="R." surname="Graham"/>
+        </front>
+        <refcontent>Proceedings 1965 FJCC</refcontent>
+      </reference>
+      <reference anchor="ref-3" quoteTitle="true" derivedAnchor="3">
+        <front>
+          <title>Host/Host Communication Protocol in the ARPA Network</title>
+          <author fullname="C. Carr" initials="C." surname="Carr"/>
+          <author fullname="S. Crocker" initials="S." surname="Crocker"/>
+          <author fullname="V. Cerf" initials="V." surname="Cerf"/>
+        </front>
+        <refcontent>Proceedings 1970 SJCC</refcontent>
+      </reference>
+      <reference anchor="ref-4" quoteTitle="true" derivedAnchor="4">
+        <front>
+          <title>The Interface Message Processor for the ARPA Computer Network</title>
+          <author fullname="F. Heart" initials="F." surname="Heart"/>
+          <author><organization showOnFrontPage="true">et al</organization></author>
+        </front>
+        <refcontent>Proceedings 1970 SJCC</refcontent>
+      </reference>
+      <reference anchor="ref-5" quoteTitle="true" derivedAnchor="5">
+        <front>
+          <title>An Implementation of Multi-processing Computer System</title>
+          <author fullname="W. Ackerman" initials="W." surname="Ackerman"/>
+          <author fullname="W. Plummer" initials="W." surname="Plummer"/>
+        </front>
+        <refcontent>Proceedings Gatlinburg Symposium on Operating System Principles</refcontent>
+      </reference>
+      <reference anchor="ref-6" quoteTitle="true" derivedAnchor="6">
+        <front>
+          <title>Programming Semantics for Multiprogramming Computation</title>
+          <author fullname="J. Dennis" initials="J." surname="Dennis"/>
+          <author fullname="E. Van Horn" initials="E." surname="Van Horn"/>
+        </front>
+        <refcontent>Proceedings of the San Dimes Conference on Programming Language and Pragmatics</refcontent>
+      </reference>
+      <reference anchor="ref-7" quoteTitle="true" derivedAnchor="7">
+        <front>
+          <title>Dynamic Protection Structures</title>
+          <author fullname="B. Lampson" initials="B." surname="Lampson"/>
+        </front>
+        <refcontent>Proceedings FJCC 1969</refcontent>
+      </reference>
+      <reference anchor="ref-8" quoteTitle="true" derivedAnchor="8">
+        <front>
+          <title>An Overview of the CAL Time-Sharing System</title>
+          <author fullname="B. Lampson" initials="B." surname="Lampson"/>
+        </front>
+        <refcontent>Computer Center, University of Calif., Berkeley</refcontent>
+      </reference>
+      <reference anchor="ref-9" quoteTitle="true" derivedAnchor="9">
+        <front>
+          <title>The Nucleus of a Multiprogramming System</title>
+          <author fullname="P. Hansen" initials="P." surname="Hansen"/>
+        </front>
+        <refcontent>CACM, April 1970</refcontent>
+      </reference>
+      <reference anchor="ref-10" quoteTitle="true" derivedAnchor="10">
+        <front>
+          <title>ARPA Network Working Group Note #36</title>
+          <author fullname="S. Crocker" initials="S." surname="Crocker"/>
+        </front>
+      </reference>
+      <reference anchor="ref-11" quoteTitle="true" derivedAnchor="11">
+        <front>
+          <title>ARPA Network Working Group Note #48</title>
+          <author fullname="J. Postel" initials="J." surname="Postel"/>
+          <author fullname="S. Crocker" initials="S." surname="Crocker"/>
+        </front>
+      </reference>
+      <reference anchor="ref-12" quoteTitle="true" derivedAnchor="12">
+        <front>
+          <title>940 Lectures</title>
+          <author fullname="B. Lampson" initials="B." surname="Lampson"/>
+        </front>
+      </reference>
+    </references>
+    <section anchor="appendix-an-application" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-5">
+      <name slugifiedName="name-appendix-an-application">付録: 適用例</name>
+      <t indent="0" pn="section-unnumbered-5-1">リソース共有コンピューターネットワークは、現在のところ、前述のARPAネットワーク1つしか存在しません。この付録では、このノートで説明したシステムをARPAネットワークに適用できることを示したいと思います。ARPAネットワーク内のプロセス間通信については、かなりの量の成果が存在します。この成果は、ほぼ別個のいくつかの部分からなります。ホスト/IMPプロトコル、IMP/IMPプロトコル、そしてホスト間プロトコルです。以下の議論では、この成果についての知識を前提とします。[参考文献[1][3][4][10][11]、Specifications for the Inter-connection of a Host to an IMP、BBN Report No. 1822、およびARPAネットワークワーキンググループノート#37、38、39、42、44、46、47、48、49、50、54、55、56、57、56、59を参照してください。]</t>
+      <t indent="0" pn="section-unnumbered-5-2">ARPAネットワークでは、あるサイトから別のサイトへビットを正しく伝送する責任は、IMPだけが負っています。プロセス間のコネクションを確立する責任は、ホストだけが負っています。フロー制御とメッセージの順序付けには、ホストとIMPの両方が関与し、少しずつ責任を負っています。私が説明したプロセス間通信システムを適用すると、責任の割り当てはこれとは違ったものになります。IMPは引き続き、あるサイトから別のサイトへビットを正しく運びますが、ネットワークコントローラーもIMPの中に置かれます。そしてフロー制御は、IMPが提供する機構を使うことはあるかもしれませんが、ホストで動作するプロセスに完全に委ねられます。</t>
+      <t indent="0" pn="section-unnumbered-5-3">IMPは、SEND、RECEIVE、SEND FROM ANY、RECEIVE ANY、UNIQUEの各操作を、少し変更した形でホストに提供し、また、必要な場合のSENDポートの移動を含めて、ランデブーテーブルを維持します。</t>
+      <t indent="0" pn="section-unnumbered-5-4">5つの操作をもう一度順にたどるのが、おそらく最も簡単でしょう。</t>
+      <t indent="0" pn="section-unnumbered-5-5">SEND。ホストはIMPに、SENDポート番号、RECEIVEポート番号、ランデブーサイト、およびバッファーの指定=20（たとえば、開始と終了、先頭と長さ）を与えます。SENDはランデブーサイトに送信されます。それは通常はローカルサイトです。対応するRECEIVEが到着すると、到着したばかりの受信メッセージのRECEIVEポートがホストに通知されます。SENDしているプロセスを識別するにはこのポート番号で十分ですが、個々のタイムシェアリングシステムは、このポート番号を内部で使えるプロセス識別子に対応付ける内部の表を保持しなければならないかもしれません。同時にIMPは、データバッファーの特定のチャンクをホストに要求し始めます。これらのチャンクは、IMPのRFNM制御が許すのに応じて宛先へ送り出されます。RFNMがあまりに長い間受信されず、メッセージがネットワーク内で失われたことがうかがえる場合、ホストは同じデータのチャンクを再び要求されますが[これにより、役に立つことがあるならば、IMPネットワークがメッセージを完全に捨ててしまうこともできます]、ホストにはこの時点で伝送を中止するという選択肢があります。伝送が行われている間も、ホストは、ほかのSENDを含むほかの操作を実行するようIMPに依頼できます。すでに伝送の最中にあるポートの対に対する2つ目のSENDは記録され、最初の伝送が完了するとすぐに、そのSENDが有効になります。同一の3つ目のSENDを行うと、ホストにエラーメッセージが返されます。SENDがタイムアウトした場合もエラーが返されます。</t>
+      <t indent="0" pn="section-unnumbered-5-6">RECEIVE。ホストはIMPに、SENDポート、RECEIVEポート、ランデブーサイト、およびバッファーの記述を与えます。RECEIVEメッセージはランデブーサイトに送信されます。伝送のチャンクがRECEIVEポート宛てに到着すると、それらは、RECEIVEポート番号（そしておそらくSENDポート番号）と、入力バッファーのどこにデータを置くべきかをホストに示す指示とともに、ホストに渡されます。SENDバッファーの最後の部分がホストに渡されるときには、それとわかる印が付けられ、ホストはそれを検出できます。同じポートの対に対する2つ目のRECEIVEは許可されます。3つ目を行うと、ホストにエラーメッセージが返されます。この段落と前の段落で説明した機構により、プロセスの対は常に、進行中の伝送と保留中の次の伝送の両方を持つことができます。したがって、効率は失われません。その一方で、それぞれの伝送の前には、指定されたバッファーへのRECEIVEが先行しなければならず、これによって完全なフロー制御が提供されます。（RECEIVEメッセージが、ネットワークを横断してランデブーサイトへ向かう間に、ネットワークの帯域幅の一部を割り当てることも考えられます。）</t>
+      <t indent="0" pn="section-unnumbered-5-7">RECEIVE ANY。ホストはIMPに、RECEIVEポートとバッファー記述子を与えます。これはRECEIVEと同じように動作しますが、ローカルサイトをランデブーサイトと見なします。</t>
+      <t indent="0" pn="section-unnumbered-5-8">SEND FROM ANY。ホストはIMPに、RECEIVEポートとSENDポート、宛先サイト、およびバッファー記述子を与えます。IMPは、できるかぎり速くバッファーを要求して伝送します。存在しないポートに対するSEND FROM ANYは、宛先サイトで破棄されます。</t>
+      <t indent="0" pn="section-unnumbered-5-9">現在、確認応答がパケットに結び付けられているのとまったく同じように、RFNMはバッファーの特定のチャンクの伝送に結び付けられ、同じ機能を果たします。上で説明したように、バッファーのチャンクをどこに置くべきかをIMPがホストに伝えることによって、IMPがホストの中でバッファーを再構成するのをホストが許すなら、1つのバッファーのチャンクを並列に伝送でき、複数のRFNMが同時に未処理のままになることがあります。パケットの再構成は、引き続きIMPで行われます。</t>
+      <t indent="0" pn="section-unnumbered-5-10">最後にもう1つ、IMPが提供しなければならない操作があります。UNIQUE操作です。一意な番号を維持する方法は数多くあり、ここでは3つを示します。1つ目の可能性は、ホストが最初にIMPに一意な番号を要求し、その後は、ローカルのプロセスとプログラムが現在所有している一意な番号の完全性を、ホストが自由に使える任意の手段で保証することです。この場合、IMPは、一意な番号をあるホストから別のホストへ送る方法を提供し、新しいサイトでその番号が本物であることを保証します。</t>
+      <t indent="0" pn="section-unnumbered-5-11">2つ目の方法は、一意な番号を、それを使うプロセスに単純に与えてしまうことです。一意な番号を保全するにはプロセスが悪意のない振る舞いをすることに頼り、万一事故が起きた場合には、伝送を開始するのに必要な2つのパスワード（SENDポートとRECEIVEポート）に頼ります。一意な番号が連続しない形で配られ、かつ十分に長ければ（たとえば32ビット）、危険はほとんどありません。</t>
+      <t indent="0" pn="section-unnumbered-5-12">最後の方法では、ポート番号にユーザー識別情報を含め、個々のタイムシェアリングシステムがこれらの識別ビットの完全性を保証します。これによりプロセスは、正しいポートが自分に伝送していると確信することはできなくても、正しいユーザーのいずれかのポートが伝送していると確信できます。これは、W. Crowtherが提案した、いわゆる仮想ネットの概念です[3]。</t>
+      <t indent="0" pn="section-unnumbered-5-13">雑多な内容。これらの操作をIMPに置くと、ホスト間プロトコルのプログラムは、現在ARPAネットワークで行われているように何度も書くのではなく、一度だけ書けば済みます。IMPは、通信サブネットの輻輳の問題を緩和するために必要と思われる場合には、（次のチャンクをしばらく要求しないことによって）特定のホストの伝送を止めることができます。またIMPは、RECEIVEが特定のほかのサイトに届くまでにかかるおおよその時間を知っていて、あるプロセス宛てのメッセージがまもなく到着する直前に、そのプロセスを起こすようホストに知らせることもできるでしょう。</t>
+      <t indent="0" pn="section-unnumbered-5-14">[このRFCは、Katsunori Tanakaによって機械可読形式にされ、オンラインRFCアーカイブに登録されました。4/99]</t>
+    </section>
+  </back>
+</rfc>

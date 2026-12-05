@@ -1,0 +1,385 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" number="48" symRefs="true" tocDepth="3" tocInclude="true" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc48" rel="alternate"/>
+  <front>
+    <title>A Possible Protocol Plateau</title>
+    <seriesInfo name="RFC" value="48" stream="IETF"/>
+    <author fullname="J. Postel" initials="J." surname="Postel">
+      <organization showOnFrontPage="true">UCLA</organization>
+      <address/>
+    </author>
+    <author fullname="S. Crocker" initials="S." surname="Crocker">
+      <organization showOnFrontPage="true">UCLA</organization>
+      <address/>
+    </author>
+    <date year="1970" month="April" day="21"/>
+  </front>
+  <middle>
+    <section anchor="introduction" numbered="false" removeInRFC="false" toc="include" pn="section-1">
+      <name slugifiedName="name-introduction">I. Introduction</name>
+      <t indent="0" pn="section-1-1">We have been engaged in two activities since the network meeting of March 17, 1970 and, as promised, are reporting our results.</t>
+      <t indent="0" pn="section-1-2">First, we have considered the various modifications suggested from all quarters and have formed preferences about each of these.  In Section II we give our preferences on each issue, together with our reasoning.</t>
+      <t indent="0" pn="section-1-3">Second, we have tried to formalize the protocol and algorithms for the NCP, we attempted to do this with very little specification of a particular implementation.  Our attempts to date have been seriously incomplete but have led to a better understanding.  We include here, only a brief sketch of the structure of the NCP.  Section III gives our assumptions about the environment of the NCP and in Section IV the components of the NCP are described.</t>
+    </section>
+    <section anchor="issues-and-preferences" numbered="false" removeInRFC="false" toc="include" pn="section-2">
+      <name slugifiedName="name-issues-and-preferences">II. Issues and Preferences</name>
+      <t indent="0" pn="section-2-1">In this section we try to present each of the several questions which have been raised in recent NWG/RFC's and in private conversations, and for each issue, we suggest an answer or policy.  In many cases, good ideas are rejected because in our estimation they should be incorporated at a different level.</t>
+      <section anchor="double-padding" numbered="false" removeInRFC="false" toc="include" pn="section-2.1">
+        <name slugifiedName="name-double-padding">A. Double Padding</name>
+        <t indent="0" pn="section-2.1-1">As BBN report #1822 explains, the Imp side of the Host-to-Imp interface concatenates a 1 followed by zero or more 0's to fill out a message to an Imp word boundary and yet preserve the message length.  Furthermore, the Host side of the Imp-to-Host interface extends a message with 0's to fill out the message to a Host word boundary.</t>
+        <t indent="0" pn="section-2.1-2">BBN's mechanism works fine if the sending Host wants to send an integral number of words, or if the sending Host's hardware is capable of sending partial words.  However, in the event that the sending Host wants to send an irregular length message and its hardware is only capable of sending word-multiple messages, some additional convention is needed.</t>
+        <t indent="0" pn="section-2.1-3">One of the simplest solutions is to modify the Imp side of the Host-to-Imp interface so that it appends only 0's.  This would mean that the Host software would have to supply the trailing 1.  BBN rejected the change because of an understandably strong bias against hardware changes.  It was also suggested that a five instruction patch to the Imp program would remove the interface supplied 1, but this was also rejected on the new grounds that it seemed more secure to depend only upon the Host hardware to signal message end, and not to depend upon the Host software at all.</t>
+        <t indent="0" pn="section-2.1-4">Two other solutions are also available.  One is to have "double padding", whereby the sending Host supplies 10* and the network also supplies 10*.  Upon input, a receiving Host then strips the trailing 10* 10*.  The other solution is to make use of the marking.  Marking is a string of the form 0*1 inserted between the leader and the text of a message.  The original intent of marking was to extend the leader so that the sending Host could <em>begin</em> its text on a word boundary.  It is also possible to use the marking to expand a message so that it <em>ends</em> on a word boundary.</t>
+        <t indent="0" pn="section-2.1-5">Notice that double padding could replace marking altogether by abutting the text beginning against the leader.  For 32 bit machines, this is convenient and marking is not, while for other lengths, particularly 36 bit machines, marking is much more convenient than double padding.</t>
+        <t indent="0" pn="section-2.1-6">We have no strong preference, partially because we can send word fragments.  Shoshani, et al in NWG/RFC #44 claim that adjusting the marking does not cause them any problems, and they have a 32 bit machine.  Since the idea of marking has been accepted for some time, we suggest that double padding not be used and that marking be used to adjust the length of a message.  We note that if BBN ever does remove the 1 from the hardware padding, only minimal change to Host software is needed on the send side.</t>
+        <t indent="0" pn="section-2.1-7">A much prettier (and more expensive) arrangement was suggested by W. Sutherland.  He suggested that the Host/Imp interfaces be smart enough to strip padding or marking and might even parse the message upon input.</t>
+      </section>
+      <section anchor="reconnection" numbered="false" removeInRFC="false" toc="include" pn="section-2.2">
+        <name slugifiedName="name-reconnection">B. Reconnection</name>
+        <t indent="0" pn="section-2.2-1">A very large population of networkers has beat upon us for including dynamic reconnection in the protocol.  We felt it might be of interest to relate how it came to be included.</t>
+        <t indent="0" pn="section-2.2-2">After considering connections and their uses for a while, we wondered how the mechanism of connections compared to existing forms of intra-Host interprocess communication.  Two aspects are of interest, what formalisms have been presented in the literature, and what mechanisms are in use.  The formalisms are interesting because they lead to uniform implementations and parsimonious design.  The existing mechanisms are interesting because they point out which problems need solving and sometimes indicate what an appropriate formalism might be.  In particular, we have noticed that the mechanisms for connecting a console to the logger upon dial in, the mechanisms for creating a job, and the mechanisms for passing a console around to various processes within a job tend to be highly idiosyncratic and distinct from all other structures and mechanisms within an operating system.</t>
+        <t indent="0" pn="section-2.2-3">With respect to the literature, it appears there is only one idea with several variations, viz processes should share a portion of their address spaces and cooperatively wake up each other.  Semaphores and event channels are handy extensions of wake up signals, but the intent is basically the same.  (Event channels could probably function as connections, but it seems not to be within their intended use.  In small systems, the efficiency and capacity of event channels are inversely related.)</t>
+        <t indent="0" pn="section-2.2-4">With respect to existing implementations, we note that several systems allow a process to appear to be a file to another process.  Some systems, e.g. the SDS-940 at SRI impose a master/slave relationship between two processes so connected, but other systems provide for a coequal relationship e.g. the AI group's PDP-6 system at MAC.  The PDP-6 system also has a feature whereby a superior process can "surround" an inferior process with a mapping from device and file names to other device and file names.  Consoles have nearly the same semantics as files, so it is quite reasonable for an inferior process to believe it is communicating with the console but in fact be communicating with another process.</t>
+        <t indent="0" pn="section-2.2-5">The similarity between network connections and existing sequential interprocess connections supports our belief that network connections are probably the correct structure for using the network.  Moreover, the structure is clean enough and compatible with enough machines to pass as a formalism or theory, at least to the extent of the other forms of interprocess communication presented in the literature.</t>
+        <t indent="0" pn="section-2.2-6">Any new formalism, we believe, must meet at least the following two tests:</t>
+        <ol type="1" spacing="normal" indent="adaptive" start="1" pn="section-2.2-7">
+          <li pn="section-2.2-7.1" derivedCounter="1.">What outstanding problems does it solve?</li>
+          <li pn="section-2.2-7.2" derivedCounter="2.">Is it closed under all operations?</li>
+        </ol>
+        <t indent="0" pn="section-2.2-8">In the case of network connections, the candidates for the first are the ones given above, i.e. all operations involving connecting a console to a job or a process.  Also of interest are the modelling of sequential devices such as tape drives, printers and card readers, and the modeling of their buffering (spooling, symbiont) systems.</t>
+        <t indent="0" pn="section-2.2-9">The second question mentions closure.  In applying the connection formalism to the dial-in and login procedures, we felt the need to include some sort of switching or reconnection, and an extremely mild form is presented in an SJCC paper, which is also NWG/RFC #33.  This mild form permits only the substitution of AEN's, and even then only at the time of connection establishment. However, it is a common experience that if an operation has a natural definition on an extended domain, it eventually becomes necessary or at least desirable to extend its definition.  Therefore, we considered the following extensions:</t>
+        <ol type="1" spacing="normal" indent="adaptive" start="1" pn="section-2.2-10">
+          <li pn="section-2.2-10.1" derivedCounter="1.">Switching to any other socket, possibly in another Host.</li>
+          <li pn="section-2.2-10.2" derivedCounter="2.">Switching even after data flow has started.</li>
+        </ol>
+        <t indent="0" pn="section-2.2-11">There is even some precedent for feeling these extensions might be useful.  In one view of an operating system, we see all available phone lines as belonging to a live process known as the logger.  The logger answers calls, screens users, and creates jobs and processes.  One of the features of most telephone answering equipment is that many phone lines may serve the same phone number by using a block of sequential numbers and a rotary answering system.  In our quest for accurate models of practical systems, we wanted to be able to provide equivalent service to network users, i.e. they should be able to call a single advertised number and get connected to the logger.  Thus a prima facie case for switching is established.</t>
+        <t indent="0" pn="section-2.2-12">Next we see that after the logger interrogates a prospective user, it must connect the user to a newly created job.  Data flow between the user and the logger has already commenced, so flow control has to be meshed with switching if it is desired not to lose or garble data in transit.</t>
+        <t indent="0" pn="section-2.2-13">With respect to inter-Host switching, we find it easy to imagine a utility service which is distributed throughout the network and which passes connections from one socket to another without the knowledge of the user.  Also, it is similar to the more sophisticated telephone systems, to standard facilities of telephone company operators, and to distributed private systems.</t>
+        <t indent="0" pn="section-2.2-14">These considerations led us to investigate the possibility of finding one type of reconnection which provided a basis for all known models.  The algorithm did not come easily, probably because of inexperience with finite state automata theory, but eventually we produced the algorithm presented in NWG/RFC #36.  A short time later, Bill Crowther produced an equivalent algorithm which takes an alternate approach to race conditions.</t>
+        <t indent="0" pn="section-2.2-15">Networkers seem to have one of two reactions.  Either it was pretty and (perhaps ipso facto) useful, or it was complex and (again perhaps ipso facto) unnecessary.  The latter group was far more evident to us, and we were put into the defensive position of admitting that dynamic reconnection was only</t>
+        <ol type="1" spacing="normal" indent="adaptive" start="1" pn="section-2.2-16">
+          <li pn="section-2.2-16.1" derivedCounter="1.">pretty</li>
+          <li pn="section-2.2-16.2" derivedCounter="2.">useful for login and console passing</li>
+        </ol>
+        <t indent="0" pn="section-2.2-17">In response to persistent criticism, we have made the following change in the protocol.  Instead of calling socket &lt;O,H,O&gt; to login, sockets of the form &lt;U,H,O&gt; and &lt;U,H,1&gt; are the input and output sockets respectively of a copy of the logger or, if a job has been stared with user id U, these sockets are the console sockets.  The protocol for login is thus to initiate a connection to &lt;U,H,O&gt; and &lt;U,H,1&gt;.  If user U is not in use, a copy of the logger will respond and interrogate the caller.  If user id U is in use, the call will be refused.  This modification was suggested by Barry Wessler recently.  (Others also suggested this change much earlier; but we rejected it then.)</t>
+        <t indent="0" pn="section-2.2-18">The logger may demand that the caller be from the same virtual net, i.e. the caller may have user id U in some other Host, or it may demand that the user supply a password matched to user id U, or it may demand both.  Some systems may even choose to permit anybody to login to any user id.</t>
+        <t indent="0" pn="section-2.2-19">After login, AEN's 0 and 1 remain the console AEN's.  Each system presumably has mechanisms for passing the console, and these would be extended to know about AEN's 0 and 1 for network users.  Passing the console is thus a matter of reconnecting sockets to ports, and happens within the Host and without the network.</t>
+        <t indent="0" pn="section-2.2-20">In conversations with Meyer and Skinner after NWG/RFC #46 was received, they suggested a login scheme different from both Meyer's and ours in section above.  Their new scheme seemed a little better and we look forward to their next note.</t>
+        <t indent="0" pn="section-2.2-21">It is generally agreed that login should be "third-level", that is, above the NCP level.  We are beginning to be indifferent about particular logins schemes; all seem ok and none impress us greatly.  We suggest that several be tried.  It is some burden, of course, to modify the local login procedure, but we believe it imposes no extra hardship to deal with diverse login procedures.  This is because the text sequences and interrupt conventions are so heterogenous that the additional burden of following, say, our scheme on our system and Meyer's on Multics is minimal.</t>
+        <t indent="0" pn="section-2.2-22">We are agreed that reconnection should not be required in the initial protocol, and we will offer it later as an optional and experimental tool.  In addition, we would like to be on record as predicting that general reconnection facilities will become useful and will provide a unifying framework for currently ad hoc operating system structures.</t>
+      </section>
+      <section anchor="decoupling-connections-and-links" numbered="false" removeInRFC="false" toc="include" pn="section-2.3">
+        <name slugifiedName="name-decoupling-connections-and-links">C. Decoupling Connections and Links</name>
+        <t indent="0" pn="section-2.3-1">Bill Crowther (BBN) and Steve Wolfe (UCLA) independently have suggested that links not be assigned to particular connections.  Instead, they suggest, include the destination socket as part of the text of the message and then send messages over any unblocked link.</t>
+        <t indent="0" pn="section-2.3-2">We discussed this question a little in NWG/RFC #37, and feel there is yet an argument for either case.  With the current emphasis on simplicity, speed and small core requirements, it seems more efficient to leave links and connections coupled.  We, therefore, recommend this.</t>
+      </section>
+      <section anchor="error-reporting" numbered="false" removeInRFC="false" toc="include" pn="section-2.4">
+        <name slugifiedName="name-error-reporting">D. Error Reporting</name>
+        <t indent="0" pn="section-2.4-1">As mentioned by J. Heafner and E. Harslem of RAND, it is important to treat errors which might occur.  A good philosophy is to guard against any input which destroys the consistency of the NCP's data base.</t>
+        <t indent="0" pn="section-2.4-2">The specific formulation of the error command given by Heafner and Harslem in NWG/RFC #40 and by Meyer in NWG/RFC #46 seems reasonable and we recommend its adoption.  Some comments are in order, however.</t>
+        <t indent="0" pn="section-2.4-3">A distinction should be made between resource errors and other types of errors.  Resource errors are just the detection of overload conditions.  Overload conditions are well-defined and valid, although perhaps undesirable.  Other types of errors reflect errant software or hardware.  We feel that resource errors should not be handled with error mechanisms, but with mechanisms specific to the problem.  Thus the &lt;CLS&gt; command may be issued when there is no more room to save waiting &lt;RFC&gt;'s.  Flow control protocol is designed solely to handle buffering overload.</t>
+        <t indent="0" pn="section-2.4-4">With respect to true errors, we are not certain what the value of the &lt;ERR&gt; command is to the recipient.  Presumably his NCP is broken, and it may only aggravate the problem to bombard it with error commands.  We therefore, recommend that error generation be optional, that all errors be logged locally in a chronological file and that &lt;ERR&gt; commands received likewise be logged in a chronological file.  No corrective action is specified at this time.</t>
+        <t indent="0" pn="section-2.4-5">In the short time the network has been up at UCLA, we have become convinced that the network itself will generate very few errors.  We have watched the BBN staff debug and test the IMP program, and it seemed that most of the errors affected timing and throughput rather than validity.  Hence most errors will probably arise from broken Hosts and/or buggy NCP's.</t>
+      </section>
+      <section anchor="status-testing-and-reporting" numbered="false" removeInRFC="false" toc="include" pn="section-2.5">
+        <name slugifiedName="name-status-testing-and-reporting">E. Status Testing and Reporting</name>
+        <t indent="0" pn="section-2.5-1">A valuable debugging aid is to be able to get information about what a foreign NCP thinks is happening.  A convenient way to do this is to permit NCP's to send status whenever they wish, but to always have them do it whenever they receive a request.</t>
+        <t indent="0" pn="section-2.5-2">Since we view this feature as primarily a debugging tool, we suggest that a distinct link, like 255, be used.  The intent is that processing of status requests and generating of status messages should use as little of the normal machinery as possible.  Thus we suggest that link 255 be used to send "request status" and "status is" commands.  The form follows the suggestion on page 2 of NWG/RFC #40.</t>
+        <t indent="0" pn="section-2.5-3">Meyer's &lt;ECO&gt; command is easily implemented and serves the more basic function of testing whether a foreign NCP is alive.  We suggest that the length of the &lt;ECO&gt; command be variable, as there seems to be no significance in this context to 48 bits.  Also, the value of a (presumably) 8 bit binary switch is unclear, so we recommend a pair of commands:</t>
+        <artwork name="" type="" align="left" alt="" pn="section-2.5-4"><![CDATA[
+<ECO>   <length>   <text>
+]]></artwork>
+        <t indent="0" pn="section-2.5-5">and</t>
+        <artwork name="" type="" align="left" alt="" pn="section-2.5-6"><![CDATA[
+<ERP>   <length>   <text>
+]]></artwork>
+        <t indent="0" pn="section-2.5-7">where</t>
+        <t indent="0" pn="section-2.5-8">&lt;length&gt; is 8 bits.</t>
+        <t indent="0" pn="section-2.5-9">Upon receipt of an &lt;ECO&gt; command the NCP would echo with the &lt;ERP&gt; command.</t>
+      </section>
+      <section anchor="expansion-and-experimentation" numbered="false" removeInRFC="false" toc="include" pn="section-2.6">
+        <name slugifiedName="name-expansion-and-experimentation">F. Expansion and Experimentation</name>
+        <t indent="0" pn="section-2.6-1">As Meyer correctly points out in NWG/RFC #46, network protocol is a layered affair.  Three levels are apparent so far.</t>
+        <ol type="1" spacing="normal" indent="adaptive" start="1" pn="section-2.6-2">
+          <li pn="section-2.6-2.1" derivedCounter="1.">IMP Network Protocol</li>
+          <li pn="section-2.6-2.2" derivedCounter="2.">Network Control Program Protocol</li>
+          <li pn="section-2.6-2.3" derivedCounter="3.">Special user level or Subsystem Level Protocol</li>
+        </ol>
+        <t indent="0" pn="section-2.6-3">This last level should remain idiosyncratic to each Host (or even each user).  The first level is well-specified by BBN, and our focus here is on level 2.  We would like to keep level 2 as neutral and simple as possible, and in particular we agree that login protocol should be as much on level 3 as possible.</t>
+        <t indent="0" pn="section-2.6-4">Simplicity and foresight notwithstanding, there will arise occasions when the level 2 protocol should change or be experimented with.  In order to provide for experimentation and change, we recommend that only link numbers 2 through 31 be assigned to regular connections, with the remaining link numbers, 32 to 255, used experimentally.  We have already suggested that link 255 be used for status requests and replies, and this is in consonance with our view of the experimental aspects of that feature.</t>
+        <t indent="0" pn="section-2.6-5">We also recommend that control command prefixes from 255 downward be used for experimentation.</t>
+        <t indent="0" pn="section-2.6-6">These two conventions are sufficient, we feel to permit convenient experimentation with new protocol among any subset of the sites. We thus do not favor inclusion of Ancona's suggestion in NWG/RFC #42 for a message data type code as the first eight bits of the text of a message.</t>
+      </section>
+      <section anchor="multiplexing-ports-to-sockets" numbered="false" removeInRFC="false" toc="include" pn="section-2.7">
+        <name slugifiedName="name-multiplexing-ports-to-sockets">G. Multiplexing Ports to Sockets</name>
+        <t indent="0" pn="section-2.7-1">Wolfe in NWG/RFC #38 and Shoshani et al in NWG/RFC #44 suggest that it should be possible to attach more than one port to a socket.  While all of our diagrams and prototypical system calls have shown a one-to-one correspondence between sockets and ports, it is strictly a matter of local implementation.  We note that sockets form a network-wide name space whose sole purpose is to interface between the idiosyncratic structures peculiar to each operating system.  Our references to ports are intended to be suggestive only, and should be ignored if no internal structures corresponds to them.  Most systems do have such structures, however, so we shall continue to use them for illustration.</t>
+      </section>
+      <section anchor="echoing-interrupts-and-code-conversion" numbered="false" removeInRFC="false" toc="include" pn="section-2.8">
+        <name slugifiedName="name-echoing-interrupts-and-code-conversion">H. Echoing, Interrupts and Code Conversion</name>
+        <section anchor="interrupts" numbered="false" removeInRFC="false" toc="include" pn="section-2.8.1">
+          <name slugifiedName="name-interrupts">1. Interrupts</name>
+          <t indent="0" pn="section-2.8.1-1">We had been under the impression that all operating systems scanned for a reserved character from the keyboard to interpret it as an interrupt signal.  Tom Skinner and Ed Meyer of MIT inform us that model 37 TTY's and IBM 2741 generate a "long space" of 200-500 milliseconds which is detected by the I/O channel hardware and passed to the operating system as an interrupt.  The "long space" is not a character -- it has no ASCII code and cannot be program generated.</t>
+          <t indent="0" pn="section-2.8.1-2">Well over a year ago, we considered the problem of simulating console interrupts and rejected the &lt;INT&gt; type command because it didn't correctly model any system we knew.  We now reverse our position and recommend the implementation of an INTERRUPT system call and an &lt;INT&gt; control command as suggested by Meyer in NWG/RFC #46.</t>
+          <t indent="0" pn="section-2.8.1-3">Two restrictions of the interrupt facility should be observed.  First, when communicating with systems which scan for interrupt characters, this feature should not be used.  Second, non-console-like connections probably should not have interrupts. We recommend that systems follow their own conventions, and if an &lt;INT&gt; arrives for a connection on which it shouldn't the &lt;INT&gt; should be discarded and optionally returned as an error.</t>
+        </section>
+        <section anchor="echoing-and-code-conversion" numbered="false" removeInRFC="false" toc="include" pn="section-2.8.2">
+          <name slugifiedName="name-echoing-and-code-conversion">2. Echoing and Code Conversion</name>
+          <t indent="0" pn="section-2.8.2-1">We believe that each site should continue its current echoing policy and that code conversion should be done by the using process.  Standardization in this area should await further development.</t>
+          <t indent="0" pn="section-2.8.2-2">Ancona's suggestion of a table-driven front-end transducer seems like the right thing, but we believe that such techniques are part of a larger discussion involving higher-level languages for the network.</t>
+        </section>
+      </section>
+      <section anchor="broadcast-facilities" numbered="false" removeInRFC="false" toc="include" pn="section-2.9">
+        <name slugifiedName="name-broadcast-facilities">I. Broadcast Facilities</name>
+        <t indent="0" pn="section-2.9-1">Heafner and Harslem suggest in NWG/RFC #39 a broadcast facility, i.e. &lt;TER&gt; and &lt;BDC&gt;.  We do not fully understand the value of this facility and are thus disposed against it.  We suspect that we would understand its value better if we had more experience with OS/360.  It is probably true in general that sites running OS/360 or similar systems will find less relevance in our suggestions for network protocol than sites running time-sharing systems.  We would appreciate any cogent statement on the relationship between OS/360 and the concepts and assumptions underlying the network protocol.</t>
+      </section>
+      <section anchor="instance-numbers" numbered="false" removeInRFC="false" toc="include" pn="section-2.10">
+        <name slugifiedName="name-instance-numbers">J. Instance Numbers</name>
+        <t indent="0" pn="section-2.10-1">Meyer in NWG/RFC #46 suggests extending a socket to include an <em>instance</em> code which identifies the process attached to the socket.  We carefully arranged matters so that processes would be indistinguishable.  We did this with the belief that both as a formal and as a practical matter it is of concern only within a Host whether a computation is performed by one or many processes.  Thus we believe that all processes within a job should cooperate in allocating AEN's.  If an operating system has facilities for passing a console from process to process within a job, these facilities mesh nicely with the current network protocol, even within reconnection protocol; but instance numbers interfere with such a procedure.</t>
+        <t indent="0" pn="section-2.10-2">We suggest this matter be discussed fully because it relates to the basic philosophy of sockets and connections.  Presently we recommend 40 bit socket numbers without instance codes.</t>
+      </section>
+      <section anchor="aens" numbered="false" removeInRFC="false" toc="include" pn="section-2.11">
+        <name slugifiedName="name-aens">K. AEN's</name>
+        <t indent="0" pn="section-2.11-1">Nobody, including us, is particularly happy with our name AEN for the low order 8 bits of the socket.  We rejected <em>socket number</em>, and are similarly unhappy with Meyer's <em>socket code</em>.  The word socket should not be used as part of the field name, and we solicit suggestions.</t>
+      </section>
+    </section>
+    <section anchor="environment" numbered="false" removeInRFC="false" toc="include" pn="section-3">
+      <name slugifiedName="name-environment">III. Environment</name>
+      <t indent="0" pn="section-3-1">We assume that the typical host will have a time-sharing operating system in which the cpu is shared by processes.</t>
+      <section anchor="processes" numbered="false" removeInRFC="false" toc="include" pn="section-3.1">
+        <name slugifiedName="name-processes">Processes</name>
+        <t indent="0" pn="section-3.1-1">We envision that each process is tagged with a <em>user number</em>. There may be more than one process with the same user number, and if so, they should all be cooperating with respect to using the network.</t>
+        <t indent="0" pn="section-3.1-2">We envision that each process contains a set of <em>ports</em> which are unique to the process.  These ports are used for input to or output from the process, from or to files, devices or other processes.</t>
+        <t indent="0" pn="section-3.1-3">We also envision that each process has an event channel over which it can receive very short messages (several bits).  We will use this mechanism to notify a process that some action external to the process has occurred.</t>
+        <t indent="0" pn="section-3.1-4">To engage in network activity, a process <em>attaches</em> a <em>local socket</em> to one of its ports.  Sockets are identified by user number, host and AEN, and a socket is local to a process if their user numbers match and they are in the same host.  A process need only specify an AEN when it is referring to a local socket.</t>
+        <t indent="0" pn="section-3.1-5">Each port has a status which is modified by system calls and by concurrent events outside the process.  Whenever the status of a port is changed, the process is sent an event over its event channel which specifies which port's status has changed.  The process may then look at a port's status.</t>
+        <t indent="0" pn="section-3.1-6">These assumptions are used descriptive material which follows.  However, these assumptions are not imposed by the network protocol and the implementation suggested by section IV is in no way binding.  We wish to make very clear that this material is offered only to provide clues as to what the implementation difficulties might be and not to impose any particular discipline.</t>
+        <t indent="0" pn="section-3.1-7">For example, we treat &lt;RFC&gt;'s which arrive for unattached local sockets as valid and queue them.  If desired, an NCP may reject them, as Meyer suggests, or it might hold them for awhile and reject them if they're not soon satisfied.  The offered protocol supports all these options.</t>
+        <t indent="0" pn="section-3.1-8">Another local option is the one mentioned before of attaching multiple ports to a socket.  We have shown one-one correspondence but this may be ignored.  Similarly, the system calls are merely suggestive.</t>
+      </section>
+      <section anchor="system-calls" numbered="false" removeInRFC="false" toc="include" pn="section-3.2">
+        <name slugifiedName="name-system-calls">System Calls</name>
+        <t indent="0" pn="section-3.2-1">These are typical system calls which a user process might execute.  We show these only for completeness; each site will undoubtedly implement whatever equivalent set is convenient.</t>
+        <t indent="0" pn="section-3.2-2">We use the notation</t>
+        <artwork name="" type="" align="left" alt="" pn="section-3.2-3"><![CDATA[
+Syscall ( arg , arg ...; val ... )
+             1     2        1
+]]></artwork>
+        <t indent="0" pn="section-3.2-4">where</t>
+        <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3.2-5">
+          <li pn="section-3.2-5.1">Syscall is the system call</li>
+          <li pn="section-3.2-5.2">arg<sub>1</sub> etc. are the parameters supplied with the call, and</li>
+          <li pn="section-3.2-5.3">val<sub>1</sub> etc. are any values returned by the system call.</li>
+        </ul>
+        <t indent="0" pn="section-3.2-6">Init (P,AEN,FS,Bsiz;C)</t>
+        <dl newline="false" spacing="normal" indent="3" pn="section-3.2-7">
+          <dt pn="section-3.2-7.1">P</dt>
+          <dd pn="section-3.2-7.2">Specifies a port of the process.</dd>
+          <dt pn="section-3.2-7.3">AEN</dt>
+          <dd pn="section-3.2-7.4">Specifies a local socket.  The user number of this process and host number of this host are implicit.</dd>
+          <dt pn="section-3.2-7.5">FS</dt>
+          <dd pn="section-3.2-7.6">Specifies a socket with any user number in any host, with any AEN.</dd>
+          <dt pn="section-3.2-7.7">Bsiz</dt>
+          <dd pn="section-3.2-7.8">Specified the amount of storage in bits the user wants to devote to buffering messages.</dd>
+          <dt pn="section-3.2-7.9">C</dt>
+          <dd pn="section-3.2-7.10">The condition code returned.</dd>
+        </dl>
+        <t indent="0" pn="section-3.2-8">Init attempts to attach the local socket specified by AEN to the port P and to initiate a connection with socket FS.  Possible returned values of C are</t>
+        <dl newline="false" spacing="normal" indent="3" pn="section-3.2-9">
+          <dt pn="section-3.2-9.1">C = ok</dt>
+          <dd pn="section-3.2-9.2">The Init was legal and the socket FS is being contacted.  When the connection is established or when FS refuses, the process will receive an event.</dd>
+          <dt pn="section-3.2-9.3">C = busy</dt>
+          <dd pn="section-3.2-9.4">The local socket was in use by a port on this or some other process with the same user number.  No action was taken.</dd>
+          <dt pn="section-3.2-9.5">C = homosex</dt>
+          <dd pn="section-3.2-9.6">The AEN and FS were either both send or both receive sockets.</dd>
+          <dt pn="section-3.2-9.7">C = nohost</dt>
+          <dd pn="section-3.2-9.8">The host designated within FS isn't known.</dd>
+          <dt pn="section-3.2-9.9">C = bufbig</dt>
+          <dd pn="section-3.2-9.10">Bsiz is too large.</dd>
+        </dl>
+        <t indent="0" pn="section-3.2-10">Listen (P,AEN,Bsize;C)</t>
+        <dl newline="false" spacing="normal" indent="3" pn="section-3.2-11">
+          <dt pn="section-3.2-11.1">P</dt>
+          <dd pn="section-3.2-11.2">Specifies a port of the process.</dd>
+          <dt pn="section-3.2-11.3">AEN</dt>
+          <dd pn="section-3.2-11.4">Specifies a local socket.</dd>
+          <dt pn="section-3.2-11.5">Bsiz</dt>
+          <dd pn="section-3.2-11.6">Specified a buffer size.</dd>
+          <dt pn="section-3.2-11.7">C</dt>
+          <dd pn="section-3.2-11.8">The returned legality code.</dd>
+        </dl>
+        <t indent="0" pn="section-3.2-12">Codes for C are</t>
+        <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3.2-13">
+          <li pn="section-3.2-13.1">C = ok</li>
+          <li pn="section-3.2-13.2">C = busy</li>
+          <li pn="section-3.2-13.3">C = bufbig</li>
+        </ul>
+        <t indent="0" pn="section-3.2-14">The local socket specifies by AEN is attached to P.  If there is a waiting call, it is processed; otherwise no action is taken.  When a call comes in, a connection will be established and the process notified via an event.</t>
+        <t indent="0" pn="section-3.2-15">Close (P)</t>
+        <dl newline="false" spacing="normal" indent="3" pn="section-3.2-16">
+          <dt pn="section-3.2-16.1">P</dt>
+          <dd pn="section-3.2-16.2">Specifies a port of the process.</dd>
+        </dl>
+        <t indent="0" pn="section-3.2-17">Any activity is stopped, and the port becomes free for other use.</t>
+        <t indent="0" pn="section-3.2-18">Transmit (P,M,L1;L2,C)</t>
+        <dl newline="false" spacing="normal" indent="3" pn="section-3.2-19">
+          <dt pn="section-3.2-19.1">P</dt>
+          <dd pn="section-3.2-19.2">Specifies port with an open connection.</dd>
+          <dt pn="section-3.2-19.3">M</dt>
+          <dd pn="section-3.2-19.4">The text to be transmitted.</dd>
+          <dt pn="section-3.2-19.5">L1</dt>
+          <dd pn="section-3.2-19.6">Specifies the length of the text.</dd>
+          <dt pn="section-3.2-19.7">L2</dt>
+          <dd pn="section-3.2-19.8">The length actually transmitted.</dd>
+          <dt pn="section-3.2-19.9">C</dt>
+          <dd pn="section-3.2-19.10">The error code.</dd>
+        </dl>
+        <t indent="0" pn="section-3.2-20">Transmission between the processes on either side of the port takes place.</t>
+        <t indent="0" pn="section-3.2-21">Codes for C are</t>
+        <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3.2-22">
+          <li pn="section-3.2-22.1">C = ok</li>
+        </ul>
+        <t indent="0" pn="section-3.2-23">or</t>
+        <dl newline="false" spacing="normal" indent="3" pn="section-3.2-24">
+          <dt pn="section-3.2-24.1">C = not open</dt>
+          <dd pn="section-3.2-24.2">if no connection is currently open and otherwise uninhibited</dd>
+        </dl>
+        <t indent="0" pn="section-3.2-25">Status (P;C)</t>
+        <t indent="0" pn="section-3.2-26">The status of port P is returned as C.</t>
+      </section>
+    </section>
+    <section anchor="the-ncp" numbered="false" removeInRFC="false" toc="include" pn="section-4">
+      <name slugifiedName="name-the-ncp">IV. The NCP</name>
+      <t indent="0" pn="section-4-1">We view the NCP as having five component programs, three associative tables, some queues and buffers, and a link assignment table.  Each site will of course, vary this design to meet its needs, so our design is only illustrative.</t>
+      <section anchor="the-component-programs" numbered="false" removeInRFC="false" toc="include" pn="section-4.1">
+        <name slugifiedName="name-the-component-programs">The Component Programs</name>
+        <dl newline="true" spacing="normal" indent="3" pn="section-4.1-1">
+          <dt pn="section-4.1-1.1">1. The Input Handler</dt>
+          <dd pn="section-4.1-1.2">This is an interrupt driven input routine.  It initiates Imp-to-Host transmission into a resident buffer and wakes up the Input Interpreter when transmission is complete.</dd>
+          <dt pn="section-4.1-1.3">2. The Output Handler</dt>
+          <dd pn="section-4.1-1.4">This is an interrupt driven output routine.  It initiates Host-to-Imp transmission out of a resident buffer and wakes up the Output Scheduler when transmission is complete.</dd>
+          <dt pn="section-4.1-1.5">3. The Input Interpreter</dt>
+          <dd pn="section-4.1-1.6">This program decides whether the input is a regular message intended for a user, a control message, an Imp-to-Host message, or an error.  For each class of message, this program takes the appropriate action.</dd>
+          <dt pn="section-4.1-1.7">4. The Output Scheduler</dt>
+          <dd pn="section-4.1-1.8">
+            <t indent="0" pn="section-4.1-1.8.1">Three classes of message are sent to the Imp</t>
+            <ol type="(%c)" spacing="normal" indent="adaptive" start="1" pn="section-4.1-1.8.2">
+              <li pn="section-4.1-1.8.2.1" derivedCounter="(a)">Host-to-Imp messages</li>
+              <li pn="section-4.1-1.8.2.2" derivedCounter="(b)">Control messages</li>
+              <li pn="section-4.1-1.8.2.3" derivedCounter="(c)">Regular messages</li>
+            </ol>
+            <t indent="0" pn="section-4.1-1.8.3">We believe that a priority should be imposed among these classes.  The priority we suggest is the ordering above. The Output Scheduler selects the highest priority message and gives it to the Output Handler.</t>
+          </dd>
+          <dt pn="section-4.1-1.9">5. The System Call Interpreter</dt>
+          <dd pn="section-4.1-1.10">This program interprets requests from the user.</dd>
+        </dl>
+        <t indent="0" pn="section-4.1-2">The two interesting components are the Input Interpreter and the System Call Interpreter.  These are similar in that the Input Interpreter services foreign requests and the System Call Interpreter services local requests.</t>
+      </section>
+      <section anchor="associative-tables" numbered="false" removeInRFC="false" toc="include" pn="section-4.2">
+        <name slugifiedName="name-associative-tables">Associative Tables</name>
+        <t indent="0" pn="section-4.2-1">We envision that the bulk of the NCP's data base is in three associative tables.  By "associative", we mean that there is some lookup routine which is presented with a key and either returns successfully with a pointer to the corresponding entry, or fails if no entry corresponds to the key.</t>
+        <dl newline="true" spacing="normal" indent="3" pn="section-4.2-2">
+          <dt pn="section-4.2-2.1">1. The Rendezvous Table</dt>
+          <dd pn="section-4.2-2.2">
+            <t indent="0" pn="section-4.2-2.2.1">"Requests-for-connection" and other attributes of a connection are held in this table.  This table is accessed by local socket, but other tables have pointers to existing entries.</t>
+            <t indent="0" pn="section-4.2-2.2.2">The components of an entry are:</t>
+            <ol type="(%c)" spacing="normal" indent="adaptive" start="1" pn="section-4.2-2.2.3">
+              <li pn="section-4.2-2.2.3.1" derivedCounter="(a)">local socket   (key)</li>
+              <li pn="section-4.2-2.2.3.2" derivedCounter="(b)">foreign socket</li>
+              <li pn="section-4.2-2.2.3.3" derivedCounter="(c)">link</li>
+              <li pn="section-4.2-2.2.3.4" derivedCounter="(d)">queue of callers</li>
+              <li pn="section-4.2-2.2.3.5" derivedCounter="(e)">text queue</li>
+              <li pn="section-4.2-2.2.3.6" derivedCounter="(f)">connection state</li>
+              <li pn="section-4.2-2.2.3.7" derivedCounter="(g)">flow state</li>
+              <li pn="section-4.2-2.2.3.8" derivedCounter="(h)">pointer to attached port</li>
+            </ol>
+            <t indent="0" pn="section-4.2-2.2.4">An entry is created when a user executes either an Init or a Listen system call or when a &lt;RFC&gt; is received.  Some fields are unused until the connection is established, e.g. the foreign socket is not known until a &lt;RFC&gt; arrives if the user did a Listen.</t>
+          </dd>
+          <dt pn="section-4.2-2.3">2. The Input Link Table</dt>
+          <dd pn="section-4.2-2.4">The Input Interpreter uses the foreign host and link as a key to get a pointer to the entry in the rendezvous table for the connection using the incoming link.</dd>
+          <dt pn="section-4.2-2.5">3. The Output Link Table</dt>
+          <dd pn="section-4.2-2.6">In order to interpret RFNM's, the Input Interpreter needs a table in the same form as the Input Link Table but using outgoing links.</dd>
+        </dl>
+      </section>
+      <section anchor="link-assignment-table" numbered="false" removeInRFC="false" toc="include" pn="section-4.3">
+        <name slugifiedName="name-link-assignment-table">Link Assignment Table</name>
+        <t indent="0" pn="section-4.3-1">This is a very simple structure which keeps track of which links are in use for each host.  One word per host probably suffices.</t>
+        <t indent="0" pn="section-4.3-2">The following diagram is our conception of the Network Control Program.  Boxes represent tables and Buffers, boxes with angled corners and a double bottom represent Queues, and jagged boxes represent component programs, the arrows represent data paths.</t>
+        <t indent="0" pn="section-4.3-3">The abbreviated names have the following meanings.</t>
+        <dl newline="false" spacing="normal" indent="3" pn="section-4.3-4">
+          <dt pn="section-4.3-4.1">ILT</dt>
+          <dd pn="section-4.3-4.2">Input Link Table</dd>
+          <dt pn="section-4.3-4.3">OLT</dt>
+          <dd pn="section-4.3-4.4">Output Link Table</dd>
+          <dt pn="section-4.3-4.5">LAT</dt>
+          <dd pn="section-4.3-4.6">Link Assignment Table</dd>
+          <dt pn="section-4.3-4.7">RT</dt>
+          <dd pn="section-4.3-4.8">Rendezvous Table</dd>
+          <dt pn="section-4.3-4.9">HIQ</dt>
+          <dd pn="section-4.3-4.10">Host to Imp Queue</dd>
+          <dt pn="section-4.3-4.11">OCCQ</dt>
+          <dd pn="section-4.3-4.12">Output Control Command Queue</dd>
+          <dt pn="section-4.3-4.13">ORMQ</dt>
+          <dd pn="section-4.3-4.14">Output Regular Message Queue</dd>
+          <dt pn="section-4.3-4.15">IHBuf</dt>
+          <dd pn="section-4.3-4.16">Buffer filled by the Input Handler from the IMP and emptied by the Input Interpreter</dd>
+          <dt pn="section-4.3-4.17">OHBuf</dt>
+          <dd pn="section-4.3-4.18">Buffer of outgoing messages filled from the Queues by the Output Scheduler and emptied by the Output Handler.</dd>
+        </dl>
+        <artwork name="" type="" align="left" alt="" pn="section-4.3-5"><![CDATA[
+                          +---------+
+                          |  I M P  |
+                          +---------+
+                            v     ^
+                            |     |
++---------------------------|-----|------------------------------+
+|                           |     |                              |
+|   /\/\/\/\/\/\/\          |     |     /\/\/\/\/\/\/\           |
+|   \            / <--------+     +---< \            /           |
+|   /  Input     \                      /  Output    \           |
+|   \   Handler  /                      \   Handler  / <----+    |
+|   /            \ >------+             /            \      |    |
+|   \/\/\/\/\/\/\/        |             \/\/\/\/\/\/\/      ^    |
+|                         v                              +-----+ |
+|                      +-----+                           | OH  | |
+|                      | IM  |                           | Buf | |
+|                      | Buf |                           +-----+ |
+|                      +-----+          /\/\/\/\/\/\/\/\    ^    |
+| /\/\/\/\/\/\/\/\        v      +----> \              /    |    |
+| \              /        |      |      /  Output      \ >--+    |
+| /              \ <------+      ^      \              /         |
+| \  Input       /           /-----\    /   Scheduler  \         |
+| /              \ >-------->| HIQ |    \              /         |
+| \  Interpreter /           |_____|    /              \         |
+| /              \ >----+    \_____/    \/\/\/\/\/\/\/\/         |
+| \/\/\/\/\/\/\/\/      |                ^     v    ^            |
+|   ^   ^    ^   \      |    /-----\     |     |    |    /-----\ |
+|   |    \    \   \     |    |  O  |     |     |    |    |  O  | |
+|   |     \    \   \    +--->|  C  |>----+     |    +---<|  R  | |
+|   v     v     v   \        |  C  |           |         |  M  | |
+| +---+ +---+ +---+  \       |  Q  |           v         |  Q  | |
+| |   | |   | |   |   \      |_____|      +---------+    |_____| |
+| |ILT| |LAT| |OLT|    \     \_____/      |         |    \_____/ |
+| |   | |   | |   |     \       ^         |   R T   |       ^    |
+| +---+ +---+ +---+      +------|-------->|         |       |    |
+|         v                     |         +---------+       |    |
+|         |                     ^              ^            |    |
+|         |            /\/\/\/\/\/\/\/\        |            |    |
+|         |            \              /        |            |    |
+|         +----------->/    System    \<-------+            |    |
+|                      \     Call     /                     |    |
+|                      /  Interpreter \>--------------------+    |
+|                      \              /                          |
+|                  +-->/              \>--+                      |
+|                  |   \/\/\/\/\/\/\/\/   |                      |
++------------------|----------------------|----------------------+
+                   |                      |
+                   +---< system calls <---+
+]]></artwork>
+        <t indent="0" pn="section-4.3-6">[ This RFC was put into machine readable form for entry ] [ into the online RFC archives by Donald and Jill Eastlake 1999 ]</t>
+        <t indent="0" pn="section-4.3-7">[Editor's note: The original hand-drawn diagram represented Queues by cylinders and component programs by "squishy ameoba like things".]</t>
+      </section>
+    </section>
+  </middle>
+  <back>
+  </back>
+</rfc>

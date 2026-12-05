@@ -1,0 +1,681 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" number="11" symRefs="true" tocDepth="3" tocInclude="true" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc11" rel="alternate"/>
+  <front>
+    <title>GORDOにおけるホスト間ソフトウェア手続きの実装</title>
+    <seriesInfo name="RFC" value="11" stream="IETF"/>
+    <author fullname="G. Deloche" initials="G." surname="Deloche">
+      <organization showOnFrontPage="true">UCLA</organization>
+      <address/>
+    </author>
+    <date year="1969" month="August"/>
+  </front>
+  <middle>
+    <section anchor="introduction" numbered="true" removeInRFC="false" toc="include" pn="section-1">
+      <name slugifiedName="name-introduction">はじめに</name>
+      <t indent="0" pn="section-1-1">[[RFCエディターによる注記: [s]は下付き文字のsを表します]]</t>
+      <t indent="0" pn="section-1-2">この技術ノートは、(1)ホスト間の手続きと、(2)それに対応するプログラムのGORDO（UCLAのホストのオペレーティングシステム）における実装を中心に扱います。</t>
+      <t indent="0" pn="section-1-3">最初のセクションは、BBNの報告書No. 1822およびNo. 1763[1]と密接に関係しており、メッセージを交換するためのホストの機能を規定します。主に、リンクとコネクション、メッセージの構造、トランザクション、制御メッセージを扱います。</t>
+      <t indent="0" pn="section-1-4">2番目のセクションはソフトウェア寄りの内容です。ホストの機能がどのように実装され、GORDOに統合されるかを説明します。データ構造、プログラム、バッファー、割り込み処理などを扱います。</t>
+      <t indent="0" pn="section-1-5">[1]このセクションの一部は、これらの報告書から引用したもの、またはこれらの報告書を参照したものです。</t>
+    </section>
+    <section anchor="host-host-procedures" numbered="true" removeInRFC="false" toc="include" pn="section-2">
+      <name slugifiedName="name-host-host-procedures">ホスト間の手続き</name>
+      <section anchor="generalities" numbered="true" removeInRFC="false" toc="include" pn="section-2.1">
+        <name slugifiedName="name-generalities">概要</name>
+        <t indent="0" pn="section-2.1-1">基本的な考え方は、あるホストにいる複数のユーザーが、ネットワークの物理的な設備をタイムシェアリングすることで、同時にネットワークを利用できるようにすべきだ、というものです。</t>
+        <t indent="0" pn="section-2.1-2">これは、各ホストのオペレーティングシステムの中に、ユーザーからの送信メッセージを多重化してネットワークに送り出し、受信メッセージを適切なユーザーに配る特別なプログラムが存在しなければならないことを意味します。この特別なプログラムをネットワークプログラムと呼ぶことにします。</t>
+      </section>
+      <section anchor="links-and-connections" numbered="true" removeInRFC="false" toc="include" pn="section-2.2">
+        <name slugifiedName="name-links-and-connections">リンクとコネクション（図1を参照）</name>
+        <section anchor="definitions" numbered="true" removeInRFC="false" toc="include" pn="section-2.2.1">
+          <name slugifiedName="name-definitions">定義</name>
+          <t indent="0" pn="section-2.2.1-1">ネットワークは、ホストコンピューターの対の間ではなく、リモートのユーザーの間でメッセージをやり取りするためのブラックボックス（振る舞いはわかっているが、仕組みはわからないシステム）と考えると便利です。</t>
+          <ol spacing="normal" type="(%c)" indent="adaptive" start="1" pn="section-2.2.1-2">
+            <li pn="section-2.2.1-2.1">
+              <t indent="0" pn="section-2.2.1-2.1.1">論理コネクション</t>
+              <t indent="0" pn="section-2.2.1-2.1.2">論理コネクションを、リモートのホストにいる2人のユーザーを結ぶ通信路と定義します。</t>
+              <t indent="0" pn="section-2.2.1-2.1.3">この概念により、ホストコンピューターのユーザー（ユーザープログラム）は、(1)任意のリモートホストのユーザーとの間に複数の論理コネクションを確立し、(2)それらのコネクションを介してメッセージを送受信できます。</t>
+              <t indent="0" pn="section-2.2.1-2.1.4">コネクションは、ユーザーには全二重に見えます。</t>
+              <t indent="0" pn="section-2.2.1-2.1.5">ネットワークプログラムの目的の1つは、これらのコネクションの確立、識別、維持についてユーザーに奉仕することです。</t>
+            </li>
+            <li pn="section-2.2.1-2.2">
+              <t indent="0" pn="section-2.2.1-2.2.1">論理リンク</t>
+              <t indent="0" pn="section-2.2.1-2.2.2">各論理コネクションは、1対の方向付きリンクで構成されます。一方は送信用、もう一方は受信用です。</t>
+              <t indent="0" pn="section-2.2.1-2.2.3">論理リンクと呼ばれるこれらのリンクは、ネットワークプログラムによって確立され、ネットワークプログラムによって使われます。</t>
+              <t indent="0" pn="section-2.2.1-2.2.4">ここで、ユーザーはコネクションにしか関心がなく、リンクのことはまったく意識しないことに注意してください。リンクとコネクションの対応付けは、ネットワークプログラムが行います。</t>
+              <t indent="0" pn="section-2.2.1-2.2.5">コネクションを1対の方向付きリンクとして定義することの利点の1つは、ホストが自分のIMPを経由して自分自身に折り返せるようになる（自分自身へのコネクションを開く）ことです。この機能はデバッグの目的に役立ちます。</t>
+              <t indent="0" pn="section-2.2.1-2.2.6">この文書では、これ以降、リンクやコネクションに言及するときに「論理」という修飾語を使いません。</t>
+            </li>
+          </ol>
+        </section>
+        <section anchor="connection-types" numbered="true" removeInRFC="false" toc="include" pn="section-2.2.2">
+          <name slugifiedName="name-connection-types">コネクションの種類</name>
+          <t indent="0" pn="section-2.2.2-1">ネットワークを柔軟に利用できるようにするには、コネクションを分類すると好都合です。</t>
+          <t indent="0" pn="section-2.2.2-2">コネクションは、(a)制御コネクション、(b)一次コネクション、(c)補助コネクションの3種類に区別されます。</t>
+          <ol spacing="normal" type="(%c)" indent="adaptive" start="1" pn="section-2.2.2-3">
+            <li pn="section-2.2.2-3.1">
+              <t indent="0" pn="section-2.2.2-3.1.1">制御コネクション</t>
+              <t indent="0" pn="section-2.2.2-3.1.2">このコネクションは特別な位置付けにあり、1対のホストの間で一意です。たとえば、ネットワークにx台のホストが含まれる場合、1台のホストから出る制御コネクションは最大でx本です。</t>
+              <t indent="0" pn="section-2.2.2-3.1.3">このコネクションは、リモートのネットワークプログラムどうしが制御メッセージをやり取りするために使います。制御メッセージは、標準コネクションの確立と削除の基礎となるものです（2.4.2を参照）。</t>
+              <t indent="0" pn="section-2.2.2-3.1.4">ここで、この制御コネクションは、ホストのユーザーが使わない唯一のコネクションであることに注意してください。</t>
+              <t indent="0" pn="section-2.2.2-3.1.5">次に、標準コネクションについて説明します。</t>
+            </li>
+            <li pn="section-2.2.2-3.2">
+              <t indent="0" pn="section-2.2.2-3.2.1">一次コネクション</t>
+              <t indent="0" pn="section-2.2.2-3.2.2">このコネクションは、リモートのユーザーどうしを接続します。</t>
+              <t indent="0" pn="section-2.2.2-3.2.3">一次コネクションは、次のようなものです。</t>
+              <ul spacing="normal" bare="false" indent="3" pn="section-2.2.2-3.2.4">
+                <li pn="section-2.2.2-3.2.4.1">1対のユーザーの間で一意であり、最初に確立されます。</li>
+                <li pn="section-2.2.2-3.2.4.2">
+                  <t indent="0" pn="section-2.2.2-3.2.4.2.1">「テレタイプ風」です。すなわち、次のとおりです。</t>
+                  <ul spacing="normal" bare="false" indent="3" pn="section-2.2.2-3.2.4.2.2">
+                    <li pn="section-2.2.2-3.2.4.2.2.1">ASCII文字が送信されます。</li>
+                    <li pn="section-2.2.2-3.2.4.2.2.2">エコーはリモートホストが生成します。</li>
+                    <li pn="section-2.2.2-3.2.4.2.2.3">受信側のホストがブレーク文字を走査します。</li>
+                    <li pn="section-2.2.2-3.2.4.2.2.4">伝送速度は低速です（毎秒20文字未満）。</li>
+                  </ul>
+                </li>
+                <li pn="section-2.2.2-3.2.4.3">主に、制御コマンドの送信に使われます。たとえば、リモートホストのオペレーティングシステムへのログインに使われます。</li>
+              </ul>
+            </li>
+            <li pn="section-2.2.2-3.3">
+              <t indent="0" pn="section-2.2.2-3.3.1">補助コネクション</t>
+              <t indent="0" pn="section-2.2.2-3.3.2">このコネクションも、リモートのユーザーどうしを接続します。</t>
+              <t indent="0" pn="section-2.2.2-3.3.3">補助コネクションは、次のようなものです。</t>
+              <ul spacing="normal" bare="false" indent="3" pn="section-2.2.2-3.3.4">
+                <li pn="section-2.2.2-3.3.4.1">一次コネクションと並行して開かれ、一意ではありません。すなわち、ユーザーの間に複数の補助コネクションを確立できます。</li>
+                <li pn="section-2.2.2-3.3.4.2">大量のデータの送信（ファイル指向）に使われます。</li>
+                <li pn="section-2.2.2-3.3.4.3">バイナリーの伝送にも文字の伝送にも使われます。</li>
+              </ul>
+            </li>
+          </ol>
+          <t indent="0" pn="section-2.2.2-4">[図1 - リンクとコネクション - PDFファイルを参照]</t>
+        </section>
+      </section>
+      <section anchor="message-structure" numbered="true" removeInRFC="false" toc="include" pn="section-2.3">
+        <name slugifiedName="name-message-structure">メッセージの構造</name>
+        <t indent="0" pn="section-2.3-1">ホストは、メッセージを介して互いに通信します。メッセージの長さは可変で、最大8095ビットです（構造については後述を参照）。したがって、それより大きな送信データは、ホストのユーザーがそのようなメッセージの列に分割しなければなりません。</t>
+        <t indent="0" pn="section-2.3-2">メッセージの構造を図2に示します。</t>
+        <t indent="0" pn="section-2.3-3">メッセージには次のものが含まれます。</t>
+        <ol spacing="normal" type="(%d)" indent="adaptive" start="1" pn="section-2.3-4">
+          <li pn="section-2.3-4.1">リーダー（32ビット）: メッセージの種類、送信元／宛先ホスト、リンク番号（BBNの報告書No. 1822の13、17ページを参照）。</li>
+          <li pn="section-2.3-4.2">メッセージのテキストをワード境界から始めるためのマーキング（Sigma 7が送信する場合は32ビット）（BBNの報告書No. 1822の17、19ページを参照）。</li>
+          <li pn="section-2.3-4.3">メッセージのテキスト（Sigma 7の場合は最大8015ビット）。ほとんどの場合、ユーザーのテキストで構成されます。ただし、ネットワークプログラムが使う情報を表すこともあります（制御メッセージ。2.4.2を参照）。</li>
+          <li pn="section-2.3-4.4">チェックサム（16ビット）。その目的は、メッセージが正しく伝送されたかどうか（ビットパターンの変化やパケットの入れ替わり。パケットはBBNの報告書No. 1763の13ページで定義されています）を、ホストのレベルで検査することです。チェックサムの計算については後述を参照してください。</li>
+          <li pn="section-2.3-4.5">ワード長の不一致の問題を解決するためのパディング（BBNの報告書No. 1822の17、19ページを参照）。ソフトウェアに関する限り、パディングが関係するのは、メッセージの受信時にメッセージの終わりを見分けるときだけです（送信時には、ハードウェアがパディングの面倒を見ます）。</li>
+        </ol>
+        <t indent="0" pn="section-2.3-5">注記:</t>
+        <t indent="0" pn="section-2.3-6">チェックサムの計算:</t>
+        <t indent="0" pn="section-2.3-7">ホストが送信するすべてのメッセージの最後の16ビットは、チェックサムです。このチェックサムは、マーキングがあればそれも含めたメッセージ全体に対して計算されますが、32ビットのリーダーとパディングは除きます。チェックサムは次のように計算します。</t>
+        <ol spacing="normal" type="%d." indent="adaptive" start="1" pn="section-2.3-8">
+          <li pn="section-2.3-8.1">メッセージが、長さ8640ビットになるまでゼロでパディングされているものと考えます。</li>
+          <li pn="section-2.3-8.2">8640ビットを、6つの1440ビットのセグメントS0、S1...S5に区切ります。</li>
+          <li pn="section-2.3-8.3">1440ビットの各セグメントSを、90個の16ビットの要素T0、T1...T89に区切ります。</li>
+          <li pn="section-2.3-8.4">
+            <t indent="0" pn="section-2.3-8.4.1">2つの16ビットの要素を入力として受け取り、16ビットの要素を1つ出力する関数[(+)]を定義します。この関数は次のように定義されます。</t>
+            <artwork name="" type="" align="left" alt="" pn="section-2.3-8.4.2"><![CDATA[
+Tm [(+)] Tn = Tm [(+)] Tn, if Tm + Tn < 2[exp 16]
+
+Tm [(+)] Tn = Tm [(+)] Tn - 2[exp 16] + 1, if Tm + Tn >= 2[exp 16]
+]]></artwork>
+          </li>
+          <li pn="section-2.3-8.5">
+            <t indent="0" pn="section-2.3-8.5.1">1440ビットの各セグメントSiについて、Ci = K(Si)を計算します。ここで、Kは次のとおりです。</t>
+            <artwork name="" type="" align="left" alt="" pn="section-2.3-8.5.2"><![CDATA[
+K(S) = T0 [(+)] T1 + ..... T89
+]]></artwork>
+          </li>
+          <li pn="section-2.3-8.6">
+            <t indent="0" pn="section-2.3-8.6.1">次のCを計算します。</t>
+            <artwork name="" type="" align="left" alt="" pn="section-2.3-8.6.2"><![CDATA[
+C0[(+)]C1[(+)]C1[(+)]C2[(+)]C2[(+)]C2[(+)]C2....[(+)]C5
+]]></artwork>
+            <t indent="0" pn="section-2.3-8.6.3">（C1[(+)]C1は、C1を左に1ビット回転したものにすぎないことに注意してください）</t>
+          </li>
+        </ol>
+        <t indent="0" pn="section-2.3-9">この数Cがチェックサムです。Ciをiビット回転させるのは、パケットの入れ替わりを検出するためです。</t>
+        <t indent="0" pn="section-2.3-10">[図2 - Sigma 7が送信するメッセージのフォーマット - PDFファイルを参照]</t>
+      </section>
+      <section anchor="user-transactions" numbered="true" removeInRFC="false" toc="include" pn="section-2.4">
+        <name slugifiedName="name-user-transactions">ユーザートランザクション</name>
+        <t indent="0" pn="section-2.4-1">ここまでの説明から、ユーザーにはネットワークがコネクションの束のように見えます。次に、これらのコネクションをどのように利用できるかを説明します。</t>
+        <t indent="0" pn="section-2.4-2">まず、コネクションの機能を利用するために、ユーザーがアクセスできるべきトランザクションの集合について説明します。</t>
+        <t indent="0" pn="section-2.4-3">続いて、これらのトランザクションの実行におけるネットワークプログラムの役割を説明します。これには、ネットワークプログラムの間で制御メッセージを交換するホスト間プロトコルが含まれます。</t>
+        <t indent="0" pn="section-2.4-4">説明の都合上、これらのトランザクションは、ユーザーのレベルでは、サブルーチン呼び出しとパラメーターの形で表します。ただし、これは実装がこの形に忠実に従うことを意味するものではまったくありません（ここでは、実装の面よりも説明のほうに重きを置いています。第3章を参照）。</t>
+        <section anchor="list-of-transactions" numbered="true" removeInRFC="false" toc="include" pn="section-2.4.1">
+          <name slugifiedName="name-list-of-transactions">トランザクションの一覧</name>
+          <t indent="0" pn="section-2.4.1-1">コネクションの生成と切断、およびコネクションを介したデータの送受信のために、ユーザーが自由に使えるようにできるサブルーチンの説明を次に示します。このサブルーチンの集合は、ユーザーのレベルとネットワークプログラムのレベルとの間の、一種のインターフェイスと考えることができます。</t>
+          <ol spacing="normal" type="(%c)" indent="adaptive" start="1" pn="section-2.4.1-2">
+            <li pn="section-2.4.1-2.1">
+              <t indent="0" pn="section-2.4.1-2.1.1">一次コネクションを開く:</t>
+              <artwork name="" type="" align="left" alt="" pn="section-2.4.1-2.1.2"><![CDATA[
+OPENPRIM (CONNECTID, HOSTID, BUFFADDR, [OPT])
+]]></artwork>
+              <dl newline="false" spacing="normal" indent="3" pn="section-2.4.1-2.1.3">
+                <dt pn="section-2.4.1-2.1.3.1">CONNECTID:</dt>
+                <dd pn="section-2.4.1-2.1.3.2">コネクション識別番号</dd>
+                <dt pn="section-2.4.1-2.1.3.3">HOSTID:</dt>
+                <dd pn="section-2.4.1-2.1.3.4">リモートホスト識別番号</dd>
+                <dt pn="section-2.4.1-2.1.3.5">BUFFADDR:</dt>
+                <dd pn="section-2.4.1-2.1.3.6">受信メッセージ用のバッファーのアドレス。</dd>
+                <dt pn="section-2.4.1-2.1.3.7">OPT:</dt>
+                <dd pn="section-2.4.1-2.1.3.8">オプション。たとえば、コネクションの確立に成功したあとにメッセージを要求する、「フルエコー」（検査の目的で、各メッセージをリモートホストが送り返す）、など。</dd>
+              </dl>
+              <t indent="0" pn="section-2.4.1-2.1.4">注記: [  ]は省略可能であることを意味します</t>
+            </li>
+            <li pn="section-2.4.1-2.2">
+              <t indent="0" pn="section-2.4.1-2.2.1">補助コネクションを開く</t>
+              <artwork name="" type="" align="left" alt="" pn="section-2.4.1-2.2.2"><![CDATA[
+OPENAUX (CONNECTID, BUFFADDR, N, [OPT])
+]]></artwork>
+              <dl newline="false" spacing="normal" indent="3" pn="section-2.4.1-2.2.3">
+                <dt pn="section-2.4.1-2.2.3.1">CONNECTID:</dt>
+                <dd pn="section-2.4.1-2.2.3.2">コネクション識別番号。すなわち、対応する一次コネクションの識別番号（ユーザーは、まず一次コネクションを開かなければなりません）。</dd>
+                <dt pn="section-2.4.1-2.2.3.3">BUFFADDR:</dt>
+                <dd pn="section-2.4.1-2.2.3.4">上記と同じ意味。</dd>
+                <dt pn="section-2.4.1-2.2.3.5">N:</dt>
+                <dd pn="section-2.4.1-2.2.3.6">開くべき補助コネクションの数。</dd>
+                <dt pn="section-2.4.1-2.2.3.7">OPT:</dt>
+                <dd pn="section-2.4.1-2.2.3.8">上記と同じ意味。</dd>
+              </dl>
+            </li>
+            <li pn="section-2.4.1-2.3">
+              <t indent="0" pn="section-2.4.1-2.3.1">コネクションを介した送信</t>
+              <artwork name="" type="" align="left" alt="" pn="section-2.4.1-2.3.2"><![CDATA[
+TRANSM (CONNECTID, NO, BUFFADDR, N, [OPT])
+]]></artwork>
+              <dl newline="false" spacing="normal" indent="3" pn="section-2.4.1-2.3.3">
+                <dt pn="section-2.4.1-2.3.3.1">CONNECTID:</dt>
+                <dd pn="section-2.4.1-2.3.3.2">コネクション識別番号</dd>
+                <dt pn="section-2.4.1-2.3.3.3">NO:</dt>
+                <dd pn="section-2.4.1-2.3.3.4">コネクション番号。一次コネクションは、常にNO=0として参照されます。補助コネクションの番号は、確立された順序に対応します（最初に開かれた補助コネクションはNO=1、2番目はNO=2、というように参照されます）。</dd>
+                <dt pn="section-2.4.1-2.3.3.5">BUFFADDR:</dt>
+                <dd pn="section-2.4.1-2.3.3.6">送信するメッセージのバッファーのアドレス。</dd>
+                <dt pn="section-2.4.1-2.3.3.7">N:</dt>
+                <dd pn="section-2.4.1-2.3.3.8">メッセージのサイズ（バイト数）</dd>
+                <dt pn="section-2.4.1-2.3.3.9">OPT:</dt>
+                <dd pn="section-2.4.1-2.3.3.10">オプション。たとえば、データの種類（文字かバイナリーか）、トレースビット、など。</dd>
+              </dl>
+            </li>
+            <li pn="section-2.4.1-2.4">
+              <t indent="0" pn="section-2.4.1-2.4.1">コネクションを閉じる</t>
+              <artwork name="" type="" align="left" alt="" pn="section-2.4.1-2.4.2"><![CDATA[
+CLOSE (CONNECTID, [N], [NO])
+]]></artwork>
+              <dl newline="false" spacing="normal" indent="3" pn="section-2.4.1-2.4.3">
+                <dt pn="section-2.4.1-2.4.3.1">CONNECTID:</dt>
+                <dd pn="section-2.4.1-2.4.3.2">コネクション識別番号。</dd>
+                <dt pn="section-2.4.1-2.4.3.3">N:</dt>
+                <dd pn="section-2.4.1-2.4.3.4">閉じるコネクションの数。省略した場合は、一次リンクを含め、そのユーザーが使用中のすべてのコネクションが閉じられます。</dd>
+                <dt pn="section-2.4.1-2.4.3.5">NO:</dt>
+                <dd pn="section-2.4.1-2.4.3.6">Nがゼロでない場合、この数は閉じる補助コネクションの番号を示します。</dd>
+              </dl>
+            </li>
+          </ol>
+        </section>
+        <section anchor="host-host-protocol-and-control-messages" numbered="true" removeInRFC="false" toc="include" pn="section-2.4.2">
+          <name slugifiedName="name-host-host-protocol-and-control-messages">ホスト間プロトコルと制御メッセージ</name>
+          <t indent="0" pn="section-2.4.2-1">ホスト間プロトコルは、ネットワークプログラムが実行します。主に、（ユーザーが開始した）前述のトランザクションの実行に関わるもので、ホスト間の対話を含みます。</t>
+          <t indent="0" pn="section-2.4.2-2">この対話は、コネクションを開いたり切断したりするための制御手続きを果たすもので、制御リンクを介した制御メッセージの交換からなります。制御メッセージの構造は、通常のメッセージの構造と同一です。違いは、テキストがユーザーではなくネットワークプログラムによって使われる、という点だけです。</t>
+          <t indent="0" pn="section-2.4.2-3">この制御手続きは、IMPコンピューターに実装されている伝送制御手続きとはまったく無関係であることを強調しておきます。ここで扱っているのはホストのレベル（ネットワークプログラム）であり、したがって、以下で説明する制御メッセージは、通常のメッセージと同じようにIMPを介して伝送されます。</t>
+          <t indent="0" pn="section-2.4.2-4">ここで、前述のトランザクションを取り上げ、それぞれについて、どのメッセージがどのリンクを介して交換されるかを説明します。それぞれの場合を、ごく簡単な例を使って説明します。</t>
+          <t indent="0" pn="section-2.4.2-5">ホスト(x)のユーザーが、URSAと呼ばれるリモートのホスト(y)のプログラムに接続したいものとします。</t>
+          <ol spacing="normal" type="(%c)" indent="adaptive" start="1" pn="section-2.4.2-6">
+            <li pn="section-2.4.2-6.1">
+              <t indent="0" pn="section-2.4.2-6.1.1">一次コネクションを開く: (OPENPRIM)</t>
+              <t indent="0" pn="section-2.4.2-6.1.2">ホスト(x)のネットワークプログラムは、一次コネクションを開くためにユーザーによって起こされると（3.3を参照）、ホスト(y)のネットワークプログラムとの対話を開始します。</t>
+              <ol spacing="normal" type="(%i)" indent="adaptive" start="1" pn="section-2.4.2-6.1.3">
+                <li pn="section-2.4.2-6.1.3.1">
+                  <t indent="0" pn="section-2.4.2-6.1.3.1.1">ホスト(x)は、次の制御メッセージを送信します。</t>
+                  <artwork name="" type="" align="left" alt="" pn="section-2.4.2-6.1.3.1.2"><![CDATA[
+HOST(x)       Control link                      HOST(y)
+            -------------------->
+              ENQ PRIM 0 1 2
+]]></artwork>
+                  <dl newline="false" spacing="normal" indent="3" pn="section-2.4.2-6.1.3.1.3">
+                    <dt pn="section-2.4.2-6.1.3.1.3.1">ENQ:</dt>
+                    <dd pn="section-2.4.2-6.1.3.1.3.2">コネクション確立の問い合わせ（ASCII文字1文字）</dd>
+                    <dt pn="section-2.4.2-6.1.3.1.3.3">PRIM:</dt>
+                    <dd pn="section-2.4.2-6.1.3.1.3.4">コネクションの種類: 一次（特殊文字1文字）</dd>
+                    <dt pn="section-2.4.2-6.1.3.1.3.5">0 1 2:</dt>
+                    <dd pn="section-2.4.2-6.1.3.1.3.6">
+                      <t indent="0" pn="section-2.4.2-6.1.3.1.3.6.1">送信リンク番号。10進数（ASCII文字3文字）です。たとえば、リンク番号12。</t>
+                      <t indent="0" pn="section-2.4.2-6.1.3.1.3.6.2">このリンク番号は、ホスト(x)のネットワークプログラムが決定したものです（実装については3.3を参照）。</t>
+                    </dd>
+                  </dl>
+                </li>
+                <li pn="section-2.4.2-6.1.3.2">
+                  <t indent="0" pn="section-2.4.2-6.1.3.2.1">ホスト(y)は、次の制御メッセージを送り返すことで確認応答します。</t>
+                  <artwork name="" type="" align="left" alt="" pn="section-2.4.2-6.1.3.2.2"><![CDATA[
+HOST(x)        Control link                     HOST(y)
+            <------------------------
+             ACK ENQ PRIM 0 1 2 0 1 5
+]]></artwork>
+                  <dl newline="false" spacing="normal" indent="3" pn="section-2.4.2-6.1.3.2.3">
+                    <dt pn="section-2.4.2-6.1.3.2.3.1">ACK:</dt>
+                    <dd pn="section-2.4.2-6.1.3.2.3.2">肯定応答（ASCII文字1文字）</dd>
+                    <dt pn="section-2.4.2-6.1.3.2.3.3">ENQ PRIM 0 1 2:</dt>
+                    <dd pn="section-2.4.2-6.1.3.2.3.4">上記と同じ意味。メッセージのこの部分は、検査の目的で返されます。</dd>
+                    <dt pn="section-2.4.2-6.1.3.2.3.5">0 1 5:</dt>
+                    <dd pn="section-2.4.2-6.1.3.2.3.6">
+                      <t indent="0" pn="section-2.4.2-6.1.3.2.3.6.1">受信リンク番号。送信リンク番号と同じ形式に従います。このリンク番号は、ホスト(y)のネットワークプログラムが決定したものです。</t>
+                      <t indent="0" pn="section-2.4.2-6.1.3.2.3.6.2">これでコネクションが確立されました。このコネクションは、ユーザーメッセージの交換にリンク番号12と15を使います。このコネクションは、ログイン前の状態にあるといいます。すなわち、リモートのホスト(y)は、自分の標準のログイン手続きが行われるのを待っています。</t>
+                    </dd>
+                  </dl>
+                </li>
+              </ol>
+            </li>
+            <li pn="section-2.4.2-6.2">
+              <t indent="0" pn="section-2.4.2-6.2.1">一次コネクションを介した送信: (TRANSM)</t>
+              <t indent="0" pn="section-2.4.2-6.2.2">一次コネクションを指定したTRANSMサブルーチンによって、ホスト(x)のユーザーは、ホスト(y)のオペレーティングシステムにサインインし、続いてURSAプログラム（ホスト(y)のユーザープログラム）を呼び出すことができます。</t>
+              <t indent="0" pn="section-2.4.2-6.2.3">両端のネットワークプログラムは、メッセージを受け渡すためにリンク番号12と15を使います。これらのメッセージは標準メッセージであり、その内容はログインの手順に使われます。</t>
+              <t indent="0" pn="section-2.4.2-6.2.4">ごく簡単な例は、次のようになるでしょう。</t>
+              <artwork name="" type="" align="left" alt="" pn="section-2.4.2-6.2.5"><![CDATA[
+HOST(x)     Prim. Link #12                       HOST(y)
+            ---------------------------->
+            ! S I G N - I N : X X
+
+HOST(x)     Prim. Link #15                       HOST(y)
+            <--------------------------
+            ! ! R E A D Y
+
+HOST(x)     Prim. Link #12                       HOST(y)
+            ---------------------------->
+              ! U R S A
+]]></artwork>
+            </li>
+            <li pn="section-2.4.2-6.3">
+              <t indent="0" pn="section-2.4.2-6.3.1">補助コネクションを開く: (OPENAUXI)</t>
+              <t indent="0" pn="section-2.4.2-6.3.2">(a)とよく似た方法で、ホスト(x)とホスト(y)の間に補助コネクションが確立されます。そのために、制御リンクを介して制御メッセージが交換されます。</t>
+              <artwork name="" type="" align="left" alt="" pn="section-2.4.2-6.3.3"><![CDATA[
+HOST(x)           Control link                  HOST(y)
+            ------------------------------>
+                  ENQ AUX 0 2 5
+
+HOST(x)           Control link                  HOST(y)
+            <--------------------------------
+                ACK ENQ AUX 0 2 5 0 2 1
+]]></artwork>
+              <t indent="0" pn="section-2.4.2-6.3.4">これで補助コネクションが確立されました。このコネクションは、標準メッセージの交換にリンク番号25と21を使います。</t>
+            </li>
+            <li pn="section-2.4.2-6.4">
+              <t indent="0" pn="section-2.4.2-6.4.1">補助コネクションを介した送信: (TRANSM)</t>
+              <t indent="0" pn="section-2.4.2-6.4.2">補助コネクションを指定したTRANSMサブルーチンによって、両端のユーザーはデータを交換できます。</t>
+              <artwork name="" type="" align="left" alt="" pn="section-2.4.2-6.4.3"><![CDATA[
+HOST(x)        Aux. Link #25                    HOST(y)
+            -------------------------------->
+                  X X ..... X X
+
+HOST(x)         Aux. Link #21                   HOST(y)
+            <--------------------------------
+                X ......... X
+]]></artwork>
+              <t indent="0" pn="section-2.4.2-6.4.4">など.......</t>
+            </li>
+            <li pn="section-2.4.2-6.5">
+              <t indent="0" pn="section-2.4.2-6.5.1">コネクションを閉じる: (CLOSE)</t>
+              <t indent="0" pn="section-2.4.2-6.5.2">これは(a)と同様の方法で行われます。ユーザーがCLOSEサブルーチンを呼び出すと、両端のネットワークプログラムが制御メッセージを交換します。</t>
+              <artwork name="" type="" align="left" alt="" pn="section-2.4.2-6.5.3"><![CDATA[
+HOST(x)           Control Link                  HOST(y)
+            ----------------------------->
+                  EOT 0 0 1 0 1 2
+]]></artwork>
+              <dl newline="false" spacing="normal" indent="3" pn="section-2.4.2-6.5.4">
+                <dt pn="section-2.4.2-6.5.4.1">EOT:</dt>
+                <dd pn="section-2.4.2-6.5.4.2">伝送の終わり（ASCII文字1文字）</dd>
+                <dt pn="section-2.4.2-6.5.4.3">0 0 1 :</dt>
+                <dd pn="section-2.4.2-6.5.4.4">閉じるコネクションの数（10進数のASCII文字3文字）</dd>
+                <dt pn="section-2.4.2-6.5.4.5">0 1 2 :</dt>
+                <dd pn="section-2.4.2-6.5.4.6">閉じる送信リンク番号。</dd>
+              </dl>
+              <t indent="0" pn="section-2.4.2-6.5.5">続いて、ホスト(y)が(a)と同じように確認応答を返します。</t>
+              <artwork name="" type="" align="left" alt="" pn="section-2.4.2-6.5.6"><![CDATA[
+HOST(x)           Control Link                  HOST(y)
+            <-----------------------------
+               ACK EOT 0 0 1 0 1 2 0 1 5
+]]></artwork>
+            </li>
+          </ol>
+          <t indent="0" pn="section-2.4.2-7">注記1 - (a)、(c)、(e)において、ホスト(y)は、ACKの代わりに否定応答文字NAKを含むメッセージを返すことがあります。その理由は、順序の誤り、コネクションがすでに開かれている、などさまざまです。このメッセージはNAK INDとすることができ、ここでINDは、直前のブロックが拒否された理由をコード化した形で示す英数字1文字です。このような確認応答を受け取ると、ホスト(x)は、ホスト(y)が受け入れるまでメッセージを繰り返します。「NAKメッセージ」があまりに多く連続した場合は、緊急手続きが行われます。</t>
+          <t indent="0" pn="section-2.4.2-8">注記2 - 上記のそれぞれの図（矢印）では、メッセージのテキストだけを示しています。実際には、（リーダー、マーキング、パディングなどを備えた）完全なメッセージがこれらのリンクを介して交換されます。</t>
+        </section>
+      </section>
+    </section>
+    <section anchor="implementation-in-gordo" numbered="true" removeInRFC="false" toc="include" pn="section-3">
+      <name slugifiedName="name-implementation-in-gordo">GORDOにおける実装</name>
+      <section anchor="introduction-to-gordo" numbered="true" removeInRFC="false" toc="include" pn="section-3.1">
+        <name slugifiedName="name-introduction-to-gordo">GORDOの紹介</name>
+        <t indent="0" pn="section-3.1-1">GORDOは、SDS Sigma 7上に実装されたタイムシェアリングシステムです。この文書に関係する特徴のいくつかを、以下に概説します。</t>
+        <section anchor="gordo-file-system" numbered="true" removeInRFC="false" toc="include" pn="section-3.1.1">
+          <name slugifiedName="name-gordo-file-system">GORDOのファイルシステム</name>
+          <t indent="0" pn="section-3.1.1-1">ファイルシステムはページ指向です。ファイルとディレクトリーで構成されます。ファイルは、見出し部と、ファイルの本体を構成するいくつかのページからなります。ディレクトリーは、ファイルまたはほかのディレクトリーを指すいくつかのエントリーからなります。</t>
+        </section>
+        <section anchor="gordo-process" numbered="true" removeInRFC="false" toc="include" pn="section-3.1.2">
+          <name slugifiedName="name-gordo-process">GORDOのプロセス</name>
+          <ul spacing="normal" bare="false" indent="3" pn="section-3.1.2-1">
+            <li pn="section-3.1.2-1.1">プロセスとは、プログラム（手続きとデータ）にその論理的な環境を加えたものです。言い換えると、プロセスとは、GORDOのスケジューラーに知られ、制御されているプログラムです。</li>
+            <li pn="section-3.1.2-1.2">ユーザー（ジョブ）は、コンパイラー、ローダー、エディター、アプリケーションプログラムなど、さまざまなプロセスを複数持つことができます。プロセスは、システムコール（FORK）によって生成されます。</li>
+            <li pn="section-3.1.2-1.3">プロセスが参照できる空間は、長さ128kワードの仮想空間です。その一部（8k）はオペレーティングシステム用に予約されており、残りの部分（120k）はユーザーが直接アクセスします。ユーザーは、異なるファイルから取り出したページを「カップリング」する（後述のサービスコールを参照）ことで、仮想空間の自分の部分を埋めたり変更したりできます。図3は、このカップリングを示しています。</li>
+            <li pn="section-3.1.2-1.4">
+              <t indent="0" pn="section-3.1.2-1.4.1">プロセスは、システムコールによってサービスを要求できます。この文書に関係するシステムコールは次のとおりです。</t>
+              <dl newline="false" spacing="normal" indent="3" pn="section-3.1.2-1.4.2">
+                <dt pn="section-3.1.2-1.4.2.1">WAKE</dt>
+                <dd pn="section-3.1.2-1.4.2.2">スリープ中のプロセスを起こす（アクティブにする）</dd>
+                <dt pn="section-3.1.2-1.4.2.3">SLEEP</dt>
+                <dd pn="section-3.1.2-1.4.2.4">別のプロセス（または自分自身）をスリープさせる</dd>
+                <dt pn="section-3.1.2-1.4.2.5">COUPLE</dt>
+                <dd pn="section-3.1.2-1.4.2.6">ファイル空間のページを仮想空間にカップリングする。</dd>
+              </dl>
+            </li>
+            <li pn="section-3.1.2-1.5">プロセスは、通常はスレーブモードで動作します。ただし、I/Oプロセスとして設定されている場合は、特権命令にアクセスできます。</li>
+            <li pn="section-3.1.2-1.6">プロセスは、「メールボックス」ディレクトリーに付属するファイルを通じてデータを共有できます。</li>
+          </ul>
+          <t indent="0" pn="section-3.1.2-2">注記:  このノートでは、プロセスとプログラムという語を同じ意味で使います。</t>
+          <t indent="0" pn="section-3.1.2-3">[図3 - 仮想空間とカップリング - PDFファイルを参照]</t>
+        </section>
+      </section>
+      <section anchor="software-organization-overview" numbered="true" removeInRFC="false" toc="include" pn="section-3.2">
+        <name slugifiedName="name-software-organization-overview">ソフトウェア構成の概要</name>
+        <t indent="0" pn="section-3.2-1">図4は、全体の構成を示しています。</t>
+        <t indent="0" pn="section-3.2-2">システムは、「ネットワーク」と「ハンドラー」という2つの主要なプログラムを基礎としています。</t>
+        <t indent="0" pn="section-3.2-3">ハンドラーは、IMP-ホスト間のハードウェアインターフェイスと密接に関係するI/O割り込みルーチンです。ネットワークメッセージの送受信において、ネットワークプロセスに奉仕します。</t>
+        <t indent="0" pn="section-3.2-4">ネットワークプロセスが、仕事の大部分を行います。</t>
+        <t indent="0" pn="section-3.2-5">その主な機能は、コネクションの開閉とネットワークメッセージの送受信についてのユーザーのリクエストを満たすことです。そのために、ネットワークプロセスは次のことを行います。</t>
+        <ul spacing="normal" bare="false" indent="3" pn="section-3.2-6">
+          <li pn="section-3.2-6.1">割り当てテーブル（HOST、CONNECT、INPUT LINK。3.3.1.1を参照）を使って、リンクを確立し、識別し、切断します。</li>
+          <li pn="section-3.2-6.2">ネットワークのメールボックスディレクトリーを調べることで、新しいユーザーの存在を知ります。</li>
+          <li pn="section-3.2-6.3">共有ページを使ってアクティブなユーザーと通信します。メッセージとリクエストは、この共有ページ（コネクション共有ページ）を通じて交換されます。</li>
+          <li pn="section-3.2-6.4">受信メッセージと送信メッセージを作業ページの中で整形します。この作業ページには拡張部分（緊急リング）があります。</li>
+          <li pn="section-3.2-6.5">I/O通信バッファーを含む共有ページ（I/O通信ページ）を使って、ハンドラーと通信します。</li>
+        </ul>
+        <t indent="0" pn="section-3.2-7">[図4 - ソフトウェア構成の概要 - PDFファイルを参照]</t>
+      </section>
+      <section anchor="software-description" numbered="true" removeInRFC="false" toc="include" pn="section-3.3">
+        <name slugifiedName="name-software-description">ソフトウェアの説明</name>
+        <section anchor="data-structures" numbered="true" removeInRFC="false" toc="include" pn="section-3.3.1">
+          <name slugifiedName="name-data-structures">データ構造</name>
+          <section anchor="allocation-tables" numbered="true" removeInRFC="false" toc="include" pn="section-3.3.1.1">
+            <name slugifiedName="name-allocation-tables">割り当てテーブル: HOST、CONNECT、INPUT LINK</name>
+            <t indent="0" pn="section-3.3.1.1-1">ネットワークプログラムは、次の3つのテーブルを使って、リンクとコネクションを確立し、識別し、切断します。</t>
+            <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3.3.1.1-2">
+              <li pn="section-3.3.1.1-2.1">リモートホスト番号で整列されたテーブル。</li>
+              <li pn="section-3.3.1.1-2.2">コネクション番号で整列されたテーブル。</li>
+              <li pn="section-3.3.1.1-2.3">入力リンク番号で整列されたテーブル。</li>
+            </ul>
+            <ol spacing="normal" type="(%c)" indent="adaptive" start="1" pn="section-3.3.1.1-3">
+              <li pn="section-3.3.1.1-3.1">
+                <t indent="0" pn="section-3.3.1.1-3.1.1">HOSTテーブル（図5を参照）</t>
+                <t indent="0" pn="section-3.3.1.1-3.1.2">空いている送信リンクを示すビットテーブルです。次の特徴があります。</t>
+                <ul spacing="normal" bare="false" indent="3" pn="section-3.3.1.1-3.1.3">
+                  <li pn="section-3.3.1.1-3.1.3.1">場所: ディスク常駐</li>
+                  <li pn="section-3.3.1.1-3.1.3.2">カップリング: ネットワークプロセスの仮想空間にカップリングされます。</li>
+                  <li pn="section-3.3.1.1-3.1.3.3">サイズ:  リモートホストと同じ数のスロット。</li>
+                  <li pn="section-3.3.1.1-3.1.3.4">スロットの構造: 1つのリモートホストへの送信リンクとして可能な数と同じ数のビット、すなわち256ビット。</li>
+                  <li pn="section-3.3.1.1-3.1.3.5">アクセス: インデックスによる。各スロットは、リモートホスト番号を通じてアクセスされます。</li>
+                  <li pn="section-3.3.1.1-3.1.3.6">固有の特徴:  テーブル全体を通じて、オンにできるビットは64個までです。この数字は、（リモートホストの数がいくつであっても）一度にアクティブにできる送信リンクの最大数に対応します。</li>
+                </ul>
+              </li>
+              <li pn="section-3.3.1.1-3.2">
+                <t indent="0" pn="section-3.3.1.1-3.2.1">CONNECTテーブル</t>
+                <t indent="0" pn="section-3.3.1.1-3.2.2">このテーブルは、すべてのコネクションの環境を記録します。</t>
+                <t indent="0" pn="section-3.3.1.1-3.2.3">次の特徴があります。</t>
+                <ul spacing="normal" bare="false" indent="3" pn="section-3.3.1.1-3.2.4">
+                  <li pn="section-3.3.1.1-3.2.4.1">場所:  ディスク常駐</li>
+                  <li pn="section-3.3.1.1-3.2.4.2">カップリング:  ネットワークプロセスの仮想空間にカップリングされます</li>
+                  <li pn="section-3.3.1.1-3.2.4.3">サイズ:  使用中のコネクションと同じ数のスロット。</li>
+                  <li pn="section-3.3.1.1-3.2.4.4">スロットの構造:  図6を参照。各スロットは2ワードの長さです</li>
+                  <li pn="section-3.3.1.1-3.2.4.5">アクセス:  インデックスによる。各スロットは、コネクション番号を通じてアクセスされます。扱い方については3.4を参照してください。</li>
+                  <li pn="section-3.3.1.1-3.2.4.6">固有の特徴1:  一次コネクションに対応するスロットの構造は、補助コネクションのものと同一ではありません（図7を参照）。これは、ユーザーの識別とリクエストが、一次共有ページを通じて行われるためです。</li>
+                  <li pn="section-3.3.1.1-3.2.4.7">固有の特徴2:  このテーブルは、コネクションページと並行して扱われます（3.3.2 (b)を参照）</li>
+                  <li pn="section-3.3.1.1-3.2.4.8">固有の特徴3:  このテーブルは、主にメッセージの送信に使われます（各コネクションについて、送信リンク番号とリモートホスト番号、すなわちメッセージの送信に必要なすべての情報を含んでいます）。</li>
+                </ul>
+              </li>
+              <li pn="section-3.3.1.1-3.3">
+                <t indent="0" pn="section-3.3.1.1-3.3.1">INPUT LINKテーブル</t>
+                <t indent="0" pn="section-3.3.1.1-3.3.2">このテーブルは、すべての受信（入力）リンクを記録するもので、そのためCONNECTテーブルと密接に関係しています。</t>
+                <t indent="0" pn="section-3.3.1.1-3.3.3">[図5 - HOSTテーブル - PDFファイルを参照]</t>
+                <t indent="0" pn="section-3.3.1.1-3.3.4">[図6 - CONNECTテーブル: スロットの構造 - PDFファイルを参照]</t>
+                <t indent="0" pn="section-3.3.1.1-3.3.5">[図7 - INSERT LINKテーブル: スロットの構造 - PDFファイルを参照]</t>
+                <t indent="0" pn="section-3.3.1.1-3.3.6">次の特徴があります。</t>
+                <ul spacing="normal" bare="false" indent="3" pn="section-3.3.1.1-3.3.7">
+                  <li pn="section-3.3.1.1-3.3.7.1">場所:  ディスク常駐。</li>
+                  <li pn="section-3.3.1.1-3.3.7.2">カップリング:  ネットワークプロセスの仮想空間にカップリングされます。</li>
+                  <li pn="section-3.3.1.1-3.3.7.3">サイズ:  受信リンクと同じ数、すなわちコネクションと同じ数のスロット</li>
+                  <li pn="section-3.3.1.1-3.3.7.4">スロットの構造:  図7を参照。各スロットは1ワードの長さです</li>
+                  <li pn="section-3.3.1.1-3.3.7.5">アクセス:  ハッシュによる。ハッシュされるキーの値は、主に受信リンク番号とリモートホスト番号に基づきます。</li>
+                  <li pn="section-3.3.1.1-3.3.7.6">固有の特徴1:  このテーブルは、次のコネクションを確立している間、コネクション番号を一時的に記憶するためにも使われます。扱い方については3.4を参照してください。</li>
+                  <li pn="section-3.3.1.1-3.3.7.7">固有の特徴2:  このテーブルは、主にメッセージの受信時に使われます（各受信リンクについて、対応するコネクション番号、すなわち間接的には、メッセージを渡すべきユーザーの識別情報を含んでいます）</li>
+                </ul>
+              </li>
+            </ol>
+          </section>
+          <section anchor="buffer-pages" numbered="true" removeInRFC="false" toc="include" pn="section-3.3.1.2">
+            <name slugifiedName="name-buffer-pages">バッファーページ</name>
+            <t indent="0" pn="section-3.3.1.2-1">これから説明するページはすべて、2つのバッファー（入力と出力）を含みます。これらのバッファーは、メッセージの受け渡しまたは処理に使われます。</t>
+            <t indent="0" pn="section-3.3.1.2-2">これらのバッファーそれぞれのサイズは、少なくともメッセージのサイズ、すなわち8095ビットに等しくなければなりません。両方のバッファーが1ページ（512ワード）に収まるように、バッファーのサイズとして253ワード（8096ビット）を選びました。ページの残りの6ワードは、一般に制御に使われます。</t>
+            <t indent="0" pn="section-3.3.1.2-3">典型的なバッファーページの構造を図8に示します。</t>
+            <ol spacing="normal" type="(%c)" indent="adaptive" start="1" pn="section-3.3.1.2-4">
+              <li pn="section-3.3.1.2-4.1">
+                <t indent="0" pn="section-3.3.1.2-4.1.1">I/O通信ページ</t>
+                <t indent="0" pn="section-3.3.1.2-4.1.2">図9を参照。</t>
+                <t indent="0" pn="section-3.3.1.2-4.1.3">このI/O通信ページは、ハンドラーとネットワークプログラムの間のインターフェイスとして使われます。</t>
+                <t indent="0" pn="section-3.3.1.2-4.1.4">このページのバッファーの中で、メッセージはハンドラーによって1ワードずつ組み立てられ（入力）、または分解されます（出力）。たとえば、ネットワークプログラムが出力バッファーに格納した「送信準備完了」のメッセージは、ハンドラーによって1ワードずつ送り出されます。</t>
+                <t indent="0" pn="section-3.3.1.2-4.1.5">主な特徴:</t>
+                <ul spacing="normal" bare="false" indent="3" pn="section-3.3.1.2-4.1.6">
+                  <li pn="section-3.3.1.2-4.1.6.1">場所:  コア常駐: ロックされたページ</li>
+                  <li pn="section-3.3.1.2-4.1.6.2">カップリング:  ネットワークプロセスの仮想空間にカップリングされます</li>
+                  <li pn="section-3.3.1.2-4.1.6.3">
+                    <t indent="0" pn="section-3.3.1.2-4.1.6.3.1">内容:</t>
+                    <ul spacing="normal" bare="false" indent="3" pn="section-3.3.1.2-4.1.6.3.2">
+                      <li pn="section-3.3.1.2-4.1.6.3.2.1">受信メッセージ用の入力バッファー（253ワード）</li>
+                      <li pn="section-3.3.1.2-4.1.6.3.2.2">送信メッセージ用の出力バッファー（253ワード）</li>
+                      <li pn="section-3.3.1.2-4.1.6.3.2.3">入力制御領域（6ハーフワード）</li>
+                      <li pn="section-3.3.1.2-4.1.6.3.2.4">出力制御領域（6ハーフワード）</li>
+                    </ul>
+                  </li>
+                  <li pn="section-3.3.1.2-4.1.6.4">構造:  図9を参照。</li>
+                  <li pn="section-3.3.1.2-4.1.6.5">
+                    <t indent="0" pn="section-3.3.1.2-4.1.6.5.1">固有の特徴:</t>
+                    <ul spacing="normal" bare="false" indent="3" pn="section-3.3.1.2-4.1.6.5.2">
+                      <li pn="section-3.3.1.2-4.1.6.5.2.1">入力バッファーは、ハンドラーが埋め（ハードウェアから読み取る）、ネットワークプログラムが空にします</li>
+                      <li pn="section-3.3.1.2-4.1.6.5.2.2">出力バッファーについてはその逆です</li>
+                    </ul>
+                  </li>
+                </ul>
+              </li>
+              <li pn="section-3.3.1.2-4.2">
+                <t indent="0" pn="section-3.3.1.2-4.2.1">コネクション共有ページ（ユーザーとネットワークの共有領域）</t>
+                <t indent="0" pn="section-3.3.1.2-4.2.2">全般的な特徴:</t>
+                <ul spacing="normal" bare="false" indent="3" pn="section-3.3.1.2-4.2.3">
+                  <li pn="section-3.3.1.2-4.2.3.1">共有ページは、コネクションと同じ数だけあります。</li>
+                  <li pn="section-3.3.1.2-4.2.3.2">ネットワークプロセスとユーザープロセスの間で共有されるこれらのページは、(1)メッセージをやり取りし、(2)制御情報、たとえば新しいコネクションの確立のリクエストを交換するための通信領域を構成します。</li>
+                </ul>
+                <t indent="0" pn="section-3.3.1.2-4.2.4">主な特徴:</t>
+                <ul spacing="normal" bare="false" indent="3" pn="section-3.3.1.2-4.2.5">
+                  <li pn="section-3.3.1.2-4.2.5.1">場所:  ディスク常駐</li>
+                  <li pn="section-3.3.1.2-4.2.5.2">カップリング:  ユーザープロセスの仮想空間とネットワークプロセスの仮想空間の両方にカップリングされます。</li>
+                  <li pn="section-3.3.1.2-4.2.5.3">
+                    <t indent="0" pn="section-3.3.1.2-4.2.5.3.1">内容:</t>
+                    <ul spacing="normal" bare="false" indent="3" pn="section-3.3.1.2-4.2.5.3.2">
+                      <li pn="section-3.3.1.2-4.2.5.3.2.1">受信メッセージ用の入力バッファー（253ワード）</li>
+                      <li pn="section-3.3.1.2-4.2.5.3.2.2">送信メッセージ用の出力バッファー（253ワード）</li>
+                      <li pn="section-3.3.1.2-4.2.5.3.2.3">入力制御領域（6ハーフワード）</li>
+                      <li pn="section-3.3.1.2-4.2.5.3.2.4">出力制御領域（6ハーフワード）</li>
+                    </ul>
+                  </li>
+                  <li pn="section-3.3.1.2-4.2.5.4">構造:  図10を参照。</li>
+                  <li pn="section-3.3.1.2-4.2.5.5">
+                    <t indent="0" pn="section-3.3.1.2-4.2.5.5.1">固有の特徴1:</t>
+                    <ul spacing="normal" bare="false" indent="3" pn="section-3.3.1.2-4.2.5.5.2">
+                      <li pn="section-3.3.1.2-4.2.5.5.2.1">入力バッファーは、ネットワークが埋め、ユーザーが空にします。</li>
+                      <li pn="section-3.3.1.2-4.2.5.5.2.2">出力バッファーについてはその逆です。</li>
+                    </ul>
+                  </li>
+                  <li pn="section-3.3.1.2-4.2.5.6">固有の特徴2:  一次コネクションの共有ページに対応する制御領域は、補助コネクションのものとは異なります。これは、補助コネクションの確立のリクエストが、「一次コネクションの制御領域」を経由してネットワークプロセスに伝えられるためです。</li>
+                </ul>
+              </li>
+              <li pn="section-3.3.1.2-4.3">
+                <t indent="0" pn="section-3.3.1.2-4.3.1">作業ページ</t>
+                <t indent="0" pn="section-3.3.1.2-4.3.2">全般的な特徴:</t>
+                <ul spacing="normal" bare="false" indent="3" pn="section-3.3.1.2-4.3.3">
+                  <li pn="section-3.3.1.2-4.3.3.1">このページによって、ネットワークプログラムとハンドラープログラムは異なるメッセージに対して独立に作業でき、そのため処理を重ね合わせることができます。たとえば、ハンドラーがメッセージをハードウェアに送信するのに忙しいとき、ネットワークプログラムは次に送り出すメッセージを整形（リーダー、マーキングなど）しておくことができ、ハンドラーが空きしだい、ハンドラーを再び起動できます。</li>
+                </ul>
+                <t indent="0" pn="section-3.3.1.2-4.3.4">主な特徴:</t>
+                <ul spacing="normal" bare="false" indent="3" pn="section-3.3.1.2-4.3.5">
+                  <li pn="section-3.3.1.2-4.3.5.1">場所:  ディスク常駐</li>
+                  <li pn="section-3.3.1.2-4.3.5.2">カップリング:  ネットワークプロセスの仮想空間にカップリングされます</li>
+                  <li pn="section-3.3.1.2-4.3.5.3">
+                    <t indent="0" pn="section-3.3.1.2-4.3.5.3.1">内容:</t>
+                    <ul spacing="normal" bare="false" indent="3" pn="section-3.3.1.2-4.3.5.3.2">
+                      <li pn="section-3.3.1.2-4.3.5.3.2.1">受信メッセージ用の入力バッファー（253ワード）</li>
+                      <li pn="section-3.3.1.2-4.3.5.3.2.2">送信メッセージ用の出力バッファー（253ワード）</li>
+                    </ul>
+                  </li>
+                </ul>
+                <t indent="0" pn="section-3.3.1.2-4.3.6">注記:</t>
+                <t indent="0" pn="section-3.3.1.2-4.3.7">受信中に、ユーザープログラムが新しいメッセージを受け入れる準備ができていないことがあります。その場合、システムが詰まるのを避けるために、ネットワークは受信メッセージを緊急リングのバッファーの1つに一時的に格納します（このリングが満杯の場合は、ヘルプルーチンが呼び出されます）。</t>
+                <t indent="0" pn="section-3.3.1.2-4.3.8">送信中は、すべての操作がRFNMと同期しているため、そのような手続きを用意する必要はありません（ネットワークプログラムは、直前に送信したメッセージのRFNMを受信したときにだけ、ユーザーに再び送信することを許します）。</t>
+              </li>
+            </ol>
+            <t indent="0" pn="section-3.3.1.2-5">[図8 - 典型的なバッファーページ - PDFファイルを参照]</t>
+            <t indent="0" pn="section-3.3.1.2-6">[図9 - I/O通信ページの構造 - PDFファイルを参照]</t>
+            <t indent="0" pn="section-3.3.1.2-7">[図10 - コネクション共有ページの構造 - PDFファイルを参照]</t>
+          </section>
+        </section>
+        <section anchor="programs" numbered="true" removeInRFC="false" toc="include" pn="section-3.3.2">
+          <name slugifiedName="name-programs">プログラム</name>
+          <section anchor="handler-program" numbered="true" removeInRFC="false" toc="include" pn="section-3.3.2.1">
+            <name slugifiedName="name-handler-program">ハンドラープログラム</name>
+            <t indent="0" pn="section-3.3.2.1-1">全般的な特徴:</t>
+            <t indent="0" pn="section-3.3.2.1-2">メッセージを送信または受信するために、IMP/ホスト間のハードウェアインターフェイスを駆動するI/O割り込みルーチンです。送信と受信は、全二重モードで行われます。</t>
+            <t indent="0" pn="section-3.3.2.1-3">主な特徴:</t>
+            <ul spacing="normal" bare="false" indent="3" pn="section-3.3.2.1-4">
+              <li pn="section-3.3.2.1-4.1">場所:  コア常駐。ハンドラーは、オペレーティングシステムと同じメモリー領域にあり、その一部とみなすことができます。</li>
+              <li pn="section-3.3.2.1-4.2">
+                <t indent="0" pn="section-3.3.2.1-4.2.1">起動: IMP-ホスト間のハードウェア割り込みによる。この割り込みは、次のいずれかのときに発生します。</t>
+                <ul spacing="normal" bare="false" indent="3" pn="section-3.3.2.1-4.2.2">
+                  <li pn="section-3.3.2.1-4.2.2.1">送信中、メッセージの1ワードがIMPに完全に送られたとき</li>
+                  <li pn="section-3.3.2.1-4.2.2.2">受信中、メッセージの1ワードがIMPから完全に受信されたとき</li>
+                  <li pn="section-3.3.2.1-4.2.2.3">アイドル時、ハードウェアがSigma 7のCPUから「start input」または「start output」の命令を受け取ったとき。これらの命令は、割り込みを引き起こすために（結果として、間接的にハンドラーを起動するために）、ネットワークプログラムが発行します。</li>
+                </ul>
+              </li>
+              <li pn="section-3.3.2.1-4.3">
+                <t indent="0" pn="section-3.3.2.1-4.3.1">主な機能:</t>
+                <ul spacing="normal" bare="false" indent="3" pn="section-3.3.2.1-4.3.2">
+                  <li pn="section-3.3.2.1-4.3.2.1">出力バッファーの内容（送信メッセージ）をIMPに送信して、出力バッファーを空にします。この操作は1ワード（32ビット）ずつ行われ、ホスト-IMP間のハードウェアを駆動するために「Write」命令を使います。</li>
+                  <li pn="section-3.3.2.1-4.3.2.2">ホスト-IMP間のハードウェアから受け取ったデータ（受信メッセージ）で、入力バッファーを埋めます。この操作も1ワードずつ行われ、ホスト-IMP間のハードウェアを駆動するために「Read」命令を使います。</li>
+                  <li pn="section-3.3.2.1-4.3.2.3">上記の操作のいずれかが完了したときに、ネットワークプログラムを起こします。</li>
+                </ul>
+              </li>
+            </ul>
+          </section>
+          <section anchor="network-program" numbered="true" removeInRFC="false" toc="include" pn="section-3.3.2.2">
+            <name slugifiedName="name-network-program">ネットワークプログラム</name>
+            <t indent="0" pn="section-3.3.2.2-1">全般的な特徴:</t>
+            <t indent="0" pn="section-3.3.2.2-2">このプログラムは、コネクションの開閉とメッセージの送受信についてユーザーに奉仕します。ハードウェアとのインターフェイスの補助として、ハンドラーを使います。</t>
+            <t indent="0" pn="section-3.3.2.2-3">GORDOの観点からは通常のプロセスであり、そのように扱われます。</t>
+            <t indent="0" pn="section-3.3.2.2-4">主な特徴:</t>
+            <ul spacing="normal" bare="false" indent="3" pn="section-3.3.2.2-5">
+              <li pn="section-3.3.2.2-5.1">場所:  ディスク常駐。より正確には、スリープ中はディスク上にあり、プログラムによって起こされたときにコアに呼び込まれます。</li>
+              <li pn="section-3.3.2.2-5.2">起動:  ユーザープロセスまたはハンドラーが発行する「WAKE」サービスコールによって起動されます。</li>
+              <li pn="section-3.3.2.2-5.3">
+                <t indent="0" pn="section-3.3.2.2-5.3.1">主な機能:</t>
+                <ul spacing="normal" bare="false" indent="3" pn="section-3.3.2.2-5.3.2">
+                  <li pn="section-3.3.2.2-5.3.2.1">ユーザーのリクエストに応じて、送信側のコネクションを確立または削除します。そのために、リモートホストに制御メッセージ（2.4.2を参照）を送って、リンクを確立または解放させます。その後、ユーザーに通知を返します。</li>
+                  <li pn="section-3.3.2.2-5.3.2.2">（制御リンクを介して伝送される）受信した制御メッセージの処理を確実に行います。たとえば、コネクションの確立や削除（リモートホストがリクエストしたもの）に寄与するためです。</li>
+                  <li pn="section-3.3.2.2-5.3.2.3">送信メッセージの送信を準備します。共有ページからテキストメッセージを取り出し（メッセージはユーザーがそこに格納します）、整形し（リーダー、マーキング、チェックサムなどを付加する）、送信のためにハンドラーに渡します。</li>
+                  <li pn="section-3.3.2.2-5.3.2.4">受信メッセージの配送を確実に行います。上記の操作の逆です。メッセージを配送すべきユーザーは、リーダーによって識別されます。</li>
+                </ul>
+              </li>
+              <li pn="section-3.3.2.2-5.4">仮想空間の構成:  図11を参照。</li>
+              <li pn="section-3.3.2.2-5.5">固有の特徴:  I/Oプロセスとして組み込まれているため、特権命令（間接的にハンドラーを起動するためのRD/WD）にアクセスできます。</li>
+            </ul>
+            <t indent="0" pn="section-3.3.2.2-6">[図11 - ネットワークプロセスの仮想空間 - PDFファイルを参照]</t>
+          </section>
+        </section>
+      </section>
+      <section anchor="software-procedures" numbered="true" removeInRFC="false" toc="include" pn="section-3.4">
+        <name slugifiedName="name-software-procedures">ソフトウェアの手続き</name>
+        <t indent="0" pn="section-3.4-1">ソフトウェアの手続きの詳細は、付録Aに添付したフローチャートに示します。</t>
+        <t indent="0" pn="section-3.4-2">ただし、実装を手早く理解できるように、典型的なソフトウェアの手続きをいくつか以下に挙げます。</t>
+        <section anchor="description-of-some-typical-sequences" numbered="true" removeInRFC="false" toc="include" pn="section-3.4.1">
+          <name slugifiedName="name-description-of-some-typical-sequences">いくつかの典型的な手順の説明</name>
+          <t indent="0" pn="section-3.4.1-1">ユーザーが自由に使えるトランザクション（2.4を参照）のいくつかを取り上げ、それらが意味する基本的なソフトウェアの手続きを示します。それぞれの場合について、(i)ユーザープログラムが行うことと、(ii)ネットワークプログラムが行うことを述べます。</t>
+          <ol spacing="normal" type="(%c)" indent="adaptive" start="1" pn="section-3.4.1-2">
+            <li pn="section-3.4.1-2.1">
+              <t indent="0" pn="section-3.4.1-2.1.1">一次リンクを開く（2.4.2も参照）</t>
+              <ol spacing="normal" type="(%i)" indent="adaptive" start="1" pn="section-3.4.1-2.1.2">
+                <li pn="section-3.4.1-2.1.2.1">
+                  <t indent="0" pn="section-3.4.1-2.1.2.1.1">ユーザープログラムが行うこと[1]:</t>
+                  <ul spacing="normal" bare="false" indent="3" pn="section-3.4.1-2.1.2.1.2">
+                    <li pn="section-3.4.1-2.1.2.1.2.1">ネットワークのメールボックスディレクトリーに、ファイルの名前（たとえばDATA）を格納します。</li>
+                    <li pn="section-3.4.1-2.1.2.1.2.2">このファイルの最初のページを、自分の仮想空間にカップリングします。</li>
+                    <li pn="section-3.4.1-2.1.2.1.2.3">このページに情報（自分のジョブ／プロセス番号、リモートホスト番号（たとえば(i)））を格納します。</li>
+                    <li pn="section-3.4.1-2.1.2.1.2.4">ネットワークプロセスを起こします。</li>
+                    <li pn="section-3.4.1-2.1.2.1.2.5">スリープします。</li>
+                  </ul>
+                </li>
+                <li pn="section-3.4.1-2.1.2.2">
+                  <t indent="0" pn="section-3.4.1-2.1.2.2.1">ネットワークプログラムが行うこと:</t>
+                  <ul spacing="normal" bare="false" indent="3" pn="section-3.4.1-2.1.2.2.2">
+                    <li pn="section-3.4.1-2.1.2.2.2.1">ネットワークのメールボックスディレクトリーを調べ、ファイルDATAにアクセスします。</li>
+                    <li pn="section-3.4.1-2.1.2.2.2.2">このファイルの最初のページを、自分の仮想空間（共有領域。3.3.1.2を参照）にカップリングします。このページが共有領域のk番目だとします。kは内部のコネクション番号です。</li>
+                    <li pn="section-3.4.1-2.1.2.2.2.3">新しいHOSTテーブル（3.3.1.1 (a)を参照）のi番目のスロットを調べ、値が0である最初のビット、たとえば(alpha)番目のビットを選びます。alphaは送信リンク番号に対応します。</li>
+                    <li pn="section-3.4.1-2.1.2.2.2.4">CONNECTテーブル（3.3.1.2を参照）のk番目のスロットに、情報（ジョブ／プロセス番号、リモートホスト番号(i)、送信リンク番号(alpha)）を格納します。</li>
+                    <li pn="section-3.4.1-2.1.2.2.2.5">コネクション番号(k)を、INPUT LINKテーブルに一時的に格納します。これは、このテーブルにエントリーを作成することで行われます（キーの値「送信リンク番号(alpha) + リモートホスト番号(i) + 送信フラグ」をハッシュする）。</li>
+                    <li pn="section-3.4.1-2.1.2.2.2.6">メッセージのテキストENQ PRIM 0 0 aを用意し、リーダー、マーキング、チェックサムなどを付加して完全なメッセージに整形します。</li>
+                    <li pn="section-3.4.1-2.1.2.2.2.7">ハンドラーの状態（ロックされたI/Oページ内のビット）を検査します。ハンドラーが空いていれば、「送信準備完了」の制御メッセージをロックされたI/Oページの出力バッファーに格納し、ハンドラーを起動して、スリープします。そうでなければ、スリープします。</li>
+                  </ul>
+                </li>
+              </ol>
+              <t indent="0" pn="section-3.4.1-2.1.3">しばらくすると、完全なメッセージを受信したハンドラーが、ネットワークプロセスを起こします。このメッセージは、コネクションの確立を確認応答するためにリモートホストが送信した制御メッセージだとします。メッセージのテキストは次のようになるはずです。</t>
+              <artwork name="" type="" align="left" alt="" pn="section-3.4.1-2.1.4"><![CDATA[
+ACK ENQ PRIM 0 0 alpha 0 0 beta
+]]></artwork>
+              <t indent="0" pn="section-3.4.1-2.1.5">ここで、betaは受信リンク番号です（2.4.2を参照）。</t>
+              <t indent="0" pn="section-3.4.1-2.1.6">次に、上記の制御メッセージを受信したときにネットワークプログラムが行うことを見てみましょう。</t>
+              <ul spacing="normal" bare="false" indent="3" pn="section-3.4.1-2.1.7">
+                <li pn="section-3.4.1-2.1.7.1">同じキーの値を再びハッシュすることで（上記を参照）、先にINPUT LINKテーブルに格納したコネクション番号を取り出します。また、このエントリーを削除します。</li>
+                <li pn="section-3.4.1-2.1.7.2">受信リンク用のエントリーをINPUT LINKテーブルに作成します。そのために、キーの値「受信リンク番号(beta]) + リモートホスト番号(i) + 「受信フラグ」をハッシュします。このエントリーに、ホスト番号(i)、受信リンク番号(beta)、コネクション番号(k)を格納します。</li>
+                <li pn="section-3.4.1-2.1.7.3">CONNECTテーブルのk番目のスロットを更新して、受信リンク番号(beta)を格納します。</li>
+                <li pn="section-3.4.1-2.1.7.4">k番目の共有ページ（開かれたばかりの一次コネクションに対応するページ）の「net-user」ビットをオンにして、ユーザープロセスを起こします。</li>
+                <li pn="section-3.4.1-2.1.7.5">スリープします。</li>
+              </ul>
+            </li>
+            <li pn="section-3.4.1-2.2">
+              <t indent="0" pn="section-3.4.1-2.2.1">一次リンクを介してメッセージを送信する</t>
+              <ol spacing="normal" type="(%i)" indent="adaptive" start="1" pn="section-3.4.1-2.2.2">
+                <li pn="section-3.4.1-2.2.2.1">
+                  <t indent="0" pn="section-3.4.1-2.2.2.1.1">ユーザープログラムが行うこと[1]。</t>
+                  <ul spacing="normal" bare="false" indent="3" pn="section-3.4.1-2.2.2.1.2">
+                    <li pn="section-3.4.1-2.2.2.1.2.1">メッセージのテキストを、一次コネクションの共有ページ（3.3.1.2を参照）の出力バッファーに格納します。</li>
+                    <li pn="section-3.4.1-2.2.2.1.2.2">このページの「user-net」ビットをオンにして、ネットワークプロセスを起こします。</li>
+                    <li pn="section-3.4.1-2.2.2.1.2.3">スリープします。</li>
+                  </ul>
+                </li>
+                <li pn="section-3.4.1-2.2.2.2">
+                  <t indent="0" pn="section-3.4.1-2.2.2.2.1">ネットワークプログラムが行うこと:</t>
+                  <ul spacing="normal" bare="false" indent="3" pn="section-3.4.1-2.2.2.2.2">
+                    <li pn="section-3.4.1-2.2.2.2.2.1">ユーザーのリクエストを探します。すなわち、コネクション共有ページを順に調べ、「user-net」ビットがオンになっているものを選びます。選ばれたページの共有リスト上の番号をkとすると、Kがコネクション番号です。</li>
+                    <li pn="section-3.4.1-2.2.2.2.2.2">共有ページkの「リクエストビット」を検査して、リクエストの種類を判定します。メッセージの送信のリクエストであることがわかります。</li>
+                    <li pn="section-3.4.1-2.2.2.2.2.3">共有ページkの出力バッファーからメッセージのテキストを取り出し、完全なメッセージに整形して、上記とよく似た方法でハンドラーに渡します（「一次リンクを開く」を参照）。</li>
+                    <li pn="section-3.4.1-2.2.2.2.2.4">スリープします。</li>
+                  </ul>
+                </li>
+              </ol>
+            </li>
+          </ol>
+          <t indent="0" pn="section-3.4.1-3">[1]注記:  最初の段階では、ユーザーはネットワークの機能を自分のプログラムの中に直接書くことになります。のちに、ユーザーが自由に使えるサブルーチンが用意されます。これらのサブルーチンは、2.4で説明したものにごく近いものになります。</t>
+        </section>
+      </section>
+    </section>
+  </middle>
+  <back>
+    <section anchor="flowcharts" numbered="true" removeInRFC="false" toc="include" pn="section-appendix.a">
+      <name slugifiedName="name-flowcharts">フローチャート</name>
+      <t indent="0" pn="section-appendix.a-1">[フローチャートについてはPDFファイルを参照]</t>
+      <t indent="0" pn="section-appendix.a-2">[このRFCは、Bob Germanによって機械可読形式にされ、オンラインRFCアーカイブに登録されました。8/99]</t>
+    </section>
+  </back>
+</rfc>

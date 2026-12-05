@@ -1,0 +1,417 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" number="186" symRefs="true" tocDepth="3" tocInclude="true" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc186" rel="alternate"/>
+  <front>
+    <title>ネットワークグラフィックスローダー</title>
+    <seriesInfo name="RFC" value="186" stream="IETF"/>
+    <author fullname="J. Michener" initials="J." surname="Michener">
+      <organization showOnFrontPage="true">MCG</organization>
+      <address/>
+    </author>
+    <date year="1971" month="July" day="12"/>
+  </front>
+  <middle>
+    <section anchor="motivation" numbered="false" removeInRFC="false" toc="include" pn="section-1">
+      <name slugifiedName="name-motivation">動機</name>
+      <t indent="0" pn="section-1-1">ここで説明する機能により、ARPAネットワーク上のリモートユーザーは、DMCGのコンピューターに設置されたEvans and Sutherland Line Drawing System Model 1（LDS-1）向けに自分で書いたプログラムから、グラフィックス出力を得られるようになります。また、そのコンピューターのユーザーは、この機能を使って自分のARDSコンソールやIMLACコンソールでグラフィックスを扱えます。</t>
+    </section>
+    <section anchor="introduction" numbered="false" removeInRFC="false" toc="include" pn="section-2">
+      <name slugifiedName="name-introduction">はじめに</name>
+      <t indent="0" pn="section-2-1">Project MAC Dynamic Modeling/Computer Graphics PDP-10上のグラフィックスローダーは、E&amp;S LDS-1ディスプレイで使うためのものです。ディスプレイプログラムをグラフィックスローダーに送り込み、繰り返し実行させることができます。通常であればPDP-10の設置拠点で目に見えるはずの出力は、ディジタル形式で発信元サイトに送信されます。</t>
+      <t indent="0" pn="section-2-2">ディスプレイプログラムへの修正や変更を送信できるので、プログラムの大部分は一度だけ送ればすみます。変化するデータやパラメーターは、変化するたびに送ればかまいません。</t>
+      <t indent="0" pn="section-2-3">発信元サイトは、自分のプログラムやデータの任意の部分を、グラフィックスローダーから送り返すようリクエストできます。この機能により、自分自身を誤って書き換えてしまうディスプレイプログラムをデバッグできます。</t>
+      <t indent="0" pn="section-2-4">グラフィックスローダーを単純にするため、ディスプレイプログラムは8進数の1000番地から始まるコアの連続したブロックを占めること（つまり、絶対アセンブルされていること）、最初の実行可能命令が同じ位置にあること、そして1フレームが完了したときに8進数の777番地にジャンプすることを前提とします。</t>
+      <t indent="0" pn="section-2-5">E&amp;S LDS-1には、LDS-1の表示デバイスの前に座っているユーザーに見えるはずの線分の端点の座標を、メモリーに書き込む機能があります。これらの座標を格納するメモリー領域を示すために、ライターアドレスレジスター（Writer Address Register、WAR）と呼ばれるレジスターを使います。メモリーへの出力にはさまざまなサブモードがありますが、最も重要なサブモードである「Scaled Coordinates to Memory」モードでは、「目に見える」線分1本ごとに2ワードの座標データが格納されます。WARの内容は、1ワード格納するごとにインクリメントされます。</t>
+      <t indent="0" pn="section-2-6">ディスプレイプログラムを実行するたびに、グラフィックスローダーは適切な出力モードを設定し（DGSDのマシンの陰極線管への出力を抑止します）、実行前にWARを初期化し、実行後にWARの最終値を保存します。したがって、グラフィックスローダーは、ディスプレイプログラムの「目に見える出力」だけを簡単にユーザーへ送信できます。</t>
+    </section>
+    <section anchor="description-of-requests-from-the-remote-user-program" numbered="false" removeInRFC="false" toc="include" pn="section-3">
+      <name slugifiedName="name-description-of-requests-from-the-remote-user-program">リモートユーザープログラムからのリクエストの説明</name>
+      <t indent="0" pn="section-3-1">リクエストは36ビットワードの形式をとります。リクエストの最初のワードは、2つの18ビットフィールドとして解釈されます。左半分には、6つの操作のうちどれをリクエストしているかを識別する番号が入ります。右半分は、リクエストされた操作に応じて、モードであるか、無視されます。（左半分が有効な操作番号でない場合、エラーメッセージが送られ、次のワードが新しいリクエストの始まりとみなされます。）</t>
+      <t indent="0" pn="section-3-2">リクエストされた操作とモードに応じて、引数データのワードを1つ読み込む場合と読み込まない場合があります。このワードも2つの18ビットの半分として扱われます。それぞれの半分の解釈は操作によって異なります。個々の操作の説明では、左半分をA1、右半分をA2と呼びます（引数1と引数2を表します）。</t>
+      <t indent="0" pn="section-3-3">次に、引数のエラーチェックをおこないます。エラー条件がある場合、エラー情報が発信元サイトのユーザープログラムに送られ、グラフィックスローダーは次のコマンドに備えます。エラー条件がない場合、確認応答抑止（Suppress Acknowledgement）モードが有効でない限り、確認応答メッセージが送られます。一部のリクエストでは、確認応答を送信する前に操作が実行されます。</t>
+      <t indent="0" pn="section-3-4">ディスプレイプログラムの情報の転送（グラフィックスローダーへの転送とグラフィックスローダーからの転送のどちらか）をともなう操作では、引数のエラーチェックをおこない、確認応答メッセージを送った後に、この転送をおこないます。</t>
+      <t indent="0" pn="section-3-5">これが終わると、グラフィックスローダーは次のコマンドを読み込みます。</t>
+    </section>
+    <section anchor="specifications" numbered="false" removeInRFC="false" toc="include" pn="section-4">
+      <name slugifiedName="name-specifications">仕様</name>
+      <section anchor="the-valid-operations" numbered="false" removeInRFC="false" toc="include" pn="section-4.1">
+        <name slugifiedName="name-the-valid-operations">0. 現在有効な操作は次のとおりです。</name>
+        <artwork name="" type="" align="left" alt="" pn="section-4.1-1"><![CDATA[
+SETUP            indicated by an operation number of 1
+
+EXECUTE          indicated by an operation number of 2
+
+TRANSMIT         indicated by an operation number of 3
+
+UPDATE           indicated by an operation number of 4
+
+FLUSH connection indicated by an operation number of 5
+
+MODESET          indicated by an operation number of 6
+]]></artwork>
+        <t indent="0" pn="section-4.1-2">無効な操作番号はエラー条件（条件番号0）です。</t>
+      </section>
+      <section anchor="the-setup-request" numbered="false" removeInRFC="false" toc="include" pn="section-4.2">
+        <name slugifiedName="name-the-setup-request">1. SETUPリクエスト</name>
+        <t indent="0" pn="section-4.2-1">最初のワードのモードフィールドは無視されます。SETUPには引数ワードが必要です。引数A1とA2はどちらも長さとして扱われるので、どちらも負でない数でなければなりません。そうでない場合、エラー条件2と認識されます。</t>
+        <dl newline="false" spacing="normal" indent="6" pn="section-4.2-2">
+          <dt pn="section-4.2-2.1">1A.</dt>
+          <dd pn="section-4.2-2.2">
+            <t indent="0" pn="section-4.2-2.2.1">A1が_厳密に正_の場合、このリクエストはまったく新しいディスプレイプログラムを記述するものであり、このユーザーの以前のディスプレイプログラムはすべて破棄されます。この場合、A1はディスプレイプログラムの全長であり、ライトアドレスレジスター（Write Address Register、WAR）でアドレス指定される領域を含みません。A2はWARでアドレス指定される領域の長さです。したがって、A2は、表示される可能性のある目に見える線分の最大数の2倍以上でなければなりません。（LDS-1のプログラマーが自信をもっているなら、独自の「WAR領域」を用意し、独自の「Output To Memory」モードを設定してもかまいません。その場合、A2パラメーターを使う必要はまったくありません。）</t>
+            <t indent="0" pn="section-4.2-2.2.2">確認応答メッセージが送られます（抑止されていない場合。MODESETを参照）。その後、ディスプレイプログラムが読み込まれます（これは（A1）ワードからなります）。</t>
+          </dd>
+          <dt pn="section-4.2-2.3">1B.</dt>
+          <dd pn="section-4.2-2.4">
+            <t indent="0" pn="section-4.2-2.4.1">A1が_ゼロ_の場合、このリクエストはWARでアドレス指定される領域の長さの変更を求めるものです。A2には新しい長さが入ります。A2は、領域の現在の長さより大きくても小さくてもかまいません。以前に1A型のSETUPリクエストが処理されていない場合、エラー条件1と認識されます。そうでない場合、確認応答メッセージが送られます（抑止されていない場合。MODESETを参照）。</t>
+            <t indent="0" pn="section-4.2-2.4.2">（このリクエストは通常、必要なワード数の当初の見積もりが少なすぎた場合に使います。EXECUTEの項で説明するエラー条件5は、見積もりが少ないことを示している可能性があります。）</t>
+          </dd>
+        </dl>
+      </section>
+      <section anchor="the-execute-request" numbered="false" removeInRFC="false" toc="include" pn="section-4.3">
+        <name slugifiedName="name-the-execute-request">2. EXECUTEリクエスト</name>
+        <t indent="0" pn="section-4.3-1">EXECUTEリクエストはパラメーターワードをとりませんが、モードフィールドを使って「EXECUTEアクション」を実行する回数を指定します。（この「アクション」については、この段落の後で詳しく説明します。簡単にいうと、ディスプレイプログラムの1回の実行です。）モードフィールドがゼロまたは負の場合、EXECUTEアクションを1回実行します。複数回のEXECUTEの途中でエラーが発生した場合は、ただちに繰り返しを停止します。こうすることで、エラー後のディスプレイプログラムの状態が破壊されず、大量のエラーメッセージが送られることもなく、送られるのは1つだけになります。</t>
+        <t indent="0" pn="section-4.3-2">EXECUTEアクションは次のとおりです。</t>
+        <t indent="0" pn="section-4.3-3">以前にSETUPリクエストが処理されていない場合、エラー条件1と認識されます。</t>
+        <t indent="0" pn="section-4.3-4">E&amp;S LSD-1ディスプレイプロセッサーの確保を試みます。（以前のEXECUTEでその確保に成功していれば、今回も成功します。DMCGのマシンの他のユーザーがディスプレイプロセッサーを制御している場合は失敗し、エラー条件4と認識されます。）</t>
+        <t indent="0" pn="section-4.3-5">ここでディスプレイプログラムが実行されます。ディスプレイプログラムの実行開始時の環境は付録1に示します。</t>
+        <t indent="0" pn="section-4.3-6">以前の実行が、ディスプレイプログラムのプログラミングエラーを示すかたちで失敗した場合（エラー条件6、7、8）、別のリクエストを処理する前に、SETUPリクエストまたはUPDATEリクエストを実行しなければなりません。</t>
+        <t indent="0" pn="section-4.3-7">（次のEXECUTEの前にSETUPまたはUPDATEが与えられない場合、エラー条件3と認識されます。）</t>
+        <t indent="0" pn="section-4.3-8">LDS-1が割り込みを発生させることも「終了」位置（ディスプレイプログラムのオリジンの直前のワード）にジャンプすることもなく2秒間動作した場合、プログラムが暴走しているとみなします。LDS-1を停止し、エラー条件6と認識します。（次のEXECUTEが許可される前に、SETUPまたはUPDATEが必要です。）</t>
+        <t indent="0" pn="section-4.3-9">格納された出力ワードが多すぎてLDS-1が停止した場合（つまり、WCRが正またはゼロになった場合）、エラー条件5と認識されます。ユーザーが利用できる出力ワードの数は、最新のSETUPリクエストのA2で指定されたとおりです。</t>
+        <t indent="0" pn="section-4.3-10">上で述べた方法でも、オリジンの直前のワード（「終了」位置）へのジャンプでもない方法でLDSが停止した場合、エラー条件7と認識されます。（次のEXECUTEが許可される前に、SETUPまたはUPDATEが必要です。）</t>
+        <t indent="0" pn="section-4.3-11">LDS-1が終了位置へのジャンプによって停止した場合、その時点のWARの値によって、「WAR領域」の出力のうちユーザーがアクセスできる量が決まります。</t>
+        <t indent="0" pn="section-4.3-12">WARが書き換えられて初期値より小さいアドレスが入っている場合、WARの実効値はその初期値になります。WARに出力領域の終わりのアドレスより大きい値が入っている場合は、WCRによる停止エラーを模倣します（WARの実効値はSETUPで許される最大値となり、エラー条件5と認識されます）。エラーが認識されない状況を「正常停止」と呼びます。</t>
+        <t indent="0" pn="section-4.3-13">正常停止のまとめ：</t>
+        <artwork name="" type="" align="left" alt="" pn="section-4.3-14"><![CDATA[
+Origin                     |
+----->+-----------------+  |
+      |                 |  |
+      | Display Program |   - <--If WAR here, it is set to here._
+      |                 |  |                                     |
+      +-----------------+ _|                                     |
+                                                                 |
+                           <-------------------------------------+
+                          _
+      +-----------------+  |
+      |                 |  |
+      | WAR output area |   - <--If WAR here, it is left alone.
+      |                 |  |
+      +-----------------+ _|
+
+                          _ <-----------------------------------+
+                           |                                    |
+                           |                                    |
+                            - <--If WAR here, it is set to here,+
+                           |     and error condition 5 is
+                           |     recognized.
+                           |
+]]></artwork>
+        <t indent="0" pn="section-4.3-15">EXECUTEリクエストでエラー条件が認識されなかった場合、確認応答メッセージが送られます（抑止されていない場合。MODE SETを参照）。WARの_実効_値は、ディスプレイプログラムが生成した出力の量を後で判断するために保存されますが、保存されるのは正常停止とWRC正による停止の場合だけです。</t>
+        <t indent="0" pn="section-4.3-16">正常停止の後、Auto-TRANSMITモードが設定されていれば（後述のMODESETを参照）、TRANSMITリクエストを模擬的に実行します（Auto-TRANSMITモードを開始したMODESETリクエストで指定された引数を使います）。そうでなければ、次のリクエストを開始します。</t>
+      </section>
+      <section anchor="the-transmit-request" numbered="false" removeInRFC="false" toc="include" pn="section-4.4">
+        <name slugifiedName="name-the-transmit-request">3. TRANSMITリクエスト</name>
+        <t indent="0" pn="section-4.4-1">TRANSMITは引数ワードを1つとり、特別な場合を除いてモードフィールドを解読します。通常、A1は送信するディスプレイプログラムと出力（WAR領域内のもの）の一方または両方のワード数を示します（モードフィールドの指示に従ってデータ形式を変換してから送信する場合もあります）。A2は、（変換して）送信するデータのブロックの開始アドレスを示します。</t>
+        <dl newline="false" spacing="normal" indent="6" pn="section-4.4-2">
+          <dt pn="section-4.4-2.1">3A.</dt>
+          <dd pn="section-4.4-2.2">
+            <t indent="0" pn="section-4.4-2.2.1">特別な場合：A2がゼロの場合、モードとA1は無視されます。この場合、確認応答メッセージが送られ（抑止されていない場合）、長さワード（1を含む）が送られ（36ビットで、左半分のワードが1、右半分のワードがゼロ）、続いてディスプレイプログラムのオリジンアドレスを含むワードが送られます。（このアドレスは常に1000（8進数）のはずです。ただし、変わる可能性もあるため、ユーザーがその値を確かめられるようにこの仕組みを用意しています。）</t>
+          </dd>
+          <dt pn="section-4.4-2.3">3B.</dt>
+          <dd pn="section-4.4-2.4">
+            <t indent="0" pn="section-4.4-2.4.1">A2がゼロでない場合が通常の場合です。</t>
+            <t indent="0" pn="section-4.4-2.4.2">SETUPリクエストが一度もおこなわれていない場合、エラー条件1と認識されます。モードフィールドがゼロでないか1である場合、A1が負である場合、A2がオリジンより小さい（ただしゼロではない）場合、またはA1 + A2が現在の「WARの実効値」（後述）より大きい場合、エラー条件2と認識されます。</t>
+            <t indent="0" pn="section-4.4-2.4.3">「WARの実効値」は、常にLDS-1からの出力の最後のワードの次のワードを指します。最初のEXECUTEリクエストの前は、ディスプレイプログラムの終わりの次のワードを指します（出力されたワードがゼロであることを示します）。EXECUTEリクエストは、前述のとおり（エラー条件などに応じて）さまざまなかたちでこの値に影響を与えます。WARの実効値は、WAR領域のサイズを変更できるSETUPリクエスト（1.B型）や、ディスプレイプログラムのサイズを増やしてWAR領域全体を移動させる可能性のあるUPDATEリクエストの効果を正しく反映するようにも変更されます。</t>
+            <t indent="0" pn="section-4.4-2.4.4">パラメーターが正しければ、確認応答メッセージが送られます（抑止されていない場合。MODESETを参照）。</t>
+            <t indent="0" pn="section-4.4-2.4.5">（場合によっては）再フォーマットして送信するワードの数であるA1がゼロの場合、処理するワードのブロックはA2から始まり、WARの実効値の直前の最後のワードで終わるものと解釈されます。（したがって、処理するワードの数は「WARの実効値からA2を引いたもの」です。）</t>
+            <t indent="0" pn="section-4.4-2.4.6">リクエストの最初のワードのモードフィールドがゼロの場合、再フォーマットはおこなわず、コアイメージの正確なコピーを送信します。1の場合、処理するワードのブロックには、一連の線分の端点の座標が含まれていると_みなします_。（奇数番目のワード（ゼロではなく1から数えます！）は_セットポイント_データを表し、偶数番目のワードはドロートゥー（draw-to）データを含むとみなします。（これは、_点が表示されない限り_、LDS-1の「Scaled Coordinate to Memory」モードと整合することに注意してください！）線分はARDS形式に再符号化され、1ワードに7ビットのASCII文字が5つ入り、各36ワードの最も右のビットは未規定です。最後のワードには、ワードを埋めるためにヌルのASCII文字（すべてゼロ）が入ることがあります。</t>
+            <t indent="0" pn="section-4.4-2.4.7">最初に送信されるワード（確認応答メッセージがあればその後）は、左半分が3で、右半分が0（正確なコアイメージの場合）または1（ARDS形式の場合）です。</t>
+            <t indent="0" pn="section-4.4-2.4.8">次のワードは、左半分がその後に続くワードの数で、右半分がゼロです。ARDS形式の場合、これは（当然ながら）再フォーマット後のワード数です。</t>
+            <t indent="0" pn="section-4.4-2.4.9">送信するワードがゼロでない限り、その次のワードがリクエストされたデータです。</t>
+            <t indent="0" pn="section-4.4-2.4.10">次の一連のリクエストを使えば、（正しい形式の）線データを単にARDS形式に変換できることに注意してください。</t>
+            <t indent="0" pn="section-4.4-2.4.11">（「A,,B」という表記は、左半分の値が「A」、右半分の値が「B」である36ビットワードを表します。）</t>
+            <artwork name="" type="" align="left" alt="" pn="section-4.4-2.4.12"><![CDATA[
+Establish network connection
+SETUP,,0                       ; start
+2n,,0                          ; data representing "n" line
+                               ;   segments follow
++----------------+             _
+|                |              |
+|                |               - 2n coordinate pairs
+|                |             _|
++----------------+
+TRANSMIT,,2                    ; request ARDS transmission
+0,,1000                        ; convert and transmit the
+                               ;   whole "program"
+FLUSH,,0                       ; signoff
+]]></artwork>
+          </dd>
+        </dl>
+      </section>
+      <section anchor="the-update-request" numbered="false" removeInRFC="false" toc="include" pn="section-4.5">
+        <name slugifiedName="name-the-update-request">4. UPDATEリクエスト</name>
+        <t indent="0" pn="section-4.5-1">UPDATEリクエストを使うと、ディスプレイプログラムの一部を変更したり、ディスプレイの終わりを（おそらくはデータを追加するために）延長したりできます。リクエストの最初のワードのモードフィールドは、UPDATEリクエストが成功した場合に_EXECUTEアクション_を実行する回数を示します。UPDATEリクエストは、TRANSMITと同様の引数ワードをとります（つまり、A1は長さ、A2はアドレスです）。</t>
+        <t indent="0" pn="section-4.5-2">以前にSETUPリクエストが実行されていない場合、エラー条件1と認識されます。</t>
+        <t indent="0" pn="section-4.5-3">A1が負の場合、またはA2がディスプレイプログラムのオリジンより小さい場合、エラー条件2と認識されます。</t>
+        <t indent="0" pn="section-4.5-4">A1 + A2がディスプレイプログラムの終わりより大きい場合、ディスプレイプログラムの長さは「A1 + A2 - オリジン」に等しくなるまで増やされます。WAR領域の長さは以前と同じままで、その内容は新しい位置に移動されます。「WARの実効値」（TRANSMITを参照）は、ディスプレイプログラムの長さの増加分だけ増やされます。</t>
+        <t indent="0" pn="section-4.5-5">エラー条件が認識されなければ（そしてコアサイズの制限による問題が生じなければ）、確認応答メッセージが送られます（抑止されていない場合）。また、EXECUTEリクエストの途中で発生した重大なエラー条件によって設定されるフラグは、UPDATEリクエストが成功するとクリアされます。</t>
+        <t indent="0" pn="section-4.5-6">続く「A1」ワードが読み込まれ、「A2」番地から始まる連続した位置に格納されます。A1がゼロの場合、ワードは読み込まれません。</t>
+        <t indent="0" pn="section-4.5-7">UPDATEリクエストの最初のワードのモードフィールドが正の場合、それは複数回のEXECUTEリクエストの繰り返し回数とみなされます。そうでない場合、次のリクエストがネットワークから読み込まれます。</t>
+      </section>
+      <section anchor="the-flush-request" numbered="false" removeInRFC="false" toc="include" pn="section-4.6">
+        <name slugifiedName="name-the-flush-request">5. FLUSHリクエスト</name>
+        <t indent="0" pn="section-4.6-1">FLUSHリクエストは引数をとらず、リクエストの最初のワードのモードフィールドを無視します。確認応答メッセージは送られません。ネットワークコネクションが切断され、プロセスは自身を破棄します。</t>
+      </section>
+      <section anchor="the-modeset-request" numbered="false" removeInRFC="false" toc="include" pn="section-4.7">
+        <name slugifiedName="name-the-modeset-request">6. MODESETリクエスト</name>
+        <t indent="0" pn="section-4.7-1">最初に、リクエストの最初のワードのモードフィールドを解読します。それがゼロ以下の場合、または（現時点では）6より大きい場合、エラー条件2と認識されます。</t>
+        <dl newline="false" spacing="normal" indent="6" pn="section-4.7-2">
+          <dt pn="section-4.7-2.1">6A.</dt>
+          <dd pn="section-4.7-2.2">モードフィールドが1の場合、確認応答メッセージとASCIIエラーメッセージを抑止しません。</dd>
+          <dt pn="section-4.7-2.3">6B.</dt>
+          <dd pn="section-4.7-2.4">モードフィールドが2の場合、確認応答メッセージとASCIIエラーメッセージを抑止します。</dd>
+          <dt pn="section-4.7-2.5">6C.</dt>
+          <dd pn="section-4.7-2.6">モードフィールドが3の場合、Auto TRANSMITモードを終了します。（6Dを参照。）</dd>
+          <dt pn="section-4.7-2.7">6D.</dt>
+          <dd pn="section-4.7-2.8">モードフィールドが4または5の場合、EXECUTEが正常停止するたびに、TRANSMITリクエストを自動的に実行します。</dd>
+        </dl>
+        <t indent="0" pn="section-4.7-3">そのTRANSMITのモードフィールドは、このMODESETリクエストのモードフィールドより4小さい値とします。ネットワークからさらにワードを1つ読み込みます。このワードにはTRANSMITの引数が入っています。（つまり、このワードは保存され、TRANSMIT操作を実行するときに使われます。引数の値はその時点で検査され、MODESETリクエストの時点では検査されません。</t>
+      </section>
+    </section>
+    <section anchor="example" numbered="false" removeInRFC="false" toc="include" pn="section-5">
+      <name slugifiedName="name-example">例</name>
+      <t indent="0" pn="section-5-1">あるディスプレイルーチンが、実行されるたびに異なる3次元変換行列を計算して保存するとします。（物体が回転して見えるようにプログラムされているのかもしれません。）このルーチンのユーザーは通常、行列を設定してから、10回か20回（あるいはそれ以上）の実行で「一気に走らせ」たいと考えるでしょう。これは次のようにしておこなえます。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-5-2"><![CDATA[
+     SETUP,,0
+
+ +-->length,,2000          ; length of display pgm
+ |    -                    ; large output area
+ |   |  -----
+ |   |  -----
+ +-->   -----
+     | program
+     |  -----
+     |  -----
+      -
+
+     MODESET,,5            ; auto transmit in ARDS mode
+
+     0,,1000+length        ; arguments for transmit
+
+                           ;    meaning "current contents
+
+                           ;    of output area"
+
+     EXQ,,10               ; execute 10 times, sending
+
+                           ;    the data each time
+
+     UPDATE,,20            ; update, then execute 20 times
+
+     8,,address of matrix  ; arguments for update, to
+
+          -                ;    change a matrix
+         |
+8 words -  new matrix
+         |
+          _
+        etc.
+]]></artwork>
+      <t indent="0" pn="section-5-3">この例でのグラフィックスローダーからの出力は次のようになります。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-5-4"><![CDATA[
+ACKNOWLEDGE     setup,setup     :(See description of ACKN
+
+                                ;  for format in word)
+
+ACKNOWLEDGE     modeset,modeset
+
+ACKNOWLEDGE     transmit, exq
+
+     output,,1                   ; output in ARDS mode
+
+     leng1,,0
+    _
+   |
+  -  data
+   |_
+
+ACKNOWLEDGE     transmit,exq
+
+     output,,1
+
+     leng2,,0
+    _
+   |
+  -  data
+   |_
+          .               (in total, there are 10 sets of output.)
+          .
+          .
+
+ACKNOWLEDGE     update,update
+
+ACKNOWLEDGE     transmit, update
+
+     output,,1
+
+     leng11,,0
+
+    -
+   |
+  -  data
+   |
+    -
+          .
+          .               (in total, there are 20 sets of output.)
+          .
+]]></artwork>
+    </section>
+    <section anchor="acknowledge-messages" numbered="false" removeInRFC="false" toc="include" pn="section-6">
+      <name slugifiedName="name-acknowledge-messages">確認応答メッセージ</name>
+      <t indent="0" pn="section-6-1">これらのメッセージは、それぞれ1つの36ビットワードです。MODESETリクエストによって動的に抑止できます。36ビットワードの左半分には1が入っており、それによって確認応答メッセージであることを識別します。右半分はさらに2つの9ビットフィールド（4分の1ワード）に分かれています。（右半分のワード内の）右側の9ビットフィールドには、ユーザーが最後に送ったリクエストのオペコードフィールドが入ります。したがって、最後に受信したのがUPDATEリクエストであれば、このフィールドは4です。</t>
+      <t indent="0" pn="section-6-2">（右半分のワード内の）左側の9ビットフィールドには、実際に実行中のアクションの番号が入ります。これが最後に受信したリクエストのオペコードと異なるのは、Auto TRANSMITモードの場合と、UPDATEリクエストで正のモードフィールド（EXECUTEの回数）が与えられた場合だけです。</t>
+      <t indent="0" pn="section-6-3">これらのフィールドのとりうる組を以下に示します。Auto TRANSMITモードでは確認応答メッセージを1つだけ送り、そのメッセージはディスプレイプログラムの実行が成功したこと_と_TRANSMIT操作のパラメーターが正しいことの両方を示すことに注意してください。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-6-4"><![CDATA[
+Currently    Most Recent    Comments:
+Executing:   Request
+             Received:
+
+SETUP        SETUP           ; Sent before data words are read.
+
+EXQ          EXQ             ; Never sent in Auto-Transmit mode.
+
+TRANSMIT     EXQ              ; Only sent in Auto-Transmit mode.
+
+TRANSMIT     TRANSMIT
+
+EXQ          UPDATE          ; Never sent in Auto-Transmit mode.
+
+TRANSMIT     UPDATE          ; Only sent in Auto-Transmit mode.
+
+UPDATE       UPDATE          ; Sent before data words are read.
+
+MODESET      MODESET         ; When setting up Auto-Transmit mode,
+
+                             ;   this is sent before the argument
+
+                             ;   word for TRANSMIT is read.
+]]></artwork>
+      <t indent="0" pn="section-6-5">注：</t>
+      <dl newline="false" spacing="normal" indent="6" pn="section-6-6">
+        <dt pn="section-6-6.1">1)</dt>
+        <dd pn="section-6-6.2">確認応答メッセージを抑止するMODESETリクエストに対しては、決して確認応答をおこないません。確認応答メッセージを許可するMODESETリクエストに対しては、常に確認応答をおこないます。</dd>
+        <dt pn="section-6-6.3">2)</dt>
+        <dd pn="section-6-6.4">データワードを読み込むリクエスト（一部のSETUP、UPDATE、MODESETリクエスト）は、データワードを読み込む_前に_確認応答メッセージを送ります（抑止されていない場合）。</dd>
+      </dl>
+    </section>
+    <section anchor="error-messages" numbered="false" removeInRFC="false" toc="include" pn="section-7">
+      <name slugifiedName="name-error-messages">エラーメッセージ</name>
+      <t indent="0" pn="section-7-1">これらのメッセージは1つ以上のワードからなります。確認応答メッセージが抑止されている場合、送られるのは1ワードだけです。（通常の出力で応答の簡潔さが望まれるなら、エラーメッセージでも簡潔さが望まれるだろうと想定しました。）</t>
+      <t indent="0" pn="section-7-2">最初の（または唯一の）ワードは左半分に2を含みます（これがエラーメッセージであることを示します）。右半分には、認識されたエラー条件の番号が入ります。これらの番号を以下にまとめます。</t>
+      <t indent="0" pn="section-7-3">長い形式のエラーメッセージを使う場合、追加のワードが送られます。その最初のワードは、左半分に残りのワード数を表す正の数を、右半分にゼロを含みます。この数のワードに続くワードには、1ワードあたり7ビットのASCII文字が5つ入り（最後のワードはヌル文字で終わることがあります）、説明的なエラーメッセージを綴ります。これらのメッセージを以下にまとめます。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-7-4"><![CDATA[
+Error Condition Number          Error Message
+
+          0              UNRECOGNIZED OPERATION CODE
+
+          1              PREVIOUS SETUP REQUIRED
+
+          2              INVALID MODE OR OPERAND FIELD
+
+          3              PREVIOUS EXECUTE FAILED
+
+          4              DISPLAY PROCESSOR OCCUPIED
+
+          5              OUTPUT AREA OVERRUN
+
+          6              DISPLAY ERROR: TWO SECOND TIME OUT
+
+          7              DISPLAY ERROR: IMPROPER DISPLAY STOP
+
+          8              DISPLAY ERROR: MEMORY PROTECTION VIOLATION
+]]></artwork>
+    </section>
+    <section anchor="output-from-transmit" numbered="false" removeInRFC="false" toc="include" pn="section-8">
+      <name slugifiedName="name-output-from-transmit">TRANSMITからの出力</name>
+      <t indent="0" pn="section-8-1">この出力は、識別ワード（左半分が3で、右半分がイメージモードなら0、ARDSモードなら1）、カウントワード（左半分がこのワードに続くワードの数を示し、右半分がゼロ）、そして最初のワードが示したデータ形式による0個以上のデータワードからなります。</t>
+    </section>
+    <section anchor="appendix-1" numbered="false" removeInRFC="false" toc="include" pn="section-9">
+      <name slugifiedName="name-appendix-1">付録1</name>
+      <t indent="0" pn="section-9-1">ユーザーのディスプレイプログラムの実行開始時の環境は次のとおりです。</t>
+      <t indent="0" pn="section-9-2">このLDS-1はプログラムモードです。</t>
+      <dl newline="false" spacing="normal" indent="24" pn="section-9-3">
+        <dt pn="section-9-3.1">RAR/</dt>
+        <dd pn="section-9-3.2">ユーザーのプログラムのオリジン。</dd>
+        <dt pn="section-9-3.3">WAR/</dt>
+        <dd pn="section-9-3.4">SETUP操作でリクエストされた長さ以上のコアのブロックの最初のワード。このブロックは、ディスプレイプログラムの最後のワードの直後に続きます。</dd>
+        <dt pn="section-9-3.5">PC/</dt>
+        <dd pn="section-9-3.6">ユーザーのプログラムのオリジン。</dd>
+        <dt pn="section-9-3.7">SP/</dt>
+        <dd pn="section-9-3.8">データシンクと制御レジスタースタックを兼ねる200（8進数）ワードの領域の終わりを超えた最初のワードのアドレス。</dd>
+        <dt pn="section-9-3.9">P1/</dt>
+        <dd pn="section-9-3.10">未規定。</dd>
+        <dt pn="section-9-3.11">P2/</dt>
+        <dd pn="section-9-3.12">未規定。</dd>
+        <dt pn="section-9-3.13">DSP/</dt>
+        <dd pn="section-9-3.14">データシンクと制御レジスタースタックを兼ねる200（8進数）ワードの領域の最初のワード。</dd>
+        <dt pn="section-9-3.15">UR/</dt>
+        <dd pn="section-9-3.16">未規定。</dd>
+        <dt pn="section-9-3.17">RCR/</dt>
+        <dd pn="section-9-3.18">未規定。</dd>
+        <dt pn="section-9-3.19">WCR/</dt>
+        <dd pn="section-9-3.20">最新のSETUPリクエストで指定された「WAR領域」の長さの符号を反転したものから1を引いた値。</dd>
+        <dt pn="section-9-3.21">DIR/</dt>
+        <dd pn="section-9-3.22">
+          <t indent="0" pn="section-9-3.22.1">WCRが正になったら停止する。</t>
+          <t indent="0" pn="section-9-3.22.2">ヒット時に停止しない。</t>
+          <t indent="0" pn="section-9-3.22.3">行列乗算器は非アクティブ。</t>
+          <t indent="0" pn="section-9-3.22.4">「オーバーラップ」を許可する。</t>
+          <t indent="0" pn="section-9-3.22.5">2次元モード。</t>
+          <t indent="0" pn="section-9-3.22.6">「Do Twice」をおこなわない。</t>
+        </dd>
+        <dt pn="section-9-3.23">RSR/</dt>
+        <dd pn="section-9-3.24">未規定。</dd>
+        <dt pn="section-9-3.25">SR/</dt>
+        <dd pn="section-9-3.26">0。ただし、スタイラスの「Z」座標ビットのような、プログラムの制御下にないビットを除く。</dd>
+        <dt pn="section-9-3.27">NEXT/</dt>
+        <dd pn="section-9-3.28">未規定。</dd>
+        <dt pn="section-9-3.29">SAVELB/</dt>
+        <dd pn="section-9-3.30">-3777,,-3777</dd>
+        <dt pn="section-9-3.31">SAVERT/</dt>
+        <dd pn="section-9-3.32">3777,,3777</dd>
+        <dt pn="section-9-3.33">VIEWLB/</dt>
+        <dd pn="section-9-3.34">-3777,,-3777</dd>
+        <dt pn="section-9-3.35">VIEWRT/</dt>
+        <dd pn="section-9-3.36">3777,,3777</dd>
+        <dt pn="section-9-3.37">WINDLB/</dt>
+        <dd pn="section-9-3.38">-3777,,-3777</dd>
+        <dt pn="section-9-3.39">WINDRT/</dt>
+        <dd pn="section-9-3.40">3777,,3777</dd>
+        <dt pn="section-9-3.41">INSTLB/</dt>
+        <dd pn="section-9-3.42">-3777,,-3777</dd>
+        <dt pn="section-9-3.43">INSTRT/</dt>
+        <dd pn="section-9-3.44">3777,,3777</dd>
+        <dt pn="section-9-3.45">NAME/</dt>
+        <dd pn="section-9-3.46">未規定。</dd>
+        <dt pn="section-9-3.47">CDIR/</dt>
+        <dd pn="section-9-3.48">
+          <t indent="0" pn="section-9-3.48.1">「Scaled Coordinates to Memory」モード。</t>
+          <t indent="0" pn="section-9-3.48.2">曲線モードは非アクティブ。</t>
+          <t indent="0" pn="section-9-3.48.3">最小労力（Minimum effort）は非アクティブ。</t>
+          <t indent="0" pn="section-9-3.48.4">破線ではなく実線。</t>
+          <t indent="0" pn="section-9-3.48.5">セルフモードは非アクティブ。</t>
+        </dd>
+        <dt pn="section-9-3.49">HITANG/</dt>
+        <dd pn="section-9-3.50">未規定。</dd>
+        <dt pn="section-9-3.51">SELINT/</dt>
+        <dd pn="section-9-3.52">未規定。</dd>
+        <dt pn="section-9-3.53">行列乗算器/</dt>
+        <dd pn="section-9-3.54">未規定。</dd>
+        <dt pn="section-9-3.55">プログラムのオリジン -1/</dt>
+        <dd pn="section-9-3.56">（ディスプレイプログラムが終了したときにジャンプする先です。）</dd>
+      </dl>
+      <t indent="0" pn="section-9-4">[このRFCは、Lorrie Shiotaによって機械可読形式にされ、オンラインRFCアーカイブに登録されました。10/01]</t>
+    </section>
+  </middle>
+  <back/>
+</rfc>

@@ -1,0 +1,593 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" number="194" symRefs="true" tocDepth="3" tocInclude="true" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc194" rel="alternate"/>
+  <front>
+    <title>データ再構成サービス：コンパイラー／インタープリターの実装に関する注記</title>
+    <seriesInfo name="RFC" value="194" stream="IETF"/>
+    <author fullname="Vint Cerf" initials="V." surname="Cerf">
+      <organization showOnFrontPage="true">UCLA</organization>
+      <address/>
+    </author>
+    <author fullname="Eric Harslem" initials="E." surname="Harslem">
+      <organization showOnFrontPage="true">Rand</organization>
+      <address/>
+    </author>
+    <author fullname="John Heafner" initials="J." surname="Heafner">
+      <organization showOnFrontPage="true">Rand</organization>
+      <address/>
+    </author>
+    <author fullname="Bob Metcalfe" initials="B." surname="Metcalfe">
+      <organization showOnFrontPage="true">MIT</organization>
+      <address/>
+    </author>
+    <author fullname="Jim White" initials="J." surname="White">
+      <organization showOnFrontPage="true">UCSB</organization>
+      <address/>
+    </author>
+    <date year="1971" month="July"/>
+  </front>
+  <middle>
+    <section anchor="new-features-of-the-language" numbered="false" removeInRFC="false" toc="include" pn="section-1">
+      <name slugifiedName="name-new-features-of-the-language">I.  言語の新機能</name>
+      <ol spacing="normal" type="1" indent="adaptive" start="1" pn="section-1-1">
+        <li pn="section-1-1.1" derivedCounter="1.">S(#,E,,l)の意味は、任意の数（&lt;=256）のEBCDIC文字を見つけて、それらを識別子Sに格納することだけです。この記述子は、無効なEBCDICに出会うか、許容される最大文字数（256）を超えた場合にだけ終了します。</li>
+        <li pn="section-1-1.2" derivedCounter="2.">代入（S .&lt;=. T）によって、識別子Tのすべての属性、すなわち長さ、型、内容がSに与えられます。</li>
+        <li pn="section-1-1.3" derivedCounter="3.">（S .&lt;=. T || X）は、Tの右側にXを連結し、その結果をSに格納します。TとXがバイナリーの場合、結果の値の長さは和L(T) + L(X)に等しくなります。</li>
+        <li pn="section-1-1.4" derivedCounter="4.">
+          <t indent="0" pn="section-1-1.4.1">T(X)が、L(X)およびV(X)と並ぶ組み込みの識別子関数として加わります。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-1-1.4.2"><![CDATA[
+     T(X) = type of identifier X.
+     L(X) = length of contents of X.
+     V(X) = contents of X converted to binary
+            (decimal - binary is presently the only
+            transformation).
+]]></artwork>
+        </li>
+        <li pn="section-1-1.5" derivedCounter="5.">新しい型EDとADは、それぞれEBCDICとASCIIでエンコードされた10進数です。これらはV(X)関数を補うために追加されました。</li>
+        <li pn="section-1-1.6" derivedCounter="6.">新しい型SBが、符号付きバイナリーとして追加されました。型Bは論理的なバイナリー文字列です。</li>
+        <li pn="section-1-1.7" derivedCounter="7.">フォームからの復帰（return-from-a-form）の構文表記が変更されました。新しい構文を参照してください。</li>
+      </ol>
+    </section>
+    <section anchor="new-syntax" numbered="false" removeInRFC="false" toc="include" pn="section-2">
+      <name slugifiedName="name-new-syntax">II.  新しい構文</name>
+      <artwork name="" type="" align="left" alt="" pn="section-2-1"><![CDATA[
+form              :: = rule | form
+rule              :: = label  inputstream outputstream;
+label             :: = INTEGER | NULL
+inputstream       :: = terms | NULL
+terms             :: = term | terms, term
+outputstream      :: = :terms | NULL
+term              :: = identifier | identifier descriptor |
+                       descriptor | comparator
+identifier        :: = <alpha followed by 0-3 alphanumerics>
+descriptor        :: = (replicationexpr, datatype, valueexpr,
+                       lengthexpr control)
+comparator        :: = (concatexpr connective concatexpr control) |
+                       (identifier .<=. concatexpr control)
+replicationexpr   :: = # | arithmetricexpr | NULL
+datatype          :: = B | O | X | E | A | ED | AD | SB | T (identifier)
+valueexpr         :: = concatexpr | NULL
+lengthexpr        :: = arithmeticexpr | NULL
+connective        :: = .LE. | .LT. | .GT. | .GE. | .EQ. | .NE.
+concatexpr        :: = value | concatexpr    value
+value             :: = literal | arithmeticexpr
+arithmeticexpr    :: = primary | arithmeticexpr operator primary
+primary           :: = identifier | L(identifier) | V(identifier) |
+                         INTEGER
+operator          :: = + | - | * | /
+literal           :: = literaltype "string"
+
+literaltype       :: = B | 0 | X | E | A | ED | AD | SB
+string            :: = <from 0 to 256 chars>
+control           :: = :options | NULL
+options           :: = SFUR (arithmeticexpr) | SFUR (arithmeticexpr),
+                       SFUR (arithmeticexpr)
+SFUR              :: = S | F | U | SR | FR | UR
+]]></artwork>
+    </section>
+    <section anchor="the-form-interpreter" numbered="false" removeInRFC="false" toc="include" pn="section-3">
+      <name slugifiedName="name-the-form-interpreter">III.  フォームインタープリター</name>
+      <section anchor="interpreter-overview" numbered="false" removeInRFC="false" toc="include" pn="section-3.1">
+        <name slugifiedName="name-interpreter-overview">インタープリターの概要</name>
+        <t indent="0" pn="section-3.1-1">インタープリターは単純な機械で、コンパイルしにくい操作のためにかなり強力な命令セットを提供することで、コンパイラーの作成者を助けるという長所があります。図1にこの機械の構成を示します。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-3.1-2"><![CDATA[
+  +-------------+                        +--------------+
+  | inputstream |                        | outputstream |
+  +-------------+                        +--------------+
+             /\                           /
+              \                          /
+               \                        /
+                \                     \/
+                +-----------------------+
+                |         CPU           |
+                +-----------------------+
+                       |        /\
+                       |         |
+                       |         |
+                       \/        |
+                +-----------------------+
+    Storage:    | Instruction           |
+                | Sequence              |
+                +-----------------------+
+                | Label Table           |
+                +-----------------------+
+                | Literal/Identifier    |
+                | Pool                  |
+                +-----------------------+
+                | Variable length       |
+                | string area           |
+                +-----------------------+
+]]></artwork>
+        <t indent="0" pn="section-3.1-3">図1. フォームインタープリター</t>
+        <t indent="0" pn="section-3.1-4">CPUはさまざまな部品が詰まった箱で、そのうち最も重要なのは算術論理演算装置と命令デコード装置です。CPUは、自分が何をしているかを把握するために、状態レジスターの集まりも保持しています。図2に大まかな配置を示します。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-3.1-5"><![CDATA[
+   +-----------------+                +---------------+
+   | Instruction     |                | Instruction   |
+   | Counter         |                | Register      |
+   +-----------------+                +---------------+
+                                           |
+                                           |
+                                           V
+                                    +----------------+
+                                    | Operation Code |
+                                    | Decoding       |
+     Run Time Stack                 +----------------+
+   +------------------+                 /     |    \
+   |   Operands       |                /      |     \
+   +------------------+              \/       V     \/
+   |                  |               +-----------------+
+   +------------------+              /   Instruction     \
+   |                  |              |   Interpreter     |
+   +------------------+              |   Routines        |
+   |                  |               \                 /
+   +------------------+                +---------------+
+   |                  |                    |      /\
+   +------------------+                    |       |
+   |                  |                    |       |
+   +------------------+                    V       |
+   |                  |                +---------------+
+   +------------------+ <------------- | Arithmetic    |
+   |                  | -------------> | Logic Unit    |
+   +------------------+                +---------------+
+   |                  |
+   +------------------+
+   |                  |
+   +------------------+
+
+
+   +------------------+                +------------------+
+   |Initial Input Ptr.|                | Output pointer   |
+   +------------------+                +------------------+
+
+   +------------------+                +------------------+
+   |Current Input Ptr.|                | True/False Flag  |
+   +------------------+                +------------------+
+]]></artwork>
+        <t indent="0" pn="section-3.1-6">図2. 中央処理装置</t>
+        <t indent="0" pn="section-3.1-7">CPUは、ポーランド記法の後置形式の命令列によって駆動されるスタックマシンです。実行時スタック（Run Time Stack）に置かれたオペランドは、算術式の評価と、インタープリターと組み込み関数の間のパラメーターの受け渡しに使われます。</t>
+        <t indent="0" pn="section-3.1-8">現在入力ポインター（Current Input Pointer）と出力ポインター（Output Pointer）は、2つのデータストリームを追跡します。ルールが失敗したときに後戻りする必要があるので、入力ポインターは2つ必要です。これらのポインターはすべて、2つのストリームを指すビットポインターです。</t>
+        <t indent="0" pn="section-3.1-9">実行時スタックのさまざまな実装は、DRSマシンの命令セットの解釈とは独立しています。スタックには、命令ストリームからの命令オペランドを格納することを提案します。</t>
+        <t indent="0" pn="section-3.1-10">フォームのためにコンパイルされた命令列の形式を図3に示します。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-3.1-11"><![CDATA[
+                        16 bits
+                 +--------/\---------+
+                /                     \
+
+                +---------------------+
+                |  length n in bytes  |
+           +--  +---------------------+
+           |    |                     |
+           |    |     compiled        |
+           |    |     16-bit          |
+        n <     |     instructions    |
+           |    |                     |
+           |    |                     |
+           |    |                     |
+           +--  +---------------------+
+]]></artwork>
+        <t indent="0" pn="section-3.1-12">図3. コンパイルされた命令列の形式</t>
+        <t indent="0" pn="section-3.1-13">コンパイルされたラベルテーブルの形式を図4に示します。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-3.1-14"><![CDATA[
+                                       16 bits
+                                  +-----/\-------+
+                                 /                \
+
+                                 +-----------------+
+                                 |  length n       |
+                                 |  in bytes       |
+        +--   +------------------+-----------------+
+        |     | numeric value of |  byte offset    |
+        |     | statement number |  in inst. seq.  |
+        |     +------------------+-----------------+
+        |     |        :                :          |
+     n <      |        :                :          |
+        |     |        :                :          |
+        |     |                                    |
+        |     |                                    |
+        |     |                                    |
+        +--   +------------------------------------+
+
+              \_________________ _________________/
+                                V
+                              32 bits
+]]></artwork>
+        <t indent="0" pn="section-3.1-15">図4. コンパイルされたラベルテーブル</t>
+        <t indent="0" pn="section-3.1-16">リテラルと識別子は、図5のようにコンパイルされます。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-3.1-17"><![CDATA[
+                                   2              2
+                              +----/\----+   +----/\----+
+                             /            \ /            \
+
+                             +-------------+--------------+
+            1         1      | length n    |    length n  |
+         ___/\____ ___/\____ | in bytes    |    in bytes  |
+        +---------+----------+-------------+--------------+
+     /  |         |//////////|             |              |
+     |  | Type    |//////////| bit length  |  byte offset |
+     |  |         |//////////|             |              |
+     |  +---------+----------+-------------+--------------+
+5*n <   |                           :                     |
+     |  |                           :                     |
+     |  |                           :                     | Identifiers
+     |  |                                                 |
+     \  |                                                 |
+        +-------------------------------------------------+
+     /  |                                                 |
+     |  |            literals are                         |
+     |  |            byte-aligned                         | Literals
+  m <   |                                                 |
+     |  |                                                 |
+     |  |                                                 |
+     \  +-------------------------------------------------+
+
+     Legend:
+
+     Type 0 = undefined
+          1 = B (binary)
+          2 = 0 (octal)
+          3 = X (hexadecimal)
+          4 = E (EBCDIC)
+          5 = A (ASCII)
+          6 = ED (EBCDIC encoded decimal)
+          7 = AD (ASCII encoded decimal)
+          8 = SB (signed binary, two's complement)
+]]></artwork>
+        <t indent="0" pn="section-3.1-18">図5. コンパイルされたリテラルと識別子</t>
+        <t indent="0" pn="section-3.1-19">型B、0、X、AD、ED、SBは、下に示すような、32ビットのワード境界に整列したデータを指します。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-3.1-20"><![CDATA[
+ +---+---+-----+-------+       +-------------------+    word-aligned,
+ | T |///|  L  |    ---+-----> |                   |    32-bit right-
+ +---+---+-----+-------+       +-------------------+    justified
+]]></artwork>
+        <t indent="0" pn="section-3.1-21">型EとAは、下に示すような、バイト境界に整列したシンボルストリームを指します。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-3.1-22"><![CDATA[
+                                 byte-aligned, L <= 256
+ +---+---+-----+-------+       +------------------------+
+ | T |///|  L  |    ---+-----> |                        |
+ +---+---+-----+-------+       +------------------------+
+]]></artwork>
+      </section>
+      <section anchor="instruction-format" numbered="false" removeInRFC="false" toc="include" pn="section-3.2">
+        <name slugifiedName="name-instruction-format">命令形式</name>
+        <t indent="0" pn="section-3.2-1">リテラルと識別子は同じデータ領域に格納されるので、リテラルと識別子を合わせて256個を超えることがありえます。そのため、リテラル/識別子プールを参照するには8ビットより多くのビットが必要です。さらに、そのような参照は命令ストリーム内の演算子と区別しなければならないので、下に示すような16ビットの命令を使用します。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-3.2-2"><![CDATA[
+     +--------+------------------------+
+     |    4   |          12            |
+     +--------+------------------------+
+         |
+        /
+       /
+      /
+     |
+     V
+     LD = 0  literal or identifier reference (12-bit positive integer)
+     IC = 1  12-bit two's complement integer constant
+     OP = 2  operator
+     AD = 3  address (12-bit positive integer)
+    ARB = 4  indefinite replication factor
+   NULL = 5  missing attribute of term
+]]></artwork>
+        <t indent="0" pn="section-3.2-3">演算コードデコーダーは、型0、1、3、4、5を取り出して、スタックの最上部（TOS）に置きます。LDはリテラル/識別子テーブルへのインデックスであり、ADは命令列へのインデックスです。</t>
+        <t indent="0" pn="section-3.2-4">デコーダーは、OP要素をさらに調べます。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-3.2-5"><![CDATA[
+         4        4            8
+     +--------+--------+----------------+
+     |  0010  |        |////////////////|
+     +--------+--------+----------------+
+        OP        |
+                  +----------> 0 = binary operator
+                               1 = unary operator
+                               2 = special operator
+]]></artwork>
+      </section>
+      <section anchor="binary-operators" numbered="false" removeInRFC="false" toc="include" pn="section-3.3">
+        <name slugifiedName="name-binary-operators">二項演算子（*）</name>
+        <t indent="0" pn="section-3.3-1">TOSにy、その次のレベルにxが入っているとします。二項演算子はx &lt;bop&gt; yを計算し、xとyの両方をスタックからポップして、結果をスタックの最上部に戻します。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-3.3-2"><![CDATA[
+                     +---+ <-- TOS  +-----+ <-- TOS
+                     | y |          | x-y |
+     e.g.     x-y => +---+     ===> +-----+
+                     | x |          |/////|
+                     +---+          +-----+
+]]></artwork>
+        <t indent="0" pn="section-3.3-3">（*）上で示唆したように、スタックには実際にはデータを記述する命令オペランドが入っています。図示の便宜のため、スタック上にはデータの記述子ではなくデータそのものを示しています。</t>
+      </section>
+      <section anchor="binary-operator-encoding" numbered="false" removeInRFC="false" toc="include" pn="section-3.4">
+        <name slugifiedName="name-binary-operator-encoding">二項演算子のエンコーディング</name>
+        <artwork name="" type="" align="left" alt="" pn="section-3.4-1"><![CDATA[
+                     4        4        4        4
+                +--------+--------+--------+--------+
+                |  0010  |  0000  |        |////////|
+                +--------+--------+--------+--------+
+                                       |
+            +--------------------------+
+            |
+            V
+     0 = integer +
+     1 = integer -
+     2 = integer x
+     3 = integer : (or /), no remainder
+     4 = concatenate ||
+]]></artwork>
+        <t indent="0" pn="section-3.4-2">連結を除くすべての二項演算は、スタックの上位2つの要素が型B、0、X、SBのいずれかを記述していることを期待します。結果は常に32ビットの型Bの要素です。連結演算子は、両方の型が同一でない限り失敗します。たとえば、次のようになります。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-3.4-3"><![CDATA[
+        type     L    value             T       L     V
+       +------+------+------+        +------+------+------+
+TOS -> |  B   |  32  |  4   |        |  B   |  32  |  12  | <- TOS
+       +------+------+------+   ==>  +------+------+------+
+       |  B   |  8   |  16  |        |//////|//////|//////|
+       +------+------+------+        +------+------+------+
+       Before-operation                after-operation
+
+
+
+       +------+------+------+        +------+------+------+
+TOS -> |  A   |  2   |  DE  |        |  A   |  5   |ABCDE | <- TOS
+       +------+------+------+   ==>  +------+------+------+
+       |  A   |  3   | ABC  |        |//////|//////|//////|
+       +------+------+------+        +------+------+------+
+       Before || operation             after || operation
+]]></artwork>
+        <t indent="0" pn="section-3.4-4">どの二項演算子も、TRUE/FALSEフラグには何の影響も与えません。</t>
+      </section>
+      <section anchor="unary-operators" numbered="false" removeInRFC="false" toc="include" pn="section-3.5">
+        <name slugifiedName="name-unary-operators">単項演算子</name>
+        <artwork name="" type="" align="left" alt="" pn="section-3.5-1"><![CDATA[
+         4        4        4        4
+     +--------+--------+--------+--------+
+     |  0010  |  0001  |        |        |
+     +--------+--------+--------+--------+
+                          |         |
+           +--------------+         |
+           |                        |
+           V                        |
+    0 = integer minus               V
+    1 = load identifier          0 = evaluated contents
+                                     (after dec - binary
+                                      conversion)
+                                 1 = length field
+                                 2 = type field
+    2 = Label Table Reference
+]]></artwork>
+        <t indent="0" pn="section-3.5-2">単項マイナス演算子では、スタックの最上部が記述するデータが、その2の補数で置き換えられます。TOSの型がSB、B、0、Xのいずれでもない場合、フォームは失敗します。</t>
+        <t indent="0" pn="section-3.5-3">Load identifierは、TOSがリテラル/識別子プールへのインデックス（つまりLD命令）を記述していることを期待します。TOSが記述するデータは、32ビットの型Bの値で置き換えられます。内容をエンコードされた10進数からバイナリーに変換できない場合、操作は失敗します。B、0、Xの型は符号なし整数として扱われ、SBは2の補数として扱われます。</t>
+        <t indent="0" pn="section-3.5-4">Label Table Reference演算子は、TOSが記述する32ビットの型Bの値を期待し、このラベルをラベルテーブルから探します。見つかった場合、TOSが記述するデータは、そのラベルの命令列内での相対アドレス（AD命令の形式）で置き換えられます。見つからなかった場合、フォームは失敗します。どの単項演算子も、TRUE/FALSEフラグには何の影響も与えません。</t>
+      </section>
+      <section anchor="special-operators" numbered="false" removeInRFC="false" toc="include" pn="section-3.6">
+        <name slugifiedName="name-special-operators">特殊演算子</name>
+        <artwork name="" type="" align="left" alt="" pn="section-3.6-1"><![CDATA[
+                4        4        4        4
+            +--------+--------+--------+--------+
+            |  0010  |  0010  |        |        |
+            +--------+--------+--------+--------+
+                                 |         |
+         +-----------------------+        /
+         |                               /
+         V                              /
+   0 = store TOS                        |
+   1 = return                           V
+   2 = branch               0 = true, 1 = false, 2 = unconditional
+
+   3 = compare              0 = .EQ.  2 = .LE.   4 = .GE.
+                            1 = .NE.  3 = .LT.   5 = .GT.
+
+   4 = move input ptr       0 = store current into initial
+                            1 = store initial into current
+
+   5 = input call           0 = no compare
+                            1 = compare
+
+   6 = output call
+]]></artwork>
+      </section>
+      <section anchor="store-tos" numbered="false" removeInRFC="false" toc="include" pn="section-3.7">
+        <name slugifiedName="name-store-tos">TOSの格納（Store TOS）</name>
+        <t indent="0" pn="section-3.7-1">TOSはIDテーブルへのインデックスを記述し、スタック内でそのすぐ下の要素は格納する値を記述します。実行後、両方の要素がスタックからポップされます。</t>
+      </section>
+      <section anchor="return" numbered="false" removeInRFC="false" toc="include" pn="section-3.8">
+        <name slugifiedName="name-return">リターン（Return）</name>
+        <t indent="0" pn="section-3.8-1">TOSは、フォームマシン（FORM MACHINE）を起動したルーチンに返す値を記述します。実際の仕組みは実装に依存しますが、この命令の実行が完了すると、フォームマシンは制御を手放します。</t>
+      </section>
+      <section anchor="branch" numbered="false" removeInRFC="false" toc="include" pn="section-3.9">
+        <name slugifiedName="name-branch">分岐（Branch）</name>
+        <t indent="0" pn="section-3.9-1">TOSは、分岐条件が満たされた場合に新しい命令カウンター（IC）として使う、命令列へのインデックスを記述します。分岐命令はTRUE/FALSEフラグレジスターの状態を調べ、ICを1増やすか、TOSが記述する要素でICを置き換えます。いずれの場合も、TOSはポップされます。</t>
+      </section>
+      <section anchor="compare" numbered="false" removeInRFC="false" toc="include" pn="section-3.10">
+        <name slugifiedName="name-compare">比較（Compare）</name>
+        <t indent="0" pn="section-3.10-1">比較演算子は、スタックの上位2つのエントリーが記述する2つの要素を取り、それらを比較します（.EQ.、.LT.など）。スタックの最上部にnがあり、そのすぐ下にmがある場合、m.xx.nが実行され、それに応じてTRUE/Falseフラグが設定されます。.xx.が.EQ.または.NE.の場合、等しいと見なされるには、型、長さ、内容が同一でなければなりません。</t>
+        <t indent="0" pn="section-3.10-2">そのほかのブール比較子は、型が異なる場合には試みられません（つまり、フォームは失敗します）。型が同じであれば、B、0、Xはバイナリーとして桁をそろえた（binary-justified）比較を行い、A、E、AD、EDは短いほうの文字列を空白でパディングして、左詰めの文字列比較を行います。</t>
+      </section>
+      <section anchor="move-input-pointer" numbered="false" removeInRFC="false" toc="include" pn="section-3.11">
+        <name slugifiedName="name-move-input-pointer">入力ポインターの移動（Move Input Pointer）</name>
+        <t indent="0" pn="section-3.11-1">この演算子（オペランドなし）は、現在入力ポインターを初期入力ポインター（Initial Input Pointer）で置き換える（後戻り）か、初期入力ポインターを現在入力ポインターで置き換えます（ルールへの進入）。</t>
+      </section>
+      <section anchor="input-call" numbered="false" removeInRFC="false" toc="include" pn="section-3.12">
+        <name slugifiedName="name-input-call">入力呼び出し（Input Call）</name>
+        <t indent="0" pn="section-3.12-1">これは、これまでに出てきた中で最も複雑な演算子です。実行時スタックから4つのオペランドを必要とします。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-3.12-2"><![CDATA[
+TOS  +----------------------------+
+     | binary or null             |  length to find
+     +----------------------------+
+     | LD to literal or null      |  value (literal)
+     +----------------------------+
+     | binary code                |  input data type
+     +----------------------------+
+     | binary, arbitrary, or null |  replication count
+     +----------------------------+
+]]></artwork>
+        <t indent="0" pn="section-3.12-3">入力呼び出し演算子は「no compare」フラグを設定して呼び出すことができ、その場合、値式のパラメーターは無視され、入力の型と長さ式だけが使われます。この場合、入力ルーチンは、長さ式の要件を満たすのに必要なだけの、要求された型の文字（ビット、数字など）を入力ストリームの中から見つけようとします。成功した場合、TRUE/FALSEフラグがTRUEに設定され、入力パラメーターを取り除くためにスタックがポップされ、得られた文字列がTOSによって記述されます。入力ストリームと照合できなかった場合は、パラメーターがスタックからポップされ、TRUE/FALSEフラグがFALSEに設定されます。</t>
+        <t indent="0" pn="section-3.12-4">「compare」フラグが設定されている場合は、入力ストリームから値式を探さなければなりません。ただし、ここでは何を探すべきかを確実に把握するために、いくらか注意が必要です。次のいくつかの場合があります。</t>
+        <ol spacing="normal" type="a" indent="adaptive" start="1" pn="section-3.12-5">
+          <li pn="section-3.12-5.1" derivedCounter="a)">長さ式のパラメーターが値式の長さより大きいが、望む入力の型は値式の型と同じ場合。型B、0、Xでは、値式を長さ式のフィールド内で右詰めにし、型BSであれば符号ビットを左に拡張します。型A、E、AD、EDであれば、右側を空白でパディングします。</li>
+          <li pn="section-3.12-5.2" derivedCounter="b)">a）と同じだが、長さが小さすぎる場合。型B、0、Xの文字列は左側が切り詰められます。A、E、AD、EDは右側が切り詰められます。</li>
+          <li pn="section-3.12-5.3" derivedCounter="c)">値式の型と型パラメーターが異なる場合。この場合については議論を先送りしており、現在はフォームの失敗を引き起こすエラーと見なします。</li>
+        </ol>
+        <t indent="0" pn="section-3.12-6">入力文字列が一致した場合は、TRUE/FALSEフラグがtrueに設定され、パラメーターがスタックからポップされ、得られた文字列がTOSによって記述されます。そうでない場合は、FALSEフラグが設定され、パラメーターがポップされます。</t>
+        <t indent="0" pn="section-3.12-7">一致が見つかった場合、入力サブルーチンは常に現在入力ポインターを適切な量だけ進めます。ビット単位で扱っているので、このポインターはビットポインターとして保持しなければなりません。</t>
+      </section>
+      <section anchor="output-call" numbered="false" removeInRFC="false" toc="include" pn="section-3.13">
+        <name slugifiedName="name-output-call">出力呼び出し（Output Call）</name>
+        <t indent="0" pn="section-3.13-1">このルーチンは入力呼び出しと同じパラメーターを利用しますが、出力ストリームに対して動作します。この演算子はTRUE/FALSEフラグを変更しません。入力の場合と同様に、スタックの最上部には4つのパラメーター、すなわち長さ式の値、値式の値、望む出力の型、複製式の値があります。出力の型と値式の型が一致しない場合は、変換を行わなければなりません。値式は望む出力の型に変換され、長さ式で指定されたフィールド長に収められます。</t>
+      </section>
+      <section anchor="truncation-and-padding-rules" numbered="false" removeInRFC="false" toc="include" pn="section-3.14">
+        <name slugifiedName="name-truncation-and-padding-rules">切り詰めとパディングの規則</name>
+        <ol spacing="normal" type="a" indent="adaptive" start="1" pn="section-3.14-1">
+          <li pn="section-3.14-1.1" derivedCounter="a)">文字 -&gt; 文字（A,E,AD,ED -&gt; A,E,AD,ED）の変換では、左詰めにし、右側を切り詰めるか空白でパディングします。</li>
+          <li pn="section-3.14-1.2" derivedCounter="b)">文字 -&gt; 数値および数値 -&gt; 文字の変換では、右詰めにし、左側を切り詰めるかゼロでパディングします。注意してください。これによって2の補数の数値がめちゃくちゃになることがあります。</li>
+          <li pn="section-3.14-1.3" derivedCounter="c)">数値 -&gt; 文字の変換では、右詰めにし、左側を空白でパディングするか、左側を切り詰めます。</li>
+        </ol>
+        <t indent="0" pn="section-3.14-2">単項演算子の場合と同様に、数値のビット列は符号なしとして扱われます。ただし、SBは2の補数として扱われます。したがって、次のようになります。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-3.14-3"><![CDATA[
+                (1,ED,X"FF",3) = E'255'
+               (1,ED,X"100",3) = E'256'
+     but (1,ED,SB"10000000",4) = E'-256'
+]]></artwork>
+        <t indent="0" pn="section-3.14-4">出力ルーチンは、望む動作を実行できた場合、出力ストリームポインターを進め、すべてのパラメーターを実行時スタックからポップします。</t>
+      </section>
+    </section>
+    <section anchor="instruction-set" numbered="false" removeInRFC="false" toc="include" pn="section-4">
+      <name slugifiedName="name-instruction-set">V.  命令セット</name>
+      <artwork name="" type="" align="left" alt="" pn="section-4-1"><![CDATA[
+it/id ref           LD <num>                 Literal or identifier
+                                             reference -> TOS
+int const           IC <num>                 small 2's comp. integer
+                                             constant -> TOS
+address             AD <num>                 Address -> TOS
+null parameter      NULL                     missing term attribute
+add                 ADD                      TOS = x,y     x + y -> TOS
+subtract            SUB                      TOS = x,y     x - y -> TOS
+multiply            MUL                      TOS = x,y     x * y -> TOS
+divide              DIV                      TOS = x,y     x/y -> TOS
+concatenate         CON                      TOS = x,y     x||y -> TOS
+unary minus         UNIN                     TOS = x       -x -> TOS
+load id value       LIV                      TOS = LD x    V(LD x) -> TOS
+load id length      LIL                      TOS = LD x    V(LD x) -> TOS
+load id type        LIT                      TOS = LD x    V(LD x) -> TOS
+look up label       LVL                      TOS = x       AD x -> TOS
+sto                 STO                      TOS = x,y     y -> x
+return              RET                      TOS = x       return to
+                                                           caller with x
+branch true         BT                       TOS = AD x    AD x -> Instr.
+                                                                   counter
+branch false        BF                       TOS = AD x    AD x -> Instr.
+                                                                   counter
+branch              BU                       TOS = AD x    AD x -> Instr.
+                                                                   counter
+compare equal       CEQ                      TOS = x,y     (y.EQ.x) ->
+                                                                   TRUE/FALSE
+                                                                   flag
+compare not equal   CNE                      TOS = x,y     (y.NE.x) -> T/FF
+compare <=          CLE                      TOS = x,y     (y.LE.x) -> T/FF
+call output         OUT                      TOS = r,t,v,l (r,t,v,l) -> output
+call input          IN ( INC = compare       TOS = r,t,v,l (r,t,v,l) -> TOS
+                         INN = no compare )
+current -> initial  SCIP                     CIP -> IIP    (store current input
+                                                            ptr - initial IP)
+initial -> current  SICP                     IIP -> CIP    (store initial input
+                                                            ptr - CIP)
+]]></artwork>
+    </section>
+    <section anchor="example-compilation" numbered="false" removeInRFC="false" toc="include" pn="section-5">
+      <name slugifiedName="name-example-compilation">VI.  コンパイルの例</name>
+      <artwork name="" type="" align="left" alt="" pn="section-5-1"><![CDATA[
+FORM SOURCE               GENERATED POLISH INSTRUCTION SEQUENCE
+
+                     ADDR. INSTR.     COMMENTS
+(NUMB.<=.1);         0     SICP     RULE PRELUDE
+                     1     IC   1
+                     2     LD   0   REFERENCE TO NUMB
+                     3     STO      STORE IN NUMB
+                     4     SCIP     RULE POSTLUDE
+1 CC(,E,,1:FR(99)),  5     SICP     RULE PRELUDE
+                     6     NULL     NO REPLICATION EXPRESSION
+                     7     IC   4   TYPE EBCDIC
+                     8     NULL     NO VALUE EXPRESSION
+                     9     IC   1   LENGTH
+                     10    INN      INPUT CALL WITH NO COMPARE
+                     11    AD   15
+                     12    BT       SKIP RETURN IF INN SUCCEEDS
+                     13    IC   99  RETURN CODE
+                     14    RET      RETURN TO CALLER IF FAILED
+                     15    LD   1   REFERENCE TO CC
+                     16    STO      STORE INPUT DATA IN CC
+LINE(,E,,121:        17    NULL     NO REPLICATION EXPRESSION
+         FR(99)),    18    IC   4   TYPE IS EBCDIC
+                     19    NULL     NO VALUE EXPRESSION
+                     20    IC   121 LENGTH
+                     21    INN      INPUT WITH NO COMPARE
+                     22    AD   26
+                     23    BT       SKIP RETURN IF OK
+                     24    IC   98  RETURN CODE
+                     25    RET      RETURN TO CALLER IF FAILED
+                     26    LD   2   REFERENCE TO LINE
+                     27    STO      STORE INPUT IN LINE
+:CC,                 28    SCIP     SUCCESSFUL INPUT
+                     29    NULL     NO REPLICATION FACTOR
+                     30    LD   1   REFERENCE TO CC
+                     31    LIT      TYPE OF CC
+                     32    LD   1   REFERENCE TO VALUE OF CC
+                     33    LD   1   CC AGAIN
+                     34    LIL      LENGTH OF CC
+                     35    OUT      OUTPUT CC
+(,ED,NUMB,2),        36    NULL     NO REPLICATION
+                     37    IC   6   TYPE IS ED
+                     38    LD   0   REFERENCE TO VALUE OF NUMB
+                     39    IC   2   LENGTH OF OUTPUT FIELD
+                     40    OUT      OUTPUT NUMB AS EBCDIC DEC.
+(,E,E".",1),         41    NULL     NO REPLICATION
+                     42    IC   4   TYPE IS EBCDIC
+                     43    LD   3   REFERENCE TO E"."
+                     44    IC   1   LENGTH TO OUTPUT
+                     45    OUT      OUTPUT THE PERIOD
+(,E,LINE,117),       46    NULL     NO REPLICATION
+                     47    IC   4   TYPE IS EBCDIC
+                     48    LD   2   REFERENCE TO LINE
+                     49    IC   117 LENGTH TO OUTPUT
+                     50    OUT      PUT OUT CONTENTS OF LINE
+(NUMB.<=.NUMB+1:     51    LD   0   REFERENCE TO NUMB
+         U(1));      52    IC   1   AMOUNT TO ADD
+                     53    ADD      ADD TO NUMB
+                     54    LD   0   REFERENCE TO NUMB
+                     55    STO      STORE BACK INTO NUMB
+                     56    AD   5   PLACE TO GO
+                     57    B        UNCONDITIONAL BRANCH BACK
+
+
+                LITERAL/IDENTIFIER TABLE
+
+                     0     NUMB
+                     1     CC
+                     2     LINE
+                     3     E"."
+
+
+                     LABEL TABLE
+
+                  LABEL     OFFSET
+                    1         5
+]]></artwork>
+      <t indent="0" pn="section-5-2">[このRFCは、Simone Demmelによって機械可読形式にされ、オンラインRFCアーカイブに登録されました。6/97]</t>
+    </section>
+  </middle>
+  <back/>
+</rfc>

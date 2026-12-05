@@ -1,0 +1,814 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" number="190" symRefs="true" tocDepth="3" tocInclude="true" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc190" rel="alternate"/>
+  <front>
+    <title>DEC PDP-10とIMLACの通信システム</title>
+    <seriesInfo name="RFC" value="190" stream="IETF"/>
+    <author fullname="P. Deutsch" initials="P." surname="Deutsch">
+      <organization showOnFrontPage="true">Xerox Research Center</organization>
+      <address>
+        <postal>
+          <city>Palo Alto</city>
+          <region>CA</region>
+        </postal>
+      </address>
+    </author>
+    <date year="1971" month="July" day="13"/>
+    <abstract pn="section-abstract">
+      <t indent="0" pn="section-abstract-1">この報告書は、メインサイトのコンピューターとリモートの表示プロセッサーとの間で、テキストの表示情報をやり取りするための運用中のシステムについて説明します。</t>
+      <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-abstract-2">
+        <li pn="section-abstract-2.1">メインサイトのマシンは、BBNのページングハードウェアを備えたDEC PDP-10です（以下、TENEX）。</li>
+        <li pn="section-abstract-2.2">リモートのマシンは、IMLAC PDS-1です（以下、IMLAC）。</li>
+        <li pn="section-abstract-2.3">セクション(1)では、IMLACのハードウェア構成について簡単に説明します。</li>
+        <li pn="section-abstract-2.4">セクション(II)では、ユーザーに提供される表示機能について説明します。</li>
+        <li pn="section-abstract-2.5">セクション(III)では、これらの機能を提供するためにTENEXモニターに実装されたシステムコール（JSYSコール）について説明します。</li>
+        <li pn="section-abstract-2.6">セクション(IV)では、TENEXとIMLACの間の通信に使用されるメッセージの形式について説明します。</li>
+        <li pn="section-abstract-2.7">セクション(V)では、2つのマシンの間の責任分担を分析します。</li>
+      </ul>
+    </abstract>
+  </front>
+  <middle>
+    <section anchor="hardware-configurations" numbered="false" removeInRFC="false" toc="include" pn="section-1">
+      <name slugifiedName="name-hardware-configurations">(1) ハードウェア構成</name>
+      <t indent="0" pn="section-1-1">標準的なIMLACは、2マイクロ秒の4Kのコアメモリー、サイクルスチール方式のディスプレイ、入力キーボード、および非同期シリアル通信インターフェイスを備えた16ビットのミニコンピューターです。</t>
+      <t indent="0" pn="section-1-2">ディスプレイは通常、非常に短いベクトルを使って文字を描画するようにプログラムされます。</t>
+      <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-1-3">
+        <li pn="section-1-3.1">ディスプレイには、長いベクトルを描画するためのハードウェアの有無によって、2つの主要な構成があります。</li>
+        <li pn="section-1-3.2">以下では、構成に依存する仕様に、それぞれLVHまたはnon-LVHの印を付けます。</li>
+      </ul>
+      <t indent="0" pn="section-1-4">I/Oシステムは通常、シリアルインターフェイスから文字が到着したときの割り込みを提供しません。</t>
+      <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-1-5">
+        <li pn="section-1-5.1">しかし、IMLACはこの機能なしではPDP-10にかろうじて追いつける程度なので、私たちは製造元を説得してこの機能を実装してもらうことができました。</li>
+      </ul>
+      <t indent="0" pn="section-1-6">ここで説明するソフトウェアに特別なハードウェアは必要ありませんが、文字割り込みと、SRI-ARCの「マウス」および「キーセット」を強く推奨します。また、ソフトウェアはそれらの使用を前提としています。</t>
+    </section>
+    <section anchor="facilities" numbered="false" removeInRFC="false" toc="include" pn="section-2">
+      <name slugifiedName="name-facilities">(II) 機能</name>
+      <t indent="0" pn="section-2-1">システム内の各表示コンソールは、「表示モード」または「テレタイプシミュレーションモード」のいずれかになります。</t>
+      <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-2-2">
+        <li pn="section-2-2.1">表示モードでは、表示される情報は、表示面上の任意の位置にあるテキスト文字列からなります。</li>
+        <li pn="section-2-2.2">テレタイプシミュレーションモードでは、ディスプレイは、テレタイプの出力に現れるであろう最後の20〜30行を表示します。</li>
+        <li pn="section-2-2.3">コンソールは、プログラムの制御のもとで、情報を失うことなくこれらのモードを切り替えることができます。</li>
+      </ul>
+      <t indent="0" pn="section-2-3">モードにかかわらず、各ディスプレイには、利用可能なポインティングデバイスの位置に追従するカーソル文字列があります。</t>
+      <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-2-4">
+        <li pn="section-2-4.1">実装されたシステムでは一般に「マウス」を使用しますが、1台のコンソールではタブレットを使用しています。</li>
+        <li pn="section-2-4.2">カーソル文字列は、たとえばユーザーがどのような種類のオブジェクトを指すことが期待されているかを示すために、プログラムによって設定できます。</li>
+      </ul>
+      <t indent="0" pn="section-2-5">表示モードでは、各コンソールの画面は「表示領域」と呼ばれる長方形のブロック単位でユーザーに割り当てられます。</t>
+      <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-2-6">
+        <li pn="section-2-6.1">これにより、ユーザーは複数の領域に分割された単一のディスプレイを介してやり取りできます。</li>
+      </ul>
+      <t indent="0" pn="section-2-7">ユーザー（プログラム）が表示領域をリクエストするとき、その中に表示したいテキスト文字列の数を指定します。</t>
+      <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-2-8">
+        <li pn="section-2-8.1">
+          <t indent="0" pn="section-2-8.1.1">各文字列は、それぞれ独自のX-Y位置、文字サイズ、フォント（イタリック、下線など）、および任意の数の文字を持ちます。</t>
+          <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-2-8.1.2">
+            <li pn="section-2-8.1.2.1">これらの各要素は、ほかの要素に影響を与えずに設定できます。</li>
+          </ul>
+        </li>
+        <li pn="section-2-8.2">各文字列は、ほかの文字列に影響を与えずに操作できます。</li>
+      </ul>
+    </section>
+    <section anchor="jsys-calls" numbered="false" removeInRFC="false" toc="include" pn="section-3">
+      <name slugifiedName="name-jsys-calls">(III) JSYSコール</name>
+      <t indent="0" pn="section-3-1">(ADA) 表示領域を割り当てる。</t>
+      <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-2">
+        <li pn="section-3-2.1">
+          <t indent="0" pn="section-3-2.1.1">JSYS ada: [440B]表示領域を割り当てる</t>
+          <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-2.1.2">
+            <li pn="section-3-2.1.2.1">入力:</li>
+            <li pn="section-3-2.1.2.2">
+              <t indent="0" pn="section-3-2.1.2.2.1">r1:</t>
+              <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-2.1.2.2.2">
+                <li pn="section-3-2.1.2.2.2.1">upper-left-y-cord[10], upper-left-x-cord[10], max-no-string[11]</li>
+              </ul>
+            </li>
+            <li pn="section-3-2.1.2.3">
+              <t indent="0" pn="section-3-2.1.2.3.1">r2:</t>
+              <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-2.1.2.3.2">
+                <li pn="section-3-2.1.2.3.2.1">lower-right-y-cord[10], lower-right-x-cord[10], default-c-size[2], default-n-inc[6], default-font[5]</li>
+              </ul>
+            </li>
+            <li pn="section-3-2.1.2.4">
+              <t indent="0" pn="section-3-2.1.2.4.1">戻り値:</t>
+              <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-2.1.2.4.2">
+                <li pn="section-3-2.1.2.4.2.1">
+                  <t indent="0" pn="section-3-2.1.2.4.2.1.1">+1: 失敗</t>
+                  <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-2.1.2.4.2.1.2">
+                    <li pn="section-3-2.1.2.4.2.1.2.1">r1: エラーコード</li>
+                  </ul>
+                </li>
+                <li pn="section-3-2.1.2.4.2.2">
+                  <t indent="0" pn="section-3-2.1.2.4.2.2.1">+2: 成功</t>
+                  <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-2.1.2.4.2.2.2">
+                    <li pn="section-3-2.1.2.4.2.2.2.1">r1: da-id[18]</li>
+                  </ul>
+                </li>
+              </ul>
+            </li>
+            <li pn="section-3-2.1.2.5">
+              <t indent="0" pn="section-3-2.1.2.5.1">機能:</t>
+              <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-2.1.2.5.2">
+                <li pn="section-3-2.1.2.5.2.1">このjsysは、対角線の座標、表示する文字列の最大数、および文字サイズ、フォント、水平増分の既定の設定を与えられて、表示領域を割り当てます。18ビットのda-idが返されます。以後、この表示領域を参照するにはこれを使用します。</li>
+              </ul>
+            </li>
+          </ul>
+        </li>
+      </ul>
+      <t indent="0" pn="section-3-3">(DDA) 表示領域の割り当てを解除する。</t>
+      <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-4">
+        <li pn="section-3-4.1">
+          <t indent="0" pn="section-3-4.1.1">JSYS dda; [441B]表示領域の割り当てを解除する</t>
+          <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-4.1.2">
+            <li pn="section-3-4.1.2.1">
+              <t indent="0" pn="section-3-4.1.2.1.1">入力:</t>
+              <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-4.1.2.1.2">
+                <li pn="section-3-4.1.2.1.2.1">r1: da-id</li>
+              </ul>
+            </li>
+            <li pn="section-3-4.1.2.2">
+              <t indent="0" pn="section-3-4.1.2.2.1">戻り値:</t>
+              <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-4.1.2.2.2">
+                <li pn="section-3-4.1.2.2.2.1">
+                  <t indent="0" pn="section-3-4.1.2.2.2.1.1">+1: 失敗</t>
+                  <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-4.1.2.2.2.1.2">
+                    <li pn="section-3-4.1.2.2.2.1.2.1">r1: エラーコード</li>
+                  </ul>
+                </li>
+                <li pn="section-3-4.1.2.2.2.2">+2: 成功</li>
+              </ul>
+            </li>
+            <li pn="section-3-4.1.2.3">
+              <t indent="0" pn="section-3-4.1.2.3.1">機能:</t>
+              <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-4.1.2.3.2">
+                <li pn="section-3-4.1.2.3.2.1">このjsysは、関連付けられたda-idを与えられて、表示領域の割り当てを解除します。</li>
+              </ul>
+            </li>
+          </ul>
+        </li>
+      </ul>
+      <t indent="0" pn="section-3-5">(STRDA) 文字列の表示: 追加、削除、または変更。</t>
+      <t indent="0" pn="section-3-6">JSYS strda; [442B]表示領域内の文字列を操作する（移動、書き込み、置換、削除）</t>
+      <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-7">
+        <li pn="section-3-7.1">
+          <t indent="0" pn="section-3-7.1.1">入力:</t>
+          <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-7.1.2">
+            <li pn="section-3-7.1.2.1">r1: string-id[18], da-id[18]</li>
+            <li pn="section-3-7.1.2.2">r2: 1番目のバイトポインター、0、または-1</li>
+            <li pn="section-3-7.1.2.3">r2: 2番目のバイトポインターまたは0</li>
+            <li pn="section-3-7.1.2.4">r4: y-cord[10], x-cord[10], font[6], c-size[3], h-inc[7]</li>
+          </ul>
+        </li>
+        <li pn="section-3-7.2">
+          <t indent="0" pn="section-3-7.2.1">戻り値:</t>
+          <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-7.2.2">
+            <li pn="section-3-7.2.2.1">
+              <t indent="0" pn="section-3-7.2.2.1.1">+1: 失敗</t>
+              <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-7.2.2.1.2">
+                <li pn="section-3-7.2.2.1.2.1">r1: エラーコード</li>
+              </ul>
+            </li>
+            <li pn="section-3-7.2.2.2">
+              <t indent="0" pn="section-3-7.2.2.2.1">+2: 成功</t>
+              <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-7.2.2.2.2">
+                <li pn="section-3-7.2.2.2.2.1">r1: string-id[18]</li>
+              </ul>
+            </li>
+          </ul>
+        </li>
+        <li pn="section-3-7.3">
+          <t indent="0" pn="section-3-7.3.1">機能:</t>
+          <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-7.3.2">
+            <li pn="section-3-7.3.2.1">
+              <t indent="0" pn="section-3-7.3.2.1.1">このjsysは、表示領域内で、新しい文字列を書き込むか、既存の文字列を置換、削除、または（必要に応じて置換しつつ）移動します。加えて、その文字列のフォント、文字サイズ、および水平増分を指定できます。</t>
+              <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-7.3.2.1.2">
+                <li pn="section-3-7.3.2.1.2.1">
+                  <t indent="0" pn="section-3-7.3.2.1.2.1.1">文字列は、2つのバイトポインターで指定することも、ゼロ文字で終わる文字列を指す1つのバイトポインターで指定することもできます。</t>
+                  <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-7.3.2.1.2.1.2">
+                    <li pn="section-3-7.3.2.1.2.1.2.1">
+                      <t indent="0" pn="section-3-7.3.2.1.2.1.2.1.1">1番目のバイトポインターがゼロの場合、</t>
+                      <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-7.3.2.1.2.1.2.1.2">
+                        <li pn="section-3-7.3.2.1.2.1.2.1.2.1">
+                          <t indent="0" pn="section-3-7.3.2.1.2.1.2.1.2.1.1">新しい文字列を書き込もうとしているなら、</t>
+                          <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-7.3.2.1.2.1.2.1.2.1.2">
+                            <li pn="section-3-7.3.2.1.2.1.2.1.2.1.2.1">エラーコードillstrが返されます。</li>
+                          </ul>
+                        </li>
+                        <li pn="section-3-7.3.2.1.2.1.2.1.2.2">
+                          <t indent="0" pn="section-3-7.3.2.1.2.1.2.1.2.2.1">そうでなければ、文字列はすでに存在するので、</t>
+                          <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-7.3.2.1.2.1.2.1.2.2.2">
+                            <li pn="section-3-7.3.2.1.2.1.2.1.2.2.2.1">その文字列を表示領域から削除します。</li>
+                          </ul>
+                        </li>
+                      </ul>
+                    </li>
+                    <li pn="section-3-7.3.2.1.2.1.2.2">
+                      <t indent="0" pn="section-3-7.3.2.1.2.1.2.2.1">1番目のバイトポインターが-1の場合、</t>
+                      <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-7.3.2.1.2.1.2.2.2">
+                        <li pn="section-3-7.3.2.1.2.1.2.2.2.1">
+                          <t indent="0" pn="section-3-7.3.2.1.2.1.2.2.2.1.1">新しい文字列を書き込もうとしているなら、</t>
+                          <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-7.3.2.1.2.1.2.2.2.1.2">
+                            <li pn="section-3-7.3.2.1.2.1.2.2.2.1.2.1">エラーコードillstrが返されます。</li>
+                          </ul>
+                        </li>
+                        <li pn="section-3-7.3.2.1.2.1.2.2.2.2">そうでなければ、古い文字列を使用します。</li>
+                      </ul>
+                    </li>
+                    <li pn="section-3-7.3.2.1.2.1.2.3">文字列の最初の文字がゼロ文字の場合、表示される文字列は空になりますが、文字列は削除されません。</li>
+                  </ul>
+                </li>
+                <li pn="section-3-7.3.2.1.2.2">
+                  <t indent="0" pn="section-3-7.3.2.1.2.2.1">座標（文字列が新しいか、移動される場合を除き省略可能）は、表示領域の左上隅からの相対位置です。</t>
+                  <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-7.3.2.1.2.2.2">
+                    <li pn="section-3-7.3.2.1.2.2.2.1">jsysが既存の文字列に作用する場合、ゼロの座標は古い値を使用することを意味します。</li>
+                  </ul>
+                </li>
+                <li pn="section-3-7.3.2.1.2.3">font、c-size、h-incの各フィールドでは、すべてのビットが1のフィールドは、（ada jsysで設定された）表示領域の既定値を使用することを示します。0は、その（既存の）文字列で以前に使用されていた値を使用することを意味します。</li>
+                <li pn="section-3-7.3.2.1.2.4">文字列が新しい場合は、18ビットの文字列識別子が返されます。</li>
+              </ul>
+            </li>
+          </ul>
+        </li>
+      </ul>
+      <t indent="0" pn="section-3-8">(SCSR) カーソル文字列を設定する。</t>
+      <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-9">
+        <li pn="section-3-9.1">
+          <t indent="0" pn="section-3-9.1.1">JSYS scsr; [450B]文字列（後にはベクトルも）をカーソルとして表示する</t>
+          <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-9.1.2">
+            <li pn="section-3-9.1.2.1">
+              <t indent="0" pn="section-3-9.1.2.1.1">入力:</t>
+              <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-9.1.2.1.2">
+                <li pn="section-3-9.1.2.1.2.1">r1: 1番目のバイトポインター、0、または-1</li>
+                <li pn="section-3-9.1.2.1.2.2">r2: 2番目のバイトポインターまたは0</li>
+                <li pn="section-3-9.1.2.1.2.3">
+                  <t indent="0" pn="section-3-9.1.2.1.2.3.1">r3: font[5], c-size[2], h-inc[6]</t>
+                  <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-9.1.2.1.2.3.2">
+                    <li pn="section-3-9.1.2.1.2.3.2.1">既定値は使用できません</li>
+                  </ul>
+                </li>
+              </ul>
+            </li>
+            <li pn="section-3-9.1.2.2">
+              <t indent="0" pn="section-3-9.1.2.2.1">戻り値:</t>
+              <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-9.1.2.2.2">
+                <li pn="section-3-9.1.2.2.2.1">
+                  <t indent="0" pn="section-3-9.1.2.2.2.1.1">+1: 失敗</t>
+                  <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-9.1.2.2.2.1.2">
+                    <li pn="section-3-9.1.2.2.2.1.2.1">r1: エラーコード</li>
+                  </ul>
+                </li>
+                <li pn="section-3-9.1.2.2.2.2">+2: 成功</li>
+              </ul>
+            </li>
+            <li pn="section-3-9.1.2.3">
+              <t indent="0" pn="section-3-9.1.2.3.1">機能:</t>
+              <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-9.1.2.3.2">
+                <li pn="section-3-9.1.2.3.2.1">このjsysは、カーソル文字列を設定するために使用します。後には、ベクトルの集合も使用できるようにする予定です。文字列の長さがゼロであるか、1番目のバイトポインターが0の場合、カーソルには何も表示されません。1番目のバイトポインターが-1の場合は、古い文字列が使用されます。以前にカーソルが存在しなかった場合は、illconエラーの戻りが実行されます。</li>
+              </ul>
+            </li>
+          </ul>
+        </li>
+      </ul>
+      <t indent="0" pn="section-3-10">(SDDA) 領域の表示を抑止する。</t>
+      <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-11">
+        <li pn="section-3-11.1">
+          <t indent="0" pn="section-3-11.1.1">JSYS sdda; [444B]表示領域内のすべての表示を抑止する</t>
+          <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-11.1.2">
+            <li pn="section-3-11.1.2.1">
+              <t indent="0" pn="section-3-11.1.2.1.1">入力:</t>
+              <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-11.1.2.1.2">
+                <li pn="section-3-11.1.2.1.2.1">r1: da-id[18]</li>
+                <li pn="section-3-11.1.2.1.2.2">r2: 1または0</li>
+              </ul>
+            </li>
+            <li pn="section-3-11.1.2.2">
+              <t indent="0" pn="section-3-11.1.2.2.1">戻り値:</t>
+              <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-11.1.2.2.2">
+                <li pn="section-3-11.1.2.2.2.1">
+                  <t indent="0" pn="section-3-11.1.2.2.2.1.1">+1: 失敗</t>
+                  <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-11.1.2.2.2.1.2">
+                    <li pn="section-3-11.1.2.2.2.1.2.1">r1: エラーコード</li>
+                  </ul>
+                </li>
+                <li pn="section-3-11.1.2.2.2.2">+2: 成功</li>
+              </ul>
+            </li>
+            <li pn="section-3-11.1.2.3">
+              <t indent="0" pn="section-3-11.1.2.3.1">機能:</t>
+              <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-11.1.2.3.2">
+                <li pn="section-3-11.1.2.3.2.1">表示イメージは表示領域から取り除かれますが、r2 = 0の場合は破棄されません。</li>
+              </ul>
+            </li>
+          </ul>
+        </li>
+      </ul>
+      <t indent="0" pn="section-3-12">(RDDA) 領域の表示を復元する。</t>
+      <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-13">
+        <li pn="section-3-13.1">
+          <t indent="0" pn="section-3-13.1.1">JSYS rdda; [446B]表示領域内のすべての表示を復元する</t>
+          <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-13.1.2">
+            <li pn="section-3-13.1.2.1">
+              <t indent="0" pn="section-3-13.1.2.1.1">入力:</t>
+              <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-13.1.2.1.2">
+                <li pn="section-3-13.1.2.1.2.1">r1: da-id[18]</li>
+              </ul>
+            </li>
+            <li pn="section-3-13.1.2.2">
+              <t indent="0" pn="section-3-13.1.2.2.1">戻り値:</t>
+              <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-13.1.2.2.2">
+                <li pn="section-3-13.1.2.2.2.1">
+                  <t indent="0" pn="section-3-13.1.2.2.2.1.1">+1: 失敗</t>
+                  <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-13.1.2.2.2.1.2">
+                    <li pn="section-3-13.1.2.2.2.1.2.1">r1: エラーコード</li>
+                  </ul>
+                </li>
+                <li pn="section-3-13.1.2.2.2.2">+2: 成功</li>
+              </ul>
+            </li>
+            <li pn="section-3-13.1.2.3">
+              <t indent="0" pn="section-3-13.1.2.3.1">機能:</t>
+              <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-13.1.2.3.2">
+                <li pn="section-3-13.1.2.3.2.1">表示イメージが表示領域に復元されます。</li>
+              </ul>
+            </li>
+          </ul>
+        </li>
+      </ul>
+      <t indent="0" pn="section-3-14">(SDDA) 文字列の表示を抑止する。</t>
+      <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-15">
+        <li pn="section-3-15.1">
+          <t indent="0" pn="section-3-15.1.1">JSYS ssda [445B];    表示領域内の文字列の表示を抑止する</t>
+          <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-15.1.2">
+            <li pn="section-3-15.1.2.1">
+              <t indent="0" pn="section-3-15.1.2.1.1">入力:</t>
+              <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-15.1.2.1.2">
+                <li pn="section-3-15.1.2.1.2.1">r1: string-id[18], da-id[18]</li>
+              </ul>
+            </li>
+            <li pn="section-3-15.1.2.2">
+              <t indent="0" pn="section-3-15.1.2.2.1">戻り値:</t>
+              <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-15.1.2.2.2">
+                <li pn="section-3-15.1.2.2.2.1">
+                  <t indent="0" pn="section-3-15.1.2.2.2.1.1">+1: 失敗</t>
+                  <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-15.1.2.2.2.1.2">
+                    <li pn="section-3-15.1.2.2.2.1.2.1">r1: エラーコード</li>
+                  </ul>
+                </li>
+                <li pn="section-3-15.1.2.2.2.2">+2: 成功</li>
+              </ul>
+            </li>
+            <li pn="section-3-15.1.2.3">
+              <t indent="0" pn="section-3-15.1.2.3.1">機能:</t>
+              <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-15.1.2.3.2">
+                <li pn="section-3-15.1.2.3.2.1">指定された文字列の表示イメージが表示領域内で抑止されます</li>
+              </ul>
+            </li>
+          </ul>
+        </li>
+      </ul>
+      <t indent="0" pn="section-3-16">(RDSA) 文字列の表示を復元する。</t>
+      <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-17">
+        <li pn="section-3-17.1">
+          <t indent="0" pn="section-3-17.1.1">JSYS rsda; [447B]表示領域内の文字列の表示を復元する</t>
+          <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-17.1.2">
+            <li pn="section-3-17.1.2.1">
+              <t indent="0" pn="section-3-17.1.2.1.1">入力:</t>
+              <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-17.1.2.1.2">
+                <li pn="section-3-17.1.2.1.2.1">r1: string-id[18], da-id[18]</li>
+              </ul>
+            </li>
+            <li pn="section-3-17.1.2.2">
+              <t indent="0" pn="section-3-17.1.2.2.1">戻り値:</t>
+              <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-17.1.2.2.2">
+                <li pn="section-3-17.1.2.2.2.1">
+                  <t indent="0" pn="section-3-17.1.2.2.2.1.1">+1: 失敗</t>
+                  <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-17.1.2.2.2.1.2">
+                    <li pn="section-3-17.1.2.2.2.1.2.1">r1: エラーコード</li>
+                  </ul>
+                </li>
+                <li pn="section-3-17.1.2.2.2.2">+2: 成功</li>
+              </ul>
+            </li>
+            <li pn="section-3-17.1.2.3">
+              <t indent="0" pn="section-3-17.1.2.3.1">機能:</t>
+              <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-17.1.2.3.2">
+                <li pn="section-3-17.1.2.3.2.1">指定された文字列の表示イメージが表示領域内に復元されます。</li>
+              </ul>
+            </li>
+          </ul>
+        </li>
+      </ul>
+      <t indent="0" pn="section-3-18">(TSNDA) テレタイプシミュレーションをオンにする。</t>
+      <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-19">
+        <li pn="section-3-19.1">
+          <t indent="0" pn="section-3-19.1.1">JSYS tsnda; [451B]     ttyシミュレーションをオンにする</t>
+          <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-19.1.2">
+            <li pn="section-3-19.1.2.1">
+              <t indent="0" pn="section-3-19.1.2.1.1">入力:</t>
+              <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-19.1.2.1.2">
+                <li pn="section-3-19.1.2.1.2.1">なし</li>
+              </ul>
+            </li>
+            <li pn="section-3-19.1.2.2">
+              <t indent="0" pn="section-3-19.1.2.2.1">戻り値:</t>
+              <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-19.1.2.2.2">
+                <li pn="section-3-19.1.2.2.2.1">
+                  <t indent="0" pn="section-3-19.1.2.2.2.1.1">+1: 常に</t>
+                  <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-19.1.2.2.2.1.2">
+                    <li pn="section-3-19.1.2.2.2.1.2.1">r1: ワークステーションモードだった場合は1、それ以外は0</li>
+                  </ul>
+                </li>
+              </ul>
+            </li>
+            <li pn="section-3-19.1.2.3">
+              <t indent="0" pn="section-3-19.1.2.3.1">機能:</t>
+              <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-19.1.2.3.2">
+                <li pn="section-3-19.1.2.3.2.1">ttyシミュレーションの表示領域を復元し、ほかのすべての表示領域を（カーソルを除き）抑止します。このコンソールのwsmode（ワークステーションモードフラグ）をオフにし、wsmodeの以前の値を返します。</li>
+              </ul>
+            </li>
+          </ul>
+        </li>
+      </ul>
+      <t indent="0" pn="section-3-20">(TSFDA) テレタイプシミュレーションをオフにする。</t>
+      <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-21">
+        <li pn="section-3-21.1">
+          <t indent="0" pn="section-3-21.1.1">JSYS tsfda;  [452B]     ttyシミュレーションをオフにする</t>
+          <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-21.1.2">
+            <li pn="section-3-21.1.2.1">
+              <t indent="0" pn="section-3-21.1.2.1.1">入力:</t>
+              <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-21.1.2.1.2">
+                <li pn="section-3-21.1.2.1.2.1">なし</li>
+              </ul>
+            </li>
+            <li pn="section-3-21.1.2.2">
+              <t indent="0" pn="section-3-21.1.2.2.1">戻り値:</t>
+              <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-21.1.2.2.2">
+                <li pn="section-3-21.1.2.2.2.1">+1: 常に</li>
+              </ul>
+            </li>
+            <li pn="section-3-21.1.2.3">
+              <t indent="0" pn="section-3-21.1.2.3.1">機能:</t>
+              <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-21.1.2.3.2">
+                <li pn="section-3-21.1.2.3.2.1">ttyシミュレーションの表示領域の表示を抑止し、ほかのすべての表示領域の表示を復元して、wsmodeをオンにします。</li>
+              </ul>
+            </li>
+          </ul>
+        </li>
+      </ul>
+      <t indent="0" pn="section-3-22">(RSTDA) 表示領域をリセットする。</t>
+      <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-23">
+        <li pn="section-3-23.1">
+          <t indent="0" pn="section-3-23.1.1">JSYS rstda; [453B]表示領域をリセットする</t>
+          <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-23.1.2">
+            <li pn="section-3-23.1.2.1">
+              <t indent="0" pn="section-3-23.1.2.1.1">入力:</t>
+              <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-23.1.2.1.2">
+                <li pn="section-3-23.1.2.1.2.1">なし</li>
+              </ul>
+            </li>
+            <li pn="section-3-23.1.2.2">
+              <t indent="0" pn="section-3-23.1.2.2.1">戻り値:</t>
+              <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-23.1.2.2.2">
+                <li pn="section-3-23.1.2.2.2.1">+1: 常に</li>
+              </ul>
+            </li>
+            <li pn="section-3-23.1.2.3">
+              <t indent="0" pn="section-3-23.1.2.3.1">機能:</t>
+              <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-23.1.2.3.2">
+                <li pn="section-3-23.1.2.3.2.1">このコンソールに関連付けられたすべての表示領域について、ttyシミュレーションとカーソルを除いて割り当てを解除し、イメージを取り除きます。ttyシミュレーションとカーソルの表示は復元されます。</li>
+              </ul>
+            </li>
+          </ul>
+        </li>
+      </ul>
+    </section>
+    <section anchor="message-formats" numbered="false" removeInRFC="false" toc="include" pn="section-4">
+      <name slugifiedName="name-message-formats">(IV) メッセージの形式</name>
+      <t indent="0" pn="section-4-1">メッセージは8ビットの文字の並びであり、そのうち7ビットが有用な情報を含みます。</t>
+      <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-4-2">
+        <li pn="section-4-2.1">上位（200B）ビットは、IMLACの入力では偶数パリティーを含むべきであり、IMLACの出力では偶数パリティーに設定されます。</li>
+        <li pn="section-4-2.2">IMLACが奇数パリティーの文字を受信した場合、現時点では停止します。</li>
+        <li pn="section-4-2.3">この文書の残りの部分では、パリティービットについては論じません。</li>
+      </ul>
+      <t indent="0" pn="section-4-3">メッセージは、文字またはコマンドのいずれかです。</t>
+      <t indent="0" pn="section-4-4">PDP-10からIMLACへの1文字のメッセージは、テレタイプ向けのプログラム出力を表します。</t>
+      <t indent="0" pn="section-4-5">PDP-10からのコマンドは、表示情報を表します。</t>
+      <t indent="0" pn="section-4-6">IMLACからのコマンドは、文字またはその他の入力情報を表します。</t>
+      <t indent="0" pn="section-4-7">すべてのコマンドの前には、内部のエスケープ文字（コード33B）と文字数が付きます。</t>
+      <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-4-8">
+        <li pn="section-4-8.1">以後、このエスケープ文字をESCと呼びます。これはASCIIのエスケープ文字33Bと同じコードです。</li>
+      </ul>
+      <t indent="0" pn="section-4-9">TENEXからIMLACへ送られるメッセージ:</t>
+      <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-4-10">
+        <li pn="section-4-10.1">文字40B〜177Bは、テレタイプシミュレーション領域に向けられます。</li>
+        <li pn="section-4-10.2">文字12B（ラインフィード）は、テレタイプシミュレーション領域で新しい行を開始します。</li>
+        <li pn="section-4-10.3">
+          <t indent="0" pn="section-4-10.3.1">ESCは、次のように、表示情報または制御情報が続くことを示します。</t>
+          <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-4-10.3.2">
+            <li pn="section-4-10.3.2.1">ESCで始まるすべてのメッセージは、2番目の文字として後続の文字数を含みます。</li>
+            <li pn="section-4-10.3.2.2">
+              <t indent="0" pn="section-4-10.3.2.2.1">いくつかの構成要素は、複数のコマンドメッセージに現れます。</t>
+              <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-4-10.3.2.2.2">
+                <li pn="section-4-10.3.2.2.2.1">
+                  <t indent="0" pn="section-4-10.3.2.2.2.1.1">(da) 表示領域識別子は、12ビットの情報を含む2文字の組です。</t>
+                  <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-4-10.3.2.2.2.1.2">
+                    <li pn="section-4-10.3.2.2.2.1.2.1">1文字目: bits (0:5) + 40B</li>
+                    <li pn="section-4-10.3.2.2.2.1.2.2">2文字目: bits (6:11) + 40B</li>
+                  </ul>
+                </li>
+                <li pn="section-4-10.3.2.2.2.2">(NSTRS) 文字列の数は、0から177Bまでの1文字です。</li>
+                <li pn="section-4-10.3.2.2.2.3">(STRID) 文字列識別子は、1から177Bまでの1文字です。</li>
+                <li pn="section-4-10.3.2.2.2.4">(RETAIN) 保持フラグは、ゼロでない場合、既存の文字列を上書きせずに保持すべきことを指定します。</li>
+                <li pn="section-4-10.3.2.2.2.5">
+                  <t indent="0" pn="section-4-10.3.2.2.2.5.1">(CSIZE) 文字サイズは、0から3までの1文字です。</t>
+                  <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-4-10.3.2.2.2.5.2">
+                    <li pn="section-4-10.3.2.2.2.5.2.1">文字サイズはそれぞれx1/2、x1、x2、x3です。</li>
+                  </ul>
+                </li>
+                <li pn="section-4-10.3.2.2.2.6">
+                  <t indent="0" pn="section-4-10.3.2.2.2.6.1">(HINC) 水平増分は1文字です。</t>
+                  <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-4-10.3.2.2.2.6.2">
+                    <li pn="section-4-10.3.2.2.2.6.2.1">
+                      <t indent="0" pn="section-4-10.3.2.2.2.6.2.1.1">現在の実装では、HINCは無視され、次のような標準の間隔が適用されます。</t>
+                      <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-4-10.3.2.2.2.6.2.1.2">
+                        <li pn="section-4-10.3.2.2.2.6.2.1.2.1">
+                          <t indent="0" pn="section-4-10.3.2.2.2.6.2.1.2.1.1">LVH:</t>
+                          <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-4-10.3.2.2.2.6.2.1.2.1.2">
+                            <li pn="section-4-10.3.2.2.2.6.2.1.2.1.2.1">0: 3単位</li>
+                            <li pn="section-4-10.3.2.2.2.6.2.1.2.1.2.2">1: 6単位</li>
+                            <li pn="section-4-10.3.2.2.2.6.2.1.2.1.2.3">2: 12単位</li>
+                            <li pn="section-4-10.3.2.2.2.6.2.1.2.1.2.4">3: 18単位</li>
+                          </ul>
+                        </li>
+                        <li pn="section-4-10.3.2.2.2.6.2.1.2.2">
+                          <t indent="0" pn="section-4-10.3.2.2.2.6.2.1.2.2.1">non-LVH:</t>
+                          <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-4-10.3.2.2.2.6.2.1.2.2.2">
+                            <li pn="section-4-10.3.2.2.2.6.2.1.2.2.2.1">0: 4.5単位</li>
+                            <li pn="section-4-10.3.2.2.2.6.2.1.2.2.2.2">1: 9単位</li>
+                            <li pn="section-4-10.3.2.2.2.6.2.1.2.2.2.3">2: 18単位</li>
+                            <li pn="section-4-10.3.2.2.2.6.2.1.2.2.2.4">3: 27単位</li>
+                          </ul>
+                        </li>
+                      </ul>
+                    </li>
+                  </ul>
+                </li>
+                <li pn="section-4-10.3.2.2.2.7">
+                  <t indent="0" pn="section-4-10.3.2.2.2.7.1">(FONTS) フォント指定は1文字です。</t>
+                  <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-4-10.3.2.2.2.7.2">
+                    <li pn="section-4-10.3.2.2.2.7.2.1">現在の実装では、フォントは保存されますが、表示には影響しません。</li>
+                  </ul>
+                </li>
+                <li pn="section-4-10.3.2.2.2.8">
+                  <t indent="0" pn="section-4-10.3.2.2.2.8.1">(outxy) 出力のX-Y座標の組は、次のように4文字で符号化されます。</t>
+                  <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-4-10.3.2.2.2.8.2">
+                    <li pn="section-4-10.3.2.2.2.8.2.1">1文字目: X,bits(0:5) + 40B</li>
+                    <li pn="section-4-10.3.2.2.2.8.2.2">2文字目: X,bits(6:11) + 40B</li>
+                    <li pn="section-4-10.3.2.2.2.8.2.3">3文字目: Y,bits(0:5) + 40B</li>
+                    <li pn="section-4-10.3.2.2.2.8.2.4">4文字目: Y,bits(6:11) + 40B</li>
+                  </ul>
+                </li>
+                <li pn="section-4-10.3.2.2.2.9">(inxy) 入力のX-Y座標の組は、次のように4文字で符号化されます。</li>
+                <li pn="section-4-10.3.2.2.2.10">LVH: 上記の(outxy)を参照してください。</li>
+                <li pn="section-4-10.3.2.2.2.11">
+                  <t indent="0" pn="section-4-10.3.2.2.2.11.1">non-LVH: 上記と同じですが、各12ビットの座標は実際には1400B+40B*[v/9]+(v MOD 9)の形式になります。ここで、実際の座標は0&lt;=v&lt;=719です。</t>
+                  <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-4-10.3.2.2.2.11.2">
+                    <li pn="section-4-10.3.2.2.2.11.2.1">つまり、各軸上の点は実際にはより少なくなります。</li>
+                  </ul>
+                </li>
+                <li pn="section-4-10.3.2.2.2.12">
+                  <t indent="0" pn="section-4-10.3.2.2.2.12.1">(string) 文字列は、単に必要な数の文字です。</t>
+                  <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-4-10.3.2.2.2.12.2">
+                    <li pn="section-4-10.3.2.2.2.12.2.1">制御文字は、特徴的なしみとして表示されます。</li>
+                  </ul>
+                </li>
+              </ul>
+            </li>
+            <li pn="section-4-10.3.2.3">
+              <t indent="0" pn="section-4-10.3.2.3.1">各表示操作には、対応するメッセージがあります。</t>
+              <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-4-10.3.2.3.2">
+                <li pn="section-4-10.3.2.3.2.1">
+                  <t indent="0" pn="section-4-10.3.2.3.2.1.1">01B - ADA（表示領域を割り当てる）</t>
+                  <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-4-10.3.2.3.2.1.2">
+                    <li pn="section-4-10.3.2.3.2.1.2.1">後に(da) NSTRS CSIZE HINC FONTが続きます。</li>
+                  </ul>
+                </li>
+                <li pn="section-4-10.3.2.3.2.2">
+                  <t indent="0" pn="section-4-10.3.2.3.2.2.1">02B - DDA（表示領域を削除する）</t>
+                  <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-4-10.3.2.3.2.2.2">
+                    <li pn="section-4-10.3.2.3.2.2.2.1">後に(da)が続きます。</li>
+                  </ul>
+                </li>
+                <li pn="section-4-10.3.2.3.2.3">
+                  <t indent="0" pn="section-4-10.3.2.3.2.3.1">04B - STRDA（文字列の表示）</t>
+                  <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-4-10.3.2.3.2.3.2">
+                    <li pn="section-4-10.3.2.3.2.3.2.1">
+                      <t indent="0" pn="section-4-10.3.2.3.2.3.2.1.1">後に(da) STRID RETAIN (xy) FORMAT [CSIZE] [HINC] [FONT] (string)が続きます。</t>
+                      <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-4-10.3.2.3.2.3.2.1.2">
+                        <li pn="section-4-10.3.2.3.2.3.2.1.2.1">
+                          <t indent="0" pn="section-4-10.3.2.3.2.3.2.1.2.1.1">FORMATは、CSIZE、HINC、FONTのそれぞれを、表示領域の既定値、その文字列の現在の値、メッセージのいずれから取るかを指定します。</t>
+                          <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-4-10.3.2.3.2.3.2.1.2.1.2">
+                            <li pn="section-4-10.3.2.3.2.3.2.1.2.1.2.1">ビットは次のとおりです: 0 0 STF STI STC RDF RDI RDC。</li>
+                            <li pn="section-4-10.3.2.3.2.3.2.1.2.1.2.2">RDF=1は、FONTをメッセージから読み取ることを意味します。</li>
+                            <li pn="section-4-10.3.2.3.2.3.2.1.2.1.2.3">RDF=0、STF=1は、文字列の古い値を使用することを意味します。</li>
+                            <li pn="section-4-10.3.2.3.2.3.2.1.2.1.2.4">RDF=0、STF=0は、表示領域の既定値を使用することを意味します。</li>
+                            <li pn="section-4-10.3.2.3.2.3.2.1.2.1.2.5">RDI-STIとRDC-STCの組は、同じようにしてHINCとCSIZEを指定します。</li>
+                          </ul>
+                        </li>
+                      </ul>
+                    </li>
+                  </ul>
+                </li>
+                <li pn="section-4-10.3.2.3.2.4">
+                  <t indent="0" pn="section-4-10.3.2.3.2.4.1">05B - SCSR（カーソル文字列を設定する）</t>
+                  <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-4-10.3.2.3.2.4.2">
+                    <li pn="section-4-10.3.2.3.2.4.2.1">後にRETAIN CSIZE HINC FONT (string)が続きます。</li>
+                  </ul>
+                </li>
+                <li pn="section-4-10.3.2.3.2.5">
+                  <t indent="0" pn="section-4-10.3.2.3.2.5.1">06B - SDDA（daの表示を抑止する）</t>
+                  <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-4-10.3.2.3.2.5.2">
+                    <li pn="section-4-10.3.2.3.2.5.2.1">
+                      <t indent="0" pn="section-4-10.3.2.3.2.5.2.1.1">後に(da) KILLが続きます。</t>
+                      <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-4-10.3.2.3.2.5.2.1.2">
+                        <li pn="section-4-10.3.2.3.2.5.2.1.2.1">KILL#0は、この表示領域内のすべての文字列を削除することを意味します。</li>
+                        <li pn="section-4-10.3.2.3.2.5.2.1.2.2">KILL=0は、文字列を保持することを意味します。</li>
+                      </ul>
+                    </li>
+                  </ul>
+                </li>
+                <li pn="section-4-10.3.2.3.2.6">
+                  <t indent="0" pn="section-4-10.3.2.3.2.6.1">07B - RDDA（daの表示を復元する）</t>
+                  <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-4-10.3.2.3.2.6.2">
+                    <li pn="section-4-10.3.2.3.2.6.2.1">後に(da)が続きます。</li>
+                  </ul>
+                </li>
+                <li pn="section-4-10.3.2.3.2.7">
+                  <t indent="0" pn="section-4-10.3.2.3.2.7.1">10B - SDDA（文字列の表示を抑止する）</t>
+                  <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-4-10.3.2.3.2.7.2">
+                    <li pn="section-4-10.3.2.3.2.7.2.1">
+                      <t indent="0" pn="section-4-10.3.2.3.2.7.2.1.1">後に(da) STRID KILLが続きます。</t>
+                      <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-4-10.3.2.3.2.7.2.1.2">
+                        <li pn="section-4-10.3.2.3.2.7.2.1.2.1">KILL#0は、その文字列を削除することを意味します。</li>
+                        <li pn="section-4-10.3.2.3.2.7.2.1.2.2">KILL=0は、その文字列を保持することを意味します。</li>
+                      </ul>
+                    </li>
+                  </ul>
+                </li>
+                <li pn="section-4-10.3.2.3.2.8">
+                  <t indent="0" pn="section-4-10.3.2.3.2.8.1">11B - RSLA（文字列の表示を復元する）</t>
+                  <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-4-10.3.2.3.2.8.2">
+                    <li pn="section-4-10.3.2.3.2.8.2.1">後に(da) STRIDが続きます。</li>
+                  </ul>
+                </li>
+                <li pn="section-4-10.3.2.3.2.9">12B - TSNDA（テレタイプシミュレーションをオンにする）</li>
+                <li pn="section-4-10.3.2.3.2.10">13B - TSFDA（テレタイプシミュレーションをオフにする）</li>
+                <li pn="section-4-10.3.2.3.2.11">
+                  <t indent="0" pn="section-4-10.3.2.3.2.11.1">14B - ロング入力モード</t>
+                  <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-4-10.3.2.3.2.11.2">
+                    <li pn="section-4-10.3.2.3.2.11.2.1">
+                      <t indent="0" pn="section-4-10.3.2.3.2.11.2.1.1">IMLACを、すべての文字とともに座標情報をメッセージで送るモードにします。</t>
+                      <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-4-10.3.2.3.2.11.2.1.2">
+                        <li pn="section-4-10.3.2.3.2.11.2.1.2.1">これはIMLACの通常の動作モードです。</li>
+                      </ul>
+                    </li>
+                  </ul>
+                </li>
+                <li pn="section-4-10.3.2.3.2.12">
+                  <t indent="0" pn="section-4-10.3.2.3.2.12.1">15B - ショート入力モード</t>
+                  <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-4-10.3.2.3.2.12.2">
+                    <li pn="section-4-10.3.2.3.2.12.2.1">
+                      <t indent="0" pn="section-4-10.3.2.3.2.12.2.1.1">IMLACを、テレタイプとまったく同じように文字をそのまま出力するモードにします。</t>
+                      <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-4-10.3.2.3.2.12.2.1.2">
+                        <li pn="section-4-10.3.2.3.2.12.2.1.2.1">IMLACは、電源投入時にこのモードで動作を開始します。</li>
+                      </ul>
+                    </li>
+                  </ul>
+                </li>
+              </ul>
+            </li>
+            <li pn="section-4-10.3.2.4">10個のESC文字の並びの後にESC以外の文字が続くと、緊急事態を示します。IMLACは自身を再初期化し、ショート入力モードとテレタイプシミュレーションモードに移行します。</li>
+          </ul>
+        </li>
+        <li pn="section-4-10.4">そのほかの（制御）文字はすべて無視されます。</li>
+      </ul>
+      <t indent="0" pn="section-4-11">IMLACからTENEXへ送られるメッセージ:</t>
+      <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-4-12">
+        <li pn="section-4-12.1">
+          <t indent="0" pn="section-4-12.1.1">ショート入力モード:</t>
+          <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-4-12.1.2">
+            <li pn="section-4-12.1.2.1">キーボードで入力されたすべての文字が、そのまま送信されます。</li>
+          </ul>
+        </li>
+        <li pn="section-4-12.2">
+          <t indent="0" pn="section-4-12.2.1">ロング入力モード:</t>
+          <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-4-12.2.2">
+            <li pn="section-4-12.2.2.1">
+              <t indent="0" pn="section-4-12.2.2.1.1">すべてのメッセージは、ESCと後続の文字数で始まります。</t>
+              <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-4-12.2.2.1.2">
+                <li pn="section-4-12.2.2.1.2.1">
+                  <t indent="0" pn="section-4-12.2.2.1.2.1.1">コード40B〜177Bは、キーボードの入力を表します。</t>
+                  <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-4-12.2.2.1.2.1.2">
+                    <li pn="section-4-12.2.2.1.2.1.2.1">IMLACはこれらの文字をディスプレイにエコーしないことに注意してください。</li>
+                  </ul>
+                </li>
+                <li pn="section-4-12.2.2.1.2.2">
+                  <t indent="0" pn="section-4-12.2.2.1.2.2.1">ESCを除くコード00B〜37Bは、入力された制御文字を表します。</t>
+                  <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-4-12.2.2.1.2.2.2">
+                    <li pn="section-4-12.2.2.1.2.2.2.1">現在の実装では、ユーザーはこれらのコードをすべてキーボードから生成できます。</li>
+                  </ul>
+                </li>
+                <li pn="section-4-12.2.2.1.2.3">
+                  <t indent="0" pn="section-4-12.2.2.1.2.3.1">ESCの後には、キーセット・マウスのコードまたは制御文字が続くことがあります。</t>
+                  <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-4-12.2.2.1.2.3.2">
+                    <li pn="section-4-12.2.2.1.2.3.2.1">コード00Bは、キーボードで入力されたESCを表します。</li>
+                    <li pn="section-4-12.2.2.1.2.3.2.2">
+                      <t indent="0" pn="section-4-12.2.2.1.2.3.2.2.1">それ以外の場合は、40B〜77Bのコードと100B〜107Bのコードが続きます。</t>
+                      <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-4-12.2.2.1.2.3.2.2.2">
+                        <li pn="section-4-12.2.2.1.2.3.2.2.2.1">
+                          <t indent="0" pn="section-4-12.2.2.1.2.3.2.2.2.1.1">この種類のメッセージは、マウスのボタンが変化したか、キーセットで文字が入力され、IMLACがそれを通常の文字に変換できない場合に送られます。</t>
+                          <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-4-12.2.2.1.2.3.2.2.2.1.2">
+                            <li pn="section-4-12.2.2.1.2.3.2.2.2.1.2.1">IMLACは、認識可能なキーセットの同時押し（chord）とマウスの変化を文字に変換します。このハードウェアについての詳細な議論は、SRI-ARCの文書を参照してください。</li>
+                          </ul>
+                        </li>
+                        <li pn="section-4-12.2.2.1.2.3.2.2.2.2">
+                          <t indent="0" pn="section-4-12.2.2.1.2.3.2.2.2.2.1">コード40B〜77Bは、累積されたキーセットの同時押しを表します。</t>
+                          <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-4-12.2.2.1.2.3.2.2.2.2.2">
+                            <li pn="section-4-12.2.2.1.2.3.2.2.2.2.2.1">40Bは、同時押しがまだ完了していないことを意味します。</li>
+                          </ul>
+                        </li>
+                        <li pn="section-4-12.2.2.1.2.3.2.2.2.3">コード100B〜107Bは、変化後のマウスのボタンの状態を表します。1のビットは、押されたボタンに対応します。</li>
+                      </ul>
+                    </li>
+                    <li pn="section-4-12.2.2.1.2.3.2.3">そのほかのコードは現れないはずです。</li>
+                  </ul>
+                </li>
+                <li pn="section-4-12.2.2.1.2.4">
+                  <t indent="0" pn="section-4-12.2.2.1.2.4.1">すべてのコードの後には、マウスの(inxy)座標が続きます。</t>
+                  <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-4-12.2.2.1.2.4.2">
+                    <li pn="section-4-12.2.2.1.2.4.2.1">つまり、入力された1文字ごとに7文字または8文字が送られます。</li>
+                  </ul>
+                </li>
+              </ul>
+            </li>
+          </ul>
+        </li>
+      </ul>
+    </section>
+    <section anchor="division-of-responsibility" numbered="false" removeInRFC="false" toc="include" pn="section-5">
+      <name slugifiedName="name-division-of-responsibility">(V) 責任の分担</name>
+      <t indent="0" pn="section-5-1">ここまでに説明したシステムの設計における第一の基準は、十分な妥当性検査をPDP-10に割り当てることで、IMLACがコマンドごとにレスポンスを送る必要をなくすことでした。</t>
+      <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-5-2">
+        <li pn="section-5-2.1">そのため、PDP-10が表示領域識別子と文字列番号を割り当て、検査します。</li>
+        <li pn="section-5-2.2">現在の実装では、表示領域にはシステム全体で番号が付けられるのに対し、文字列には表示領域内で1からNまでの番号が付けられます。</li>
+      </ul>
+      <t indent="0" pn="section-5-3">PDP-10で検出できないエラーは、伝送のパリティーエラーとIMLACのメモリーのオーバーフローだけです。</t>
+      <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-5-4">
+        <li pn="section-5-4.1">前者は現在は訂正されていませんが、任意の標準的な技法で対処できるでしょう。</li>
+        <li pn="section-5-4.2">
+          <t indent="0" pn="section-5-4.2.1">後者は、ある表示を格納するのに必要な領域の量がかなり簡単に計算できるので、原理的にはPDP-10で検出できます。</t>
+          <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-5-4.2.2">
+            <li pn="section-5-4.2.2.1">IMLACは、領域が不足すると、あきらめる前に、テレタイプシミュレーション表示の先頭から行を削除して、3行だけが残るまで続けます。</li>
+          </ul>
+        </li>
+      </ul>
+      <t indent="0" pn="section-5-5">第二の基準は、表示コマンドを表すのに必要な文字数を抑えることでした。</t>
+      <t indent="0" pn="section-5-6">私たちは、2つの問題領域と、IMLACの能力を拡張することを見込んでいる2つの領域を見つけました。</t>
+      <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-5-7">
+        <li pn="section-5-7.1">リモートエコーに伴うよく知られた複雑さを避けたかったので、エコーはTENEXに任せました。</li>
+        <li pn="section-5-7.2">
+          <t indent="0" pn="section-5-7.2.1">デバイスがIMLACであることをTENEXに識別させる問題には、大いに苦労しました。</t>
+          <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-5-7.2.2">
+            <li pn="section-5-7.2.2.1">
+              <t indent="0" pn="section-5-7.2.2.1.1">私たちは、TENEXに「ロング入力モード」メッセージを送らせるTENEX Executiveのコマンドという規約に落ち着きました。</t>
+              <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-5-7.2.2.1.2">
+                <li pn="section-5-7.2.2.1.2.1">IMLACはショート入力モードで動作を開始します。</li>
+              </ul>
+            </li>
+            <li pn="section-5-7.2.2.2">
+              <t indent="0" pn="section-5-7.2.2.2.1">TENEXの文字入力ルーチンも、ロングモードとショートモードのどちらにも設定できます。</t>
+              <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-5-7.2.2.2.2">
+                <li pn="section-5-7.2.2.2.2.1">その状態は、TSNDAおよびTSFDAシステムコールによって変更されます。</li>
+                <li pn="section-5-7.2.2.2.2.2">ショートモード（最後にTSNDA）では、ショート入力はそのまま渡され、ロング入力からは文字だけが渡されます。</li>
+                <li pn="section-5-7.2.2.2.2.3">ロングモード（最後にTSFDA）では、ショート入力はすべてゼロの座標でパディングされ、ロング入力はそのまま渡されます。</li>
+                <li pn="section-5-7.2.2.2.2.4">この仕組みにより、IMLACの特別な機能を使用しないTENEXのプログラムは、IMLACとテレタイプのどちらでも正しく動作できます。</li>
+                <li pn="section-5-7.2.2.2.2.5">ユーザーは、別のコマンドで、またはIMLACのキーボードの特別なキーで、IMLACをショートモードに戻すことができます。</li>
+              </ul>
+            </li>
+            <li pn="section-5-7.2.2.3">
+              <t indent="0" pn="section-5-7.2.2.3.1">IMLACが、TENEXに送る前にいくらかの内部編集を行いつつリテラル文字列全体を収集できるようにするコードは用意できています。</t>
+              <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-5-7.2.2.3.2">
+                <li pn="section-5-7.2.2.3.2.1">リテラル入力を開始するコマンドが入力されてから、IMLACが「collect literal」メッセージを受信するまでの間にユーザーが入力した文字をどう扱うかは、まだ解決していません。</li>
+              </ul>
+            </li>
+            <li pn="section-5-7.2.2.4">8Kのコアメモリーがあれば、IMLACはSRI-ARC On-Line System（NLS）のコマンド解析とフィードバックの機能のかなりの部分を処理できます。この取り組みは、主にNLSを対象としたものです。</li>
+          </ul>
+        </li>
+      </ul>
+      <t indent="0" pn="section-5-8">[このRFCは、Lorrie Shiotaによって機械可読形式にされ、オンラインRFCアーカイブに登録されました。10/01]</t>
+    </section>
+  </middle>
+  <back>
+  </back>
+</rfc>

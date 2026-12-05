@@ -1,0 +1,537 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" number="120" symRefs="true" tocDepth="3" tocInclude="true" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc120" rel="alternate"/>
+  <front>
+    <title>ネットワークPL1サブプログラム</title>
+    <seriesInfo name="RFC" value="120" stream="IETF"/>
+    <author fullname="M. Krilanovich" initials="M." surname="Krilanovich">
+      <organization showOnFrontPage="true">UCSB</organization>
+      <address/>
+    </author>
+    <date year="1971" month="April" day="21"/>
+  </front>
+  <middle>
+    <section anchor="preface" numbered="false" removeInRFC="false" toc="include" pn="section-1">
+      <name slugifiedName="name-preface">序文</name>
+      <t indent="0" pn="section-1-1">この文書で説明するサブルーチンはUCSBで実装されたもので、360/75で実行されるPL1プログラムから（NCPを介して）ネットワークにアクセスできるようにします。これらのサブルーチンは、UCSBでコンパイルされた任意のPL1メインプログラムまたはサブルーチンの中から呼び出せます。</t>
+      <t indent="0" pn="section-1-2">PL1プログラマーがネットワークを使いやすくするために、アセンブリー言語で書かれた一連のサブプログラムを提供します。これらは、ユーザーと、このサイトでのすべてのネットワーク操作を監督するネットワーク制御プログラム（NCP）との間のインターフェイスとして機能します。</t>
+      <t indent="0" pn="section-1-3">PL1のネットワーク操作の基本となる概念は、完了コード変数（completion code variable）です。クローズ状態ではない各ソケットには、完了コード変数と呼ばれる一意の変数が関連付けられます。この変数には2つの目的があります。参照するローカルソケットを識別することと、操作の完了時に、操作の結果をプログラマーに示す完了コードを格納することです。この変数は、ネットワーク操作以外のどんな目的にも、いつでも使用できます。ネットワーク操作の開始時点でのこの変数の値は重要ではありません。むしろ、重要なのは変数そのものです。すべてのネットワーク操作において、完了コード変数が求められる場合に受け付けられる変数の属性は、BINARY FIXED(31,0)ALIGNEDだけです。</t>
+      <t indent="0" pn="section-1-4">一般に、サブプログラムは操作を開始し、操作の完了をNCPから通知されるまでWAIT状態に入ります（CPU時間を消費しません）。このような操作では、プログラマーは属性BINARY FIXED(31,0)の制限時間を与えます。これは、サブプログラムが操作の完了を待つ最大の時間を0.1秒単位で指定するものです。この制限時間を超えると、エラーを示す完了コードが与えられ、操作が保留されたまま、呼び出し元のプログラムに制御が戻ります。</t>
+      <t indent="0" pn="section-1-5">ソケットをソケット識別子で指定する必要がある操作では、次の形式を使用します。識別子は、BINARY FIXED(31,0)の配列として指定します。この配列は1次元で、少なくとも2つの要素を持ち、添字の下限は1です。最初の要素がサイト番号、2番目の要素がソケット番号とみなされます。ソケット番号は、正、負、ゼロのどの値でもかまいません。負の数は内部的に2の補数形式で表現されるので、ソケットの性別（gender）を判断するうえでは、ソケット番号は、その絶対値が偶数か奇数かに応じて、それぞれ偶数または奇数とみなされます。</t>
+      <t indent="0" pn="section-1-6">以下では、各サブプログラムについて、その機能と呼び出し形式を説明します。</t>
+    </section>
+    <section anchor="1-open" numbered="false" removeInRFC="false" toc="include" pn="section-2">
+      <name slugifiedName="name-1-open">(1) OPEN（オープン）</name>
+      <t indent="0" pn="section-2-1">このサブプログラムを呼び出すことで、ユーザーは、指定したローカルソケットをクローズ状態から外し、データ転送に参加できるように準備することを要求します。このサブプログラムで実行できる操作には3種類あり、それらを以下で説明します。</t>
+      <section anchor="a-connect" numbered="false" removeInRFC="false" toc="include" pn="section-2.1">
+        <name slugifiedName="name-a-connect">(A) CONNECT（接続）</name>
+        <t indent="0" pn="section-2.1-1">この操作を開始することで、ユーザーは、指定したローカルソケットを指定した外部ソケットに論理的に接続し、2つのソケット間のデータ転送を可能にすることを要求します。サブプログラムは、外部ソケットが接続の試みを受け入れるか拒否するまで待ちます。この操作は、ソケットがクローズ状態にある場合にだけ有効です。</t>
+        <t indent="0" pn="section-2.1-2">呼び出し形式は次のとおりです。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-2.1-3"><![CDATA[
+CALL @OPEN(cmpcd, time,lclsck,fgnsck,ws);
+]]></artwork>
+        <t indent="0" pn="section-2.1-4">ここで、</t>
+        <dl newline="false" spacing="normal" indent="3" pn="section-2.1-5">
+          <dt pn="section-2.1-5.1">'cmpcd'</dt>
+          <dd pn="section-2.1-5.2">ローカルソケットに関連付ける完了コード変数です。</dd>
+          <dt pn="section-2.1-5.3">'time'</dt>
+          <dd pn="section-2.1-5.4">サブプログラムが操作の完了を待つ時間の長さです。</dd>
+          <dt pn="section-2.1-5.5">'lclsck'</dt>
+          <dd pn="section-2.1-5.6">ローカルソケットのソケット識別子です。</dd>
+          <dt pn="section-2.1-5.7">'fgnsck'</dt>
+          <dd pn="section-2.1-5.8">外部ソケットのソケット識別子です。</dd>
+          <dt pn="section-2.1-5.9">'ws'</dt>
+          <dd pn="section-2.1-5.10">ワークスペースです。ソケット識別子と同じ属性を持ち、操作が成功した場合は、コネクションが存続する間、ローカルソケットに関連付けられます。以後の特定の操作に応じて、このワークスペースでプログラマーに情報が返されることがあります。</dd>
+        </dl>
+        <t indent="0" pn="section-2.1-6">この操作では、次の完了コードが返される可能性があります。</t>
+        <dl newline="false" spacing="normal" indent="3" pn="section-2.1-7">
+          <dt pn="section-2.1-7.1">0,</dt>
+          <dd pn="section-2.1-7.2">操作は成功し、コネクションが確立されました</dd>
+          <dt pn="section-2.1-7.3">4,</dt>
+          <dd pn="section-2.1-7.4">指定された完了コード変数は、すでにソケットに割り当てられています。操作は抑止されました</dd>
+          <dt pn="section-2.1-7.5">8,</dt>
+          <dd pn="section-2.1-7.6">指定されたローカルソケットはクローズ状態ではありません。操作は抑止されました</dd>
+          <dt pn="section-2.1-7.7">12,</dt>
+          <dd pn="section-2.1-7.8">指定された外部サイトへの通信路はすべて使用中です。操作は抑止されました</dd>
+          <dt pn="section-2.1-7.9">16,</dt>
+          <dd pn="section-2.1-7.10">ローカルの資源が不足しているので、これ以上コネクションをサポートできません。操作は抑止されました</dd>
+          <dt pn="section-2.1-7.11">20,</dt>
+          <dd pn="section-2.1-7.12">接続の試みは外部プロセスによって拒否されました</dd>
+          <dt pn="section-2.1-7.13">24,</dt>
+          <dd pn="section-2.1-7.14">指定されたローカルソケットはUCSBのローカルではありません。操作は抑止されました</dd>
+          <dt pn="section-2.1-7.15">28,</dt>
+          <dd pn="section-2.1-7.16">指定された外部サイトは無効です。操作は抑止されました</dd>
+          <dt pn="section-2.1-7.17">32,</dt>
+          <dd pn="section-2.1-7.18">指定されたワークスペースに関して、アドレス指定例外または保護例外が発生しました。操作は抑止されました</dd>
+          <dt pn="section-2.1-7.19">36,</dt>
+          <dd pn="section-2.1-7.20">外部サイトのハードウェアが動作していないか、外部サイトのNCPの相手方が存在しないか障害を起こしています</dd>
+          <dt pn="section-2.1-7.21">40,</dt>
+          <dd pn="section-2.1-7.22">ローカルソケットと外部ソケットが、どちらも送信ソケットであるか、どちらも受信ソケットです。操作は抑止されました</dd>
+          <dt pn="section-2.1-7.23">44,</dt>
+          <dd pn="section-2.1-7.24">オペレーターのコマンドによって、すべてのネットワーク操作が終了されました。ソケットはクローズされます</dd>
+          <dt pn="section-2.1-7.25">60,</dt>
+          <dd pn="section-2.1-7.26">NCPの制御伝送エラーが発生しました。操作は抑止されました</dd>
+          <dt pn="section-2.1-7.27">252,</dt>
+          <dd pn="section-2.1-7.28">指定された制限時間を超えました。操作は開始されましたが、完了していません</dd>
+        </dl>
+      </section>
+      <section anchor="b-listen" numbered="false" removeInRFC="false" toc="include" pn="section-2.2">
+        <name slugifiedName="name-b-listen">(B) LISTEN（待ち受け）</name>
+        <t indent="0" pn="section-2.2-1">この操作は、指定したローカルソケットに向けられた接続の試みがあれば、それを通知するよう求めるリクエストです。サブプログラムはそのような呼び出しを受信するまで待ち、受信した時点で、発呼側プロセスのソケット識別子を呼び出し元のプログラムに返します。この操作は、指定したローカルソケットがクローズ状態にある場合にだけ有効です。呼び出し形式は次のとおりです。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-2.2-2"><![CDATA[
+CALL @OPEN(cmpcd, time,lclsck,ws);
+]]></artwork>
+        <t indent="0" pn="section-2.2-3">ここで、</t>
+        <dl newline="false" spacing="normal" indent="3" pn="section-2.2-4">
+          <dt pn="section-2.2-4.1">'cmpcd'</dt>
+          <dd pn="section-2.2-4.2">ローカルソケットに関連付ける完了コード変数です。</dd>
+          <dt pn="section-2.2-4.3">'time'</dt>
+          <dd pn="section-2.2-4.4">サブプログラムが操作の完了を待つ時間の長さです。</dd>
+          <dt pn="section-2.2-4.5">'lclsck'</dt>
+          <dd pn="section-2.2-4.6">ローカルソケットのソケット識別子です。</dd>
+          <dt pn="section-2.2-4.7">'ws'</dt>
+          <dd pn="section-2.2-4.8">ワークスペースです。操作が成功した場合は、発呼側ソケットのソケット識別子が格納され、コネクションが存続する間、ローカルソケットに関連付けられます。'ws'は、ソケット識別子と同じ属性を持ちます。</dd>
+        </dl>
+        <t indent="0" pn="section-2.2-5">この操作では、次の完了コードが返される可能性があります。</t>
+        <dl newline="false" spacing="normal" indent="3" pn="section-2.2-6">
+          <dt pn="section-2.2-6.1">0,</dt>
+          <dd pn="section-2.2-6.2">操作は成功し、呼び出しを受信しました</dd>
+          <dt pn="section-2.2-6.3">4,</dt>
+          <dd pn="section-2.2-6.4">指定された完了コード変数は、すでにソケットに割り当てられています。操作は抑止されました</dd>
+          <dt pn="section-2.2-6.5">8,</dt>
+          <dd pn="section-2.2-6.6">指定されたローカルソケットはクローズ状態ではありません。操作は抑止されました</dd>
+          <dt pn="section-2.2-6.7">12,</dt>
+          <dd pn="section-2.2-6.8">ローカルの資源が不足しているので、これ以上コネクションをサポートできません。操作は抑止されました</dd>
+          <dt pn="section-2.2-6.9">16,</dt>
+          <dd pn="section-2.2-6.10">指定されたローカルソケットはUCSBのローカルではありません。操作は抑止されました</dd>
+          <dt pn="section-2.2-6.11">20,</dt>
+          <dd pn="section-2.2-6.12">指定されたワークスペースに関して、アドレス指定例外または保護例外が発生しました。操作は抑止されました</dd>
+          <dt pn="section-2.2-6.13">44,</dt>
+          <dd pn="section-2.2-6.14">オペレーターのコマンドによって、すべてのネットワーク操作が終了されました。ソケットはクローズされます</dd>
+          <dt pn="section-2.2-6.15">252,</dt>
+          <dd pn="section-2.2-6.16">指定された制限時間を超えました。操作は開始されましたが、完了していません</dd>
+        </dl>
+      </section>
+      <section anchor="c-accept" numbered="false" removeInRFC="false" toc="include" pn="section-2.3">
+        <name slugifiedName="name-c-accept">(C) ACCEPT（受け入れ）</name>
+        <t indent="0" pn="section-2.3-1">この操作は、指定したローカルソケットによる以前のLISTEN操作を正常に完了させた呼び出しの発信元である外部ソケットとの接続を受け入れます。この操作が完了した後は、ローカルソケットの性別に応じて、ローカルソケットとの間でデータを送信または受信できます。この操作は、ローカルソケットを参照した最後の操作がLISTEN操作だった場合にだけ有効です。サブプログラムは、操作が完了するまで待ちます。</t>
+        <t indent="0" pn="section-2.3-2">呼び出し形式は次のとおりです。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-2.3-3"><![CDATA[
+CALL @OPEN(cmpcd, time);
+]]></artwork>
+        <t indent="0" pn="section-2.3-4">ここで、</t>
+        <dl newline="false" spacing="normal" indent="3" pn="section-2.3-5">
+          <dt pn="section-2.3-5.1">'cmpcd'</dt>
+          <dd pn="section-2.3-5.2">以前のLISTEN操作によってローカルソケットに関連付けられた完了コード変数です。</dd>
+          <dt pn="section-2.3-5.3">'time'</dt>
+          <dd pn="section-2.3-5.4">サブプログラムが操作の完了を待つ時間の長さです。</dd>
+        </dl>
+        <t indent="0" pn="section-2.3-6">この操作では、次の完了コードが返される可能性があります。</t>
+        <dl newline="false" spacing="normal" indent="3" pn="section-2.3-7">
+          <dt pn="section-2.3-7.1">0,</dt>
+          <dd pn="section-2.3-7.2">操作は成功し、コネクションが確立されました</dd>
+          <dt pn="section-2.3-7.3">4,</dt>
+          <dd pn="section-2.3-7.4">指定されたローカルソケットはクローズ状態です（NCPが外部プロセスから中止の通知を受信した可能性があります）。操作は抑止されました</dd>
+          <dt pn="section-2.3-7.5">8,</dt>
+          <dd pn="section-2.3-7.6">指定したローカルソケットを指定した直前の操作がLISTENではありませんでした。操作は抑止されました</dd>
+          <dt pn="section-2.3-7.7">12,</dt>
+          <dd pn="section-2.3-7.8">指定された外部サイトへの通信路はすべて使用中です。ソケットはクローズ状態に戻されました</dd>
+          <dt pn="section-2.3-7.9">252,</dt>
+          <dd pn="section-2.3-7.10">指定された制限時間を超えました。操作は開始されましたが、完了していません</dd>
+        </dl>
+      </section>
+    </section>
+    <section anchor="2-close" numbered="false" removeInRFC="false" toc="include" pn="section-3">
+      <name slugifiedName="name-2-close">(2) CLOSE（クローズ）</name>
+      <t indent="0" pn="section-3-1">この操作は、指定したローカルソケットをクローズ状態に戻すよう求めるリクエストです。このソケットに関する最後の操作がLISTENだった場合、この操作は外部プロセスの接続の試みを拒否します。最後の操作がCONNECTだった場合、その試みは中止されます。コネクションが確立されている場合は、ローカルソケットから転送中のデータが外部ソケットに到達して受信または破棄されるのを待ってから、ローカルソケットがクローズされます。サブプログラムは、ソケットがクローズ状態に戻るまで待ちます。</t>
+      <t indent="0" pn="section-3-2">呼び出し形式は次のとおりです。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-3-3"><![CDATA[
+CALL @CLOSE(cmpcd,time);
+]]></artwork>
+      <t indent="0" pn="section-3-4">ここで、</t>
+      <dl newline="false" spacing="normal" indent="3" pn="section-3-5">
+        <dt pn="section-3-5.1">'cmpcd'</dt>
+        <dd pn="section-3-5.2">ローカルソケットに関連付けられた完了コード変数です。</dd>
+        <dt pn="section-3-5.3">'time'</dt>
+        <dd pn="section-3-5.4">サブプログラムが操作の完了を待つ時間の長さです。</dd>
+      </dl>
+      <t indent="0" pn="section-3-6">この操作では、次の完了コードが返される可能性があります。</t>
+      <dl newline="false" spacing="normal" indent="3" pn="section-3-7">
+        <dt pn="section-3-7.1">0,</dt>
+        <dd pn="section-3-7.2">操作は成功し、ソケットはクローズ状態に戻されました</dd>
+        <dt pn="section-3-7.3">8,</dt>
+        <dd pn="section-3-7.4">指定された完了コード変数は、現在どのソケットにも割り当てられていません。操作は抑止されました</dd>
+        <dt pn="section-3-7.5">12,</dt>
+        <dd pn="section-3-7.6">指定されたローカルソケットはクローズ処理中です。操作は抑止されましたが、ローカルソケットはクローズされます</dd>
+        <dt pn="section-3-7.7">36,</dt>
+        <dd pn="section-3-7.8">外部サイトのハードウェアが動作していないか、外部サイトのNCPの相手方が存在しないか障害を起こしています</dd>
+        <dt pn="section-3-7.9">44,</dt>
+        <dd pn="section-3-7.10">オペレーターのコマンドによって、すべてのネットワーク操作が終了されました。ソケットはクローズされます</dd>
+        <dt pn="section-3-7.11">60,</dt>
+        <dd pn="section-3-7.12">NCPの制御伝送エラーが発生しました。操作は中止されました</dd>
+        <dt pn="section-3-7.13">64,</dt>
+        <dd pn="section-3-7.14">伝送エラーが発生しました。操作は中止されましたが、ソケットはクローズされます</dd>
+        <dt pn="section-3-7.15">252,</dt>
+        <dd pn="section-3-7.16">指定された制限時間を超えました。操作は開始されましたが、完了していません</dd>
+      </dl>
+    </section>
+    <section anchor="3-send" numbered="false" removeInRFC="false" toc="include" pn="section-4">
+      <name slugifiedName="name-3-send">(3) SEND（送信）</name>
+      <t indent="0" pn="section-4-1">この操作は、外部ソケットにデータを送信させます。サブプログラムは、データが外部ソケットによって受信されるか、NCPによってローカルでキューに入れられるまで待ちます。</t>
+      <t indent="0" pn="section-4-2">呼び出し形式は次のとおりです。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-4-3"><![CDATA[
+CALL @WRITE(cmpcd, bfr,len,time[,offset]);
+]]></artwork>
+      <t indent="0" pn="section-4-4">ここで、</t>
+      <dl newline="false" spacing="normal" indent="3" pn="section-4-5">
+        <dt pn="section-4-5.1">'cmpcd'</dt>
+        <dd pn="section-4-5.2">ローカルソケットに関連付けられた完了コード変数です。</dd>
+        <dt pn="section-4-5.3">'bfr'</dt>
+        <dd pn="section-4-5.4">送信するデータです。DECIMALまたはBINARY、FIXEDまたはFLOATの1次元配列でなければなりません。</dd>
+        <dt pn="section-4-5.5">'len'</dt>
+        <dd pn="section-4-5.6">送信するデータのビット数です。'len'が正でない場合、操作は何も実行されません。'len'は属性BINARY FIXED(31,0)を持ちます。</dd>
+        <dt pn="section-4-5.7">'time'</dt>
+        <dd pn="section-4-5.8">サブプログラムが操作の完了を待つ時間の長さです。</dd>
+        <dt pn="section-4-5.9">'offset'</dt>
+        <dd pn="section-4-5.10">データの送信を開始する位置の、'bfr'の先頭ビットからのビットオフセットです。属性BINARY FIXED(31,0)を持たなければなりません。指定されない場合、'offset'のデフォルトはゼロです。</dd>
+      </dl>
+      <t indent="0" pn="section-4-6">この操作では、次の完了コードが返される可能性があります。</t>
+      <dl newline="false" spacing="normal" indent="3" pn="section-4-7">
+        <dt pn="section-4-7.1">0,</dt>
+        <dd pn="section-4-7.2">操作は成功し、データは送信されました</dd>
+        <dt pn="section-4-7.3">4,</dt>
+        <dd pn="section-4-7.4">指定されたローカルソケットはSENDソケットではありません。操作は抑止されました</dd>
+        <dt pn="section-4-7.5">8,</dt>
+        <dd pn="section-4-7.6">指定された完了コード変数はソケットに割り当てられていません。操作は抑止されました</dd>
+        <dt pn="section-4-7.7">12,</dt>
+        <dd pn="section-4-7.8">以前のSEND操作が進行中です。操作は抑止されました</dd>
+        <dt pn="section-4-7.9">16,</dt>
+        <dd pn="section-4-7.10">コネクションが完全にはオープンしていません。操作は抑止されました</dd>
+        <dt pn="section-4-7.11">20,</dt>
+        <dd pn="section-4-7.12">SEND操作の完了前に、外部ソケットがコネクションを終了しました。データのすべてが送信されたわけではありません</dd>
+        <dt pn="section-4-7.13">36,</dt>
+        <dd pn="section-4-7.14">外部サイトのハードウェアが動作していないか、外部サイトのNCPの相手方が存在しないか障害を起こしています</dd>
+        <dt pn="section-4-7.15">44,</dt>
+        <dd pn="section-4-7.16">オペレーターのコマンドによって、すべてのネットワーク操作が終了されました。ソケットはクローズされます</dd>
+        <dt pn="section-4-7.17">52,</dt>
+        <dd pn="section-4-7.18">外部ソケットから1つ以上の割り込みを受信しました。操作は抑止されました</dd>
+        <dt pn="section-4-7.19">56,</dt>
+        <dd pn="section-4-7.20">データバッファーに関して、アドレス指定例外が発生しました。操作は抑止されました</dd>
+        <dt pn="section-4-7.21">60,</dt>
+        <dd pn="section-4-7.22">NCPの制御伝送エラーが発生しました。操作は抑止されました</dd>
+        <dt pn="section-4-7.23">64,</dt>
+        <dd pn="section-4-7.24">伝送エラーが発生しました。操作は中止され、ソケットはクローズされます</dd>
+        <dt pn="section-4-7.25">252,</dt>
+        <dd pn="section-4-7.26">指定された制限時間を超えました。操作は開始されましたが、完了していません</dd>
+      </dl>
+    </section>
+    <section anchor="4-receive" numbered="false" removeInRFC="false" toc="include" pn="section-5">
+      <name slugifiedName="name-4-receive">(4) RECEIVE（受信）</name>
+      <t indent="0" pn="section-5-1">この操作は、外部ソケットからデータを受信させます。サブプログラムは、データの受信が完了するまで待ちます。</t>
+      <t indent="0" pn="section-5-2">呼び出し形式は次のとおりです。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-5-3"><![CDATA[
+CALL @READ(cmpcd,bfr,len,time[,offset]);
+]]></artwork>
+      <t indent="0" pn="section-5-4">ここで、</t>
+      <dl newline="false" spacing="normal" indent="3" pn="section-5-5">
+        <dt pn="section-5-5.1">'cmpcd'</dt>
+        <dd pn="section-5-5.2">ローカルソケットに関連付けられた完了コード変数です。</dd>
+        <dt pn="section-5-5.3">'bfr'</dt>
+        <dd pn="section-5-5.4">データを格納する変数です。DECIMALまたはBINARY、FIXEDまたはFLOATの1次元配列でなければなりません。</dd>
+        <dt pn="section-5-5.5">'len'</dt>
+        <dd pn="section-5-5.6">受信するデータのビット数です。'len'が正でない場合、操作は何も実行されません。'len'は属性BINARY FIXED(31,0)を持ちます。</dd>
+        <dt pn="section-5-5.7">'time'</dt>
+        <dd pn="section-5-5.8">サブプログラムが操作の完了を待つ時間の長さです。</dd>
+        <dt pn="section-5-5.9">'offset'</dt>
+        <dd pn="section-5-5.10">データの最初のビットを格納する位置の、'bfr'の先頭ビットからのビットオフセットです。属性BINARY FIXED(31,0)を持たなければなりません。指定されない場合、'offset'のデフォルトはゼロです。</dd>
+      </dl>
+      <t indent="0" pn="section-5-6">この操作では、次の完了コードが返される可能性があります。</t>
+      <dl newline="false" spacing="normal" indent="3" pn="section-5-7">
+        <dt pn="section-5-7.1">0,</dt>
+        <dd pn="section-5-7.2">操作は成功し、データは受信されました</dd>
+        <dt pn="section-5-7.3">4,</dt>
+        <dd pn="section-5-7.4">指定されたローカルソケットは受信ソケットではありません。操作は抑止されました</dd>
+        <dt pn="section-5-7.5">8,</dt>
+        <dd pn="section-5-7.6">指定された完了コード変数はソケットに割り当てられていません。操作は抑止されました</dd>
+        <dt pn="section-5-7.7">12,</dt>
+        <dd pn="section-5-7.8">以前のRECEIVE操作が進行中です。操作は抑止されました</dd>
+        <dt pn="section-5-7.9">16,</dt>
+        <dd pn="section-5-7.10">コネクションが完全にはオープンしていません。操作は抑止されました</dd>
+        <dt pn="section-5-7.11">20,</dt>
+        <dd pn="section-5-7.12">RECEIVE操作の完了前に、外部ソケットがコネクションを終了しました。データの内容は予測できません</dd>
+        <dt pn="section-5-7.13">36,</dt>
+        <dd pn="section-5-7.14">外部サイトのハードウェアが動作していないか、外部サイトのNCPの相手方が存在しないか障害を起こしています</dd>
+        <dt pn="section-5-7.15">44,</dt>
+        <dd pn="section-5-7.16">オペレーターのコマンドによって、すべてのネットワーク操作が終了されました。ソケットはクローズされます</dd>
+        <dt pn="section-5-7.17">24,</dt>
+        <dd pn="section-5-7.18">データバッファーに関して、アドレス指定例外または保護例外が発生しました。操作は抑止されました</dd>
+        <dt pn="section-5-7.19">52,</dt>
+        <dd pn="section-5-7.20">外部ソケットから1つ以上の割り込みを受信しました。操作は抑止されました</dd>
+        <dt pn="section-5-7.21">60,</dt>
+        <dd pn="section-5-7.22">NCPの制御伝送エラーが発生しました。操作は中止され、ソケットはクローズされます</dd>
+        <dt pn="section-5-7.23">252,</dt>
+        <dd pn="section-5-7.24">指定された制限時間を超えました。操作は開始されましたが、完了していません</dd>
+      </dl>
+    </section>
+    <section anchor="5-check" numbered="false" removeInRFC="false" toc="include" pn="section-6">
+      <name slugifiedName="name-5-check">(5) CHECK（状態の確認）</name>
+      <t indent="0" pn="section-6-1">この操作は、指定したローカルソケットの状態を返させます。この操作は常に成功し、ソケットはソケット番号で識別されるので、この操作に関連付けられる完了コード変数はありません。この操作はいつでも有効で、常に即座に完了します。</t>
+      <t indent="0" pn="section-6-2">呼び出し形式は次のとおりです。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-6-3"><![CDATA[
+CALL @CHECK(lclsck,stat,mnem,fgnsck,deficit);
+]]></artwork>
+      <t indent="0" pn="section-6-4">ここで、</t>
+      <dl newline="false" spacing="normal" indent="3" pn="section-6-5">
+        <dt pn="section-6-5.1">'lclsck'</dt>
+        <dd pn="section-6-5.2">ローカルソケットのソケット識別子です。</dd>
+        <dt pn="section-6-5.3">'stat'</dt>
+        <dd pn="section-6-5.4">状態を表すコードです。属性BINARY FIXED(31,0)を持ちます。</dd>
+        <dt pn="section-6-5.5">'mnem'</dt>
+        <dd pn="section-6-5.6">状態を表すニーモニックです。属性CHARACTERを持ち、長さは8以上の任意の固定長です。'mnem'が8バイトより長い場合は、右側が空白でパディングされます。</dd>
+        <dt pn="section-6-5.7">'fgnsck'</dt>
+        <dd pn="section-6-5.8">外部ソケットのソケット識別子、またはゼロです。</dd>
+        <dt pn="section-6-5.9">'deficit'</dt>
+        <dd pn="section-6-5.10">送信／受信の不足分（deficit）をビット単位で表したもの、またはゼロです。属性BINARY FIXED(31,0)を持ちます。</dd>
+      </dl>
+      <t indent="0" pn="section-6-6">プログラマーが定義する必要がある引数は'lclsck'だけです。その他の引数はサブプログラムからの出力です。</t>
+      <t indent="0" pn="section-6-7">以下に、返される可能性のある状態コードを、そのニーモニックと解釈とともに示します。</t>
+      <table align="center" pn="section-6-8">
+        <thead>
+          <tr>
+            <th align="left" colspan="1" rowspan="1">'STAT'</th>
+            <th align="left" colspan="1" rowspan="1">'MNEM'</th>
+            <th align="left" colspan="1" rowspan="1">意味</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">0</td>
+            <td align="left" colspan="1" rowspan="1">OPEN</td>
+            <td align="left" colspan="1" rowspan="1">コネクションが完全に確立されています。SEND/RECEIVE操作は進行中ではありません。'fgnsck'は接続先ソケットのソケット識別子です。'deficit'は、NCPによってソケットにローカルでキューに入れられ、今後のRECEIVE操作に使用できるビット数、または以前のSEND操作の結果として出力を待っているビット数です。</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">1</td>
+            <td align="left" colspan="1" rowspan="1">LISTEN</td>
+            <td align="left" colspan="1" rowspan="1">LISTENが発行されています。</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">2</td>
+            <td align="left" colspan="1" rowspan="1">CONNECT</td>
+            <td align="left" colspan="1" rowspan="1">CONNECTが発行されています。'fgnsck'は外部ソケットのソケット識別子です。</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">3</td>
+            <td align="left" colspan="1" rowspan="1">DECISION</td>
+            <td align="left" colspan="1" rowspan="1">LISTENが完了しています。'fgnsck'は発呼側ソケットのソケット識別子です。</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">4</td>
+            <td align="left" colspan="1" rowspan="1">CALL(S)</td>
+            <td align="left" colspan="1" rowspan="1">ローカルソケットに対する呼び出しを1つ以上受信しています。LISTENもCONNECTも発行されていません。</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">5</td>
+            <td align="left" colspan="1" rowspan="1">I/O</td>
+            <td align="left" colspan="1" rowspan="1">コネクションが完全に確立されています。SEND/RECEIVE操作が進行中です。'fgnsck'は接続先ソケットのソケット識別子です。'deficit'は、まだ送信または受信されていないビット数です。</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">6</td>
+            <td align="left" colspan="1" rowspan="1">CLOSED</td>
+            <td align="left" colspan="1" rowspan="1">ソケットはクローズ状態です。</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">7</td>
+            <td align="left" colspan="1" rowspan="1">&lt;--DRAIN</td>
+            <td align="left" colspan="1" rowspan="1">外部ソケットがコネクションをクローズしようとしています。NCPには、ローカルソケットがまだ読み取っていないデータがあります。'fgnsck'は接続先ソケットのソケット識別子です。'deficit'は、まだ受信されていないビット数です。</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">8</td>
+            <td align="left" colspan="1" rowspan="1">DRAINED</td>
+            <td align="left" colspan="1" rowspan="1">外部ソケットがコネクションをクローズしようとしています。NCPは、現在転送中のデータが外部サイトに到着するのを待っています。'fgnsck'は接続先ソケットのソケット識別子です。</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">9</td>
+            <td align="left" colspan="1" rowspan="1">CLOSING</td>
+            <td align="left" colspan="1" rowspan="1">ローカルソケットがCLOSEを発行しました。NCPは、ローカルソケットをクローズ状態に戻す処理の途中です。'fgnsck'は接続先ソケットのソケット識別子です。</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">10</td>
+            <td align="left" colspan="1" rowspan="1">DRAIN--&gt;</td>
+            <td align="left" colspan="1" rowspan="1">ローカルソケットがCLOSEを発行しました。NCPは、ローカルソケットをクローズ状態に戻す前に、最後のSEND操作を完了させようとしています。'fgnsck'は接続先ソケットのソケット識別子です。'deficit'は、NCPがまだ送信していないビット数です。</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+    <section anchor="6-identify" numbered="false" removeInRFC="false" toc="include" pn="section-7">
+      <name slugifiedName="name-6-identify">(6) IDENTIFY（識別）</name>
+      <t indent="0" pn="section-7-1">この操作は、ローカルソケットを完了コード変数によって識別するために使用します。この操作はいつでも有効で、常に即座に完了します。常に成功するので、この操作には完了コードはなく、完了コード変数の内容は変更されません。</t>
+      <t indent="0" pn="section-7-2">呼び出し形式は次のとおりです。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-7-3"><![CDATA[
+CALL @ID(cmpcd,lclsck);
+]]></artwork>
+      <t indent="0" pn="section-7-4">ここで、</t>
+      <dl newline="false" spacing="normal" indent="3" pn="section-7-5">
+        <dt pn="section-7-5.1">'cmpcd'</dt>
+        <dd pn="section-7-5.2">ローカルソケットに関連付ける完了コード変数です</dd>
+        <dt pn="section-7-5.3">'lclsck'</dt>
+        <dd pn="section-7-5.4">完了コード変数がソケットに関連付けられている場合はローカルソケットのソケット識別子に、そうでない場合はゼロに設定されます。</dd>
+      </dl>
+    </section>
+    <section anchor="7-signal" numbered="false" removeInRFC="false" toc="include" pn="section-8">
+      <name slugifiedName="name-7-signal">(7) SIGNAL（シグナル）</name>
+      <t indent="0" pn="section-8-1">この操作は、外部プロセスにシグナルを伝えるために使用します。シグナルの意味は完全にユーザーに依存します。その効果として、外部ソケットが次にRECEIVE操作またはSEND操作を開始しようとしたときに、その操作は抑止され、シグナルを受信したことを示す完了コードが与えられます。サブプログラムは、シグナルが外部のNCPに送信されるまで待ちます。この操作は、ソケットが完全にオープンしている場合にだけ有効です。</t>
+      <t indent="0" pn="section-8-2">呼び出し形式は次のとおりです。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-8-3"><![CDATA[
+CALL @ID(cmpcd,time);
+]]></artwork>
+      <t indent="0" pn="section-8-4">ここで、</t>
+      <dl newline="false" spacing="normal" indent="3" pn="section-8-5">
+        <dt pn="section-8-5.1">'cmpcd'</dt>
+        <dd pn="section-8-5.2">ローカルソケットに関連付けられた完了コード変数です。</dd>
+        <dt pn="section-8-5.3">'time'</dt>
+        <dd pn="section-8-5.4">サブプログラムが操作の完了を待つ時間の長さです。</dd>
+      </dl>
+      <t indent="0" pn="section-8-6">この操作では、次の完了コードが返される可能性があります。</t>
+      <dl newline="false" spacing="normal" indent="3" pn="section-8-7">
+        <dt pn="section-8-7.1">0,</dt>
+        <dd pn="section-8-7.2">操作は成功し、シグナルは送信されました</dd>
+        <dt pn="section-8-7.3">4,</dt>
+        <dd pn="section-8-7.4">指定された完了コード変数はソケットに割り当てられていません。操作は抑止されました</dd>
+        <dt pn="section-8-7.5">8,</dt>
+        <dd pn="section-8-7.6">コネクションが完全にはオープンしていません。操作は抑止されました</dd>
+      </dl>
+      <t indent="0" pn="section-8-8">ネットワークサブプログラムのいくつかは、オンラインシステム（On-Line System）のネットワーク演算子（operator）とともに使うことを意図したものです（ただし、それに限定されません）。以下は、これらの演算子の一般的な説明です。</t>
+      <t indent="0" pn="section-8-9">オンラインシステムのネットワーク演算子が関わるすべてのネットワーク操作には、送受信するデータの形式に関する一定の規約があります。データは、オペコード、長さ、テキストの3つのフィールドからこの順序で構成される「メッセージ」にまとめられます。オペコードは長さ1バイトで、テキストフィールドをどのように解釈するかを示すコードです。長さフィールドは2バイトで、実際のデータを格納するテキストフィールドの長さをビット単位で示します。（オペコードフィールドと長さフィールドをまとめてヘッダーと呼びます。）</t>
+      <t indent="0" pn="section-8-10">現在、次のオペコードが定義されています。</t>
+      <table align="center" pn="section-8-11">
+        <thead>
+          <tr>
+            <th align="left" colspan="1" rowspan="1">オペコード</th>
+            <th align="left" colspan="1" rowspan="1">意味</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">0</td>
+            <td align="left" colspan="1" rowspan="1">このオペコードはNOPです。テキストフィールドは存在せず、長さフィールドの内容は予測できません。（このオペコードは主に区切りとして使われます。）</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">1</td>
+            <td align="left" colspan="1" rowspan="1">テキストフィールドには、1バイトに1文字ずつEBCDIC文字が入っています。オンラインシステムのネットワーク演算子は、テキストフィールドを受信したらすぐに、その文字を表示するものとみなします。</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">2</td>
+            <td align="left" colspan="1" rowspan="1">テキストには、1キーにつき1バイトで、キー押下のコードが入っています。オンラインの演算子は、テキストフィールドを受信したらすぐに、そのテキストを実行するものとみなします。</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">3</td>
+            <td align="left" colspan="1" rowspan="1">オペコード2と同じですが、オンラインの演算子は、その受信操作のデータをすべて受信するまでキーの実行を遅らせるものとみなします。</td>
+          </tr>
+        </tbody>
+      </table>
+      <t indent="0" pn="section-8-12">オンラインシステムの演算子が送受信するデータの標準形式はメッセージの列で、最後のメッセージは、トレーラーと呼ばれる、NOPオペコードを持つヘッダーによって示されます。これらの規約はデフォルトの状態であり、適切なプログラミングによって、どれでも変更できます。</t>
+      <t indent="0" pn="section-8-13">以下では、オンラインシステムの演算子とともに使うことを意図したサブプログラムについて説明します。</t>
+    </section>
+    <section anchor="8-write-to-on-line-console" numbered="false" removeInRFC="false" toc="include" pn="section-9">
+      <name slugifiedName="name-8-write-to-on-line-console">(8) WRITE TO ON-LINE CONSOLE（オンラインコンソールへの書き込み）</name>
+      <t indent="0" pn="section-9-1">このサブプログラムは、EBCDICコードで表された文字とみなされるデータを、指定したローカルソケットから送信させます。文字は標準メッセージで送信され、前にヘッダーが付き、必要に応じて後にトレーラーが続きます。サブプログラムは、データが外部ソケットによって受信されるか、NCPによってローカルでキューに入れられるまで待ちます。この操作は、ローカルソケットが送信ソケットであり、完全にオープンしている場合にだけ有効です。</t>
+      <t indent="0" pn="section-9-2">呼び出し形式は次のとおりです。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-9-3"><![CDATA[
+CALL @WTOLC(cmpcd,bfr,len,level,across,down,time);
+]]></artwork>
+      <t indent="0" pn="section-9-4">ここで、</t>
+      <dl newline="false" spacing="normal" indent="3" pn="section-9-5">
+        <dt pn="section-9-5.1">'cmpcd'</dt>
+        <dd pn="section-9-5.2">ローカルソケットに関連付けられた完了コード変数です。</dd>
+        <dt pn="section-9-5.3">'bfr'</dt>
+        <dd pn="section-9-5.4">送信する文字列です。属性STRING（CHARACTERまたはBIT）を持たなければならず、長さは任意で、固定長でも可変長でもかまいません。</dd>
+        <dt pn="section-9-5.5">'len',</dt>
+        <dd pn="section-9-5.6">その絶対値が、送信する文字数です。'len'が正またはゼロの場合、データの終わりはトレーラーで示されます。'len'が負の場合、トレーラーは送信されません。'len'は属性BINARY FIXED(31,0)を持ちます。</dd>
+        <dt pn="section-9-5.7">'level'</dt>
+        <dd pn="section-9-5.8">タイプのモードを示します。'level'の絶対値は、ゼロでなければ、タイプに使うシフトレベルであり、9以下でなければなりません。9より大きい場合は1が使われます。'level'が正の場合、'across'とdownは現在のタイプ位置からの相対値です。'level'が負の場合、タイプを始める前にキャリッジが左上隅に位置付けられるので、'across'と'down'は絶対座標になります。'level'がゼロの場合、タイプはケース1の文字で行われ、'across'と'down'による位置付けの前に復帰（キャリッジリターン）が行われます。表示する文字がケース1の文字である場合、送信されるヘッダーは、受信したらすぐに表示する文字であることを示すオペコードを持ちます。そうでない場合、オペコードは、受信したらすぐに実行するボタンであることを示します。'level'は属性BINARY FIXED(31,0)を持ちます。</dd>
+        <dt pn="section-9-5.9">'across'</dt>
+        <dd pn="section-9-5.10">タイプを始める前に、ディスプレイ管上を水平方向に移動する空白の数です。'across'は正、負、ゼロのどの値でもよく、属性BINARY FIXED(31,0)を持ちます。</dd>
+        <dt pn="section-9-5.11">'down'</dt>
+        <dd pn="section-9-5.12">タイプを始める前に、ディスプレイ管上を垂直方向に下へ移動する行数です。'down'は正、負、ゼロのどの値でもよく、属性BINARY FIXED(31,0)を持ちます。</dd>
+        <dt pn="section-9-5.13">'time'</dt>
+        <dd pn="section-9-5.14">サブプログラムが操作の完了を待つ時間の長さです。</dd>
+      </dl>
+      <t indent="0" pn="section-9-6">この操作の完了コードは、SENDと同じです。</t>
+    </section>
+    <section anchor="9-read-from-on-line-console" numbered="false" removeInRFC="false" toc="include" pn="section-10">
+      <name slugifiedName="name-9-read-from-on-line-console">(9) READ FROM ON-LINE CONSOLE（オンラインコンソールからの読み取り）</name>
+      <t indent="0" pn="section-10-1">このサブプログラムは、EBCDICコードで表された文字とみなされるデータを、1つ以上の標準メッセージで外部ソケットから受信します。サブプログラムは、データ（必要に応じて後にトレーラーが続きます）がローカルソケットによって受信されるまで待ちます。この操作は、ローカルソケットが受信ソケットであり、完全にオープンしている場合にだけ有効です。</t>
+      <t indent="0" pn="section-10-2">呼び出し形式は次のとおりです。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-10-3"><![CDATA[
+CALL @RFOLC(cmpcd,bfr,len,time);
+]]></artwork>
+      <t indent="0" pn="section-10-4">ここで、</t>
+      <dl newline="false" spacing="normal" indent="3" pn="section-10-5">
+        <dt pn="section-10-5.1">'cmpcd'</dt>
+        <dd pn="section-10-5.2">ローカルソケットに関連付けられた完了コード変数です。</dd>
+        <dt pn="section-10-5.3">'bfr'</dt>
+        <dd pn="section-10-5.4">データを格納する変数です。属性CHARACTERを持ち、長さは任意の固定長です。'bfr'の長さが受信したデータの量より大きい場合、'bfr'の右側は空白でパディングされます。</dd>
+        <dt pn="section-10-5.5">'len',</dt>
+        <dd pn="section-10-5.6">その絶対値が、'bfr'に格納する最大の文字数です。受信したヘッダーの長さフィールドの合計が'len'より多いデータを示している場合、超過分のデータは受信されますが、'bfr'には格納されず、プログラムからはアクセスできません。'len'が正またはゼロの場合、トレーラーが現れるまでデータが受信されます。'len'が負の場合、トレーラーを除いて、単一のメッセージが受信されます。'len'は属性BINARY FIXED(31,0)を持ちます。</dd>
+        <dt pn="section-10-5.7">'time'</dt>
+        <dd pn="section-10-5.8">サブプログラムが操作の完了を待つ時間の長さです。</dd>
+      </dl>
+      <t indent="0" pn="section-10-6">この操作の完了コードは、RECEIVEと同じです。</t>
+    </section>
+    <section anchor="10-write-to-on-line-console-with-reply" numbered="false" removeInRFC="false" toc="include" pn="section-11">
+      <name slugifiedName="name-10-write-to-on-line-console-with-reply">(10) WRITE TO ON-LINE CONSOLE WITH REPLY（応答付きのオンラインコンソールへの書き込み）</name>
+      <t indent="0" pn="section-11-1">このサブプログラムは、「WRITE TO ON-LINE CONSOLE」と「READ FROM ON-LINE CONSOLE」の機能を組み合わせたものです。サブプログラムはまず、指定した送信ソケットから外部ソケットにデータの列を送信し、それが外部ソケットによって受信される（またはNCPによってローカルでキューに入れられる）まで待ち、次に、指定した受信ソケットに向けられた応答を待ちます。この操作は、ソケットが正しい性別を持ち、両方とも完全にオープンしている場合にだけ有効です。</t>
+      <t indent="0" pn="section-11-2">呼び出し形式は次のとおりです。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-11-3"><![CDATA[
+CALL @WTOLCR(cmpcd, bfr, len, level, across, down, time,
+             cmpcd2, bfr2, len2);
+]]></artwork>
+      <t indent="0" pn="section-11-4">ここで、</t>
+      <dl newline="false" spacing="normal" indent="3" pn="section-11-5">
+        <dt pn="section-11-5.1">'cmpcd'</dt>
+        <dd pn="section-11-5.2">ローカルの送信ソケットに関連付けられた完了コード変数です。</dd>
+        <dt pn="section-11-5.3">'bfr'</dt>
+        <dd pn="section-11-5.4">「WRITE TO ON-LINE CONSOLE」と同じです。</dd>
+        <dt pn="section-11-5.5">'len'</dt>
+        <dd pn="section-11-5.6">「WRITE TO ON-LINE CONSOLE」と同じです。</dd>
+        <dt pn="section-11-5.7">'level'</dt>
+        <dd pn="section-11-5.8">「WRITE TO ON-LINE CONSOLE」と同じです。</dd>
+        <dt pn="section-11-5.9">'across'</dt>
+        <dd pn="section-11-5.10">「WRITE TO ON-LINE CONSOLE」と同じです。</dd>
+        <dt pn="section-11-5.11">'down'</dt>
+        <dd pn="section-11-5.12">「WRITE TO ON-LINE CONSOLE」と同じです。</dd>
+        <dt pn="section-11-5.13">'time'</dt>
+        <dd pn="section-11-5.14">サブプログラムが、データの送信と受信のそれぞれの完了を待つ時間の長さです。</dd>
+        <dt pn="section-11-5.15">'cmpcd2'</dt>
+        <dd pn="section-11-5.16">ローカルの受信ソケットに関連付けられた完了コード変数です。</dd>
+        <dt pn="section-11-5.17">'bfr2'</dt>
+        <dd pn="section-11-5.18">「READ FROM ON-LINE CONSOLE」の'bfr'と同じです。</dd>
+        <dt pn="section-11-5.19">'len2'</dt>
+        <dd pn="section-11-5.20">「READ FROM ON-LINE CONSOLE」の'len'と同じです。</dd>
+      </dl>
+      <t indent="0" pn="section-11-6">送信ソケットの完了コードはSEND操作と同じであり、受信ソケットの完了コードはRECEIVE操作と同じです。</t>
+    </section>
+    <section anchor="11-erase" numbered="false" removeInRFC="false" toc="include" pn="section-12">
+      <name slugifiedName="name-11-erase">(11) ERASE（消去）</name>
+      <t indent="0" pn="section-12-1">このサブプログラムは、ディスプレイ管を消去するオンラインシステムのコマンドを構成するデータを、指定したローカルソケットから送信させます。データは単一の標準メッセージで送信され、受信したらすぐに表示する文字であることを示すオペコードを含み、必要に応じてトレーラーを含みます。サブプログラムは、データが外部ソケットによって受信されるか、NCPによってローカルでキューに入れられるまで待ちます。この操作は、ローカルソケットが送信ソケットであり、完全にオープンしている場合にだけ有効です。</t>
+      <t indent="0" pn="section-12-2">呼び出し形式は次のとおりです。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-12-3"><![CDATA[
+CALL @ERASE(cmpcd,delay1,delay2,time);
+]]></artwork>
+      <t indent="0" pn="section-12-4">ここで、</t>
+      <dl newline="false" spacing="normal" indent="3" pn="section-12-5">
+        <dt pn="section-12-5.1">'cmpcd'</dt>
+        <dd pn="section-12-5.2">ローカルソケットに関連付けられた完了コード変数です。</dd>
+        <dt pn="section-12-5.3">'delay1',</dt>
+        <dd pn="section-12-5.4">その絶対値が、サブプログラムが消去を送信する前に（WAIT状態で）休止する時間の長さで、0.1秒単位です。'delay1'が正またはゼロの場合、消去の後にトレーラーが送信されます。負の場合、トレーラーは送信されません。'delay1'は属性BINARY FIXED(31,0)を持ちます。</dd>
+        <dt pn="section-12-5.5">'delay2',</dt>
+        <dd pn="section-12-5.6">サブプログラムが消去を送信した後、呼び出し元のプログラムに制御を返す前に休止する時間の長さで、0.1秒単位です。属性BINARY FIXED(31,0)を持ちます。</dd>
+        <dt pn="section-12-5.7">'time'</dt>
+        <dd pn="section-12-5.8">サブプログラムが操作の完了を待つ時間の長さです。</dd>
+      </dl>
+      <t indent="0" pn="section-12-6">この操作の完了コードは、SENDと同じです。</t>
+      <t indent="0" pn="section-12-7">[このRFCは、Rune Skaarsmoenによって機械可読形式にされ、オンラインRFCアーカイブに登録されました。6/97]</t>
+    </section>
+  </middle>
+  <back/>
+</rfc>

@@ -1,0 +1,958 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" number="190" symRefs="true" tocDepth="3" tocInclude="true" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc190" rel="alternate"/>
+  <front>
+    <title>DEC PDP-10-IMLAC communications system</title>
+    <seriesInfo name="RFC" value="190" stream="IETF"/>
+    <author fullname="P. Deutsch" initials="P." surname="Deutsch">
+      <organization showOnFrontPage="true">Xerox Research Center</organization>
+      <address>
+        <postal>
+          <city>Palo Alto</city>
+          <region>CA</region>
+        </postal>
+      </address>
+    </author>
+    <date year="1971" month="July" day="13"/>
+    <abstract pn="section-abstract">
+      <t indent="0" pn="section-abstract-1">This report describes an operational system for communicating textual
+display information between a main-site computer and a remote-display
+processor.</t>
+      <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-abstract-2">
+        <li pn="section-abstract-2.1">The main site machine is a DEC PDP-10 with the BBN paging hardware
+(henceforth TENEX).</li>
+        <li pn="section-abstract-2.2">The remote machine is a IMLAC PDS-1 (henceforth IMLAC).</li>
+        <li pn="section-abstract-2.3">Section (1) briefly describes the IMLAC hardware configurations.</li>
+        <li pn="section-abstract-2.4">Section (II) describes the display facilities presented to the
+user.</li>
+        <li pn="section-abstract-2.5">Section (III) describes the system calls (JSYS calls) implemented
+in the TENEX monitor to provide these facilities.</li>
+        <li pn="section-abstract-2.6">Section (IV) describes the formats of the messages used for
+communication between TENEX and the IMLAC.</li>
+        <li pn="section-abstract-2.7">Section (V) analyzes the division of responsibility between the
+two machines.</li>
+      </ul>
+    </abstract>
+  </front>
+  <middle>
+    <section anchor="hardware-configurations" numbered="false" removeInRFC="false" toc="include" pn="section-1">
+      <name slugifiedName="name-hardware-configurations">(1) Hardware configurations.</name>
+      <t indent="0" pn="section-1-1">The standard IMLAC is a 16-bit minicomputer with 4K of 2 microsecond
+core, a cycle-stealing display, an input keyboard, and an
+asynchronous serial communication interface.</t>
+      <t indent="0" pn="section-1-2">The display is normally programmed to draw characters using very
+short vectors.</t>
+      <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-1-3">
+        <li pn="section-1-3.1">The display comes in two major configurations, depending on the
+presence or absence of hardware for drawing long vectors.</li>
+        <li pn="section-1-3.2">In the sequel, specifications depending on the configuration will
+be flagged LVH or non-LVH respectively.</li>
+      </ul>
+      <t indent="0" pn="section-1-4">The I/O system normally does not provide for interrupts when
+characters arrive from the serial interface.</t>
+      <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-1-5">
+        <li pn="section-1-5.1">However, the IMLAC is barely able to keep up with the PDP-10
+without this feature, so we were able to persuade the manufacturer
+to implement it.</li>
+      </ul>
+      <t indent="0" pn="section-1-6">While no special hardware is required for the software described
+here, the character interrupt and the SRI-ARC "mouse" and "keyset"
+are highly recommended, and the software is oriented towards their
+use.</t>
+    </section>
+    <section anchor="facilities" numbered="false" removeInRFC="false" toc="include" pn="section-2">
+      <name slugifiedName="name-facilities">(II) Facilities.</name>
+      <t indent="0" pn="section-2-1">Each display console in the system may be in "display mode" or
+"teletype simulation mode".</t>
+      <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-2-2">
+        <li pn="section-2-2.1">In display mode, the information displayed consists of text
+strings at arbitrary positions on the display face.</li>
+        <li pn="section-2-2.2">In teletype simulation mode, the display shows the last 20-30
+lines which would appear on a teletype listing.</li>
+        <li pn="section-2-2.3">A given console may switch between these modes, under program
+control, without losing any information.</li>
+      </ul>
+      <t indent="0" pn="section-2-3">Regardless of mode, each display has a cursor string which follows
+the position of the available pointing device,</t>
+      <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-2-4">
+        <li pn="section-2-4.1">The implemented system uses a "mouse" generally, but one console
+uses a tablet.</li>
+        <li pn="section-2-4.2">The cursor string may be set by a program, for example to indicate
+at what sort of object the user is expected to point.</li>
+      </ul>
+      <t indent="0" pn="section-2-5">In display mode, the screen of a given console is allocated to users
+in rectangular blocks called "display areas".</t>
+      <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-2-6">
+        <li pn="section-2-6.1">This allows users to communicate via a single display split into
+multiple areas.</li>
+      </ul>
+      <t indent="0" pn="section-2-7">When a user (program) requests a display area, he specifies how many
+text strings he will want to display in it.</t>
+      <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-2-8">
+        <li pn="section-2-8.1">
+          <t indent="0" pn="section-2-8.1.1">Each string has its own X-Y location, character size, font
+(italic, underline, ...), and an arbitrary number of characters.</t>
+          <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-2-8.1.2">
+            <li pn="section-2-8.1.2.1">Each of these components is settable without disturbing the
+others.</li>
+          </ul>
+        </li>
+        <li pn="section-2-8.2">Each string may be manipulated without affecting the others.</li>
+      </ul>
+    </section>
+    <section anchor="jsys-calls" numbered="false" removeInRFC="false" toc="include" pn="section-3">
+      <name slugifiedName="name-jsys-calls">(III) JSYS calls.</name>
+      <t indent="0" pn="section-3-1">(ADA) Assign a display area.</t>
+      <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-2">
+        <li pn="section-3-2.1">
+          <t indent="0" pn="section-3-2.1.1">JSYS ada: [440B]     allocate a display area</t>
+          <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-2.1.2">
+            <li pn="section-3-2.1.2.1">Accepts:</li>
+            <li pn="section-3-2.1.2.2">
+              <t indent="0" pn="section-3-2.1.2.2.1">r1:</t>
+              <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-2.1.2.2.2">
+                <li pn="section-3-2.1.2.2.2.1">upper-left-y-cord[10], upper-left-x-cord[10], max-no-string[11]</li>
+              </ul>
+            </li>
+            <li pn="section-3-2.1.2.3">
+              <t indent="0" pn="section-3-2.1.2.3.1">r2:</t>
+              <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-2.1.2.3.2">
+                <li pn="section-3-2.1.2.3.2.1">lower-right-y-cord[10], lower-right-x-cord[10], default-c-size[2], default-n-inc[6], default-font[5]</li>
+              </ul>
+            </li>
+            <li pn="section-3-2.1.2.4">
+              <t indent="0" pn="section-3-2.1.2.4.1">Returns:</t>
+              <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-2.1.2.4.2">
+                <li pn="section-3-2.1.2.4.2.1">
+                  <t indent="0" pn="section-3-2.1.2.4.2.1.1">+1: Unsuccessful</t>
+                  <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-2.1.2.4.2.1.2">
+                    <li pn="section-3-2.1.2.4.2.1.2.1">r1: error code</li>
+                  </ul>
+                </li>
+                <li pn="section-3-2.1.2.4.2.2">
+                  <t indent="0" pn="section-3-2.1.2.4.2.2.1">+2: Successful</t>
+                  <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-2.1.2.4.2.2.2">
+                    <li pn="section-3-2.1.2.4.2.2.2.1">r1: da-id[18]</li>
+                  </ul>
+                </li>
+              </ul>
+            </li>
+            <li pn="section-3-2.1.2.5">
+              <t indent="0" pn="section-3-2.1.2.5.1">Function:</t>
+              <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-2.1.2.5.2">
+                <li pn="section-3-2.1.2.5.2.1">This jsys allocates a display area given the coordinates of
+the diagonal, the maximum number of strings to be displayed,
+and the default setting for the character size, font, and
+horizontal increment.  An 18-bit da-id is returned which
+should subsequently be used to refer to this display area.</li>
+              </ul>
+            </li>
+          </ul>
+        </li>
+      </ul>
+      <t indent="0" pn="section-3-3">(DDA) Deallocate a display area.</t>
+      <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-4">
+        <li pn="section-3-4.1">
+          <t indent="0" pn="section-3-4.1.1">JSYS dda; [441B]     deallocate a display area</t>
+          <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-4.1.2">
+            <li pn="section-3-4.1.2.1">
+              <t indent="0" pn="section-3-4.1.2.1.1">Accepts:</t>
+              <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-4.1.2.1.2">
+                <li pn="section-3-4.1.2.1.2.1">r1: da-id</li>
+              </ul>
+            </li>
+            <li pn="section-3-4.1.2.2">
+              <t indent="0" pn="section-3-4.1.2.2.1">Returns:</t>
+              <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-4.1.2.2.2">
+                <li pn="section-3-4.1.2.2.2.1">
+                  <t indent="0" pn="section-3-4.1.2.2.2.1.1">+1: Unsuccessful</t>
+                  <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-4.1.2.2.2.1.2">
+                    <li pn="section-3-4.1.2.2.2.1.2.1">r1: error code</li>
+                  </ul>
+                </li>
+                <li pn="section-3-4.1.2.2.2.2">+2: Successful</li>
+              </ul>
+            </li>
+            <li pn="section-3-4.1.2.3">
+              <t indent="0" pn="section-3-4.1.2.3.1">Function:</t>
+              <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-4.1.2.3.2">
+                <li pn="section-3-4.1.2.3.2.1">This jsys deallocates a display area given the associated
+da-id.</li>
+              </ul>
+            </li>
+          </ul>
+        </li>
+      </ul>
+      <t indent="0" pn="section-3-5">(STRDA)  STRing display:  add, delete, or change.</t>
+      <t indent="0" pn="section-3-6">JSYS strda; [442B]     Manipulate (move, write, replace, delete) a
+string in a display area</t>
+      <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-7">
+        <li pn="section-3-7.1">
+          <t indent="0" pn="section-3-7.1.1">Accepts:</t>
+          <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-7.1.2">
+            <li pn="section-3-7.1.2.1">r1: string-id[18], da-id[18]</li>
+            <li pn="section-3-7.1.2.2">r2: first byte pointer or 0 or -1</li>
+            <li pn="section-3-7.1.2.3">r2: second byte pointer or 0</li>
+            <li pn="section-3-7.1.2.4">r4: y-cord[10], x-cord[10], font[6], c-size[3], h-inc[7]</li>
+          </ul>
+        </li>
+        <li pn="section-3-7.2">
+          <t indent="0" pn="section-3-7.2.1">Returns:</t>
+          <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-7.2.2">
+            <li pn="section-3-7.2.2.1">
+              <t indent="0" pn="section-3-7.2.2.1.1">+1:  Unsuccessful</t>
+              <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-7.2.2.1.2">
+                <li pn="section-3-7.2.2.1.2.1">r1: error code</li>
+              </ul>
+            </li>
+            <li pn="section-3-7.2.2.2">
+              <t indent="0" pn="section-3-7.2.2.2.1">+2:  Successful</t>
+              <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-7.2.2.2.2">
+                <li pn="section-3-7.2.2.2.2.1">r1: string-id[18]</li>
+              </ul>
+            </li>
+          </ul>
+        </li>
+        <li pn="section-3-7.3">
+          <t indent="0" pn="section-3-7.3.1">Function:</t>
+          <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-7.3.2">
+            <li pn="section-3-7.3.2.1">
+              <t indent="0" pn="section-3-7.3.2.1.1">This jsys writes a new string, replaces, deletes, or moves
+(optionally replacing) an extant string within a display area.
+In addition, the font, character size, and horizontal increment
+may be specified for the string.</t>
+              <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-7.3.2.1.2">
+                <li pn="section-3-7.3.2.1.2.1">
+                  <t indent="0" pn="section-3-7.3.2.1.2.1.1">The string may be specified by two byte pointers or by one
+byte pointer with the string terminating with a zero
+character.</t>
+                  <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-7.3.2.1.2.1.2">
+                    <li pn="section-3-7.3.2.1.2.1.2.1">
+                      <t indent="0" pn="section-3-7.3.2.1.2.1.2.1.1">If first byte pointer is zero then</t>
+                      <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-7.3.2.1.2.1.2.1.2">
+                        <li pn="section-3-7.3.2.1.2.1.2.1.2.1">
+                          <t indent="0" pn="section-3-7.3.2.1.2.1.2.1.2.1.1">if a new string is being written then</t>
+                          <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-7.3.2.1.2.1.2.1.2.1.2">
+                            <li pn="section-3-7.3.2.1.2.1.2.1.2.1.2.1">an error code illstr is returned.</li>
+                          </ul>
+                        </li>
+                        <li pn="section-3-7.3.2.1.2.1.2.1.2.2">
+                          <t indent="0" pn="section-3-7.3.2.1.2.1.2.1.2.2.1">Otherwise, the string already exists so</t>
+                          <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-7.3.2.1.2.1.2.1.2.2.2">
+                            <li pn="section-3-7.3.2.1.2.1.2.1.2.2.2.1">delete the string from the display area.</li>
+                          </ul>
+                        </li>
+                      </ul>
+                    </li>
+                    <li pn="section-3-7.3.2.1.2.1.2.2">
+                      <t indent="0" pn="section-3-7.3.2.1.2.1.2.2.1">If the first byte pointer is -1 then</t>
+                      <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-7.3.2.1.2.1.2.2.2">
+                        <li pn="section-3-7.3.2.1.2.1.2.2.2.1">
+                          <t indent="0" pn="section-3-7.3.2.1.2.1.2.2.2.1.1">if a new string is being written then</t>
+                          <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-7.3.2.1.2.1.2.2.2.1.2">
+                            <li pn="section-3-7.3.2.1.2.1.2.2.2.1.2.1">an error code illstr is returned.</li>
+                          </ul>
+                        </li>
+                        <li pn="section-3-7.3.2.1.2.1.2.2.2.2">Otherwise, use the old string.</li>
+                      </ul>
+                    </li>
+                    <li pn="section-3-7.3.2.1.2.1.2.3">If the first character of the string is a zero character,
+the string to be displayed is null, but the string is not
+deleted.</li>
+                  </ul>
+                </li>
+                <li pn="section-3-7.3.2.1.2.2">
+                  <t indent="0" pn="section-3-7.3.2.1.2.2.1">The coordinates (optional unless the string is new or being
+moved) are relative to the upper leftcorner of the display
+area.</t>
+                  <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-7.3.2.1.2.2.2">
+                    <li pn="section-3-7.3.2.1.2.2.2.1">If the jsys is to effect an extant string, a zero
+coordinate means use the old value.</li>
+                  </ul>
+                </li>
+                <li pn="section-3-7.3.2.1.2.3">For the font, c-size, and h-inc fields a field of all one's
+indicates that the display area default value (set in the
+ada jsys) is to be used.  A 0 means use the value which was
+previously used for the (extant) string.</li>
+                <li pn="section-3-7.3.2.1.2.4">If the string is new, then an 18 bit string identifier is
+returned.</li>
+              </ul>
+            </li>
+          </ul>
+        </li>
+      </ul>
+      <t indent="0" pn="section-3-8">(SCSR)  Set the Cursor StRing.</t>
+      <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-9">
+        <li pn="section-3-9.1">
+          <t indent="0" pn="section-3-9.1.1">JSYS scsr; [450B]     display a string (vectors later) as the
+cursor</t>
+          <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-9.1.2">
+            <li pn="section-3-9.1.2.1">
+              <t indent="0" pn="section-3-9.1.2.1.1">Accepts:</t>
+              <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-9.1.2.1.2">
+                <li pn="section-3-9.1.2.1.2.1">r1:  first byte pointer or 0 or -1</li>
+                <li pn="section-3-9.1.2.1.2.2">r2:  second byte pointer or 0</li>
+                <li pn="section-3-9.1.2.1.2.3">
+                  <t indent="0" pn="section-3-9.1.2.1.2.3.1">r3: font[5], c-size[2], h-inc[6]</t>
+                  <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-9.1.2.1.2.3.2">
+                    <li pn="section-3-9.1.2.1.2.3.2.1">No defaults allowed</li>
+                  </ul>
+                </li>
+              </ul>
+            </li>
+            <li pn="section-3-9.1.2.2">
+              <t indent="0" pn="section-3-9.1.2.2.1">Returns:</t>
+              <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-9.1.2.2.2">
+                <li pn="section-3-9.1.2.2.2.1">
+                  <t indent="0" pn="section-3-9.1.2.2.2.1.1">+1:  Unsuccessful</t>
+                  <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-9.1.2.2.2.1.2">
+                    <li pn="section-3-9.1.2.2.2.1.2.1">r1:  error code</li>
+                  </ul>
+                </li>
+                <li pn="section-3-9.1.2.2.2.2">+2:  Successful</li>
+              </ul>
+            </li>
+            <li pn="section-3-9.1.2.3">
+              <t indent="0" pn="section-3-9.1.2.3.1">Function:</t>
+              <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-9.1.2.3.2">
+                <li pn="section-3-9.1.2.3.2.1">This jsys is used to set the cursor string.  Later, a set of
+vectors will be allowed also.  If the string length is zero
+or the first byte pointer is 0, nothing will be displayed
+for the cursor.  If the first byte pointer is -1 then the
+old string will be used.  If a cursor did not previously
+exist, an illcon error return will be executed.</li>
+              </ul>
+            </li>
+          </ul>
+        </li>
+      </ul>
+      <t indent="0" pn="section-3-10">(SDDA)  Suppress the display of an area.</t>
+      <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-11">
+        <li pn="section-3-11.1">
+          <t indent="0" pn="section-3-11.1.1">JSYS sdda; [444B]    suppress all display in a display area</t>
+          <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-11.1.2">
+            <li pn="section-3-11.1.2.1">
+              <t indent="0" pn="section-3-11.1.2.1.1">Accepts:</t>
+              <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-11.1.2.1.2">
+                <li pn="section-3-11.1.2.1.2.1">r1: da-id[18]</li>
+                <li pn="section-3-11.1.2.1.2.2">r2:  1 or 0</li>
+              </ul>
+            </li>
+            <li pn="section-3-11.1.2.2">
+              <t indent="0" pn="section-3-11.1.2.2.1">Returns:</t>
+              <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-11.1.2.2.2">
+                <li pn="section-3-11.1.2.2.2.1">
+                  <t indent="0" pn="section-3-11.1.2.2.2.1.1">+1:  Unsuccessful</t>
+                  <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-11.1.2.2.2.1.2">
+                    <li pn="section-3-11.1.2.2.2.1.2.1">r1:  error code</li>
+                  </ul>
+                </li>
+                <li pn="section-3-11.1.2.2.2.2">+2:  Successful</li>
+              </ul>
+            </li>
+            <li pn="section-3-11.1.2.3">
+              <t indent="0" pn="section-3-11.1.2.3.1">Function:</t>
+              <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-11.1.2.3.2">
+                <li pn="section-3-11.1.2.3.2.1">The display image is removed from the display area but is
+not destroyed if r2 = 0.</li>
+              </ul>
+            </li>
+          </ul>
+        </li>
+      </ul>
+      <t indent="0" pn="section-3-12">(RDDA)  Restore the display of an area.</t>
+      <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-13">
+        <li pn="section-3-13.1">
+          <t indent="0" pn="section-3-13.1.1">JSYS rdda; [446B]    restore all display in a display area</t>
+          <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-13.1.2">
+            <li pn="section-3-13.1.2.1">
+              <t indent="0" pn="section-3-13.1.2.1.1">Accepts:</t>
+              <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-13.1.2.1.2">
+                <li pn="section-3-13.1.2.1.2.1">r1: da-id[18]</li>
+              </ul>
+            </li>
+            <li pn="section-3-13.1.2.2">
+              <t indent="0" pn="section-3-13.1.2.2.1">Returns:</t>
+              <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-13.1.2.2.2">
+                <li pn="section-3-13.1.2.2.2.1">
+                  <t indent="0" pn="section-3-13.1.2.2.2.1.1">+1:  Unsuccessful</t>
+                  <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-13.1.2.2.2.1.2">
+                    <li pn="section-3-13.1.2.2.2.1.2.1">r1:  error code</li>
+                  </ul>
+                </li>
+                <li pn="section-3-13.1.2.2.2.2">+2:  Successful</li>
+              </ul>
+            </li>
+            <li pn="section-3-13.1.2.3">
+              <t indent="0" pn="section-3-13.1.2.3.1">Function:</t>
+              <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-13.1.2.3.2">
+                <li pn="section-3-13.1.2.3.2.1">The display image is restored in the display area.</li>
+              </ul>
+            </li>
+          </ul>
+        </li>
+      </ul>
+      <t indent="0" pn="section-3-14">(SDDA)  Suppress the display of a String.</t>
+      <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-15">
+        <li pn="section-3-15.1">
+          <t indent="0" pn="section-3-15.1.1">JSYS ssda [445B];    suppress display of a string in a display
+area</t>
+          <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-15.1.2">
+            <li pn="section-3-15.1.2.1">
+              <t indent="0" pn="section-3-15.1.2.1.1">Accepts:</t>
+              <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-15.1.2.1.2">
+                <li pn="section-3-15.1.2.1.2.1">r1: string-id[18], da-id[18]</li>
+              </ul>
+            </li>
+            <li pn="section-3-15.1.2.2">
+              <t indent="0" pn="section-3-15.1.2.2.1">Returns:</t>
+              <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-15.1.2.2.2">
+                <li pn="section-3-15.1.2.2.2.1">
+                  <t indent="0" pn="section-3-15.1.2.2.2.1.1">+1:  Unsuccessful</t>
+                  <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-15.1.2.2.2.1.2">
+                    <li pn="section-3-15.1.2.2.2.1.2.1">r1:  error code</li>
+                  </ul>
+                </li>
+                <li pn="section-3-15.1.2.2.2.2">+2:  Successful</li>
+              </ul>
+            </li>
+            <li pn="section-3-15.1.2.3">
+              <t indent="0" pn="section-3-15.1.2.3.1">Function:</t>
+              <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-15.1.2.3.2">
+                <li pn="section-3-15.1.2.3.2.1">The display image for the given string is suppressed in the
+display area</li>
+              </ul>
+            </li>
+          </ul>
+        </li>
+      </ul>
+      <t indent="0" pn="section-3-16">(RDSA)  Restore the display of a String.</t>
+      <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-17">
+        <li pn="section-3-17.1">
+          <t indent="0" pn="section-3-17.1.1">JSYS rsda; [447B]    restore display of a string in a display area</t>
+          <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-17.1.2">
+            <li pn="section-3-17.1.2.1">
+              <t indent="0" pn="section-3-17.1.2.1.1">Accepts:</t>
+              <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-17.1.2.1.2">
+                <li pn="section-3-17.1.2.1.2.1">r1: string-id[18], da-id[18]</li>
+              </ul>
+            </li>
+            <li pn="section-3-17.1.2.2">
+              <t indent="0" pn="section-3-17.1.2.2.1">Returns:</t>
+              <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-17.1.2.2.2">
+                <li pn="section-3-17.1.2.2.2.1">
+                  <t indent="0" pn="section-3-17.1.2.2.2.1.1">+1:  Unsuccessful</t>
+                  <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-17.1.2.2.2.1.2">
+                    <li pn="section-3-17.1.2.2.2.1.2.1">r1:  error code</li>
+                  </ul>
+                </li>
+                <li pn="section-3-17.1.2.2.2.2">+2:  Successful</li>
+              </ul>
+            </li>
+            <li pn="section-3-17.1.2.3">
+              <t indent="0" pn="section-3-17.1.2.3.1">Function:</t>
+              <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-17.1.2.3.2">
+                <li pn="section-3-17.1.2.3.2.1">The display image for the given string is restored in the
+display area.</li>
+              </ul>
+            </li>
+          </ul>
+        </li>
+      </ul>
+      <t indent="0" pn="section-3-18">(TSNDA)  Teletype Simulation oN.</t>
+      <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-19">
+        <li pn="section-3-19.1">
+          <t indent="0" pn="section-3-19.1.1">JSYS tsnda; [451B]     turn tty simlaution on</t>
+          <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-19.1.2">
+            <li pn="section-3-19.1.2.1">
+              <t indent="0" pn="section-3-19.1.2.1.1">Accepts:</t>
+              <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-19.1.2.1.2">
+                <li pn="section-3-19.1.2.1.2.1">none</li>
+              </ul>
+            </li>
+            <li pn="section-3-19.1.2.2">
+              <t indent="0" pn="section-3-19.1.2.2.1">Returns:</t>
+              <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-19.1.2.2.2">
+                <li pn="section-3-19.1.2.2.2.1">
+                  <t indent="0" pn="section-3-19.1.2.2.2.1.1">+1:  Always</t>
+                  <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-19.1.2.2.2.1.2">
+                    <li pn="section-3-19.1.2.2.2.1.2.1">r1:  1 if was in work station mode, 0 otherwise</li>
+                  </ul>
+                </li>
+              </ul>
+            </li>
+            <li pn="section-3-19.1.2.3">
+              <t indent="0" pn="section-3-19.1.2.3.1">Function:</t>
+              <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-19.1.2.3.2">
+                <li pn="section-3-19.1.2.3.2.1">Restores the tty simulation display area, and suppresses all
+others (except the cursor).  Turns wsmode (work station mode
+flag) off for this console and returns previous value of
+wsmode.</li>
+              </ul>
+            </li>
+          </ul>
+        </li>
+      </ul>
+      <t indent="0" pn="section-3-20">(TSFDA)  Teletype Simulation ofF.</t>
+      <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-21">
+        <li pn="section-3-21.1">
+          <t indent="0" pn="section-3-21.1.1">JSYS tsfda;  [452B]     turn tty simulation off</t>
+          <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-21.1.2">
+            <li pn="section-3-21.1.2.1">
+              <t indent="0" pn="section-3-21.1.2.1.1">Accepts:</t>
+              <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-21.1.2.1.2">
+                <li pn="section-3-21.1.2.1.2.1">none</li>
+              </ul>
+            </li>
+            <li pn="section-3-21.1.2.2">
+              <t indent="0" pn="section-3-21.1.2.2.1">Returns:</t>
+              <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-21.1.2.2.2">
+                <li pn="section-3-21.1.2.2.2.1">+1:  Always</li>
+              </ul>
+            </li>
+            <li pn="section-3-21.1.2.3">
+              <t indent="0" pn="section-3-21.1.2.3.1">Function:</t>
+              <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-21.1.2.3.2">
+                <li pn="section-3-21.1.2.3.2.1">Suppresses the display of the tty simulation display area,
+restores the display of all other display areas, and sets
+wsmode on.</li>
+              </ul>
+            </li>
+          </ul>
+        </li>
+      </ul>
+      <t indent="0" pn="section-3-22">(RSTDA)    Reset display areas.</t>
+      <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-23">
+        <li pn="section-3-23.1">
+          <t indent="0" pn="section-3-23.1.1">JSYS rstda; [453B]     Reset display areas</t>
+          <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-23.1.2">
+            <li pn="section-3-23.1.2.1">
+              <t indent="0" pn="section-3-23.1.2.1.1">Accepts:</t>
+              <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-23.1.2.1.2">
+                <li pn="section-3-23.1.2.1.2.1">none</li>
+              </ul>
+            </li>
+            <li pn="section-3-23.1.2.2">
+              <t indent="0" pn="section-3-23.1.2.2.1">Returns:</t>
+              <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-23.1.2.2.2">
+                <li pn="section-3-23.1.2.2.2.1">+1:  Always</li>
+              </ul>
+            </li>
+            <li pn="section-3-23.1.2.3">
+              <t indent="0" pn="section-3-23.1.2.3.1">Functions:</t>
+              <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-3-23.1.2.3.2">
+                <li pn="section-3-23.1.2.3.2.1">Deallocates and removes images from all display areas
+associated with this console except the tty simulation and
+cursor, the display of which is restored.</li>
+              </ul>
+            </li>
+          </ul>
+        </li>
+      </ul>
+    </section>
+    <section anchor="message-formats" numbered="false" removeInRFC="false" toc="include" pn="section-4">
+      <name slugifiedName="name-message-formats">(IV) Message formats.</name>
+      <t indent="0" pn="section-4-1">Messages are sequences of 8-bit characters, of which 7 contain useful
+information.</t>
+      <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-4-2">
+        <li pn="section-4-2.1">The higer-order (200B) bit should contain even parity on IMLAC
+input and is set to even parity on IMLAC output.</li>
+        <li pn="section-4-2.2">If the IMLAC receives an odd parity character, it halts at
+present.</li>
+        <li pn="section-4-2.3">In the remainder of this document, the parity bit will not be
+discussed.</li>
+      </ul>
+      <t indent="0" pn="section-4-3">A message may be either a character or a command.</t>
+      <t indent="0" pn="section-4-4">Single-character messages from the PDP-10 to the IMLAC represent
+program output intended for the teletype.</t>
+      <t indent="0" pn="section-4-5">Commands from the PDP-10 represent display information.</t>
+      <t indent="0" pn="section-4-6">Commands from the IMLAC represent characters or other input
+information.</t>
+      <t indent="0" pn="section-4-7">Every command is prefixed by an internal escape character (code 33B)
+and a character count.</t>
+      <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-4-8">
+        <li pn="section-4-8.1">The escape character will henceforth be referred to as ESC: is has
+the same code as the ASCII escape character 33B.</li>
+      </ul>
+      <t indent="0" pn="section-4-9">Messages sent from TENEX to IMLAC:</t>
+      <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-4-10">
+        <li pn="section-4-10.1">Characters 40B-177B are directed to the teletype simulation area.</li>
+        <li pn="section-4-10.2">Character 12B (line feed) starts a new line in the teletype
+simulation area.</li>
+        <li pn="section-4-10.3">
+          <t indent="0" pn="section-4-10.3.1">An ESC indicates that display or control information is coming, as
+follows.</t>
+          <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-4-10.3.2">
+            <li pn="section-4-10.3.2.1">Every message beginning with ESC contains the number of
+following characters as its second character.</li>
+            <li pn="section-4-10.3.2.2">
+              <t indent="0" pn="section-4-10.3.2.2.1">Certain constructs appear in several command messages.</t>
+              <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-4-10.3.2.2.2">
+                <li pn="section-4-10.3.2.2.2.1">
+                  <t indent="0" pn="section-4-10.3.2.2.2.1.1">(da)  A display area identifier is a pair of characters
+containing 12 bits of information:</t>
+                  <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-4-10.3.2.2.2.1.2">
+                    <li pn="section-4-10.3.2.2.2.1.2.1">1st: bits (0:5) + 40B</li>
+                    <li pn="section-4-10.3.2.2.2.1.2.2">2nd: bits (6:11) + 40B</li>
+                  </ul>
+                </li>
+                <li pn="section-4-10.3.2.2.2.2">(NSTRS)  A string count is a single character between 0 and
+177B.</li>
+                <li pn="section-4-10.3.2.2.2.3">(STRID)  A string identifier is a single character between 1
+and 177B.</li>
+                <li pn="section-4-10.3.2.2.2.4">(RETAIN)  The retention flag, if non-zero, specifies that an
+existing string should be retained rather than overwritten.</li>
+                <li pn="section-4-10.3.2.2.2.5">
+                  <t indent="0" pn="section-4-10.3.2.2.2.5.1">(CSIZE)  A character size is a single character between 0
+and 3:</t>
+                  <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-4-10.3.2.2.2.5.2">
+                    <li pn="section-4-10.3.2.2.2.5.2.1">The character sizes are respectively x1/2, x1, x2, x3.</li>
+                  </ul>
+                </li>
+                <li pn="section-4-10.3.2.2.2.6">
+                  <t indent="0" pn="section-4-10.3.2.2.2.6.1">(HINC)  A horizontal increment is a single character.</t>
+                  <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-4-10.3.2.2.2.6.2">
+                    <li pn="section-4-10.3.2.2.2.6.2.1">
+                      <t indent="0" pn="section-4-10.3.2.2.2.6.2.1.1">In the present implementation, HINC is ignored and a
+standard spacing is supplied as follows.</t>
+                      <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-4-10.3.2.2.2.6.2.1.2">
+                        <li pn="section-4-10.3.2.2.2.6.2.1.2.1">
+                          <t indent="0" pn="section-4-10.3.2.2.2.6.2.1.2.1.1">LVH:</t>
+                          <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-4-10.3.2.2.2.6.2.1.2.1.2">
+                            <li pn="section-4-10.3.2.2.2.6.2.1.2.1.2.1">0: 3 units</li>
+                            <li pn="section-4-10.3.2.2.2.6.2.1.2.1.2.2">1: 6 units</li>
+                            <li pn="section-4-10.3.2.2.2.6.2.1.2.1.2.3">2: 12 units</li>
+                            <li pn="section-4-10.3.2.2.2.6.2.1.2.1.2.4">3: 18 units</li>
+                          </ul>
+                        </li>
+                        <li pn="section-4-10.3.2.2.2.6.2.1.2.2">
+                          <t indent="0" pn="section-4-10.3.2.2.2.6.2.1.2.2.1">non-LVH:</t>
+                          <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-4-10.3.2.2.2.6.2.1.2.2.2">
+                            <li pn="section-4-10.3.2.2.2.6.2.1.2.2.2.1">0: 4.5 units</li>
+                            <li pn="section-4-10.3.2.2.2.6.2.1.2.2.2.2">1: 9 units</li>
+                            <li pn="section-4-10.3.2.2.2.6.2.1.2.2.2.3">2: 18 units</li>
+                            <li pn="section-4-10.3.2.2.2.6.2.1.2.2.2.4">3: 27 units</li>
+                          </ul>
+                        </li>
+                      </ul>
+                    </li>
+                  </ul>
+                </li>
+                <li pn="section-4-10.3.2.2.2.7">
+                  <t indent="0" pn="section-4-10.3.2.2.2.7.1">(FONTS)  A font specification is a single character.</t>
+                  <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-4-10.3.2.2.2.7.2">
+                    <li pn="section-4-10.3.2.2.2.7.2.1">In the present implementation, the font is stored but
+does not affect the display.</li>
+                  </ul>
+                </li>
+                <li pn="section-4-10.3.2.2.2.8">
+                  <t indent="0" pn="section-4-10.3.2.2.2.8.1">(outxy)  An output X-Y coordinate pair is encoded in four
+characters as follows:</t>
+                  <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-4-10.3.2.2.2.8.2">
+                    <li pn="section-4-10.3.2.2.2.8.2.1">1st: X,bits(0:5) + 40B</li>
+                    <li pn="section-4-10.3.2.2.2.8.2.2">2nd: X,bits(6:11) + 40B</li>
+                    <li pn="section-4-10.3.2.2.2.8.2.3">3rd: Y,bits(0:5) + 40B</li>
+                    <li pn="section-4-10.3.2.2.2.8.2.4">4th: Y,bits(6:11) + 40B</li>
+                  </ul>
+                </li>
+                <li pn="section-4-10.3.2.2.2.9">(inxy)  An input X-Y coordinate pair is encoded in four
+characters as follows:</li>
+                <li pn="section-4-10.3.2.2.2.10">LVH:  see (outxy) above.</li>
+                <li pn="section-4-10.3.2.2.2.11">
+                  <t indent="0" pn="section-4-10.3.2.2.2.11.1">non-LVH:  as above, except that each 12-bit coordinate is
+actually of the form 1400B+40B*[v/9]+(v MOD 9), where the
+actual coordinate is 0&lt;=v&lt;=719.</t>
+                  <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-4-10.3.2.2.2.11.2">
+                    <li pn="section-4-10.3.2.2.2.11.2.1">This means there are actually fewer points on each
+axis.</li>
+                  </ul>
+                </li>
+                <li pn="section-4-10.3.2.2.2.12">
+                  <t indent="0" pn="section-4-10.3.2.2.2.12.1">(string)  A string is just the requisite number of
+characters.</t>
+                  <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-4-10.3.2.2.2.12.2">
+                    <li pn="section-4-10.3.2.2.2.12.2.1">Control characters will be displayed as a distinctive
+blot.</li>
+                  </ul>
+                </li>
+              </ul>
+            </li>
+            <li pn="section-4-10.3.2.3">
+              <t indent="0" pn="section-4-10.3.2.3.1">Each display operation has a corresponding message.</t>
+              <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-4-10.3.2.3.2">
+                <li pn="section-4-10.3.2.3.2.1">
+                  <t indent="0" pn="section-4-10.3.2.3.2.1.1">01B - ADA (assign display area)</t>
+                  <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-4-10.3.2.3.2.1.2">
+                    <li pn="section-4-10.3.2.3.2.1.2.1">Followed by (da) NSTRS CSIZE HINC FONT.</li>
+                  </ul>
+                </li>
+                <li pn="section-4-10.3.2.3.2.2">
+                  <t indent="0" pn="section-4-10.3.2.3.2.2.1">02B - DDA (delete display area)</t>
+                  <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-4-10.3.2.3.2.2.2">
+                    <li pn="section-4-10.3.2.3.2.2.2.1">Followed by (da).</li>
+                  </ul>
+                </li>
+                <li pn="section-4-10.3.2.3.2.3">
+                  <t indent="0" pn="section-4-10.3.2.3.2.3.1">04B - STRDA (string display)</t>
+                  <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-4-10.3.2.3.2.3.2">
+                    <li pn="section-4-10.3.2.3.2.3.2.1">
+                      <t indent="0" pn="section-4-10.3.2.3.2.3.2.1.1">Followed by (da) STRID RETAIN (xy) FORMAT [CSIZE] [HINC]
+[FONT] (string).</t>
+                      <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-4-10.3.2.3.2.3.2.1.2">
+                        <li pn="section-4-10.3.2.3.2.3.2.1.2.1">
+                          <t indent="0" pn="section-4-10.3.2.3.2.3.2.1.2.1.1">Format specifies whether each of CSIZE, HINC, and FONT
+is to come from the display area default, the current
+value for the string, or the message.</t>
+                          <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-4-10.3.2.3.2.3.2.1.2.1.2">
+                            <li pn="section-4-10.3.2.3.2.3.2.1.2.1.2.1">The bits are: 0 0 STF STI STC RDF RDI RDC.</li>
+                            <li pn="section-4-10.3.2.3.2.3.2.1.2.1.2.2">RDF=1 means read the FONT from the message.</li>
+                            <li pn="section-4-10.3.2.3.2.3.2.1.2.1.2.3">RDF=0, STF=1 means use the old value from the
+string.</li>
+                            <li pn="section-4-10.3.2.3.2.3.2.1.2.1.2.4">RDF=0, STF=0 means use the display area default.</li>
+                            <li pn="section-4-10.3.2.3.2.3.2.1.2.1.2.5">The pairs RDI-STI and RDC-STC specify HINC and
+CSIZE in the same way.</li>
+                          </ul>
+                        </li>
+                      </ul>
+                    </li>
+                  </ul>
+                </li>
+                <li pn="section-4-10.3.2.3.2.4">
+                  <t indent="0" pn="section-4-10.3.2.3.2.4.1">05B - SCSR (set cursor string)</t>
+                  <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-4-10.3.2.3.2.4.2">
+                    <li pn="section-4-10.3.2.3.2.4.2.1">Followed by RETAIN CSIZE HINC FONT (string).</li>
+                  </ul>
+                </li>
+                <li pn="section-4-10.3.2.3.2.5">
+                  <t indent="0" pn="section-4-10.3.2.3.2.5.1">06B - SDDA (suppress display of da)</t>
+                  <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-4-10.3.2.3.2.5.2">
+                    <li pn="section-4-10.3.2.3.2.5.2.1">
+                      <t indent="0" pn="section-4-10.3.2.3.2.5.2.1.1">Followed by (da) KILL.</t>
+                      <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-4-10.3.2.3.2.5.2.1.2">
+                        <li pn="section-4-10.3.2.3.2.5.2.1.2.1">KILL#0 means delete all strings in this display area.</li>
+                        <li pn="section-4-10.3.2.3.2.5.2.1.2.2">KILL=0 means retain the strings.</li>
+                      </ul>
+                    </li>
+                  </ul>
+                </li>
+                <li pn="section-4-10.3.2.3.2.6">
+                  <t indent="0" pn="section-4-10.3.2.3.2.6.1">07B - RDDA (restore display of da)</t>
+                  <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-4-10.3.2.3.2.6.2">
+                    <li pn="section-4-10.3.2.3.2.6.2.1">Followed by (da).</li>
+                  </ul>
+                </li>
+                <li pn="section-4-10.3.2.3.2.7">
+                  <t indent="0" pn="section-4-10.3.2.3.2.7.1">10B - SDDA (suppress display of string)</t>
+                  <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-4-10.3.2.3.2.7.2">
+                    <li pn="section-4-10.3.2.3.2.7.2.1">
+                      <t indent="0" pn="section-4-10.3.2.3.2.7.2.1.1">Followed by (da) STRID KILL.</t>
+                      <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-4-10.3.2.3.2.7.2.1.2">
+                        <li pn="section-4-10.3.2.3.2.7.2.1.2.1">KILL#0 means delete the string.</li>
+                        <li pn="section-4-10.3.2.3.2.7.2.1.2.2">KILL=0 means retain the string.</li>
+                      </ul>
+                    </li>
+                  </ul>
+                </li>
+                <li pn="section-4-10.3.2.3.2.8">
+                  <t indent="0" pn="section-4-10.3.2.3.2.8.1">11B - RSLA (restore display of string)</t>
+                  <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-4-10.3.2.3.2.8.2">
+                    <li pn="section-4-10.3.2.3.2.8.2.1">Followed by (da) STRID.</li>
+                  </ul>
+                </li>
+                <li pn="section-4-10.3.2.3.2.9">12B - TSNDA (turn teletype simulation on)</li>
+                <li pn="section-4-10.3.2.3.2.10">13B - TSFDA (turn teletype simulation off)</li>
+                <li pn="section-4-10.3.2.3.2.11">
+                  <t indent="0" pn="section-4-10.3.2.3.2.11.1">14B - Long input mode</t>
+                  <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-4-10.3.2.3.2.11.2">
+                    <li pn="section-4-10.3.2.3.2.11.2.1">
+                      <t indent="0" pn="section-4-10.3.2.3.2.11.2.1.1">Puts the IMLAC into the mode where it sends coordinate
+information in a message with every character.</t>
+                      <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-4-10.3.2.3.2.11.2.1.2">
+                        <li pn="section-4-10.3.2.3.2.11.2.1.2.1">This is the normal operating mode for the IMLAC.</li>
+                      </ul>
+                    </li>
+                  </ul>
+                </li>
+                <li pn="section-4-10.3.2.3.2.12">
+                  <t indent="0" pn="section-4-10.3.2.3.2.12.1">15B - Short input mode</t>
+                  <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-4-10.3.2.3.2.12.2">
+                    <li pn="section-4-10.3.2.3.2.12.2.1">
+                      <t indent="0" pn="section-4-10.3.2.3.2.12.2.1.1">Puts the IMLAC into the mode where it outputs characters
+literally, just like a teletype.</t>
+                      <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-4-10.3.2.3.2.12.2.1.2">
+                        <li pn="section-4-10.3.2.3.2.12.2.1.2.1">The IMLAC starts out in this mode when turned on.</li>
+                      </ul>
+                    </li>
+                  </ul>
+                </li>
+              </ul>
+            </li>
+            <li pn="section-4-10.3.2.4">A string of 10 ESC characters, followed by a non-ESC, indicates
+an emergency - the IMLAC reinitializes itself and goes into
+short input and teletype simulation modes.</li>
+          </ul>
+        </li>
+        <li pn="section-4-10.4">All other (control) characters are ignored.</li>
+      </ul>
+      <t indent="0" pn="section-4-11">Messages sent from IMLAC to TENEX:</t>
+      <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-4-12">
+        <li pn="section-4-12.1">
+          <t indent="0" pn="section-4-12.1.1">Short input mode:</t>
+          <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-4-12.1.2">
+            <li pn="section-4-12.1.2.1">Every character typed on the keyboard is transmitted literally.</li>
+          </ul>
+        </li>
+        <li pn="section-4-12.2">
+          <t indent="0" pn="section-4-12.2.1">Long input mode:</t>
+          <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-4-12.2.2">
+            <li pn="section-4-12.2.2.1">
+              <t indent="0" pn="section-4-12.2.2.1.1">Every message begins with ESC and a count of subsequent
+characters.</t>
+              <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-4-12.2.2.1.2">
+                <li pn="section-4-12.2.2.1.2.1">
+                  <t indent="0" pn="section-4-12.2.2.1.2.1.1">Codes 40B-177B represent keyboard input.</t>
+                  <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-4-12.2.2.1.2.1.2">
+                    <li pn="section-4-12.2.2.1.2.1.2.1">Note that the IMLAC does not echo these characters on the
+display.</li>
+                  </ul>
+                </li>
+                <li pn="section-4-12.2.2.1.2.2">
+                  <t indent="0" pn="section-4-12.2.2.1.2.2.1">Codes 00B-37B, except ESC, represent typed-in control
+characters.</t>
+                  <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-4-12.2.2.1.2.2.2">
+                    <li pn="section-4-12.2.2.1.2.2.2.1">The present implementation allows the user to generate
+all of these codes from the keyboard.</li>
+                  </ul>
+                </li>
+                <li pn="section-4-12.2.2.1.2.3">
+                  <t indent="0" pn="section-4-12.2.2.1.2.3.1">ESC may be followed by a keyset-mouse code or a control
+character.</t>
+                  <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-4-12.2.2.1.2.3.2">
+                    <li pn="section-4-12.2.2.1.2.3.2.1">Code 00B represents an ESC typed on the keyboard.</li>
+                    <li pn="section-4-12.2.2.1.2.3.2.2">
+                      <t indent="0" pn="section-4-12.2.2.1.2.3.2.2.1">Otherwise, a code 40B-77B and a code 100B-107B follow.</t>
+                      <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-4-12.2.2.1.2.3.2.2.2">
+                        <li pn="section-4-12.2.2.1.2.3.2.2.2.1">
+                          <t indent="0" pn="section-4-12.2.2.1.2.3.2.2.2.1.1">This type of message is sent whenever the mouse
+buttons change or a character has been typed on the
+keyset, and the IMLAC cannot convert this to an
+ordinary character.</t>
+                          <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-4-12.2.2.1.2.3.2.2.2.1.2">
+                            <li pn="section-4-12.2.2.1.2.3.2.2.2.1.2.1">The IMLAC converts recognizable keyset chords and
+mouse changes to characters; see SRI-ARC
+documentation for a full discussion of this
+hardware.</li>
+                          </ul>
+                        </li>
+                        <li pn="section-4-12.2.2.1.2.3.2.2.2.2">
+                          <t indent="0" pn="section-4-12.2.2.1.2.3.2.2.2.2.1">The codes 40B-77B represent accumulated keyset chords.</t>
+                          <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-4-12.2.2.1.2.3.2.2.2.2.2">
+                            <li pn="section-4-12.2.2.1.2.3.2.2.2.2.2.1">40B means no complete chord has been struck.</li>
+                          </ul>
+                        </li>
+                        <li pn="section-4-12.2.2.1.2.3.2.2.2.3">The codes 100B-107B represent the state of the mouse
+buttons after a change:  a 1-bit corresponds to a
+depressed button.</li>
+                      </ul>
+                    </li>
+                    <li pn="section-4-12.2.2.1.2.3.2.3">Other codes should not appear.</li>
+                  </ul>
+                </li>
+                <li pn="section-4-12.2.2.1.2.4">
+                  <t indent="0" pn="section-4-12.2.2.1.2.4.1">All codes are followed by the (inxy) coordinates of the
+mouse.</t>
+                  <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-4-12.2.2.1.2.4.2">
+                    <li pn="section-4-12.2.2.1.2.4.2.1">This means 7 or 8 characters are sent for each character
+typed.</li>
+                  </ul>
+                </li>
+              </ul>
+            </li>
+          </ul>
+        </li>
+      </ul>
+    </section>
+    <section anchor="division-of-responsibility" numbered="false" removeInRFC="false" toc="include" pn="section-5">
+      <name slugifiedName="name-division-of-responsibility">(V) Division of responsibility</name>
+      <t indent="0" pn="section-5-1">The first criterion in design of the system just described was to
+allocate sufficient validity checking to the PDP-10 to make it
+unnecessary for the IMLAC to send a response for each command.</t>
+      <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-5-2">
+        <li pn="section-5-2.1">Thus, the PDP-10 allocates and checks display area identifiers and
+string numbers.</li>
+        <li pn="section-5-2.2">In the present implementation, display areas are numbered system-wide whereas strings are numbered from 1 to N within a display
+area.</li>
+      </ul>
+      <t indent="0" pn="section-5-3">The only errors not detectable by the PDP-10 are transmission parity
+errors and overflow of the IMLAC's memory.</t>
+      <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-5-4">
+        <li pn="section-5-4.1">The former are presently not corrected, but could be handled by
+any standard technique.</li>
+        <li pn="section-5-4.2">
+          <t indent="0" pn="section-5-4.2.1">The latter are in principle detectable by the PDP-10, since the
+amount of space required to store a given display is fairly simply
+computable.</t>
+          <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-5-4.2.2">
+            <li pn="section-5-4.2.2.1">If the IMLAC runs out of space, it deletes lines from the top
+of the teletype simulation display, until only three are left,
+before giving up.</li>
+          </ul>
+        </li>
+      </ul>
+      <t indent="0" pn="section-5-5">A secondary criterion was to hold down the number of characters
+required to represent a display command.</t>
+      <t indent="0" pn="section-5-6">We have found two problem areas and two areas in which we expect to
+expand the IMLAC's capability.</t>
+      <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-5-7">
+        <li pn="section-5-7.1">Echoing was relegated to TENEX since we desired to avoid the
+well-known complications associated with remote echoing.</li>
+        <li pn="section-5-7.2">
+          <t indent="0" pn="section-5-7.2.1">The question of identifying a device as an IMLAC to TENEX gave us
+a great deal of trouble.</t>
+          <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-5-7.2.2">
+            <li pn="section-5-7.2.2.1">
+              <t indent="0" pn="section-5-7.2.2.1.1">We settled on the convention of a TENEX Executive command which
+causes TENEX to send the "Long input mode" message.</t>
+              <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-5-7.2.2.1.2">
+                <li pn="section-5-7.2.2.1.2.1">The IMLAC starts out in short input mode.</li>
+              </ul>
+            </li>
+            <li pn="section-5-7.2.2.2">
+              <t indent="0" pn="section-5-7.2.2.2.1">The TENEX character input routines also may be set into either
+long or short mode.</t>
+              <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-5-7.2.2.2.2">
+                <li pn="section-5-7.2.2.2.2.1">Their state is changed by the TSNDA and TSFDA system calls.</li>
+                <li pn="section-5-7.2.2.2.2.2">In short mode, (TSNDA last), short input is passed
+literally, and only the character is passed from long input.</li>
+                <li pn="section-5-7.2.2.2.2.3">In long mode (TSFDA last), short input is padded with all-zero coordinates, and long input is passed literally.</li>
+                <li pn="section-5-7.2.2.2.2.4">This arrangement allows TENEX programs which do not use the
+special features of the IMLAC to operate correctly with
+either an IMLAC or a teletype.</li>
+                <li pn="section-5-7.2.2.2.2.5">The user may restore the IMLAC to short mode with another
+command or with a special key on the IMLAC keyboard.</li>
+              </ul>
+            </li>
+            <li pn="section-5-7.2.2.3">
+              <t indent="0" pn="section-5-7.2.2.3.1">Code is ready to allow the IMLAC to collect entire literal
+strings with some internal editing before sending them to
+TENEX.</t>
+              <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-5-7.2.2.3.2">
+                <li pn="section-5-7.2.2.3.2.1">We have not resolved the disposition of characters typed by
+the user between the typed command initiating literal input
+and the receipt by the IMLAC of the "collect literal"
+message.</li>
+              </ul>
+            </li>
+            <li pn="section-5-7.2.2.4">With 8K of core, the IMLAC can handle a significant fraction of
+the command parsing and feedback functions of the SRI-ARC On-Line System (NLS), for which this effort is principally
+intended.</li>
+          </ul>
+        </li>
+      </ul>
+      <t indent="0" pn="section-5-8">[This RFC was put into machine readable form for entry]
+[into the online RFC archives by Lorrie Shiota, 10/01]</t>
+    </section>
+  </middle>
+  <back>
+  </back>
+</rfc>

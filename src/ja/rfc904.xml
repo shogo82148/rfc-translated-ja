@@ -1,0 +1,1224 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" number="904" symRefs="true" tocDepth="3" tocInclude="true" xml:lang="ja">
+<link href="https://dx.doi.org/10.17487/rfc904" rel="alternate"/>
+  <front>
+    <title>外部ゲートウェイプロトコルの形式仕様</title>
+    <seriesInfo name="RFC" value="904" stream="IETF"/>
+    <author fullname="D.L. Mills" initials="D.L." surname="Mills">
+      <address/>
+    </author>
+    <date year="1984" month="April"/>
+    <abstract pn="section-abstract">
+    </abstract>
+    <boilerplate>
+      <section anchor="status-of-memo" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.1">
+        <name slugifiedName="name-status-of-this-memo">このメモのステータス</name>
+        <t indent="0" pn="section-boilerplate.1.1">このRFCは、外部ゲートウェイプロトコル（Exterior Gateway Protocol、EGP）の仕様です。この文書はRFC 827と888を更新します。このRFCは、DARPAコミュニティーのための標準を規定します。ARPAインターネットにおける異なる自律システムのゲートウェイ間のやり取りは、このプロトコルに従わなければなりません。</t>
+      </section>
+    </boilerplate>
+  </front>
+  <middle>
+    <section anchor="introduction" numbered="true" removeInRFC="false" toc="include" pn="section-1">
+      <name slugifiedName="name-introduction">はじめに</name>
+      <t indent="0" pn="section-1-1">この文書は外部ゲートウェイプロトコル（EGP）の形式仕様です。EGPは、同じ自律システムまたは異なる自律システムに属するインターネットゲートウェイの間で、ネット到達可能性の情報を交換するために使われます。この仕様は、実装、テスト、検証のための参照ガイドとなることを意図しており、ARPANETや、現在インターネットシステムの一部となっている多くのローカルネットワーク技術を含む、幅広い構成での運用に適した、アルゴリズムのパラメーターの推奨値を含んでいます。</t>
+      <t indent="0" pn="section-1-2">この文書では、EGPの背景、応用、制限についての議論は明確に除外しています。これらはほかの文書（RFC-827、RFC-888）で議論されています。予想されるように、EGPが木構造に限定されないトポロジーを含み、完全なルーティング機能を取り込むように発展した場合、この仕様はそれに応じて修正されるか廃止されるでしょう。しかし、EGPに新しい機能が追加されても、ここで説明する基本的なプロトコルの仕組みは実質的に変わらず、Updateメッセージ（後述）の形式と解釈だけが変わると予想されます。</t>
+      <t indent="0" pn="section-1-3">この文書のセクション2では使用する用語を説明し、セクション3では、イベント、アクション、パラメーター、状態遷移を含む状態機械モデルを説明します。セクション4には、具体的な手順とアルゴリズムとともに、この機械の動作の機能的な説明があります。付録AではEGPのメッセージ形式を説明し、付録Bには、それらとRFC-888で説明されている形式との小さな違いの要約があります。付録Cでは、通信する2つのEGPゲートウェイからなるシステムの合成状態遷移表を含む、到達可能性の分析を示します。</t>
+      <section anchor="summary-and-overview" numbered="true" removeInRFC="false" toc="include" pn="section-1.1">
+        <name slugifiedName="name-summary-and-overview">要約と概要</name>
+        <t indent="0" pn="section-1.1-1">EGPは、異なる自律システムにあるかもしれない近隣ゲートウェイの間で、ネット到達可能性の情報を伝えるために存在します。このプロトコルには、近隣を獲得し、近隣到達可能性を監視し、ネット到達可能性の情報をUpdateメッセージの形で交換する仕組みが含まれます。このプロトコルは定期的なポーリングに基づいており、近隣到達可能性を監視するためにHello/I-Heard-You（I-H-U）メッセージの交換を使い、Updateレスポンスを求めるためにPollコマンドを使います。</t>
+        <t indent="0" pn="section-1.1-2">EGPの仕様は、定義されたイベント、状態遷移、アクションを持つ有限状態オートマトンからなる形式モデルに基づいています。次の図は、この機械を単純化して図で表したものです（詳細な状態遷移表はセクション3.4を参照してください）。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-1.1-3"><![CDATA[
+      +-------+
+      |       |---------------+---------------+
++---->| Idle  |               A               A
+|     |       |-----------+   |               |
+|     +-------+           |   |               |
+|       |   A     Request |   | Cease         | Cease
+| Start |   | Cease       |   |               |
+|       V   | Refuse      V   |               |
+|     +-------+ Confirm +-------+    Up   +-------+
+|     |       |-------->|       |-------->|       |
+|     | Aqsn  |         | Down  |   Down  |  Up   |
+|     |       |----+    |       |<--------|       |
+|     +-------+    |    +-------+         +-------+
+|                  |        |                 |
+| Stop             |        |                 |
+| Cease-ack        | Stop   | Stop            | Stop
+|     +-------+    |        |                 |
+|     |       |    V        V                 V
++-----| Cease |<---+--------+-----------------+
+      |       |
+      +-------+
+]]></artwork>
+        <t indent="0" pn="section-1.1-4">以下は、このモデルで定められる、状態ごとのゲートウェイの動作の簡単な要約と概要です。</t>
+        <dl newline="true" spacing="normal" indent="3" pn="section-1.1-5">
+          <dt pn="section-1.1-5.1">Idle状態（0）</dt>
+          <dd pn="section-1.1-5.2">
+            <t indent="0" pn="section-1.1-5.2.1">Idle状態では、ゲートウェイはその近隣にリソース（テーブル領域）を割り当てておらず、いかなる種類のプロトコルの活動も進行していません。ゲートウェイはRequestコマンドまたは（システムやオペレーターが起こす）Startイベントにだけ応答し、ほかのすべてのコマンドとレスポンスを無視します。この状態で、ゲートウェイは任意で、CeaseコマンドにCease-ackレスポンスを返してもかまいません。</t>
+            <t indent="0" pn="section-1.1-5.2.2">Requestコマンドを受信すると、ゲートウェイは、リソースの割り当てが可能であれば、セクション3.1で説明するように状態変数を初期化し、Confirmレスポンスを送信してDown状態に遷移します。可能でなければ、Refuseレスポンスを送信してIdle状態に戻ります。Startイベントを受け取ると、Requestコマンドを送信してAcquisition状態に遷移します。</t>
+          </dd>
+          <dt pn="section-1.1-5.3">Acquisition状態（1）</dt>
+          <dd pn="section-1.1-5.4">
+            <t indent="0" pn="section-1.1-5.4.1">Acquisition状態では、ゲートウェイはRequestコマンドを定期的に再送します。Confirmレスポンスを受信すると、状態変数を初期化してDown状態に遷移します。Refuseレスポンスを受信すると、Idle状態に戻ります。この状態ではまだすべての状態変数が初期化されているわけではないため、ゲートウェイはほかのコマンドやレスポンスを送信しません。</t>
+          </dd>
+          <dt pn="section-1.1-5.5">Down状態（2）</dt>
+          <dd pn="section-1.1-5.6">
+            <t indent="0" pn="section-1.1-5.6.1">Down状態では、ゲートウェイはRequestコマンドを受信したか、または以前に送信したRequestに対するConfirmレスポンスを受信しています。近隣到達可能性プロトコルは、その近隣がダウンしていると宣言しています。この状態では、ゲートウェイはRequest、Cease、Helloの各コマンドを処理し、必要に応じて応答します。有効になっていれば、Helloコマンドを定期的に再送します。Pollコマンドは処理せず、送信もしませんが、任意で、非要請のUpdate通知を処理してもかまいません。</t>
+          </dd>
+          <dt pn="section-1.1-5.7">Up状態（3）</dt>
+          <dd pn="section-1.1-5.8">
+            <t indent="0" pn="section-1.1-5.8.1">Up状態では、近隣到達可能性プロトコルは、その近隣がアップしていると宣言しています。この状態では、ゲートウェイはすべてのコマンドを処理して応答します。（有効になっていれば）HelloコマンドとPollコマンドを定期的に再送します。</t>
+          </dd>
+          <dt pn="section-1.1-5.9">Cease状態（4）</dt>
+          <dd pn="section-1.1-5.10">
+            <t indent="0" pn="section-1.1-5.10.1">Stopイベントにより、Ceaseコマンドが送信され、Cease状態に遷移します。この状態では、ゲートウェイはCeaseコマンドを定期的に再送し、Cease-ackレスポンスを受信するか、別のStopイベントを受け取るとIdle状態に戻ります。定義された状態遷移は、近隣が高い確率でCeaseコマンドを受信してプロトコルを停止することを確実にするように設計されています。</t>
+          </dd>
+        </dl>
+        <t indent="0" pn="section-1.1-6">この文書の以降のセクションでは、実装のモデルとして使える状態機械を説明します。実装者は、プロトコル仕様に準拠しつつ、このモデルから外れることがあるかもしれません。しかし、仕様への準拠を検証するためには、この状態機械モデルを参照モデルとすることを意図しています。</t>
+        <t indent="0" pn="section-1.1-7">この文書では特に言及しませんが、すべてのインターネットゲートウェイは、インターネット制御メッセージプロトコル（Internet Control Message Protocol、ICMP）、特にICMPのRedirectメッセージとDestination Unreachableメッセージのサポートを含まなければならないことを理解しておくべきです。</t>
+      </section>
+    </section>
+    <section anchor="nomenclature" numbered="true" removeInRFC="false" toc="include" pn="section-2">
+      <name slugifiedName="name-nomenclature">用語</name>
+      <t indent="0" pn="section-2-1">この文書では、次のEGPメッセージタイプを扱います。これらの各メッセージの形式は付録Aで説明します。</t>
+      <table align="center" pn="table-1">
+        <thead>
+          <tr>
+            <th align="left" colspan="1" rowspan="1">名前</th>
+            <th align="left" colspan="1" rowspan="1">機能</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">Request</td>
+            <td align="left" colspan="1" rowspan="1">近隣の獲得の要求、ポーリング変数の初期化、またはその両方</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">Confirm</td>
+            <td align="left" colspan="1" rowspan="1">近隣の獲得の確認、ポーリング変数の初期化、またはその両方</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">Refuse</td>
+            <td align="left" colspan="1" rowspan="1">近隣の獲得の拒否</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">Cease</td>
+            <td align="left" colspan="1" rowspan="1">近隣の獲得解除の要求</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">Cease-ack</td>
+            <td align="left" colspan="1" rowspan="1">近隣の獲得解除の確認</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">Hello</td>
+            <td align="left" colspan="1" rowspan="1">近隣到達可能性の要求</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">I-H-U</td>
+            <td align="left" colspan="1" rowspan="1">近隣到達可能性の確認</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">Poll</td>
+            <td align="left" colspan="1" rowspan="1">ネット到達可能性の更新の要求</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">Update</td>
+            <td align="left" colspan="1" rowspan="1">ネット到達可能性の更新</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">Error</td>
+            <td align="left" colspan="1" rowspan="1">エラー</td>
+          </tr>
+        </tbody>
+      </table>
+      <t indent="0" pn="section-2-3">EGPメッセージは、何らかのアクションを要求するコマンド、そのアクションの状況を示すために送信されるレスポンス、そしてレスポンスに似ていますがいつでも送信できる通知（indication）に分類されます。以下は、コマンドと、それに対して返されうるレスポンスの一覧です。</t>
+      <table align="center" pn="table-2">
+        <thead>
+          <tr>
+            <th align="left" colspan="1" rowspan="1">コマンド</th>
+            <th align="left" colspan="1" rowspan="1">対応するレスポンス</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">Request</td>
+            <td align="left" colspan="1" rowspan="1">Confirm、Refuse、Error</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">Cease</td>
+            <td align="left" colspan="1" rowspan="1">Cease-ack、Error</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">Hello</td>
+            <td align="left" colspan="1" rowspan="1">I-H-U、Error</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">Poll</td>
+            <td align="left" colspan="1" rowspan="1">Update、Error</td>
+          </tr>
+        </tbody>
+      </table>
+      <t indent="0" pn="section-2-5">UpdateメッセージとErrorメッセージは、レスポンスと通知の両方に分類されます。以前のコマンドへの応答として送信される場合、これらのメッセージはどちらもレスポンスに分類されます。状況によっては非要請のUpdateメッセージを送信でき、その場合は通知に分類されます。以前のコマンドへのレスポンス以外でのErrorメッセージの使用は、今後の研究課題です。</t>
+    </section>
+    <section anchor="state-machine" numbered="true" removeInRFC="false" toc="include" pn="section-3">
+      <name slugifiedName="name-state-machine">状態機械</name>
+      <t indent="0" pn="section-3-1">このセクションでは、EGPの状態機械モデルを説明します。これには、任意の時点の状態を定める変数と定数、状態遷移を引き起こすイベント、それらの遷移の結果として生じるアクション、そして動作を定義する状態遷移表が含まれます。</t>
+      <section anchor="state-variables" numbered="true" removeInRFC="false" toc="include" pn="section-3.1">
+        <name slugifiedName="name-state-variables">状態変数</name>
+        <t indent="0" pn="section-3.1-1">状態機械モデルには、ゲートウェイとその各近隣との間のプロトコルの状態を定める、いくつかの状態変数が含まれます。したがって、多数の近隣とEGPを維持するゲートウェイは、近隣ごとにこれらの状態変数の組を別々に維持しなければなりません。状態機械の現在の状態、イベント、アクションは、近隣ごとに別々に適用されます。</t>
+        <t indent="0" pn="section-3.1-2">このモデルでは、新しい近隣アドレスを指定したRequestの到着、または新しい近隣アドレスを指定したStartイベントによって状態機械がIdle状態を離れるときに、状態変数の組を含むシステムリソースが割り当てられると想定しています。これらのイベントのいずれかが発生すると、状態変数の値は以下に示すように初期化されます。Idle状態に戻ると、状態変数の組を含むすべてのリソースは割り当てを解除され、システムに返されます。もちろん、実装者は、リソースと状態変数を恒久的に専有させることを選んでもかまいません。</t>
+        <t indent="0" pn="section-3.1-3">状態変数の組には、モデルの状態遷移を決定する以下のものが含まれます。送信シーケンス番号Sを除くすべての変数の初期値は、最初のRequest/Confirm交換の際に設定されます。Sの初期値は任意です。</t>
+        <table align="center" pn="table-3">
+          <thead>
+            <tr>
+              <th align="left" colspan="1" rowspan="1">名前</th>
+              <th align="left" colspan="1" rowspan="1">機能</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">R</td>
+              <td align="left" colspan="1" rowspan="1">受信シーケンス番号</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">S</td>
+              <td align="left" colspan="1" rowspan="1">送信シーケンス番号</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">T1</td>
+              <td align="left" colspan="1" rowspan="1">Helloコマンドの再送の間隔</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">T2</td>
+              <td align="left" colspan="1" rowspan="1">Pollコマンドの再送の間隔</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">T3</td>
+              <td align="left" colspan="1" rowspan="1">近隣到達可能性の通知を数える期間</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">M</td>
+              <td align="left" colspan="1" rowspan="1">Helloポーリングモード</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">t1</td>
+              <td align="left" colspan="1" rowspan="1">タイマー1（Request、Hello、Ceaseの各コマンドの再送を制御するために使用）</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">t2</td>
+              <td align="left" colspan="1" rowspan="1">タイマー2（Pollコマンドの再送を制御するために使用）</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">t3</td>
+              <td align="left" colspan="1" rowspan="1">タイマー3（中止タイマー）</td>
+            </tr>
+          </tbody>
+        </table>
+        <t indent="0" pn="section-3.1-5">さまざまなタイマーや同様の内部の管理機能をサポートするために、追加の状態変数が必要になることがあります。ここに挙げた変数の機能と管理については、セクション4で論じます。</t>
+      </section>
+      <section anchor="fixed-parameters" numbered="true" removeInRFC="false" toc="include" pn="section-3.2">
+        <name slugifiedName="name-fixed-parameters">固定パラメーター</name>
+        <t indent="0" pn="section-3.2-1">このセクションでは、ゲートウェイの機能を特徴づけるいくつかの固定パラメーターを定義します。インターネットシステムでの実験的な実装に基づく、各パラメーターの推奨値も含めています。これらの値は、個々の構成に適切な場合もあれば、そうでない場合もあります。</t>
+        <t indent="0" pn="section-3.2-2">以下は、再送やその他の時間に依存する機能を制御する、時間間隔のパラメーターの一覧です。</t>
+        <table align="center" pn="table-4">
+          <thead>
+            <tr>
+              <th align="left" colspan="1" rowspan="1">名前</th>
+              <th align="left" colspan="1" rowspan="1">値</th>
+              <th align="left" colspan="1" rowspan="1">説明</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">P1</td>
+              <td align="left" colspan="1" rowspan="1">30秒</td>
+              <td align="left" colspan="1" rowspan="1">連続して受信するHelloコマンドの間隔として受け入れる最小値</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">P2</td>
+              <td align="left" colspan="1" rowspan="1">2分</td>
+              <td align="left" colspan="1" rowspan="1">連続して受信するPollコマンドの間隔として受け入れる最小値</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">P3</td>
+              <td align="left" colspan="1" rowspan="1">30秒</td>
+              <td align="left" colspan="1" rowspan="1">RequestコマンドまたはCeaseコマンドの再送の間隔</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">P4</td>
+              <td align="left" colspan="1" rowspan="1">1時間</td>
+              <td align="left" colspan="1" rowspan="1">Down状態とUp状態において、コマンドやレスポンスがないときに状態変数を維持する期間。</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">P5</td>
+              <td align="left" colspan="1" rowspan="1">2分</td>
+              <td align="left" colspan="1" rowspan="1">Acquisition状態とCease状態において、レスポンスがないときに状態変数を維持する期間</td>
+            </tr>
+          </tbody>
+        </table>
+        <t indent="0" pn="section-3.2-4">パラメーターP4とP5は、中止タイマーのオプションを実装している場合にだけ使われます。パラメーターP4は、コマンドやレスポンスがないときに機械がDown状態とUp状態にとどまる時間を定めるもので、通常は、たとえば近隣がダンプされて再起動される間も状態情報を維持できるように設定されます。パラメーターP5は、レスポンスがないときに機械がAcquisition状態またはCease状態にとどまる時間を定めるもので、通常は変数T3の期待値と同程度に設定されます。</t>
+        <t indent="0" pn="section-3.2-5">以下は、そのほかの関係するパラメーターの一覧です。</t>
+        <table align="center" pn="table-5">
+          <thead>
+            <tr>
+              <th align="left" colspan="1" rowspan="1">名前</th>
+              <th align="left" colspan="1" rowspan="1">アクティブ</th>
+              <th align="left" colspan="1" rowspan="1">パッシブ</th>
+              <th align="left" colspan="1" rowspan="1">説明</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">j</td>
+              <td align="left" colspan="1" rowspan="1">3</td>
+              <td align="left" colspan="1" rowspan="1">1</td>
+              <td align="left" colspan="1" rowspan="1">近隣アップのしきい値</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">k</td>
+              <td align="left" colspan="1" rowspan="1">1</td>
+              <td align="left" colspan="1" rowspan="1">4</td>
+              <td align="left" colspan="1" rowspan="1">近隣ダウンのしきい値</td>
+            </tr>
+          </tbody>
+        </table>
+        <t indent="0" pn="section-3.2-7">パラメーターjとkは、後で説明する近隣到達可能性プロトコルの「ノイズ耐性」を定めます。ゲートウェイがHelloポーリングを行うことを選ぶ場合はActive列の値を、そうでない場合はPassive列の値を推奨します。</t>
+      </section>
+      <section anchor="events" numbered="true" removeInRFC="false" toc="include" pn="section-3.3">
+        <name slugifiedName="name-events">イベント</name>
+        <t indent="0" pn="section-3.3-1">以下は、モデルで状態遷移を引き起こしうるイベントの一覧です。</t>
+        <table align="center" pn="table-6">
+          <thead>
+            <tr>
+              <th align="left" colspan="1" rowspan="1">名前</th>
+              <th align="left" colspan="1" rowspan="1">イベント</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">Up</td>
+              <td align="left" colspan="1" rowspan="1">直近のT3秒以内に、少なくともj個の近隣到達可能性の通知を受け取りました。</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">Down</td>
+              <td align="left" colspan="1" rowspan="1">直近のT3秒以内に受け取った近隣到達可能性の通知が、多くともk個です。</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">Request</td>
+              <td align="left" colspan="1" rowspan="1">Requestコマンドを受信しました。</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">Confirm</td>
+              <td align="left" colspan="1" rowspan="1">Confirmコマンドを受信しました。</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">Refuse</td>
+              <td align="left" colspan="1" rowspan="1">Refuseレスポンスを受信しました。</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">Cease</td>
+              <td align="left" colspan="1" rowspan="1">Ceaseコマンドを受信しました。</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">Cease-ack</td>
+              <td align="left" colspan="1" rowspan="1">Cease-ackレスポンスを受信しました。</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">Hello</td>
+              <td align="left" colspan="1" rowspan="1">Helloコマンドを受信しました。</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">I-H-U</td>
+              <td align="left" colspan="1" rowspan="1">I-H-Uレスポンスを受信しました。</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">Poll</td>
+              <td align="left" colspan="1" rowspan="1">Pollコマンドを受信しました。</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">Update</td>
+              <td align="left" colspan="1" rowspan="1">Updateレスポンスを受信しました。</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">Start</td>
+              <td align="left" colspan="1" rowspan="1">システムまたはオペレーターの介入により、Startイベントが認識されました。</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">Stop/t3</td>
+              <td align="left" colspan="1" rowspan="1">（a）システムまたはオペレーターの介入、または（b）中止タイマーt3の満了により、Stopイベントが認識されました。</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">t1</td>
+              <td align="left" colspan="1" rowspan="1">タイマーt1がゼロまでカウントダウンしました。</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">t2</td>
+              <td align="left" colspan="1" rowspan="1">タイマーt2がゼロまでカウントダウンしました。</td>
+            </tr>
+          </tbody>
+        </table>
+        <t indent="0" pn="section-3.3-3">近隣到達可能性の通知と呼ばれる特別なイベントが1つあり、これは次の場合に発生します。</t>
+        <ol spacing="normal" type="1" indent="adaptive" start="1" pn="section-3.3-4">
+          <li pn="section-3.3-4.1">ゲートウェイがアクティブモード（Helloポーリングが有効）で動作しており、Confirm、I-H-U、Updateのいずれかのレスポンスを受信した場合。</li>
+          <li pn="section-3.3-4.2">ゲートウェイがパッシブモード（Helloポーリングが無効）で動作しており、Statusフィールドに「Up state」コードを持つHelloコマンドまたはPollコマンドを受信した場合。</li>
+        </ol>
+      </section>
+      <section anchor="state-transition-table" numbered="true" removeInRFC="false" toc="include" pn="section-3.4">
+        <name slugifiedName="name-state-transition-table">状態遷移表</name>
+        <t indent="0" pn="section-3.4-1">次の表は、上に挙げたイベントに応じて起こりうる状態遷移をまとめたものです。遷移はn/aの形式で示します。ここで、nは次の状態、aはアクションを表します。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-3.4-2"><![CDATA[
+             0 Idle      1 Aqsn      2 Down       3 Up       4 Cease
+          +-----------+-----------+-----------+-----------+-----------+
+Up        |0          |1          |3/Poll     |3          |4          |
+Down      |0          |1          |2          |2          |4          |
+Request   |2/Confirm *|2/Confirm  |2/Confirm  |2/Confirm  |4/Cease    |
+Confirm   |0/Cease  **|2          |2          |3          |4          |
+Refuse    |0/Cease  **|0          |2          |3          |4          |
+Cease     |0/Cease-ack|0/Cease-ack|0/Cease-ack|0/Cease-ack|0/Cease-ack|
+Cease-ack |0          |1          |2          |3          |0          |
+Hello     |0/Cease  **|1          |2/I-H-U    |3/I-H-U    |4          |
+I-H-U     |0/Cease  **|1          |2/Process  |3/Process  |4          |
+Poll      |0/Cease  **|1          |2          |3/Update   |4          |
+Update    |0/Cease  **|1          |2          |3/Process  |4          |
+Start     |1/Request  |1/Request  |1/Request  |1/Request  |4          |
+Stop/t3   |0          |0          |4/Cease    |4/Cease    |0          |
+t1        |0          |1/Request  |2/Hello    |3/Hello    |4/Cease    |
+t2        |0          |1          |2          |3/Poll     |4          |
+          +-----------+-----------+-----------+-----------+-----------+
+]]></artwork>
+        <t indent="0" pn="section-3.4-3">注*：示した遷移は、近隣獲得の要求が受け入れられた場合に適用されます。要求が拒否された場合は、遷移「0/Refuse」が適用されます。</t>
+        <t indent="0" pn="section-3.4-4">注**：示したCeaseアクションは省略可能です。</t>
+      </section>
+      <section anchor="state-transitions-and-actions" numbered="true" removeInRFC="false" toc="include" pn="section-3.5">
+        <name slugifiedName="name-state-transitions-and-actions">状態遷移とアクション</name>
+        <t indent="0" pn="section-3.5-1">次の表は、状態機械の遷移と、それによって引き起こされるアクションを詳しく説明したものです。</t>
+        <table align="center" pn="table-7">
+          <thead>
+            <tr>
+              <th align="left" colspan="1" rowspan="1">イベント</th>
+              <th align="left" colspan="1" rowspan="1">次の状態</th>
+              <th align="left" colspan="1" rowspan="1">送信するメッセージ</th>
+              <th align="left" colspan="1" rowspan="1">アクション</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td align="left" colspan="4" rowspan="1">Idle状態（0）</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">Request</td>
+              <td align="left" colspan="1" rowspan="1">2</td>
+              <td align="left" colspan="1" rowspan="1">Confirm<br/>Hello</td>
+              <td align="left" colspan="1" rowspan="1">状態変数を初期化し、タイマーt1をT1秒に、タイマーt3をP5秒にリセットします。</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">（または）</td>
+              <td align="left" colspan="1" rowspan="1">0</td>
+              <td align="left" colspan="1" rowspan="1">Refuse</td>
+              <td align="left" colspan="1" rowspan="1">リソースを返します。</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">Cease</td>
+              <td align="left" colspan="1" rowspan="1">0</td>
+              <td align="left" colspan="1" rowspan="1">Cease-ack</td>
+              <td align="left" colspan="1" rowspan="1">リソースを返します。</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">Start</td>
+              <td align="left" colspan="1" rowspan="1">1</td>
+              <td align="left" colspan="1" rowspan="1">Request</td>
+              <td align="left" colspan="1" rowspan="1">タイマーt1をP3秒に、タイマーt3をP5秒にリセットします。</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="4" rowspan="1">Acquisition状態（1）</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">Request</td>
+              <td align="left" colspan="1" rowspan="1">2</td>
+              <td align="left" colspan="1" rowspan="1">Confirm<br/>Hello</td>
+              <td align="left" colspan="1" rowspan="1">状態変数を初期化し、タイマーt1をT1秒に、タイマーt3をP5秒にリセットします。</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">Confirm</td>
+              <td align="left" colspan="1" rowspan="1">2</td>
+              <td align="left" colspan="1" rowspan="1">Hello</td>
+              <td align="left" colspan="1" rowspan="1">状態変数を初期化し、タイマーt1をT1秒に、タイマーt3をP5秒にリセットします。</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">Refuse</td>
+              <td align="left" colspan="1" rowspan="1">0</td>
+              <td align="left" colspan="1" rowspan="1"></td>
+              <td align="left" colspan="1" rowspan="1">タイマーを停止し、リソースを返します。</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">Cease</td>
+              <td align="left" colspan="1" rowspan="1">0</td>
+              <td align="left" colspan="1" rowspan="1">Cease-ack</td>
+              <td align="left" colspan="1" rowspan="1">タイマーを停止し、リソースを返します。</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">Start</td>
+              <td align="left" colspan="1" rowspan="1">1</td>
+              <td align="left" colspan="1" rowspan="1">Request</td>
+              <td align="left" colspan="1" rowspan="1">タイマーt1をP3秒に、タイマーt3をP5秒にリセットします。</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">Stop/t3</td>
+              <td align="left" colspan="1" rowspan="1">0</td>
+              <td align="left" colspan="1" rowspan="1"></td>
+              <td align="left" colspan="1" rowspan="1">タイマーを停止し、リソースを返します。</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">t1</td>
+              <td align="left" colspan="1" rowspan="1">1</td>
+              <td align="left" colspan="1" rowspan="1">Request</td>
+              <td align="left" colspan="1" rowspan="1">タイマーt1をP3秒にリセットします。</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="4" rowspan="1">Down状態（2）<br/>注：到達可能性の通知を受け取ったら、タイマーt3をP4秒にリセットします。</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">Up</td>
+              <td align="left" colspan="1" rowspan="1">3</td>
+              <td align="left" colspan="1" rowspan="1">Poll</td>
+              <td align="left" colspan="1" rowspan="1">タイマーt2をT2秒にリセットします。</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">Request</td>
+              <td align="left" colspan="1" rowspan="1">2</td>
+              <td align="left" colspan="1" rowspan="1">Confirm<br/>Hello</td>
+              <td align="left" colspan="1" rowspan="1">状態変数を再初期化し、タイマーt1をT1秒に、タイマーt3をP5秒にリセットします。</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">Cease</td>
+              <td align="left" colspan="1" rowspan="1">0</td>
+              <td align="left" colspan="1" rowspan="1">Cease-ack</td>
+              <td align="left" colspan="1" rowspan="1">タイマーを停止し、リソースを返します。</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">Hello</td>
+              <td align="left" colspan="1" rowspan="1">2</td>
+              <td align="left" colspan="1" rowspan="1">I-H-U</td>
+              <td align="left" colspan="1" rowspan="1"></td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">I-H-U</td>
+              <td align="left" colspan="1" rowspan="1">2</td>
+              <td align="left" colspan="1" rowspan="1"></td>
+              <td align="left" colspan="1" rowspan="1">近隣到達可能性の情報を処理します。</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">Start</td>
+              <td align="left" colspan="1" rowspan="1">1</td>
+              <td align="left" colspan="1" rowspan="1">Request</td>
+              <td align="left" colspan="1" rowspan="1">タイマーt1をP3秒に、タイマーt3をP5秒にリセットします。</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">Stop/t3</td>
+              <td align="left" colspan="1" rowspan="1">4</td>
+              <td align="left" colspan="1" rowspan="1">Cease</td>
+              <td align="left" colspan="1" rowspan="1">タイマーt1をP3秒に、タイマーt3をP5秒にリセットします。</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">t1</td>
+              <td align="left" colspan="1" rowspan="1">2</td>
+              <td align="left" colspan="1" rowspan="1">Hello</td>
+              <td align="left" colspan="1" rowspan="1">タイマーt1をT1秒にリセットします。</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="4" rowspan="1">Up状態（3）<br/>注：到達可能性の通知を受け取ったら、タイマーt3をP4秒にリセットします。</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">Down</td>
+              <td align="left" colspan="1" rowspan="1">2</td>
+              <td align="left" colspan="1" rowspan="1"></td>
+              <td align="left" colspan="1" rowspan="1">タイマーt2を停止します。</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">Request</td>
+              <td align="left" colspan="1" rowspan="1">2</td>
+              <td align="left" colspan="1" rowspan="1">Confirm<br/>Hello</td>
+              <td align="left" colspan="1" rowspan="1">状態変数を再初期化し、タイマーt1をT1秒に、タイマーt3をP5秒にリセットします。</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">Cease</td>
+              <td align="left" colspan="1" rowspan="1">0</td>
+              <td align="left" colspan="1" rowspan="1">Cease-ack</td>
+              <td align="left" colspan="1" rowspan="1">タイマーを停止し、リソースを返します。</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">Hello</td>
+              <td align="left" colspan="1" rowspan="1">3</td>
+              <td align="left" colspan="1" rowspan="1">I-H-U</td>
+              <td align="left" colspan="1" rowspan="1"></td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">I-H-U</td>
+              <td align="left" colspan="1" rowspan="1">3</td>
+              <td align="left" colspan="1" rowspan="1"></td>
+              <td align="left" colspan="1" rowspan="1">近隣到達可能性の情報を処理します。</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">Poll</td>
+              <td align="left" colspan="1" rowspan="1">3</td>
+              <td align="left" colspan="1" rowspan="1">Update</td>
+              <td align="left" colspan="1" rowspan="1"></td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">Update</td>
+              <td align="left" colspan="1" rowspan="1">3</td>
+              <td align="left" colspan="1" rowspan="1"></td>
+              <td align="left" colspan="1" rowspan="1">ネット到達可能性の情報を処理します。</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">Start</td>
+              <td align="left" colspan="1" rowspan="1">1</td>
+              <td align="left" colspan="1" rowspan="1">Request</td>
+              <td align="left" colspan="1" rowspan="1">タイマーt1をP3秒に、タイマーt3をP5秒にリセットします。</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">Stop/t3</td>
+              <td align="left" colspan="1" rowspan="1">4</td>
+              <td align="left" colspan="1" rowspan="1">Cease</td>
+              <td align="left" colspan="1" rowspan="1">タイマーt1をP3秒に、タイマーt3をP5秒にリセットします。</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">t1</td>
+              <td align="left" colspan="1" rowspan="1">3</td>
+              <td align="left" colspan="1" rowspan="1">Hello</td>
+              <td align="left" colspan="1" rowspan="1">タイマーt1をT1秒にリセットします。</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">t2</td>
+              <td align="left" colspan="1" rowspan="1">3</td>
+              <td align="left" colspan="1" rowspan="1">Poll</td>
+              <td align="left" colspan="1" rowspan="1">タイマーt2をT2秒にリセットします。</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="4" rowspan="1">Cease状態（4）</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">Request</td>
+              <td align="left" colspan="1" rowspan="1">4</td>
+              <td align="left" colspan="1" rowspan="1">Cease</td>
+              <td align="left" colspan="1" rowspan="1"></td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">Cease</td>
+              <td align="left" colspan="1" rowspan="1">0</td>
+              <td align="left" colspan="1" rowspan="1">Cease-ack</td>
+              <td align="left" colspan="1" rowspan="1">タイマーを停止し、リソースを返します。</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">Cease-ack</td>
+              <td align="left" colspan="1" rowspan="1">0</td>
+              <td align="left" colspan="1" rowspan="1"></td>
+              <td align="left" colspan="1" rowspan="1">タイマーを停止し、リソースを返します。</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">Stop/t3</td>
+              <td align="left" colspan="1" rowspan="1">0</td>
+              <td align="left" colspan="1" rowspan="1"></td>
+              <td align="left" colspan="1" rowspan="1">タイマーを停止し、リソースを返します。</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">t1</td>
+              <td align="left" colspan="1" rowspan="1">4</td>
+              <td align="left" colspan="1" rowspan="1">Cease</td>
+              <td align="left" colspan="1" rowspan="1">タイマーt1をP3秒にリセットします。</td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
+    </section>
+    <section anchor="functional-description" numbered="true" removeInRFC="false" toc="include" pn="section-4">
+      <name slugifiedName="name-functional-description">機能の説明</name>
+      <t indent="0" pn="section-4-1">このセクションでは、プロトコルを管理するために使われるさまざまな手順とアルゴリズムを詳しく説明します。</t>
+      <section anchor="managing-the-state-variables" numbered="true" removeInRFC="false" toc="include" pn="section-4.1">
+        <name slugifiedName="name-managing-the-state-variables">状態変数の管理</name>
+        <t indent="0" pn="section-4.1-1">プロトコルを特徴づける状態変数は、セクション3.1にまとめてあります。このセクションでは、シーケンス番号、ポーリング間隔、タイマーを含む、これらの変数の詳細な管理について説明します。</t>
+        <section anchor="sequence-numbers" numbered="true" removeInRFC="false" toc="include" pn="section-4.1.1">
+          <name slugifiedName="name-sequence-numbers">シーケンス番号</name>
+          <t indent="0" pn="section-4.1.1-1">すべてのEGPのコマンドと応答は、シーケンス番号を持っています。状態変数Rは、その近隣からのコマンドで最後に受信したシーケンス番号を記録します。その近隣から異なるシーケンス番号のコマンドを受信するまで、Rの現在の値が、その近隣に送信するすべての応答と通知のシーケンス番号として使われます。</t>
+          <t indent="0" pn="section-4.1.1-2">送信するコマンドのシーケンス番号は、実装者が自由に管理してかまいません。しかし、EGP近隣ごとに別々の送信状態変数Sを維持し、その値をPollコマンドを送信する直前にだけインクリメントし、それ以外のときにはインクリメントしないことを推奨します。シーケンス番号がSと等しくないレスポンスや通知を受信したときのアクションは規定しません。しかし、それらは破棄することを推奨します。</t>
+        </section>
+        <section anchor="polling-intervals" numbered="true" removeInRFC="false" toc="include" pn="section-4.1.2">
+          <name slugifiedName="name-polling-intervals">ポーリング間隔</name>
+          <t indent="0" pn="section-4.1.2-1">Request/Confirm交換の一部として、ポーリング間隔の組が確立されます。これには、Helloコマンドの再送の間隔を定めるT1と、Pollの再送の間隔を定めるT2が含まれます。</t>
+          <t indent="0" pn="section-4.1.2-2">各ゲートウェイの構成は、固定パラメーターの組によって特徴づけられます。これには、Helloコマンドに応答する最小のポーリング間隔を指定するP1と、Pollコマンドに応答する最小のポーリング間隔を指定するP2が含まれます。P1とP2は、それぞれRequestコマンドとConfirmレスポンスのHello Interval（S1）フィールドとPoll Interval（S2）フィールドに入れられます。</t>
+          <t indent="0" pn="section-4.1.2-3">RequestコマンドまたはConfirmレスポンスを受信したゲートウェイは、メッセージ内のS1フィールドとS2フィールドを使って、それぞれ自身の状態変数T1とT2を計算します。実装者は、この計算を任意の方法で自由に行ってかまいません。しかし、次の制約は守らなければなりません。</t>
+          <ol spacing="normal" type="1" indent="adaptive" start="1" pn="section-4.1.2-4">
+            <li pn="section-4.1.2-4.1">T1 &lt; S1の場合、近隣はHelloコマンドを破棄することがあります。T2 &lt; S2の場合、近隣はPollコマンドを破棄することがあります。</li>
+            <li pn="section-4.1.2-4.2">近隣到達可能性の通知を数える時間窓T3は、T1に依存します。2つの近隣がそれぞれの状態変数T3に大きく異なる値を選んだ場合、近隣到達可能性のアルゴリズムが正しく機能しないことがあります。これは、T1 &gt; max(P1, S1)であれば避けられます。</li>
+            <li pn="section-4.1.2-4.3">S1とS2のどちらか、または両方が何らかの理由で（たとえば有用な限度を超えているなど）受け入れられない場合、近隣は、状態に応じて、Refuseレスポンスを送信するか、Stopイベントを宣言してもかまいません。</li>
+          </ol>
+          <t indent="0" pn="section-4.1.2-5">T3はT1の値の4倍として計算することを推奨します。これにより、近隣到達可能性の通知4つ分の窓となり、これは実験的な実装で適切であることがわかっています。近隣間の経路の特性がよくわかっている場合には、実装者はT3を固定パラメーターにすることを選んでもかまいません。</t>
+          <t indent="0" pn="section-4.1.2-6">ゲートウェイがHelloコマンドをmax(P1, S1)に近いレートで、あるいはPollコマンドをmax(P2, S2)に近いレートで送信しようとすると、ネット内でパケットが固まって届くために、近隣からはそれらが続けて到着してポーリングの制限に違反しているように見えることがあることに注意してください。このため、ゲートウェイはこれらよりいくらか低いレートで送信すべきです。これらのレートよりどの程度低くするのが適切かは、この仕様の範囲を超えた多くの要因に依存します。</t>
+        </section>
+        <section anchor="hello-polling-mode" numbered="true" removeInRFC="false" toc="include" pn="section-4.1.3">
+          <name slugifiedName="name-hello-polling-mode">Helloポーリングモード</name>
+          <t indent="0" pn="section-4.1.3-1">近隣到達可能性のアルゴリズムは、アクティブモードとパッシブモードのどちらでも使えます。アクティブモードでは、HelloコマンドがPollコマンドとともに定期的に送信され、到達可能性は対応するI-H-UレスポンスとUpdateレスポンスによって判定されます。パッシブモードでは、Helloコマンドは送信されず、I-H-Uレスポンスも期待されません。その場合、到達可能性は、受信したHelloコマンド、Pollコマンド、またはUpdateレスポンスのStatusフィールドから判定されます。</t>
+          <t indent="0" pn="section-4.1.3-2">状態変数Mは、ゲートウェイがアクティブモードとパッシブモードのどちらで動作するかを指定します。プロトコルを共有する2つの近隣のうち、少なくとも一方はアクティブモードで動作しなければなりません。ただし、近隣到達可能性プロトコルは、両方の近隣がアクティブモードで動作しても機能するように設計されています。Mの値は、RequestコマンドまたはConfirmレスポンスのStatusフィールドから決定されます。送信者は、実装がアクティブモード、パッシブモード、またはその両方のどれをサポートしているかに応じて、このフィールドを設定します。</t>
+          <table align="center" pn="table-8">
+            <thead>
+              <tr>
+                <th align="left" colspan="1" rowspan="1">Status</th>
+                <th align="left" colspan="1" rowspan="1">送信者の能力</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">0</td>
+                <td align="left" colspan="1" rowspan="1">アクティブとパッシブのどちらでも</td>
+              </tr>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">1</td>
+                <td align="left" colspan="1" rowspan="1">アクティブのみ</td>
+              </tr>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">2</td>
+                <td align="left" colspan="1" rowspan="1">パッシブのみ</td>
+              </tr>
+            </tbody>
+          </table>
+          <t indent="0" pn="section-4.1.3-4">受信者はこのフィールドを調べ、自身の能力に応じて、次のようにMの値を設定します。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-4.1.3-5"><![CDATA[
+Status  Receiver capabilites
+field   0       1       2
+-------------------------------
+0       *       active  passive
+1       passive active  passive
+2       active  active  **
+]]></artwork>
+          <t indent="0" pn="section-4.1.3-6">「*」の場合、モードは近隣の自律システム番号を比較して決定します。その番号が小さいほうの近隣がアクティブモードをとり、もう一方の近隣はパッシブモードをとります。「**」の場合、近隣は、状態に応じて、Refuseレスポンスを送信するか、Stopイベントを宣言してもかまいません。</t>
+        </section>
+        <section anchor="timers" numbered="true" removeInRFC="false" toc="include" pn="section-4.1.4">
+          <name slugifiedName="name-timers">タイマー</name>
+          <t indent="0" pn="section-4.1.4-1">状態機械には3つのタイマーが定義されています。Request、Hello、Ceaseの各メッセージの再送を制御するために使うt1、Pollコマンドの再送を制御するために使うt2、そしてプロトコルが無期限に停止してしまった場合の中止タイマーの仕組みとして働くt3です。タイマーは各状態に入るときに指定された値に設定され、ゼロまでカウントダウンします。</t>
+          <t indent="0" pn="section-4.1.4-2">t1とt2の場合、タイマーがゼロまでカウントダウンすると状態に依存するイベントが宣言され、その後タイマーは指定された値にリセットされて再びカウントダウンします。t3の場合、タイマーがゼロまでカウントダウンするとStopイベントが宣言されます。実装者は、t3を実装しないことを選んでもかまいませんし、実装する場合も特定の状態でだけ実装することを選んでもかまいません。その結果、Request、Hello、Ceaseのコマンドが無期限に再送されることがあります。</t>
+          <t indent="0" pn="section-4.1.4-3">次の表は、各状態における各タイマーの初期値を示します。値がない箇所は、その状態ではそのタイマーを使わないことを示します。Down状態またはUp状態にあるときに近隣到達可能性の通知を受け取ると、タイマーt3はP4に設定されることに注意してください。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-4.1.4-4"><![CDATA[
+        Idle    Aqsn    Down    Up      Cease
+Timer   0       1       2       3       4
+---------------------------------------------
+t1              P3      T1              P3
+t2                              T2
+t3              P5      P5              P5
+]]></artwork>
+        </section>
+      </section>
+      <section anchor="starting-and-stopping-the-protocol" numbered="true" removeInRFC="false" toc="include" pn="section-4.2">
+        <name slugifiedName="name-starting-and-stopping-the-protocol">プロトコルの開始と停止</name>
+        <t indent="0" pn="section-4.2-1">StartイベントとStopイベントは、ゲートウェイのシステム環境に固有のものです。これらは、たとえばオペレーターがゲートウェイのプロセスを開始・停止した結果として宣言されます。Startイベントは一部の状態でだけ意味を持ちますが、Stopイベントはすべての状態で意味を持ちます。</t>
+        <t indent="0" pn="section-4.2-2">Idle状態を除くすべての状態で、中止タイマーt3は動いているものとします。このタイマーは、いずれかの状態に入るときにP5秒に初期化され、Down状態とUp状態で近隣到達可能性の通知を受け取ったときにはP4秒に初期化されます。タイマーが満了すると、Stopイベントが宣言されます。Stopイベントは、リソースの問題やオペレーターのコマンドといった、システム固有のアクションによっても宣言されることがあります。</t>
+        <t indent="0" pn="section-4.2-3">中止タイマーが実装されていない場合は、手動で起こしたStopイベントを使ってプロトコルを停止できます。これをDown状態またはUp状態で行うと、機械はCease状態に遷移し、Ceaseコマンドを送出します。近隣がこのコマンドに応答しない場合、機械は無期限にCease状態にとどまります。しかし、この状態で2回目のStopイベントを使うと、Idle状態へ強制的に遷移させられます。</t>
+        <t indent="0" pn="section-4.2-4">どの状態でもCeaseコマンドを受信すると、ゲートウェイは直ちにCease-ackレスポンスを送信してIdle状態に遷移します。これにより、プロトコルが停止され、ゲートウェイのプロセスに割り当てられていたすべてのシステムリソースが解放されます。ゲートウェイがCeaseコマンドを受信した結果としてIdle状態に入った時点から、プロトコルを再開するために次にRequestコマンドを送信する時点までの間隔は規定しません。しかし、この間隔は少なくともP5秒とすることを推奨します。</t>
+        <t indent="0" pn="section-4.2-5">Cease-ackレスポンスがネットワーク内で失われ、その結果、少なくとも近隣が中止タイマーのオプションを実装していない場合には、近隣がCeaseレスポンスを無期限に再送し続けることがあります。これが起こる可能性を減らすため、Idle状態のゲートウェイは、可能な限りCeaseコマンドにCease-ackレスポンスで応答できるよう備えておくことを推奨します。</t>
+      </section>
+      <section anchor="determining-neighbor-reachability" numbered="true" removeInRFC="false" toc="include" pn="section-4.3">
+        <name slugifiedName="name-determining-neighbor-reachability">近隣到達可能性の判定</name>
+        <t indent="0" pn="section-4.3-1">近隣到達可能性のアルゴリズムの目的は、近隣が稼働しており、信頼できるネット到達可能性の情報を提供できるとみなしても問題ないことを確認することです。同じく重要な目的は、ノイズの多い到達可能性の情報を、インターネットゲートウェイシステムの残りの部分へ送る前にフィルターにかけ、不必要な到達可能性の変化を避けることです。</t>
+        <t indent="0" pn="section-4.3-2">上で説明したように、アクティブモードで動作するゲートウェイは、近隣到達可能性の通知を判定するために、定期的にHelloコマンドを送信してI-H-Uレスポンスを待ち受けます。パッシブモードで動作するゲートウェイは、受信したHelloコマンドのStatusフィールドによって到達可能性の通知を判定します。PollコマンドとUpdateレスポンスは同じStatusフィールドの情報を含んでいるので、それぞれHelloコマンドとI-H-Uレスポンスの代わりに使えます。</t>
+        <t indent="0" pn="section-4.3-3">近隣到達可能性のアルゴリズムは、ゲートウェイがDown状態とUp状態にある間は継続して動作し、次のように動きます。現在から始まりt秒前までさかのぼる、時間の移動窓を定義します。次に、その窓の中で発生した近隣到達可能性の通知の数nを数えます。nがjまで増えたら、Upイベントを宣言します。nがkまで減ったら、Downイベントを宣言します。Up状態以外の状態からDown状態に入るときに、数nはゼロに設定されます。</t>
+        <t indent="0" pn="section-4.3-4">このアルゴリズムの窓tはT3秒と定義され、その値はT1の4倍を推奨します。T1自体はRequest/Confirm交換の際に決定されます。アルゴリズムが正しく動作するよう、T1秒のどの窓においても意味を持つ近隣到達可能性の通知は1つだけで、それ以外のものは無視されます。nが増えるのは新しい近隣到達可能性の通知の結果としてだけで、nが減るのは古い近隣到達可能性の通知が窓の外に出た結果としてだけであることに注意してください。</t>
+        <t indent="0" pn="section-4.3-5">上で説明した、推奨の固定パラメーターjとkを使うアルゴリズムの動作は、ゲートウェイがアクティブモードとパッシブモードのどちらで動作しているかによって異なります。アクティブモード（j = 3、k = 1、T3/T1 = 4）では、近隣はいったんダウンと宣言されると少なくともT1間隔2つ分はダウンのままとされ、いったんアップと宣言されると少なくともT1間隔2つ分はアップのままとされます。直近4回の到達可能性の判定のうち少なくとも3回がその変化を示さない限り、状態は変わりません。</t>
+        <t indent="0" pn="section-4.3-6">パッシブモード（j = 1、k = 4、T3/T1 = 4）では、HelloコマンドやPollコマンド、UpdateレスポンスのStatusフィールドが最初に「Up state」を示したときから、そのような表示のないままT1間隔が4つ連続して経過するまで、近隣はアップしているとみなされます。この設計は、ARPANETで使われている同様の設計にならったもので、実験的な実装で効果的であることが実証されていますが、ほかの構成では調整が必要になるかもしれません。</t>
+        <t indent="0" pn="section-4.3-7">アクティブなゲートウェイにとっては、T1秒ごとに1回の割合でHelloコマンドを送信し、およそT2秒ごとに1回、HelloコマンドをPollコマンドに置き換え、対応するI-H-UレスポンスまたはUpdateレスポンスによって近隣到達可能性の通知を生成するのが便利です。そのパッシブな近隣は、受信したHelloコマンドとPollコマンド、およびUpdateレスポンスのStatusフィールドから、近隣到達可能性の通知を生成します。</t>
+        <t indent="0" pn="section-4.3-8">このアルゴリズムを理解し実装するうえで、次のモデルが役に立つかもしれません。T1秒の間隔ごとに1ビットずつ右にシフトするnビットのシフトレジスターを考えます。直前のT1秒の間隔の間に近隣到達可能性の通知を受け取っていれば、その間隔の終わりにレジスターへ1のビットをシフトインします。そうでなければ、0のビットをシフトインします。レジスターの内容をインデックスとする2**n個のエントリーからなるテーブルを使えば、1のビットの数を計算でき、それを使って状態機械に適切なイベントを宣言できます。実験的な実装では、nを4とする値が有用であることがわかっています。</t>
+      </section>
+      <section anchor="determining-network-reachability" numbered="true" removeInRFC="false" toc="include" pn="section-4.4">
+        <name slugifiedName="name-determining-network-reachability">ネットワーク到達可能性の判定</name>
+        <t indent="0" pn="section-4.4-1">ネットワーク到達可能性の情報は、ネットとゲートウェイの一覧の形でUpdateメッセージに符号化されます。PollコマンドのIP Source Addressフィールドは、各近隣の自律システムに共通のネットワークを指定するために使われます。これは通常、近隣自身に共通のネットワークですが、必ずしもそうである必要はありません。Updateレスポンスには、その共通のネット上のゲートウェイの一覧が含まれます。各ゲートウェイには、そのゲートウェイを経由して到達可能なネットワークの一覧が、対応するホップ数とともに関連付けられます。</t>
+        <t indent="0" pn="section-4.4-2">RFC-827とRFC-888で説明されている現在の開発段階では、EGPのアーキテクチャーモデルによって、この文脈での「到達可能」の解釈が制限されていることを理解しておくことが重要です。この考慮事項や、それが意味するトポロジーの制限は、ここでの議論の範囲を超えています。さらなる議論については、それらのRFCを参照してください。</t>
+        <t indent="0" pn="section-4.4-3">Updateレスポンスには2種類のゲートウェイの一覧を含めることができ、その形式は付録Aで説明します。どちらの一覧にも、最後に受信したPollコマンドのIP Source Networkフィールドで指定されたネットに直接接続しているゲートウェイだけが含まれます。内部リストには、送信者と同じ自律システムにあるゲートウェイの一部またはすべてが、それらのゲートウェイを経由して到達可能なネットとともに含まれ、送信するゲートウェイが最初に載せられます。この文脈では、そのシステム内のゲートウェイだけを含む経路がネットまで存在すれば、そのネットは到達可能です。外部リストには、送信者が知っている、ほかの自律システムにあるゲートウェイが含まれます。ホップ数はルーティングメトリックを表すものではなく、異なるゲートウェイ間で比較できるのは、それらのゲートウェイが同じ自律システムに属している場合、つまり内部リストにある場合だけであることを理解しておくことが重要です。</t>
+        <t indent="0" pn="section-4.4-4">現在のシステムのアーキテクチャーモデルによれば、コアシステムと呼ばれる指定されたシステムに属するゲートウェイだけが、Updateレスポンスに外部リストを含めることができます。ほかのすべてのゲートウェイは、同じシステムに属するゲートウェイだけを含めることができ、特定のネットへの到達可能性を主張できるのは、そのネットが同じシステム内で到達可能な場合だけです。</t>
+        <t indent="0" pn="section-4.4-5">連続するPollコマンドの間隔T2は、Request/Confirm交換の際に決定されます。しかし、この仕様は、近隣から受信する連続したPollコマンドの間に、非要請のUpdate通知を多くとも1つ許しています。ここでのモデルの意図は、この制限のもとで、（a）Up状態に入るとき、および（b）到達可能性のデータベースの変化を検出したときに、Update通知を送信することです。</t>
+        <t indent="0" pn="section-4.4-6">ときには、PollコマンドやUpdateレスポンスがネットワーク内で失われ、その結果、次のT2間隔が過ぎるまでネット到達可能性の情報が得られないことがあります。実装のオプションとして、Pollコマンドを送信してT1秒たってもUpdateレスポンスを受信しないゲートウェイは、もう一度Pollを送信してもかまいません。このPollを受信したゲートウェイは、（a）その間隔の元のPollを受信していなかった場合はUpdateレスポンスを送信するか、（b）2つ目のUpdateレスポンス（前の段落で述べた非要請のUpdate通知として数えられます）を送信するか、（c）それ以外の場合はErrorレスポンスを送信するか、まったく応答しないかのいずれかを行ってかまいません。</t>
+      </section>
+      <section anchor="error-messages" numbered="true" removeInRFC="false" toc="include" pn="section-4.5">
+        <name slugifiedName="name-error-messages">エラーメッセージ</name>
+        <t indent="0" pn="section-4.5-1">Errorメッセージは、付録AのError Response/Indicationメッセージ形式に関連して説明しているような問題を報告するために使えます。一般に、Errorメッセージは、形式、内容、または順序が不正な別のコマンドやレスポンスを受信したときに送信されますが、別のErrorメッセージへの応答として送信されることは決してありません。Errorメッセージの受信は助言的なものとみなすべきであり、Stopイベントを引き起こす可能性がある場合を除いて、状態の変化をもたらすべきではありません。</t>
+      </section>
+    </section>
+    <section anchor="egp-message-formats" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-1">
+      <name slugifiedName="name-egp-message-formats">付録A. EGPメッセージ形式</name>
+      <t indent="0" pn="section-unnumbered-1-1">このセクションでは、さまざまなEGPメッセージの形式を説明します。すべてのEGPメッセージは、6つのフィールドからなる10オクテットのヘッダーを含み、その後にメッセージタイプに応じて追加のフィールドが続くことがあります。ヘッダーの形式を、そのフィールドの説明とともに以下に示します。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-1-2"><![CDATA[
+ 0                   1                   2                   3
+ 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+| EGP Version # |     Type      |     Code      |    Status     |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|        Checksum               |       Autonomous System #     |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|        Sequence #             |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+]]></artwork>
+      <dl newline="true" spacing="normal" indent="3" pn="section-unnumbered-1-3">
+        <dt pn="section-unnumbered-1-3.1">EGP Version #</dt>
+        <dd pn="section-unnumbered-1-3.2">EGPのバージョンを識別する割り当て番号（現在は2）</dd>
+        <dt pn="section-unnumbered-1-3.3">Type</dt>
+        <dd pn="section-unnumbered-1-3.4">メッセージタイプを識別します</dd>
+        <dt pn="section-unnumbered-1-3.5">Code</dt>
+        <dd pn="section-unnumbered-1-3.6">メッセージのコード（サブタイプ）を識別します</dd>
+        <dt pn="section-unnumbered-1-3.7">Status</dt>
+        <dd pn="section-unnumbered-1-3.8">メッセージに依存するステータス情報を含みます</dd>
+        <dt pn="section-unnumbered-1-3.9">Checksum</dt>
+        <dd pn="section-unnumbered-1-3.10">EGPチェックサムは、EGPバージョン番号フィールドから始まるEGPメッセージの1の補数和の、16ビットの1の補数です。チェックサムを計算するときは、チェックサムフィールド自体はゼロにすべきです。</dd>
+        <dt pn="section-unnumbered-1-3.11">Autonomous System #</dt>
+        <dd pn="section-unnumbered-1-3.12">特定の自律システムを識別する割り当て番号</dd>
+        <dt pn="section-unnumbered-1-3.13">Sequence #</dt>
+        <dd pn="section-unnumbered-1-3.14">送信状態変数（コマンドの場合）または受信状態変数（レスポンスと通知の場合）</dd>
+      </dl>
+      <t indent="0" pn="section-unnumbered-1-4">以下は、各メッセージ形式の説明です。上の説明はすべての形式に当てはまり、繰り返さないことに注意してください。</t>
+      <section anchor="neighbor-acquisition-messages" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-1.1">
+        <name slugifiedName="name-neighbor-acquisition-messages">A.1. 近隣獲得メッセージ</name>
+        <artwork name="" type="" align="left" alt="" pn="section-unnumbered-1.1-1"><![CDATA[
+ 0                   1                   2                   3
+ 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+| EGP Version # |     Type      |     Code      |    Status     |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|        Checksum               |       Autonomous System #     |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|        Sequence #             |          Hello Interval       |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|        Poll Interval          |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+]]></artwork>
+        <t indent="0" pn="section-unnumbered-1.1-2">注：Hello IntervalフィールドとPoll Intervalフィールドは、RequestメッセージとConfirmメッセージにだけ存在します。</t>
+        <dl newline="true" spacing="normal" indent="3" pn="section-unnumbered-1.1-3">
+          <dt pn="section-unnumbered-1.1-3.1">Type</dt>
+          <dd pn="section-unnumbered-1.1-3.2">3</dd>
+          <dt pn="section-unnumbered-1.1-3.3">Code</dt>
+          <dd pn="section-unnumbered-1.1-3.4">
+            <artwork name="" type="" align="left" alt="" pn="section-unnumbered-1.1-3.4.1"><![CDATA[
+0       Request command
+1       Confirm response
+2       Refuse response
+3       Cease command
+4       Cease-ack response
+]]></artwork>
+          </dd>
+          <dt pn="section-unnumbered-1.1-3.5">Status（下記参照）</dt>
+          <dd pn="section-unnumbered-1.1-3.6">
+            <artwork name="" type="" align="left" alt="" pn="section-unnumbered-1.1-3.6.1"><![CDATA[
+0       unspecified
+1       active mode
+2       passive mode
+3       insufficient resources
+4       administratively prohibited
+5       going down
+6       parameter problem
+7       protocol violation
+]]></artwork>
+          </dd>
+          <dt pn="section-unnumbered-1.1-3.7">Hello Interval</dt>
+          <dd pn="section-unnumbered-1.1-3.8">Helloコマンドの最小のポーリング間隔（秒）</dd>
+          <dt pn="section-unnumbered-1.1-3.9">Poll Interval</dt>
+          <dd pn="section-unnumbered-1.1-3.10">Pollコマンドの最小のポーリング間隔（秒）</dd>
+        </dl>
+        <t indent="0" pn="section-unnumbered-1.1-4">以下は、割り当てられたStatusコードの要約と、それらが使われるかもしれない状況の一覧です。</t>
+        <table align="center" pn="table-9">
+          <thead>
+            <tr>
+              <th align="left" colspan="1" rowspan="1">コード</th>
+              <th align="left" colspan="1" rowspan="1">Status</th>
+              <th align="left" colspan="1" rowspan="1">状況</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">0</td>
+              <td align="left" colspan="1" rowspan="1">unspecified</td>
+              <td align="left" colspan="1" rowspan="1">ほかのどれにも当てはまらない場合</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">1</td>
+              <td align="left" colspan="1" rowspan="1">active mode</td>
+              <td align="left" colspan="1" rowspan="1">Request/Confirmのみ</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">2</td>
+              <td align="left" colspan="1" rowspan="1">passive mode</td>
+              <td align="left" colspan="1" rowspan="1">Request/Confirmのみ</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">3</td>
+              <td align="left" colspan="1" rowspan="1">insufficient resources</td>
+              <td align="left" colspan="1" rowspan="1">1. テーブル領域の不足<br/>2. システムリソースの不足</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">4</td>
+              <td align="left" colspan="1" rowspan="1">administratively prohibited</td>
+              <td align="left" colspan="1" rowspan="1">1. 未知の自律システム<br/>2. 別のゲートウェイを使用</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">5</td>
+              <td align="left" colspan="1" rowspan="1">going down</td>
+              <td align="left" colspan="1" rowspan="1">1. オペレーターが起こしたStop<br/>2. 中止タイムアウト</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">6</td>
+              <td align="left" colspan="1" rowspan="1">parameter problem</td>
+              <td align="left" colspan="1" rowspan="1">1. 無意味なポーリングパラメーター<br/>2. 互換性のあるモードをとれない</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">7</td>
+              <td align="left" colspan="1" rowspan="1">protocol violation</td>
+              <td align="left" colspan="1" rowspan="1">1. この状態で無効なコマンドまたはレスポンスを受信</td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
+      <section anchor="neighbor-reachability-messages" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-1.2">
+        <name slugifiedName="name-neighbor-reachability-messages">A.2. 近隣到達可能性メッセージ</name>
+        <artwork name="" type="" align="left" alt="" pn="section-unnumbered-1.2-1"><![CDATA[
+ 0                   1                   2                   3
+ 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+| EGP Version # |     Type      |     Code      |    Status     |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|    Checksum                   |    Autonomous System #        |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|      Sequence #               |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+]]></artwork>
+        <dl newline="true" spacing="normal" indent="3" pn="section-unnumbered-1.2-2">
+          <dt pn="section-unnumbered-1.2-2.1">Type</dt>
+          <dd pn="section-unnumbered-1.2-2.2">5</dd>
+          <dt pn="section-unnumbered-1.2-2.3">Code</dt>
+          <dd pn="section-unnumbered-1.2-2.4">
+            <artwork name="" type="" align="left" alt="" pn="section-unnumbered-1.2-2.4.1"><![CDATA[
+0       Hello command
+1       I-H-U response
+]]></artwork>
+          </dd>
+          <dt pn="section-unnumbered-1.2-2.5">Status</dt>
+          <dd pn="section-unnumbered-1.2-2.6">
+            <artwork name="" type="" align="left" alt="" pn="section-unnumbered-1.2-2.6.1"><![CDATA[
+0       indeterminate
+1       Up state
+2       Down state
+]]></artwork>
+          </dd>
+        </dl>
+      </section>
+      <section anchor="poll-command" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-1.3">
+        <name slugifiedName="name-poll-command">A.3. Pollコマンド</name>
+        <artwork name="" type="" align="left" alt="" pn="section-unnumbered-1.3-1"><![CDATA[
+ 0                   1                   2                   3
+ 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+| EGP Version # |    Type       |     Code      |    Status     |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|         Checksum              |       Autonomous System #     |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|         Sequence #            |           Reserved            |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|                       IP Source Network                       |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+]]></artwork>
+        <dl newline="true" spacing="normal" indent="3" pn="section-unnumbered-1.3-2">
+          <dt pn="section-unnumbered-1.3-2.1">Type</dt>
+          <dd pn="section-unnumbered-1.3-2.2">2</dd>
+          <dt pn="section-unnumbered-1.3-2.3">Code</dt>
+          <dd pn="section-unnumbered-1.3-2.4">0</dd>
+          <dt pn="section-unnumbered-1.3-2.5">Status</dt>
+          <dd pn="section-unnumbered-1.3-2.6">
+            <artwork name="" type="" align="left" alt="" pn="section-unnumbered-1.3-2.6.1"><![CDATA[
+0       indeterminate
+1       Up state
+2       Down state
+]]></artwork>
+          </dd>
+          <dt pn="section-unnumbered-1.3-2.7">IP Source Network</dt>
+          <dd pn="section-unnumbered-1.3-2.8">到達可能性の情報を要求する対象のネットワークのIPネットワーク番号（1、2、または3オクテットで符号化し、左詰めにして後ろをゼロで埋めます）</dd>
+        </dl>
+      </section>
+      <section anchor="update-response-indication" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-1.4">
+        <name slugifiedName="name-update-response-indication">A.4. Updateレスポンス/通知</name>
+        <artwork name="" type="" align="left" alt="" pn="section-unnumbered-1.4-1"><![CDATA[
+ 0                   1                   2                   3
+ 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+| EGP Version # |    Type       |     Code      |    Status     |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|    Checksum                   |       Autonomous System #     |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|    Sequence #                 | # of Int Gwys | # of Ext Gwys |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|                       IP Source Network                       |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+| Gateway 1 IP address (without network #)      | (1-3 octets)
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|  # Distances  |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|  Distance 1   |   # Nets      |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|   net 1,1,1   ||||||||||||||||||||||||||||||||| (1-3 octets)
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|   net 1,1,2   ||||||||||||||||||||||||||||||||| (1-3 octets)
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+       ...
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|  Distance 2   |   # Nets      |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|   net 1,2,1   ||||||||||||||||||||||||||||||||| (1-3 octets)
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|   net 1,2,2   ||||||||||||||||||||||||||||||||| (1-3 octets)
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+       ...
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|             Gateway  n IP address (without network #)         |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|  # Distances  |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|  Distance 1   |  # Nets       |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|   net n,1,1   |||||||||||||||||||||||||||||||||  (1-3 octets)
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|   net n,1,2   |||||||||||||||||||||||||||||||||  (1-3 octets)
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|  Distance 2   |  # Nets       |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|   net n,2,1   |||||||||||||||||||||||||||||||||  (1-3 octets)
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|   net n,2,2   |||||||||||||||||||||||||||||||||  (1-3 octets)
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+      ...
+]]></artwork>
+        <dl newline="true" spacing="normal" indent="3" pn="section-unnumbered-1.4-2">
+          <dt pn="section-unnumbered-1.4-2.1">Type</dt>
+          <dd pn="section-unnumbered-1.4-2.2">1</dd>
+          <dt pn="section-unnumbered-1.4-2.3">Code</dt>
+          <dd pn="section-unnumbered-1.4-2.4">0</dd>
+          <dt pn="section-unnumbered-1.4-2.5">Status</dt>
+          <dd pn="section-unnumbered-1.4-2.6">
+            <artwork name="" type="" align="left" alt="" pn="section-unnumbered-1.4-2.6.1"><![CDATA[
+0       indeterminate
+1       Up state
+2       Down state
+128     unsolicited message bit
+]]></artwork>
+          </dd>
+          <dt pn="section-unnumbered-1.4-2.7"># of Int Gwys</dt>
+          <dd pn="section-unnumbered-1.4-2.8">このメッセージに現れる内部ゲートウェイの数</dd>
+          <dt pn="section-unnumbered-1.4-2.9"># of Ext Gwys</dt>
+          <dd pn="section-unnumbered-1.4-2.10">このメッセージに現れる外部ゲートウェイの数</dd>
+          <dt pn="section-unnumbered-1.4-2.11">IP Source Network</dt>
+          <dd pn="section-unnumbered-1.4-2.12">到達可能性の情報を提供する対象のネットワークのIPネットワーク番号（1、2、または3オクテットで符号化し、左詰めにして後ろをゼロで埋めます）</dd>
+          <dt pn="section-unnumbered-1.4-2.13">Gateway IP addresses</dt>
+          <dd pn="section-unnumbered-1.4-2.14">ゲートウェイブロックの（ネットワーク番号を除いた）IPアドレス（1、2、または3オクテットで符号化します）</dd>
+          <dt pn="section-unnumbered-1.4-2.15"># of Distances</dt>
+          <dd pn="section-unnumbered-1.4-2.16">ゲートウェイブロック内の距離の数</dd>
+          <dt pn="section-unnumbered-1.4-2.17">Distances</dt>
+          <dd pn="section-unnumbered-1.4-2.18">自律システムのアーキテクチャーに依存する数値</dd>
+          <dt pn="section-unnumbered-1.4-2.19"># of Nets</dt>
+          <dd pn="section-unnumbered-1.4-2.20">各距離にあるネットの数</dd>
+          <dt pn="section-unnumbered-1.4-2.21">Nets</dt>
+          <dd pn="section-unnumbered-1.4-2.22">そのゲートウェイを経由して到達可能なIPネットワーク番号</dd>
+        </dl>
+      </section>
+      <section anchor="error-response-indication" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-1.5">
+        <name slugifiedName="name-error-response-indication">A.5. Errorレスポンス/通知</name>
+        <artwork name="" type="" align="left" alt="" pn="section-unnumbered-1.5-1"><![CDATA[
+ 0                   1                   2                   3
+ 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+| EGP Version # |    Type       |     Code      |    Status     |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|    Checksum                   |       Autonomous System #     |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|       Sequence #              |          Reason               |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|                                                               |
+|                     Error Message Header                      |
+|            (first three 32-bit words of EGP header)           |
+|                                                               |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+]]></artwork>
+        <dl newline="true" spacing="normal" indent="3" pn="section-unnumbered-1.5-2">
+          <dt pn="section-unnumbered-1.5-2.1">Type</dt>
+          <dd pn="section-unnumbered-1.5-2.2">8</dd>
+          <dt pn="section-unnumbered-1.5-2.3">Code</dt>
+          <dd pn="section-unnumbered-1.5-2.4">0</dd>
+          <dt pn="section-unnumbered-1.5-2.5">Status</dt>
+          <dd pn="section-unnumbered-1.5-2.6">
+            <artwork name="" type="" align="left" alt="" pn="section-unnumbered-1.5-2.6.1"><![CDATA[
+0       indeterminate
+1       Up state
+2       Down state
+128     unsolicited message bit
+]]></artwork>
+          </dd>
+          <dt pn="section-unnumbered-1.5-2.7">Reason（下記参照）</dt>
+          <dd pn="section-unnumbered-1.5-2.8">
+            <artwork name="" type="" align="left" alt="" pn="section-unnumbered-1.5-2.8.1"><![CDATA[
+0       unspecified
+1       bad EGP header format
+2       bad EGP data field format
+3       reachability info unavailable
+4       excessive polling rate
+5       no response
+]]></artwork>
+          </dd>
+          <dt pn="section-unnumbered-1.5-2.9">Error Message Header</dt>
+          <dd pn="section-unnumbered-1.5-2.10">EGPヘッダーの最初の3つの32ビットワード</dd>
+        </dl>
+        <t indent="0" pn="section-unnumbered-1.5-3">以下は、割り当てられたReasonコードの要約と、それらが使われるかもしれない状況の一覧です。</t>
+        <table align="center" pn="table-10">
+          <thead>
+            <tr>
+              <th align="left" colspan="1" rowspan="1">コード</th>
+              <th align="left" colspan="1" rowspan="1">Reason</th>
+              <th align="left" colspan="1" rowspan="1">状況</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">0</td>
+              <td align="left" colspan="1" rowspan="1">unspecified</td>
+              <td align="left" colspan="1" rowspan="1">ほかのどれにも当てはまらない場合</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">1</td>
+              <td align="left" colspan="1" rowspan="1">bad EGP header format</td>
+              <td align="left" colspan="1" rowspan="1">1. 不正なメッセージ長<br/>2. 無効なType、Code、またはStatusフィールド<br/><br/>注：受信者は、メッセージに含まれるEGPヘッダーを調べることで、上のどれに該当するかを判断できます。EGPのバージョンの誤りや不正なチェックサムの事例は、元の受信者がヘッダーの形式を信頼できないため、報告すべきではありません。未知の自律システムの事例は、獲得の時点で捕捉すべきです。</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">2</td>
+              <td align="left" colspan="1" rowspan="1">bad EGP data field format</td>
+              <td align="left" colspan="1" rowspan="1">1. 無意味なポーリングレート（Request/Confirm）<br/>2. 無効なUpdateメッセージ形式<br/>3. レスポンスのIP Net Addressフィールドがコマンドと一致しない（Update）<br/><br/>注：RequestやConfirmで無意味なポーリング間隔（たとえば、長すぎて役に立たないもの）が指定された事例は、この原因を指定したRefuseまたはCeaseとなるべきです。</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">3</td>
+              <td align="left" colspan="1" rowspan="1">reachability info unavailable</td>
+              <td align="left" colspan="1" rowspan="1">1. IP Net Addressフィールドで指定されたネットについての情報がない（Poll）</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">4</td>
+              <td align="left" colspan="1" rowspan="1">excessive polling rate</td>
+              <td align="left" colspan="1" rowspan="1">1. 指定された最小のポーリング間隔内に2つ以上のHelloコマンドを受信<br/>2. 指定された最小のポーリング間隔内に2つ以上のPollコマンドを受信<br/>3. ある（適度に短い）間隔内に2つ以上のRequestコマンドを受信<br/><br/>注：受信者は、メッセージに含まれるEGPヘッダーを調べることで、上のどれに該当するかを判断できます。</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">5</td>
+              <td align="left" colspan="1" rowspan="1">no response</td>
+              <td align="left" colspan="1" rowspan="1">1. ある（適度に長い）間隔内にPollに対するUpdateを受信しない</td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
+    </section>
+    <section anchor="comparison-with-rfc-888" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-2">
+      <name slugifiedName="name-comparison-with-rfc-888">付録B. RFC-888との比較</name>
+      <t indent="0" pn="section-unnumbered-2-1">状態機械モデルが想定している特定の機能、特に近隣にHelloコマンドを抑止するよう要求する機能をサポートするためには、RFC-888のメッセージ形式に小さな機能拡張が必要です。さらに、このモデルは、その状態と特定のステータスおよびエラーの表示との対応付けを示しており、これにより解釈が明確になり一般化されます。</t>
+      <t indent="0" pn="section-unnumbered-2-2">Statusフィールド（RFC-888の一部の箇所ではInformationフィールドと呼ばれています）を除くすべてのヘッダーフィールドは変わりません。次の表は、さまざまなメッセージのStatusフィールドについて提案する形式の変更を、（Type, Code）のクラスごとにまとめたものです。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-2-3"><![CDATA[
+Class   Messages                Status Codes
+-------------------------------------------------------------------
+3,0     Request                 0       unspecified
+3,1     Confirm                 1       active mode
+3,2     Refuse                  2       passive mode
+3,3     Cease                   3       insufficient resources
+3,4     Cease-ack               4       administratively prohibited
+                                5       going down
+                                6       parameter problem
+
+5,0     Hello                   0       indeterminate
+5,1     I-H-U                   1       Up state
+2,0     Poll                    2       Down state
+1,0     Update                  128     unsolicited message bit
+8,0     Error
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-2-4">RFC-888からの変更点は次のとおりです。</t>
+      <ol spacing="normal" type="1" indent="adaptive" start="1" pn="section-unnumbered-2-5">
+        <li pn="section-unnumbered-2-5.1">ステータスコードは2つのクラスにまとめられました。1つはプロトコルの開始と停止に関わるメッセージのためのもので、もう1つはプロトコルの維持と到達可能性の情報の交換に関わるメッセージのためのものです。どちらのクラスでも、割り当てられたステータスコードをすべては使わないメッセージがあります。</li>
+        <li pn="section-unnumbered-2-5.2">RequestとConfirmのステータスコードは、送信者がアクティブモードとパッシブモードのどちらで動作できるかを示します。RFC-888ではこのフィールドはゼロでなければなりません。しかし、RFC-888は、近隣が互いにどのようにポーリングするかを決める仕組みを何も規定していません。</li>
+        <li pn="section-unnumbered-2-5.3">Cease、Refuse、Cease-ackのステータスコードは同じ解釈を持ちます。これにより、たとえばNOCがARPANETを動的に再分割した場合など、異常な状況のためにプロトコルが終了したときに、明確で曖昧さのない表示が得られます。RefuseとCeaseのコードには矛盾する値が割り当てられていたため、割り当てたコードはRFC-888と一致していません。しかし、その違いは小さく、重大な問題を引き起こすことはないはずです。</li>
+        <li pn="section-unnumbered-2-5.4">Hello、I-H-U、Poll、Update、Errorのステータスコードは同じ解釈を持ちます。コード0から2は互いに排他的で、送信者の状態だけに基づいて選ばれます。Update（および場合によってはError）では、これらのコードの1つを、コード128に対応する「非要請ビット」と組み合わせることができます。RFC-888では、このフィールドはPollとErrorでは使われず、Updateではゼロか128しか含められないため、既定の場合は、これらのメッセージでは相互の到達可能性を判定できないと想定することになります。</li>
+        <li pn="section-unnumbered-2-5.5">RFC-888で定義されていた到達可能性のコードの一部は、適用できないものとして削除されました。</li>
+      </ol>
+    </section>
+    <section anchor="reachability-analysis" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-3">
+      <name slugifiedName="name-reachability-analysis">付録C. 到達可能性の分析</name>
+      <t indent="0" pn="section-unnumbered-3-1">次の表は、2つの近隣EGPゲートウェイからなるシステムで起こりうる状態遷移を示します。この表は、プロトコルの設計と検証に役立つだけでなく、実装とテストにも役立ちます。</t>
+      <t indent="0" pn="section-unnumbered-3-2">2つの近隣EGPゲートウェイからなるシステムは、上で定義した2つの状態機械の直積として構成される有限状態オートマトンとしてモデル化されます。この機械の各状態は[i,j]と表されます。ここで、iとjは元の機械の状態です。表の各行は、この機械の1つの状態遷移を次の形式で示します。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-3-3"><![CDATA[
+[i1,j1] -> [i2,j2]  E  A
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-3-4">これは、状態[i1,j1]にある機械がイベントEを与えられると、状態[i2,j2]に遷移してアクションAを生成することを示します。複数のアクションは「/」記号で区切ります。特殊記号「*」は、その行のすべての「*」が順に（同じ）値0～4をとる行の集合を表します。</t>
+      <t indent="0" pn="section-unnumbered-3-5">この表は、2つの近隣のうち一方にイベントが届いた結果として起こりうる遷移だけを示しています。完全な表には、もう一方の近隣についての重複した行の集合も含まれ、その各行は、次の変換を使って下の表の行から導かれます。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-3-6"><![CDATA[
+[i1,j1] -> [i2,j2]  E  A  =>  [j1,i1] -> [j2,i2]  E  A
+]]></artwork>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-3-7"><![CDATA[
+State    State  Event           Actions
+---------------------------------------------------
+[*,4] -> [0,4]  Cease           Cease-ack
+
+[0,1] -> [2,1]  Request         Confirm/Hello/Up/t1
+[0,1] -> [0,1]  Request         Refuse
+[0,*] -> [1,*]  Start           Request/t1
+
+[1,1] -> [2,1]  Request         Confirm/Hello/Up/t1
+[1,2] -> [2,2]  Confirm         Hello/Up/t1
+[1,3] -> [2,3]  Confirm         Hello/Up/t1
+[1,0] -> [0,0]  Refuse          Null
+[1,*] -> [1,*]  Start           Request/r1
+[1,*] -> [0,*]  Stop            Null
+[1,*] -> [1,*]  t1              Request/t1
+
+[2,1] -> [3,1]  Up              Down/Hello/Poll/t1/t2
+[2,1] -> [2,1]  Request         Confirm/Hello/Up/t1
+[2,2] -> [2,2]  Hello           I-H-U
+[2,3] -> [2,3]  Hello           I-H-U
+[2,2] -> [2,2]  I-H-U           Process
+[2,3] -> [2,3]  I-H-U           Process
+[2,*] -> [1,*]  Start           Request/r1
+[2,*] -> [4,*]  Stop            Cease/t1
+[2,1] -> [2,1]  t1              Hello/t1
+[2,2] -> [2,2]  t1              Hello/t1
+[2,3] -> [2,3]  t1              Hello/t1
+
+[3,1] -> [2,1]  Down            Null
+[3,2] -> [2,2]  Down            Null
+[3,3] -> [2,3]  Down            Null
+[3,1] -> [2,1]  Request         Confirm/Hello/Up/t1
+[3,2] -> [3,2]  Hello           I-H-U
+[3,3] -> [3,3]  Hello           I-H-U
+[3,2] -> [3,2]  I-H-U           Process
+[3,3] -> [3,3]  I-H-U           Process
+[3,3] -> [3,3]  Poll            Update
+[3,3] -> [3,3]  Update          Process
+[3,*] -> [1,*]  Start           Request/r1
+[3,*] -> [4,*]  Stop            Cease/t1
+[3,1] -> [3,1]  t1              Hello/t1
+[3,2] -> [3,2]  t1              Hello/t1
+[3,3] -> [3,3]  t1              Hello/t1
+[3,1] -> [3,1]  t2              Poll/t2
+[3,2] -> [3,2]  t2              Poll/t2
+[3,3] -> [3,3]  t2              Poll/t2
+
+[4,1] -> [4,1]  Request         Cease
+[4,*] -> [0,*]  Cease           Cease-ack
+[4,0] -> [0,0]  Cease-ack       Null
+[4,*] -> [0,*]  Stop            Null
+[4,*] -> [4,*]  t1              Cease/t1
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-3-8">この文書で定義した状態機械モデルでは、上の機械のすべての状態が到達可能です。しかし、一部の状態には、たとえば一方の近隣がクラッシュしたときなどの極端な場合にしか到達できません。たとえば、近隣の一方だけがプロトコルを開始・終了し、どちらもクラッシュしないという一般的な場合には、すべての状態に到達できるわけではありません。以下は、この場合に到達できる状態を示す行列です。ここでは、プロトコルを開始・終了する近隣をアクティブゲートウェイ、もう一方をパッシブゲートウェイと呼びます。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-3-9"><![CDATA[
+                                Passive Gateway
+Active     0 Idle      1 Aqsn      2 Down      3 Up        4 Cease
+Gateway   +-----------+-----------+-----------+-----------+-----------+
+0 Idle    |stable     |           |           |           |unstable   |
+1 Aqsn    |unstable   |unstable   |unstable   |unstable   |unstable   |
+2 Down    |           |           |stable     |unstable   |           |
+3 Up      |           |           |unstable   |stable     |           |
+4 Cease   |unstable   |unstable   |unstable   |unstable   |unstable   |
+          +-----------+-----------+-----------+-----------+-----------+
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-3-10">上の行列で、空欄は到達できない状態を表し、unstableと記された欄は、たとえばRequestメッセージやHelloメッセージの再送のために長くは続かない一時的な状態を表します。</t>
+    </section>
+  </middle>
+</rfc>

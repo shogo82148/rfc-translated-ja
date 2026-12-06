@@ -1,0 +1,1525 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" number="908" symRefs="true" tocDepth="3" tocInclude="true" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc908" rel="alternate"/>
+  <front>
+    <title>Reliable Data Protocol</title>
+    <seriesInfo name="RFC" value="908" stream="IETF"/>
+    <author fullname="David Velten" initials="D." surname="Velten">
+      <organization showOnFrontPage="true">BBN Communications Corporation</organization>
+      <address/>
+    </author>
+    <author fullname="Robert Hinden" initials="R." surname="Hinden">
+      <organization showOnFrontPage="true">BBN Communications Corporation</organization>
+      <address/>
+    </author>
+    <author fullname="Jack Sax" initials="J." surname="Sax">
+      <organization showOnFrontPage="true">BBN Communications Corporation</organization>
+      <address/>
+    </author>
+    <date year="1984" month="July"/>
+    <abstract pn="section-abstract">
+    </abstract>
+    <boilerplate>
+      <section anchor="status-of-memo" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.1">
+        <name slugifiedName="name-status-of-this-memo">このメモのステータス</name>
+        <t indent="0" pn="section-boilerplate.1.1">このRFCは、ARPAインターネットコミュニティーのためのプロトコルを提案し、改善のための議論と提案を求めるものです。このメモの配布は無制限です。</t>
+      </section>
+    </boilerplate>
+  </front>
+  <middle>
+    <section anchor="introduction" numbered="true" removeInRFC="false" toc="include" pn="section-1">
+      <name slugifiedName="name-introduction">はじめに</name>
+      <t indent="0" pn="section-1-1">Reliable Data Protocol（RDP）は、リモートローディングやデバッグなどのパケットベースのアプリケーションに、信頼性のあるデータトランスポートサービスを提供するために設計されています。このプロトコルは、実装が簡単でありながら、伝送遅延が長く、メッセージセグメントの喪失や順序どおりでない配送が起こりうる環境でも効率的であることを意図しています。</t>
+      <t indent="0" pn="section-1-2">このプロトコルはリモートローディングやデバッグなどのアプリケーションを念頭に置いて設計されましたが、コンピューターメール、ファイル転送、トランザクション処理など、信頼性のあるメッセージサービスを必要とするほかのアプリケーションにも適しているかもしれません。</t>
+      <t indent="0" pn="section-1-3">使われている概念の一部は、さまざまな情報源から得たものです。著者らは、Eric Rosen、Rob Gurwitz、Jack Havertyの功績を認めるとともに、Jon Postelが編集した「RFC-793, The Transmission Control Protocol」から素材を借用したことを記しておきます。チェックサムのアルゴリズムについてはJohn Linnに感謝します。</t>
+    </section>
+    <section anchor="general-description" numbered="true" removeInRFC="false" toc="include" pn="section-2">
+      <name slugifiedName="name-general-description">概要</name>
+      <section anchor="motivation" numbered="true" removeInRFC="false" toc="include" pn="section-2.1">
+        <name slugifiedName="name-motivation">動機</name>
+        <t indent="0" pn="section-2.1-1">RDPは、ローディング/ダンプやリモートデバッグなどのホストの監視・制御アプリケーションのために、データの一括転送を効率的にサポートするように設計されたトランスポートプロトコルです。動作を効率的にし、サイズを小さくするために、必要なサービスだけを提供しようとしています。プロトコルを設計する前に、意図するアプリケーションの要件を満たすには最低限どのようなトランスポート機能の組み合わせが必要かを検討する必要がありました。</t>
+        <t indent="0" pn="section-2.1-2">そのようなトランスポートプロトコルの要件を次に挙げます。</t>
+        <ul spacing="normal" bare="false" empty="false" indent="3" pn="section-2.1-3">
+          <li pn="section-2.1-3.1">パケットの信頼性のある配送が必要です。メモリーイメージをロードまたはダンプするときには、すべてのメモリーセグメントが配送されなければなりません。メモリーイメージに「穴」が残ることは許されません。しかし、インターネット環境はパケットが損傷したり失われたりしうる、喪失の多い環境です。そのため、肯定確認応答と再送の仕組みがプロトコルの必須の構成要素になります。</li>
+          <li pn="section-2.1-3.2">インターネット上でメモリーイメージをロードしたりダンプしたりすることには、遅延が長くなりうる喪失の多いネットワーク上での大量のデータの一括転送が伴うため、プロトコルはデータを効率的に移動させなければなりません。特に、セグメントの不要な再送は避けるべきです。1つのセグメントが失われても後続のセグメントが正しく受信された場合、プロトコルはすべてのセグメントの再送を要求すべきではありません。</li>
+          <li pn="section-2.1-3.3">ローディングとダンプは、最終的にすべてのセグメントが配送される限り、セグメントの順序どおりの配送を必ずしも必要としないアプリケーションです。そのため、プロトコルが順序どおりの配送を強制する必要はありません。この種のアプリケーションでは、セグメントは到着した順序で配送してかまいません。</li>
+          <li pn="section-2.1-3.4">しかし、アプリケーションによっては、次のデータを送る前に、あるデータが配送されたことを知る必要があるかもしれません。たとえば、デバッガーは、ホストのメモリーイメージにブレークポイントを挿入するコマンドが配送されたことを知ってから、「proceed」コマンドを送りたいでしょう。それらのセグメントが順序どおりに到着しなければ、意図した結果は得られません。プロトコルは、コネクションがセグメントをシーケンス番号の順に配送しなければならないことを、ユーザーが任意で指定できるようにすべきです。</li>
+          <li pn="section-2.1-3.5">ローディング/ダンプとデバッグのアプリケーションは明確に定義されており、転送するデータを容易にパケット化できます。複雑なバイトストリーム転送の仕組みは必要ありません。</li>
+          </ul>
+        <t indent="0" pn="section-2.1-4">データの一括転送と信頼性のある配送という要件を両立させるには、シーケンス番号を同期させるためにスリーウェイハンドシェイクを使う、コネクション指向のプロトコルを設計する必要があります。このプロトコルは複雑さの点でTCPに近づいているように見えますが、それならなぜ実際にはTCPが選ばれなかったのでしょうか。その答えは、TCPにはこれらのアプリケーションにとっていくつかの欠点があるからです。特に、次のような点です。</t>
+        <ul spacing="normal" bare="false" empty="false" indent="3" pn="section-2.1-5">
+          <li pn="section-2.1-5.1">TCPは、通信する2者の間でバイトのストリームを転送することをサポートする、より汎用的な環境を指向しています。TCPは、通信のやり取りにおいてデータの明らかな区切りがない環境に最も適しています。TCPの実装を開発する際の困難の多くは、この汎用的なバイトストリーム転送をサポートすることの複雑さに起因しており、したがって別のプロトコルを使えば、かなりの複雑さを避けることができます。これは実装上の考慮事項であるだけでなく、効率の問題でもあります。</li>
+          <li pn="section-2.1-5.2">TCPでは、先行するすべてのバイトが確認応答されるまであるバイトを確認応答できないため、しばしばデータの不要な再送を強いられます。したがって、TCPは上に述べた要件のもう1つを満たしません。</li>
+          <li pn="section-2.1-5.3">TCPは、アプリケーションにデータを順序どおりに配送します。アプリケーションがそのような順序どおりの配送を必要としない場合、それを提供するために大量の資源が浪費されます。たとえば、より前のシーケンス番号を持つセグメントが到着するまで、データをバッファリングするためにバッファーが占有されることがあります。プロトコルは、セグメントの順序付けに関する自らの都合をアプリケーションに押しつけるべきではありません。</li>
+          </ul>
+        <t indent="0" pn="section-2.1-6">RDPは、TCPよりもはるかに単純な機能の組み合わせをサポートします。RDPのフロー制御、バッファリング、コネクション管理の方式は、かなり単純で複雑さも少なくなっています。目標は、簡単かつ効率的に実装でき、さまざまなアプリケーションに役立つプロトコルです。</t>
+        <t indent="0" pn="section-2.1-7">特定の実装のサイズをさらに小さくするために、RDPの機能をサブセット化することもできます。たとえば、別のホストからのダウンロードを必要とするターゲットプロセッサーは、受動的なOpen機能と単一のコネクションだけをサポートするRDPモジュールを実装するかもしれません。また、そのモジュールは順序外の確認応答を実装しないことを選択するかもしれません。</t>
+      </section>
+      <section anchor="relation-to-other-protocols" numbered="true" removeInRFC="false" toc="include" pn="section-2.2">
+        <name slugifiedName="name-relation-to-other-protocols">他のプロトコルとの関係</name>
+        <t indent="0" pn="section-2.2-1">RDPは、階層化されたインターネットプロトコル環境に収まるトランスポートプロトコルです。図1は、プロトコル階層におけるRDPの位置を示しています。</t>
+        <figure align="left" suppress-title="false" pn="figure-1">
+          <name slugifiedName="name-relation-to-other-protocols">他のプロトコルとの関係</name>
+          <artwork name="" type="" align="left" alt="" pn="section-2.2-2.1"><![CDATA[
++------+   +-----+     +-----+      +------+
+|TELNET|   | FTP |     |Debug|  ... |Loader|  Application Layer
++------+   +-----+     +-----+      +------+
+   |          |           |             |
+   +-----+----+           +------+------+
+         |                       |
+      +------+               +-------+
+      |  TCP |               |  RDP  |        Transport Layer
+      +------+               +-------+
+         |                     |
++--------------------------------+
+| Internet Protocol & ICMP       |            Internetwork Layer
++--------------------------------+
+                       |
+             +-------------------------+
+             | Network Access Protocol |      Network Layer
+             +-------------------------+
+]]></artwork>
+        </figure>
+        <t indent="0" pn="section-2.2-3">RDPは、アプリケーション層に信頼性のあるメッセージトランスポートサービスを提供します。ユーザーとRDPの間のインターフェイスは、メッセージを単位としてデータを転送します。インターネット環境で実装する場合、RDPはインターネットプロトコル（IP）の上に階層化され、IPはRDPに信頼性のないデータグラムサービスを提供します。データはセグメントの形でRDP/IPインターフェイスを越えて受け渡されます。RDPは、標準のIPインターフェイスのプリミティブを使って、RDPセグメントをIPデータグラムとして送受信します。インターネットレベルでは、IPはネットワーク層とデータグラムをやり取りします。インターネットパケットには、データグラム全体が含まれることも、データグラムのフラグメントが含まれることもあります。</t>
+        <figure align="left" suppress-title="false" pn="figure-2">
+          <name slugifiedName="name-form-of-data-exchange-between-layers">層間のデータ交換の形</name>
+          <artwork name="" type="" align="left" alt="" pn="section-2.2-4.1"><![CDATA[
+                                                 #        %
+                                                   ?  *     !
+                                                          @  )
++------+         +-----+         +----+          $  =   ^   +
+|      |Messages |     |Segments |    | Datagrams   *
+| User |<------->| RDP |<------->| IP |<------->    Internet
+|      |         |     |         |    |          ,            ?
++------+         +-----+         +----+               !    )
+                                                   *   %     $
+                                                 @    ^   !
+]]></artwork>
+        </figure>
+        <t indent="0" pn="section-2.2-5">インターネットワークのサービスが必要でない場合は、IP層なしでRDPを使えるはずです。カプセル化するプロトコルが、アドレス指定やプロトコルの多重分離などの必要な情報をRDPに提供する限り、さまざまなプロトコルの上にRDPを階層化して動作させることができるはずです。</t>
+      </section>
+    </section>
+    <section anchor="protocol-operation" numbered="true" removeInRFC="false" toc="include" pn="section-3">
+      <name slugifiedName="name-protocol-operation">プロトコルの動作</name>
+      <section anchor="protocol-service-objectives" numbered="true" removeInRFC="false" toc="include" pn="section-3.1">
+        <name slugifiedName="name-protocol-service-objectives">プロトコルのサービスの目標</name>
+        <t indent="0" pn="section-3.1-1">RDPプロトコルには、次の目標があります。</t>
+        <ul spacing="normal" bare="false" empty="false" indent="3" pn="section-3.1-2">
+          <li pn="section-3.1-2.1">RDPは、各トランスポートコネクションの2つのポートの間に全二重の通信チャネルを提供します。</li>
+          <li pn="section-3.1-2.2">RDPは、すべてのユーザーメッセージを確実に配送しようと試み、メッセージを配送できない場合はユーザーに失敗を報告します。RDPは、IPのデータグラムサービスを拡張して、信頼性のある配送を含めます。</li>
+          <li pn="section-3.1-2.3">RDPは、損傷したセグメントと重複したセグメントをすべて検出して破棄しようと試みます。この目標を達成するために、各セグメントヘッダーのチェックサムとシーケンス番号を使います。</li>
+          <li pn="section-3.1-2.4">RDPは、省略可能な機能として、セグメントの順序どおりの配送を提供します。セグメントの順序どおりの配送は、コネクションを確立するときに指定しなければなりません。</li>
+          <li pn="section-3.1-2.5">RDPは、順序外で受信したセグメントを、到着した時点で確認応答します。これにより、送信側の資源が解放されます。</li>
+          </ul>
+      </section>
+      <section anchor="rdp-connection-management" numbered="true" removeInRFC="false" toc="include" pn="section-3.2">
+        <name slugifiedName="name-rdp-connection-management">RDPのコネクション管理</name>
+        <t indent="0" pn="section-3.2-1">RDPはコネクション指向のプロトコルであり、各コネクションは2つのプロセス間の全二重の通信チャネルとして機能します。送信者からのセグメントは、宛先ホスト上のポートに向けられます。RDPヘッダー内の8ビットの送信元ポート識別子と宛先ポート識別子の2つを、ネットワークの送信元アドレスと宛先アドレスと組み合わせて使い、各コネクションを一意に識別します。</t>
+        <section anchor="opening-a-connection" numbered="true" removeInRFC="false" toc="include" pn="section-3.2.1">
+          <name slugifiedName="name-opening-a-connection">コネクションのオープン</name>
+          <t indent="0" pn="section-3.2.1-1">コネクションはOpenリクエストを発行することによってオープンされます。Openリクエストは能動的なものと受動的なもののどちらでもかまいません。受動的なOpenリクエストはRDPをListen状態にし、その間RDPは、リモートサイトからのコネクションをオープンするリクエストを受動的に待ち受けます。能動的なOpenリクエストは、リモートサイトの指定されたポートとのコネクションを確立しようとします。</t>
+          <t indent="0" pn="section-3.2.1-2">能動的なOpenリクエストでは、特定のリモートポートとホストアドレスをリクエストとともに指定する必要があります。受動的なOpenでは、特定のリモートポートとネットワークアドレスを任意で指定することも、誰からのオープンでも受け入れることを指定することもできます。特定のリモートポートとホストアドレスが指定された場合、到着したコネクションのオープンのリクエストは、指定されたリモートポートとアドレスに完全に一致しなければなりません。</t>
+        </section>
+        <section anchor="ports" numbered="true" removeInRFC="false" toc="include" pn="section-3.2.2">
+          <name slugifiedName="name-ports">ポート</name>
+          <t indent="0" pn="section-3.2.2-1">有効なポート番号の範囲は1から255（10進数）です。ポートには「ウェルノウン」ポートと「割り当て可能な」ポートの2種類があります。ウェルノウンポートは1から63（10進数）の範囲の番号を持ち、割り当て可能なポートには64から255の範囲の番号が与えられます。</t>
+          <t indent="0" pn="section-3.2.2-2">ユーザーは、能動的なOpenリクエストを発行するとき、リモートホストとポートの両方を指定しなければならず、ローカルポートを任意で指定できます。ローカルポートが指定されなかった場合、RDPは割り当て可能なポートの範囲から未使用のポートを選択します。受動的なOpenリクエストを発行するとき、ユーザーはローカルポート番号を指定しなければなりません。一般に、この場合のローカルポートはウェルノウンポートになります。</t>
+        </section>
+        <section anchor="connection-states" numbered="true" removeInRFC="false" toc="include" pn="section-3.2.3">
+          <name slugifiedName="name-connection-states">コネクションの状態</name>
+          <t indent="0" pn="section-3.2.3-1">RDPコネクションは、その存続期間中に一連の状態を経て進行します。状態は図3に示し、以下で個別に説明します。図3では、箱はRDPのFSMの状態を表し、弧は状態の変化を表します。各弧には、状態の変化を引き起こすイベントと、その結果の出力が注記されています。</t>
+          <dl newline="true" spacing="normal" indent="3" pn="section-3.2.3-2">
+            <dt pn="section-3.2.3-2.1">CLOSED</dt>
+            <dd pn="section-3.2.3-2.2">
+                <t indent="0" pn="section-3.2.3-2.2.1">CLOSED状態は、コネクションが存在せず、コネクションレコードも割り当てられていないときに存在します。</t>
+              </dd>
+            <dt pn="section-3.2.3-2.3">LISTEN</dt>
+            <dd pn="section-3.2.3-2.4">
+                <t indent="0" pn="section-3.2.3-2.4.1">LISTEN状態には、受動的なOpenリクエストが処理された後に入ります。コネクションレコードが割り当てられ、RDPはリモートサイトからのコネクションを確立する能動的なリクエストを待ちます。</t>
+              </dd>
+            <dt pn="section-3.2.3-2.5">SYN-SENT</dt>
+            <dd pn="section-3.2.3-2.6">
+                <t indent="0" pn="section-3.2.3-2.6.1">SYN-SENT状態には、能動的なOpenリクエストを処理した後に入ります。コネクションレコードが割り当てられ、初期シーケンス番号が生成され、SYNセグメントがリモートサイトに送信されます。その後RDPは、Openリクエストに対する確認応答をSYN-SENT状態で待ちます。</t>
+              </dd>
+            <dt pn="section-3.2.3-2.7">SYN-RCVD</dt>
+            <dd pn="section-3.2.3-2.8">
+                <t indent="0" pn="section-3.2.3-2.8.1">SYN-RCVD状態には、LISTEN状態とSYN-SENT状態のどちらからでも到達できます。コネクションを要求するSYNセグメントをリモートホストから受信したとき、LISTEN状態からSYN-RCVDに到達します。これに応答して、ローカルのRDPは、自分の側のコネクションのための初期シーケンス番号を生成し、そのシーケンス番号とSYNセグメントに対する確認応答をリモートサイトに送信します。その後、確認応答を待ちます。</t>
+                <t indent="0" pn="section-3.2.3-2.8.2">ローカルのRDPがリモートホストに送ったSYNセグメントに対する確認応答を伴わずに、そのリモートホストからSYNセグメントを受信したとき、SYN-SENT状態からSYN-RCVD状態に到達します。この状況は、コネクションを同時にオープンしようとして、SYNセグメントが伝送中にすれ違うことによって起こります。このときの動作は、同じシーケンス番号でSYNセグメントを繰り返し送ることですが、今度はOpenリクエストの受け入れを示すために、リモートホストのSYNセグメントに対するACKを含めます。</t>
+              </dd>
+            </dl>
+          <figure align="left" suppress-title="false" pn="figure-3">
+            <name slugifiedName="name-rdp-connection-state-diagram">RDPのコネクション状態遷移図</name>
+            <artwork name="" type="" align="left" alt="" pn="section-3.2.3-3.1"><![CDATA[
+                        +------------+
+         Passive Open   |            |<-------------------------+
+       +----------------|   CLOSED   |                          |
+       |   Request      |            |---------------+          |
+       V                +------------+               |          |
++------------+                                       |          |
+|            |                                       |          |
+|   LISTEN   |                                       |          |
+|            |                                       |          |
++------------+                                       |          |
+       |                                   Active    |          |
+       |  rcv SYN                       Open Request |          |
+       | -----------                    ------------ |          |
+       | snd SYN,ACK                      snd SYN    |          |
+       V                   rcv SYN                   V          |
++------------+          -----------           +------------+    |
+|            |          snd SYN,ACK           |            |    |
+|  SYN-RCVD  |<-------------------------------|  SYN-SENT  |    |
+|            |                                |            |    |
++------------+                                +------------+    |
+       |  rcv ACK                       rcv SYN,ACK  |          |
+       | ----------                    ------------- |          |
+       |    xxx         +------------+    snd ACK    |          |
+       |                |            |               |          |
+       +--------------->|    OPEN    |<--------------+          |
+                        |            |                          |
+                        +------------+                          |
+                    rcv RST   |   Close request                 |
+                  ----------- |  ---------------                |
+                      xxx     |     snd RST                     |
+                              V                                 |
+                        +------------+                          |
+                        |            |                          |
+                        | CLOSE-WAIT |--------------------------+
+                        |            |  After a Delay
+                        +------------+
+]]></artwork>
+          </figure>
+          <dl newline="true" spacing="normal" indent="3" pn="section-3.2.3-4">
+            <dt pn="section-3.2.3-4.1">OPEN</dt>
+            <dd pn="section-3.2.3-4.2">
+                <t indent="0" pn="section-3.2.3-4.2.1">OPEN状態は、コネクションの両側の間で状態情報の交換が成功して、コネクションが確立されたときに存在します。両側は、初期シーケンス番号、最大セグメントサイズ、未処理のままにしておける確認応答されていないセグメントの最大数などのデータを交換し、受け取っています。Open状態では、コネクションの両者の間でデータを送信できます。</t>
+              </dd>
+            <dt pn="section-3.2.3-4.3">CLOSE-WAIT</dt>
+            <dd pn="section-3.2.3-4.4">
+                <t indent="0" pn="section-3.2.3-4.4.1">CLOSE-WAIT状態には、Closeリクエストか、リモートサイトからのRSTセグメントの受信のどちらかから入ります。RDPはRSTセグメントを送信済みであり、コネクション上の活動が完了するまでの遅延期間を待っています。</t>
+              </dd>
+            </dl>
+        </section>
+        <section anchor="connection-record" numbered="true" removeInRFC="false" toc="include" pn="section-3.2.4">
+          <name slugifiedName="name-connection-record">コネクションレコード</name>
+          <t indent="0" pn="section-3.2.4-1">コネクションの状態を定義する変数は、コネクションごとに管理されるコネクションレコードに格納されます。以下では、典型的なRDPのコネクションレコードに格納されるであろう変数のいくつかを説明します。これは実装の仕様を意図したものではなく、完全な説明でもありません。コネクションレコードのフィールドのいくつかに名前を付けて説明する目的は、RDPプロトコルの動作、特にイベント処理の説明を簡単にすることです。</t>
+          <t indent="0" pn="section-3.2.4-2">コネクションレコードのフィールドとその説明を次に示します。</t>
+          <dl newline="true" spacing="normal" indent="3" pn="section-3.2.4-3">
+            <dt pn="section-3.2.4-3.1">STATE</dt>
+            <dd pn="section-3.2.4-3.2">
+                <t indent="0" pn="section-3.2.4-3.2.1">コネクションの現在の状態です。有効な値は、OPEN、LISTEN、CLOSED、SYN-SENT、SYN-RCVD、CLOSE-WAITです。</t>
+              </dd>
+            </dl>
+          <t indent="0" pn="section-3.2.4-4">送信シーケンス番号の変数:</t>
+          <dl newline="true" spacing="normal" indent="3" pn="section-3.2.4-5">
+            <dt pn="section-3.2.4-5.1">SND.NXT</dt>
+            <dd pn="section-3.2.4-5.2">
+                <t indent="0" pn="section-3.2.4-5.2.1">次に送信するセグメントのシーケンス番号です。</t>
+              </dd>
+            <dt pn="section-3.2.4-5.3">SND.UNA</dt>
+            <dd pn="section-3.2.4-5.4">
+                <t indent="0" pn="section-3.2.4-5.4.1">確認応答されていない最も古いセグメントのシーケンス番号です。</t>
+              </dd>
+            <dt pn="section-3.2.4-5.5">SND.MAX</dt>
+            <dd pn="section-3.2.4-5.6">
+                <t indent="0" pn="section-3.2.4-5.6.1">送信できる未処理の（確認応答されていない）セグメントの最大数です。送信者は、確認応答を受け取らずにこの数を超えるセグメントを送信すべきではありません。</t>
+              </dd>
+            <dt pn="section-3.2.4-5.7">SND.ISS</dt>
+            <dd pn="section-3.2.4-5.8">
+                <t indent="0" pn="section-3.2.4-5.8.1">初期送信シーケンス番号です。これはSYNセグメントで送信されたシーケンス番号です。</t>
+              </dd>
+            </dl>
+          <t indent="0" pn="section-3.2.4-6">受信シーケンス番号の変数:</t>
+          <dl newline="true" spacing="normal" indent="3" pn="section-3.2.4-7">
+            <dt pn="section-3.2.4-7.1">RCV.CUR</dt>
+            <dd pn="section-3.2.4-7.2">
+                <t indent="0" pn="section-3.2.4-7.2.1">正しく、かつ順序どおりに受信された最後のセグメントのシーケンス番号です。</t>
+              </dd>
+            <dt pn="section-3.2.4-7.3">RCV.MAX</dt>
+            <dd pn="section-3.2.4-7.4">
+                <t indent="0" pn="section-3.2.4-7.4.1">このコネクションのためにバッファリングできるセグメントの最大数です。</t>
+              </dd>
+            <dt pn="section-3.2.4-7.5">RCV.IRS</dt>
+            <dd pn="section-3.2.4-7.6">
+                <t indent="0" pn="section-3.2.4-7.6.1">初期受信シーケンス番号です。これは、このコネクションを確立したSYNセグメントのシーケンス番号です。</t>
+              </dd>
+            <dt pn="section-3.2.4-7.7">RCVDSEQNO[n]</dt>
+            <dd pn="section-3.2.4-7.8">
+                <t indent="0" pn="section-3.2.4-7.8.1">順序外で受信され、確認応答されたセグメントのシーケンス番号の配列です。</t>
+              </dd>
+            </dl>
+          <t indent="0" pn="section-3.2.4-8">その他の変数:</t>
+          <dl newline="true" spacing="normal" indent="3" pn="section-3.2.4-9">
+            <dt pn="section-3.2.4-9.1">CLOSEWAIT</dt>
+            <dd pn="section-3.2.4-9.2">
+                <t indent="0" pn="section-3.2.4-9.2.1">CLOSE-WAIT状態のタイムアウトを計るために使うタイマーです。</t>
+              </dd>
+            <dt pn="section-3.2.4-9.3">SBUF.MAX</dt>
+            <dd pn="section-3.2.4-9.4">
+                <t indent="0" pn="section-3.2.4-9.4.1">正当に送信できる最大のセグメント（オクテット単位）です。この変数は、コネクションの確立時に外部ホストがSYNセグメントで指定します。</t>
+              </dd>
+            <dt pn="section-3.2.4-9.5">RBUF.MAX</dt>
+            <dd pn="section-3.2.4-9.6">
+                <t indent="0" pn="section-3.2.4-9.6.1">受信できる最大のセグメント（オクテット単位）です。この変数は、コネクションをオープンするときにユーザーが指定します。この変数はSYNセグメントで外部ホストに送られます。</t>
+              </dd>
+            </dl>
+          <t indent="0" pn="section-3.2.4-10">現在のセグメントからの変数:</t>
+          <dl newline="true" spacing="normal" indent="3" pn="section-3.2.4-11">
+            <dt pn="section-3.2.4-11.1">SEG.SEQ</dt>
+            <dd pn="section-3.2.4-11.2">
+                <t indent="0" pn="section-3.2.4-11.2.1">現在処理中のセグメントのシーケンス番号です。</t>
+              </dd>
+            <dt pn="section-3.2.4-11.3">SEG.ACK</dt>
+            <dd pn="section-3.2.4-11.4">
+                <t indent="0" pn="section-3.2.4-11.4.1">現在処理中のセグメント内の確認応答シーケンス番号です。</t>
+              </dd>
+            <dt pn="section-3.2.4-11.5">SEG.MAX</dt>
+            <dd pn="section-3.2.4-11.6">
+                <t indent="0" pn="section-3.2.4-11.6.1">コネクションを確立したSYNセグメントで指定された、受信者が保持する意思のある未処理のセグメントの最大数です。</t>
+              </dd>
+            <dt pn="section-3.2.4-11.7">SEG.BMAX</dt>
+            <dd pn="section-3.2.4-11.8">
+                <t indent="0" pn="section-3.2.4-11.8.1">コネクションを確立したSYNセグメントで指定された、コネクション上で外部ホストが受け入れる最大セグメントサイズ（オクテット単位）です。</t>
+              </dd>
+            </dl>
+        </section>
+        <section anchor="closing-a-connection" numbered="true" removeInRFC="false" toc="include" pn="section-3.2.5">
+          <name slugifiedName="name-closing-a-connection">コネクションのクローズ</name>
+          <t indent="0" pn="section-3.2.5-1">コネクションのクローズは、ユーザープロセスからのCloseリクエストか、コネクションの相手側からのRSTセグメントの受信によって開始できます。Closeリクエストの場合、RDPはコネクションの相手側にRSTセグメントを送信し、その後一定期間CLOSE-WAIT状態に入ります。CLOSE-WAIT状態の間、RDPはコネクションの相手側から受信したセグメントを破棄します。タイムアウト期間が満了すると、コネクションレコードの割り当てが解除され、コネクションは存在しなくなります。この単純なコネクションのクローズ機能では、ユーザーは、コネクションのクローズを要求する前に、すべてのデータが確実に配送されたことを確認する必要があります。</t>
+        </section>
+        <section anchor="detecting-an-half-open-connection" numbered="true" removeInRFC="false" toc="include" pn="section-3.2.6">
+          <name slugifiedName="name-detecting-an-half-open-connection">ハーフオープンコネクションの検出</name>
+          <t indent="0" pn="section-3.2.6-1">コネクションの一方の側がクラッシュすると、もう一方の側がアクティブなままコネクションが残されることがあります。この状況をハーフオープンコネクションと呼びます。多くの場合、アクティブな側のRDPは最終的にハーフオープンコネクションを検出してリセットします。ハーフオープンコネクションからの回復の例を、セクション5.7と5.8に2つ示します。回復は通常、ユーザーの活動か、クラッシュしたホストがコネクションを再確立しようとする試みによって達成されます。</t>
+          <t indent="0" pn="section-3.2.6-2">しかし、RDP自身が動作しなければ回復できない場合もあります。たとえば、すべてのコネクションブロックが使用中の場合、切れたコネクションを再確立しようとする試みは拒否されます。この場合、RDPは、コネクションが完全にオープンしていることを検証することによって資源を解放しようとすることがあります。これは、相手側の各RDPにNULセグメントを送信することによって行います。確認応答は、そのコネクションがまだオープンしていて有効であることを示します。</t>
+          <t indent="0" pn="section-3.2.6-3">ネットワークのオーバーヘッドを最小限に抑えるため、コネクションの検証は、デッドロック状態を防ぐために必要なときにだけ行うべきです。検証すべきなのは、非アクティブなコネクションだけです。非アクティブなコネクションとは、確認応答されていない未処理のセグメントがなく、ユーザーの入力キューにも出力キューにもセグメントがなく、一定期間トラフィックがなかったコネクションと定義されます。</t>
+        </section>
+      </section>
+      <section anchor="data-communication" numbered="true" removeInRFC="false" toc="include" pn="section-3.3">
+        <name slugifiedName="name-data-communication">データ通信</name>
+        <t indent="0" pn="section-3.3-1">データは、セグメントの形でRDPコネクションを流れます。Sendリクエストで渡された各ユーザーメッセージは、転送のために単一のRDPセグメントとしてパッケージ化されます。各RDPセグメントは、RDPヘッダーと1オクテット以上のデータとしてパッケージ化されます。RDPは、大きなユーザーメッセージを小さなセグメントに分割して受信側でメッセージを再構築しようとはしません。この点は、ポート間で長さが不定のデータのストリームを転送することをサポートし、受信者が要求するまでデータをバッファリングするTCPのようなバイトストリームプロトコルとは異なります。</t>
+        <t indent="0" pn="section-3.3-2">RDPのレベルでは、送出するセグメントは、作成されるたびにIP層への入力としてキューに入れられます。各セグメントは、外部ホストが確認応答するまで送信側のRDPに保持されます。到着したセグメントは、ユーザーインターフェイスを通じてユーザープロセスへの入力としてキューに入れられます。セグメントは、受信側のRDPに受け入れられた時点で確認応答されます。</t>
+        <t indent="0" pn="section-3.3-3">各コネクションの受信側は、受け入れる最大セグメントサイズを指定します。送信者がそれより大きなセグメントを送信しようとすることはすべて誤りです。Sendリクエストで渡されたバッファーが、そのコネクションで許される最大のセグメントサイズを超えているとRDPが判断した場合、RDPはユーザーにエラーを返します。さらに、到着したセグメントが受け入れ可能な最大のセグメントサイズよりも多くのデータを含んでいる場合、RDPはRSTセグメントでコネクションを中止します。このエラー状態から回復したり、ほかの方法で克服したりする試みは行われません。</t>
+        <t indent="0" pn="section-3.3-4">コネクションにセグメントの順序どおりの配送が必要な場合は、コネクションを確立するときにその要件を示さなければなりません。順序どおりの配送は、Openリクエストを行うときに指定します。その後は、コネクションが存続する間、セグメントの順序どおりの配送が配送モードになります。</t>
+      </section>
+      <section anchor="reliable-communication" numbered="true" removeInRFC="false" toc="include" pn="section-3.4">
+        <name slugifiedName="name-reliable-communication">信頼性のある通信</name>
+        <t indent="0" pn="section-3.4-1">RDPは、いくつかの仕組みによって信頼性のあるメッセージサービスを実装します。これには、セグメントへのシーケンス番号とチェックサムの挿入、セグメントの受信の肯定確認応答、失われたセグメントのタイムアウトと再送が含まれます。</t>
+        <section anchor="segment-sequence-numbers" numbered="true" removeInRFC="false" toc="include" pn="section-3.4.1">
+          <name slugifiedName="name-segment-sequence-numbers">セグメントのシーケンス番号</name>
+          <t indent="0" pn="section-3.4.1-1">データを運ぶ各セグメントは、同じコネクション内のほかのすべてのセグメントの中でそれを一意に識別するシーケンス番号を持ちます。初期シーケンス番号はコネクションがオープンされるときに選ばれ、単調増加するクロックから値を読み取ることによって選択されます。データを含むセグメントが送信されるたびに、シーケンス番号はインクリメントされます。データを含まないセグメントはシーケンス番号をインクリメントしません。ただし、データを含むことのできないSYNセグメントとNULセグメントは例外です。SYNセグメントは、常に一意のシーケンス番号、つまり初期シーケンス番号で送信されます。NULセグメントは、次の有効なシーケンス番号で送信されます。</t>
+        </section>
+        <section anchor="checksums" numbered="true" removeInRFC="false" toc="include" pn="section-3.4.2">
+          <name slugifiedName="name-checksums">チェックサム</name>
+          <t indent="0" pn="section-3.4.2-1">各RDPセグメントには、受信者が損傷したセグメントを検出できるようにするためのチェックサムが含まれます。RDPは、非線形のチェックサムアルゴリズムを使って、32ビット幅のチェックサムを計算します。このアルゴリズムは、4オクテット（32ビット）単位でデータを処理します。チェックサムの対象となる領域には、RDPヘッダーとRDPのデータ領域の両方が含まれます。</t>
+          <t indent="0" pn="section-3.4.2-2">セグメントに含まれるヘッダーとデータのオクテット数が4オクテットの整数倍でない場合、計算のために、最後のオクテットの右側をゼロでパディングして32ビットの量にします。パディングのゼロはセグメントの一部としては送信されません。チェックサムを計算する間、チェックサムフィールド自体はゼロに置き換えられます。実際のアルゴリズムはセクション4.2.1で説明します。</t>
+        </section>
+        <section anchor="positive-acknowledgement-of-segments" numbered="true" removeInRFC="false" toc="include" pn="section-3.4.3">
+          <name slugifiedName="name-positive-acknowledgement-of-segments">セグメントの肯定確認応答</name>
+          <t indent="0" pn="section-3.4.3-1">RDPは、セグメントを配送するために信頼性のないデータグラムサービスしか利用できないことを前提とします。この環境でセグメントの配送を保証するために、RDPはセグメントの肯定確認応答と再送を使います。データを含む各セグメントとSYNセグメントとNULセグメントは、宛先ホストで正しく受信されて受け入れられた時点で確認応答されます。確認応答だけを含むセグメントは確認応答されません。損傷したセグメントは破棄され、確認応答されません。宛先ホストからセグメントに対する確認応答が適時に返ってこない場合、セグメントは再送されます。</t>
+          <t indent="0" pn="section-3.4.3-2">RDPでは2種類の確認応答を使えます。累積確認応答は、指定したシーケンス番号までのすべてのセグメントを確認応答するために使います。この種の確認応答は、RDPヘッダー内の固定長のフィールドを使って送ることができます。具体的には、ACK制御フラグを設定し、最後に確認応答したシーケンス番号をAcknowledgement Numberフィールドに入れます。</t>
+          <t indent="0" pn="section-3.4.3-3">拡張確認応答、つまり非累積確認応答を使うと、受信者は順序外のセグメントを確認応答できます。この種の確認応答は、EACK制御フラグとRDPセグメントヘッダー内の可変長のフィールドを使って送ります。可変長のヘッダーフィールドは、確認応答する順序外のセグメントのシーケンス番号を保持するために使います。</t>
+          <t indent="0" pn="section-3.4.3-4">どの種類の確認応答を使うかは、単にセグメントが到着する順序によって決まります。可能な場合は常に、セグメントは累積確認応答のセグメントを使って確認応答されます。順序外のセグメントだけが拡張確認応答のオプションを使って確認応答されます。</t>
+          <t indent="0" pn="section-3.4.3-5">ユーザープロセスは、コネクションを開始するときに、そのコネクションで使う確認応答の種類を制限することはできません。受信者は、順序外の確認応答を実装しないことを選択してもかまいません。一方、送信者は順序外の確認応答を無視することを選択してもかまいません。</t>
+        </section>
+        <section anchor="retransmission-timeout" numbered="true" removeInRFC="false" toc="include" pn="section-3.4.4">
+          <name slugifiedName="name-retransmission-timeout">再送タイムアウト</name>
+          <t indent="0" pn="section-3.4.4-1">セグメントが伝送中に失われる理由は2つあります。喪失の多い伝送媒体の影響によって失われたり損傷したりする場合と、受信側のRDPによって破棄される場合です。肯定確認応答の方針では、受信者は、セグメントが正しく受信されて受け入れられたときにだけ、そのセグメントを確認応答する必要があります。</t>
+          <t indent="0" pn="section-3.4.4-2">失われたセグメントを検出するために、送信側のRDPは、送信する各セグメントに再送タイマーを使わなければなりません。タイマーは、ネットワークにおけるそのセグメントの伝送時間に近い値に設定されます。セグメントに対する確認応答を受信すると、そのセグメントのタイマーは取り消されます。セグメントに対する確認応答を受信する前にタイマーが満了すると、そのセグメントは再送され、タイマーは再始動されます。</t>
+        </section>
+      </section>
+      <section anchor="flow-control-and-window-management" numbered="true" removeInRFC="false" toc="include" pn="section-3.5">
+        <name slugifiedName="name-flow-control-and-window-management">フロー制御とウィンドウ管理</name>
+        <t indent="0" pn="section-3.5-1">RDPは、送信された確認応答されていないセグメントの数と、許される未処理の（確認応答されていない）セグメントの最大数に基づく、単純なフロー制御の仕組みを採用しています。各RDPコネクションには、コネクションの各側の未処理のセグメントの最大数を含む、フロー制御のパラメーターの組が関連付けられています。これらのパラメーターは、コネクションがOpenリクエストでオープンされるときに指定され、コネクションの各側がそれぞれ自分のパラメーターを指定します。パラメーターは、最初のコネクションのセグメントでホストからホストへ渡されます。</t>
+        <t indent="0" pn="section-3.5-2">これらのパラメーターに指定する値は、RDPがコネクションに割り当てる意思のあるバッファーの量とサイズに基づくべきです。個々のRDPの実装は、自身のバッファリング方式に最適な値にパラメーターを設定できます。これらのパラメーターは、いったん設定されると、コネクションが存続する間変わりません。</t>
+        <t indent="0" pn="section-3.5-3">RDPは、受け入れ可能なセグメントのシーケンス番号について、シーケンス番号ウィンドウの概念を採用しています。ウィンドウの左端は、順序どおりに確認応答された最後のシーケンス番号に1を足した番号です。ウィンドウの右端は、左端に、許される未処理のセグメントの最大数の2倍を足したものに等しくなります。許される未処理のセグメントの最大数とは、送信側のRDPソフトウェアが確認応答を何も受信せずに送信できるセグメントの数です。</t>
+        <t indent="0" pn="section-3.5-4">フロー制御とウィンドウ管理のパラメーターは、次のように使われます。送信側ホストのRDPモジュールは、受信側プロセスが指定したコネクションのセグメント数の上限に達するまでセグメントを送信します。この上限に達すると、送信側のRDPモジュールは、確認応答されたセグメント1つにつき1つの新しいセグメントしか送信できません。</t>
+        <t indent="0" pn="section-3.5-5">受信したセグメントのシーケンス番号が受け入れウィンドウ内にある場合、そのセグメントは確認応答されます。シーケンス番号が左端に等しい（つまり、次に期待されるシーケンス番号である）場合、そのセグメントは累積確認応答（ACK）で確認応答されます。受け入れウィンドウは、両端の値に1を足すことによって調整されます。シーケンス番号が受け入れウィンドウ内にあるものの順序どおりでない場合、そのセグメントは非累積確認応答（EACK）で確認応答されます。ウィンドウは調整されませんが、順序外のセグメントを受信したことが記録されます。</t>
+        <t indent="0" pn="section-3.5-6">セグメントが順序どおりでなく確認応答される場合、送信側のRDPモジュールは受け入れウィンドウを越えて送信してはなりません。これは、1つのセグメントが確認応答されずに、後続のすべてのセグメントが受信されて確認応答された場合に起こりえます。この状態では、ウィンドウの左端は確認応答されていないセグメントのシーケンス番号に固定されます。追加のセグメントが送信されるにつれて、次に送信するセグメントはウィンドウの右端に近づき、最終的にはそれを追い越します。この時点で、確認応答されていないセグメントが確認応答されるまで、新しいセグメントの送信はすべて停止します。</t>
+      </section>
+      <section anchor="user-interface" numbered="true" removeInRFC="false" toc="include" pn="section-3.6">
+        <name slugifiedName="name-user-interface">ユーザーインターフェイス</name>
+        <t indent="0" pn="section-3.6-1">RDPに対するユーザーインターフェイスは実装に依存し、システムコール、関数呼び出し、またはほかの何らかの仕組みを使ってかまいません。以下のリクエストの一覧は、特定の実装を示唆することを意図したものではありません。</t>
+        <dl newline="true" spacing="normal" indent="3" pn="section-3.6-2">
+          <dt pn="section-3.6-2.1">OPENリクエスト</dt>
+          <dd pn="section-3.6-2.2">
+              <t indent="0" pn="section-3.6-2.2.1">コネクションをオープンします。パラメーターには、種類（能動的または受動的）、ローカルポート、リモートポート、リモートホストアドレス、最大セグメントサイズ、確認応答されていないセグメントの最大数、配送モード（順序どおりまたは順序なし）が含まれます。割り当てられたポート番号を含むコネクションIDがユーザーに返されます。</t>
+            </dd>
+          <dt pn="section-3.6-2.3">SENDリクエスト</dt>
+          <dd pn="section-3.6-2.4">
+              <t indent="0" pn="section-3.6-2.4.1">ユーザーメッセージを送信します。パラメーターには、コネクション識別子、バッファーアドレス、データ数が含まれます。</t>
+            </dd>
+          <dt pn="section-3.6-2.5">RECEIVEリクエスト</dt>
+          <dd pn="section-3.6-2.6">
+              <t indent="0" pn="section-3.6-2.6.1">ユーザーメッセージを受信します。パラメーターには、コネクション識別子、バッファーアドレス、データ数が含まれます。</t>
+            </dd>
+          <dt pn="section-3.6-2.7">CLOSEリクエスト</dt>
+          <dd pn="section-3.6-2.8">
+              <t indent="0" pn="section-3.6-2.8.1">指定されたコネクションをクローズします。唯一のパラメーターはコネクション識別子です。</t>
+            </dd>
+          <dt pn="section-3.6-2.9">STATUSリクエスト</dt>
+          <dd pn="section-3.6-2.10">
+              <t indent="0" pn="section-3.6-2.10.1">コネクションのステータスを返します。パラメーターには、コネクション識別子とステータスバッファーのアドレスが含まれます。</t>
+            </dd>
+          </dl>
+      </section>
+      <section anchor="event-processing" numbered="true" removeInRFC="false" toc="include" pn="section-3.7">
+        <name slugifiedName="name-event-processing">イベント処理</name>
+        <t indent="0" pn="section-3.7-1">このセクションでは、イベントを処理するための1つの可能な手順を説明します。特定の実装を示唆することを意図したものではありませんが、実際の実装がこの説明と異なるのは細部だけであるべきで、実質的に大きく異なるべきではありません。発生しうるイベントの種類は次のとおりです。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-3.7-2"><![CDATA[
+USER REQUESTS
+
+      Open
+      Send
+      Receive
+      Close
+      Status
+
+
+ARRIVING SEGMENT
+
+      Segment Arrives
+
+
+TIMEOUTS
+
+      Retransmission Timeout
+      Close-Wait Timeout
+]]></artwork>
+        <t indent="0" pn="section-3.7-3">ユーザーリクエストの処理は、常に呼び出し元へのリターンで終わり、エラー表示が伴うこともあります。エラーレスポンスは文字列として返されます。状況によっては遅延したレスポンスも可能であり、利用可能なイベントまたは疑似割り込みの仕組みによってユーザーに返されます。「シグナル」という用語は、遅延したレスポンスを指すために使います。</t>
+        <t indent="0" pn="section-3.7-4">到着したセグメントの処理は、通常は次の一般的な手順に従います。シーケンス番号の有効性が検査され、有効であればセグメントはキューに入れられ、シーケンス番号の順に処理されます。すべてのイベントについて、状態の変化が指定されていない限り、RDPは同じ状態にとどまります。</t>
+        <section anchor="user-request-events" numbered="true" removeInRFC="false" toc="include" pn="section-3.7.1">
+          <name slugifiedName="name-user-request-events">ユーザーリクエストイベント</name>
+          <t indent="0" pn="section-3.7.1-1">次のシナリオは、ユーザーリクエストの発行によって引き起こされるイベントの処理を示しています。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-3.7.1-2"><![CDATA[
+Open Request
+
+
+  CLOSED STATE
+
+    Create a connection record
+    If none available
+      Return "Error - insufficient resources"
+    Endif
+
+    If passive Open
+      If local port not specified
+        Return "Error - local port not specified"
+      Endif
+      Generate SND.ISS
+      Set SND.NXT = SND.ISS + 1
+          SND.UNA = SND.ISS
+      Fill in SND.MAX, RMAX.BUF from Open parameters
+      Set State = LISTEN
+      Return
+    Endif
+
+
+    If active Open
+      If remote port not specified
+        Return "Error - remote port not specified"
+      Endif
+      Generate SND.ISS
+      Set SND.NXT = SND.ISS + 1
+          SND.UNA = SND.ISS
+      Fill in SND.MAX, RMAX.BUF from Open parameters
+      If local port not specified
+        Allocate a local port
+      Endif
+      Send <SEQ=SND.ISS><MAX=SND.MAX><MAXBUF=RMAX.BUF><SYN>
+      Set State = SYN-SENT
+      Return (local port, connection identifier)
+    Endif
+
+
+
+  LISTEN STATE
+  SYN-SENT STATE
+  SYN-RCVD STATE
+  OPEN STATE
+  CLOSE-WAIT STATE
+
+    Return "Error - connection already open"
+]]></artwork>
+          <artwork name="" type="" align="left" alt="" pn="section-3.7.1-3"><![CDATA[
+Close Request
+
+  OPEN STATE
+
+    Send <SEQ=SND.NXT><RST>
+    Set State = CLOSE-WAIT
+    Start TIMWAIT Timer
+    Return
+
+  LISTEN STATE
+
+    Set State = CLOSED
+    Deallocate connection record
+    Return
+
+  SYN-RCVD STATE
+  SYN-SENT STATE
+
+    Send <SEQ=SND.NXT><RST>
+    Set State = CLOSED
+    Return
+
+
+  CLOSE-WAIT STATE
+
+    Return "Error - connection closing"
+
+  CLOSE STATE
+
+    Return "Error - connection not open"
+]]></artwork>
+          <artwork name="" type="" align="left" alt="" pn="section-3.7.1-4"><![CDATA[
+Receive Request
+
+  OPEN STATE
+
+    If Data is pending
+      Return with data
+     else
+      Return with "no data" indication
+    Endif
+
+  LISTEN STATE
+  SYN-RCVD STATE
+  SYN-SENT STATE
+
+    Return with "no data" indication
+
+  CLOSE STATE
+  CLOSE-WAIT STATE
+
+    Return "Error - connection not open"
+]]></artwork>
+          <artwork name="" type="" align="left" alt="" pn="section-3.7.1-5"><![CDATA[
+Send Request
+
+  OPEN STATE
+
+    If SND.NXT < SND.UNA + SND.MAX
+      Send <SEQ=SND.NXT><ACK=RCV.CUR><ACK><Data>
+      Set SND.NXT = SND.NXT + 1
+      Return
+     else
+      Return "Error - insufficient resources to send data"
+    Endif
+
+
+  LISTEN STATE
+  SYN-RCVD STATE
+  SYN-SENT STATE
+  CLOSE STATE
+  CLOSE-WAIT STATE
+
+    Return "Error - connection not open"
+]]></artwork>
+          <artwork name="" type="" align="left" alt="" pn="section-3.7.1-6"><![CDATA[
+Status Request
+
+  Return with:
+
+
+
+    State of connection (OPEN, LISTEN, etc.)
+    Number of segments unacknowledged
+    Number of segments received not given to user
+    Maximum segment size for the send side of the connection
+    Maximum segment size for the receive side of the connection
+]]></artwork>
+        </section>
+        <section anchor="segment-arrival-events" numbered="true" removeInRFC="false" toc="include" pn="section-3.7.2">
+          <name slugifiedName="name-segment-arrival-events">セグメント到着イベント</name>
+          <t indent="0" pn="section-3.7.2-1">次のシナリオは、リモートホストからのRDPセグメントの到着によって引き起こされるイベントの処理を説明します。セグメントは、そのコネクションレコードに関連付けられたローカルポート宛てであったと仮定します。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-3.7.2-2"><![CDATA[
+If State = CLOSED
+
+  If RST set
+    Discard segment
+    Return
+  Endif
+
+  If ACK or NUL set
+     Send <SEQ=SEG.ACK + 1><RST>
+     Discard segment
+     Return
+   else
+     Send <SEQ=0><RST><ACK=RCV.CUR><ACK>
+     Discard segment
+     Return
+  Endif
+
+Endif
+]]></artwork>
+          <artwork name="" type="" align="left" alt="" pn="section-3.7.2-3"><![CDATA[
+If State = CLOSE-WAIT
+  If RST set
+     Set State = CLOSED
+     Discard segment
+     Cancel TIMWAIT timer
+     Deallocate connection record
+   else
+     Discard segment
+  Endif
+  Return
+Endif
+]]></artwork>
+          <artwork name="" type="" align="left" alt="" pn="section-3.7.2-4"><![CDATA[
+If State = LISTEN
+
+  If RST set
+    Discard the segment
+    Return
+  Endif
+
+  If ACK or NUL set
+    Send <SEQ=SEG.ACK + 1><RST>
+    Return
+  Endif
+
+  If SYN set
+    Set RCV.CUR = SEG.SEQ
+        RCV.IRS = SEG.SEQ
+        SND.MAX = SEG.MAX
+        SBUF.MAX = SEG.BMAX
+    Send <SEQ=SND.ISS><ACK=RCV.CUR><MAX=RCV.MAX><BUFMAX=RBUF.MAX>
+         <ACK><SYN>
+    Set State = SYN-RCVD
+    Return
+  Endif
+
+  If anything else (should never get here)
+    Discard segment
+    Return
+  Endif
+Endif
+]]></artwork>
+          <artwork name="" type="" align="left" alt="" pn="section-3.7.2-5"><![CDATA[
+If State = SYN-SENT
+
+  If ACK set
+    If RST clear and SEG.ACK != SND.ISS
+      Send <SEQ=SEG.ACK + 1><RST>
+    Endif
+    Discard segment; Return
+  Endif
+
+  If RST set
+    If ACK set
+      Signal "Connection Refused"
+      Set State =  CLOSED
+      Deallocate connection record
+    Endif
+    Discard segment
+    Return
+  Endif
+
+
+
+
+  If SYN set
+    Set RCV.CUR = SEG.SEQ
+        RCV.IRS = SEG.SEQ
+        SND.MAX = SEG.MAX
+        RBUF.MAX = SEG.BMAX
+    If ACK set
+      Set SND.UNA = SEG.ACK
+      State = OPEN
+      Send <SEQ=SND.NXT><ACK=RCV.CUR><ACK>
+     else
+      Set State = SYN-RCVD
+      Send <SEQ=SND.ISS><ACK=RCV.CUR><MAX=RCV.MAX><BUFMAX=RBUF.MAX>
+             <SYN><ACK>
+    Endif
+    Return
+  Endif
+
+  If anything else
+    Discard segment
+    Return
+  Endif
+Endif
+]]></artwork>
+          <artwork name="" type="" align="left" alt="" pn="section-3.7.2-6"><![CDATA[
+If State = SYN-RCVD
+
+  If RCV.IRS < SEG.SEQ =< RCV.CUR + (RCV.MAX * 2)
+    Segment sequence number acceptable
+   else
+    Send <SEQ=SND.NXT><ACK=RCV.CUR><ACK>
+    Discard segment
+    Return
+  Endif
+
+
+  If RST set
+    If passive Open
+       Set State = LISTEN
+    else
+       Set State = CLOSED
+       Signal "Connection Refused"
+       Discard segment
+       Deallocate connection record
+    Endif
+    Return
+  Endif
+
+
+
+  If SYN set
+    Send <SEQ=SEG.ACK + 1><RST>
+    Set State = CLOSED
+    Signal "Connection Reset"
+    Discard segment
+    Deallocate connection record
+    Return
+  Endif
+
+  If EACK set
+     Send <SEQ=SEG.ACK + 1><RST>
+     Discard segment
+     Return
+  Endif
+
+  If ACK set
+    If SEG.ACK = SND.ISS
+       Set State = OPEN
+     else
+       Send <SEQ=SEG.ACK + 1><RST>
+       Discard segment
+       Return
+    Endif
+   else
+    Discard segment
+    Return
+  Endif
+
+  If Data in segment or NUL set
+    If the received segment is in sequence
+       Copy the data (if any) to user buffers
+       Set RCV.CUR=SEG.SEQ
+       Send <SEQ=SND.NXT><ACK=RCV.CUR><ACK>
+     else
+       If out-of-sequence delivery permitted
+          Copy the data (if any) to user buffers
+       Endif
+       Send <SEQ=SND.NXT><ACK=RCV.CUR><ACK><EACK><RCVDSEQNO1>
+                 ...<RCVDSEQNOn>
+    Endif
+  Endif
+
+Endif
+]]></artwork>
+          <artwork name="" type="" align="left" alt="" pn="section-3.7.2-7"><![CDATA[
+If State = OPEN
+
+  If RCV.CUR < SEG.SEQ =< RCV.CUR + (RCV.MAX * 2)
+    Segment sequence number acceptable
+   else
+    Send <SEQ=SND.NXT><ACK=RCV.CUR><ACK>
+    Discard segment and return
+  Endif
+
+  If RST set
+    Set State = CLOSE-WAIT
+    Signal "Connection Reset"
+    Return
+  Endif
+
+  If NUL set
+    Set RCV.CUR=SEG.SEQ
+    Send <SEQ=SND.NXT><ACK=RCV.CUR><ACK>
+    Discard segment
+    Return
+  Endif
+
+  If SYN set
+    Send <SEQ=SEG.ACK + 1><RST>
+    Set State = CLOSED
+    Signal "Connection Reset"
+    Discard segment
+    Deallocate connection record
+    Return
+  Endif
+
+  If ACK set
+    If SND.UNA =< SEG.ACK < SND.NXT
+      Set SND.UNA = SEG.ACK
+      Flush acknowledged segments
+    Endif
+  Endif
+
+  If EACK set
+    Flush acknowledged segments
+  Endif
+
+
+
+  If Data in segment
+   If the received segment is in sequence
+     Copy the data to user buffers
+     Set RCV.CUR=SEG.SEQ
+     Send <SEQ=SND.NXT><ACK=RCV.CUR><ACK>
+    else
+     If out-of-sequence delivery permitted
+        Copy the data to user buffers
+     Endif
+     Send <SEQ=SND.NXT><ACK=RCV.CUR><ACK><EACK><RCVDSEQNO1>
+                 ...<RCVDSEQNOn>
+   Endif
+  Endif
+Endif
+]]></artwork>
+        </section>
+        <section anchor="timeout-events" numbered="true" removeInRFC="false" toc="include" pn="section-3.7.3">
+          <name slugifiedName="name-timeout-events">タイムアウトイベント</name>
+          <t indent="0" pn="section-3.7.3-1">タイムアウトイベントは、タイマーが満了してRDPにシグナルを送ったときに発生します。以下で説明するように、2種類のタイムアウトイベントが発生しえます。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-3.7.3-2"><![CDATA[
+RETRANSMISSION TIMEOUTS
+
+  If timeout on segment at head of retransmission queue
+     Resend the segment at head of queue
+     Restart the retransmission timer for the segment
+     Requeue the segment on retransmission queue
+     Return
+  Endif
+]]></artwork>
+          <artwork name="" type="" align="left" alt="" pn="section-3.7.3-3"><![CDATA[
+CLOSE-WAIT TIMEOUTS
+
+  Set State = CLOSED
+  Deallocate connection record
+  Return
+]]></artwork>
+        </section>
+      </section>
+    </section>
+    <section anchor="rdp-segments-and-formats" numbered="true" removeInRFC="false" toc="include" pn="section-4">
+      <name slugifiedName="name-rdp-segments-and-formats">RDPのセグメントと形式</name>
+      <t indent="0" pn="section-4-1">アプリケーション層が送るセグメントは、次のように、トランスポート層、インターネット層、ネットワーク層によってヘッダーでカプセル化されます。</t>
+      <figure align="left" suppress-title="false" pn="figure-4">
+        <name slugifiedName="name-segment-format">セグメントの形式</name>
+        <artwork name="" type="" align="left" alt="" pn="section-4-2.1"><![CDATA[
++----------------+
+| Network Access |
+|     Header     |
++----------------+
+|   IP Header    |
++----------------+
+|   RDP Header   |
++----------------+
+|     D          |
+|      A         |
+|       T        |
+|        A       |
++----------------+
+]]></artwork>
+      </figure>
+      <section anchor="ip-header-format" numbered="true" removeInRFC="false" toc="include" pn="section-4.1">
+        <name slugifiedName="name-ip-header-format">IPヘッダーの形式</name>
+        <t indent="0" pn="section-4.1-1">インターネット環境で使う場合、RDPセグメントは、RFC791「Internet Protocol」で説明されているバージョン4のIPヘッダーを使って送信されます。RDPのプロトコル番号は???（10進数）です。生存時間（time-to-live）フィールドは、ネットワークにとって妥当な値に設定すべきです。</t>
+        <t indent="0" pn="section-4.1-2">ほかのすべてのフィールドは、RFC-791で規定されているとおりに設定すべきです。</t>
+      </section>
+      <section anchor="rdp-header-format" numbered="true" removeInRFC="false" toc="include" pn="section-4.2">
+        <name slugifiedName="name-rdp-header-format">RDPヘッダーの形式</name>
+        <t indent="0" pn="section-4.2-1">すべてのRDPセグメントの先頭にはRDPヘッダーが付きます。ヘッダーの形式を下の図5に示します。RDPヘッダーは可変長であり、そのサイズはヘッダー内の固定位置にあるフィールドによって示されます。</t>
+        <figure align="left" suppress-title="false" pn="figure-5">
+          <name slugifiedName="name-rdp-header-format">RDPヘッダーの形式</name>
+          <artwork name="" type="" align="left" alt="" pn="section-4.2-2.1"><![CDATA[
+   0             0 0   1         1
+   0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5
+  +-+-+-+-+-+-+---+---------------+
+  |S|A|E|R|N| |Ver|    Header     |
+0 |Y|C|A|S|U|0|No.|    Length     |
+  |N|K|K|T|L| |   |               |
+  +-+-+-+-+-+-+---+---------------+
+1 | Source Port   |   Dest. Port  |
+  +---------------+---------------+
+2 |          Data  Length         |
+  +---------------+---------------+
+3 |                               |
+  +---    Sequence Number      ---+
+4 |                               |
+  +---------------+---------------+
+5 |                               |
+  +--- Acknowledgement Number  ---+
+6 |                               |
+  +---------------+---------------+
+7 |                               |
+  +---        Checksum         ---+
+8 |                               |
+  +---------------+---------------+
+9 |     Variable Header Area      |
+  .                               .
+  .                               .
+  |                               |
+  +---------------+---------------+
+]]></artwork>
+        </figure>
+        <section anchor="rdp-header-fields" numbered="true" removeInRFC="false" toc="include" pn="section-4.2.1">
+          <name slugifiedName="name-rdp-header-fields">RDPヘッダーのフィールド</name>
+          <dl newline="true" spacing="normal" indent="3" pn="section-4.2.1-1">
+            <dt pn="section-4.2.1-1.1">制御フラグ（Control Flags）</dt>
+            <dd pn="section-4.2.1-1.2">
+                <t indent="0" pn="section-4.2.1-1.2.1">この8ビットのフィールドは、ヘッダーのワード1の最初のオクテットを占めます。このフィールドはビットごとに符号化されており、現在は次のビットが定義されています。</t>
+                <artwork name="" type="" align="left" alt="" pn="section-4.2.1-1.2.2"><![CDATA[
+Bit #  Bit Name   Description
+
+0      SYN        Establish connection and
+                    synchronize sequence numbers.
+1      ACK        Acknowledge field significant.
+2      EACK       Non-cumulative (Extended) acknowledgement.
+3      RST        Reset the connection.
+4      NUL        This is a null (zero data length) segment.
+5                 Unused.
+]]></artwork>
+                <t indent="0" pn="section-4.2.1-1.2.3">SYNとRSTは別々のセグメントとして送信され、データを含んではならないことに注意してください。ACKはどのメッセージにも付けることができます。NULセグメントのデータ長はゼロでなければなりませんが、ACKとEACKの情報を伴ってもかまいません。もう1つの制御ビットは現在使われておらず、ゼロと定義されています。</t>
+              </dd>
+            <dt pn="section-4.2.1-1.3">バージョン番号（Version Number）</dt>
+            <dd pn="section-4.2.1-1.4">
+                <t indent="0" pn="section-4.2.1-1.4.1">このフィールドは、最初のオクテットのビット6〜7を占めます。この文書で説明するプロトコルのバージョン番号を含みます。現在の値は1です。</t>
+              </dd>
+            <dt pn="section-4.2.1-1.5">ヘッダー長（Header Length）</dt>
+            <dd pn="section-4.2.1-1.6">
+                <t indent="0" pn="section-4.2.1-1.6.1">このフィールドを含むRDPヘッダーの長さで、2オクテットを単位とします。このフィールドにより、RDPは、セグメントの先頭へのポインターからDataフィールドの開始位置を見つけることができます。このフィールドの長さは8ビットです。可変ヘッダー部を持たないセグメントでは、ヘッダー長フィールドの値は9になります。</t>
+              </dd>
+            <dt pn="section-4.2.1-1.7">送信元ポートと宛先ポート（Source and Destination Ports）</dt>
+            <dd pn="section-4.2.1-1.8">
+                <t indent="0" pn="section-4.2.1-1.8.1">送信元ポートと宛先ポートは、互いに通信している2つのホスト内のプロセスを識別するために使います。ポート識別子と、ネットワークアクセスプロトコルヘッダー内の送信元アドレスおよび宛先アドレスとの組み合わせによって、コネクションが完全に特定され、コネクション識別子が構成されます。これにより、RDPは2つのホスト間の複数のコネクションを区別できます。各フィールドの長さは8ビットであり、0から255（10進数）のポート番号を使えます。</t>
+              </dd>
+            <dt pn="section-4.2.1-1.9">データ長（Data Length）</dt>
+            <dd pn="section-4.2.1-1.10">
+                <t indent="0" pn="section-4.2.1-1.10.1">このセグメント内のデータのオクテット単位の長さです。データ長にRDPヘッダーは含まれません。このフィールドの長さは16ビットです。</t>
+              </dd>
+            <dt pn="section-4.2.1-1.11">シーケンス番号（Sequence Number）</dt>
+            <dd pn="section-4.2.1-1.12">
+                <t indent="0" pn="section-4.2.1-1.12.1">このセグメントのシーケンス番号です。このフィールドの長さは32ビットです。</t>
+              </dd>
+            <dt pn="section-4.2.1-1.13">確認応答番号（Acknowledgement Number）</dt>
+            <dd pn="section-4.2.1-1.14">
+                <t indent="0" pn="section-4.2.1-1.14.1">ヘッダーにACKビットが設定されている場合、これは、このセグメントの送信者が最後に正しく、かつ順序どおりに受信したセグメントのシーケンス番号です。コネクションが確立されたら、これは常に送るべきです。このフィールドの長さは32ビットです。</t>
+              </dd>
+            <dt pn="section-4.2.1-1.15">チェックサム（Checksum）</dt>
+            <dd pn="section-4.2.1-1.16">
+                <t indent="0" pn="section-4.2.1-1.16.1">このフィールドは、セグメントのヘッダーとデータの32ビットのチェックサムです。以下のアルゴリズムの説明には、チェックサムアキュムレーターとチェックサムポインターという2つの変数が出てきます。チェックサムアキュムレーターは、チェックサムを形成する実際の32ビットのレジスターです。チェックサムポインターは、説明のために、データを一度に4オクテット（32ビット）ずつ進む操作を表すものです。実装がこれをレジスターに保持する必要はありません。</t>
+                <t indent="0" pn="section-4.2.1-1.16.2">1) チェックサムの対象となる領域の先頭に対応させるために、チェックサムポインターをゼロに設定します。チェックサムアキュムレーターも、チェックサムの計算を始める前にゼロに初期化します。</t>
+                <t indent="0" pn="section-4.2.1-1.16.3">2) チェックサムポインターが参照するアドレスにある32ビットのメモリーワードを、チェックサムアキュムレーターに算術的に加算します。チェックサムアキュムレーターから外に伝播する桁上がりは無視します。チェックサムフィールド自体は、チェックサムアキュムレーターに加算するときにゼロに置き換えます。</t>
+                <t indent="0" pn="section-4.2.1-1.16.4">3) チェックサムアキュムレーターを1ビット左に回転します。チェックサムポインターを、セグメント内の次の32ビットワードのアドレスに対応するように進めます。</t>
+                <t indent="0" pn="section-4.2.1-1.16.5">4) セグメント全体を合計し終えるまで、ステップ2と3を繰り返します。セグメントに含まれるヘッダーとデータのオクテット数が4オクテットの整数倍でない場合、計算のために、最後のオクテットの右側をゼロでパディングして32ビットの量にします。</t>
+              </dd>
+            <dt pn="section-4.2.1-1.17">可変ヘッダー領域（Variable Header Area）</dt>
+            <dd pn="section-4.2.1-1.18">
+                <t indent="0" pn="section-4.2.1-1.18.1">この領域は、SYNセグメントとEACKセグメントのパラメーターを送るために使います。</t>
+              </dd>
+            </dl>
+        </section>
+      </section>
+      <section anchor="syn-segment" numbered="true" removeInRFC="false" toc="include" pn="section-4.3">
+        <name slugifiedName="name-syn-segment">SYNセグメント</name>
+        <t indent="0" pn="section-4.3-1">SYNは、コネクションを確立し、2つのホスト間でシーケンス番号を同期させるために使います。SYNセグメントには、ローカルのRDPが受け入れる意思のあるセグメントの最大数と、受け入れることのできる最大セグメントサイズをリモートホストに知らせるための情報も含まれます。SYNは、セグメント内でACKと組み合わせることはできますが、ユーザーデータと組み合わせることはありません。</t>
+        <section anchor="syn-segment-format" numbered="true" removeInRFC="false" toc="include" pn="section-4.3.1">
+          <name slugifiedName="name-syn-segment-format">SYNセグメントの形式</name>
+          <figure align="left" suppress-title="false" pn="figure-6">
+            <name slugifiedName="name-syn-segment-format">SYNセグメントの形式</name>
+            <artwork name="" type="" align="left" alt="" pn="section-4.3.1-1.1"><![CDATA[
+    0             0 0   1         1
+    0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5
+   +-+-+-+-+-+-+---+---------------+
+ 0 |1|0|0|0|0|0|0 1| Header Length |
+   +-+-+-+-+-+-+---+---------------+
+ 1 | Source Port   |   Dest. Port  |
+   +---------------+---------------+
+ 2 |       Data  Length = 0        |
+   +---------------+---------------+
+ 3 |                               |
+   +---    Sequence Number      ---+
+ 4 |                               |
+   +---------------+---------------+
+ 5 |                               |
+   +--- Acknowledgement Number  ---+
+ 6 |                               |
+   +---------------+---------------+
+ 7 |                               |
+   +---        Checksum         ---+
+ 8 |                               |
+   +---------------+---------------+
+ 9 | Max. # of Outstanding Segments|
+   +---------------+---------------+
+10 |       Max. Segment Size       |
+   +-------------------------------+
+11 |      Options Flag Field       |
+   +---------------+---------------+
+]]></artwork>
+          </figure>
+        </section>
+        <section anchor="syn-segment-fields" numbered="true" removeInRFC="false" toc="include" pn="section-4.3.2">
+          <name slugifiedName="name-syn-segment-fields">SYNセグメントのフィールド</name>
+          <dl newline="true" spacing="normal" indent="3" pn="section-4.3.2-1">
+            <dt pn="section-4.3.2-1.1">シーケンス番号（Sequence Number）</dt>
+            <dd pn="section-4.3.2-1.2">
+                <t indent="0" pn="section-4.3.2-1.2.1">このコネクションのために選択された初期シーケンス番号を含みます。</t>
+              </dd>
+            <dt pn="section-4.3.2-1.3">確認応答番号（Acknowledgement Number）</dt>
+            <dd pn="section-4.3.2-1.4">
+                <t indent="0" pn="section-4.3.2-1.4.1">このフィールドは、ACKフラグが設定されている場合にだけ有効です。その場合、このフィールドには、相手のRDPから受信したSYNセグメントのシーケンス番号が入ります。</t>
+              </dd>
+            <dt pn="section-4.3.2-1.5">未処理のセグメントの最大数（Maximum Number of Outstanding Segments）</dt>
+            <dd pn="section-4.3.2-1.6">
+                <t indent="0" pn="section-4.3.2-1.6.1">確認応答を受け取らずに送信すべきセグメントの最大数です。これは、受信者がフロー制御の手段として使います。この数はコネクションの開始時に選択され、コネクションの存続期間中に後から変更することはできません。</t>
+              </dd>
+            <dt pn="section-4.3.2-1.7">最大セグメントサイズ（Maximum Segment Size）</dt>
+            <dd pn="section-4.3.2-1.8">
+                <t indent="0" pn="section-4.3.2-1.8.1">送信者が送信すべき最大のセグメントサイズ（オクテット単位）です。これにより、受信者のバッファーの大きさが送信者に伝えられます。指定するサイズには、IPヘッダー、RDPヘッダー、データの長さが含まれます。ネットワークアクセス層のヘッダーの長さは含まれません。</t>
+              </dd>
+            <dt pn="section-4.3.2-1.9">オプションフラグフィールド（Options Flag Field）</dt>
+            <dd pn="section-4.3.2-1.10">
+                <t indent="0" pn="section-4.3.2-1.10.1">この2オクテットのフィールドには、このコネクションに望む省略可能な機能の組を指定するオプションフラグの組が含まれます。フラグは次のように定義されています。</t>
+                <artwork name="" type="" align="left" alt="" pn="section-4.3.2-1.10.2"><![CDATA[
+Bit #   Bit Name    Description
+
+0       SDM         Sequenced delivery mode.
+]]></artwork>
+                <t indent="0" pn="section-4.3.2-1.10.3">順序どおりの配送モードのフラグは、ユーザーへのセグメントの配送を順序どおり（シーケンス番号の順に配送）にするか、順序なし（シーケンス番号にかかわらず到着順に配送）にするかを指定します。値0はセグメントの順序なしの配送を指定し、値1は順序どおりの配送を指定します。</t>
+              </dd>
+            </dl>
+        </section>
+      </section>
+      <section anchor="ack-segment" numbered="true" removeInRFC="false" toc="include" pn="section-4.4">
+        <name slugifiedName="name-ack-segment">ACKセグメント</name>
+        <t indent="0" pn="section-4.4-1">ACKセグメントは、順序どおりのセグメントを確認応答するために使います。ACKセグメントは、RDPヘッダー内に次の送信シーケンス番号と確認応答シーケンス番号の両方を含みます。ACKセグメントは別のセグメントとして送ってもかまいませんが、可能な限りデータと組み合わせるべきです。データセグメントには、常にACKビットとAcknowledgement Numberフィールドを含めなければなりません。</t>
+        <section anchor="ack-segment-format" numbered="true" removeInRFC="false" toc="include" pn="section-4.4.1">
+          <name slugifiedName="name-ack-segment-format">ACKセグメントの形式</name>
+          <figure align="left" suppress-title="false" pn="figure-7">
+            <name slugifiedName="name-ack-segment-format">ACKセグメントの形式</name>
+            <artwork name="" type="" align="left" alt="" pn="section-4.4.1-1.1"><![CDATA[
+   0             0 0   1         1
+   0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5
+  +-+-+-+-+-+-+---+---------------+
+0 |0|1|0|0|0|0|0 1| Header Length |
+  +-+-+-+-+-+-+---+---------------+
+1 | Source Port   |   Dest. Port  |
+  +---------------+---------------+
+2 |          Data  Length         |
+  +---------------+---------------+
+3 |                               |
+  +---    Sequence Number      ---+
+4 |                               |
+  +---------------+---------------+
+5 |                               |
+  +--- Acknowledgement Number  ---+
+6 |                               |
+  +---------------+---------------+
+7 |                               |
+  +---        Checksum         ---+
+8 |                               |
+  +---------------+---------------+
+  |                               |
+  |             Data              |
+  .                               .
+  .                               .
+  +---------------+---------------+
+]]></artwork>
+          </figure>
+        </section>
+        <section anchor="ack-segment-fields" numbered="true" removeInRFC="false" toc="include" pn="section-4.4.2">
+          <name slugifiedName="name-ack-segment-fields">ACKセグメントのフィールド</name>
+          <dl newline="true" spacing="normal" indent="3" pn="section-4.4.2-1">
+            <dt pn="section-4.4.2-1.1">データ長（Data Length）</dt>
+            <dd pn="section-4.4.2-1.2">
+                <t indent="0" pn="section-4.4.2-1.2.1">Data Lengthフィールドがゼロでない場合、セグメント内にデータが存在することを示します。</t>
+              </dd>
+            <dt pn="section-4.4.2-1.3">シーケンス番号（Sequence Number）</dt>
+            <dd pn="section-4.4.2-1.4">
+                <t indent="0" pn="section-4.4.2-1.4.1">Sequence Numberフィールドの値は、セグメント内にデータが存在する場合にだけ、次のシーケンス番号に進められます。データのないACKセグメントはシーケンス番号空間を使いません。</t>
+              </dd>
+            <dt pn="section-4.4.2-1.5">確認応答番号（Acknowledgement Number）</dt>
+            <dd pn="section-4.4.2-1.6">
+                <t indent="0" pn="section-4.4.2-1.6.1">Acknowledgement Numberフィールドには、順序どおりに受信した最後のセグメントのシーケンス番号が入ります。</t>
+              </dd>
+            </dl>
+        </section>
+      </section>
+      <section anchor="extended-ack-segment" numbered="true" removeInRFC="false" toc="include" pn="section-4.5">
+        <name slugifiedName="name-extended-ack-segment">拡張ACKセグメント</name>
+        <t indent="0" pn="section-4.5-1">EACKセグメントは、順序外で受信したセグメントを確認応答するために使います。EACKセグメントには、正しいチェックサムで、ただし順序外で受信した1つ以上のセグメントのシーケンス番号が含まれます。EACKは、セグメント内で常にACKと組み合わされ、ACKが順序どおりに受信した最後のセグメントのシーケンス番号を示します。EACKセグメントにはユーザーデータを含めることもできます。</t>
+        <section anchor="eack-segment-format" numbered="true" removeInRFC="false" toc="include" pn="section-4.5.1">
+          <name slugifiedName="name-eack-segment-format">EACKセグメントの形式</name>
+          <t indent="0" pn="section-4.5.1-1">EACKセグメントの形式を図8に示します。</t>
+        </section>
+        <section anchor="eack-segment-fields" numbered="true" removeInRFC="false" toc="include" pn="section-4.5.2">
+          <name slugifiedName="name-eack-segment-fields">EACKセグメントのフィールド</name>
+          <dl newline="true" spacing="normal" indent="3" pn="section-4.5.2-1">
+            <dt pn="section-4.5.2-1.1">データ長（Data Length）</dt>
+            <dd pn="section-4.5.2-1.2">
+                <t indent="0" pn="section-4.5.2-1.2.1">Data Lengthフィールドがゼロでない場合、セグメント内にデータが存在することを示します。</t>
+              </dd>
+            <dt pn="section-4.5.2-1.3">シーケンス番号（Sequence Number）</dt>
+            <dd pn="section-4.5.2-1.4">
+                <t indent="0" pn="section-4.5.2-1.4.1">Sequence Numberフィールドの値は、セグメント内にデータが存在する場合にだけ、次のシーケンス番号に進められます。データのないEACKセグメントはシーケンス番号空間を使いません。</t>
+              </dd>
+            <dt pn="section-4.5.2-1.5">確認応答番号（Acknowledgement Number）</dt>
+            <dd pn="section-4.5.2-1.6">
+                <t indent="0" pn="section-4.5.2-1.6.1">Acknowledgement Numberフィールドには、順序どおりに受信した最後のセグメントのシーケンス番号が入ります。</t>
+              </dd>
+            <dt pn="section-4.5.2-1.7">正常受信シーケンス番号（Sequence # Received OK）</dt>
+            <dd pn="section-4.5.2-1.8">
+                <t indent="0" pn="section-4.5.2-1.8.1">各エントリーは、正しいチェックサムで、ただし順序外で受信したセグメントのシーケンス番号です。</t>
+              </dd>
+            </dl>
+          <figure align="left" suppress-title="false" pn="figure-8">
+            <name slugifiedName="name-eack-segment-format">EACKセグメントの形式</name>
+            <artwork name="" type="" align="left" alt="" pn="section-4.5.2-2.1"><![CDATA[
+    0             0 0   1         1
+    0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5
+   +-+-+-+-+-+-+---+---------------+
+ 0 |0|1|1|0|0|0|0 1| Header Length |
+   +-+-+-+-+-+-+---+---------------+
+ 1 | Source Port   |   Dest. Port  |
+   +---------------+---------------+
+ 2 |          Data  Length         |
+   +---------------+---------------+
+ 3 |                               |
+   +---    Sequence Number      ---|
+ 4 |                               |
+   +---------------+---------------+
+ 5 |                               |
+   +--- Acknowledgement Number  ---+
+ 6 |                               |
+   +---------------+---------------+
+ 7 |                               |
+   +---        Checksum         ---+
+ 8 |                               |
+   +---------------+---------------+
+ 9 |                               |
+   +--- Sequence # Received OK  ---+
+10 |                               |
+   +---------------+---------------+
+11 |                               |
+   +--- Sequence # Received OK  ---+
+12 |                               |
+   +---------------+---------------+
+   :               .               :
+   :               .               :
+   :               .               :
+   +---------------+---------------+
+   |                               |
+   |             Data              |
+   |                               |
+   +---------------+---------------+
+]]></artwork>
+          </figure>
+        </section>
+      </section>
+      <section anchor="rst-segment" numbered="true" removeInRFC="false" toc="include" pn="section-4.6">
+        <name slugifiedName="name-rst-segment">RSTセグメント</name>
+        <t indent="0" pn="section-4.6-1">RSTセグメントは、コネクションをクローズまたはリセットするために使います。RSTセグメントを受信したら、送信者は送信を停止しなければならず、処理されていないリクエストをすべて中止しなければなりません。RSTは別のセグメントとして送信され、データを含みません。</t>
+        <section anchor="rst-segment-format" numbered="true" removeInRFC="false" toc="include" pn="section-4.6.1">
+          <name slugifiedName="name-rst-segment-format">RSTセグメントの形式</name>
+          <figure align="left" suppress-title="false" pn="figure-9">
+            <name slugifiedName="name-rst-segment-format">RSTセグメントの形式</name>
+            <artwork name="" type="" align="left" alt="" pn="section-4.6.1-1.1"><![CDATA[
+   0             0 0   1         1
+   0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5
+  +-+-+-+-+-+-+---+---------------+
+0 |0|0|0|1|0|0|0 1| Header Length |
+  +-+-+-+-+-+-+---+---------------+
+1 | Source Port   |   Dest. Port  |
+  +---------------+---------------+
+2 |       Data  Length = 0        |
+  +---------------+---------------+
+3 |                               |
+  +---    Sequence Number      ---+
+4 |                               |
+  +---------------+---------------+
+5 |                               |
+  +--- Acknowledgement Number  ---+
+6 |                               |
+  +---------------+---------------+
+7 |                               |
+  +---        Checksum         ---+
+8 |                               |
+  +-------------------------------+
+]]></artwork>
+          </figure>
+        </section>
+      </section>
+      <section anchor="nul-segment" numbered="true" removeInRFC="false" toc="include" pn="section-4.7">
+        <name slugifiedName="name-nul-segment">NULセグメント</name>
+        <t indent="0" pn="section-4.7-1">NULセグメントは、コネクションの相手側がまだアクティブかどうかを判断するために使います。NULセグメントを受信したとき、有効なコネクションが存在し、セグメントのシーケンス番号が受け入れウィンドウ内にある場合、RDPの実装はそのセグメントを確認応答しなければなりません。その後、セグメントは破棄されます。NULは、セグメント内でACKと組み合わせることはできますが、ユーザーデータと組み合わせることはありません。</t>
+        <section anchor="nul-segment-format" numbered="true" removeInRFC="false" toc="include" pn="section-4.7.1">
+          <name slugifiedName="name-nul-segment-format">NULセグメントの形式</name>
+          <figure align="left" suppress-title="false" pn="figure-10">
+            <name slugifiedName="name-nul-segment-format">NULセグメントの形式</name>
+            <artwork name="" type="" align="left" alt="" pn="section-4.7.1-1.1"><![CDATA[
+   0             0 0   1         1
+   0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5
+  +-+-+-+-+-+-+---+---------------+
+0 |0|0|0|0|1|0|0 1| Header Length |
+  +-+-+-+-+-+-+---+---------------+
+1 | Source Port   |   Dest. Port  |
+  +---------------+---------------+
+2 |       Data  Length = 0        |
+  +---------------+---------------+
+3 |                               |
+  +---    Sequence Number      ---+
+4 |                               |
+  +---------------+---------------+
+5 |                               |
+  +--- Acknowledgement Number  ---+
+6 |                               |
+  +---------------+---------------+
+7 |                               |
+  +---        Checksum         ---+
+8 |                               |
+  +-------------------------------+
+]]></artwork>
+          </figure>
+        </section>
+      </section>
+    </section>
+    <section anchor="examples-of-operation" numbered="true" removeInRFC="false" toc="include" pn="section-5">
+      <name slugifiedName="name-examples-of-operation">動作の例</name>
+      <section anchor="connection-establishment" numbered="true" removeInRFC="false" toc="include" pn="section-5.1">
+        <name slugifiedName="name-connection-establishment">コネクションの確立</name>
+        <t indent="0" pn="section-5.1-1">これは、ホストAとホストBの間でコネクションが確立される例です。ホストBは受動的なOpenを実行しており、LISTEN状態にあります。ホストAは、コネクションを確立するために能動的なOpenを実行します。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-5.1-2"><![CDATA[
+             Host A                         Host B
+
+Time State                                              State
+
+1.    CLOSED                                             LISTEN
+
+2.    SYN-SENT    <SEQ=100><SYN> --->
+
+3.                               <--- <SEQ=200><ACK=100><SYN,ACK>
+                                                        SYN-RCVD
+
+4.    OPEN    <SEQ=101><ACK=200> --->                    OPEN
+
+5.      <SEQ=101><ACK=200><Data> --->
+
+6.                               <--- <SEQ=201><ACK=101>
+]]></artwork>
+      </section>
+      <section anchor="simultaneous-connection-establishment" numbered="true" removeInRFC="false" toc="include" pn="section-5.2">
+        <name slugifiedName="name-simultaneous-connection-establishment">同時のコネクション確立</name>
+        <t indent="0" pn="section-5.2-1">これは、2つのホストが同時に互いへのコネクションを確立しようとする例です。ホストBがホストAにSYNリクエストを送るのと同時に、ホストAがホストBにSYNリクエストを送ります。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-5.2-2"><![CDATA[
+     Host A                         Host B
+
+Time State                                            State
+
+1.   CLOSED                                           CLOSED
+
+2.   SYN-SENT <SEQ=100><SYN>  --->
+                              <--- <SEQ=200><SYN>     SYN-SENT
+
+3.   SYN-RCVD                                         SYN-RCVD
+   <SEQ=100><ACK=200><SYN,ACK> --->
+                              <--- <SEQ=200><ACK=100><SYN,ACK>
+
+4.   OPEN                                             OPEN
+]]></artwork>
+      </section>
+      <section anchor="lost-segments" numbered="true" removeInRFC="false" toc="include" pn="section-5.3">
+        <name slugifiedName="name-lost-segments">失われたセグメント</name>
+        <t indent="0" pn="section-5.3-1">これは、セグメントが失われたときに何が起こるかの例です。セグメントを順序外で確認応答できることと、失われたセグメントだけを再送すればよいことを示しています。この例と以降の例では、「EA」は「Out of Sequence Acknowledgement（順序外確認応答）」を表すことに注意してください。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-5.3-2"><![CDATA[
+Time   Host A                           Host B
+
+1.     <SEQ=100><ACK=200><Data>  --->
+
+2.                               <--- <SEQ=201><ACK=100>
+
+3.     <SEQ=101><ACK=200><Data> (segment lost)
+
+4.
+
+5.     <SEQ=102><ACK=200><Data>  --->
+
+6.                               <--  <SEQ=201><ACK=100><EA=102>
+
+7.     <SEQ=103><ACK=200><Data>  --->
+
+8.                               <--- <SEQ=201><ACK=100>
+                                        <EA=102,103>
+
+9.     <SEQ=101><ACK=200><Data>  --->
+
+10.                              <--- <SEQ=201><ACK=103>
+
+11.    <SEQ=104><ACK=200><Data>  --->
+
+12.                              <--- <SEQ=201><ACK=104>
+]]></artwork>
+      </section>
+      <section anchor="segments-received-out-of-order" numbered="true" removeInRFC="false" toc="include" pn="section-5.4">
+        <name slugifiedName="name-segments-received-out-of-order">順序どおりでなく受信されたセグメント</name>
+        <t indent="0" pn="section-5.4-1">これは、セグメントが順序どおりでなく受信される例です。さらに、不要な再送を防ぐために、セグメントを順序外で確認応答することの用途を示しています。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-5.4-2"><![CDATA[
+Time     Host A                           Host B
+
+1.   <SEQ=100><ACK=200><Data>  --->
+
+2.                             <--- <SEQ=201><ACK=100>
+
+3.   <SEQ=101><ACK=200><Data> (delayed)
+
+4.
+
+5.   <SEQ=102><ACK=200><Data>  --->
+
+6.                             <--- <SEQ=201><ACK=100><EA=102>
+
+7.   <SEQ=103><ACK=200><Data>  --->
+                              ---> (delayed segment 101 arrives)
+
+8.                             <--- <SEQ=201><ACK=103>
+
+9.   <SEQ=104><ACK=200><Data>  --->
+
+10.                            <--- <SEQ=201><ACK=104>
+]]></artwork>
+      </section>
+      <section anchor="communication-over-long-delay-path" numbered="true" removeInRFC="false" toc="include" pn="section-5.5">
+        <name slugifiedName="name-communication-over-long-delay-path">遅延の長い経路上での通信</name>
+        <t indent="0" pn="section-5.5-1">これは、遅延の長い経路上でのデータ転送の例です。この例では、ホストAは確認応答されていないセグメントを5つまで持つことが許されています。この例は、追加のデータを送るために確認応答を待つ必要がないことを示しています。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-5.5-2"><![CDATA[
+Time        Host A                     Host B
+
+1.   <SEQ=100><ACK=200><Data> -1->
+2.   <SEQ=101><ACK=200><Data> -2->
+3.   <SEQ=102><ACK=200><Data> -3->
+                              -1-> (received)
+4.                           <-4-  <SEQ=201><ACK=100>
+5.   <SEQ=103><ACK=200><Data> -5->
+                              -2-> (received)
+6.                           <-6-  <SEQ=201><ACK=101>
+7.   <SEQ=104><ACK=200><Data> -7->
+                              -3-> (received)
+8.                           <-8-  <SEQ=201><ACK=102>
+                  (received) <-4-
+9.   <SEQ=105><ACK=200><Data> -9->
+                              -5-> (received)
+10.                          <-10- <SEQ=201><ACK=103>
+                  (received) <-6-
+11.  <SEQ=106><ACK=200><Data> -11->
+                              -7-> (received)
+12.                          <-12- <SEQ=201><ACK=104>
+                  (received) <-8-
+13.                           -9-> (received)
+14.                          <-13- <SEQ=201><ACK=105>
+                  (received) <-10-
+15.                           -11-> (received)
+16.                          <-14- <SEQ=201><ACK=106>
+                  (received) <-12-
+17.               (received) <-13-
+18.               (received) <-14-
+]]></artwork>
+      </section>
+      <section anchor="communication-over-long-delay-path-with-lost-segments" numbered="true" removeInRFC="false" toc="include" pn="section-5.6">
+        <name slugifiedName="name-communication-over-long-delay-path-with-lost-segments">セグメントが失われる場合の遅延の長い経路上での通信</name>
+        <t indent="0" pn="section-5.6-1">これは、遅延の長い経路上で、セグメントが失われる場合の通信の例です。セグメントを順序外で確認応答することによって、失われたセグメントだけを再送すればよいことを示しています。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-5.6-2"><![CDATA[
+Time       Host A                     Host B
+
+1. <SEQ=100><ACK=200><Data>  -1->
+2. <SEQ=101><ACK=200><Data>  -2->
+3. <SEQ=102><ACK=200><Data>  -3->
+                             -1-> (received)
+4.                          <-4-  <SEQ=201><ACK=100>
+5. <SEQ=103><ACK=200><Data> (segment lost)
+                             -2-> (received)
+6.                          <-5-  <SEQ=201><ACK=101>
+7. <SEQ=104><ACK=200><Data>  -6->
+                             -3-> (received)
+8.                          <-7-  <SEQ=201><ACK=102>
+                 (received) <-4-
+9. <SEQ=105><ACK=200><Data>  -8->
+10.
+                 (received) <-5-
+11. <SEQ=106><ACK=200><Data> -10->
+                             -6-> (received)
+12.                         <-11- <SEQ=201><ACK=102><EA=104>
+                 (received) <-7-
+                             -8-> (received)
+13.                         <-12- <SEQ=201><ACK=102><EA=104,105>
+                             -10-> (received)
+14.                         <-13- <SEQ=201><ACK=102><EA=104-106>
+                 (received) <-11-
+15. <SEQ=103><ACK=200><Data> -14->
+                 (received) <-12-
+16.              (received) <-13-
+                             -14-> (received)
+17.                         <-15- <SEQ=201><ACK=106>
+18.
+19.              (received) <-15-
+]]></artwork>
+      </section>
+      <section anchor="detecting-a-half-open-connection-on-crash-recovery" numbered="true" removeInRFC="false" toc="include" pn="section-5.7">
+        <name slugifiedName="name-detecting-a-half-open-connection-on-crash-recovery">クラッシュからの回復時のハーフオープンコネクションの検出</name>
+        <t indent="0" pn="section-5.7-1">これは、ホストのクラッシュとその後の再起動によるハーフオープンコネクションを、ホストが検出する例です。この例では、ホストAは通信セッション中にクラッシュし、その後回復してコネクションを再びオープンしようとします。再オープンの試みの間に、ハーフオープンコネクションがまだ存在していることを発見し、相手側をリセットします。クラッシュの前には、両側ともOPEN状態にありました。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-5.7-2"><![CDATA[
+   Host A                                  Host B
+
+Time
+
+1.  OPEN                                     OPEN
+   (crash!)               <--- <SEQ=200><ACK=100><ACK>
+
+2.  CLOSED                                   OPEN
+   (recover)
+
+3.  SYN-SENT                                 OPEN
+            <SEQ=400><SYN> --->             (?)
+
+4.  SYN-SENT                                 OPEN
+     (!)                  <--- <SEQ=200><ACK=100><ACK>
+
+5.  SYN-SENT                                 OPEN
+            <SEQ=101><RST> --->             (abort)
+
+6.  SYN-SENT                                 CLOSED
+
+7.  SYN-SENT <SEQ=400><SYN> --->
+]]></artwork>
+      </section>
+      <section anchor="detecting-a-half-open-connection-from-the-active-side" numbered="true" removeInRFC="false" toc="include" pn="section-5.8">
+        <name slugifiedName="name-detecting-a-half-open-connection-from-the-active-side">アクティブな側からのハーフオープンコネクションの検出</name>
+        <t indent="0" pn="section-5.8-1">これは、コネクションに関与しているホストのクラッシュと再起動によるハーフオープンコネクションを検出する、もう1つの例です。この例では、ホストAがまたクラッシュして再起動します。ホストBはまだアクティブで、ホストAにデータを送ろうとします。ホストAはそのコネクションについて何も知らないので、RSTセグメントでデータを拒否し、それによってホストBはコネクションをリセットします。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-5.8-2"><![CDATA[
+         Host A                         Host B
+
+Time
+
+1.  (crash!)                                            OPEN
+
+2.  CLOSED                <--- <SEQ=200><ACK=100><Data> OPEN
+
+3.  CLOSED  <SEQ=101><RST> --->                         (abort)
+
+4.  CLOSED                                              CLOSED
+]]></artwork>
+      </section>
+    </section>
+    <section anchor="appendix-a" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-1">
+      <name slugifiedName="name-appendix-a-implementing-a-minimal-rdp">付録A. 最小限のRDPの実装</name>
+      <t indent="0" pn="section-unnumbered-1-1">RDPを使えるようにするために、RDPの仕様全体を実装する必要はありません。プロトコルモジュールのサイズが重要になりうるローダーのような単純なアプリケーションでは、RDPのサブセットを使ってもかまいません。たとえば、ローディングのためのRDPの実装では、次のような制限を設けることがあります。</t>
+      <ul spacing="normal" bare="false" empty="false" indent="3" pn="section-unnumbered-1-2">
+        <li pn="section-unnumbered-1-2.1">コネクションとコネクションレコードは1つだけサポートします。これは、デバイスをロードするために使うコネクションです。</li>
+        <li pn="section-unnumbered-1-2.2">単一のウェルノウンポートをローダーのポートとして使います。割り当て可能なポートは実装しません。</li>
+        <li pn="section-unnumbered-1-2.3">受動的なOpenリクエストだけを実装します。能動的なOpenはサポートしません。</li>
+        <li pn="section-unnumbered-1-2.4">順序どおりの配送のオプションはサポートしません。順序どおりでなく到着したメッセージは、到着した順序で配送します。</li>
+        <li pn="section-unnumbered-1-2.5">効率がプロトコルのサイズほど重要でない場合は、拡張確認応答の機能をサポートする必要はありません。</li>
+        </ul>
+    </section>
+    <section anchor="index" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-2">
+      <name slugifiedName="name-index">索引</name>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-2-1"><![CDATA[
+ACK.......................................... 16, 33, 34, 38
+ACK segment format....................................... 38
+acknowledgement number field......... 16, 34, 37, 38, 39, 40
+byte-stream protocols................................. 4, 14
+checksum................................................. 16
+checksum field........................................... 34
+Close request............................................ 13
+Closed state.......................................... 9, 10
+CLOSEWAIT................................................ 12
+Close-Wait state................................. 10, 11, 13
+CLOSE-WAIT timeouts...................................... 29
+connection, closing of............................... 13, 42
+connection, establishment of...................... 8, 11, 45
+connection identifier................................. 7, 33
+connection management..................................... 7
+connection record..................................... 9, 11
+connection state diagram................................. 10
+connection states......................................... 8
+control flags field...................................... 33
+cumulative acknowledgement............................... 16
+data communication....................................... 14
+data length field................................ 34, 39, 40
+datagrams................................................. 6
+debugging.............................................. 1, 3
+dumping................................................... 3
+EACK......................................... 16, 33, 35, 40
+EACK segment format...................................... 40
+event processing......................................... 20
+extended acknowledgement................................. 16
+flow control............................................. 17
+half-open connection, detection of............... 14, 51, 52
+initial sequence number....................... 9, 11, 12, 15
+internet protocols........................................ 5
+IP................................................ 6, 15, 31
+IP header............................................ 31, 37
+Listen state................................... 8, 9, 10, 45
+loading................................................ 1, 3
+maximum segment size..................... 11, 12, 13, 15, 37
+maximum unacknowledged segments.............. 11, 12, 17, 37
+message fragmentation.................................... 14
+non-cumulative acknowledgement........................... 16
+
+
+
+NUL.................................................. 33, 43
+NUL segment format....................................... 43
+Open request.......................................... 8, 17
+Open request, active................................... 8, 9
+Open request, passive.................................. 8, 9
+Open state....................................... 10, 11, 45
+options flag field....................................... 37
+out-of-sequence acknowledgement.................. 12, 16, 18
+ports................................................. 7, 33
+ports, well-known......................................... 8
+positive acknowledgement............................. 15, 16
+RBUF.MAX................................................. 13
+RCV.CUR.................................................. 12
+RCVDSEQNO................................................ 12
+RCV.IRS.................................................. 12
+RCV.MAX.................................................. 12
+RDP connection........................................... 14
+RDP header................................... 14, 16, 32, 37
+RDP header length........................................ 33
+RDP segment format....................................... 31
+reliable communication................................... 15
+retransmission of segments....................... 15, 16, 17
+retransmission timeout............................... 17, 29
+RST.................................................. 33, 42
+RST segment.......................................... 13, 52
+RST segment format....................................... 42
+SBUF.MAX................................................. 12
+SDM...................................................... 37
+SEG.ACK.................................................. 13
+SEG.BMAX................................................. 13
+SEG.MAX.................................................. 13
+segment arrival events............................... 20, 24
+segments................................................. 14
+SEG.SEQ.................................................. 13
+Send request......................................... 14, 15
+sequence number...................................... 12, 15
+sequence number acceptance window........................ 18
+sequence number field........................ 34, 37, 39, 40
+sequenced delivery................................. 3, 4, 37
+sequential acknowledgement................................ 4
+SND.ISS.................................................. 12
+SND.MAX.................................................. 12
+SND.NXT.................................................. 11
+SND.UNA.................................................. 12
+STATE.................................................... 11
+SYN.................................. 12, 13, 15, 33, 35, 36
+SYN segment........................................... 9, 36
+
+
+
+Syn-Rcvd state........................................ 9, 10
+Syn-Sent state........................................ 9, 10
+TCP................................................... 4, 14
+three-way handshake....................................... 4
+user request events.................................. 20, 21
+version number field..................................... 33
+]]></artwork>
+    </section>
+  </middle>
+  <back>
+  </back>
+</rfc>

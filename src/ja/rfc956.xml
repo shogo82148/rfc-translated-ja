@@ -1,0 +1,705 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" number="956" symRefs="true" tocDepth="3" tocInclude="true" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc956" rel="alternate"/>
+  <front>
+    <title>ネットワーククロックを同期するためのアルゴリズム</title>
+    <seriesInfo name="RFC" value="956" stream="IETF"/>
+    <author fullname="D.L. Mills" initials="D.L." surname="Mills">
+      <organization showOnFrontPage="true">M/A-COM Linkabit</organization>
+      <address/>
+    </author>
+    <date year="1985" month="September"/>
+    <abstract pn="section-abstract">
+    </abstract>
+    <boilerplate>
+      <section anchor="status-of-memo" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.1">
+        <name slugifiedName="name-status-of-this-memo">このメモのステータス</name>
+        <t indent="0" pn="section-boilerplate.1.1">このRFCは、ARPAインターネットコミュニティーのためのクロック同期アルゴリズムについて論じたもので、改善のための議論と提案を求めるものです。このメモの配布は無制限です。</t>
+      </section>
+    </boilerplate>
+  </front>
+  <middle>
+    <section anchor="introduction" numbered="true" removeInRFC="false" toc="include" pn="section-1">
+      <name slugifiedName="name-introduction">はじめに</name>
+      <t indent="0" pn="section-1-1">相互に信頼できないネットワーククロックの集合から正確な時刻を求めることに対して、最近インターネットコミュニティーで関心が高まっています。そのきっかけは、普段は信頼性が高く非常に正確なクロックサーバーで、季節的な雷雨によって主電源が途絶えた後に大きな誤差が見つかったことが何度かあったことです。こうした誤差の発生源に加えて、ハードウェアの故障、ソフトウェアの欠陥、オペレーターの誤りによるもの、さらにインターネットの経路を介してクロックを設定したり同期したりするために使われる仕組みのランダムな誤差によるものも考慮しなければなりません。ファイルやメッセージに誤ったタイムスタンプが付けられたり、重要なネットワークトランザクションの順序が入れ替わったりすると、こうした誤差の結果は、オペレーティングシステムによって、単なる混乱から重大な障害にまで及ぶことがあります。</t>
+      <t indent="0" pn="section-1-2">このレポートでは、最尤推定の原理に基づく確率モデルを、ネットワークリンクを介して接続された1つ以上のクロックとの間で測定された多数の時刻オフセットのサンプルから良い推定量を計算するためのアルゴリズムとともに提案します。このモデルは、故障したクロックや雑音の多すぎるリンクによる誤差を検出して解消するための合理的な方法を提供します。このレポートには、インターネットのホストとARPANETの経路を使って行った、アルゴリズムの有効性を示すいくつかの実験の説明も含まれています。</t>
+      <t indent="0" pn="section-1-3">インターネットプロトコルスイートでは、イベントが発生した時刻を記録して送信するためのいくつかの仕組みが規定されています。それには、ICMP Timestampメッセージ<xref target="ref-6" format="default" sectionFormat="of" derivedContent="6"/>、Timeプロトコル<xref target="ref-7" format="default" sectionFormat="of" derivedContent="7"/>、Daytimeプロトコル<xref target="ref-8" format="default" sectionFormat="of" derivedContent="8"/>、IP Timestampオプション<xref target="ref-9" format="default" sectionFormat="of" derivedContent="9"/>があります。新しいNetwork Time Protocol<xref target="ref-12" format="default" sectionFormat="of" derivedContent="12"/>も提案されています。ネットワークの時刻同期に関する追加の情報は、この文書の末尾の参考文献にあります。同期プロトコルは<xref target="ref-3" format="default" sectionFormat="of" derivedContent="3"/>と<xref target="ref-12" format="default" sectionFormat="of" derivedContent="12"/>で、同期アルゴリズムは<xref target="ref-2" format="default" sectionFormat="of" derivedContent="2"/>、<xref target="ref-5" format="default" sectionFormat="of" derivedContent="5"/>、<xref target="ref-10" format="default" sectionFormat="of" derivedContent="10"/>で説明されています。インターネットで測定された往復遅延とクロックオフセットに関する実験結果は、<xref target="ref-4" format="default" sectionFormat="of" derivedContent="4"/>と<xref target="ref-11" format="default" sectionFormat="of" derivedContent="11"/>で論じられています。クロック同期の包括的な数学的取り扱いは<xref target="ref-1" format="default" sectionFormat="of" derivedContent="1"/>にあります。</t>
+      <t indent="0" pn="section-1-4"><xref target="ref-10" format="default" sectionFormat="of" derivedContent="10"/>では、相互に信頼できないクロックの集合を同期する問題が論じられ、「悪い」クロックも含む母集団から「良い」クロックの正しい集合を取り出せるという期待をある意味で最大化するアルゴリズムが提示されています。この手法は、事前に割り当てられた、重なり合う離散的な信頼区間に基づいています。このモデルは、「悪い」クロックはこれらの信頼区間から大きく外れた誤差を示すので、容易に識別して投票の過程から除外できるという妥当な前提を置いています。</t>
+      <t indent="0" pn="section-1-5">付録Aにまとめたデータから明らかなように、実際のネットワークのホストクロックは、互いに対しても、電波時計などの標準時刻の基準に対しても、さまざまな程度のばらつきを示すのが普通です。ばらつきの原因には、観測上の現象や（使われていれば）同期の仕組みそのものによるランダムな誤差と、ハードウェアやソフトウェアの故障、電波の受信状態の悪さ、オペレーターの誤りによる系統的な誤差があります。一般に、特定のクロックのばらつきによってそのクロックが「良い」か「悪い」かを正確に定量化することは、統計的な基準による以外には不可能です。したがって、実用的な観点からは、この問題には離散的な判定による手法よりも統計的な推定による手法が適しています。</t>
+      <t indent="0" pn="section-1-6">このレポートの基本的な前提は、「良い」クロックの大多数は、たとえば電波時計から求めた標準時刻に対して、ゼロオフセットの周りに集まった誤差を示し、残りの「悪い」クロックは観測区間全体にランダムに分布した誤差を示すというものです。問題は、悪いクロックから良いクロックを選び出し、最も正確な時刻を表示するためにローカルクロックに適用する補正量を推定することです。このレポートで説明するアルゴリズムは、最尤推定の手法を使ってこれを行おうとするもので、それらは理論です。</t>
+      <t indent="0" pn="section-1-7"><xref target="ref-10" format="default" sectionFormat="of" derivedContent="10"/>とこのレポートで論じるアルゴリズムは基本的にフィルタリングと平滑化のアルゴリズムであり、サンプルの分布が事前の仮定から大きく外れると、誤差、ときには大きな誤差を生じることがある点に注意すべきです。したがって、これらのアルゴリズムの設計における重要な課題は、偏ったサンプルデータの集合に対する頑健性です。<xref target="ref-10" format="default" sectionFormat="of" derivedContent="10"/>の手法では、提示した離散的なアルゴリズムの頑健性を正当化するために定理の証明を使っていますが、このレポートの統計モデルはそれには適していません。このレポートで取る手法は、詳細な観測と実験に基づいており、その概要を付録に載せています。これは頑健性を判断するための優れた定性的な基礎を与えますが、統計力学を使って、さらに定量的な確信を得るべきです。</t>
+    </section>
+    <section anchor="majority-subset-algorithms" numbered="true" removeInRFC="false" toc="include" pn="section-2">
+      <name slugifiedName="name-majority-subset-algorithms">多数派部分集合アルゴリズム</name>
+      <t indent="0" pn="section-2-1">相互に信頼できないクロックからなるシステムに適した確率モデルは、次のように構成できます。実験は、ネットワーク内のいくつかのクロックの間の時刻差、つまりオフセットの1回以上の測定からなります。必ずではありませんが通常は、クロックの1つは観測者のローカルクロックで、観測はネットワーク内の他のいくつかのクロックのそれぞれと行います。一部のクロックが他のクロックよりも正確だと推定される、あるいはより高く信頼されているという事実は、測定値にそれに応じた重みを付けることで表現できます。その結果として、平均や分散などを含む統計量の集合が得られ、観測者はそこからローカルクロックを設定するのに最適な時刻を推定できます。</t>
+      <t indent="0" pn="section-2-2">最尤推定量とは、実験のある特定の結果が、実験の制約に関する一連の仮定のもとで生じる確率を最大化する統計量です。たとえば、n個の観測値のうち少なくともk個が単一の分布からのサンプルだけを含むと仮定すると、その分布の平均の最尤推定量は次のように計算できるでしょう。n個の観測値のk個のサンプルからなるすべての部分集合について分散を求めます。次に、分散が最小の部分集合を選び、その平均を分布の平均の推定量として使います。</t>
+      <t indent="0" pn="section-2-3">たとえば、nをクロックの数とし、kをn/2の次に大きい整数、つまり最小の過半数とします。多数派部分集合とは、n個のオフセットの測定値のうちk個からなる部分集合です。これらの部分集合はそれぞれ、n個の可能性からk個を選ぶことで表すことができ、部分集合の総数はC(n,k)になります。nが2から20までの場合の多数派部分集合の数を表1にまとめます。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-2-4"><![CDATA[
+  (n,k)           C(n,k)                  (n,k)           C(n,k)
+  ----------------------                  ----------------------
+  (2,2)           1                       (11,6)          462
+  (3,2)           3                       (12,7)          792
+  (4,3)           4                       (13,7)          1716
+  (5,3)           10                      (14,8)          3003
+  (6,4)           15                      (15,8)          6435
+  (7,4)           35                      (16,9)          11440
+  (8,5)           56                      (17,9)          24310
+  (9,5)           126                     (18,10)         43758
+  (10,6)          210                     (19,10)         92378
+                                          (20,11)         167960
+]]></artwork>
+      <t indent="0" pn="section-2-5">表1. nが2から20までのC(n,k)</t>
+      <t indent="0" pn="section-2-6">明らかに、nが約10を超えて大きくなると、必要な計算の数は扱いにくくなります。n = 3,4,5の場合の代表的な多数派部分集合を表2に示します。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-2-7"><![CDATA[
+              C(3,2)          C(4,3)          C(5,3)
+              ------          ------          ------
+              1,2             1,2,3           1,2,3
+              1,3             1,2,4           1,2,4
+              2,3             1,3,4           1,2,5
+                              2,3,4           1,3,4
+                                              1,3,5
+                                              1,4,5
+                                              2,3,4
+                                              2,3,5
+                                              2,4,5
+                                              3,4,5
+]]></artwork>
+      <t indent="0" pn="section-2-8">表2. n = 3,4,5の場合の多数派部分集合</t>
+      <t indent="0" pn="section-2-9">たとえば、n = 5を選ぶと、表2に示すように添字付けられた10個の部分集合について平均と分散を計算する必要があります。</t>
+      <t indent="0" pn="section-2-10">複数のサンプルと重みを扱える最尤アルゴリズムは、次のように動作するでしょう。nをクロックの数とし、w(1),w(2),...,w(n)を整数の重みの集合とします。w(i)はi番目のクロックに関連付けられた重みです。i番目のクロックに対して、3つのアキュムレーターW(i)、X(i)、Y(i)を用意し、それぞれ0に初期化します。i番目のクロックを何回かポーリングし、応答xを受け取るたびに、n(i)をW(i)に加え、重み付きのサンプルオフセットn(i)*xをX(i)に、その2乗(n(i)*x)2をY(i)に加えます。ポーリングは、n個のクロックのそれぞれについて順に続けます。</t>
+      <t indent="0" pn="section-2-11">次に、表2に示すような多数派部分集合の表を使って、j番目の多数派部分集合（行）に含まれる各iについて、重みの合計W = sum(W(i))と、重み付きの和X = sum(X(i))およびY = sum(Y(i)*Y(i))を計算します。W、X、Yから、平均m(j)と分散s(j)を計算します。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-2-12"><![CDATA[
+           m(j) = X/W   and   s(j) = Y/W - m(j)*m(j) .
+]]></artwork>
+      <t indent="0" pn="section-2-13">すべての行についてこれが完了したら、s(j)が最小の行jを選び、関連付けられた平均m(j)をローカルクロックのオフセットの最尤推定値として返します。</t>
+    </section>
+    <section anchor="clustering-algorithms" numbered="true" removeInRFC="false" toc="include" pn="section-3">
+      <name slugifiedName="name-clustering-algorithms">クラスタリングアルゴリズム</name>
+      <t indent="0" pn="section-3-1">最尤推定量を求めるもう1つの方法は、クラスタリングアルゴリズムを使うことです。これらのアルゴリズムは、確率的な性質に基づいてサンプル集合内の点をクラスターに関連付けるように動作し、多数のサンプルが利用できる場合に最も役に立ちます。そのようなアルゴリズムの1つは、サンプル集合に対して次のように動作し、クラスターの外にあると推定される点を選択的に捨てます。</t>
+      <ol spacing="normal" type="1" indent="adaptive" start="1" pn="section-3-2">
+        <li pn="section-3-2.1" derivedCounter="1.">n個の観測値からなるサンプル集合{x(1),x(2),...,x(n)から始めます。</li>
+        <li pn="section-3-2.2" derivedCounter="2.">サンプル集合内のn個の観測値の平均を計算します。値が平均から最も遠いサンプルx(i)を1つ捨て、集合にn-1個の観測値を残します。</li>
+        <li pn="section-3-2.3" derivedCounter="3.">観測値が1つだけ残るまでステップ2を続け、その時点でその値を最尤推定量とします。</li>
+      </ol>
+      <t indent="0" pn="section-3-3">観測値の大多数が「良い」クロックによるもので、それらが仮定により基準時計に対してゼロオフセットの周りに集まり、残りが観測区間全体にランダムに散らばっている場合、このアルゴリズムは通常（必ずではありませんが）望ましい結果に収束します。</t>
+      <t indent="0" pn="section-3-4">次の表3は、付録Aに示すUDPのデータにこのアルゴリズムを適用した結果をまとめたものです。このデータは、インターネットシステム内の163個のホストクロックについて測定したクロックオフセットを表しています。これらのデータは、時刻を1秒の精度で表すUDP Timeプロトコル<xref target="ref-7" format="default" sectionFormat="of" derivedContent="7"/>を使って集めました。表の各行は、上記のステップ2の結果を、サンプル集合のサイズとその（重みなしの）平均と分散とともに表しています。「Discard」列は、そのステップで捨てられた観測値の値を示しています。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-3-5"><![CDATA[
+                 Size    Mean    Var     Discard
+                 -------------------------------
+                 163     -210    9.1E+6  -38486
+                 162     26      172289  3728
+                 161     3       87727   3658
+                 160     -20     4280    -566
+                 150     -17     1272    88
+                 100     -18     247     -44
+                 50      -4      35      8
+                 20      -1      0       -2
+                 19      -1      0       -2
+                 18      -1      0       -2
+                 17      -1      0       1
+                 16      -1      0       -1
+                 15      -1      0       -1
+                 14      -1      0       -1
+                 13      0       0       0
+                 1       0       0       0
+]]></artwork>
+      <t indent="0" pn="section-3-6">表3. UDP Timeプロトコルのデータを使ったクラスタリングアルゴリズム</t>
+      <t indent="0" pn="section-3-7">表3では、163ステップのうち一部だけを示しています。その中には、比較的少数の外れ値が捨てられて急速に収束する様子を示す、最初の方のステップが含まれています。最初のステップで捨てられた大きな外れ値は、ほぼ確実に機器またはオペレーターの不具合によるものです。次の2ステップで捨てられた1時間に近い2つの外れ値は、おそらく標準時の代わりに夏時間を入力したといった単純なオペレーターの誤りです。サンプルが50個だけ残った時点で、誤差は約4秒に縮小し、最大の外れ値は推定値から12秒以内に収まっています。サンプルが20個だけ残った時点で、誤差は約1秒に縮小し、分散は実用上なくなっています。</t>
+      <t indent="0" pn="section-3-8">次の表4は、付録Aに示すICMPのデータにクラスタリングアルゴリズムを適用した結果をまとめたものです。このデータは、インターネットシステム内の504個のホストクロックについて測定したクロックオフセットを表しています。これらのデータは、時刻を1ミリ秒の精度で表すICMP Timestampメッセージ<xref target="ref-6" format="default" sectionFormat="of" derivedContent="6"/>を使って集めました。表4の列は表3と同じように解釈してください。ただし、表3のデータの単位が秒であるのに対して、表4のデータの単位はミリ秒です。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-3-9"><![CDATA[
+                 Size    Mean    Var     Discard
+                 -------------------------------
+                 504     -3.0E+6 3.2E+14 8.6E+7
+                 500     -3.3E+6 2.9E+14 8.6E+7
+                 450     -1.6E+6 3.0E+13 -2.5E+7
+                 400     29450   2.2E+11 3.6E+6
+                 350     -3291   4.1E+9  -185934
+                 300     3611    1.6E+9  -95445
+                 250     2967    6.8E+8  66743
+                 200     4047    2.3E+8  39288
+                 150     1717    8.6E+7  21346
+                 100     803     1.9E+7  10518
+                 80      1123    8.4E+6  -4863
+                 60      1119    3.1E+6  4677
+                 50      502     1.5E+6  -2222
+                 40      432     728856  2152
+                 30      84      204651  -987
+                 20      30      12810   338
+                 15      28      2446    122
+                 10      7       454     49
+                 8       -2      196     24
+                 6       -9      23      0
+                 4       -10     5       -13
+                 2       -8      0       -8
+]]></artwork>
+      <t indent="0" pn="section-3-10">表4. ICMP Timestampのデータを使ったクラスタリングアルゴリズム</t>
+      <t indent="0" pn="section-3-11">上の表3と同様に、表4には504ステップのうち一部だけを示しています。表4のデータの際立った特徴は、生データの雑音がはるかに多いことです。基準時計との差が1秒未満のホストクロックは30個ほどしかなく、半分は1分より大きく、100個を超えるクロックは1時間より大きくずれていました。捨てられた外れ値の多くはほぼ確実にプロトコルの実装の欠陥によるものである可能性を考えると、このような条件のもとでアルゴリズムが基準時刻から8ミリ秒以内に収束したことは、かなり注目すべきことだと考えるべきです。これらの実験に関する追加の情報は付録Aにあります。</t>
+    </section>
+    <section anchor="application-to-time-synchronization-data" numbered="true" removeInRFC="false" toc="include" pn="section-4">
+      <name slugifiedName="name-application-to-time-synchronization-data">時刻同期データへの適用</name>
+      <t indent="0" pn="section-4-1">上記のアルゴリズムの変形を使って、たとえばネットワーク内でときどき起こる再送によって生じる雑音のサンプルを捨てることで、単一のクロックからのオフセットの推定値を改善できます。クロックをポーリングして、n個の独立したサンプルの集合を得ます。次に、多数派部分集合の表を使ってm(j)とs(j)の統計量を計算し、上記のように最尤推定値を求めます。この目的では、多数派部分集合の表に、より大きな部分集合を含めてもかまいません。このようにして、いくつかのクロックのそれぞれからの最尤推定値を求め、上記のアルゴリズムで使うことができます。</t>
+      <t indent="0" pn="section-4-2">このアルゴリズムの有効性を試験するために、WWVB電波時計を備えてARPANETに接続された2台のWIDEBAND/EISNゲートウェイを使って、一連の実験を行いました。これらの実験は、これらのクロックをARPANETの経路を介して比較する場合の精度の限界を求めるように設計されました。ゲートウェイの一方（ISI-MCON-GW）はロサンゼルス近郊のInformation Sciences Instituteにあり、もう一方（LL-GW）はボストン近郊のLincoln Laboratoriesにあります。どちらのゲートウェイも、EPOSオペレーティングシステムを実行するPDP11/44コンピューターと、WWVBのクロックに位相同期した発振器を持つクロックインターフェイスボードで構成されています。</t>
+      <t indent="0" pn="section-4-3">WIDEBAND/EISNゲートウェイのクロックの表示は、個々のタイムスタンプを1ミリ秒の精度で記録するICMP Timestampメッセージを使って、DCNetのWWVB基準時計と比較しました。しかし、これらのゲートウェイと測定ホストの間のARPANETを通る経路は、ときどき数秒にも及ぶ測定誤差をもたらすことがあります。原理的には、これらの誤差の影響は大きなサンプル母集団を使うことで最小化できますが、上記のアルゴリズムを使えば、はるかに少ないサンプルでより高い精度を得ることができます。</t>
+      <t indent="0" pn="section-4-4">測定は、2台のゲートウェイのそれぞれについて別々に行いました。DCN1のARPANETアドレスからゲートウェイのARPANETアドレスへICMP Timestamp Requestメッセージを送り、ICMP Timestamp Replyメッセージから往復遅延とクロックオフセットを計算しました。この処理を1000回のメッセージ交換について続けました。これには、選んだサンプル間隔に応じて7分から数時間かかりました。</t>
+      <t indent="0" pn="section-4-5">以下の表は、3つの実験（ISI-MCON-GWとの実験1つとLL-GWとの実験2つ）のデータに多数派部分集合アルゴリズムとクラスタリングアルゴリズムの両方を適用した結果をまとめたものです。ISI-MCON-GWとLL-GW (a)の実験は、リクエスト/応答の一斉送信を連続して行う場合の精度の限界を求めるように設計されたもので、その結果、1秒あたり2個を超えるサンプルが得られました。残りのLL-GW (b)の実験は、約10秒に1サンプルというはるかに低いレートを使う場合の精度の限界を求めるように設計されました。</t>
+      <t indent="0" pn="section-4-6">3つの実験のそれぞれについて2つの表を示します。一方は多数派部分集合アルゴリズムを使ったもの、もう一方はクラスタリングアルゴリズムを使ったものです。多数派部分集合の表の2つの行は、生データから求めた統計量と、C(5,3)の多数派部分集合アルゴリズムで処理したフィルター済みのデータから求めた統計量を示しています。どの場合も、フィルター済みのデータの極値と分散は生データよりも劇的に小さく、フィルター済みのデータの平均の統計量はおそらく真のオフセットの良い最尤推定量であるという推測を裏付けています。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-4-7"><![CDATA[
+                           Mean    Var     Max     Min
+          --------------------------------------------
+          Raw data        637     2.1E+7  32751   -1096
+          C(5,3)          -15     389     53      -103
+]]></artwork>
+      <t indent="0" pn="section-4-8">表5. ISI-MCON-GWの多数派部分集合アルゴリズム</t>
+      <artwork name="" type="" align="left" alt="" pn="section-4-9"><![CDATA[
+                 Size    Mean    Var     Discard
+                 -------------------------------
+                 1000    637     2.1E+7  32751
+                 990     313     1.0E+7  32732
+                 981     15      1.0E+6  32649
+                 980     -18     2713    -1096
+                 970     -15     521     -122
+                 960     -15     433     -97
+                 940     -15     332     -75
+                 900     -15     239     26
+                 800     -15     141     12
+                 700     -16     87      5
+                 600     -17     54      -31
+                 500     -16     33      -5
+                 400     -18     18      -9
+                 300     -19     7       -12
+                 200     -19     2       -21
+                 100     -18     0       -19
+                 1       -17     0       -17
+]]></artwork>
+      <t indent="0" pn="section-4-10">表6. ISI-MCON-GWのクラスタリングアルゴリズム</t>
+      <artwork name="" type="" align="left" alt="" pn="section-4-11"><![CDATA[
+                           Mean    Dev     Max     Min
+           --------------------------------------------
+           Raw data        566     1.8E+7  32750   -143
+           C(5,3)          -23     81      14      -69
+]]></artwork>
+      <t indent="0" pn="section-4-12">表7. LL-GW (a)の多数派部分集合アルゴリズム</t>
+      <artwork name="" type="" align="left" alt="" pn="section-4-13"><![CDATA[
+                 Size    Mean    Var     Discard
+                 -------------------------------
+                 1000    566     1.8E+7  32750
+                 990     242     8.5E+6  32726
+                 983     10      1.0E+6  32722
+                 982     -23     231     -143
+                 980     -23     205     -109
+                 970     -22     162     29
+                 960     -23     128     13
+                 940     -23     105     -51
+                 900     -24     89      1
+                 800     -25     49      -9
+                 700     -26     31      -36
+                 600     -26     21      -34
+                 500     -27     14      -20
+                 400     -29     7       -23
+                 300     -30     3       -33
+                 200     -29     1       -27
+                 100     -29     0       -28
+                 1       -29     0       -29
+]]></artwork>
+      <t indent="0" pn="section-4-14">表8. LL-GW (a)のクラスタリングアルゴリズム</t>
+      <artwork name="" type="" align="left" alt="" pn="section-4-15"><![CDATA[
+                           Mean    Dev     Max     Min
+          --------------------------------------------
+          Raw data        378     2.1E+7  32760   -32758
+          C(5,3)          -21     1681    329     -212
+]]></artwork>
+      <t indent="0" pn="section-4-16">表9. LL-GW (b)の多数派部分集合アルゴリズム</t>
+      <artwork name="" type="" align="left" alt="" pn="section-4-17"><![CDATA[
+                 Size    Mean    Var     Discard
+                 -------------------------------
+                 1000    377     2.1E+7  -32758
+                 990     315     1.0E+7  32741
+                 981     18      1.1E+6  32704
+                 980     -16     16119   -1392
+                 970     -17     5382    554
+                 960     -21     3338    311
+                 940     -24     2012    168
+                 900     -22     1027    -137
+                 800     -23     430     -72
+                 700     -23     255     -55
+                 600     -22     167     -45
+                 500     -22     109     -40
+                 400     -21     66      -6
+                 300     -18     35      -29
+                 200     -17     15      -23
+                 100     -19     3       -15
+                 50      -21     0       -19
+                 20      -21     0       -21
+                 10      -20     0       -20
+                 1       -20     0       -20
+]]></artwork>
+      <t indent="0" pn="section-4-18">表10. LL-GW (b)のクラスタリングアルゴリズム</t>
+      <t indent="0" pn="section-4-19">クラスタリングの表の行は、アルゴリズムが平均から最も遠いサンプルを捨てていく過程で選んだステップの結果を示しています。最初の20ステップほどでは、30秒を超える大きな誤差を持つサンプルが捨てられます。これらのサンプルは、WIDEBAND/EISNゲートウェイのコードに実装されたタイムスタンプ付けの手順の欠陥によるものであることがわかりました。この欠陥により、ICMP Timestamp Replyメッセージの約2パーセントに大きな誤差が生じていました。このような極端な場合にアルゴリズムがどう振る舞うかを確かめるために、これらのサンプルは受信したまま生データに残しました。表から明らかなように、多数派部分集合アルゴリズムとクラスタリングアルゴリズムのどちらも、この状況にうまく対処しました。</t>
+      <t indent="0" pn="section-4-20">クラスタリングアルゴリズムの記述では、終了条件を、サンプル集合にサンプルが1つだけ残ったときと規定しました。しかし、そこまで進める必要はありません。たとえば、実験と基準時計の設計から、約10ミリ秒よりも良い精度はおそらく非現実的であることがわかっています。平均の精度の大まかな目安は、分散の平方根として計算される偏差から明らかです。したがって、分散が100程度を下回る点を越えてアルゴリズムを続けようとするのは、おそらく見当違いです。これは、実験によって異なりますが、サンプル集合に500から900個のサンプルが残っているときに起こります。いずれの場合も、実験によって異なりますが、300から700個のサンプルが最終的な推定値から10ミリ秒以内に収まっていることに注意してください。</t>
+      <t indent="0" pn="section-4-21">多数派部分集合アルゴリズムとクラスタリングアルゴリズムを分散に基づいて比較すると、C(5,3)の多数派部分集合アルゴリズムの結果は、サンプル集合におよそ900から950個のサンプルが残っているときのクラスタリングアルゴリズムと同等であるという興味深い観察が得られます。このことと、ISI-MCON-GWとLL-GW (b)の場合の分散がやや大きいことから、C(6,4)あるいはC(7,4)のアルゴリズムのほうが高い精度を得られるかもしれないことが示唆されます。</t>
+    </section>
+    <section anchor="summary-and-conclusions" numbered="true" removeInRFC="false" toc="include" pn="section-5">
+      <name slugifiedName="name-summary-and-conclusions">まとめと結論</name>
+      <t indent="0" pn="section-5-1">最尤推定の原理はよく知られており、通信エレクトロニクスで広く応用されています。このノートでは、これらの原理を使った2つのアルゴリズムを提案しました。1つは、サンプルの数が少ない場合に適した多数派部分集合の手法に基づくもので、もう1つは、サンプルの数が多い場合に適したクラスタリングの手法に基づくものです。</t>
+      <t indent="0" pn="section-5-2">これらのアルゴリズムは、10ミリ秒程度の精度を維持しながらリモートの基準に対してローカルホストのクロックを設定する目的で、ARPANETの経路を介してインターネットのホストとゲートウェイから集めた生データで試験しました。その結果は、ハードウェアやソフトウェアの故障やオペレーターの誤りによる異常値を検出して捨てるうえで、これらのアルゴリズムが有効であることを示しています。また、平均往復遅延の何倍もの異常値があっても、ARPANET全体で10ミリ秒程度の時刻同期を維持できることも示しています。</t>
+      <t indent="0" pn="section-5-3">この結果は、ICMP Timestampメッセージ<xref target="ref-6" format="default" sectionFormat="of" derivedContent="6"/>とUDP Timeプロトコル<xref target="ref-7" format="default" sectionFormat="of" derivedContent="7"/>の最良の特徴を組み合わせた、改良された時刻同期プロトコルが必要であることを示しています。このプロトコルに提案される特徴には、次のものがあります。</t>
+      <ol spacing="normal" type="1" indent="adaptive" start="1" pn="section-5-4">
+        <li pn="section-5-4.1" derivedCounter="1.">プロトコルはUDPに基づくべきです。UDPは、同時に多重化された問い合わせと応答を扱う柔軟性を提供します。</li>
+        <li pn="section-5-4.2" derivedCounter="2.">メッセージの形式はICMP Timestampメッセージの形式に基づくべきです。この形式は、サーバーでの到着時刻と出発時刻を提供し、クライアントが往復遅延とオフセットを正確に計算できるようにします。</li>
+        <li pn="section-5-4.3" derivedCounter="3.">データの形式はUDP Timeの形式に基づくべきです。この形式は、1900年1月1日からの秒数で表した32ビットの時刻を規定していますが、1秒の端数部分のためのビットを追加して拡張します。</li>
+        <li pn="section-5-4.4" derivedCounter="4.">期待される精度を指定するための規定を、基準時計や同期の仕組みに関する情報、さらに期待されるドリフト率と、クロックが最後に設定または同期された時刻とともに含めるべきです。</li>
+      </ol>
+      <t indent="0" pn="section-5-5">次のステップは、上記の特徴を持つ適切なプロトコルを策定し、インターネット環境で実装して試験することであるべきです。将来の開発では、高い信頼性を持つ時刻管理の情報を、信頼されたクロックの階層的な集合を使って配布するための、おそらく<xref target="ref-1" format="default" sectionFormat="of" derivedContent="1"/>で説明されているものに似た、分散型の対称なプロトコルが生まれるはずです。</t>
+    </section>
+  </middle>
+  <back>
+    <references anchor="references" pn="section-6">
+      <name slugifiedName="name-references">参考文献</name>
+      <reference anchor="ref-1" quoteTitle="true" derivedAnchor="1">
+        <front>
+          <title>Network synchronization of random signals</title>
+          <author fullname="W.C. Lindsay" initials="W.C." surname="Lindsay"/>
+          <author fullname="A.V. Kantak" initials="A.V." surname="Kantak"/>
+          <date year="1980" month="August"/>
+        </front>
+        <refcontent>IEEE Trans.  Comm.  COM-28, 8, 1260-1266</refcontent>
+      </reference>
+      <reference anchor="ref-2" quoteTitle="true" derivedAnchor="2">
+        <front>
+          <title>Time Synchronization in DCNET Hosts</title>
+          <author fullname="D.L. Mills" initials="D.L." surname="Mills"/>
+          <date year="1981" month="February"/>
+        </front>
+        <refcontent>DARPA Internet Project Report IEN-173, COMSAT Laboratories</refcontent>
+      </reference>
+      <reference anchor="ref-3" quoteTitle="true" derivedAnchor="3">
+        <front>
+          <title>DCNET Internet Clock Service</title>
+          <author fullname="D.L. Mills" initials="D.L." surname="Mills"/>
+          <date year="1981" month="April"/>
+        </front>
+        <refcontent>DARPA Network Working Group Report RFC-778, COMSAT Laboratories</refcontent>
+      </reference>
+      <reference anchor="ref-4" quoteTitle="true" derivedAnchor="4">
+        <front>
+          <title>Internet Delay Experiments</title>
+          <author fullname="D.L. Mills" initials="D.L." surname="Mills"/>
+          <date year="1983" month="December"/>
+        </front>
+        <refcontent>DARPA Network Working Group Report RFC-889, M/A-COM Linkabit</refcontent>
+      </reference>
+      <reference anchor="ref-5" quoteTitle="true" derivedAnchor="5">
+        <front>
+          <title>DCN Local-Network Protocols</title>
+          <author fullname="D.L. Mills" initials="D.L." surname="Mills"/>
+          <date year="1983" month="December"/>
+        </front>
+        <refcontent>DARPA Network Working Group Report RFC-891, M/A-COM Linkabit</refcontent>
+      </reference>
+      <reference anchor="ref-6" quoteTitle="true" derivedAnchor="6">
+        <front>
+          <title>Internet Control Message Protocol</title>
+          <author fullname="J. Postel" initials="J." surname="Postel"/>
+          <date year="1981" month="September"/>
+        </front>
+        <refcontent>DARPA Network Working Group Report RFC-792, USC Information Sciences Institute</refcontent>
+      </reference>
+      <reference anchor="ref-7" quoteTitle="true" derivedAnchor="7">
+        <front>
+          <title>Time Protocol</title>
+          <author fullname="J. Postel" initials="J." surname="Postel"/>
+          <date year="1983" month="May"/>
+        </front>
+        <refcontent>DARPA Network Working Group Report RFC-868, USC Information Sciences Institute</refcontent>
+      </reference>
+      <reference anchor="ref-8" quoteTitle="true" derivedAnchor="8">
+        <front>
+          <title>Daytime Protocol</title>
+          <author fullname="J. Postel" initials="J." surname="Postel"/>
+          <date year="1983" month="May"/>
+        </front>
+        <refcontent>DARPA Network Working Group Report RFC-867, USC Information Sciences Institute</refcontent>
+      </reference>
+      <reference anchor="ref-9" quoteTitle="true" derivedAnchor="9">
+        <front>
+          <title>A Specification of the Internet Protocol (IP) Timestamp Option</title>
+          <author fullname="Z. Su" initials="Z." surname="Su"/>
+          <date year="1981" month="May"/>
+        </front>
+        <refcontent>DARPA Network Working Group Report RFC-781.  SRI International</refcontent>
+      </reference>
+      <reference anchor="ref-10" quoteTitle="true" derivedAnchor="10">
+        <front>
+          <title>Maintaining the Time in a Distributed System</title>
+          <author fullname="K. Marzullo" initials="K." surname="Marzullo"/>
+          <author fullname="S. Owicki" initials="S." surname="Owicki"/>
+          <date year="1985" month="July"/>
+        </front>
+        <refcontent>ACM Operating Systems Review 19, 3, 44-54</refcontent>
+      </reference>
+      <reference anchor="ref-11" quoteTitle="true" derivedAnchor="11">
+        <front>
+          <title>Experiments in Network Clock Synchronization</title>
+          <author fullname="D.L. Mills" initials="D.L." surname="Mills"/>
+          <date year="1985" month="September"/>
+        </front>
+        <refcontent>DARPA Network Working Group Report RFC-957, M/A-COM Linkabit</refcontent>
+      </reference>
+      <reference anchor="ref-12" quoteTitle="true" derivedAnchor="12">
+        <front>
+          <title>Network Time Protocol (NTP)</title>
+          <author fullname="D.L. Mills" initials="D.L." surname="Mills"/>
+          <date year="1985" month="September"/>
+        </front>
+        <refcontent>DARPA Network Working Group Report RFC-958, M/A-COM Linkabit</refcontent>
+      </reference>
+    </references>
+    <section anchor="appendix-a" numbered="true" removeInRFC="false" toc="include" pn="section-appendix.a">
+      <name slugifiedName="name-experimental-determination-of-internet-host-clock-accuracies">インターネットのホストクロックの精度の実験による測定</name>
+      <t indent="0" pn="section-appendix.a-1">以下は、インターネットのさまざまなホストクロックの精度を明らかにするために設計された3つの実験の結果の概要です。最初の実験では精度が1秒に制限されるUDP Timeプロトコルを使い、2番目の実験では精度を1ミリ秒に高めるICMP Timestampメッセージを使っています。3番目の実験では、UDPとICMPが示す結果を比較しています。UDP Timeプロトコルでは、時刻は1900年1月1日0000 UTからの秒数で表す32ビットのフィールドで示されます。一方、ICMP Timestampメッセージでは、時刻は各日の0000 UTからのミリ秒数で表す32ビットのフィールドで示されます。</t>
+      <t indent="0" pn="section-appendix.a-2">ここで説明するすべての実験は、通常はWWV電波時計に同期しているインターネットホストDCN6.ARPAから行いました。実験中の精度を高めるために、DCN6.ARPAホストはWWVB電波時計に同期し直しました。WWVBやWWVの電波時計とGOES衛星時計を備えた他のホストとのいくつかの実験の結果から、以下の実験での最大の測定誤差は、Boulder/Fort Collinsの送信所で決定されるNBSの標準時刻に対して約30ミリ秒未満であると推定されます。</t>
+      <section anchor="udp-time-protocol-experiment" numbered="true" removeInRFC="false" toc="include" pn="section-a.1">
+        <name slugifiedName="name-udp-time-protocol-experiment">UDP Timeプロトコルの実験</name>
+        <t indent="0" pn="section-a.1-1">最初の実験では、NICのインターネットホストテーブルに掲載された1775個のホストのそれぞれに、約3秒間隔で4つのUDP Timeプロトコルのリクエストを送りました。163個のホストから合計555個のサンプルを受信し、数ミリ秒以内の精度であることがわかっているWWVB電波時計に基づくローカルの基準と比較しました。これらのホストのすべてがNICのインターネットホストテーブルでUDP Timeプロトコルをサポートしていると掲載されていたわけではなく、一方で、このプロトコルをサポートしていると掲載されていたホストの中には、応答しなかったり、さまざまなエラーメッセージで応答したりしたものもありました。</t>
+        <t indent="0" pn="section-a.1-2">次の表で、「Host」はホストの正規名、「Count」は受信した応答の数です。残りのデータは、ローカル（基準）クロックを該当するホストに合わせるために必要な補正を、秒単位の時刻オフセットで表したものです。「Max」と「Min」はこれらのオフセットの最大値と最小値を、「Mean」は平均値を、「Var」は分散を表し、いずれも最も近い秒に丸めています。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-a.1-3"><![CDATA[
+   Host                    Count   Max     Min     Mean    Var
+   -----------------------------------------------------------
+   BBN-CLXX.ARPA           4       -11     -12     -11     0
+   BBN-KIWI.ARPA           4       -11     -12     -11     0
+   BBN-META.ARPA           4       -11     -12     -11     0
+   BBNA.ARPA               1       22      22      22      0
+   BBNG.ARPA               4       87      87      87      0
+   BELLCORE-CS-GW.ARPA     3       72      71      71      0
+   BLAYS.PURDUE.EDU        2       -1      -1      -1      0
+   CMU-CC-TE.ARPA          4       -94     -95     -94     0
+   CMU-CS-C.ARPA           3       6       5       5       0
+   CMU-CS-CAD.ARPA         4       -37     -37     -37     0
+   CMU-CS-CFS.ARPA         3       -42     -43     -42     0
+   CMU-CS-G.ARPA           3       -30     -31     -30     0
+   CMU-CS-GANDALF.ARPA     3       -42     -43     -42     0
+   CMU-CS-H.ARPA           4       -36     -37     -36     0
+   CMU-CS-IUS.ARPA         3       -44     -45     -44     0
+   CMU-CS-IUS2.ARPA        3       -44     -44     -44     0
+   CMU-CS-K.ARPA           3       -31     -31     -31     0
+   CMU-CS-SAM.ARPA         4       -74     -75     -74     0
+   CMU-CS-SPEECH.ARPA      4       -39     -40     -39     0
+   CMU-CS-SPEECH2.ARPA     4       -49     -50     -49     0
+   CMU-CS-SPICE.ARPA       4       -131    -132    -131    0
+   CMU-CS-THEORY.ARPA      4       -36     -37     -36     0
+   CMU-CS-UNH.ARPA         4       -44     -45     -44     0
+   CMU-CS-VLSI.ARPA        4       -66     -66     -66     0
+   CMU-RI-ARM.ARPA         3       -41     -41     -41     0
+   CMU-RI-CIVE.ARPA        3       -44     -45     -44     0
+   CMU-RI-FAS.ARPA         4       -27     -28     -27     0
+   CMU-RI-ISL1.ARPA        4       -18     -19     -18     0
+   CMU-RI-ISL3.ARPA        3       -49     -50     -49     0
+   CMU-RI-LEG.ARPA         3       -33     -33     -33     0
+   CMU-RI-ML.ARPA          4       42      42      42      0
+   CMU-RI-ROVER.ARPA       4       -48     -49     -48     0
+   CMU-RI-SENSOR.ARPA      2       -40     -41     -40     0
+   CMU-RI-VI.ARPA          3       -65     -65     -65     0
+   COLUMBIA.ARPA           1       8       8       8       0
+   CU-ARPA.CS.CORNELL.EDU  4       5       3       4       0
+   CYPRESS.ARPA            4       2       1       1       0
+   DCN1.ARPA               4       0       0       0       0
+   DCN5.ARPA               4       0       0       0       0
+   DCN6.ARPA               4       0       0       0       0
+   DCN7.ARPA               4       -1      -1      0       0
+   DCN9.ARPA               4       -3      -3      -3      0
+   DEVVAX.TN.CORNELL.EDU   2       3659    3658    3658    0
+   ENEEVAX.ARPA            4       73      72      72      0
+   FORD-WDL1.ARPA          4       -59     -60     -59     0
+   FORD1.ARPA              4       0       0       0       0
+   GUENEVERE.PURDUE.EDU    3       1       0       0       0
+   GVAX.CS.CORNELL.EDU     4       -18     -18     -18     0
+   IM4U.ARPA               4       -6      -6      -6      0
+   IPTO-FAX.ARPA           4       0       0       0       0
+   KANKIN.ARPA             4       -3      -4      -3      0
+   MERLIN.PURDUE.EDU       2       3       3       3       0
+   MIT-ACHILLES.ARPA       4       16      16      16      0
+   MIT-AGAMEMNON.ARPA      4       -63     -64     -63     0
+   MIT-ANDROMACHE.ARPA     4       -28     -28     -28     0
+   MIT-APHRODITE.ARPA      4       -7      -8      -7      0
+   MIT-APOLLO.ARPA         4       -8      -9      -8      0
+   MIT-ARES.ARPA           4       -25     -26     -25     0
+   MIT-ARTEMIS.ARPA        4       -34     -35     -34     0
+   MIT-ATHENA.ARPA         4       -37     -37     -37     0
+   MIT-ATLAS.ARPA          4       -26     -26     -26     0
+   MIT-CASTOR.ARPA         4       -35     -35     -35     0
+   MIT-DAFFY-DUCK.ARPA     2       -72     -73     -72     0
+   MIT-DEMETER.ARPA        4       -28     -29     -28     0
+   MIT-GOLDILOCKS.ARPA     1       -20     -20     -20     0
+   MIT-HECTOR.ARPA         4       -23     -24     -23     0
+   MIT-HELEN.ARPA          4       6       5       5       0
+   MIT-HERA.ARPA           4       -34     -35     -34     0
+   MIT-HERACLES.ARPA       4       -36     -36     -36     0
+   MIT-JASON.ARPA          4       -36     -37     -36     0
+   MIT-MENELAUS.ARPA       4       -32     -33     -32     0
+   MIT-MULTICS.ARPA        3       25      23      24      0
+   MIT-ODYSSEUS.ARPA       4       20      19      19      0
+   MIT-ORPHEUS.ARPA        4       -34     -35     -34     0
+   MIT-PARIS.ARPA          4       -35     -35     -35     0
+   MIT-POSEIDON.ARPA       4       -39     -41     -40     0
+   MIT-PRIAM.ARPA          4       -24     -25     -24     0
+   MIT-REAGAN.ARPA         4       115     115     115     0
+   MIT-THESEUS.ARPA        4       -43     -44     -43     0
+   MIT-TRILLIAN.ARPA       4       -38     -39     -38     0
+   MIT-TWEETY-PIE.ARPA     3       106     105     105     0
+   MIT-ZERMATT.ARPA        4       -75     -76     -75     0
+   MIT-ZEUS.ARPA           4       -37     -39     -38     0
+   MOL.ARPA                2       -3      -3      -3      0
+   MUNGO.THINK.COM         4       -1      -1      -1      0
+   NETWOLF.ARPA            4       158     157     157     0
+   ORBIT.ARPA              3       -4      -5      -4      0
+   OSLO-VAX.ARPA           3       3729    3727    3728    1
+   PATCH.ARPA              1       18      18      18      0
+   RADC-MULTICS.ARPA       4       -14     -15     -14     0
+   RICE-ZETA.ARPA          1       -31     -31     -31     0
+   RICE.ARPA               1       7       7       7       0
+   ROCHESTER.ARPA          4       -18     -18     -18     0
+   ROCK.THINK.COM          4       2       2       2       0
+   SCRC-QUABBIN.ARPA       4       -100    -100    -100    0
+   SCRC-RIVERSIDE.ARPA     4       -128    -128    -128    0
+   SCRC-STONY-BROOK.ARPA   4       -100    -100    -100    0
+   SCRC-VALLECITO.ARPA     4       -57     -57     -57     0
+   SCRC-YUKON.ARPA         4       -65     -65     -65     0
+   SEBASTIAN.THINK.COM     4       -14     -15     -14     0
+   SEISMO.CSS.GOV          3       -1      -1      0       0
+   SRI-BISHOP.ARPA         4       -40     -41     -40     0
+   SRI-DARWIN.ARPA         2       -29     -30     -29     0
+   SRI-HUXLEY.ARPA         2       -28     -29     -28     0
+   SRI-KIOWA.ARPA          4       -29     -30     -29     0
+   SRI-LASSEN.ARPA         3       -11     -12     -11     0
+   SRI-MENDEL.ARPA         4       74      73      73      0
+   SRI-PINCUSHION.ARPA     4       -50     -51     -50     0
+   SRI-RITTER.ARPA         4       -23     -24     -23     0
+   SRI-TIOGA.ARPA          4       127     127     127     0
+   SRI-UNICORN.ARPA        4       -38486  -38486  -38486  0
+   SRI-WHITNEY.ARPA        4       -24     -24     -24     0
+   SRI-YOSEMITE.ARPA       4       -26     -27     -26     0
+   SU-AIMVAX.ARPA          2       -54     -55     -54     0
+   SU-COYOTE.ARPA          1       14      14      14      0
+   SU-CSLI.ARPA            4       -1      -1      -1      0
+   SU-PSYCH.ARPA           1       -52     -52     -52     0
+   SU-SAFE.ARPA            1       -60     -60     -60     0
+   SU-SIERRA.ARPA          4       -53     -53     -53     0
+   SU-SUSHI.ARPA           4       -105    -106    -105    0
+   SU-WHITNEY.ARPA         2       -14     -14     -14     0
+   TESLA.EE.CORNELL.EDU    3       -2      -3      -2      0
+   THORLAC.THINK.COM       4       -20     -20     -20     0
+   TRANTOR.ARPA            4       4       3       3       0
+   TZEC.ARPA               4       -6      -7      -6      0
+   UBALDO.THINK.COM        4       -13     -13     -13     0
+   UCI-CIP.ARPA            2       -566    -567    -566    0
+   UCI-CIP2.ARPA           2       -175    -175    -175    0
+   UCI-CIP3.ARPA           2       -89     -90     -89     0
+   UCI-CIP4.ARPA           2       -51     -51     -51     0
+   UCI-CIP5.ARPA           2       -26     -28     -27     1
+   UCI-ICSA.ARPA           2       -24     -24     -24     0
+   UCI-ICSC.ARPA           1       0       0       0       0
+   UCI-ICSD.ARPA           1       -24     -24     -24     0
+   UCI-ICSE.ARPA           1       -10     -10     -10     0
+   UDEL-DEWEY.ARPA         1       88      88      88      0
+   UDEL-MICRO.ARPA         2       64      64      64      0
+   UIUC.ARPA               4       105     103     104     0
+   UIUCDCSB.ARPA           4       65      65      65      0
+   UMD1.ARPA               4       0       0       0       0
+   UMICH1.ARPA             4       -1      -1      0       0
+   UO.ARPA                 4       -2      -3      -2      0
+   USC-ISI.ARPA            4       -45     -45     -45     0
+   USC-ISIC.ARPA           4       28      26      27      0
+   USC-ISID.ARPA           4       26      25      25      0
+   USC-ISIE.ARPA           4       -53     -54     -53     0
+   USC-ISIF.ARPA           4       -29     -29     -29     0
+   USGS2-MULTICS.ARPA      3       75      74      74      0
+   UT-ALAMO.ARPA           4       22      22      22      0
+   UT-BARKLEY.ARPA         4       57      56      56      0
+   UT-EMIL.ARPA            4       29      28      28      0
+   UT-GOTTLOB.ARPA         4       42      41      41      0
+   UT-HASKELL.ARPA         4       6       6       6       0
+   UT-JACQUES.ARPA         4       21      20      20      0
+   UT-SALLY.ARPA           3       1       0       0       0
+   VALENTINE.THINK.COM     4       -10     -11     -10     0
+   WENCESLAS.THINK.COM     4       -2      -3      -2      0
+   XAVIER.THINK.COM        4       -14     -14     -14     0
+   XEROX.ARPA              4       0       0       0       0
+   YAXKIN.ARPA             3       -4      -5      -4      0
+   YON.THINK.COM           4       -11     -12     -11     0
+   ZAPHOD.PURDUE.EDU       4       -230    -231    -230    0
+   ZOTZ.ARPA               4       17      16      16      0
+]]></artwork>
+        <t indent="0" pn="section-a.1-4">表A1. インターネットのさまざまなホストのUDPによるホストクロックのオフセット</t>
+        <t indent="0" pn="section-a.1-5">上の一覧には、さまざまな電波時計に同期していることがわかっているホストクロックがいくつか含まれています。DCN1.ARPA（WWVB）、DCN6.ARPA（WWV）、FORD1.ARPA（GOES）がそうです。通常の電波受信状態であれば、これらのホストはNBSの標準時刻に対して1秒よりも十分小さい誤差に収まるはずです。他のいくつかのホストクロックは、RFC-891で説明されているプロトコルを使ってこれらのホストのいずれかに同期しています。DCN5.ARPA、DCN7.ARPA、UMD1.ARPA（DCN1.ARPAに同期）とUMICH1.ARPA（FORD1.ARPAに同期）がそうです。確認はしていませんが、オフセットの小さい他のいくつかのホストも、これらのホストのいずれか、または他の電波時計からローカル時刻を得ている可能性が非常に高いと考えられます。</t>
+        <t indent="0" pn="section-a.1-6">重み付きのデータから計算した生の統計量は、平均が-261秒、最大が3729秒、最小が-38486秒であることを示しています。明らかに、これらの統計量だけに基づいてローカルクロックを設定すると、大きな誤差が生じるでしょう。</t>
+        <t indent="0" pn="section-a.1-7">データの分布をよく見ると、いくつかの興味深い特徴がわかります。表A2は、基準時刻から数秒以内の分布を示すヒストグラムです。この表と以降の表で、「Offset」は秒単位で、ヒストグラムのビンの値の小さい方の端を示し、ビンは次の大きい値まで広がります。「Count」は、そのビンに入るサンプルの数を示します。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-a.1-8"><![CDATA[
+           Offset  Count           Offset  Count
+           -------------           -------------
+           0 sec   13              (continued)
+           1       1               -1      3
+           2       1               -2      3
+           3       2               -3      3
+           4       1               -4      2
+           5       2               -5      0
+           6       1               -6      2
+           7       1               -7      1
+           8       1               -8      1
+           9       0               -9      0
+           > 9     30              < -9    95
+]]></artwork>
+        <t indent="0" pn="section-a.1-9">表A2. 9秒未満のオフセットの分布</t>
+        <t indent="0" pn="section-a.1-10">163個のホストクロックのうち合計16個は精度が1秒以内ですが、合計125個は10秒を超えてずれています。オフセットが1秒以内の16個のホストクロックの大部分は、直接または間接に電波時計に同期している可能性が非常に高いと考えられます。表A3は、より大きなスケールでの分布を示すヒストグラムです。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-a.1-11"><![CDATA[
+           Offset  Count           Offset  Count
+           -------------           -------------
+           0 sec   35              (continued)
+           30      3               -30     50
+           60      8               -60     42
+           90      3               -90     8
+           120     1               -120    4
+           150     1               -150    2
+           180     0               -180    1
+           210     0               -210    0
+           240     0               -240    1
+           270     0               -270    0
+           > 270   2               < -270  2
+]]></artwork>
+        <t indent="0" pn="section-a.1-12">表A3. 270秒未満のオフセットの分布</t>
+        <t indent="0" pn="section-a.1-13">163個のホストクロックのうち合計138個は精度が1分以内ですが、合計4個のホストクロックは4.5分を超えてずれています。おそらく電波時計に同期していると上で特定した16個を除けば、ほとんどのホストクロックはオペレーターが手動で設定している可能性が高いと考えられます。生データを調べると、非常に大きくずれているホストもあります。たとえば、SRI-UNICORN.ARPAは10時間を超えてずれています。データに興味深い偏りがあることに注意してください。これは、ほとんどのホストクロックが標準時刻に対して遅れて設定されていることを示しています。</t>
+      </section>
+      <section anchor="icmp-timestamp-messages-experiment" numbered="true" removeInRFC="false" toc="include" pn="section-a.2">
+        <name slugifiedName="name-icmp-timestamp-messages-experiment">ICMP Timestampメッセージの実験</name>
+        <t indent="0" pn="section-a.2-1">2番目の実験では、NICのインターネットホストテーブルに掲載された1775個のホストと110個のゲートウェイのそれぞれに、約3秒間隔で4つのICMP Timestampメッセージを送りました。504個のホストとゲートウェイから合計1910個のサンプルを受信し、数ミリ秒以内の精度であることがわかっているWWVB電波時計に基づくローカルの基準と比較しました。DoDのインターネットプロトコルスイートではICMP Timestampメッセージのサポートは省略可能なので、ほとんどのホストとゲートウェイがこれをサポートしていないのは驚くことではありません。さらに、広く配布されているこの機能の実装のいくつかにはバグがあることが知られています。この状況は、このノートの本文で説明したクラスタリングアルゴリズムの頑健性に対する、興味深く有用な試験になりました。</t>
+        <t indent="0" pn="section-a.2-2">ホストごとのICMPのオフセットの完全な表は大きすぎてここに載せられませんが、以下の表A4から表A7は分布の興味深い特徴を示しています。重み付きのデータから計算した生の統計量は、平均が-2.8E+6ミリ秒、最大が8.6E+7ミリ秒、最小が-8.6E+7ミリ秒であることを示しています。これらの統計量だけに基づいてローカルクロックを設定するのはばかげていますが、このノートの本文で説明したように、クラスタリングアルゴリズムを使うと、推定値は正しい値から8ミリ秒以内にまで改善されます。約6桁という見かけ上の改善はあまりに注目すべきものなので、分布をより詳しく見る必要があります。</t>
+        <t indent="0" pn="section-a.2-3">クラスタリングアルゴリズムが著しく成功した理由は、表A4から表A7に示す一連のヒストグラムをより詳しく調べると明らかになります。表A4は時間のスケールでの分布を示しており、ここからサンプルの80パーセントがゼロオフセットの両側1時間の帯に入っていることは明らかです。しかし、奇妙なことに、この帯の外側、特に負の領域で、サンプルにかなりのばらつきがあります。後者のサンプルのほとんどまたはすべてが、ICMP Timestampの欠陥のある実装によるものであることはほぼ確実です。無効なタイムスタンプと、上位ビットがセットされた（不明または非標準の時刻を示す）タイムスタンプは、これらのデータからすでに除外されていることに注意してください。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-a.2-4"><![CDATA[
+           Offset  Count           Offset  Count
+           -------------           -------------
+           0 hr    204             (continued)
+           1       10              -1      194
+           2       0               -2      0
+           3       0               -3      2
+           4       0               -4      17
+           5       0               -5      10
+           6       0               -6      1
+           7       0               -7      22
+           8       0               -8      20
+           9       0               -9      0
+           > 9     0               < -9    13
+]]></artwork>
+        <t indent="0" pn="section-a.2-5">表A4. 9時間未満のICMPのオフセットの分布</t>
+        <t indent="0" pn="section-a.2-6">表A5は、範囲を4.5分に縮めた分布を示しています。4.5分を超える外れ値を除外した後に残る370個のサンプルの約半分が、ゼロオフセットの両側30秒の帯に入っており、表の端に向かって徐々に減っています。この種の分布は、ホストクロックをオペレーターが手動で設定している場合に予想されるものです。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-a.2-7"><![CDATA[
+           Offset  Count           Offset  Count
+           -------------           -------------
+           0 sec   111             (continued)
+           30      25              -30     80
+           60      26              -60     28
+           90      13              -90     18
+           120     7               -120    19
+           150     5               -150    9
+           180     3               -180    10
+           210     3               -210    6
+           240     1               -240    2
+           270     2               -270    2
+           > 270   29              < -270  105
+]]></artwork>
+        <t indent="0" pn="section-a.2-8">表A5. 270秒未満のICMPのオフセットの分布</t>
+        <t indent="0" pn="section-a.2-9">表A6は、範囲を27秒に縮めた分布を示しています。27秒を超える外れ値を除外した後に残る188個のサンプルの約29パーセントが、ゼロオフセットの両側3秒の帯に入っており、表の端に向かって、徐々にですが前ほど顕著ではなく減っています。この種の分布は、手動で設定されたクロックと、基準時計との何らかのプロトコルのやりとりによって設定されたクロックが混在する遷移領域と矛盾しません。3〜27秒の範囲のオフセットを示すクロックのうちかなりの数は、おそらく過去のある時点でUDP Timeプロトコルを使って設定されたものの、ローカルの発振器のドリフトの結果としてずれていったものです。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-a.2-10"><![CDATA[
+           Offset  Count           Offset  Count
+           -------------           -------------
+           0 sec   32              (continued)
+           3       15              -3      22
+           6       9               -6      12
+           9       6               -9      8
+           12      13              -12     8
+           15      5               -15     5
+           18      8               -18     9
+           21      8               -21     7
+           24      9               -24     3
+           27      6               -27     3
+           > 27    114             < -27   202
+]]></artwork>
+        <t indent="0" pn="section-a.2-11">表A6. 27秒未満のICMPのオフセットの分布</t>
+        <t indent="0" pn="section-a.2-12">最後に、表A7は、範囲を0.9秒に縮めた分布を示しています。元の504個のサンプルのうち残っているのは30個だけで、そのうちゼロオフセットの両側0.1秒の帯に入っているのは12個だけです。後者には、DCNetのクロック、一部のFORDnetとUMDnetのクロック、その他の特定のクロックなど、電波時計に継続的に同期しているクロックが含まれます。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-a.2-13"><![CDATA[
+           Offset  Count           Offset  Count
+           -------------           -------------
+           0 sec   6               (continued)
+           .1      3               -.1     6
+           .2      1               -.2     3
+           .3      1               -.3     0
+           .4      0               -.4     0
+           .5      1               -.5     2
+           .6      0               -.6     0
+           .7      1               -.7     0
+           .8      4               -.8     2
+           .9      0               -.9     0
+           > .9    208             < -.9   266
+]]></artwork>
+        <t indent="0" pn="section-a.2-14">表A7. 0.9秒未満のICMPのオフセットの分布</t>
+        <t indent="0" pn="section-a.2-15">上のヒストグラムについて言える最も重要な観察は、スケールが6桁にわたって変化しているにもかかわらず、そのすべてに顕著な中心傾向があることです。したがって、平均からの外れ値を捨てるように動作するクラスタリングアルゴリズムは、実際の値に近い最尤推定値に確実に収束します。</t>
+      </section>
+      <section anchor="comparison-of-udp-and-icmp-time" numbered="true" removeInRFC="false" toc="include" pn="section-a.3">
+        <name slugifiedName="name-comparison-of-udp-and-icmp-time">UDPとICMPの時刻の比較</name>
+        <t indent="0" pn="section-a.3-1">3番目の実験は、UDP TimeプロトコルとICMP Timestampメッセージのさまざまなホスト実装がもたらす精度を評価するように設計されました。最初の実験でUDP Timeプロトコルに応答したホストのそれぞれについて、クロックのドリフトの影響を最小化するために、同じ試験の中でUDPとICMPの両方を使う個別の試験を行いました。UDPのリクエストに応答した162個のホストのうち、45個はICMPのリクエストにも見かけ上正しい時刻で応答しましたが、残りは不明または非標準のICMP時刻で応答した（29個）か、ICMPのリクエストにまったく応答しなかった（88個）かのどちらかでした。</t>
+        <t indent="0" pn="section-a.3-2">表A8は、UDPとICMPの両方のリクエストに応答した45個のホストのそれぞれが返したUDPの時刻（秒）とICMPの時刻（ミリ秒）の両方を示しています。データは、まず示されたUDPのオフセットの順に、次に示されたICMPのオフセットの順に並べています。表の先頭の7個のホストは、最初の実験のところで前述したとおり、直接または間接に電波時計に継続的に同期しています。確認はしていませんが、その下の、食い違いが1秒以下のホストは、ときどきこれらのホストのいずれかに同期している可能性があります。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-a.3-3"><![CDATA[
+   Host                    UDP time        ICMP time
+   -------------------------------------------------
+   DCN6.ARPA               0 sec           0 msec
+   DCN7.ARPA               0               0
+   DCN1.ARPA               0               -6
+   DCN5.ARPA               0               -7
+   UMD1.ARPA               0               8
+   UMICH1.ARPA             0               -21
+   FORD1.ARPA              0               31
+   TESLA.EE.CORNELL.EDU    0               132
+   SEISMO.CSS.GOV          0               174
+   UT-SALLY.ARPA           -1              -240
+   CU-ARPA.CS.CORNELL.EDU  -1              -514
+   UCI-ICSE.ARPA           -1              -1896
+   UCI-ICSC.ARPA           1               2000
+   DCN9.ARPA               -7              -6610
+   TRANTOR.ARPA            10              10232
+   COLUMBIA.ARPA           11              12402
+   GVAX.CS.CORNELL.EDU     -12             -11988
+   UCI-CIP5.ARPA           -15             -17450
+   RADC-MULTICS.ARPA       -16             -16600
+   SU-WHITNEY.ARPA         17              17480
+   UCI-ICSD.ARPA           -20             -20045
+   SU-COYOTE.ARPA          21              21642
+   MIT-MULTICS.ARPA        27              28265
+   BBNA.ARPA               -34             -34199
+   UCI-ICSA.ARPA           -37             -36804
+   ROCHESTER.ARPA          -42             -41542
+   SU-AIMVAX.ARPA          -50             -49575
+   UCI-CIP4.ARPA           -57             -57060
+   SU-SAFE.ARPA            -59             -59212
+   SU-PSYCH.ARPA           -59             -58421
+   UDEL-MICRO.ARPA         62              63214
+   UIUCDCSB.ARPA           63              63865
+   BELLCORE-CS-GW.ARPA     71              71402
+   USGS2-MULTICS.ARPA      76              77018
+   BBNG.ARPA               81              81439
+   UDEL-DEWEY.ARPA         89              89283
+   UCI-CIP3.ARPA           -102            -102148
+   UIUC.ARPA               105             105843
+   UCI-CIP2.ARPA           -185            -185250
+   UCI-CIP.ARPA            -576            -576386
+   OSLO-VAX.ARPA           3738            3739395
+   DEVVAX.TN.CORNELL.EDU   3657            3657026
+   PATCH.ARPA              -86380          20411
+   IPTO-FAX.ARPA           -86402          -1693
+   NETWOLF.ARPA            10651435        -62164450
+]]></artwork>
+        <t indent="0" pn="section-a.3-4">表A8. UDPとICMPによるホストクロックのオフセットの比較</t>
+        <t indent="0" pn="section-a.3-5">さまざまな実装でのさまざまな程度の切り捨てや丸めの乱用を考慮すると、UDPとICMPの時刻の間には最大1秒までの食い違いが予想されます。ほとんどのホストの結果はこれを裏付けていますが、一部の食い違いははるかに大きく、これは欠陥のある実装や過大なスワッピング遅延などを示しているのかもしれません。たとえば、UCI-CIP5.ARPAが示すICMPの時刻は、UDPの時刻よりも約2.5秒少なくなっています。</t>
+        <t indent="0" pn="section-a.3-6">OSLO-VAX.ARPAとDEVVAX.TN.CORNELL.EDUが示すUDPとICMPの時刻は公称範囲内で一致していますが、それらがちょうど1時間（3600秒）早い時刻から数分程度以内にあるという事実は、おそらく地方の夏時間と標準時を混同したオペレーターによって、誤って設定されたという結論を裏付けます。</t>
+        <t indent="0" pn="section-a.3-7">PATCH.ARPA、IPTO-FAX.ARPA、NETWOLF.ARPAの場合は、明らかに何かが壊れています。PATCH.ARPAとIPTO-FAX.ARPAを調べたところ、これらのホストは誤って手動で1日遅れて（-86400秒）設定されていたものの、それ以外は正しい時刻に近いことがわかりました。ICMPの時刻は2400 UTで一巡するので、ICMPのオフセットは公称範囲内でした。NETWOLF.ARPAが示す明らかに欠陥のあるUDPとICMPの時刻については説明がつきませんが、少なくとも最初の実験では公称範囲内で動作していました。</t>
+      </section>
+    </section>
+  </back>
+</rfc>

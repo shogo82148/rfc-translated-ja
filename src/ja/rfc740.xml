@@ -1,0 +1,416 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" number="740" obsoletes="189, 599" symRefs="true" tocDepth="3" tocInclude="true" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc740" rel="alternate"/>
+  <front>
+    <title>NETRJSプロトコル</title>
+    <seriesInfo name="RFC" value="740" stream="IETF"/>
+    <author fullname="R. Braden" initials="R." surname="Braden">
+      <organization showOnFrontPage="true">UCLA-CCN</organization>
+      <address/>
+    </author>
+    <date year="1977" month="November" day="22"/>
+  </front>
+  <middle>
+    <section anchor="introduction" numbered="false" removeInRFC="false" toc="include" pn="section-1">
+      <name slugifiedName="name-a-introduction">A. はじめに</name>
+      <t indent="0" pn="section-1-1">NETRJSは、リモートジョブエントリーサービスのための独自のプロトコルであり、IBM 360 Model 91へのバッチジョブの投入のために、UCLA Campus Computing Network（CCN）が定義し実装したものです。CCNのNETRJSサーバーを使うと、リモートユーザー、またはユーザーに代わって動作するデーモンプロセスは、CCNのRJS（「Remote Job Service」）サブシステムにアクセスできます。RJSは、直通の通信回線を介した本物のリモートバッチ（カードリーダー／ラインプリンター）端末と、ARPANETの両方に対して、リモートジョブエントリーサービスを提供します。</t>
+      <t indent="0" pn="section-1-2">リモートホストのバッチユーザーは、バッチホストのNETRJSサーバーと通信するためのNETRJSユーザープロセスを必要とします。アクティブなNETRJSユーザープロセスは、「仮想リモートバッチ端末（Virtual Remote Batch Terminal）」、つまり「VRBT」をシミュレートします。</t>
+      <t indent="0" pn="section-1-3">VRBTは、仮想のカードリーダー、プリンター、パンチを持つことができます。さらに、すべてのVRBTは仮想リモートオペレーターコンソールを持ちます。ネットワークユーザーは、仮想カードリーダーを使って、ジョブ制御言語（「JCL」）まで完備した1つ以上のバッチジョブからなるカードイメージのストリームを、バッチサーバーホストに送信できます。NETRJSサーバーは、これらのジョブをバッチシステムにスプールさせ、優先度に従って実行させます。NETRJSは、これらのジョブが作成した印刷出力イメージやパンチ出力イメージ（またはその両方）を、ジョブの投入元のVRBTの仮想プリンターや仮想カードパンチ（またはその両方）に自動的に返します。バッチユーザーは、出力を待つこともできますし、サインオフしてあとで再びサインオンして出力を受け取ることもできます。</t>
+      <t indent="0" pn="section-1-4">NETRJSセッションを開始するには、ユーザープロセスは、サーバーの固定ソケットに対して標準のICPを実行しなければなりません。その結果、仮想リモートオペレーターコンソールのための全二重Telnetコネクションが確立され、VRBTはRJSにサインオンできるようになります。その後は、仮想リモートオペレーターコンソールを使って、NETRJSにコマンドを発行したり、サーバーからステータスメッセージ、確認メッセージ、エラーメッセージを受け取ったりできます。最も重要なリモートオペレーターコマンドは付録Dにまとめてあります。</t>
+      <t indent="0" pn="section-1-5">VRBTどうしは、8文字の端末IDで区別されます。端末IDは、サーバーサイトが個々のバッチユーザーまたはユーザーグループに割り当てます。</t>
+    </section>
+    <section anchor="connections-and-protocols" numbered="false" removeInRFC="false" toc="include" pn="section-2">
+      <name slugifiedName="name-b-connections-and-protocols">B. コネクションとプロトコル</name>
+      <t indent="0" pn="section-2-1">このプロトコルは、ユーザープロセスとサーバープロセスのあいだで最大5本のコネクションを使います。オペレーターコンソールは全二重のTelnetコネクションを使います。仮想カードリーダー、プリンター、パンチのデータ転送ストリームは、それぞれ、付録Aで定義するデータ転送プロトコルのもとで別々の単方向コネクションを使います。この文書では、これらの単方向のデータ転送コネクションの1つ1つを「チャネル」と呼び、サーバーを基準にしてコネクションを「入力」または「出力」と呼び分けます。</t>
+      <t indent="0" pn="section-2-2">特定のデータ転送チャネルは使用中のあいだだけ開いていればよく、異なるチャネルを順番に使うことも同時に使うこともできます。CCNのNETRJSサーバーは、同じVRBTプロセスで、（オペレーターコンソールに加えて）仮想カードリーダー、仮想プリンター、仮想パンチの同時操作をサポートします。NETRJSプロトコルは、任意の数の仮想カードリーダー、プリンター、パンチを同時に操作できるように簡単に拡張できるでしょう。</t>
+      <t indent="0" pn="section-2-3">NETRJSサーバーは、データチャネルを開く際には受動的な役割を担います。つまり、サーバーはユーザープロセスからのRFCを「listen」するだけです。NETRJSは、すべてのデータチャネルで8ビットのバイトサイズを使うように定義されています。</t>
+      <t indent="0" pn="section-2-4">NETRJSユーザープロセスの実装には、ユーザーのリクエストの一覧からジョブを投入するバックグラウンドプロセスとして動作するデーモンもあれば、リモートユーザーが端末の制御のもとで直接実行する対話型のプロセスもあります。後者の場合、VRBTプロセスは一般に、ユーザー端末を、NETRJS（つまり、リモートオペレーターコンソールとして振る舞うこと）と、VRBTを制御するためのローカルコマンドの入力とのあいだで多重化します。ローカルなVRBTコマンドでは、サーバーに送るジョブストリームを含むファイルや、サーバーからのジョブ出力を受け取るファイルを選択できます。ほかのローカルコマンドは、VRBTに、NETRJSサーバーへのデータ転送チャネルを開かせたり、バッファー空間を解放したり送信を中断したりするためにこれらのチャネルを閉じさせたりするものになるでしょう。</t>
+      <t indent="0" pn="section-2-5">ユーザープロセスは、VRBTの文字セット（ASCII-68、ASCII-63、EBCDIC）を選択するために、3つのICPソケットから選ぶことができます。サーバーは、カードリーダーチャネルとプリンターチャネルのデータに対して、対応する変換を行います。（CCNのNETRJSの実装では、CCNはEBCDICの設置拠点なので、EBCDICのVRBTは、8ビットバイトの「透過的な」ストリームを変換なしに送受信します。）パンチストリームはつねに透過的で、80バイトのレコードからなる「バイナリーデック」を変換せずに出力します。オペレーターコンソールのコネクションは、つねにTelnetプロトコルで定義されたネットワークASCIIを使います。</t>
+      <t indent="0" pn="section-2-6">NETRJSプロトコルは、繰り返される空白やその他の文字を繰り返し回数で置き換えるデータ圧縮を提供します。しかし、端末IDを割り当てるときに、特定のネットワークVRBTをデータ圧縮を使わないものとして指定できます。その場合、NETRJSは末尾の空白を切り詰めるだけで、「切り詰め形式」と呼ばれる単純な「オペコード-長さ-データ」の形式でレコードを送ります（付録Aを参照）。</t>
+    </section>
+    <section anchor="starting-and-terminating-a-session" numbered="false" removeInRFC="false" toc="include" pn="section-3">
+      <name slugifiedName="name-c-starting-and-terminating-a-session">C. セッションの開始と終了</name>
+      <t indent="0" pn="section-3-1">リモートユーザーは、EBCDICの場合はコンタクトソケット71（10進数）、ASCII-68の場合はソケット73（10進数）、ASCII-63の場合はソケット75（10進数）に対してICPを実行することで、NETRJSサーバーへのコネクションを確立します。ICPが成功すると、一対のコネクションができます。これらは実際にはNETRJSのオペレーターコンソールのコネクションです。NETRJSは、オペレーター出力コネクションでREADYメッセージを送ります。</t>
+      <t indent="0" pn="section-3-2">次に、ユーザー（プロセス）は、仮想リモートオペレーターコンソールから有効なNETRJSのサインオンコマンド（「SIGNON terminal-id」）を入力しなければなりません。RJSは通常、コンソールメッセージでサインオンを確認します。しかし、利用可能なNETRJSサーバーのポートがない場合、NETRJSは両方のオペレーターコネクションを閉じることで拒否を示します。ユーザーが3分以内に有効なサインオンを入力しなかった場合、NETRJSはオペレーターコネクションを閉じます。サインオンコマンドが受理される前にVRBTがデータ転送チャネルを開こうとした場合、そのデータ転送チャネルは、VRBTのオペレーターコンソールへのエラーメッセージとともに拒否されます。</t>
+      <t indent="0" pn="section-3-3">SをICPで送られる偶数だとします。すると、NETRJSのコネクションは、次の表に示すように、Sと固定の関係にあるサーバーのソケットを持ちます。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-3-4"><![CDATA[
+Channel                          Server Socket     User Socket
+-------                          -------------     -----------
+Remote Operator Console Input         S            U + 3 Telnet
+Remote Operator Console Output        S + 1        U + 2 Telnet
+Data Transfer - Card Reader #1        S + 2        any odd number
+Data Transfer - Printer #1            S + 3        any even number
+Data Transfer - Punch #1              S + 5        any even number
+]]></artwork>
+      <t indent="0" pn="section-3-5">VRBTは、有効なサインオンを発行したら、以降のセクションで説明するように、データ転送チャネルを開いて入出力操作を開始できます。セッションを終了するには、VRBTはすべてのコネクションを閉じてかまいません。あるいは、仮想リモートオペレーターコンソールからSIGNOFFコマンドを入力することもできます。SIGNOFFを受け取ると、NETRJSは現在のジョブの出力ストリームが完了するまで待ってから、すべてのコネクションを閉じることで自らセッションを終了します。</t>
+    </section>
+    <section anchor="input-operations" numbered="false" removeInRFC="false" toc="include" pn="section-4">
+      <name slugifiedName="name-d-input-operations">D. 入力操作</name>
+      <t indent="0" pn="section-4-1">NETRJSサーバーに投入するジョブストリームは、論理レコードの列であり、各論理レコードは最大80文字のカードイメージです。ユーザーは、ジョブのあいだにジョブの終わりを示すものを入れずに、連続したジョブの「スタック」をカードリーダーチャネルから投入できます。NETRJSは、各ジョブの始まりを認識できる程度にJCLを解析できます。</t>
+      <t indent="0" pn="section-4-2">バッチジョブまたはジョブのスタックを実行のために投入するには、ユーザープロセスはまず、外部ソケットS+2と適切なローカルソケットに対するInitを発行して、カードリーダーチャネルを開かなければなりません。ソケットS+2でlistenしているNETRJSは、RTSコマンドを返してチャネルを開きます。チャネルが開いたら、ユーザーは付録Aで定義するプロトコルを使って、ジョブストリームの送信を始められます。ジョブが正常にスプールされるたびに、NETRJSはリモートオペレーターコンソールに確認メッセージを送ります。</t>
+      <t indent="0" pn="section-4-3">ジョブスタックの終わりでは、ユーザープロセスは、最後のジョブの処理を開始させるためにEnd-of-Dataトランザクションを送らなければなりません。すると、NETRJSは（バッファー空間を不必要に占有しないように）チャネルを閉じます。セッション中はいつでも、ユーザープロセスはカードリーダーチャネルを開き直して、別のジョブスタックを送信できます。また、セッションを終了して、あとでサインオンして出力を受け取ることもできます。</t>
+      <t indent="0" pn="section-4-4">ユーザープロセスがまったくビットを送らずに5分間チャネルを開いたままにした場合、サーバーはチャネルを中断します（閉じます）。ユーザープロセスは、チャネルを閉じることで、いつでもカードリーダーチャネルを中断できます。その場合、NETRJSは、途中までスプールされた最後のジョブを破棄します。NETRJSがエラー（たとえば、トランザクションのシーケンス番号のエラーやビットの欠落）を検出した場合、NETRJSはチャネルを途中で閉じることでチャネルを中断し、さらにジョブが破棄されたことをユーザープロセスに知らせます（これにより、End-of-Dataと中断のあいだの競合状態を解決します）。ユーザープロセスは、スタック内のジョブのうち、完全にはスプールされていないものだけを再送信すべきです。</t>
+      <t indent="0" pn="section-4-5">入力中にユーザーのプロセス、NCP、ホスト、またはネットワーク自体が故障した場合、RJSは送信中のジョブを破棄します。そのジョブが破棄されたことをユーザーに知らせるメッセージが生成され、ユーザーが次にサインオンしたときに送られます。一方、オペレーターのコンソールで受信が確認されたジョブは、故障の影響を受けず、サーバーで実行されます。</t>
+    </section>
+    <section anchor="output-operations" numbered="false" removeInRFC="false" toc="include" pn="section-5">
+      <name slugifiedName="name-e-output-operations">E. 出力操作</name>
+      <t indent="0" pn="section-5-1">VRBTは、NETRJSからのSTATUSメッセージが出力の準備ができたことを示すまで待ってから、仮想プリンターまたはパンチを準備してそのチャネルを開いてもかまいません。あるいは、セッションのあいだずっと出力チャネルを開いたままにしておき、出力が利用可能になったらいつでも受け取れるようにしておいてもかまいません。また、VRBTは、適切なオペレーターコマンドを入力することで、利用可能な複数のジョブのうちどれを返させるかを制御することもできます。</t>
+      <t indent="0" pn="section-5-2">自分のジョブからのプリンター（またはパンチ）の出力を受け取る準備として、VRBTは、プリンター出力の場合は外部ソケットS+3、パンチ出力の場合は外部ソケットS+5に対するInitを発行します。NETRJSはこれらのソケットでlistenしており、すぐにSTRを返すはずです。しかし、バッファーの不足のために、NETRJSがCLSを返してコネクションを拒否する可能性もあります。その場合は、あとでもう一度試してください。</t>
+      <t indent="0" pn="section-5-3">NETRJSは、特定の仮想端末に送るジョブ出力があり、対応する出力チャネルが開いている場合、付録Aのプロトコルを使って、その出力を論理レコードの列として送ります。最初のレコードは、ジョブ名（8文字）、それに続くカンマ、そしてJOBカードのIDの文字列（もしあれば）からなります。プリンターストリームでは、最初のレコードより後の各レコードの1桁目はASAのキャリッジ制御文字（付録Cを参照）です。NETRJSの仮想プリンターは、キャリッジ制御を除いて254桁を持ちます。NETRJSは、SYSOUTデータセットで見つけた論理レコードの最大255文字を送ります。ユーザーがもっと小さいレコードサイズより長いレコードを拒否したり折り返したりしたい場合は、自分のVRBTプロセスでそうすることができます。</t>
+      <t indent="0" pn="section-5-4">NETRJSは、完結したバッチジョブ1つごとに、その出力の終わりでEnd-of-Dataトランザクションを送ってから出力チャネルを閉じます。そのあと、別のジョブの出力を始めるには、リモートサイトが新しいRFCを送らなければなりません。これにより、リモートサイトは、1つのジョブの出力を途中で分断することなく、ジョブごとに新しいファイルを割り当てる機会を得られます。</t>
+      <t indent="0" pn="section-5-5">バッチユーザーが特定のジョブの出力を取り消したい（あるいはバックスペースしたい、延期したい）場合は、オペレーター入力チャネルで適切なNETRJSコマンドを入力できます（付録Dを参照）。</t>
+      <t indent="0" pn="section-5-6">NETRJSは、ディスクのデータセットの読み取り中に永続的なI/Oエラーに遭遇した場合、ユーザーのコンソールでそれを通知し、同じジョブ内の次のシステムメッセージの組またはSYSOUTデータセットまで読み飛ばして、処理を続けます。ユーザープロセスが5分間ビットの受け取りを停止した場合、サーバーはチャネルを中断します。いずれにしても、ユーザーは、ジョブごとの出力データ転送の終了の通知を、リモートコンソールへのメッセージで受け取ります。</t>
+      <t indent="0" pn="section-5-7">ユーザーがストリーム内のエラーを検出した場合、コンソールからBackspace（BSP）コマンドを発行して出力の最後の「ページ」を繰り返させることも、Restart（RST）コマンドを発行して最後のSYSOUTデータセットまたはジョブの先頭から繰り返させることも、自分のソケットを閉じてチャネルを中断することもできます。ユーザーがチャネルを中断した場合、NETRJSはBackspaceコマンドをシミュレートし、ユーザーがチャネルを開き直すと、ジョブは同じデータセット内のより前の位置から再び送信を始めます。これは、ユーザーが先に現在のセッションを終了し、後のセッションでチャネルを開き直した場合でも同じです。RJSは、未完了のすべての出力ストリームの状態を保存しているからです。しかし、ユーザーはチャネルを開き直す前に、このジョブをあとで出力するように延期したり、先頭から再開したり、出力を取り消したりできます（付録Dを参照）。チャネルの中断は、NETRJSがまだEnd-of-Dataトランザクションを送っていない場合にだけ有効であることに注意してください。</t>
+      <t indent="0" pn="section-5-8">出力操作中にユーザーのプロセス、NCP、ホスト、またはネットワーク自体が故障した場合、NETRJSは、チャネルが中断されてユーザーがサインオフしたかのように動作します。NETRJSは、（End-of-Dataを含む）最後のデータ転送メッセージに対するRFNMを受け取ってはじめて、ジョブの出力を破棄します。どのような場合でも、NETRJSのユーザーがバッチジョブからの出力を失うことはないはずです。</t>
+    </section>
+    <section anchor="appendix-a" numbered="false" removeInRFC="false" toc="include" pn="section-6">
+      <name slugifiedName="name-appendix-a-data-transfer-protocol-in-netrjs">付録A. NETRJSにおけるデータ転送プロトコル</name>
+      <section anchor="appendix-a-introduction" numbered="false" removeInRFC="false" toc="include" pn="section-6.1">
+        <name slugifiedName="name-1-introduction">1. はじめに</name>
+        <t indent="0" pn="section-6.1-1">データ転送チャネル（仮想カードリーダー、プリンター、パンチ用）のレコードは、一般に、ヘッダーが先行するトランザクションにまとめられます。トランザクションヘッダーには、シーケンス番号とトランザクションの長さが含まれます。これらのデータストリームでは、ネットワークのバイトサイズは8ビットでなければなりません。</t>
+        <t indent="0" pn="section-6.1-2">トランザクションは、サーバーのソフトウェア内でのバッファリングの単位であり、8ビットバイトで880バイトに制限されています。トランザクションは1レコードという短いものでもかまいません。しかし、効率を気にするサイトは、できるだけ880バイトの上限に近いトランザクションを送るべきです。</t>
+        <t indent="0" pn="section-6.1-3">物理的なメッセージの境界とトランザクション（「論理メッセージ」）のあいだには、必然的な関係はありません。NCPはトランザクションを任意に物理メッセージに分割できます。CCNのサーバーは各トランザクションを新しい物理メッセージの先頭から始めますが、これはプロトコルの要件ではありません。</t>
+        <t indent="0" pn="section-6.1-4">トランザクション内の各論理レコードは、チャネルの識別情報を含む「オペコード」バイトで始まります。そのため、その値はチャネルごとに一意ですが、1つのチャネル内では一定です。この選択により、受信側はビット同期を検証する便利な方法を得られます。また、将来、真の「マルチリービング（multi-leaving）」（つまり、各方向で1つのコネクション内にすべてのチャネルを多重化すること）へ拡張することもできます。</t>
+        <t indent="0" pn="section-6.1-5">現在のNETRJSプロトコルにおける伝送エラー検出の仕組みは、(1)ビット同期を検証するための「オペコード」バイトと、(2)トランザクションのシーケンス番号だけです。NETRJSプロトコルでは、データ転送のエラーが起きたら送信全体を中断しなければなりません。再開のための仕組みはありません。</t>
+      </section>
+      <section anchor="meta-notation" numbered="false" removeInRFC="false" toc="include" pn="section-6.2">
+        <name slugifiedName="name-2-meta-notation">2. メタ記法</name>
+        <t indent="0" pn="section-6.2-1">以下のNETRJSデータ転送プロトコルの説明では、BobrowとSutherlandがRFC 31で提案したものから派生した形式的記法を使います。この記法は、ビット列変数についての一連の生成規則からなります。固定長のフィールドを表す変数名にはそれぞれ、ビット単位の長さが続きます（例：SEQNUMB(16)）。引用符で囲まれた数値は、先頭に16進数を意味するXが付いていない限り10進数です。16進数の各桁は4ビットなので、16進数では長さを明示しません。たとえば、'255'(8)とX'FF'は、どちらも8個の1ビットからなる列を表します。</t>
+        <t indent="0" pn="section-6.2-2">メタ構文の演算子は次のとおりです。</t>
+        <dl newline="false" spacing="normal" indent="8" pn="section-6.2-3">
+          <dt pn="section-6.2-3.1">|</dt>
+          <dd pn="section-6.2-3.2">：選択肢となる列</dd>
+          <dt pn="section-6.2-3.3">[ ]</dt>
+          <dd pn="section-6.2-3.4">：省略可能な列</dd>
+          <dt pn="section-6.2-3.5">( )</dt>
+          <dd pn="section-6.2-3.6">：グループ化</dd>
+          <dt pn="section-6.2-3.7">+</dt>
+          <dd pn="section-6.2-3.8">：ビット列の連結</dd>
+        </dl>
+        <t indent="0" pn="section-6.2-4">ビット列の（整数として解釈した）数値は、その列の式の前に置かれ、コロンで区切られた小文字の識別子で表します。たとえば、"i:FIELD(8)"では、iは8ビットの列FIELDの数値を表します。</t>
+        <t indent="0" pn="section-6.2-5">最後に、部分列の繰り返しについては、BobrowとSutherlandの記号を使います。(STRING-EXPRESSION = n);は、STRING-EXPRESSIONがn回出現し、暗黙のうちに連結されたものを表します。ここで、nが明示的に制限されていない限り、0以上の任意のnを想定します。</t>
+      </section>
+      <section anchor="protocol-definition" numbered="false" removeInRFC="false" toc="include" pn="section-6.3">
+        <name slugifiedName="name-3-protocol-definition">3. プロトコルの定義</name>
+        <artwork name="" type="" align="left" alt="" pn="section-6.3-1"><![CDATA[
+STREAM ::= (TRANSACTION = n) + [END-OF-DATA]
+]]></artwork>
+        <t indent="0" pn="section-6.3-2">つまり、STREAM（特定の開いているチャネル上のデータの列全体）は、n個のTRANSACTIONと、それに続くEND-OF-DATAマーカー（送信側がチャネルを中断した場合は省略）からなる列です。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-6.3-3"><![CDATA[
+TRANSACTION ::= THEAD(72) + (RECORD = r) + ('0'(1) = f)
+]]></artwork>
+        <t indent="0" pn="section-6.3-4">つまり、トランザクションは、72ビットのヘッダー、r個のレコード、f個のフィラービットからなります。トランザクションは880*8ビットを超えてはなりません。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-6.3-5"><![CDATA[
+THEAD ::= X'FF'+f:FILLER(8)+SEQNUMB(16)+LENGTH(32)+X'00'
+]]></artwork>
+        <t indent="0" pn="section-6.3-6">トランザクションには、チャネルが（再び）開かれたあとの最初のトランザクションを0として、SEQNUMBフィールドで連続した番号を付けます。32ビットのLENGTHフィールドは、後続するr個のRECORDの合計の長さをビット単位で示します。利用するサイトは、便宜上、自分のマシンの都合のよいワード境界に達するように、トランザクションの末尾にf個の追加のフィラービットを加えてもかまいません。fの値は、THEADのFILLERフィールドで送信されます。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-6.3-7"><![CDATA[
+RECORD ::= COMPRESSED | TRUNCATED
+]]></artwork>
+        <t indent="0" pn="section-6.3-8">RJSは、入力ストリーム中でCOMPRESSEDとTRUNCATEDのRECORDが混在していても受け付けます。RJSは、特定のVRBTへのプリンターストリームとパンチストリームでは、どちらか一方の形式を送ります。どちらにするかは、端末IDごとに決まります。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-6.3-9"><![CDATA[
+COMPRESSED ::= '2'(2) + DEVID(6) + (STRING = p) + '0'(8)
+
+STRING     ::= ('6'(3) + i:DUPCOUNT(5))  |
+]]></artwork>
+        <t indent="0" pn="section-6.3-10">この形式は、i個の連続した空白からなる列を表します。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-6.3-11"><![CDATA[
+               ('7'(3) + i:DUPCOUNT(5) + TEXTBYTE(8)) |
+]]></artwork>
+        <t indent="0" pn="section-6.3-12">この形式は、TEXTBYTEをi個連続して複製した列を表します。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-6.3-13"><![CDATA[
+               ('2'(2) + j:LENGTH(6) + (TEXTBYTE(8) = j))
+]]></artwork>
+        <t indent="0" pn="section-6.3-14">この形式は、j文字の列を表します。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-6.3-15"><![CDATA[
+TRUNCATED  ::= '3'(2) + DEVID(6) + n:COUNT(8) + (TEXTBYTE(8)=n)
+
+DEVID(6)   ::= DEVNO(3) + t:DEVTYPE(3)
+]]></artwork>
+        <t indent="0" pn="section-6.3-16">DEVIDは、特定の仮想装置を識別します。つまり、チャネルを識別します。DEVTYPEは、次のように装置の種類を指定します。</t>
+        <dl newline="false" spacing="normal" indent="8" pn="section-6.3-17">
+          <dt pn="section-6.3-17.1">t = 1:</dt>
+          <dd pn="section-6.3-17.2">リモートオペレーターコンソールへの出力</dd>
+          <dt pn="section-6.3-17.3">2:</dt>
+          <dd pn="section-6.3-17.4">リモートオペレーターコンソールからの入力</dd>
+          <dt pn="section-6.3-17.5">3:</dt>
+          <dd pn="section-6.3-17.6">カードリーダーからの入力</dd>
+          <dt pn="section-6.3-17.7">4:</dt>
+          <dd pn="section-6.3-17.8">プリンターへの出力</dd>
+          <dt pn="section-6.3-17.9">5:</dt>
+          <dd pn="section-6.3-17.10">カードパンチへの出力</dd>
+          <dt pn="section-6.3-17.11">6,7:</dt>
+          <dd pn="section-6.3-17.12">未使用</dd>
+        </dl>
+        <t indent="0" pn="section-6.3-18">DEVNOは、このリモートサイトにある種類tの装置のうちの特定の1台を識別します。現時点では、DEVNO = 0だけが可能です。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-6.3-19"><![CDATA[
+END-OF-DATA ::=X'FE'
+]]></artwork>
+        <t indent="0" pn="section-6.3-20">ジョブの終わり（出力）またはジョブスタックの終わり（入力）を示します。</t>
+      </section>
+    </section>
+    <section anchor="appendix-b" numbered="false" removeInRFC="false" toc="include" pn="section-7">
+      <name slugifiedName="name-appendix-b-telnet-for-vrbt-operator-console">付録B. VRBTオペレーターコンソールのためのTelnet</name>
+      <t indent="0" pn="section-7-1">リモートオペレーターコンソールのコネクションは、ASCII Telnetプロトコルを使います。具体的には次のとおりです。</t>
+      <ol spacing="normal" type="1" indent="adaptive" start="1" pn="section-7-2">
+        <li pn="section-7-2.1" derivedCounter="1.">
+          <t indent="0" pn="section-7-2.1.1">ASCIIにないEBCDICの3つの図形文字については、次の1対1の文字の対応づけを使います。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-7-2.1.2"><![CDATA[
+ASCII in Telnet     |  NETRJS
+----------------------------------------------------
+broken vertical bar |  solid vertical bar
+tilde               |  not sign
+back slash          |  cent sign
+]]></artwork>
+        </li>
+        <li pn="section-7-2.2" derivedCounter="2.">Telnetの制御は無視されます。</li>
+        <li pn="section-7-2.3" derivedCounter="3.">（CR LFを除いて）133文字を超えるオペレーターコンソールの入力行は、NETRJSによって切り詰められます。</li>
+        <li pn="section-7-2.4" derivedCounter="4.">NETRJSは、1文字を削除するためのBS（Control-H）と、現在の行を削除するためのCAN（Control-X）を受け付けます。CR LFの並びは、入力行と出力行のそれぞれを終端します。HT（Control-I）は1つの空白に変換されます。ETX（Control-C）はセッションを終了（中断）させます。その他のASCII制御文字はすべて無視されます。</li>
+        <li pn="section-7-2.5" derivedCounter="5.">NETRJSは、EBCDICに相当するもののない6つのASCII図形文字を、入力時に疑問符（"?"）という文字に変換します。</li>
+      </ol>
+    </section>
+    <section anchor="appendix-c" numbered="false" removeInRFC="false" toc="include" pn="section-8">
+      <name slugifiedName="name-appendix-c-carriage-control">付録C. キャリッジ制御</name>
+      <t indent="0" pn="section-8-1">NETRJSがプリンターチャネルで送るキャリッジ制御文字は、次の表で定義されるIBMの拡張USASIコードに準拠します。</t>
+      <table align="center" pn="section-8-2">
+        <thead>
+          <tr>
+            <th align="center" colspan="1" rowspan="1">コード</th>
+            <th align="left" colspan="1" rowspan="1">レコードを書く前の動作</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td align="center" colspan="1" rowspan="1">空白</td>
+            <td align="left" colspan="1" rowspan="1">印刷前に1行送る</td>
+          </tr>
+          <tr>
+            <td align="center" colspan="1" rowspan="1">0</td>
+            <td align="left" colspan="1" rowspan="1">印刷前に2行送る</td>
+          </tr>
+          <tr>
+            <td align="center" colspan="1" rowspan="1">-</td>
+            <td align="left" colspan="1" rowspan="1">印刷前に3行送る</td>
+          </tr>
+          <tr>
+            <td align="center" colspan="1" rowspan="1">+</td>
+            <td align="left" colspan="1" rowspan="1">印刷前の行送りを抑止する</td>
+          </tr>
+          <tr>
+            <td align="center" colspan="1" rowspan="1">1</td>
+            <td align="left" colspan="1" rowspan="1">チャネル1にスキップする</td>
+          </tr>
+          <tr>
+            <td align="center" colspan="1" rowspan="1">2</td>
+            <td align="left" colspan="1" rowspan="1">チャネル2にスキップする</td>
+          </tr>
+          <tr>
+            <td align="center" colspan="1" rowspan="1">3</td>
+            <td align="left" colspan="1" rowspan="1">チャネル3にスキップする</td>
+          </tr>
+          <tr>
+            <td align="center" colspan="1" rowspan="1">4</td>
+            <td align="left" colspan="1" rowspan="1">チャネル4にスキップする</td>
+          </tr>
+          <tr>
+            <td align="center" colspan="1" rowspan="1">5</td>
+            <td align="left" colspan="1" rowspan="1">チャネル5にスキップする</td>
+          </tr>
+          <tr>
+            <td align="center" colspan="1" rowspan="1">6</td>
+            <td align="left" colspan="1" rowspan="1">チャネル6にスキップする</td>
+          </tr>
+          <tr>
+            <td align="center" colspan="1" rowspan="1">7</td>
+            <td align="left" colspan="1" rowspan="1">チャネル7にスキップする</td>
+          </tr>
+          <tr>
+            <td align="center" colspan="1" rowspan="1">8</td>
+            <td align="left" colspan="1" rowspan="1">チャネル8にスキップする</td>
+          </tr>
+          <tr>
+            <td align="center" colspan="1" rowspan="1">9</td>
+            <td align="left" colspan="1" rowspan="1">チャネル9にスキップする</td>
+          </tr>
+          <tr>
+            <td align="center" colspan="1" rowspan="1">A</td>
+            <td align="left" colspan="1" rowspan="1">チャネル10にスキップする</td>
+          </tr>
+          <tr>
+            <td align="center" colspan="1" rowspan="1">B</td>
+            <td align="left" colspan="1" rowspan="1">チャネル11にスキップする</td>
+          </tr>
+          <tr>
+            <td align="center" colspan="1" rowspan="1">C</td>
+            <td align="left" colspan="1" rowspan="1">チャネル12にスキップする</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+    <section anchor="appendix-d" numbered="false" removeInRFC="false" toc="include" pn="section-9">
+      <name slugifiedName="name-appendix-d-network-rjs-command-summary">付録D. ネットワーク／RJSコマンドの概要</name>
+      <t indent="0" pn="section-9-1">このセクションでは、RJSのオペレーターコマンドの概要を示します。完全な形式とパラメーターの仕様については、参考文献2と3を参照してください。</t>
+      <section anchor="terminal-control-and-information-commands" numbered="false" removeInRFC="false" toc="include" pn="section-9.1">
+        <name slugifiedName="name-terminal-control-and-information-commands">端末制御と情報のコマンド</name>
+        <dl newline="false" spacing="normal" indent="13" pn="section-9.1-1">
+          <dt pn="section-9.1-1.1">SIGNON</dt>
+          <dd pn="section-9.1-1.2">セッションの最初のコマンドです。端末IDを示してVRBTを識別します。</dd>
+          <dt pn="section-9.1-1.3">SIGNOFF</dt>
+          <dd pn="section-9.1-1.4">セッションの最後のコマンドです。RJSは、進行中のデータ転送があれば完了するまで待ってから、すべてのコネクションを閉じます。</dd>
+          <dt pn="section-9.1-1.5">STATUS</dt>
+          <dd pn="section-9.1-1.6">このVRBTについてシステム内にあるすべてのジョブの完全な一覧または概要を、バッチホストでの処理状況を示して、リモートオペレーターコンソールに出力します。</dd>
+          <dt pn="section-9.1-1.7">ALERT</dt>
+          <dd pn="section-9.1-1.8">コンピューターオペレーターからの「Alert」メッセージがあれば、それをリモートオペレーターコンソールに出力します。Alertメッセージは、ユーザーがSIGNONしたときや、メッセージが変わったときにも、自動的に送られます。</dd>
+          <dt pn="section-9.1-1.9">MSG</dt>
+          <dd pn="section-9.1-1.10">コンピューターオペレーター、またはほかの任意のRJS端末（本物または仮想）にメッセージを送ります。コンピューターオペレーターやほかのRJS端末からのメッセージは、リモートオペレーターコンソールに自動的に表示されます。</dd>
+        </dl>
+      </section>
+      <section anchor="job-control-and-routing-commands" numbered="false" removeInRFC="false" toc="include" pn="section-9.2">
+        <name slugifiedName="name-job-control-and-routing-commands">ジョブ制御と経路指定のコマンド</name>
+        <t indent="0" pn="section-9.2-1">CCNのジョブ管理システムでは、出力のデフォルトの送り先は入力元です。したがって、あるVRBTのもとで投入されたジョブは、ユーザーのJCLがデフォルトの送り先を上書きしない限り、そのVRBT（つまり、同じ端末ID）に返されます。</t>
+        <t indent="0" pn="section-9.2-2">RJSは、特定のリモート端末向けとされた印刷出力とパンチ出力を、アクティブキュー（Active Queue）か保留キュー（Deferred Queue）のどちらかに置きます。ユーザーが印刷出力チャネルまたはパンチ出力チャネルを開くと、RJSはすぐにアクティブキューからジョブの出力を送り始め、このキューが空になるまで続けます。一方、保留キューにあるジョブの出力は、RJSが送る前に、（リモートオペレーターからのRESETコマンドによって）ジョブ名で呼び出されなければなりません。ジョブの出力をアクティブと保留のどちらにするかは、そのジョブが入力されたときのVRBTの保留状態によって決まります。保留状態は、ユーザーがサインオンしたときにアクティブの選択肢に設定され、SETコマンドで変更できます。</t>
+        <dl newline="false" spacing="normal" indent="14" pn="section-9.2-3">
+          <dt pn="section-9.2-3.1">SET</dt>
+          <dd pn="section-9.2-3.2">
+            <t indent="0" pn="section-9.2-3.2.1">リモートユーザーが、現在のセッションのあいだ、自分のVRBTの特定の属性を変更できるようにします。</t>
+            <ol spacing="normal" type="(%c)" indent="adaptive" start="1" pn="section-9.2-3.2.2">
+              <li pn="section-9.2-3.2.2.1" derivedCounter="(a)">デフォルトの出力の送り先を、別の（本物または仮想の）RJS端末や中央設備に変更できます。</li>
+              <li pn="section-9.2-3.2.2.2" derivedCounter="(b)">VRBTの保留状態を変更できます。</li>
+            </ol>
+          </dd>
+          <dt pn="section-9.2-3.3">DEFER</dt>
+          <dd pn="section-9.2-3.4">指定したジョブまたはジョブの組の印刷出力とパンチ出力を、アクティブキューから保留キューに移します。ジョブの出力がチャネルで送信中の場合、RJSはチャネルを中断し、現在の出力位置を保存してから、ジョブを保留キューに移します。その後のRESETコマンドによって、暗黙のBackspace（BSP）を伴ってアクティブキューに戻されます。</dd>
+          <dt pn="section-9.2-3.5">RESET</dt>
+          <dd pn="section-9.2-3.6">指定したジョブを、ユーザーに送れるように、保留キューからアクティブキューに移します。1つのRESETコマンドで、ジョブ名の特定の一覧またはすべてのジョブを移せます。</dd>
+          <dt pn="section-9.2-3.7">ROUTE</dt>
+          <dd pn="section-9.2-3.8">このVRBTのアクティブキューと保留キューで待っている、指定したジョブ（またはすべてのジョブ）の出力の経路を変更します。新しい送り先は、ほかの任意のRJS端末または中央設備にできます。</dd>
+          <dt pn="section-9.2-3.9">ABORT</dt>
+          <dd pn="section-9.2-3.10">正常に投入されて実行を待っているジョブ、または現在実行中のジョブを取り消します。</dd>
+        </dl>
+      </section>
+      <section anchor="output-stream-control-commands" numbered="false" removeInRFC="false" toc="include" pn="section-9.3">
+        <name slugifiedName="name-output-stream-control-commands">出力ストリーム制御コマンド</name>
+        <dl newline="false" spacing="normal" indent="14" pn="section-9.3-1">
+          <dt pn="section-9.3-1.1">BSP (BACKSPACE)</dt>
+          <dd pn="section-9.3-1.2">現在のsysoutデータセット内で出力ストリームを「バックスペース」します。実際にバックスペースされる量はsysoutのブロック化によって異なりますが、おおよそラインプリンターの1ページに相当します。</dd>
+          <dt pn="section-9.3-1.3">CAN (CANCEL)</dt>
+          <dd pn="section-9.3-1.4">
+            <ol spacing="normal" type="(%c)" indent="adaptive" start="1" pn="section-9.3-1.4.1">
+              <li pn="section-9.3-1.4.1.1" derivedCounter="(a)">出力チャネルでは、CANは、現在送信中のsysoutデータセットの残りの出力を省略させます。あるいは、現在送信中のジョブのsysoutデータセットの残りを省略することもできます。ただし、残りのシステムメッセージと課金メッセージは送られます。</li>
+              <li pn="section-9.3-1.4.1.2" derivedCounter="(b)">入力チャネルでは、CANは、現在読み込み中のジョブをRJSに無視させます。ただし、その結果としてチャネルが中断されることはなく、RJSはそのチャネルでジョブの読み込みを続けます。</li>
+              <li pn="section-9.3-1.4.1.3" derivedCounter="(c)">CANは、アクティブキューまたは保留キューで待っている指定したジョブのすべてのsysoutデータセットを削除できます。</li>
+            </ol>
+          </dd>
+          <dt pn="section-9.3-1.5">RST (RESTART)</dt>
+          <dd pn="section-9.3-1.6">
+            <ol spacing="normal" type="(%c)" indent="adaptive" start="1" pn="section-9.3-1.6.1">
+              <li pn="section-9.3-1.6.1.1" derivedCounter="(a)">指定した出力ストリームを、現在のsysoutデータセットの先頭から、または、オプションでジョブの先頭から再開します。</li>
+              <li pn="section-9.3-1.6.1.2" derivedCounter="(b)">システム障害やユーザーの操作（たとえば、DEFERコマンドやチャネルの中断）によって以前に送信が中断された、指定したジョブに再開済みの印を付けます。RJSがこれらのジョブを再び送信するときは、途中まで送信されたsysoutデータセットの先頭から、または、オプションでジョブの先頭から始めます。この機能は、アクティブキューと保留キューのどちらにあるジョブにも適用できます。ただし、ジョブが保留キューにあった場合、RSTはそのジョブをアクティブキューにも移します。ジョブが一度も送信されていなかった場合、RSTはこのキューの移動以外には何の効果もありません。</li>
+            </ol>
+          </dd>
+          <dt pn="section-9.3-1.7">REPEAT</dt>
+          <dd pn="section-9.3-1.8">指定したジョブの出力の追加のコピーを送ります。</dd>
+          <dt pn="section-9.3-1.9">EAM</dt>
+          <dd pn="section-9.3-1.10">カードリーダーストリームを、プリンターストリームかパンチストリーム、またはその両方にエコーバックします。</dd>
+        </dl>
+      </section>
+    </section>
+    <section anchor="appendix-e" numbered="false" removeInRFC="false" toc="include" pn="section-10">
+      <name slugifiedName="name-appendix-e-netrjs-terminal-options">付録E. NETRJS端末のオプション</name>
+      <t indent="0" pn="section-10-1">新しいNETRJS仮想端末を定義するときには、いくつかのオプションが利用できます。これらのオプションを以下に挙げます。</t>
+      <dl newline="true" spacing="normal" indent="3" pn="section-10-2">
+        <dt pn="section-10-2.1">1. 切り詰め／圧縮データ形式</dt>
+        <dd pn="section-10-2.2">VRBTは、プリンターとパンチの出力に、切り詰めデータ形式（デフォルト）と圧縮形式のどちらでも使えます。圧縮の利点についての議論は参考文献9を参照してください。</dd>
+        <dt pn="section-10-2.3">2. コールドスタート時のジョブの自動再投入</dt>
+        <dd pn="section-10-2.4">JOBカードの会計フィールドに「R」（Restart）が指定されていて、このオプションが選ばれている場合、ジョブのすべての出力が返される前にサーバーのオペレーティングシステムが「コールドスタート」されると、RJSはジョブを最初から自動的に再投入します。そうでない場合、コールドスタートが起きるとジョブは失われるので、リモート端末から再投入しなければなりません。</dd>
+        <dt pn="section-10-2.5">3. 出力の自動RESTART</dt>
+        <dd pn="section-10-2.6">このオプションを使うと、コネクションの切断によって中断されたプリンター出力の送信は、つねに最初からやり直されます。このオプションを使わない場合、再開時に出力はおよそ1ページ分バックスペースされます。ただし、プリンターチャネルが開き直されたあと、印刷が始まる前に、ユーザーがRESTARTコマンドで出力を最初からやり直させた場合は除きます。</dd>
+        <dt pn="section-10-2.7">4. パスワード保護</dt>
+        <dd pn="section-10-2.8">このオプションを使うと、端末のサインオン時にパスワードを与えることができ、端末IDの不正な使用を防げます。</dd>
+        <dt pn="section-10-2.9">5. パンチの区切りと大きな文字の抑止。</dt>
+        <dd pn="section-10-2.10">このオプションは、RJSが通常、パンチ出力のデックのそれぞれの前に置く区切りカードと、印刷出力でジョブ名を大きなブロック文字で示す区切りページの両方を抑止します。これらの区切りは、出力が本物のプリンターやパンチに向けられている場合には運用の助けになりますが、オンラインで確認するために出力をファイルに保存するARPAのユーザーにとっては、一般に望ましくないものです。</dd>
+      </dl>
+    </section>
+    <section anchor="appendix-f" numbered="false" removeInRFC="false" toc="include" pn="section-11">
+      <name slugifiedName="name-appendix-f-character-translation-by-ccn-server">付録F. CCNのサーバーによる文字の変換</name>
+      <t indent="0" pn="section-11-1">VRBTは、選択する最初の接続ソケットによって、ジョブの入力と出力の文字セットを宣言します。VRBTは、ASCII-68、ASCII-63、EBCDICのいずれかの文字セットを持つことができます。ASCII-63の文字の対応づけは、Model 33 Teletypeにあるようなキーボードを備えた端末を使うユーザーの要望により、NETRJSに追加されました。</t>
+      <t indent="0" pn="section-11-2">CCNはEBCDICのマシンを運用しているので、CCNのNETRJSサーバーは、ASCIIの入力をEBCDICに変換し、プリンター出力をASCIIに変換し直します。この変換の詳細を以下で説明します。</t>
+      <t indent="0" pn="section-11-3">ASCII-68については、次の規則を使います。</t>
+      <ol spacing="normal" type="1" indent="adaptive" start="1" pn="section-11-4">
+        <li pn="section-11-4.1" derivedCounter="1.">EBCDICにないASCIIの3文字（broken vertical bar、tilde、back slash）と、ASCIIにないEBCDICの3文字（vertical bar、not sign、cent sign）を、（それぞれ順に）1対1で対応づけます。</li>
+        <li pn="section-11-4.2" derivedCounter="2.">EBCDICにないその他6つのASCIIの図形文字は、入力時に、下の表に示す未使用のEBCDICコードに変換されます。</li>
+        <li pn="section-11-4.3" derivedCounter="3.">ASCIIの制御文字DC4は、EBCDICの制御文字TMとのあいだで相互に対応づけられます。</li>
+        <li pn="section-11-4.4" derivedCounter="4.">ASCIIにないその他のEBCDICの文字は、プリンターストリームではASCIIの疑問符に対応づけられます。</li>
+      </ol>
+      <t indent="0" pn="section-11-5">ASCII-63については、ASCII-63のコードX'60'およびX'7B'～X'7E'が次の表のように対応づけられることを除いて、同じ規則を使います。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-11-6"><![CDATA[
+EBCDIC              | ASCII-68 VRBT       | ASCII-63 VRBT
+---------------------------------------------------------------
+vertical bar  X'4F' | vertical bar  X'7C' | open bracket  X'5B'
+not sign      X'5F' | tilde         X'7E' | close bracket X'5D'
+cent sign     X'4A' | back slash    X'5C' | back slash    X'5C'
+underscore    X'6D' | underscore    X'5F' | left arrow    X'5F'
+.             X'71' | up arrow      X'5E' | up arrow      X'5E'
+open bracket  X'AD' | open bracket  X'5B' | .             X'7C'
+close bracket X'BD' | close bracket X'5D' | .             X'7E'
+.             X'8B' | open brace    X'7B' | .             X'7B'
+.             X'9B' | close brace   X'7D' | .             X'7D'
+.             X'79' | accent        X'60' | .             X'60'
+]]></artwork>
+    </section>
+    <section anchor="appendix-g" numbered="false" removeInRFC="false" toc="include" pn="section-12">
+      <name slugifiedName="name-appendix-g-references">付録G. 参考文献</name>
+      <dl newline="false" spacing="normal" indent="4" pn="section-12-1">
+        <dt pn="section-12-1.1">1.</dt>
+        <dd pn="section-12-1.2">
+          <t indent="0" pn="section-12-1.2.1">「Interim NETRJS Specifications」、R. T. Braden、RFC #189（NIC #7133）、1971年7月15日。</t>
+          <t indent="0" pn="section-12-1.2.2">これは、システムプログラマー向けの基本的な定義文書でした。RFC #189の最初のページで述べた変更案は、当時流行していたDTPが廃れたため、結局実装されませんでした。</t>
+        </dd>
+        <dt pn="section-12-1.3">2.</dt>
+        <dd pn="section-12-1.4">
+          <t indent="0" pn="section-12-1.4.1">「NETRJS Remote Operator Commands」、R. T. Braden、NIC #7182、1971年8月9日</t>
+          <t indent="0" pn="section-12-1.4.2">この文書は、参考文献3および8とともに、NETRJSのリモートオペレーター（つまりユーザー）のコマンド言語を定義しており、CCNのNETRJSについての基本的なユーザー向け文書となっています。</t>
+        </dd>
+        <dt pn="section-12-1.5">3.</dt>
+        <dd pn="section-12-1.6">「Implementation of a Remote Job Service」、V. MartinおよびT. W. Springer、NIC #7183、1971年7月。</dd>
+        <dt pn="section-12-1.7">4.</dt>
+        <dd pn="section-12-1.8">
+          <t indent="0" pn="section-12-1.8.1">「Remote Job Entry to CCN via UCLA Sigma 7; A scenario」、UCLA/CCN、NIC #7748、1971年11月15日。</t>
+          <t indent="0" pn="section-12-1.8.2">この文書は、サーバーホストで利用できる最初のNETRJSユーザー実装について説明していました。このプログラムは、もはや一般的な関心の対象ではありません。</t>
+        </dd>
+        <dt pn="section-12-1.9">5.</dt>
+        <dd pn="section-12-1.10">
+          <t indent="0" pn="section-12-1.10.1">「Using Network Remote Job Entry」、E. F. Harslem、RFC #307（NIC #9258）、1972年2月24日。</t>
+          <t indent="0" pn="section-12-1.10.2">この文書は古くなっていますが、TenexのNETRJSユーザープロセス「RJS」について大まかに説明しています。</t>
+        </dd>
+        <dt pn="section-12-1.11">6.</dt>
+        <dd pn="section-12-1.12">
+          <t indent="0" pn="section-12-1.12.1">「EBCDIC/ASCII Mapping for Network RJS」、R. T. Braden、RFC #338（NIC #9931）、1972年5月17日。</t>
+          <t indent="0" pn="section-12-1.12.2">ここで説明しているASCII-63の対応づけはもう正しくありませんが、CCNの標準のASCII-68/EBCDICの対応づけは正しく説明されています。この情報は、この文書の付録Fで正確に説明しています。</t>
+        </dd>
+        <dt pn="section-12-1.13">7.</dt>
+        <dd pn="section-12-1.14">
+          <t indent="0" pn="section-12-1.14.1">「NETRJT--Remote Job Service Protocol for TIP's」、R. T. Braden、RFC #283（NIC 38165）、1971年12月20日。</t>
+          <t indent="0" pn="section-12-1.14.2">これは、TIPを扱うためのrjeプロトコルを定義する試みでした。NETRJTは結局実装されませんでしたが、その機能の多くは、現在のネットワーク標準のRJEプロトコルに取り入れられています。</t>
+        </dd>
+        <dt pn="section-12-1.15">8.</dt>
+        <dd pn="section-12-1.16">「CCN NETRJS Server Messages to Remote User」、R. T. Braden、NIC #20268、1973年11月26日。</dd>
+        <dt pn="section-12-1.17">9.</dt>
+        <dd pn="section-12-1.18">「FTP Data Compression」、R. T. Braden、RFC #468（NIC #14742）、1973年3月8日。</dd>
+        <dt pn="section-12-1.19">10.</dt>
+        <dd pn="section-12-1.20">
+          <t indent="0" pn="section-12-1.20.1">「Update on NETRJS」、R. T. Braden、RFC #599（NIC #20854）、1973年12月13日。</t>
+          <t indent="0" pn="section-12-1.20.2">これは参考文献1を更新したものでした。この文書は、その2つを1つにまとめたものです。</t>
+        </dd>
+        <dt pn="section-12-1.21">11.</dt>
+        <dd pn="section-12-1.22">「Network Remote Job Entry -- NETRJS」、G. Hicks、RFC #325（NIC 9632）、1972年4月6日。</dd>
+        <dt pn="section-12-1.23">12.</dt>
+        <dd pn="section-12-1.24">「CCNRJS: Remote Job Entry between Tenex and UCLA-CCN」、D. Crocker、NUTS Note 22、[ISI]&lt;DOCUMENTATION&gt;CCNRJS.DOC、1975年3月5日。</dd>
+        <dt pn="section-12-1.25">13.</dt>
+        <dd pn="section-12-1.26">「Remote Job Service at UCSB」、M. Krilanovich、RFC #477（NIC #14992）、1973年5月23日。</dd>
+      </dl>
+    </section>
+  </middle>
+  <back>
+  </back>
+</rfc>

@@ -1,0 +1,506 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" number="798" symRefs="true" tocDepth="3" tocInclude="true" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc798" rel="alternate"/>
+  <front>
+    <title>Rapicom 450からのファクシミリデータの復号</title>
+    <seriesInfo name="RFC" value="798" stream="IETF"/>
+    <author fullname="Alan R. Katz" initials="A." surname="Katz">
+      <organization showOnFrontPage="true">ISI</organization>
+      <address/>
+    </author>
+    <date year="1981" month="September"/>
+    <abstract pn="section-abstract">
+    </abstract>
+  </front>
+  <middle>
+    <section anchor="introduction" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-1">
+      <name slugifiedName="name-i-introduction">I. はじめに</name>
+      <t indent="0" pn="section-unnumbered-1-1">このノートは、Rapicom 450ファクシミリ（fax）装置からのファクシミリデータを通常のビットマップに復号するプログラムの実装について説明します。このビットマップは、その後ほかの装置に表示したり、編集してからRapicom 450の形式に再び符号化したりできます。これを行うためには、ファクシミリ装置の内部で符号化/復号の処理がどのように働くかを理解し、その処理をプログラムで再現する必要がありました。このアルゴリズムはWeberの論文<xref target="ref-1" format="default" sectionFormat="of" derivedContent="1"/>やMillsのメモ<xref target="ref-2" format="default" sectionFormat="of" derivedContent="2"/>で説明されていますが、データの復号に成功するには、これらの文書で示されている以上の情報が必要です。</t>
+      <t indent="0" pn="section-unnumbered-1-2">このプログラムは、TOPS20上で動作するNLSのサブシステムとしてL10で書かれました。ファクシミリ装置は、FAXIEと呼ばれるマイクロプロセッサーベースのインターフェイスを通じて、端末としてTOPS20に接続されています。</t>
+      <t indent="0" pn="section-unnumbered-1-3">支援してくださったUniversity College, LondonのSteve Treadwell氏とInformation Sciences InstituteのJon Postel氏に感謝します。</t>
+    </section>
+    <section anchor="interface-to-tops20" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-2">
+      <name slugifiedName="name-ii-interface-to-tops20">II. TOPS20とのインターフェイス</name>
+      <t indent="0" pn="section-unnumbered-2-1">ファクシミリ装置は、Steve CasnerとBob Parkerが設計・製作したFAXIEと呼ばれるマイクロプロセッサーベースの装置に接続されています。より詳しい情報は参考文献<xref target="ref-3" format="default" sectionFormat="of" derivedContent="3"/>にあります。FAXIEは端末回線を介してTOPS20に接続されており、この回線を介してデータを読み取ってファイルに格納するプログラムが書かれました。復号プログラムは、このファイルからファクシミリデータを読み取ります。</t>
+      <t indent="0" pn="section-unnumbered-2-2">データはファクシミリ装置からシリアルに送られてきます。FAXIEはこのデータを8ビットのシフトレジスターに読み込み、その8ビットのバイト（オクテット）を端末回線を介して送ります。ファクシミリ装置は論理0にMARKを、論理1にSPACEを割り当てている（これはRS232とは逆です）ため、FAXIEはオクテット内の各ビットの補数をとります。データはオクテット単位で、最上位ビットから順にTOPS20に送られます。FAXIEがTOPS20にデータを送る順序で、各オクテットを最上位ビットから最下位ビットへと読めば、データがファクシミリ装置からFAXIEに入ってくるのと同じ順序でデータを読むことになります。</t>
+      <t indent="0" pn="section-unnumbered-2-3">Rapicom 450ファクシミリデータを格納するための標準は、RFC 769<xref target="ref-4" format="default" sectionFormat="of" derivedContent="4"/>で説明されています。この標準によれば、FAXIEから来る各オクテットは、補数をとり、反転しなければなりません（つまり、オクテット内のビットの順序を逆にします）。そのため、受信プログラムはデータをファイルに格納する前にこれを行いました。復号プログラムがこのファイルを読むときは、データを読む前に各オクテットを反転して補数をとらなければなりません。</t>
+      <t indent="0" pn="section-unnumbered-2-4">ファクシミリ装置からの各データブロックは585ビットの長さです。このデータの末尾には7個の0がパディングされ、592ビット、つまり74オクテットになります。RFC 769によれば、このデータは、長さのオクテットとコマンドのオクテットを前に付けてファイルに格納されます。可能なコマンドは次のとおりです。</t>
+      <ul spacing="normal" bare="false" empty="false" indent="3" pn="section-unnumbered-2-5">
+        <li pn="section-unnumbered-2-5.1">56（8進数で70）――これはセットアップ（Set-Up）ブロックです（ファイルの最初のブロックで、ファクシミリ画像についての情報を含みます）</li>
+        <li pn="section-unnumbered-2-5.2">57（8進数で71）――これはデータブロックです（ファイル内の、最後のものを除く残りのブロック）</li>
+        <li pn="section-unnumbered-2-5.3">58（8進数で72）――Endコマンド（ファイルの最後のブロック）</li>
+      </ul>
+      <t indent="0" pn="section-unnumbered-2-6">長さフィールドは、このブロックに何オクテットあるかを示し、常に76（8進数で114）です。ただし、ENDコマンドは2（データなし）であることもあります。長さとコマンドのオクテットは、反転も補数化もされません（NOT）。</t>
+      <t indent="0" pn="section-unnumbered-2-7">以下は、ファイル内の各ブロックの図です。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-2-8"><![CDATA[
+      +--------+--------+--------+--------+--------+--------+--------
+      | length | command|  data  |  data  |  ...   |        |
+      +--------+--------+--------+--------+--------+--------+--------
+]]></artwork>
+    </section>
+    <section anchor="the-rapicom-450-encoding-algorithm" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-3">
+      <name slugifiedName="name-iii-the-rapicom-450-encoding-algorithm">III. Rapicom 450の符号化アルゴリズム</name>
+      <t indent="0" pn="section-unnumbered-3-1">通常の8 1/2インチ×11インチの文書は、約2100本の走査線から成り、各線には1726個のペル（pel：画素）があります。各ペルは黒（1）か白（0）のどちらかです。</t>
+      <t indent="0" pn="section-unnumbered-3-2">Rapicom 450には3つの画質モードがあります。精細（fine detail）モードでは、文書のすべてが符号化されます。高画質（quality）モードでは、1本おきの走査線だけが符号化され、欠けている線は、再生時に直前の線を複製することによって埋めることが意図されています。また、エクスプレス（express）モードもあり、そこでは3本に1本の線だけが符号化されます。</t>
+      <t indent="0" pn="section-unnumbered-3-3">データは、特別な2次元のランレングス符号化方式を使って、一度に2本の線ずつ符号化されます。上に1726個のペル、下に1726個のペルがあります。ペルの各ペア（上と下）は列と呼ばれます。1726個の列のそれぞれは、4つの構成（状態と呼びます）のうちのどれか1つをとることができます。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-3-4"><![CDATA[
+              column
+           (top-bottom)        pels         state
+           ------------        ----         ------
+               W-W             0,0            0
+               W-B             0,1            1
+               B-W             1,0            2
+               B-B             1,1            3
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-3-5">符号化アルゴリズムは、図1に示す非決定性有限状態オートマトン（Mills<xref target="ref-2" format="default" sectionFormat="of" derivedContent="2"/>による）によって説明できます。ある状態（0～3）から始め、図の弧に沿って記されている適切なビットを出力することによって別の状態に遷移します。たとえば、状態1（WB）にいるとします。状態2（BW）に行くにはビット101（2進数）を出力し、状態0（WW）に行くにはビット1000を出力します。各遷移のビット数は可変であることに注意してください。</t>
+      <t indent="0" pn="section-unnumbered-3-6">状態0（WW）と3（BB）では、特別なランレングス符号化方式が使われます。これらの状態のそれぞれには、2つの状態変数が関連付けられています。一方の変数はランレングスのカウンターで、もう一方はこのカウンターのフィールド長（ビット単位）です。これら2つの状態のどちらかに入ると、カウンターは0に初期化され、同じ状態の列が1つ増えるごとにインクリメントされます。ランの終わりに、このカウンターが、必要であれば上位に0を補って送信されます。カウントがフィールドを埋め尽くした場合は、それが送信され、フィールド長が1だけインクリメントされ、カウントが再び始まります。このカウントはランレングスワードと呼ばれ、その長さは2から7ビットの間です。</t>
+      <t indent="0" pn="section-unnumbered-3-7">たとえば、状態0（WW）にいて、この状態のランレングス（白のランレングスと呼びます）が3であるとします。0が3つ続いているとします。最初の0はこの状態に来たときに符号化されたので、符号化しなければならない0はあと2つです。したがって、010（2進数）を送ります。同様に、0が7つ続いている場合は110を送りますが、0が8つの場合は111の後に0000を続けて送り、白のランレングスは4になります（0が10個の場合は111の後に0010を続けて符号化され、白のランレングスは4になります）。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-3-8"><![CDATA[
+                                  0100
+            ------------------------>-----------------------------------
+            |                                                          |
+            |    -------------------<-------------------------------   |
+            |   |                  1                               |   |
+            |   V                                                  |   |
+      ----------------                       -----------------     |   |
+      |              |                       |               |     |   |
+      |              |          010          |               |     |   |
+   |->|      2       |---------------------->|       1       |->|  |   |
+   |  |              |                       |               |  |  |   |
+  0|  |     B-W      |          101          |      W-B      |  |1 |   |
+   |<-|              |<----------------------|               |<-|  |   |
+      |              |                       |               |     |   |
+      |              |                 ----->|               |     |   |
+      ----------------                 |     -----------------     |   |
+          |   ^                        |      |     |   ^          |   |
+          |   |     ------------>------|      |     |   |          |   |
+          |   |     |           1             |     |   |          |   |
+          |   |     |                         |     |   |          ^   V
+          |   |     |                         |     |   |          |   |
+      0111|   |1    |                         | 1000|   |1         |   |
+          |   |     |                         |     |   |          |   |
+          |   |     |                         |     |   |          |   |
+          |   |     |                         |     |   |          |   |
+          |   |     |            1011         |     |   |          |   |
+          |   |     |    ----------<-----------     |   |          |   |
+          V   |     |    |                          V   |          |   |
+      ----------------   |                   -----------------     |   |
+      |              |<---                   |               |     |   |
+      |              |          0            |               |     |   |
+      |      3       |<----------------------|       0       |------   |
+      |              |                       |               |         |
+      |     B-B      |                       |      W-W      |         |
+      |              |---------------------->|               |<---------
+      |              |          0            |               |
+      |              |                       |               |
+      ----------------                       -----------------
+          |    ^                                   |    ^
+          |    |                                   |    |
+          ------                                   ------
+           run                                      run
+                               Figure 1.
+     Non-deterministic finite-state machine diagram for RAPICOM 450
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-3-9">ランレングスワードの長さは2から7の間でなければなりません。ランが1ワードで符号化され、かつ次の場合には、フィールド長はデクリメントされます。</t>
+      <ol spacing="normal" type="1" indent="adaptive" start="1" pn="section-unnumbered-3-10">
+        <li pn="section-unnumbered-3-10.1">ランレングスが3で、最上位ビットが0の場合。</li>
+        <li pn="section-unnumbered-3-10.2">または、ランレングスが4、5、6、7のいずれかで、上位2ビットが0の場合。</li>
+      </ol>
+      <t indent="0" pn="section-unnumbered-3-11">これらすべてに加えて、ランが少なくとも2つのランワードを占め（ランワードのサイズのインクリメントを伴うこともあります）、かつランがちょうど走査線の終わりで終わる場合に従うべき特別な規則があります。この場合、ランの最後のワードについて、そのランのそれより前のワードが存在しないかのようにしてデクリメントの判定を行います。</t>
+      <t indent="0" pn="section-unnumbered-3-12">例：</t>
+      <t indent="0" pn="section-unnumbered-3-13">読者が符号化の手順を理解していることを確かめるために、文書の次のような部分があったとします（1=黒、0=白）。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-3-14"><![CDATA[
+         top row:      0 1 1 1 1 1 0 0 0 0 0 1 1 0 0 0 ...
+         bottom row:   1 1 1 1 1 0 0 0 0 0 0 0 0 1 0 0 ...
+         -----------   -------------------------------
+         state:        1 3 3 3 3 2 0 0 0 0 0 2 2 1 0 0 ...
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-3-15">また、黒のランのフィールド長が2、白のランレングスが3、状態が1であるとします（この例は参考文献<xref target="ref-1" format="default" sectionFormat="of" derivedContent="1"/>からとったものです）。</t>
+      <t indent="0" pn="section-unnumbered-3-16">この部分は次のように符号化されます。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-3-17"><![CDATA[
+         1 1011 11 000 1 0100 100 1 0 010 1000 ...
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-3-18">注：実は、Rapicom 450はフィールドのビットを逆順で送ります。これについてはセクションVで説明します。ただし、各ランレングスフィールドは逆順で送られるため、上の符号化されたビットパターンは実際には次のように送られます。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-3-19"><![CDATA[
+         1 1011 11 000 1 0100 001 1 0 010 1000 ...
+                               ^
+                               |-this is actually 100 reversed
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-3-20">別の例：</t>
+      <t indent="0" pn="section-unnumbered-3-21">この例は、ランレングスワードの長さをデクリメントする規則を示します。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-3-22"><![CDATA[
+         top row:      0 1 1 0 0 1 1 1 1 1 0 0 ...
+         bottom row:   1 1 1 1 1 0 1 1 1 1 1 0 ...
+         -----------   -----------------------
+         state:        1 3 3 1 1 2 3 3 3 3 1 0 ...
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-3-23">ここでは、黒のランのフィールド長が今度は4で、白は引き続き3、状態は1であるとしましょう。</t>
+      <t indent="0" pn="section-unnumbered-3-24">この部分は次のように符号化されます。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-3-25"><![CDATA[
+         1 1011 0001 1 1 101 0111 011 1 1000 ...
+                  ^                ^
+                  |-goes to 3      |-blk cnt goes to 2
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-3-26">ランのフィールドの順序を逆にすると、実際に送られるビットパターンは次のようになります。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-3-27"><![CDATA[
+         1 1011 1000 1 1 101 0111 110 1 1000 ...
+                 ^
+                 |-this is actually 0001 reversed, etc.
+]]></artwork>
+    </section>
+    <section anchor="the-setup-block-and-the-data-header" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-4">
+      <name slugifiedName="name-iv-the-setup-block-and-the-data-header">IV. セットアップブロックとデータヘッダー</name>
+      <t indent="0" pn="section-unnumbered-4-1">ファクシミリ装置からの各データブロックは585ビットの長さです。1つの画像の中のブロックの数は可変であり、画像のサイズと特性に依存します。ブロックは文書の走査線の途中で終わることがあるということを強調しておきます。実際、1つのブロックの中に多くの走査線があることもあります。</t>
+      <t indent="0" pn="section-unnumbered-4-2">585ビットのデータブロックは、ブロックの先頭を認識するために使われる24ビットの同期コード、37ビットのヘッダー、512ビットの実際のデータ、12ビットのCRCチェックサムから成ります。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-4-3"><![CDATA[
+      ------------------------------------------------------------------
+      |  24-bit  |    37-bit   |         512-bit         |    12-bit   |
+      |sync code |    header   |           data          |   checksum  |
+      ------------------------------------------------------------------
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-4-4">有用なデータビットの数は可変であり、0から512の間です（常に512ビットがありますが、そのうちの一部は無視されることになっています）。使用するデータビットの数はヘッダーで与えられます。</t>
+      <t indent="0" pn="section-unnumbered-4-5">37ビットのヘッダーは次のものから成ります。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-4-6"><![CDATA[
+      ------------------------------------------------------------------
+      | 2-bit |5-bit|  10-bit  |   12-bit  |  3-bit   |   3-bit  |2-bit|
+      |seq num|flags|data count| x position|black size|white size|state|
+      ------------------------------------------------------------------
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-4-7">これらのフィールドの説明は次のとおりです。</t>
+      <t indent="0" pn="section-unnumbered-4-8">重要な注意：これらのフィールドのほとんど（すべてではありません）は、ファクシミリ装置によって逆順（REVERSE ORDER）で送られます。各nビットのフィールドの順序を反転しなければなりません。</t>
+      <dl newline="true" spacing="normal" pn="section-unnumbered-4-9">
+        <dt pn="section-unnumbered-4-9.1">Sync code（同期コード）</dt>
+        <dd pn="section-unnumbered-4-9.2">
+          <t indent="0" pn="section-unnumbered-4-9.2.1">これは各ブロックで同期をとるために使われます。この24ビットのフィールドの値は8進数で30474730です（逆順ではありません）。</t>
+        </dd>
+        <dt pn="section-unnumbered-4-9.3">Sequence number（シーケンス番号）</dt>
+        <dd pn="section-unnumbered-4-9.4">
+          <t indent="0" pn="section-unnumbered-4-9.4.1">この番号は、データブロックでは0、1、2、3と循環します。セットアップブロックでは0です（逆順ではありません）。</t>
+        </dd>
+        <dt pn="section-unnumbered-4-9.5">Flags（フラグ）</dt>
+        <dd pn="section-unnumbered-4-9.6">
+          <t indent="0" pn="section-unnumbered-4-9.6.1">これらのフラグはそれぞれ1ビット幅です。</t>
+          <dl newline="true" spacing="normal" pn="section-unnumbered-4-9.6.2">
+            <dt pn="section-unnumbered-4-9.6.2.1">Run</dt>
+            <dd pn="section-unnumbered-4-9.6.2.2">
+              <t indent="0" pn="section-unnumbered-4-9.6.2.2.1">目的は不明で、常に1であるようです。</t>
+            </dd>
+            <dt pn="section-unnumbered-4-9.6.2.3">Cofb</dt>
+            <dd pn="section-unnumbered-4-9.6.2.4">
+              <t indent="0" pn="section-unnumbered-4-9.6.2.4.1">目的は不明で、常に0であるようです。</t>
+            </dd>
+            <dt pn="section-unnumbered-4-9.6.2.5">Rpt</dt>
+            <dd pn="section-unnumbered-4-9.6.2.6">
+              <t indent="0" pn="section-unnumbered-4-9.6.2.6.1">セットアップブロック（ファクシミリ装置から来るときには繰り返されますが、そのうちの1つだけがFAXIEによってTOPS20に転送されてファイルに格納されます）では1、データブロックでは0です。</t>
+            </dd>
+            <dt pn="section-unnumbered-4-9.6.2.7">Spare</dt>
+            <dd pn="section-unnumbered-4-9.6.2.8">
+              <t indent="0" pn="section-unnumbered-4-9.6.2.8.1">目的は不明で、問題になりません。</t>
+            </dd>
+            <dt pn="section-unnumbered-4-9.6.2.9">Sub</dt>
+            <dd pn="section-unnumbered-4-9.6.2.10">
+              <t indent="0" pn="section-unnumbered-4-9.6.2.10.1">これがセットアップブロックであれば1です。</t>
+            </dd>
+          </dl>
+        </dd>
+        <dt pn="section-unnumbered-4-9.7">Data Count（データカウント）</dt>
+        <dd pn="section-unnumbered-4-9.8">
+          <t indent="0" pn="section-unnumbered-4-9.8.1">512個のデータビットのうち、使用する有用なビットの数。512個のデータビットのすべてが使われるわけではなく（NOT ALL）、この数のビットだけが使われます。この数は0であることもあり（通常は最初のほうのデータブロックのどれか）、これはこのブロックを捨てることを意味します（このフィールドは逆順です！）。</t>
+        </dd>
+        <dt pn="section-unnumbered-4-9.9">X Position（X位置）</dt>
+        <dd pn="section-unnumbered-4-9.10">
+          <t indent="0" pn="section-unnumbered-4-9.10.1">走査線上の現在の位置で、0から1725の間の値です。この数が、直前のブロックが終わった位置よりも大きい場合、その間の空間は白（0）で埋めるべきです。この数が、直前のブロックが終わった位置よりも小さい場合、X位置をこの値に設定し、重なったデータをこのブロックからの新しいデータで置き換えます。この数が1726より大きい場合、このフィールドを無視して、直前のブロックが終わった位置から続けます（このフィールドは逆順です！）。</t>
+        </dd>
+        <dt pn="section-unnumbered-4-9.11">Black Size（黒のサイズ）</dt>
+        <dd pn="section-unnumbered-4-9.12">
+          <t indent="0" pn="section-unnumbered-4-9.12.1">黒のランレングスフィールドのサイズで、2から7の間でなければなりません。これが黒のサイズの正しい値です。これは、直前のブロックの終わりで得られたものと異なることがあります（このフィールドは逆順です！）。</t>
+        </dd>
+        <dt pn="section-unnumbered-4-9.13">White Size（白のサイズ）</dt>
+        <dd pn="section-unnumbered-4-9.14">
+          <t indent="0" pn="section-unnumbered-4-9.14.1">白のランレングスフィールドのサイズで、2から7の間でなければなりません。これは、直前のブロックの終わりで得られたものと異なることがあります（このフィールドは逆順です！）。</t>
+        </dd>
+        <dt pn="section-unnumbered-4-9.15">State（状態）</dt>
+        <dd pn="section-unnumbered-4-9.16">
+          <t indent="0" pn="section-unnumbered-4-9.16.1">現在の状態。これが正しい状態です。これは、直前のブロックの終わりでの状態と異なることがあります（このフィールドは逆順ではありません）。</t>
+        </dd>
+        <dt pn="section-unnumbered-4-9.17">Data（データ）</dt>
+        <dd pn="section-unnumbered-4-9.18">
+          <t indent="0" pn="section-unnumbered-4-9.18.1">文書を実際に符号化した512ビット。一般に、このデータのすべてが使われるわけではなく（NOT ALL）、データカウントで指定された量だけが使われます。これがセットアップブロックであれば、データには文書の種類についての情報が含まれます（下記を参照）。</t>
+        </dd>
+        <dt pn="section-unnumbered-4-9.19">Checksum（チェックサム）</dt>
+        <dd pn="section-unnumbered-4-9.20">
+          <t indent="0" pn="section-unnumbered-4-9.20.1">ブロック全体に対するCRCチェックサム。多項式x**12+x**8+x**7+x**5+x**3+1を使います。</t>
+        </dd>
+      </dl>
+      <t indent="0" pn="section-unnumbered-4-10">セットアップブロックでは、データブロックのデータ部分は次のものから成ります。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-4-11"><![CDATA[
+      -----------------------------------------------------------
+      |   6-bit |    5-bit  |   1-bit  |  20-bits  |  480-bits
+      |   flags |    spare  |multi page|  of zeros |  1's and 0's
+      -----------------------------------------------------------
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-4-12">具体的には、これらは次のとおりです。</t>
+      <dl newline="true" spacing="normal" pn="section-unnumbered-4-13">
+        <dt pn="section-unnumbered-4-13.1">6個のフラグ（それぞれ1ビット）：</dt>
+        <dd pn="section-unnumbered-4-13.2">
+          <dl newline="true" spacing="normal" pn="section-unnumbered-4-13.2.1">
+            <dt pn="section-unnumbered-4-13.2.1.1">Start bit（スタートビット）</dt>
+            <dd pn="section-unnumbered-4-13.2.1.2">
+              <t indent="0" pn="section-unnumbered-4-13.2.1.2.1">常に0です。</t>
+            </dd>
+            <dt pn="section-unnumbered-4-13.2.1.3">Speed（速度）</dt>
+            <dd pn="section-unnumbered-4-13.2.1.4">
+              <t indent="0" pn="section-unnumbered-4-13.2.1.4.1">エクスプレスモードであれば1です。</t>
+            </dd>
+            <dt pn="section-unnumbered-4-13.2.1.5">Detail（精細）</dt>
+            <dd pn="section-unnumbered-4-13.2.1.6">
+              <t indent="0" pn="section-unnumbered-4-13.2.1.6.1">精細モードであれば1です（注：DetailフラグとSpeedフラグがどちらも0であれば、データは高画質（Quality）モードです）。</t>
+            </dd>
+            <dt pn="section-unnumbered-4-13.2.1.7">14 inch paper（14インチ用紙）</dt>
+            <dd pn="section-unnumbered-4-13.2.1.8">
+              <t indent="0" pn="section-unnumbered-4-13.2.1.8.1">用紙の長さが14インチであれば1です。</t>
+            </dd>
+            <dt pn="section-unnumbered-4-13.2.1.9">5.5 inch paper（5.5インチ用紙）</dt>
+            <dd pn="section-unnumbered-4-13.2.1.10">
+              <t indent="0" pn="section-unnumbered-4-13.2.1.10.1">用紙の長さが5.5インチであれば1です（注：14インチと5インチのフラグがどちらも0であれば、用紙の長さは11インチです）。</t>
+            </dd>
+            <dt pn="section-unnumbered-4-13.2.1.11">paper present（用紙あり）</dt>
+            <dd pn="section-unnumbered-4-13.2.1.12">
+              <t indent="0" pn="section-unnumbered-4-13.2.1.12.1">スキャナーに用紙があれば1です（常に1であるはずです）。</t>
+            </dd>
+          </dl>
+        </dd>
+        <dt pn="section-unnumbered-4-13.3">Spare（予備）：</dt>
+        <dd pn="section-unnumbered-4-13.4">
+          <t indent="0" pn="section-unnumbered-4-13.4.1">これらの5ビットは任意の値をとることができます。</t>
+        </dd>
+        <dt pn="section-unnumbered-4-13.5">Multi-page（複数ページ）：</dt>
+        <dd pn="section-unnumbered-4-13.6">
+          <t indent="0" pn="section-unnumbered-4-13.6.1">複数ページモードであれば1</t>
+        </dd>
+        <dt pn="section-unnumbered-4-13.7">セットアップブロックのデータの残り：</dt>
+        <dd pn="section-unnumbered-4-13.8">
+          <t indent="0" pn="section-unnumbered-4-13.8.1">上記のフィールドの後には20個の0のビットが続き、ブロックの512ビットの残りは0と1の交互の並びです。</t>
+        </dd>
+      </dl>
+      <t indent="0" pn="section-unnumbered-4-14">データブロックのヘッダーに関しては、覚えておくべき重要な点がいくつかあります。まず第一に、データカウント、X位置、黒と白のランのサイズは、逆順で（IN REVERSE ORDER）読まなければなりません。その理由は、ファクシミリ装置がこれらのビットを逆順で送るからです。ただし、シーケンス番号と状態のフィールドは逆順ではありません（ARE NOT REVERSED）。これに加えて、データ内の各ランのフィールドは逆順です（IS REVERSED）。この各nビットのフィールド内のビットの逆順化は、前述した各オクテットの反転と補数化とはまったく別のものです。</t>
+      <t indent="0" pn="section-unnumbered-4-15">第二に、データのうち最初のnビット（nはデータカウントフィールドの値です。これが逆順であることを忘れないでください！）だけが有効であり、残りは無視されることになっています。nが0の場合、ブロック全体が無視されることになっています。</t>
+      <t indent="0" pn="section-unnumbered-4-16">第三に、X位置が最後のブロックが終わった位置を越えている場合は、最後のブロックが終わった位置と現在のX位置との間の空間を白（0）で埋めます。X位置が最後のブロックが終わった位置よりも小さい場合は、重なったデータを新しいブロックのデータで置き換えます。X位置が1726より大きい場合は、それを無視して、直前のブロックが終わった位置から続けます。</t>
+      <t indent="0" pn="section-unnumbered-4-17">第四に、ヘッダーで与えられる黒のサイズ、白のサイズ（逆順）、状態（逆順ではありません！）は、直前のブロックの終わりと一致しない場合でも正しい値です。</t>
+      <t indent="0" pn="section-unnumbered-4-18">最後に、シーケンス番号（逆順ではありません）は0、1、2、3と数えていくはずです。そうでない場合は、ブロックが欠けています。</t>
+    </section>
+    <section anchor="the-decoding-algorithm" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-5">
+      <name slugifiedName="name-v-the-decoding-algorithm">V. 復号アルゴリズム</name>
+      <t indent="0" pn="section-unnumbered-5-1">図1の有限状態図を一見すると、復号の手順を作るのは難しいように思えるかもしれません。たとえば、WW状態にいて、次のビットが1の場合、WBとBWのどちらに遷移すべきかをどうやって知るのでしょうか。その答えは、BW状態から出るすべての弧は0で始まり、WBから出るすべての弧は1で始まることに気づくことです。したがって、WW状態にいて、次のビットが1で、その後に0が続く場合は、BW状態に行けばよいとわかります。次のビットが1で、その後に1が続く場合は、WB状態に行けばよいとわかります。</t>
+      <t indent="0" pn="section-unnumbered-5-2">復号プログラムを書く際には、データストリーム中の次のビットを読む2つの方法を用意する必要がありました。1つ目の方法は、ビットを読んでそれを「消費」します。つまり、ビットポインターをインクリメントして次のビットを指すようにします。もう1つの方法は、ビットを「消費」しません。以下は、ファクシミリデータを復号する方法を示す4つの記述です。括弧内の数字は消費されません。つまり、次の遷移を行う際に再び読まれます。</t>
+      <t indent="0" pn="section-unnumbered-5-3">状態BW（2）にいて、次のビットが以下である場合：</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-5-4"><![CDATA[
+         0 (0):             go to BW
+         0111:              go to BB
+         010 (1):           go to WB
+         0100:              go to WW
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-5-5">状態WB（1）にいて、次のビットが以下である場合：</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-5-6"><![CDATA[
+         1 (1):             go to WB
+         1000:              go to WW
+         101 (0):           go to BW
+         1011:              go to BB
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-5-7">状態WW（0）にいる場合は、まずランレングスのアルゴリズムを実行し、その後、次のビットが以下である場合：</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-5-8"><![CDATA[
+         0:                 go to BB
+         1 (0):             go to BW
+         1 (1):             go to WB
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-5-9">状態BB（3）にいる場合は、まずランレングスのアルゴリズムを実行し、その後、次のビットが以下である場合：</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-5-10"><![CDATA[
+         0:                 go to WW
+         1 (0):             go to BW
+         1 (1):             go to  WB
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-5-11">ランレングスのアルゴリズムについては、次のことを思い出してください。次のnビット（nは黒または白のランレングスワードの長さです）を見て、そのビットを逆順にし（REVERSE）、その数だけBBまたはWWを（黒のランか白のランかに応じて）出力します。フィールドがいっぱいの場合は、ワードのサイズをインクリメントして、その数だけさらにビットを取得します。つまり、次のn+1ビットを取得し、以下同様です。また、ランレングスワードの長さは、セクションIIIで示した規則に従ってデクリメントされることがあります。</t>
+      <t indent="0" pn="section-unnumbered-5-12">WWやBBが1つしかない場合でも、常にランレングスを実行します。この場合、ランのフィールドは0になります。</t>
+      <t indent="0" pn="section-unnumbered-5-13">セクションIIIで示した最初の例を見てみましょう。ビット110111100010100100100101000...を復号したいとします（話を簡単にするため、ランレングスはすでに逆順にしてあります）。</t>
+      <t indent="0" pn="section-unnumbered-5-14">状態1（WB）にいて、黒のランレングスワードの長さは2、白の長さは3です。これらの初期値は、ブロックヘッダーから得るか、これがブロックの先頭でなければ、それまでの遷移から覚えておいたものを使います。規則に従うと、この列は次のように解析されます。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-5-15"><![CDATA[
+         1(1) 1011 11 000 1(0) 0100 100 1(0) 0(0) 010(1) 1000...
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-5-16">括弧内の数字は、読まれたものの「消費」されなかった数字です。したがって、列の次の数字は括弧内のものと同じです。まず、1があり、次のビットが1であることを確認します。これはWBに行くことを意味します。次に1011があり、これはBBに行くことを意味します。次にランを処理します。11の後に000があり、これは黒のランレングスが1だけインクリメントされ（これで3になります）、さらに3個（3 MORE）のBBを得ることを意味します。次に1の後に0があり、これはBWに行くことを意味します。次は0100で、これはWWです。次にラン100があり、これはさらに4個のWWを意味します。このように続けていくと、セクションIIIの最初の例で示した元のビットパターンが得られます。</t>
+      <t indent="0" pn="section-unnumbered-5-17">各ブロックを扱う際には、常に新たに始めることが重要です。これには多くの理由があります。1つ目は、ブロックが失われることがときどきあり、各ブロックの先頭で再同期すればそこから回復できるということです。また、直前のブロックの終わりで遷移が起ころうとしている場合、ファクシミリ装置はそれを次のブロックの先頭で行う代わりに、次のブロックのヘッダーで新しい状態を与えて、そこから続けます。したがって、常にヘッダーで与えられた状態から始め、同じくそこで与えられた現在のX位置に合わせることが重要です。</t>
+      <t indent="0" pn="section-unnumbered-5-18">ブロックを復号している間に、どの遷移にも対応しないビットパターンが現れることがあります。これが起きた場合、ブロックの残りは不良である可能性があるので、破棄すべきです。</t>
+      <t indent="0" pn="section-unnumbered-5-19">復号プログラムは、データ中のENDコマンドに達するか、データがなくなるまで、ファクシミリデータをブロックごとに復号します。</t>
+    </section>
+    <section anchor="program-performance" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-6">
+      <name slugifiedName="name-vi-program-performance">VI. プログラムの性能</name>
+      <t indent="0" pn="section-unnumbered-6-1">L10のNLSプログラムは、DEC KL10上のTOPS20で、精細モードの平均的な文書を復号するのに約2分のCPU時間がかかります。このモードでは、画像は約1726×2100ペルで、格納するのに約204ディスクページを要します。</t>
+      <t indent="0" pn="section-unnumbered-6-2">私たちは、HPのグラフィックス端末にビットマップを表示するプログラムを持っており、文書の一部を表示できています（8.5インチ×11インチの文書のすべてが画面に収まるわけではありません）。端末のズーム機能を使って、文書のごく小さな部分を見ることもできます。</t>
+    </section>
+  </middle>
+  <back>
+    <references anchor="references" pn="section-unnumbered-7">
+      <name slugifiedName="name-references">参考文献</name>
+      <reference anchor="ref-1" quoteTitle="true" derivedAnchor="1">
+        <front>
+          <title>An Adaptive Run Length Encoding Algorithm</title>
+          <author fullname="D. R. Weber" initials="D. R." surname="Weber"/>
+          <date year="1975" month="June"/>
+        </front>
+        <refcontent>International Conference on Communications, ICC-75, IEEE, San Francisco, California</refcontent>
+      </reference>
+      <reference anchor="ref-2" quoteTitle="true" derivedAnchor="2">
+        <front>
+          <title>Rapicom 450 Facsimile Data Decoding</title>
+          <author fullname="D. L. Mills" initials="D. L." surname="Mills">
+            <organization>COMSAT Laboratories</organization>
+          </author>
+        </front>
+        <refcontent>WP2097/MD33E, COMSAT Laboratories, Washington D.C., undated</refcontent>
+      </reference>
+      <reference anchor="ref-3" quoteTitle="true" derivedAnchor="3">
+        <front>
+          <title>Faxie</title>
+          <author fullname="S. L. Casner" initials="S. L." surname="Casner">
+            <organization>USC/Information Sciences Institute</organization>
+          </author>
+          <date year="1980" month="February"/>
+        </front>
+        <refcontent>ISI Internal Memo</refcontent>
+      </reference>
+      <reference anchor="ref-4" quoteTitle="true" derivedAnchor="4">
+        <front>
+          <title>Rapicom 450 Facsimile File Format</title>
+          <author fullname="Jon Postel" initials="J." surname="Postel">
+            <organization>USC/Information Sciences Institute</organization>
+          </author>
+          <date year="1980" month="September"/>
+        </front>
+        <seriesInfo name="RFC" value="769"/>
+      </reference>
+    </references>
+    <section anchor="appendix" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-8">
+      <name slugifiedName="name-appendix">付録</name>
+      <t indent="0" pn="section-unnumbered-8-1">この付録では、ファクシミリ装置から来るデータの最初の部分、同じデータをRFC 769の形式にしたもの、そしてこのデータの一部をビットマップに復号したものを示します。データは8進数のオクテットで表しています。</t>
+      <t indent="0" pn="section-unnumbered-8-2">以下は、ファクシミリ装置から出てくる形式のデータに、長さとコマンドのオクテットを加えたものです。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-8-3"><![CDATA[
+      114  70 142 171 330  13 377 377 377 371  53 200   0   5 125 125
+      125 125 125 125 125 125 125 125 125 125 125 125 125 125 125 125
+      125 125 125 125 125 125 125 125 125 125 125 125 125 125 125 125
+      125 125 125 125 125 125 125 125 125 125 125 125 125 125 125 125
+      125 125 125 125 125 125 125 125 125 121  21 261 114  71 142 171
+      330  40   0 102 326 270 152  42  42  44 111   0  42 151 267 122
+      366 110 237 102 211 365 111 171 336  51 244 247 377 377 111 362
+      177 377 377 377 377 377 377 377 377 376 104 213 241  41 111 377
+      111 337 377 377 377 377 377 377 377 377 377 377 377 163 301 361
+      377 377 377 377 360 177  12   0 114  71 142 171 330 141 137 177
+      377 344  10   0 160  23 301 160 137 376 204 352 135  27 353 264
+        0  70 100   7  20  75   0   0   0   0   0 344   0   0   0   0
+        0   0   0   0  34 275   0   0   0   0   0   0   0   0   0   0
+        0   0   0   0   7  41 310  34 200   0   0 344   0   0   0  71
+       13 331 204   0 114  71 142 171 330 241 137  26 302 160   0  16
+      100  71   0 370 270 271   0 162   0  71 174 134 100 162   0  34
+      234 200 344   7 156 100   1 310  16 107  43 323 263 220 365 313
+      327  57 377 325 331  36  56  47 325 324 344   3 227  40  71  35
+      200   1 310   1 313 220   0   0   7 241 330   0   0 137 342 200
+      114  71 142 171 330 340  77  40 142 160   0   0   0   0 162  71
+       73 162 376 276 234 277 376  67 265 301  16  20 171   1 311 313
+      346 377 321  75 256 113 245 377 262 160 136 247  13 251 350 374
+      270 236 235 217 136 203 220  75 166 166 364 177 305 366  72 107
+       63 330 352 345 313 320  71  34 270  46  57   0
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-8-4">以下は、同じデータをRFC 769の形式にした後のものです（各データオクテットを逆順にして補数をとっています）。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-8-5"><![CDATA[
+      114  70 271 141 344  57   0   0   0 140  53 376 377 137 125 125
+      125 125 125 125 125 125 125 125 125 125 125 125 125 125 125 125
+      125 125 125 125 125 125 125 125 125 125 125 125 125 125 125 125
+      125 125 125 125 125 125 125 125 125 125 125 125 125 125 125 125
+      125 125 125 125 125 125 125 125 125 165 167 162 114  71 271 141
+      344 373 377 275 224 342 251 273 273 333 155 377 273 151  22 265
+      220 355   6 275 156 120 155 141 204 153 332  32   0   0 155 260
+        1   0   0   0   0   0   0   0   0 200 335  56 172 173 155   0
+      155   4   0   0   0   0   0   0   0   0   0   0   0  61 174 160
+        0   0   0   0 360   1 257 377 114  71 271 141 344 171   5   1
+        0 330 357 377 361  67 174 361   5 200 336 250 105  27  50 322
+      377 343 375  37 367 103 377 377 377 377 377 330 377 377 377 377
+      377 377 377 377 307 102 377 377 377 377 377 377 377 377 377 377
+      377 377 377 377  37 173 354 307 376 377 377 330 377 377 377 143
+       57 144 336 377 114  71 271 141 344 172   5 227 274 361 377 217
+      375 143 377 340 342 142 377 261 377 143 301 305 375 261 377 307
+      306 376 330  37 211 375 177 354 217  35  73  64  62 366 120  54
+       24  13   0 124 144 207 213  33 124 324 330  77  26 373 143 107
+      376 177 354 177  54 366 377 377  37 172 344 377 377   5 270 376
+      114  71 271 141 344 370   3 373 271 361 377 377 377 377 261 143
+       43 261 200 202 306   2 200  23 122 174 217 367 141 177 154  54
+      230   0 164 103 212  55 132   0 262 361 205  32  57 152 350 300
+      342 206 106  16 205  76 366 103 221 221 320   1 134 220 243  35
+       63 344 250 130  54 364 143 307 342 233  13 377
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-8-6">以下は、このデータを展開したビットマップの最初の部分です（ここには約4本の走査線、つまり2組の走査線のペアがあります）。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-8-7"><![CDATA[
+      177 377 377 377 377 377 377 377 377 377 377 377 377 377 377 377
+      377 377 377 377 377 377 377 377 377 377 377 377 377 377 377 377
+      377 377 377 377 377 377 377 377 377 377 377 377 377 377 377 377
+      377 377 377 377 377 377 367 377 377 377 377 377 377 377 377 377
+      377 377 377 377 377 377 377 377 377 377 377 377 377 377 377 377
+      377 377 377 377 377 377 377 377 377 377 377 377 377 377 377 377
+      337 377 377 377 377 377 377 377 377 377 377 377 377 377 377 377
+      377 377 377 377 377 377 377 377 377 377 377 377 377 377 377 377
+      377 377 377 377 377 377 377 377 377 377 377 377 377 377 377 377
+      377 377 377 377 377 377 377 377 377 377 377 377 377 377 377 377
+      377 377 377 377 377 377 377 377 377 377 377 377 377 377 377 377
+      377 377 377 377 377 377 377 377 377 377 377 377 377 377 377 377
+      377 377 377 377 377 377 377 377 377 377 377 377 377 377 377 377
+      377 377 377 377 377 377 377 374   0   4 327 377 377 377 377 377
+      374 377 356 377 177   0  10   0 201 200   0   0   0   0 100   0
+        0   0   0   0   0   0   1 140   0   0   0   0   0   0   0   0
+        0   0   0   0   0   0 204  10   0   0  10   0   0   0 100   0
+       20  10   7 250   2   0  57 100 100   2 100 100 164   0  20  21
+       31 310 153 137 377 377 377 377 177  32 176 344   2 200 216   0
+        4   0 240   0   0  14  70   0   0   0   0   0   2  47 137 336
+      137 377 377 377 377 375 377 372  20 140  45 376 377 377 377 237
+      377 276 357 377 377 377 227 345 314 175  63 215 202   6 347 143
+      377 337 376  70 371 370 352 300 213 373 371 377 377 343  73 334
+        0 207 315   3  33 111 377 167 337 377   1 323 365 177 377 177
+      377 374 377 135 377 377 365  67 343  55 377 377 377 377 357 377
+      377 377 377 377 377 377 203 377 236 175 376 236 337 273 347 377
+      376  77 377 377 377 377 377 377 377 377 377 377 300   0   0   0
+      200 102 177 377 277 377 377 377 376 377 366 365 173 302  12   0
+       40 200   0   0   0   4 100   0   0   0   0   0   0   2   5 354
+        0   0   0   0   0   0   0   0   4   0  10   0   0   0 200  10
+       40  20   1   0 100   0 140   0  20 210 101 374   3 200 155 304
+        0   6 100 103 376   0 120 121  31 332 243 177 377 377 377 377
+      377 233 377 354   0 241 217   1  30   0 240   0   0  12 150 202
+       40   0   0   0  62  47 157 376 173 373 377 377 377 377 377 377
+       20 141 321 376 377 377 377 327 377 376 377 377 377 377 237 216
+      316 375 167 215 202   6 300 143 377 237 374  70 175 330 377 304
+      255 373 153 377 377 353 377 104   0 267 315 203  13 311 177 377
+      377 377   1 223 367 377 373 167 377 376  77 137 377 345 165  67
+       43  51 277 377 277 377 357 377 377 377 373 177 377 377 223 377
+      366 175 376 234 377 271 347 377 376 157 377 377 377 377 377 377
+      377 377 377 377 340   0   0   0   0   0 177 377  37 377 377 377
+      377 376 367 357 272 300   2   0   4   0   0   0   0   0   0   0
+        0   0   0   0  20   0   1 144   0   0   0   0   0   0   4   4
+        0   0 100   2 100  10 201  10   0  20  75   0   0  40 142   0
+        0  74 341 234 103   4 157 300   0   2   0 141 372   0   0  20
+       30 376  55 277 177 377 377 367 377 371 376 100  15  61  16 200
+       30   0  40   0   0   0 311 200  24   0   0   0  62  55 377 316
+      367 347 377 357 377 377 377 377 170 305   5 276 377 377 377 357
+      377 377 377 377 377 177 377 377 357 177 377  76 207 246 340 147
+      376 336 356  10  17 320 105 235 275 377 377 373 377 347 335 317
+       50  77 377 353  75 333 377 377 377 377 363 337 343 277 356 171
+        7 357  76 216 377 211 207 176 257 217 377 377 367 357 357 277
+      377 357 377 377 377 375 367 377 377 377 377 375 377 377 356 377
+      366 377 377 377 377 377 377 377 377 377 377 377 340   0   0   0
+        0  44 373 377  77 377 377 177 177 377 377 337 376 170 173   0
+        0   0 100   0   1  10   0   0   0   0   0 200 160   0 223 160
+      300   0   0   0   0   0   0   6 100 220   0   0 140   4   3  30
+      121  20 351 300 206  74 167   0  30  64  41 234 172  30 175 300
+        4  32   4 345 367 200 103  60 177 372 177 233 377 377 377 377
+      376 125 207 210 233  21 364 361 277   1  50  16 140 120  41 335
+      377 306 214  10  67 377 373 377 377 377 377 377 377 367 377 377
+      377 363 277 377 377 377 377 377 267 177 377 377 377 377 377 237
+      377 377 377  77 377 377 355 373
+]]></artwork>
+    </section>
+  </back>
+</rfc>

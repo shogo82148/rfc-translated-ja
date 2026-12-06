@@ -1,0 +1,241 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" number="783" symRefs="true" tocDepth="3" tocInclude="true" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc783" rel="alternate"/>
+  <front>
+    <title>TFTPプロトコル（第2版）</title>
+    <seriesInfo name="RFC" value="783" stream="IETF"/>
+    <author fullname="K. R. Sollins" initials="K. R." surname="Sollins">
+      <organization showOnFrontPage="true">MIT</organization>
+      <address/>
+    </author>
+    <date year="1981" month="June"/>
+    <abstract pn="section-abstract">
+    </abstract>
+  </front>
+  <middle>
+    <section anchor="summary" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-1">
+      <name slugifiedName="name-summary">概要</name>
+      <t indent="0" pn="section-unnumbered-1-1">TFTPは、ファイルを転送するために使われる非常に単純なプロトコルです。その名前、Trivial File Transfer Protocol（TFTP）はここから来ています。終端以外の各パケットは個別に確認応答されます。この文書では、プロトコルとそのパケットの種類について説明します。また、設計上の決定のいくつかについて、その理由も説明します。</t>
+    </section>
+    <section anchor="acknowledgements" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-2">
+      <name slugifiedName="name-acknowledgements">謝辞</name>
+      <t indent="0" pn="section-unnumbered-2-1">このプロトコルは、もともとNoel Chiappaによって設計され、Steve Szymanskiからのコメントを受けて、彼とBob Baldwin、Dave Clarkによって再設計されました。この文書の現在の改訂には、Larry Allen、Noel Chiappa、Dave Clark、Geoff Cooper、Mike Greenwald、Liza Martin、David Reed、Craig Milo Rogers（UCS-ISI所属）、Kathy Yellick、および著者との議論と、彼らからの提案に由来する変更が含まれています。確認応答と再送の方式はTCPに触発されたものであり、エラーの仕組みはPARCのEFTPのアボートメッセージにならって提案されたものです。</t>
+      <t indent="0" pn="section-unnumbered-2-2">この研究は、国防総省高等研究計画局（Advanced Research Projects Agency）の支援を受け、海軍研究局（Office of Naval Research）の監督のもと、契約番号N00014-75-C-0661のもとで行われました。</t>
+    </section>
+    <section anchor="purpose" numbered="true" removeInRFC="false" toc="include" pn="section-1">
+      <name slugifiedName="name-purpose">目的</name>
+      <t indent="0" pn="section-1-1">TFTPはファイルを転送するための単純なプロトコルであり、そのためTrivial File Transfer Protocol（TFTP）と名付けられました。TFTPはインターネットのユーザーデータグラムプロトコル（UDPまたはDatagram）<xref target="ref-2" format="default" sectionFormat="of" derivedContent="2"/>の上に実装されているので、UDPを実装している異なるネットワーク上のマシン間でファイルを移動するために使用できます（これは、TFTPを他のデータグラムプロトコルの上に実装する可能性を排除するものではありません）。TFTPは小さく、実装しやすいように設計されています。そのため、通常のFTPの機能のほとんどを持っていません。TFTPができるのは、リモートのサーバーとの間でファイル（またはメール）を読み書きすることだけです。ディレクトリーを一覧表示することはできず、現在のところユーザー認証の規定もありません。他のインターネットプロトコルと同様に、TFTPは8ビットのバイトのデータを渡します。</t>
+      <t indent="0" pn="section-1-2">現在、3つの転送モードがサポートされています。netascii<sup>1</sup>、octet<sup>2</sup>（生の8ビットバイト）、mail（ファイルではなくユーザーに送られるnetascii文字）です。協調するホストの組によって、追加のモードを定義できます。</t>
+      <aside pn="section-1-3">
+        <t indent="0" pn="section-1-3.1"><sup>1</sup>これは、「USA Standard Code for Information Interchange」<xref target="ref-1" format="default" sectionFormat="of" derivedContent="1"/>で定義されたASCIIに、「Telnet Protocol Specification」<xref target="ref-3" format="default" sectionFormat="of" derivedContent="3"/>で規定された変更を加えたものです。これは8ビットのASCIIであることに注意してください。この文書全体を通して、「netascii」という用語はこの特定の版のASCIIを意味するものとして使います。</t>
+        <t indent="0" pn="section-1-3.2"><sup>2</sup>これは、以前の版の「binary」モードを置き換えるもので、この</t>
+      </aside>
+    </section>
+    <section anchor="overview-of-the-protocol" numbered="true" removeInRFC="false" toc="include" pn="section-2">
+      <name slugifiedName="name-overview-of-the-protocol">プロトコルの概要</name>
+      <t indent="0" pn="section-2-1">転送は、ファイルの読み取りまたは書き込みのリクエストから始まり、このリクエストはコネクションの要求も兼ねます。サーバーがリクエストを許可すると、コネクションが開かれ、ファイルは512バイトの固定長のブロックで送られます。各データパケットには1つのブロックのデータが含まれ、次のパケットを送る前に確認応答パケットによって確認応答されなければなりません。512バイト未満のデータパケットは、転送の終了を示します。パケットがネットワーク内で失われた場合、本来の受信者はタイムアウトして、自分が最後に送ったパケット（データまたは確認応答のどちらかです）を再送することがあり、それによって失われたパケットの送信者にその失われたパケットを再送させます。ロックステップの確認応答によって、それより古いパケットはすべて受信されたことが保証されるので、送信者は再送のためにパケットを1つだけ手元に保持しておけば済みます。転送に関わる両方のマシンが、送信者であり受信者でもあると見なされることに注意してください。一方はデータを送って確認応答を受け取り、もう一方は確認応答を送ってデータを受け取ります。</t>
+      <t indent="0" pn="section-2-2">ほとんどのエラーは、コネクションの終了を引き起こします。エラーは、エラーパケットを送ることによって通知されます。このパケットは確認応答も再送もされない（つまり、TFTPサーバーやユーザーはエラーメッセージを送った後に終了してもよい）ので、コネクションの相手側がそれを受け取れないことがあります。そのため、エラーパケットが失われた場合にそのような終了を検出するためにタイムアウトを使います。エラーは3種類の事象によって引き起こされます。リクエストを満たせないこと（たとえば、ファイルが見つからない、アクセス違反、そのようなユーザーがいない）、ネットワーク内の遅延や重複では説明できないパケットを受信すること（たとえば、形式が正しくないパケット）、必要な資源へのアクセスを失うこと（たとえば、転送中にディスクがいっぱいになる、アクセスが拒否される）です。</t>
+      <t indent="0" pn="section-2-3">TFTPが認識するエラー条件のうち、終了を引き起こさないものは1つだけで、受信したパケットの送信元ポートが正しくない場合です。この場合、エラーパケットが送信元のホストに送られます。</t>
+      <t indent="0" pn="section-2-4">このプロトコルは、実装を単純にするために非常に制限的になっています。たとえば、固定長のブロックによって割り当てが単純になり、ロックステップの確認応答によってフロー制御が提供されるとともに、到着したデータパケットを並べ替える必要がなくなります。</t>
+    </section>
+    <section anchor="relation-to-other-protocols" numbered="true" removeInRFC="false" toc="include" pn="section-3">
+      <name slugifiedName="name-relation-to-other-protocols">他のプロトコルとの関係</name>
+      <t indent="0" pn="section-3-1">前述のとおり、TFTPはDatagramプロトコルの上に実装されるように設計されています。Datagramはインターネットプロトコルの上に実装されているので、パケットにはインターネットヘッダー、Datagramヘッダー、TFTPヘッダーがあります。さらに、パケットがローカルの伝送媒体を通過できるようにするためのヘッダー（LNI、ARPAヘッダーなど）を持つこともあります。図3-1に示すように、パケットの内容の順序は、ローカル媒体のヘッダー（使われる場合）、インターネットヘッダー、Datagramヘッダー、TFTPヘッダーで、その後にTFTPパケットの残りが続きます（これは、TFTPヘッダーで指定されたパケットの種類によって、データである場合もそうでない場合もあります）。TFTPは、インターネットヘッダーのどの値も規定しません。一方、Datagramヘッダー（そのフォーマットは付録に示します）の送信元ポートフィールドと宛先ポートフィールドはTFTPによって使われ、長さフィールドはTFTPパケットのサイズを反映します。TFTPが使う転送識別子（TID）はポートとして使われるためにDatagram層に渡されるので、0から65,535の間でなければなりません。TIDの初期化については、初期コネクションプロトコルの節で説明します。</t>
+      <t indent="0" pn="section-3-2">TFTPヘッダーは、パケットの種類（たとえば、DATA、ERRORなど）を示す2バイトのオペコードフィールドからなります。これらのオペコードと、さまざまな種類のパケットのフォーマットについては、TFTPパケットの節でさらに説明します。</t>
+      <t indent="0" pn="section-3-3">図3-1：ヘッダーの順序</t>
+      <artwork name="" type="" align="left" alt="" pn="section-3-4"><![CDATA[
+          ---------------------------------------------------
+         |  Local Medium  |  Internet  |  Datagram  |  TFTP  |
+          ---------------------------------------------------
+]]></artwork>
+    </section>
+    <section anchor="initial-connection-protocol" numbered="true" removeInRFC="false" toc="include" pn="section-4">
+      <name slugifiedName="name-initial-connection-protocol">初期コネクションプロトコル</name>
+      <t indent="0" pn="section-4-1">転送は、リクエスト（外部のファイルシステムに書き込むためのWRQ、またはそこから読み取るためのRRQ）を送り、肯定的な応答、すなわち書き込みの場合は確認応答パケット、読み取りの場合は最初のデータパケットを受け取ることで確立されます。一般に、確認応答パケットには、確認応答しているデータパケットのブロック番号が含まれます。各データパケットにはブロック番号が関連付けられています。ブロック番号は連続しており、1から始まります。書き込みリクエストに対する肯定的なレスポンスは確認応答パケットなので、この特別な場合にはブロック番号は0になります（通常、確認応答パケットはデータパケットを確認応答するものなので、確認応答パケットには確認応答しているデータパケットのブロック番号が含まれます）。応答がエラーパケットの場合、リクエストは拒否されています。</t>
+      <t indent="0" pn="section-4-2">コネクションを作成するために、コネクションの各端は自分用のTIDを選び、そのコネクションの間それを使います。コネクションのために選ぶTIDは、同じ番号が続けて2回選ばれる確率が非常に低くなるように、ランダムに選ぶべきです。すべてのパケットには、コネクションの両端の2つのTID、すなわち送信元TIDと宛先TIDが関連付けられています。これらのTIDは、送信元ポートと宛先ポートとして、下位のUDP（または他のデータグラムプロトコル）に渡されます。要求するホストは、上述のようにして送信元TIDを選び、最初のリクエストを、サービスを提供するホスト上の既知のTIDである10進数の69（8進数の105）に送ります。リクエストに対するレスポンスは、通常の動作では、サーバーが選んだTIDを送信元TIDとし、要求者が前のメッセージのために選んだTIDを宛先TIDとして使います。その後、選ばれた2つのTIDが転送の残りの間使われます。</t>
+      <t indent="0" pn="section-4-3">例として、ファイルを書き込むためのコネクションを確立する手順を次に示します。WRQ、ACK、DATAは、それぞれ書き込みリクエスト、確認応答、データの種類のパケットの名前であることに注意してください。付録には、ファイルを読み取る場合の同様の例があります。</t>
+      <ol spacing="normal" type="1" indent="adaptive" start="1" pn="section-4-4">
+        <li pn="section-4-4.1">ホストAは、送信元=AのTID、宛先=69として、ホストBに「WRQ」を送ります。</li>
+        <li pn="section-4-4.2">ホストBは、送信元=BのTID、宛先=AのTIDとして、ホストAに「ACK」（ブロック番号=0）を送ります。</li>
+      </ol>
+      <t indent="0" pn="section-4-5">この時点でコネクションは確立され、ホストAはシーケンス番号1の最初のデータパケットを送ることができます。次のステップ、およびそれ以降のすべてのステップで、ホストは送信元TIDがステップ1と2で合意された値と一致していることを確認すべきです。送信元TIDが一致しない場合、そのパケットはどこか別の場所から誤って送られたものとして破棄すべきです。転送を乱すことなく、正しくないパケットの送信元にエラーパケットを送るべきです。</t>
+      <t indent="0" pn="section-4-6">これを行えるのは、TFTPが実際に正しくないTIDを持つパケットを受信する場合だけです。下位のプロトコルがそれを許さない場合、この特定のエラー条件は発生しません。</t>
+      <t indent="0" pn="section-4-7">次の例は、上述の状況が起こりうる、プロトコルの正しい動作を示すものです。ホストAがホストBにリクエストを送ります。ネットワーク内のどこかでリクエストパケットが複製され、その結果、2つのリクエストに応じてホストB上でそれぞれ異なるTIDが選ばれた2つの確認応答がホストAに返されます。最初のレスポンスが到着すると、ホストAはコネクションを続けます。リクエストに対する2つ目のレスポンスが到着したら、それは拒否すべきですが、最初のコネクションを終了させる理由はありません。したがって、ホストBで2つのコネクションに異なるTIDが選ばれ、ホストAが受信するメッセージの送信元TIDを検査すれば、2つ目のコネクションをエラーパケットを返して拒否しつつ、最初のコネクションを維持できます。</t>
+    </section>
+    <section anchor="tftp-packets" numbered="true" removeInRFC="false" toc="include" pn="section-5">
+      <name slugifiedName="name-tftp-packets">TFTPパケット</name>
+      <t indent="0" pn="section-5-1">TFTPは5種類のパケットをサポートしており、そのすべてについてはすでに述べました。</t>
+      <table anchor="table-1" align="left" pn="table-1">
+        <thead>
+          <tr><th align="left">オペコード</th><th align="left">操作</th></tr>
+        </thead>
+        <tbody>
+          <tr><td align="left">1</td><td align="left">読み取りリクエスト（RRQ）</td></tr>
+          <tr><td align="left">2</td><td align="left">書き込みリクエスト（WRQ）</td></tr>
+          <tr><td align="left">3</td><td align="left">データ（DATA）</td></tr>
+          <tr><td align="left">4</td><td align="left">確認応答（ACK）</td></tr>
+          <tr><td align="left">5</td><td align="left">エラー（ERROR）</td></tr>
+        </tbody>
+      </table>
+      <t indent="0" pn="section-5-2">パケットのTFTPヘッダーには、そのパケットに関連付けられたオペコードが含まれます。</t>
+      <t indent="0" pn="section-5-3">図5-1：RRQ/WRQパケット</t>
+      <artwork name="" type="" align="left" alt="" pn="section-5-4"><![CDATA[
+            2 bytes     string    1 byte     string   1 byte
+            ------------------------------------------------
+           | Opcode |  Filename  |   0  |    Mode    |   0  |
+            ------------------------------------------------
+]]></artwork>
+      <t indent="0" pn="section-5-5">RRQパケットとWRQパケット（それぞれオペコード1と2）は、図5-1に示すフォーマットを持ちます。ファイル名は、ゼロバイトで終端されたnetasciiのバイト列です。モードフィールドには、プロトコルで定義された3つのモードを示す文字列「netascii」、「octet」、または「mail」（あるいは「NETASCII」、「NetAscii」など、大文字と小文字の任意の組み合わせ）がnetasciiで入ります。netasciiモードのデータを受信したホストは、そのデータを自分のフォーマットに変換しなければなりません。octetモードは、ファイルの転送元のマシンの8ビットフォーマットになっているファイルを転送するために使います。各種類のマシンには、より一般的な単一の8ビットフォーマットがあり、そのフォーマットが選ばれると想定しています。たとえば、36ビットマシンであるDEC-20では、これは1ワードに4つの8ビットバイトを入れ、4ビットを余らせるものです。ホストがoctetファイルを受信してからそれを返す場合、返されたファイルは元のファイルと同一でなければなりません。mailモードは、ファイルの代わりにメールの受信者の名前を使い、WRQで始めなければなりません。それ以外の点では、netasciiモードと同一です。メールの受信者の文字列は、「username」または「username@hostname」の形式にすべきです。後者の形式を使うと、中継コンピューターによるメール転送のオプションが可能になります。</t>
+      <t indent="0" pn="section-5-6">以上の説明では、送信者と受信者の両方が同じモードで動作していると仮定していますが、そうでなければならない理由はありません。たとえば、ストレージサーバーを構築することを考えてみます。そのようなマシンがnetasciiを自分のテキスト形式に変換する必要はありません。むしろ、送信者はファイルをnetasciiで送り、ストレージサーバーはそれを変換せずに8ビットフォーマットでそのまま保存してもかまいません。そのような別の状況として、現在DEC-20システムに存在する問題があります。netasciiもoctetも、ワード内のすべてのビットにはアクセスしません。そのようなマシン向けに、ワード内のすべてのビットを読み取り、受信者はその情報を8ビットフォーマットで保存するような特別なモードを作ることも考えられます。そのようなファイルがストレージサイトから取り出されるときには、役に立つように元の形式に復元しなければならないので、逆方向のモードも実装しなければなりません。これを実現するには、ユーザーサイトがいくつかの情報を覚えておく必要があります。これらのどちらの例でも、リクエストパケットは外部のホストに対してoctetモードを指定しますが、ローカルのホストは何か別のモードになっています。そのようなマシン固有またはアプリケーション固有のモードはTFTPでは規定していませんが、それらはこの仕様と互換性があります。</t>
+      <t indent="0" pn="section-5-7">協調するホストの組のために他のモードを定義することも可能ですが、これは注意して行わなければなりません。他のホストがそれらを実装するという要件はありません。これらのモードを定義したり、名前を割り当てたりする中央の機関はありません。</t>
+      <t indent="0" pn="section-5-8">図5-2：DATAパケット</t>
+      <artwork name="" type="" align="left" alt="" pn="section-5-9"><![CDATA[
+                   2 bytes     2 bytes      n bytes
+                   ----------------------------------
+                  | Opcode |   Block #  |   Data     |
+                   ----------------------------------
+]]></artwork>
+      <t indent="0" pn="section-5-10">データは、図5-2に示すDATAパケットで実際に転送されます。DATAパケット（オペコード=3）は、ブロック番号とデータフィールドを持ちます。データパケットのブロック番号は1から始まり、新しいデータのブロックごとに1ずつ増えます。この制約により、プログラムは単一の番号を使って新しいパケットと重複したパケットを区別できます。データフィールドの長さは0から512バイトです。512バイトの長さであれば、そのブロックはデータの最後のブロックではありません。0から511バイトの長さであれば、転送の終わりを示します（詳細については正常終了の節を参照してください）。</t>
+      <t indent="0" pn="section-5-11">終了に使われるもの以外のすべてのパケットは、タイムアウトが起こらない限り個別に確認応答されます。DATAパケットを送ることは、前のDATAパケットに対するACKパケットへの確認応答になります。WRQパケットとDATAパケットはACKパケットまたはERRORパケットによって確認応答され、RRQパケットとACKパケットはDATAパケットまたはERRORパケットによって確認応答されます。図5-3はACKパケットを示しています。オペコードは4です。ACKのブロック番号は、確認応答しているDATAパケットのブロック番号をそのまま返したものです。WRQは、ブロック番号が0のACKパケットによって確認応答されます。</t>
+      <t indent="0" pn="section-5-12">図5-3：ACKパケット</t>
+      <artwork name="" type="" align="left" alt="" pn="section-5-13"><![CDATA[
+                         2 bytes     2 bytes
+                         ---------------------
+                        | Opcode |   Block #  |
+                         ---------------------
+]]></artwork>
+      <t indent="0" pn="section-5-14">図5-4：ERRORパケット</t>
+      <artwork name="" type="" align="left" alt="" pn="section-5-15"><![CDATA[
+               2 bytes     2 bytes      string    1 byte
+               -----------------------------------------
+              | Opcode |  ErrorCode |   ErrMsg   |   0  |
+               -----------------------------------------
+]]></artwork>
+      <t indent="0" pn="section-5-16">ERRORパケット（オペコード5）は、図5-4に示す形式をとります。ERRORパケットは、他のどの種類のパケットに対する確認応答にもなりえます。エラーコードは、エラーの性質を示す整数です。値とその意味の表を付録に示します（この版の文書では、いくつかのエラーコードが追加されていることに注意してください）。エラーメッセージは人間が読むためのものであり、netasciiにすべきです。他のすべての文字列と同様に、ゼロバイトで終端されます。</t>
+    </section>
+    <section anchor="normal-termination" numbered="true" removeInRFC="false" toc="include" pn="section-6">
+      <name slugifiedName="name-normal-termination">正常終了</name>
+      <t indent="0" pn="section-6-1">転送の終わりは、0から511バイトのデータを含むDATAパケット（すなわち、Datagramの長さが516未満）によって示されます。このパケットは、他のすべてのDATAパケットと同様に、ACKパケットによって確認応答されます。最後のDATAパケットを確認応答するホストは、最後のACKを送った時点でコネクションの自分の側を終了してもかまいません。一方で、待機（dallying）が推奨されます。これは、最後のACKを送るホストが、最後のACKが失われた場合にそれを再送するために、終了する前にしばらく待つことを意味します。確認応答する側は、最後のDATAパケットを再び受信すれば、ACKが失われたことがわかります。最後のDATAを送るホストは、そのパケットが確認応答されるか、送信側のホストがタイムアウトするまで、それを再送しなければなりません。レスポンスがACKであれば、送信は正常に完了しています。データの送信者がタイムアウトし、それ以上再送する用意がない場合でも、転送は正常に完了していて、その後に確認応答する側またはネットワークに問題が発生した可能性があります。この場合、転送が失敗した可能性もあります。いずれにせよ、コネクションは閉じられています。</t>
+    </section>
+    <section anchor="premature-termination" numbered="true" removeInRFC="false" toc="include" pn="section-7">
+      <name slugifiedName="name-premature-termination">途中終了</name>
+      <t indent="0" pn="section-7-1">リクエストを許可できない場合、または転送中に何らかのエラーが発生した場合は、ERRORパケット（オペコード5）が送られます。これは再送も確認応答もされないため受信されないこともあり、あくまで儀礼的なものにすぎません。エラーを検出するためには、タイムアウトも使わなければなりません。</t>
+    </section>
+    <section anchor="appendix" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-3">
+      <name slugifiedName="name-i-appendix">I. 付録</name>
+      <section anchor="order-of-headers" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-3.1">
+        <name slugifiedName="name-order-of-headers">ヘッダーの順序</name>
+        <artwork name="" type="" align="left" alt="" pn="section-unnumbered-3.1-1"><![CDATA[
+                                               2 bytes
+ ----------------------------------------------------------
+|  Local Medium  |  Internet  |  Datagram  |  TFTP Opcode  |
+ ----------------------------------------------------------
+]]></artwork>
+      </section>
+      <section anchor="tftp-formats" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-3.2">
+        <name slugifiedName="name-tftp-formats">TFTPのフォーマット</name>
+        <artwork name="" type="" align="left" alt="" pn="section-unnumbered-3.2-1"><![CDATA[
+Type   Op #     Format without header
+       2 bytes    string   1 byte     string   1 byte
+       -----------------------------------------------
+RRQ/  | 01/02 |  Filename  |   0  |    Mode    |   0  |
+WRQ    -----------------------------------------------
+       2 bytes    2 bytes       n bytes
+       ---------------------------------
+DATA  | 03    |   Block #  |    Data    |
+       ---------------------------------
+       2 bytes    2 bytes
+       -------------------
+ACK   | 04    |   Block #  |
+       --------------------
+       2 bytes  2 bytes        string    1 byte
+       ----------------------------------------
+ERROR | 05    |  ErrorCode |   ErrMsg   |   0  |
+       ----------------------------------------
+]]></artwork>
+      </section>
+      <section anchor="initial-connection-protocol-for-reading-a-file" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-3.3">
+        <name slugifiedName="name-initial-connection-protocol-for-reading-a-file">ファイルを読み取る場合の初期コネクションプロトコル</name>
+        <ol spacing="normal" type="1" indent="adaptive" start="1" pn="section-unnumbered-3.3-1">
+          <li pn="section-unnumbered-3.3-1.1">ホストAは、送信元=AのTID、宛先=69として、ホストBに「RRQ」を送ります。</li>
+          <li pn="section-unnumbered-3.3-1.2">ホストBは、送信元=BのTID、宛先=AのTIDとして、ホストAに「DATA」（ブロック番号=1）を送ります。</li>
+        </ol>
+      </section>
+      <section anchor="error-codes" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-3.4">
+        <name slugifiedName="name-error-codes">エラーコード</name>
+        <table anchor="table-2" align="left" pn="table-2">
+          <thead>
+            <tr><th align="left">値</th><th align="left">意味</th></tr>
+          </thead>
+          <tbody>
+            <tr><td align="left">0</td><td align="left">未定義。エラーメッセージ（あれば）を参照してください。</td></tr>
+            <tr><td align="left">1</td><td align="left">ファイルが見つかりません。</td></tr>
+            <tr><td align="left">2</td><td align="left">アクセス違反です。</td></tr>
+            <tr><td align="left">3</td><td align="left">ディスクがいっぱいか、割り当てを超えました。</td></tr>
+            <tr><td align="left">4</td><td align="left">不正なTFTP操作です。</td></tr>
+            <tr><td align="left">5</td><td align="left">不明な転送IDです。</td></tr>
+            <tr><td align="left">6</td><td align="left">ファイルがすでに存在します。</td></tr>
+            <tr><td align="left">7</td><td align="left">そのようなユーザーはいません。</td></tr>
+          </tbody>
+        </table>
+      </section>
+      <section anchor="internet-user-datagram-header" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-3.5">
+        <name slugifiedName="name-internet-user-datagram-header-3">インターネットユーザーデータグラムヘッダー<xref target="ref-2" format="default" sectionFormat="of" derivedContent="2"/><sup>3</sup></name>
+        <t indent="0" pn="section-unnumbered-3.5-1">フォーマット</t>
+        <artwork name="" type="" align="left" alt="" pn="section-unnumbered-3.5-2"><![CDATA[
+ 0                   1                   2                   3
+ 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|          Source Port          |       Destination Port        |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|            Length             |           Checksum            |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+]]></artwork>
+        <t indent="0" pn="section-unnumbered-3.5-3">フィールドの値</t>
+        <dl newline="false" spacing="normal" indent="16" pn="section-unnumbered-3.5-4">
+          <dt pn="section-unnumbered-3.5-4.1">Source Port</dt>
+          <dd pn="section-unnumbered-3.5-4.2">パケットの発信者が選びます。</dd>
+          <dt pn="section-unnumbered-3.5-4.3">Dest. Port</dt>
+          <dd pn="section-unnumbered-3.5-4.4">宛先のマシンが選びます（RRQまたはWRQの場合は69）。</dd>
+          <dt pn="section-unnumbered-3.5-4.5">Length</dt>
+          <dd pn="section-unnumbered-3.5-4.6">Datagramヘッダーの後に続くパケットのバイト数。</dd>
+          <dt pn="section-unnumbered-3.5-4.7">Checksum</dt>
+          <dd pn="section-unnumbered-3.5-4.8">参考文献2に、チェックサムの計算規則が説明されています。<sup>4</sup>使わない場合、フィールドには0が入ります。</dd>
+        </dl>
+        <t indent="0" pn="section-unnumbered-3.5-5">注：TFTPは、転送識別子（TID）を送信元ポートと宛先ポートとして使うために、インターネットユーザーデータグラムプロトコルに渡します。</t>
+        <aside pn="section-unnumbered-3.5-6">
+          <t indent="0" pn="section-unnumbered-3.5-6.1"><sup>3</sup>これは便宜のためだけに含めたものです。TFTPをインターネットユーザーデータグラムプロトコルの上に実装する必要はありません。</t>
+          <t indent="0" pn="section-unnumbered-3.5-6.2"><sup>4</sup>これを実装する人は、ここで正しいアルゴリズムが使われていることを確認すべきです。</t>
+        </aside>
+      </section>
+    </section>
+  </middle>
+  <back>
+    <references anchor="references" pn="section-unnumbered-4">
+      <name slugifiedName="name-references">参考文献</name>
+      <reference anchor="ref-1" quoteTitle="false" derivedAnchor="1">
+        <front>
+          <title>USA Standard Code for Information Interchange</title>
+          <author/>
+        </front>
+        <refcontent>USASI X3.4-1968</refcontent>
+      </reference>
+      <reference anchor="ref-2" quoteTitle="true" derivedAnchor="2">
+        <front>
+          <title>User Datagram Protocol</title>
+          <author fullname="Jon. Postel" initials="J." surname="Postel"/>
+          <date year="1980" month="August" day="28"/>
+        </front>
+        <seriesInfo name="RFC" value="768"/>
+      </reference>
+      <reference anchor="ref-3" quoteTitle="true" derivedAnchor="3">
+        <front>
+          <title>Telnet Protocol Specification</title>
+          <author/>
+          <date year="1980" month="June"/>
+        </front>
+        <seriesInfo name="RFC" value="764"/>
+      </reference>
+    </references>
+  </back>
+</rfc>

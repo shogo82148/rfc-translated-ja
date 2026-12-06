@@ -1,0 +1,734 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="initial-scale=1.0">
+<title>RFC 813: TCPにおけるウィンドウと確認応答の戦略（日本語訳）</title>
+<link rel="stylesheet" href="xml2rfc-ja.css">
+</head>
+<body>
+<nav id="site-nav"><a href="index.html">RFC日本語訳の一覧</a></nav><div id="external-metadata">
+<dl id="external-updates">
+<dt>ステータス:</dt>
+<dd>HISTORIC</dd>
+<dt>発行日:</dt>
+<dd><time datetime="1982-07">1982年7月</time></dd>
+<dt>原文:</dt>
+<dd><a href="https://www.rfc-editor.org/rfc/rfc813.html">RFC 813</a></dd>
+<dt>その他の情報:</dt>
+<dd>
+<a href="https://datatracker.ietf.org/doc/rfc813">Datatracker</a>|<a href="https://www.rfc-editor.org/info/rfc813">Info page</a>
+</dd>
+</dl>
+<div id="obsoleted-by">このRFCは廃止されました。後継は<a href="rfc7805.html">RFC7805</a>です。</div>
+</div>
+<div class="row">
+<div lang="en" class="col">
+<span></span><h1 id="rfcnum-en">RFC 813</h1>
+<h1 id="title-en">Window and Acknowledgement Strategy in TCP</h1>
+</div>
+<div lang="ja" class="col">
+<span></span><h1 id="rfcnum-ja">RFC 813</h1>
+<h1 id="title-ja">TCPにおけるウィンドウと確認応答の戦略</h1>
+</div>
+</div>
+<section><span id="section-1"></span><span id="introduction-en"></span><span id="introduction-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-introduction-en" lang="en">
+<a id="section-1-en" href="#section-1-en" class="section-number selfRef">1.</a> <a href="#name-introduction-en" class="section-name selfRef">Introduction</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-introduction-ja" lang="ja">
+<a id="section-1-ja" href="#section-1-ja" class="section-number selfRef">1.</a> <a href="#name-introduction-ja" class="section-name selfRef">はじめに</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-1-1-en">This  document describes implementation strategies to deal with two
+mechanisms in TCP, the window and the acknowledgement.  These mechanisms
+are described in the specification document, but it is  possible,  while
+complying with the specification, to produce implementations which yield
+very  bad  performance.    Happily,  the pitfalls possible in window and
+acknowledgement strategies are very easy to avoid.</p></div>
+<div lang="ja" class="col"><p id="section-1-1-ja">この文書は、TCPの2つの仕組み、すなわちウィンドウと確認応答に対処するための実装戦略を説明します。これらの仕組みは仕様の文書で説明されていますが、仕様に準拠しながら、非常に悪い性能をもたらす実装を作ってしまうこともあり得ます。幸いなことに、ウィンドウと確認応答の戦略で陥りがちな落とし穴は、非常に簡単に避けられます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-1-2-en">It is a much more difficult exercise to verify the performance of a
+specification than the correctness.  Certainly, we have less  experience
+in  this  area,  and  we  certainly  lack  any  useful formal technique.
+Nonetheless, it is important to attempt a specification  in  this  area,
+because  different  implementors  might  otherwise  choose superficially
+reasonable algorithms  which  interact  poorly  with  each  other.  This
+document  presents  a  particular  set of algorithms which have received
+testing in the field, and which appear to work properly with each other.
+With more experience, these algorithms may become  part  of  the  formal
+specification:  until such time their use is recommended.</p></div>
+<div lang="ja" class="col"><p id="section-1-2-ja">仕様の性能を検証するのは、正しさを検証するよりもはるかに難しい作業です。確かに、私たちはこの分野での経験が少なく、有用な形式的手法もまったく持っていません。それでも、この分野で仕様化を試みることは重要です。そうしなければ、実装者ごとに、表面的には妥当でも互いにうまく連携しないアルゴリズムを選んでしまうかもしれないからです。この文書は、実地でテストされ、互いに正しく連携して動作するように見える、特定のアルゴリズムの集合を示します。経験を積めば、これらのアルゴリズムは正式な仕様の一部になるかもしれません。それまでは、これらを使うことを推奨します。</p></div>
+</div></section><section><span id="section-2"></span><span id="the-mechanisms-en"></span><span id="the-mechanisms-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-the-mechanisms-en" lang="en">
+<a id="section-2-en" href="#section-2-en" class="section-number selfRef">2.</a> <a href="#name-the-mechanisms-en" class="section-name selfRef">The Mechanisms</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-the-mechanisms-ja" lang="ja">
+<a id="section-2-ja" href="#section-2-ja" class="section-number selfRef">2.</a> <a href="#name-the-mechanisms-ja" class="section-name selfRef">仕組み</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-2-1-en">The acknowledgement mechanism is at the heart of TCP.  Very simply,
+when  data  arrives at the recipient, the protocol requires that it send
+back an acknowledgement of this data.  The protocol specifies  that  the
+bytes  of  data  are  sequentially  numbered,  so that the recipient can
+acknowledge data by naming the highest numbered  byte  of  data  it  has
+received,  which  also  acknowledges  the  previous  bytes (actually, it
+identifies the first byte of data which it has  not  yet  received,  but
+this is a small detail).  The protocol contains only a general assertion
+that  data  should  be acknowledged promptly, but gives no more specific
+indication as to how quickly an acknowledgement must  be  sent,  or  how
+much data should be acknowledged in each separate acknowledgement.</p></div>
+<div lang="ja" class="col"><p id="section-2-1-ja">確認応答の仕組みは、TCPの中核をなすものです。ごく簡単に言えば、データが受信者に到着すると、プロトコルは受信者がそのデータの確認応答を送り返すことを要求します。プロトコルはデータのバイトに順番に番号を付けることを規定しているので、受信者は、受信したデータのうち最も大きな番号のバイトを示すことでデータの確認応答ができ、それによってそれより前のバイトも確認応答されます（実際には、まだ受信していないデータの最初のバイトを示すのですが、これは細かいことです）。プロトコルには、データは速やかに確認応答されるべきであるという一般的な主張があるだけで、確認応答をどのくらい速く送らなければならないか、また個々の確認応答でどれだけのデータを確認応答すべきかについては、それ以上具体的な指示はありません。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-2-2-en">The window mechanism is a flow control tool.  Whenever appropriate,
+the  recipient of data returns to the sender a number, which is (more or
+less) the size of the buffer which the receiver currently has  available
+for  additional  data.   This number of bytes, called the window, is the
+maximum which the sender is permitted to  transmit  until  the  receiver
+returns  some  additional  window.  Sometimes, the receiver will have no
+buffer space available, and will return a window value of zero.    Under
+these  circumstances,the  protocol  requires  the sender to send a small
+segment to the receiver now and then, to see if more data  is  accepted.
+If  the  window  remains closed at zero for some substantial period, and
+the sender can obtain  no  response  from  the  receiver,  the  protocol
+requires  the  sender  to  conclude that the receiver has failed, and to
+close  the  connection.    Again,  there  is  very  little   performance
+information  in  the  specification, describing under what circumstances
+the window should be increased, and how the  sender  should  respond  to
+such revised information.</p></div>
+<div lang="ja" class="col"><p id="section-2-2-ja">ウィンドウの仕組みは、フロー制御の道具です。データの受信者は、適切なときにはいつでも、受信者が追加のデータのために現在利用できるバッファーの大きさ（多かれ少なかれ）である数値を送信者に返します。ウィンドウと呼ばれるこのバイト数は、受信者が追加のウィンドウを返すまでに送信者が送信を許される最大量です。受信者が利用できるバッファー領域がまったくなく、ゼロのウィンドウ値を返すこともあります。このような状況では、プロトコルは、さらにデータが受け付けられるかどうかを確かめるために、送信者がときどき受信者に小さなセグメントを送ることを要求します。ウィンドウがかなりの期間ゼロで閉じたままで、送信者が受信者から何の応答も得られない場合、プロトコルは、送信者が受信者に障害が起きたと判断してコネクションを閉じることを要求します。ここでも、仕様には性能に関する情報がほとんどなく、どのような状況でウィンドウを増やすべきか、送信者がそのような更新された情報にどう対応すべきかは記述されていません。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-2-3-en">A  bad implementation of the window algorithm can lead to extremely
+poor performance overall.  The degradations which  occur  in  throughput
+and  CPU  utilizations  can easily be several factors of ten, not just a
+fractional increase.  This particular phenomenon is specific enough that
+it has been given the name of Silly Window Syndrome, or  SWS.    Happily
+SWS  is  easy  to  avoid  if  a few simple rules are observed.  The most
+important function of this memo is to describe SWS, so that implementors
+will understand the general nature  of  the  problem,  and  to  describe
+algorithms  which  will  prevent  its  occurrence.    This document also
+describes   performance   enhancing   algorithms   which    relate    to
+acknowledgement,  and  discusses  the  way  acknowledgement  and  window
+algorithms interact as part of SWS.</p></div>
+<div lang="ja" class="col"><p id="section-2-3-ja">ウィンドウアルゴリズムの実装が悪いと、全体として極めて低い性能につながることがあります。スループットとCPU使用率で起こる劣化は、わずかな増加にとどまらず、たやすく数十倍にもなります。この現象は十分に特徴的なので、Silly Window Syndrome（SWS、愚かなウィンドウ症候群）という名前が付けられています。幸いなことに、いくつかの簡単な規則を守れば、SWSは簡単に避けられます。このメモの最も重要な役割は、実装者が問題の一般的な性質を理解できるようにSWSを説明し、その発生を防ぐアルゴリズムを説明することです。この文書は、確認応答に関連する性能向上のアルゴリズムについても説明し、SWSの一部として確認応答とウィンドウのアルゴリズムがどのように相互作用するかを議論します。</p></div>
+</div></section><section><span id="section-3"></span><span id="silly-window-syndrome-en"></span><span id="silly-window-syndrome-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-silly-window-syndrome-en" lang="en">
+<a id="section-3-en" href="#section-3-en" class="section-number selfRef">3.</a> <a href="#name-silly-window-syndrome-en" class="section-name selfRef">SILLY WINDOW SYNDROME</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-silly-window-syndrome-ja" lang="ja">
+<a id="section-3-ja" href="#section-3-ja" class="section-number selfRef">3.</a> <a href="#name-silly-window-syndrome-ja" class="section-name selfRef">Silly Window Syndrome（愚かなウィンドウ症候群）</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3-1-en">In order to understand SWS, we must first  define  two  new  terms.
+Superficially,  the window mechanism is very simple:  there is a number,
+called "the window", which is returned from the receiver to the  sender.
+However,  we  must have a more detailed way of talking about the meaning
+of this number.  The receiver of data computes a  value  which  we  will
+call  the  "offered  window".    In  a  simple  case, the offered window
+corresponds to the amount of buffer space  available  in  the  receiver.
+This  correspondence  is  not necessarily exact, but is a suitable model
+for the discussion to follow.    It  is  the  offered  window  which  is
+actually  transmitted  back from the receiver to the sender.  The sender
+uses the offered window  to  compute  a  different  value,  the  "usable
+window",  which  is  the  offered window minus the amount of outstanding
+unacknowledged data.  The usable window is less than  or  equal  to  the
+offered window, and can be much smaller.</p></div>
+<div lang="ja" class="col"><p id="section-3-1-ja">SWSを理解するには、まず2つの新しい用語を定義しなければなりません。表面的には、ウィンドウの仕組みは非常に単純です。「ウィンドウ」と呼ばれる数値があり、それが受信者から送信者に返されます。しかし、この数値の意味について話すには、もっと詳細な方法が必要です。データの受信者は、私たちが「提示ウィンドウ（offered window）」と呼ぶ値を計算します。単純な場合には、提示ウィンドウは受信者で利用できるバッファー領域の量に対応します。この対応は必ずしも厳密ではありませんが、以下の議論には適したモデルです。実際に受信者から送信者に送り返されるのは、この提示ウィンドウです。送信者は提示ウィンドウを使って別の値、すなわち「使用可能ウィンドウ（usable window）」を計算します。これは、提示ウィンドウから、まだ確認応答されていない未処理のデータの量を引いたものです。使用可能ウィンドウは提示ウィンドウ以下であり、それよりずっと小さいこともあります。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3-2-en">Consider  the  following  simple  example.   The receiver initially
+provides an offered window of 1,000.  The sender uses up this window  by
+sending  five  segments  of 200 bytes each.  The receiver, on processing
+the first of these  segments,  returns  an  acknowledgement  which  also
+contains  an  updated  window value.  Let us assume that the receiver of
+the data has removed the first 200 bytes from the buffer,  so  that  the
+receiver once again has 1,000 bytes of available buffer.  Therefore, the
+receiver would return, as before, an offered window of 1,000 bytes.  The
+sender,  on  receipt  of  this  first  acknowledgement, now computes the
+additional number of bytes which may be sent.  In  fact,  of  the  1,000
+bytes  which  the recipient is prepared to receive at this time, 800 are
+already in transit, having been sent in response to the previous offered
+window.  In this case, the usable window is only 200 bytes.</p></div>
+<div lang="ja" class="col"><p id="section-3-2-ja">次の簡単な例を考えてみましょう。受信者は最初に1,000の提示ウィンドウを提供します。送信者は、200バイトずつのセグメントを5つ送ることで、このウィンドウを使い切ります。受信者は、これらのセグメントの最初のものを処理する際に、更新されたウィンドウ値も含む確認応答を返します。データの受信者は最初の200バイトをバッファーから取り除いたので、受信者は再び1,000バイトの利用可能なバッファーを持っていると仮定しましょう。したがって、受信者は以前と同じく1,000バイトの提示ウィンドウを返すでしょう。送信者は、この最初の確認応答を受信すると、送信してよい追加のバイト数を計算します。実際には、受信者がこの時点で受信する準備ができている1,000バイトのうち、800バイトは、前の提示ウィンドウに応じて送信されて、すでに転送中です。この場合、使用可能ウィンドウはわずか200バイトです。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3-3-en">Let us now consider how SWS  arises.    To  continue  the  previous
+example,  assume  that at some point, when the sender computes a useable
+window of 200 bytes, it has only 50 bytes to send  until  it  reaches  a
+"push"  point.   It thus sends 50 bytes in one segment, and 150 bytes in
+the next segment. Sometime later, this 50-byte segment  will  arrive  at
+the recipient, which will process and remove the 50 bytes and once again
+return  an  offered window of 1,000 bytes.  However, the sender will now
+compute  that there are 950 bytes in transit in the network, so that the
+useable window is now only 50 bytes.  Thus, the sender will  once  again
+send  a  50  byte  segment,  even  though  there  is no longer a natural
+boundary to force it.</p></div>
+<div lang="ja" class="col"><p id="section-3-3-ja">では、SWSがどのように生じるかを考えてみましょう。前の例を続けて、ある時点で、送信者が200バイトの使用可能ウィンドウを計算したとき、「プッシュ」点に達するまでに送るデータが50バイトしかなかったと仮定します。そこで送信者は、1つのセグメントで50バイトを送り、次のセグメントで150バイトを送ります。しばらくして、この50バイトのセグメントが受信者に到着し、受信者はその50バイトを処理して取り除き、再び1,000バイトの提示ウィンドウを返します。しかし、送信者はこのとき、ネットワーク内に950バイトが転送中であると計算するので、使用可能ウィンドウはわずか50バイトになります。そのため、送信者は、もはやそうさせる自然な区切りがないにもかかわらず、再び50バイトのセグメントを送ります。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3-4-en">In fact, whenever the acknowledgement  of  a  small  segment  comes
+back, the useable window associated with that acknowledgement will cause
+another  segment  of  the  same  small  size  to  be  sent,  until  some
+abnormality breaks the pattern.  It is easy to see  how  small  segments
+arise,  because  natural  boundaries  in the data occasionally cause the
+sender to take a computed useable window and divide it  up  between  two
+segments.   Once that division has occurred, there is no natural way for
+those useable window allocations to be recombined; thus the breaking  up
+of the useable window into small pieces will persist.</p></div>
+<div lang="ja" class="col"><p id="section-3-4-ja">実際、小さなセグメントの確認応答が返ってくるたびに、その確認応答に伴う使用可能ウィンドウによって、何らかの異常がそのパターンを崩すまで、同じ小さな大きさの別のセグメントが送られることになります。小さなセグメントがどのように生じるかは簡単にわかります。データ内の自然な区切りによって、送信者が、計算した使用可能ウィンドウを2つのセグメントに分割することがときどきあるからです。いったんその分割が起こると、それらの使用可能ウィンドウの割り当てを再び結合する自然な方法はありません。そのため、使用可能ウィンドウが小さな断片に分割された状態が続きます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3-5-en">Thus,  SWS  is a degeneration in the throughput which develops over
+time, during a long data transfer.  If the sender  ever  stops,  as  for
+example  when  it runs out of data to send, the receiver will eventually
+acknowledge all  the  outstanding  data,  so  that  the  useable  window
+computed  by  the  sender  will  equal  the  full  offered window of the
+receiver.  At this point the situation will  have  healed,  and  further
+data  transmission  over  the  link will occur efficiently.  However, in
+large file transfers, which occur without interruption,  SWS  can  cause
+appalling  performance.  The network between the sender and the receiver
+becomes clogged with  many  small  segments,  and  an  equal  number  of
+acknowledgements,  which  in  turn  causes lost segments, which triggers
+massive retransmission.  Bad cases of SWS have been seen  in  which  the
+average  segment  size was one-tenth of the size the sender and receiver
+were prepared to deal with, and the average number of retransmission per
+successful segments sent was five.</p></div>
+<div lang="ja" class="col"><p id="section-3-5-ja">このように、SWSは、長いデータ転送の間に時間とともに進行するスループットの劣化です。たとえば送るデータがなくなったときのように、送信者がいったん停止すれば、受信者は最終的に未処理のデータをすべて確認応答するので、送信者が計算する使用可能ウィンドウは受信者の提示ウィンドウ全体と等しくなります。この時点で状況は回復し、それ以降のリンク上のデータ送信は効率的に行われます。しかし、中断なしに行われる大きなファイル転送では、SWSはひどい性能をもたらすことがあります。送信者と受信者の間のネットワークが、多数の小さなセグメントと同じ数の確認応答で詰まり、それがセグメントの喪失を引き起こし、さらに大量の再送を引き起こします。SWSのひどい事例では、平均のセグメントサイズが送信者と受信者が扱う準備ができていた大きさの10分の1になり、送信に成功したセグメントあたりの再送の平均数が5回になったことが観測されています。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3-6-en">Happily, SWS is trivial to avoid.  The following sections  describe
+two  algorithms,  one  executed  by the sender, and one by the receiver,
+which appear to eliminate SWS completely.  Actually, either algorithm by
+itself is sufficient to prevent SWS, and thus  protect  a  host  from  a
+foreign  implementation  which  has  failed  to  deal properly with this
+problem.  The  two  algorithms  taken  together  produce  an  additional
+reduction  in  CPU  consumption, observed in practice to be as high as a
+factor of four.</p></div>
+<div lang="ja" class="col"><p id="section-3-6-ja">幸いなことに、SWSを避けるのはごく簡単です。以下の節では、1つは送信者で、もう1つは受信者で実行される2つのアルゴリズムを説明します。これらはSWSを完全に取り除くように見えます。実際には、どちらのアルゴリズムも単独でSWSを防ぐのに十分であり、したがって、この問題に適切に対処していない他の実装からホストを守ることができます。2つのアルゴリズムを組み合わせると、CPU消費をさらに削減でき、実際に4分の1にまで削減されたことが観測されています。</p></div>
+</div></section><section><span id="section-4"></span><span id="improved-window-algorithms-en"></span><span id="improved-window-algorithms-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-improved-window-algorithms-en" lang="en">
+<a id="section-4-en" href="#section-4-en" class="section-number selfRef">4.</a> <a href="#name-improved-window-algorithms-en" class="section-name selfRef">Improved Window Algorithms</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-improved-window-algorithms-ja" lang="ja">
+<a id="section-4-ja" href="#section-4-ja" class="section-number selfRef">4.</a> <a href="#name-improved-window-algorithms-ja" class="section-name selfRef">改良されたウィンドウアルゴリズム</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4-1-en">The receiver of data can take a very simple step to eliminate  SWS.
+When  it  disposes of a small amount of data, it can artificially reduce
+the offered window in subsequent acknowledgements, so that  the  useable
+window computed by the sender does not permit the sending of any further
+data.     At  some  later  time,  when  the  receiver  has  processed  a
+substantially larger amount of incoming data, the artificial  limitation
+on  the  offered  window  can be removed all at once, so that the sender
+computes a sudden large jump rather than a sequence of  small  jumps  in
+the useable window.</p></div>
+<div lang="ja" class="col"><p id="section-4-1-ja">データの受信者は、ごく簡単な手順でSWSを取り除くことができます。少量のデータを処理したとき、その後の確認応答で提示ウィンドウを人為的に小さくして、送信者が計算する使用可能ウィンドウでそれ以上のデータを送信できないようにすればよいのです。後で、受信者が到着したデータをかなり多く処理したときに、提示ウィンドウに対する人為的な制限を一度に取り除けば、送信者が計算する使用可能ウィンドウは、小さな跳躍を繰り返すのではなく、突然大きく跳躍することになります。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4-2-en">At  this  level,  the  algorithm  is  quite simple, but in order to
+determine exactly when the window should  be  opened  up  again,  it  is
+necessary  to  look  at some of the other details of the implementation.
+Depending  on whether the window is held artificially closed for a short
+or long time, two problems will  develop.    The  one  we  have  already
+discussed  -- never closing the window artificially -- will lead to SWS.
+On the other hand, if  the  window  is  only  opened  infrequently,  the
+pipeline  of data in the network between the sender and the receiver may
+have emptied out while the sender was being held off, so that a delay is
+introduced before additional data arrives from the sender.   This  delay
+does reduce throughput, but it does not consume network resources or CPU
+resources  in  the  process, as does SWS.  Thus, it is in this direction
+that one ought to overcompensate.  For a simple implementation,  a  rule
+of  thumb  that  seems to work in practice is to artificially reduce the
+offered window until the reduction constitutes one half of the available
+space, at which point increase the window to advertise the entire  space
+again.  In any event, one ought to make the chunk by which the window is
+opened  at  least permit one reasonably large segment.  (If the receiver
+is so short of buffers that it can never advertise a large enough buffer
+to permit at least one large segment, it is hopeless to expect any  sort
+of high throughput.)</p></div>
+<div lang="ja" class="col"><p id="section-4-2-ja">このレベルでは、アルゴリズムは非常に単純ですが、いつウィンドウを再び開くべきかを正確に決めるには、実装の他の詳細のいくつかを見る必要があります。ウィンドウを人為的に閉じておく時間が短いか長いかによって、2つの問題が生じます。すでに議論した問題、つまりウィンドウを人為的にまったく閉じないことは、SWSにつながります。一方、ウィンドウをごくまれにしか開かないと、送信者が待たされている間に、送信者と受信者の間のネットワーク内のデータのパイプラインが空になってしまい、送信者から追加のデータが到着するまでに遅延が入ることがあります。この遅延は確かにスループットを低下させますが、SWSのように、その過程でネットワーク資源やCPU資源を消費することはありません。したがって、過剰に補償するならこちらの方向にすべきです。単純な実装では、実際にうまくいくように見える経験則は、小さくした分が利用可能な領域の半分になるまで提示ウィンドウを人為的に小さくし、その時点でウィンドウを増やして再び領域全体を通知するというものです。いずれにしても、ウィンドウを開く量は、少なくともそれなりに大きなセグメント1つを許すものにすべきです。（受信者のバッファーが非常に不足していて、少なくとも1つの大きなセグメントを許すのに十分な大きさのバッファーをまったく通知できないのであれば、何らかの高いスループットを期待するのは望みがありません。）</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4-3-en">There  is  an algorithm that the sender can use to achieve the same
+effect described above:  a very simple and elegant rule first  described
+by  Michael  Greenwald  at MIT.  The sender of the data uses the offered
+window to compute a useable window, and then compares the useable window
+to the offered window, and refrains from sending anything if  the  ratio
+of  useable to offered is less than a certain fraction.  Clearly, if the
+computed useable window is small compared to the  offered  window,  this
+means  that a substantial amount of previously sent information is still
+in  the  pipeline  from  the sender to the receiver, which in turn means
+that the sender can count on being granted a larger  useable  window  in
+the  future.    Until  the  useable window reaches a certain amount, the
+sender should simply refuse to send anything.</p></div>
+<div lang="ja" class="col"><p id="section-4-3-ja">上記と同じ効果を得るために送信者が使えるアルゴリズムがあります。これは、MITのMichael Greenwaldが最初に説明した、非常に単純で洗練された規則です。データの送信者は、提示ウィンドウを使って使用可能ウィンドウを計算し、次に使用可能ウィンドウを提示ウィンドウと比較して、提示ウィンドウに対する使用可能ウィンドウの比率がある割合より小さければ、何も送信しないようにします。明らかに、計算した使用可能ウィンドウが提示ウィンドウに比べて小さい場合、それは以前に送信したかなりの量の情報がまだ送信者から受信者へのパイプラインの中にあることを意味し、さらにそれは、送信者が将来より大きな使用可能ウィンドウを与えられることを当てにできることを意味します。使用可能ウィンドウがある量に達するまで、送信者は単に何も送信しないようにすべきです。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4-4-en">Simple experiments suggest that the exact value of the ratio is not
+very important, but that a value of about 25 percent  is  sufficient  to
+avoid  SWS  and  achieve reasonable throughput, even for machines with a
+small offered window.    An  additional  enhancement  which  might  help
+throughput  would be to attempt to hold off sending until one can send a
+maximum size segment.  Another enhancement would be to send anyway, even
+if the ratio is small, if the useable window is sufficient to  hold  the
+data available up to the next "push point".</p></div>
+<div lang="ja" class="col"><p id="section-4-4-ja">簡単な実験によれば、比率の正確な値はあまり重要ではありませんが、提示ウィンドウが小さいマシンであっても、約25パーセントの値でSWSを避けて妥当なスループットを得るのに十分なようです。スループットの向上に役立つかもしれない追加の改良として、最大サイズのセグメントを送れるようになるまで送信を控えるようにすることが考えられます。別の改良として、比率が小さくても、使用可能ウィンドウが次の「プッシュ点」までの利用可能なデータを収めるのに十分であれば、とにかく送信することも考えられます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4-5-en">This algorithm at the sender end is very simple.  Notice that it is
+not  necessary  to  set  a timer to protect against protocol lockup when
+postponing the  send  operation.    Further  acknowledgements,  as  they
+arrive,  will  inevitably change the ratio of offered to useable window.
+(To see this, note that when all the data in the  catanet  pipeline  has
+arrived  at  the  receiver,  the resulting acknowledgement must yield an
+offered window and  useable  window  that  equal  each  other.)  If  the
+expected  acknowledgements  do  not arrive, the retransmission mechanism
+will come into play to assure that something finally happens.  Thus,  to
+add  this  algorithm  to an existing TCP implementation usually requires
+one line of code.  As part of the send algorithm it is already necessary
+to compute the useable window from the offered window.  It is  a  simple
+matter  to add a line of code which, if the ratio is less than a certain
+percent,  sets  the  useable  window to zero.  The results of SWS are so
+devastating that no sender  should  be  without  this  simple  piece  of
+insurance.</p></div>
+<div lang="ja" class="col"><p id="section-4-5-ja">送信側でのこのアルゴリズムは非常に単純です。送信操作を延期するときに、プロトコルのロックアップを防ぐためにタイマーを設定する必要がないことに注意してください。さらなる確認応答が到着すれば、提示ウィンドウと使用可能ウィンドウの比率は必ず変化します。（これを確かめるには、カタネットのパイプライン内のすべてのデータが受信者に到着したとき、その結果としての確認応答は、互いに等しい提示ウィンドウと使用可能ウィンドウをもたらすはずだということに注目してください。）期待した確認応答が到着しなければ、再送の仕組みが働いて、最終的に何かが起こることを保証します。したがって、このアルゴリズムを既存のTCP実装に追加するのに必要なのは、通常1行のコードです。送信アルゴリズムの一部として、提示ウィンドウから使用可能ウィンドウを計算することはすでに必要です。比率がある割合より小さい場合に使用可能ウィンドウをゼロに設定するコードを1行追加するのは簡単なことです。SWSの結果は非常に破壊的なので、どの送信者もこの簡単な保険を欠かすべきではありません。</p></div>
+</div></section><section><span id="section-5"></span><span id="improved-acknowledgement-algorithms-en"></span><span id="improved-acknowledgement-algorithms-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-improved-acknowledgement-algorithms-en" lang="en">
+<a id="section-5-en" href="#section-5-en" class="section-number selfRef">5.</a> <a href="#name-improved-acknowledgement-algorithms-en" class="section-name selfRef">Improved Acknowledgement Algorithms</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-improved-acknowledgement-algorithms-ja" lang="ja">
+<a id="section-5-ja" href="#section-5-ja" class="section-number selfRef">5.</a> <a href="#name-improved-acknowledgement-algorithms-ja" class="section-name selfRef">改良された確認応答アルゴリズム</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5-1-en">In the beginning of this paper, an overly simplistic implementation
+of  TCP  was described, which led to SWS.  One of the characteristics of
+this implementation was that the  recipient  of  data  sent  a  separate
+acknowledgement  for  every  segment  that it received.  This compulsive
+acknowledgement  was  one  of  the   causes   of   SWS,   because   each
+acknowledgement provided some new useable window, but even if one of the
+algorithms  described  above  is  used to eliminate SWS, overly frequent
+acknowledgement still has  a  substantial  problem,  which  is  that  it
+greatly  increases the processing time at the sender's end.  Measurement
+of TCP implementations, especially on large operating systems,  indicate
+that  most  of  the  overhead  of  dealing  with a segment is not in the
+processing at the TCP or IP level, but simply in the scheduling  of  the
+handler which is required to deal with the segment.  A steady dribble of
+acknowledgements  causes a high overhead in scheduling, with very little
+to show for it.  This waste is to be avoided if possible.</p></div>
+<div lang="ja" class="col"><p id="section-5-1-ja">この文書の初めのほうで、SWSにつながる、過度に単純化したTCPの実装を説明しました。この実装の特徴の1つは、データの受信者が受信したすべてのセグメントに対して個別の確認応答を送ることでした。この強迫的な確認応答はSWSの原因の1つでした。各確認応答が新たな使用可能ウィンドウを提供していたからです。しかし、上で説明したアルゴリズムの1つを使ってSWSを取り除いたとしても、過度に頻繁な確認応答には依然として大きな問題があります。それは、送信側の処理時間を大幅に増やすということです。TCP実装の計測、特に大規模なオペレーティングシステム上での計測によれば、セグメントを扱うオーバーヘッドの大部分は、TCPやIPのレベルでの処理ではなく、単にそのセグメントを扱うのに必要なハンドラーのスケジューリングにあります。確認応答が絶え間なく少しずつ届くと、スケジューリングのオーバーヘッドが大きくなるのに、得られるものはほとんどありません。この無駄は、できれば避けるべきです。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5-2-en">There are two reasons  for  prompt  acknowledgement.    One  is  to
+prevent  retransmission.  We will discuss later how to determine whether
+unnecessary  retransmission  is  occurring.    The  other   reason   one
+acknowledges  promptly  is  to permit further data to be sent.  However,
+the previous section makes quite clear that it is not  always  desirable
+to send a little bit of data, even though the receiver may have room for
+it.    Therefore,  one  can  state  a  general  rule  that  under normal
+operation, the receiver of data need not,  and  for  efficiency  reasons
+should  not,  acknowledge  the data unless either the acknowledgement is
+intended to produce an increased useable window, is necessary  in  order
+to  prevent  retransmission  or  is  being  sent  as  part  of a reverse
+direction segment being sent for some other reason.  We will consider an
+algorithm to achieve these goals.</p></div>
+<div lang="ja" class="col"><p id="section-5-2-ja">速やかに確認応答する理由は2つあります。1つは再送を防ぐことです。不要な再送が起きているかどうかを判断する方法は後で議論します。速やかに確認応答するもう1つの理由は、さらなるデータを送信できるようにすることです。しかし、前の節で、受信者に余裕があるとしても、少しのデータを送るのは必ずしも望ましくないことが明らかになりました。したがって、一般的な規則として次のように述べることができます。通常の運用では、確認応答が使用可能ウィンドウを増やすことを意図しているか、再送を防ぐために必要であるか、何か他の理由で送られる逆方向のセグメントの一部として送られるかのいずれかでない限り、データの受信者はデータを確認応答する必要はなく、効率上の理由から確認応答すべきではありません。これらの目標を達成するアルゴリズムを検討します。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5-3-en">Only the recipient of  the  data  can  control  the  generation  of
+acknowledgements.    Once  an  acknowledgement  has  been  sent from the
+receiver back to the sender, the sender must process it.   Although  the
+extra overhead is incurred at the sender's end, it is entirely under the
+receiver's  control.  Therefore, we must now describe an algorithm which
+occurs at the receiver's end.  Obviously, the algorithm  must  have  the
+following  general form; sometimes the receiver of data, upon processing
+a segment, decides not to send an acknowledgement now, but  to  postpone
+the  acknowledgement until some time in the future, perhaps by setting a
+timer.  The peril of this approach  is  that  on  many  large  operating
+systems  it  is  extremely costly to respond to a timer event, almost as
+costly as to respond to an incoming segment.  Clearly, if  the  receiver
+of  the data, in order to avoid extra overhead at the sender end, spends
+a great deal of time responding to timer interrupts, no overall  benefit
+has been achieved, for efficiency at the sender end is achieved by great
+thrashing  at  the  receiver end.  We must find an algorithm that avoids
+both of these perils.</p></div>
+<div lang="ja" class="col"><p id="section-5-3-ja">確認応答の生成を制御できるのは、データの受信者だけです。確認応答がいったん受信者から送信者に送り返されると、送信者はそれを処理しなければなりません。余分なオーバーヘッドは送信側で発生しますが、それは完全に受信者の制御下にあります。したがって、ここで受信側で行われるアルゴリズムを説明しなければなりません。明らかに、アルゴリズムは次の一般的な形をとらなければなりません。データの受信者は、セグメントを処理する際に、今は確認応答を送らず、おそらくタイマーを設定して、確認応答を将来のある時点まで延期すると決めることがあります。この方法の危険は、多くの大規模なオペレーティングシステムでは、タイマーイベントに応答するのが極めてコストが高く、到着したセグメントに応答するのとほぼ同じくらいのコストがかかることです。明らかに、データの受信者が、送信側での余分なオーバーヘッドを避けるためにタイマー割り込みへの応答に多くの時間を費やすのであれば、全体として何の利益も得られていません。送信側での効率が、受信側での大きなスラッシングによって達成されているからです。これらの危険の両方を避けるアルゴリズムを見つけなければなりません。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5-4-en">The following scheme seems a good compromise.  The receiver of data
+will   refrain   from   sending   an   acknowledgement   under   certain
+circumstances, in which case it must set a timer which  will  cause  the
+acknowledgement  to be sent later.  However, the receiver should do this
+only where it is a reasonable guess that some other event will intervene
+and prevent the necessity of the timer  interrupt.    The  most  obvious
+event  on  which  to depend is the arrival of another segment.  So, if a
+segment arrives, postpone sending an  acknowledgement  if  both  of  the
+following  conditions  hold.    First,  the  push  bit is not set in the
+segment, since it is a reasonable assumption that  there  is  more  data
+coming  in  a  subsequent  segment.   Second, there is no revised window
+information to be sent back.</p></div>
+<div lang="ja" class="col"><p id="section-5-4-ja">次の方式は良い妥協案のように思われます。データの受信者は、特定の状況では確認応答の送信を控えます。その場合、受信者は、後で確認応答を送らせるタイマーを設定しなければなりません。しかし、受信者がこれを行うべきなのは、何か他のイベントが割り込んでタイマー割り込みの必要がなくなると推測するのが妥当な場合だけです。当てにできる最も明らかなイベントは、別のセグメントの到着です。そこで、セグメントが到着したとき、次の条件の両方が成り立つ場合は、確認応答の送信を延期します。第一に、そのセグメントにプッシュビットが設定されていないことです。後続のセグメントでさらにデータが来ると仮定するのが妥当だからです。第二に、送り返すべき更新されたウィンドウ情報がないことです。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5-5-en">This algorithm will insure that the timer, although set, is  seldom
+used.    The  interval  of  the  timer is related to the expected inter-
+segment delay, which is in turn a function  of  the  particular  network
+through  which  the  data  is  flowing.    For the Arpanet, a reasonable
+interval seems to be 200 to 300 milliseconds.  Appendix A  describes  an
+adaptive algorithm for measuring this delay.</p></div>
+<div lang="ja" class="col"><p id="section-5-5-ja">このアルゴリズムにより、タイマーは設定されても、使われることはめったにありません。タイマーの間隔は、予想されるセグメント間の遅延に関係し、それはさらに、データが流れる特定のネットワークによって決まります。Arpanetでは、妥当な間隔は200〜300ミリ秒のようです。付録Aでは、この遅延を計測するための適応的なアルゴリズムを説明します。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5-6-en">The section on improved window algorithms described both a receiver
+algorithm  and  a  sender  algorithm,  and suggested that both should be
+used.  The reason for this is now clear.  While the sender algorithm  is
+extremely  simple,  and  useful  as insurance, the receiver algorithm is
+required in order that this improved acknowledgement strategy work.   If
+the  receipt  of every segment causes a new window value to be returned,
+then of necessity  an  acknowledgement  will  be  sent  for  every  data
+segment.    When, according to the strategy of the previous section, the
+receiver  determines  to artificially reduce the offered window, that is
+precisely the circumstance under which an acknowledgement  need  not  be
+sent.      When   the   receiver   window  algorithm  and  the  receiver
+acknowledgement algorithm are  used  together,  it  will  be  seen  that
+sending  an  acknowledgement  will  be triggered by one of the following
+events.  First, a push bit has been received.  Second, a temporary pause
+in the data stream is detected.  Third,  the  offered  window  has  been
+artificially reduced to one-half its actual value.</p></div>
+<div lang="ja" class="col"><p id="section-5-6-ja">ウィンドウアルゴリズムの改良に関する節では、受信者のアルゴリズムと送信者のアルゴリズムの両方を説明し、両方を使うべきだと提案しました。その理由はもう明らかです。送信者のアルゴリズムは極めて単純で、保険として有用ですが、この改良された確認応答の戦略がうまくいくためには、受信者のアルゴリズムが必要です。すべてのセグメントの受信によって新しいウィンドウ値が返されるのであれば、必然的に、すべてのデータセグメントに対して確認応答が送られることになります。前の節の戦略に従って、受信者が提示ウィンドウを人為的に小さくすると決めるときこそが、まさに確認応答を送る必要のない状況です。受信者のウィンドウアルゴリズムと受信者の確認応答アルゴリズムを一緒に使うと、確認応答の送信は次のイベントのいずれかによって引き起こされることがわかるでしょう。第一に、プッシュビットを受信したとき。第二に、データストリームの一時的な休止が検出されたとき。第三に、提示ウィンドウが人為的に実際の値の半分まで小さくされたときです。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5-7-en">In the beginning of this section, it was pointed out that there are
+two  reasons  why  one must acknowledge data.  Our consideration at this
+point has been concerned only with the first,  that  an  acknowledgement
+must  be  returned as part of triggering the sending of new data.  It is
+also necessary to acknowledge  whenever  the  failure  to  do  so  would
+trigger retransmission by the sender.  Since the retransmission interval
+is  selected  by  the  sender,  the  receiver  of the data cannot make a
+precise  determination  of  when  the  acknowledgement  must  be   sent.
+However,   there   is   a  rough  rule  the  sender  can  use  to  avoid
+retransmission, provided that the receiver is reasonably well behaved.</p></div>
+<div lang="ja" class="col"><p id="section-5-7-ja">この節の初めで、データを確認応答しなければならない理由が2つあることを指摘しました。ここまでの検討は、そのうちの1つ目、すなわち新しいデータの送信を引き起こすことの一部として確認応答を返さなければならないということだけを扱ってきました。確認応答しないことで送信者の再送が引き起こされる場合にも、確認応答する必要があります。再送の間隔は送信者が選ぶので、データの受信者は、いつ確認応答を送らなければならないかを正確に判断することはできません。しかし、受信者がそれなりに行儀よく振る舞うのであれば、再送を避けるために送信者が使える大まかな規則があります。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5-8-en">We will assume that sender of the data uses the optional  algorithm
+described  in  the  TCP  specification,  in which the roundtrip delay is
+measured using an exponential decay smoothing algorithm.  Retransmission
+of a segment occurs if the measured delay for that segment  exceeds  the
+smoothed  average  by  some  factor.  To see how retransmission might be
+triggered, one must consider the pattern  of  segment  arrivals  at  the
+receiver.   The goal of our strategy was that the sender should send off
+a  number of segments in close sequence, and receive one acknowledgement
+for the whole burst.  The  acknowledgement  will  be  generated  by  the
+receiver  at  the time that the last segment in the burst arrives at the
+receiver.  (To ensure the prompt  return  of  the  acknowledgement,  the
+sender  could  turn on the "push" bit in the last segment of the burst.)
+The delay observed at the sender between the initial transmission  of  a
+segment  and  the  receipt  of the acknowledgement will include both the
+network transit time, plus the  holding  time  at  the  receiver.    The
+holding  time  will be greatest for the first segments in the burst, and
+smallest for the last segments  in  the  burst.    Thus,  the  smoothing
+algorithm  will  measure  a  delay  which is roughly proportional to the
+average roundtrip delay for all the segments in  the  burst.    Problems
+will  arise  if  the  average  delay  is  substantially smaller than the
+maximum delay  and  the  smoothing  algorithm  used  has  a  very  small
+threshold  for  triggering retransmission.  The widest variation between
+average and maximum delay  will  occur  when  network  transit  time  is
+negligible, and all delay is processing time.  In this case, the maximum
+will  be  twice  the  average  (by simple algebra) so the threshold that
+controls retransmission should be somewhat more than a factor of two.</p></div>
+<div lang="ja" class="col"><p id="section-5-8-ja">データの送信者は、TCPの仕様で説明されている省略可能なアルゴリズム、すなわち指数減衰による平滑化アルゴリズムを使って往復遅延を計測するアルゴリズムを使うものと仮定します。セグメントの再送は、そのセグメントについて計測された遅延が、平滑化された平均をある係数以上超えた場合に起こります。再送がどのように引き起こされるかを知るには、受信者でのセグメントの到着パターンを考える必要があります。私たちの戦略の目標は、送信者が多数のセグメントを立て続けに送り出し、そのバースト全体に対して1つの確認応答を受け取ることでした。確認応答は、バーストの最後のセグメントが受信者に到着した時点で受信者によって生成されます。（確認応答が速やかに返されるようにするために、送信者はバーストの最後のセグメントで「プッシュ」ビットをオンにすることができます。）送信者で観測される、セグメントの最初の送信から確認応答の受信までの遅延には、ネットワークの転送時間と、受信者での保持時間の両方が含まれます。保持時間は、バーストの最初のほうのセグメントで最大になり、バーストの最後のほうのセグメントで最小になります。したがって、平滑化アルゴリズムは、バースト内のすべてのセグメントの平均の往復遅延にほぼ比例する遅延を計測することになります。平均の遅延が最大の遅延よりかなり小さく、使われる平滑化アルゴリズムの再送を引き起こすしきい値が非常に小さい場合に、問題が起こります。平均と最大の遅延の差が最も大きくなるのは、ネットワークの転送時間が無視でき、遅延がすべて処理時間である場合です。この場合、最大は平均の2倍になります（簡単な代数による）。したがって、再送を制御するしきい値は、2倍をいくらか超えるものにすべきです。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5-9-en">In practice, retransmission of the first segments of  a  burst  has
+not  been  a  problem because the delay measured consists of the network
+roundtrip  delay,  as  well  as  the  delay  due  to   withholding   the
+acknowledgement,  and the roundtrip tends to dominate except in very low
+roundtrip time situations (such as when sending to one's self  for  test
+purposes).    This low roundtrip situation can be covered very simply by
+including a minimum value below which  the  roundtrip  estimate  is  not
+permitted to drop.</p></div>
+<div lang="ja" class="col"><p id="section-5-9-ja">実際には、バーストの最初のほうのセグメントの再送は問題になっていません。計測される遅延は、ネットワークの往復遅延と、確認応答を保留することによる遅延からなり、（テストのために自分自身に送信する場合のように）往復時間が非常に短い状況を除けば、往復遅延が支配的になる傾向があるからです。この往復時間が短い状況には、往復時間の推定値がそれより下がることを許されない最小値を設けることで、ごく簡単に対処できます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5-10-en">In  our  experiments  with  this  algorithm,  retransmission due to
+faulty calculation of the roundtrip delay occurred only once,  when  the
+parameters  of  the exponential smoothing algorithm had been misadjusted
+so that they were only  taking  into  account  the  last  two  or  three
+segments  sent.   Clearly, this will cause trouble since the last two or
+three segments of any burst are the  ones  whose  holding  time  at  the
+receiver is minimal, so the resulting total estimate was much lower than
+appropriate.   Once the parameters of the algorithm had been adjusted so
+that the number of segments taken into account was  approximately  twice
+the  number  of  segments  in  a burst of average size, with a threshold
+factor of 1.5, no further retransmission has ever been identified due to
+this problem, including when sending to ourself and  when  sending  over
+high delay nets.</p></div>
+<div lang="ja" class="col"><p id="section-5-10-ja">このアルゴリズムを使った私たちの実験では、往復遅延の誤った計算による再送は、指数平滑化アルゴリズムのパラメーターが誤って調整され、送信された最後の2つか3つのセグメントしか考慮しなくなっていたときに、一度だけ起こりました。明らかに、これは問題を引き起こします。どのバーストでも、最後の2つか3つのセグメントは受信者での保持時間が最小のものなので、結果として得られる推定値の合計が適切な値よりずっと低くなったからです。考慮するセグメントの数が平均的な大きさのバーストに含まれるセグメントの数のおよそ2倍になるようにアルゴリズムのパラメーターを調整し、しきい値の係数を1.5にしてからは、自分自身に送信する場合や遅延の大きなネットを介して送信する場合も含めて、この問題による再送は一度も確認されていません。</p></div>
+</div></section><section><span id="section-6"></span><span id="conservative-vs-optimistic-windows-en"></span><span id="conservative-vs-optimistic-windows-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-conservative-vs-optimistic-windows-en" lang="en">
+<a id="section-6-en" href="#section-6-en" class="section-number selfRef">6.</a> <a href="#name-conservative-vs-optimistic-windows-en" class="section-name selfRef">Conservative Vs. Optimistic Windows</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-conservative-vs-optimistic-windows-ja" lang="ja">
+<a id="section-6-ja" href="#section-6-ja" class="section-number selfRef">6.</a> <a href="#name-conservative-vs-optimistic-windows-ja" class="section-name selfRef">保守的なウィンドウと楽観的なウィンドウ</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-6-1-en">According  to the TCP specification, the offered window is presumed
+to have some relationship to the amount of data which  the  receiver  is
+actually  prepared  to receive.  However, it is not necessarily an exact
+correspondence.  We will use the term "conservative window" to  describe
+the case where the offered window is precisely no larger than the actual
+buffering  available.  The drawback to conservative window algorithms is
+that they can produce very low throughput in long delay situations.   It
+is easy to see that the maximum input of a conservative window algorithm
+is  one  bufferfull  every  roundtrip  delay  in the net, since the next
+bufferfull cannot be launched until the  updated  window/acknowledgement
+information from the previous transmission has made the roundtrip.</p></div>
+<div lang="ja" class="col"><p id="section-6-1-ja">TCPの仕様によれば、提示ウィンドウは、受信者が実際に受信する準備ができているデータの量と何らかの関係を持つものとされています。しかし、必ずしも厳密に対応しているわけではありません。提示ウィンドウが実際に利用できるバッファリング以下に厳密に収まっている場合を表すのに、「保守的なウィンドウ（conservative window）」という用語を使います。保守的なウィンドウアルゴリズムの欠点は、遅延の長い状況で非常に低いスループットになり得ることです。保守的なウィンドウアルゴリズムの最大の入力が、ネットの往復遅延ごとにバッファー1杯分であることは簡単にわかります。前の送信に対する更新されたウィンドウ/確認応答の情報が往復し終えるまで、次のバッファー1杯分を送り出せないからです。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-6-2-en">In  certain  cases,  it  may  be  possible  to increase the overall
+throughput of the transmission by increasing the offered window over the
+actual buffer available at the receiver.  Such a strategy we  will  call
+an  "optimistic  window" strategy.  The optimistic strategy works if the
+network delivers the data to the recipient sufficiently slowly  that  it
+can  process  the  data fast enough to keep the buffer from overflowing.
+If the receiver is faster than the sender, one could, with luck,  permit
+an infinitely optimistic window, in which the sender is simply permitted
+to send full-speed.  If the sender is faster than the receiver, however,
+and the window is too optimistic, then some segments will cause a buffer
+overflow,  and  will  be  discarded.  Therefore, the correct strategy to
+implement an optimistic window is to  increase  the  window  size  until
+segments  start to be lost.  This only works if it is possible to detect
+that the segment has been lost.  In  some  cases,  it  is  easy  to  do,
+because  the  segment  is  partially processed inside the receiving host
+before it is thrown away.  In other cases, overflows may actually  cause
+the network interface to be clogged, which will cause the segments to be
+lost  elsewhere  in the net.  It is inadvisable to attempt an optimistic
+window strategy unless one is certain that the algorithm can detect  the
+resulting  lost  segments.  However, the increase in throughput which is
+possible from optimistic windows is quite substantial.  Any systems with
+small buffer space should seriously consider  the  merit  of  optimistic
+windows.</p></div>
+<div lang="ja" class="col"><p id="section-6-2-ja">場合によっては、提示ウィンドウを受信者で実際に利用できるバッファーよりも大きくすることで、送信の全体的なスループットを上げられることがあります。このような戦略を「楽観的なウィンドウ（optimistic window）」戦略と呼ぶことにします。楽観的な戦略がうまくいくのは、ネットワークが十分にゆっくりとデータを受信者に配送するので、受信者がバッファーをあふれさせないほど速くデータを処理できる場合です。受信者が送信者より速い場合は、運が良ければ、無限に楽観的なウィンドウを許して、送信者が単に全速力で送信できるようにすることもできます。しかし、送信者が受信者より速く、ウィンドウが楽観的すぎる場合は、一部のセグメントがバッファーのオーバーフローを引き起こし、破棄されることになります。したがって、楽観的なウィンドウを実装するための正しい戦略は、セグメントが失われ始めるまでウィンドウサイズを大きくすることです。これは、セグメントが失われたことを検出できる場合にのみうまくいきます。場合によっては、セグメントは捨てられる前に受信ホスト内で部分的に処理されるので、これは簡単にできます。それ以外の場合には、オーバーフローによって実際にネットワークインターフェイスが詰まり、それによってネット内の別の場所でセグメントが失われることもあります。アルゴリズムが結果として失われたセグメントを検出できると確信できない限り、楽観的なウィンドウ戦略を試みるのは賢明ではありません。しかし、楽観的なウィンドウによって可能になるスループットの向上は非常に大きなものです。バッファー領域が小さいシステムはいずれも、楽観的なウィンドウの利点を真剣に検討すべきです。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-6-3-en">The  selection  of an appropriate window algorithm is actually more
+complicated than even the above  discussion  suggests.    The  following
+considerations  are  not  presented  with  the  intention  that  they be
+incorporated  in  current  implementations of TCP, but as background for
+the sophisticated designer who is attempting to understand how  his  TCP
+will  respond  to  a variety of networks, with different speed and delay
+characteristics.  The particular pattern of windows and acknowledgements
+sent from receiver to sender influences two characteristics of the  data
+being  sent.    First, they control the average data rate.  Clearly, the
+average rate of the  sender  cannot  exceed  the  average  rate  of  the
+receiver,  or  long-term  buffer  overflow  will  occur.    Second, they
+influence the burstiness of the data coming from the sender.  Burstiness
+has both advantages and disadvantages.  The advantage of  burstiness  is
+that  it  reduces  the  CPU processing necessary to send the data.  This
+follows from the observed fact, especially on large machines, that  most
+of  the  cost  of sending a segment is not the TCP or IP processing, but
+the scheduling overhead of getting started.</p></div>
+<div lang="ja" class="col"><p id="section-6-3-ja">適切なウィンドウアルゴリズムの選択は、実際には上記の議論が示唆するよりもさらに複雑です。以下の考察は、現在のTCPの実装に組み込むことを意図して示すものではなく、自分のTCPが、速度や遅延の特性が異なるさまざまなネットワークにどのように反応するかを理解しようとしている高度な設計者のための背景として示すものです。受信者から送信者に送られるウィンドウと確認応答の特定のパターンは、送信されるデータの2つの特性に影響を与えます。第一に、それらは平均のデータレートを制御します。明らかに、送信者の平均レートは受信者の平均レートを超えることはできません。超えれば、長期的なバッファーのオーバーフローが起こります。第二に、それらは送信者から来るデータのバースト性に影響を与えます。バースト性には利点と欠点の両方があります。バースト性の利点は、データを送信するのに必要なCPU処理を減らすことです。これは、特に大規模なマシンでは、セグメントを送信するコストの大部分がTCPやIPの処理ではなく、開始するためのスケジューリングのオーバーヘッドであるという観測された事実から導かれます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-6-4-en">On the other hand, the disadvantage of burstiness is  that  it  may
+cause  buffers  to overflow, either in the eventual recipient, which was
+discussed above, or in an intermediate gateway,  a  problem  ignored  in
+this paper.  The algorithms described above attempts to strike a balance
+between  excessive  burstiness,  which  in  the  extreme cases can cause
+delays because a burst is  not  requested  soon  enough,  and  excessive
+fragmentation   of  the  data  stream  into  small  segments,  which  we
+identified as Silly Window Syndrome.</p></div>
+<div lang="ja" class="col"><p id="section-6-4-ja">一方、バースト性の欠点は、最終的な受信者（これは上で議論しました）か、中間のゲートウェイ（この文書では無視している問題です）のいずれかで、バッファーのオーバーフローを引き起こす可能性があることです。上で説明したアルゴリズムは、過剰なバースト性と、データストリームの小さなセグメントへの過剰な断片化との間でバランスをとろうとするものです。過剰なバースト性は、極端な場合にはバーストが十分早く要求されないために遅延を引き起こすことがあり、過剰な断片化は、私たちがSilly Window Syndromeとして特定したものです。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-6-5-en">Under conditions of extreme delay  in  the  network,  none  of  the
+algorithms   described   above   will   achieve   adequate   throughput.
+Conservative window algorithms  have  a  predictable  throughput  limit,
+which  is one windowfull per roundtrip delay.  Attempts to solve this by
+optimistic window strategies may  cause  buffer  overflows  due  to  the
+bursty  nature  of the arriving data.  A very sophisticated way to solve
+this is for the receiver, having measured by some  means  the  roundtrip
+delay  and  intersegment  arrival rate of the actual connection, to open
+his window, not in one optimistic increment of gigantic proportion,  but
+in  a number of smaller optimistic increments, which have been carefully
+spaced using a timer so that the resulting smaller bursts  which  arrive
+are each sufficiently small to fit into the existing buffers.  One could
+visualize this as a number of requests flowing backwards through the net
+which trigger in return a number of bursts which flow back spaced evenly
+from  the  sender  to  the  receiver.    The  overall result is that the
+receiver uses the window mechanism to  control  the  burstiness  of  the
+arrivals, and the average rate.</p></div>
+<div lang="ja" class="col"><p id="section-6-5-ja">ネットワークの遅延が極端な状況では、上で説明したアルゴリズムのいずれも十分なスループットを達成できません。保守的なウィンドウアルゴリズムには予測可能なスループットの限界があり、それは往復遅延あたりウィンドウ1杯分です。これを楽観的なウィンドウ戦略で解決しようとすると、到着するデータのバースト的な性質のために、バッファーのオーバーフローを引き起こすことがあります。これを解決する非常に高度な方法は、受信者が、実際のコネクションの往復遅延とセグメント間の到着レートを何らかの手段で計測したうえで、ウィンドウを、途方もない大きさの楽観的な増分1回で開くのではなく、多数のより小さな楽観的な増分で開くことです。これらの増分は、タイマーを使って慎重に間隔を空け、その結果として到着するより小さなバーストがそれぞれ既存のバッファーに収まるほど十分に小さくなるようにします。これは、多数のリクエストがネットを逆向きに流れ、その見返りとして、送信者から受信者へ均等な間隔で流れ戻る多数のバーストを引き起こすものと考えることができます。全体的な結果として、受信者はウィンドウの仕組みを使って、到着のバースト性と平均レートを制御することになります。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-6-6-en">To  my knowledge, no such strategy has been implemented in any TCP.
+First, we do not normally have delays high enough to require  this  kind
+of  treatment.    Second,  the  strategy described above is probably not
+stable unless it is very carefully balanced.  Just as buses on a  single
+bus  route tend to bunch up, bursts which start out equally spaced could
+well end up piling into each other, and forming the single  large  burst
+which  the  receiver was hoping to avoid.  It is important to understand
+this extreme case, however, in order to  understand  the  limits  beyond
+which  TCP,  as normally implemented, with either conservative or simple
+optimistic windows can be expected to  deliver  throughput  which  is  a
+reasonable percentage of the actual network capacity.</p></div>
+<div lang="ja" class="col"><p id="section-6-6-ja">私の知る限り、このような戦略はどのTCPでも実装されていません。第一に、私たちには通常、この種の処理が必要になるほど大きな遅延はありません。第二に、上で説明した戦略は、非常に慎重にバランスをとらない限り、おそらく安定しません。同じバス路線のバスが団子状態になりがちなのと同じように、等間隔で始まったバーストが最終的に互いに積み重なり、受信者が避けたいと望んでいた1つの大きなバーストを形成してしまうことも十分にあり得ます。しかし、この極端な場合を理解することは、保守的なウィンドウか単純な楽観的なウィンドウを使って通常どおりに実装されたTCPが、実際のネットワーク容量に対して妥当な割合のスループットを提供すると期待できる限界を理解するために重要です。</p></div>
+</div></section><section><span id="section-7"></span><span id="conclusions-en"></span><span id="conclusions-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-conclusions-en" lang="en">
+<a id="section-7-en" href="#section-7-en" class="section-number selfRef">7.</a> <a href="#name-conclusions-en" class="section-name selfRef">Conclusions</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-conclusions-ja" lang="ja">
+<a id="section-7-ja" href="#section-7-ja" class="section-number selfRef">7.</a> <a href="#name-conclusions-ja" class="section-name selfRef">結論</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-7-1-en">This  paper  describes  three  simple  algorithms  for  performance
+enhancement in TCP, one at the sender end and two at the receiver.   The
+sender  algorithm  is  to  refrain from sending if the useable window is
+smaller than 25 percent of the offered window.  The receiver  algorithms
+are first, to artificially reduce the offered window when processing new
+data  if  the  resulting  reduction  does  not  represent more than some
+fraction, say 50 percent, of the actual space available, and second,  to
+refrain  from  sending an acknowledgment at all if two simple conditions
+hold.</p></div>
+<div lang="ja" class="col"><p id="section-7-1-ja">この文書では、TCPの性能を向上させるための3つの簡単なアルゴリズムを説明しました。1つは送信側、2つは受信側のものです。送信者のアルゴリズムは、使用可能ウィンドウが提示ウィンドウの25パーセントより小さい場合に送信を控えるというものです。受信者のアルゴリズムは、第一に、新しいデータを処理する際に、結果として小さくした分が実際に利用できる領域のある割合、たとえば50パーセントを超えない場合に、提示ウィンドウを人為的に小さくすること、第二に、2つの簡単な条件が成り立つ場合に確認応答の送信をまったく控えることです。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-7-2-en">Either of these algorithms will prevent the worst aspects of  Silly
+Window  Syndrome, and when these algorithms are used together, they will
+produce substantial improvement in CPU utilization, by  eliminating  the
+process of excess acknowledgements.</p></div>
+<div lang="ja" class="col"><p id="section-7-2-ja">これらのアルゴリズムのいずれも、Silly Window Syndromeの最悪の側面を防ぎます。そして、これらのアルゴリズムを一緒に使うと、過剰な確認応答の処理をなくすことによって、CPU使用率を大幅に改善できます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-7-3-en">Preliminary  experiments  with  these  algorithms suggest that they
+work, and work very well.  Both the sender and receiver algorithms  have
+been  shown  to  eliminate  SWS,  even  when  talking  to  fairly  silly
+algorithms at the other end.  The Multics  mailer,  in  particular,  had
+suffered substantial attacks of SWS while sending large mail to a number
+of  hosts.   We believe that implementation of the sender side algorithm
+has  eliminated  every  known  case  of  SWS  detected  in  our  mailer.
+Implementation  of  the  receiver  side  algorithm  produced substantial
+improvements of CPU time when Multics was the sending system.    Multics
+is  a  typical  large  operating system, with scheduling costs which are
+large compared to the actual  processing  time  for  protocol  handlers.
+Tests were done sending from Multics to a host which implemented the SWS
+suppression  algorithm,  and  which  could  either  refrain  or not from
+sending acknowledgements on each segment.  As predicted, suppressing the
+return acknowledgements did not influence the throughput for large  data
+transfer  at  all,  since the throttling effect was elsewhere.  However,
+the CPU time required to process the data at the Multics end was cut  by
+a  factor  of  four  (In  this experiment, the bursts of data which were
+being sent were approximately eight  segments.    Thus,  the  number  of
+acknowledgements in the two experiments differed by a factor of eight.)</p></div>
+<div lang="ja" class="col"><p id="section-7-3-ja">これらのアルゴリズムを使った予備的な実験によれば、これらはうまく、それも非常にうまく機能します。送信者と受信者のアルゴリズムはどちらも、相手側でかなり愚かなアルゴリズムと通信している場合でも、SWSを取り除くことが示されています。特にMulticsのメーラーは、多数のホストに大きなメールを送信する際に、SWSにひどく悩まされていました。送信側のアルゴリズムを実装したことで、私たちのメーラーで検出されたSWSの既知の事例はすべて取り除かれたと考えています。受信側のアルゴリズムを実装したことで、Multicsが送信側のシステムである場合のCPU時間が大幅に改善されました。Multicsは典型的な大規模オペレーティングシステムであり、スケジューリングのコストが、プロトコルハンドラーの実際の処理時間に比べて大きくなっています。Multicsから、SWS抑制アルゴリズムを実装し、各セグメントに対する確認応答の送信を控えることも控えないこともできるホストに送信するテストを行いました。予測どおり、返される確認応答を抑制しても、大きなデータ転送のスループットにはまったく影響しませんでした。スロットリングの効果は別のところにあったからです。しかし、Multics側でデータを処理するのに必要なCPU時間は4分の1に削減されました（この実験では、送信されたデータのバーストはおよそ8セグメントでした。したがって、2つの実験での確認応答の数は8倍異なっていました）。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-7-4-en">An  important  consideration in evaluating these algorithms is that
+they must not cause the protocol implementations to deadlock.    All  of
+the  recommendations  in this document have the characteristic that they
+suggest one refrain  from  doing  something  even  though  the  protocol
+specification  permits one to do it.  The possibility exists that if one
+refrains from doing something now one may never get to do it later,  and
+both  ends will halt, even though it would appear superficially that the
+transaction can continue.</p></div>
+<div lang="ja" class="col"><p id="section-7-4-ja">これらのアルゴリズムを評価するうえで重要な考慮事項は、プロトコルの実装をデッドロックさせてはならないということです。この文書の推奨事項はすべて、プロトコルの仕様では許されている何かを行うのを控えるよう提案するという特徴を持っています。今何かを行うのを控えると、後でそれを行う機会が二度と来ず、表面的にはトランザクションが続けられるように見えるにもかかわらず、両端が停止してしまう可能性があります。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-7-5-en">Formally, the idea that things continue to work is referred  to  as
+"liveness".    One  of  the  defects  of ad hoc solutions to performance
+problems is the possibility that two different approaches will  interact
+to  prevent  liveness.   It is believed that the algorithms described in
+this paper are always live, and that is one of the reasons why there  is
+a strong advantage in uniform use of this particular proposal, except in
+cases where it is explicitly demonstrated not to work.</p></div>
+<div lang="ja" class="col"><p id="section-7-5-ja">形式的には、物事が動作し続けるという考え方は「ライブネス（liveness）」と呼ばれます。性能の問題に対する場当たり的な解決策の欠点の1つは、2つの異なるアプローチが相互作用してライブネスを妨げる可能性があることです。この文書で説明したアルゴリズムは常にライブであると考えられており、それが、うまくいかないことが明示的に示された場合を除いて、この特定の提案を一様に使うことに大きな利点がある理由の1つです。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-7-6-en">The  argument  for liveness in these solutions proceeds as follows.
+First,  the sender algorithm can only be stopped by one thing, a refusal
+of the receiver to acknowledge sent data.    As  long  as  the  receiver
+continues  to  acknowledge  data, the ratio of useable window to offered
+window will approach one, and eventually the  sender  must  continue  to
+send.    However,  notice  that the receiver algorithm we have advocated
+involves refraining from acknowledging.  Therefore, we certainly do have
+a situation where improper  operation  of  this  algorithm  can  prevent
+liveness.</p></div>
+<div lang="ja" class="col"><p id="section-7-6-ja">これらの解決策のライブネスについての議論は次のように進みます。第一に、送信者のアルゴリズムを止められるのは、受信者が送信されたデータの確認応答を拒否するという1つのことだけです。受信者がデータの確認応答を続ける限り、提示ウィンドウに対する使用可能ウィンドウの比率は1に近づき、最終的には送信者は送信を続けざるを得なくなります。しかし、私たちが提唱してきた受信者のアルゴリズムには、確認応答を控えることが含まれていることに注意してください。したがって、このアルゴリズムの不適切な動作によってライブネスが妨げられる状況は確かに存在します。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-7-7-en">What  we  must show is that the receiver of the data, if it chooses
+to refrain from acknowledging, will do so only for a short time, and not
+forever.  The design of the algorithm described above  was  intended  to
+achieve  precisely  this  goal:  whenever the receiver of data refrained
+from sending an acknowledgement it was required to set  a  timer.    The
+only  event  that  was  permitted to clear that timer was the receipt of
+another segment, which essentially reset the timer, and started it going
+again.  Thus, an acknowledgement will be sent as soon  as  no  data  has
+been received.  This has precisely the effect desired:  if the data flow
+appears to be disrupted for any reason, the receiver responds by sending
+an  up-to-date  acknowledgement.    In  fact,  the receiver algorithm is
+designed  to  be  more  robust  than  this,  for  transmission   of   an
+acknowledgment is triggered by two events, either a cessation of data or
+a  reduction in the amount of offered window to 50 percent of the actual
+value.    This  is  the  condition  which  will  normally  trigger   the
+transmission of this acknowledgement.</p></div>
+<div lang="ja" class="col"><p id="section-7-7-ja">私たちが示さなければならないのは、データの受信者が確認応答を控えることを選んだ場合、それは短い時間だけであって、永遠ではないということです。上で説明したアルゴリズムの設計は、まさにこの目標を達成することを意図していました。データの受信者が確認応答の送信を控えるときは常に、タイマーを設定することが求められていました。そのタイマーを解除することが許される唯一のイベントは別のセグメントの受信であり、それは本質的にはタイマーをリセットして再び動かし始めるものでした。したがって、データが受信されなくなるとすぐに確認応答が送られます。これはまさに望ましい効果をもたらします。何らかの理由でデータの流れが途絶えたように見えれば、受信者は最新の確認応答を送ることで対応します。実際には、受信者のアルゴリズムはこれよりもさらに堅牢になるよう設計されています。確認応答の送信は、データの停止か、提示ウィンドウの量が実際の値の50パーセントまで小さくなることかの2つのイベントによって引き起こされるからです。後者が、通常この確認応答の送信を引き起こす条件です。</p></div>
+</div></section><section><span id="section-unnumbered-1"></span><span id="appendix-a-en"></span><span id="appendix-a-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-appendix-a-en" lang="en">
+<span id="section-unnumbered-1-en"></span><a href="#name-appendix-a-en" class="section-name selfRef">APPENDIX A</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-appendix-a-ja" lang="ja">
+<span id="section-unnumbered-1-ja"></span><a href="#name-appendix-a-ja" class="section-name selfRef">付録A</a>
+      </h2></div>
+</div>
+<section><span id="section-unnumbered-1.1"></span><span id="dynamic-calculation-of-acknowledgement-delay-en"></span><span id="dynamic-calculation-of-acknowledgement-delay-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-dynamic-calculation-of-acknowledgement-delay-en" lang="en">
+<span id="section-unnumbered-1.1-en"></span><a href="#name-dynamic-calculation-of-acknowledgement-delay-en" class="section-name selfRef">Dynamic Calculation of Acknowledgement Delay</a>
+        </h2></div>
+<div lang="ja" class="col"><h2 id="name-dynamic-calculation-of-acknowledgement-delay-ja" lang="ja">
+<span id="section-unnumbered-1.1-ja"></span><a href="#name-dynamic-calculation-of-acknowledgement-delay-ja" class="section-name selfRef">確認応答の遅延の動的な計算</a>
+        </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-unnumbered-1.1-1-en">The  text  suggested  that  when  setting  a  timer to postpone the
+sending  of  an  acknowledgement,  a  fixed  interval  of  200  to   300
+milliseconds  would  work  properly  in  practice.    This  has not been
+verified over a wide variety of network delays, and clearly if there  is
+a  very  slow  net  which stretches out the intersegment arrival time, a
+fixed interval will fail.  In a sophisticated TCP, which is expected  to
+adjust   dynamically   (rather   than   manually)  to  changing  network
+conditions, it would be appropriate to measure this interval and respond
+dynamically.  The following algorithm, which has been  relegated  to  an
+Appendix,  because  it  has not been tested, seems sensible.  Whenever a
+segment arrives which does not have the push  bit  on  in  it,  start  a
+timer,  which  runs  until  the  next  segment  arrives.   Average these
+interarrival intervals, using an exponential  decay  smoothing  function
+tuned  to take into account perhaps the last ten or twenty segments that
+have come in.  Occasionally, there will be a long  interarrival  period,
+even  for  a  segment  which is does not terminate a piece of data being
+pushed, perhaps because a window has gone to zero or some glitch in  the
+sender  or  the  network  has held up the data.  Therefore, examine each
+interarrival interval, and discard it from the smoothing algorithm if it
+exceeds the current estimate by some amount, perhaps a ratio of  two  or
+four times.  By rejecting the larger intersegment arrival intervals, one
+should obtain a smoothed estimate of the interarrival of segments inside
+a  burst.   The number need not be exact, since the timer which triggers
+acknowledgement can add a fairly generous fudge factor to  this  without
+causing  trouble  with  the  sender's  estimate  of  the  retransmission
+interval, so long as the fudge factor is constant.</p></div>
+<div lang="ja" class="col"><p id="section-unnumbered-1.1-1-ja">本文では、確認応答の送信を延期するためのタイマーを設定する際、200〜300ミリ秒の固定の間隔が実際にうまくいくだろうと提案しました。これは多様なネットワークの遅延にわたって検証されてはいません。そして明らかに、セグメント間の到着時間を引き延ばすような非常に遅いネットがあれば、固定の間隔ではうまくいきません。変化するネットワークの状況に（手動ではなく）動的に適応することが期待される高度なTCPでは、この間隔を計測して動的に対応するのが適切でしょう。次のアルゴリズムはテストされていないので付録に回しましたが、理にかなっているように思われます。プッシュビットがオンになっていないセグメントが到着するたびに、次のセグメントが到着するまで動作するタイマーを開始します。これらの到着間隔を、おそらく到着した最後の10個か20個のセグメントを考慮するように調整した指数減衰による平滑化関数を使って平均します。プッシュされるデータのひとまとまりを終わらせるものではないセグメントであっても、ときどき到着間隔が長くなることがあります。これは、ウィンドウがゼロになったか、送信者やネットワークでの何らかの不具合によってデータが滞ったためかもしれません。したがって、各到着間隔を調べ、それが現在の推定値をある量、たとえば2倍か4倍の比率で超えている場合は、平滑化アルゴリズムから捨てます。セグメント間の到着間隔の大きなものを除外することで、バースト内のセグメントの到着間隔の平滑化された推定値が得られるはずです。この数値は厳密である必要はありません。確認応答を引き起こすタイマーは、ゆとりの係数が一定である限り、再送間隔についての送信者の推定に問題を起こすことなく、この値にかなり大きめのゆとりの係数を加えられるからです。</p></div>
+</div></section></section>
+</body>
+</html>

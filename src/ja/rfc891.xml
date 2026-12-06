@@ -1,0 +1,523 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" number="891" symRefs="true" tocDepth="3" tocInclude="true" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc891" rel="alternate"/>
+  <front>
+    <title>DCNローカルネットワークプロトコル</title>
+    <seriesInfo name="RFC" value="891" stream="IETF"/>
+    <author fullname="D.L. Mills" initials="D.L." surname="Mills">
+      <address/>
+    </author>
+    <date year="1983" month="December"/>
+    <abstract pn="section-abstract">
+    </abstract>
+    <boilerplate>
+      <section anchor="status-of-memo" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.1">
+        <name slugifiedName="name-status-of-this-memo">このメモのステータス</name>
+        <t indent="0" pn="section-boilerplate.1.1">このRFCは、DCNのローカルネットワークで接続性、ルーティング、時刻管理の情報を維持するために使われるプロトコルの説明です。これらの手順は、他のネットワークの設計者や実装者にとって興味深いものかもしれません。</t>
+      </section>
+    </boilerplate>
+  </front>
+  <middle>
+    <section anchor="introduction" numbered="true" removeInRFC="false" toc="include" pn="section-1">
+      <name slugifiedName="name-introduction">はじめに</name>
+      <t indent="0" pn="section-1-1">この文書では、分散コンピューターネットワーク（Distributed Computer Network、DCN）のローカルネットのアーキテクチャーとプロトコルを説明します。DCNは、インターネット技術と、Fuzzballと呼ばれるPDP11ベースのソフトウェアの実装とに基づくローカルネットのファミリーです。DCNのローカルネットは約3年間運用されており、現在では米国、英国、ノルウェー、西ドイツにクローンがあります。通常、DCNのローカルネットには、いくつかのPDP11またはLSI-11のFuzzballが含まれ、そのうちの1つがゲートウェイに選ばれます。また、他のインターネット互換のホストも含まれることがよくあります。</t>
+      <t indent="0" pn="section-1-2">DCNのローカルネットのプロトコルは、ランダムに接続されたパーソナルコンピューターとサービスホストの集合に対して、接続性、ルーティング、時刻管理の機能を提供することを目的としています。Fuzzballの実装を導く設計思想は、すべてのホストに完全な機能を組み込むことであり、各ホストはパケットスイッチ、ゲートウェイ、サービスホストのすべてを同時に務めることができます。Fuzzballの集合を、シリアル、パラレル、コンテンションバスのインターフェイスを場当たり的に寄せ集めて相互に接続すると、それらは自らを組織化して、最小遅延に基づくルーティングを持つネットワークになります。</t>
+      <t indent="0" pn="section-1-3">この文書の目的は、接続性、ルーティング、時刻管理の機能を維持するためにDCNが使うローカルネットのプロトコルを説明することです。この文書は、<xref target="ref-1" format="default" sectionFormat="of" derivedContent="1"/>のセクション4.2を大幅に改訂・拡張したもので、2つの部分に分かれています。第1部は、アーキテクチャーの非形式的な説明と、それに対する解説です。第2部は、接続性を判定し、ルーティングを確立し、クロック同期を維持するために使われるエンティティーとプロトコルの半形式的な仕様であり、同種のシステムの実装の助けとなるように作られています。リンクレベルの符号化については付録で説明します。</t>
+    </section>
+    <section anchor="narrative-description" numbered="true" removeInRFC="false" toc="include" pn="section-2">
+      <name slugifiedName="name-narrative-description">叙述的な説明</name>
+      <t indent="0" pn="section-2-1">DCNのアーキテクチャーは、インターネットプロトコル（IP）とそのクライアントプロトコルを使う、最大256のホストとゲートウェイからなるローカルネット向けに設計されています。DCNは、ポイントツーポイントのリンクやマルチポイントのバスシステムを含む任意のトポロジーにおいて、適応型のルーティングとクロック同期の機能を提供します。DCNは、パーソナルコンピューターを相互に接続したり、サービスマシン、ゲートウェイ、インターネットコミュニティーの他のホストに接続したりするために使うことを意図しています。しかし、大規模で複雑なネットワークで使うことは意図しておらず、たとえばARPANETのような高度なルーティングと制御のアルゴリズムはサポートしていません。</t>
+      <t indent="0" pn="section-2-2">以下の説明のために、DCNで使われるプロセスとアドレス指定の構造を簡単に説明しておくと役立つでしょう。DCNの物理ホストはPDP11互換のプロセッサーであり、協調するいくつかの逐次プロセスをサポートします。各プロセスには、ポートIDと呼ばれる一意な8ビットの識別子が与えられます。すべてのDCN物理ホストには1つ以上のインターネットプロセスがあり、各インターネットプロセスは、ホストIDと呼ばれる一意な8ビットの識別子が与えられた仮想ホストをサポートします。</t>
+      <t indent="0" pn="section-2-3">各仮想ホストは、複数のインターネットプロトコルとコネクションに加えて、仮想クロックをサポートできます。各物理ホストには、任意の速度で動作できる物理クロックに加えて、1000 Hzで動作し、毎日UTの0000時にリセットされると想定される32ビットの論理クロックがあります。すべての物理ホストが32ビットの完全な精度を実装しているわけではありません。そのような場合には、論理クロックの分解能はいくらか低くなることがあります。</t>
+      <t indent="0" pn="section-2-4">インターネットアドレスとホストIDは1対1に対応しています。ホストIDは、インターネットアドレスの指定されたオクテットに、指定されたオフセットを加えて作られます。このオクテットの番号とオフセットは構成時に選択され、そのローカルネットを共有するすべてのDCNホストで同じでなければなりません。クラスBとクラスCのネットでは、通常、ローカルネット内のルーティングのために、このように4番目のオクテットが使われます。クラスBのネットの場合、DCNホストは3番目のオクテットをネット番号の一部とみなします。したがって、このオクテットはDCNのローカルネット間のルーティングに使えます。クラスAのネットでは、必要な場合、通常は3番目のオクテット（ARPANETの論理ホストフィールド）がルーティングに使われます。</t>
+      <t indent="0" pn="section-2-5">各DCN物理ホストは、ルーティング更新のループを検出する目的で、ホストIDによって識別されます。ルーティング更新によって、仮想ホスト間の最小遅延の経路が確立されます。慣例として、物理ホストのIDには、その物理ホストの仮想ホストのうちの1つのホストIDが割り当てられます。隣接ネットへのリンクは、ゲートウェイと呼ばれる特別な仮想ホストに関連付けられ、このゲートウェイには一意なホストIDが割り当てられます。</t>
+      <t indent="0" pn="section-2-6">さまざまな物理ホストを相互に接続したり、外部のネットに接続したりするリンクは、ネットが完全に連結している限り、任意の方法で配置できます。リンクやホストの障害によって完全な連結性が失われた場合でも、残存する各部分の仮想ホストは互いに動作を続けることができ、連結性が回復すれば、すべての仮想ホストと動作を続けることができます。</t>
+      <t indent="0" pn="section-2-7">データグラムのルーティングは、完全にインターネットアドレスによって決定されます。ARPANETのようなローカルリーダーはありません。各物理ホストには2つのテーブルがあります。ホストテーブル（Host Table）は他の各ローカルネットホストへの出力リンクを決定するために使われ、ネットテーブル（Net Table）は他の各ネットへの出力ホスト（ゲートウェイ）を決定するために使われます。ホストテーブルには、ネット内のすべての仮想ホストについての往復遅延と論理クロックのオフセットの推定値が入っており、ホストIDでインデックス付けされています。これらの推定値を計算するにあたって、各仮想ホストの、それが存在する物理ホストに対する遅延とオフセットは0と仮定します。唯一の例外は、NBSの無線タイムコード受信機に関連付けられた特別な仮想ホストで、この場合のオフセットは放送時刻を基準として計算されます。</t>
+      <t indent="0" pn="section-2-8">ネットテーブルには、ローカルネットに接続される可能性のあるすべての隣接ネットと、さらに隣接していない特定の他のネットについてのエントリーがあります。各エントリーには、ネット番号と、そのネットへのローカルネットのゲートウェイのホストIDが入っています。ルーティング機能は、単にネットテーブルでネット番号を調べ、ゲートウェイのホストIDを見つけ、ホストテーブルからネット出力プロセスのポートIDを取り出します。ホストテーブルとネットテーブルには、以下で説明するように、その他の情報も含まれます。</t>
+      <t indent="0" pn="section-2-9">遅延とオフセットの推定値は、物理ホストの隣接ホストどうしを接続するリンク上でやりとりされるHELLOメッセージによって更新されます。HELLOメッセージは頻繁にやりとりされますが、通常のデータメッセージに対するリンクのスループットを大きく低下させるほどではありません。HELLOメッセージには、送信者のホストテーブルにある遅延とオフセットの情報のコピーと、送信者に対する受信者の往復遅延と論理クロックのオフセットを計算するための情報が入っています。</t>
+      <t indent="0" pn="section-2-10">このルーティングアルゴリズムは、ARPANETなどで（かつて）使われていたものと似ており、隣接ホストに対して計算された往復（バイアス付き）遅延の推定値を、そのHELLOメッセージで与えられた各遅延推定値に加え、ホストテーブル内の対応する遅延推定値と比較します。このように計算した遅延が、すでにホストテーブルにある遅延より小さい場合には、対応する仮想ホストへのルーティングをそれに応じて変更します。ホストの稼働・停止の論理とループ抑制の規定を含む、このアルゴリズムの詳しい動作は、後のセクションでまとめます。</t>
+      <t indent="0" pn="section-2-11">DCNのローカルネットは、すべてのホストと隣接ネットについて自己構成します。つまり、ルーティングアルゴリズムは、すべてのホストと隣接ネットへのゲートウェイとの間の最小遅延の経路を見つけます。さらに、隣接するDCNのローカルネットの間では、特別なHELLOメッセージを使って時刻管理の情報をやりとりできます。隣接ネットより先へのルーティングのためには、必要に応じてネットテーブルに追加のエントリーを構成できます。さらに、テーブルに明示的に含まれていないすべてのネットへのゲートウェイのホストIDを指定する特別なエントリーを、ネットテーブルに構成できます。</t>
+      <t indent="0" pn="section-2-12">ARPANETとそこから到達可能なネットを経由するルーティングのために、選ばれた1つのローカルネットホストにIMPインターフェイスを装備し、GGP/EGPゲートウェイプロセスを構成します。このプロセスは、他のARPANETゲートウェイとのGGP/EGPプロトコルのやりとりの一部として、ARPANETリーダーを含むローカルホストのネットテーブルを動的に維持します。GGP/EGPプロトコルのやりとりは、ARPANET以外のゲートウェイとも行われる可能性があります。</t>
+      <t indent="0" pn="section-2-13">DCNで使われる移動可能な仮想ホストの構造のため、アドレス指定はかなり緩やかに解釈されることになります。以下での混乱を最小限にするため、「ホストID（host ID）」という用語は仮想ホストにのみ使い、「ホスト番号（host number）」は物理ホストに使います。物理ホストを総称してDCNホストと呼びます。</t>
+      <section anchor="net-and-host-tables" numbered="true" removeInRFC="false" toc="include" pn="section-2.1">
+        <name slugifiedName="name-net-and-host-tables">ネットテーブルとホストテーブル</name>
+        <t indent="0" pn="section-2.1-1">すべてのDCNホストには、インターネットプロトコル（IP）データグラムのルーティングを制御する2つのテーブル、ネットテーブルとホストテーブルがあります。ネットテーブルは外部のネットへの経路上にあるゲートウェイのホストIDを決定するために使われ、ホストテーブルは仮想ホストへの経路上にある（DCNホストから見た）リンクを決定するために使われます。ホストテーブルは、定期的なHELLOメッセージによって生成される更新を使って動的に維持されます。ネットテーブルは、GGP/EGPゲートウェイプロセスをサポートするものを除くすべてのDCNホストで、構成時に固定されます。GGP/EGPゲートウェイプロセスをサポートする場合には、ネットテーブルはゲートウェイの動作の一部として更新されます。さらに、どちらのテーブルのエントリーもオペレーターのコマンドによって変更できます。</t>
+        <t indent="0" pn="section-2.1-2">ネットテーブルの形式を図1に示します。</t>
+        <figure anchor="figure-1" align="left" suppress-title="false" pn="figure-1">
+          <name slugifiedName="name-net-table-entry">ネットテーブルのエントリー</name>
+          <artwork name="" type="" align="left" alt="" pn="section-2.1-3.1">
+           1                   0
+ 5 4 3 2 1 0 9 8 7 6 5 4 3 2 1 0
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|           Net Name            |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|    Net(2)     |    Net(1)     |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|    Index      |    Net(3)     |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|     Hops      |  Gateway ID   |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|                               |
+|        Gateway Leader         |
+|                               |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+</artwork>
+        </figure>
+        <t indent="0" pn="section-2.1-4">「Net Name」フィールドはネットの短い（RAD50の）名前を定義し、「Net」フィールドはクラスA/B/Cのネット番号を定義します。「Gateway ID」フィールドにはそのネットへの最初のゲートウェイのホストIDが入り、「Hops」フィールドにはそこまでのホップ数が入ります。残りのフィールドはGGP/EGPゲートウェイプロセスだけが使うもので、ルーティング行列へのインデックスが入る「Index」フィールドと、隣接ネット上のゲートウェイに対する（バイトスワップされた）ローカルネットのリーダーが入る「Gateway Leader」フィールドがあります。</t>
+        <t indent="0" pn="section-2.1-5">ネットテーブルには不定数のエントリーがあり、すべての「Net」フィールドが0に設定された特別なエントリーで終わります。このエントリーの「Hops」フィールドが255より小さい場合、このエントリーの「Gateway ID」フィールドは、テーブルにないすべてのネットに対して使われます。「Hops」フィールドが255の場合、テーブルに明示的に記載されていないすべてのネットは到達不能となります。</t>
+        <t indent="0" pn="section-2.1-6">ホストテーブルの形式を図2に示します。</t>
+        <figure anchor="figure-2" align="left" suppress-title="false" pn="figure-2">
+          <name slugifiedName="name-host-table-entry">ホストテーブルのエントリー</name>
+          <artwork name="" type="" align="left" alt="" pn="section-2.1-7.1">
+           1                   0
+ 5 4 3 2 1 0 9 8 7 6 5 4 3 2 1 0
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|             Name              |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|      TTL      |    Port ID    |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|             Delay             |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|             Offset            |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|                               |
++                               +
+|          Local Leader         |
++                               +
+|                               |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|                               |
++        Update Timestamp       +
+|                               |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+</artwork>
+        </figure>
+        <t indent="0" pn="section-2.1-8">ホストテーブルの各エントリーの順序位置は、そのホストIDに対応します。「Name」フィールドには、参照に便利な短い（RAD50の）名前が入ります。「Port ID」フィールドにはこの仮想ホストへの最短経路上にあるネット出力プロセスのポートIDが入り、「Delay」フィールドにはその仮想ホストまでの往復遅延の測定値が入ります。「Offset」フィールドには、このホストの論理クロックとローカルホストの論理クロックとの差が入ります。「Local Leader」フィールドには、ローカルリーダーを必要とするネットのために、出力パケットのローカルリーダーを構築するのに使う情報が入ります。「Update Timestamp」フィールドにはエントリーが最後に更新されたときの論理クロックの値が入り、「TTL」フィールドには仮想ホストがダウンと宣言されるまでの残り時間（秒）が入ります。</t>
+        <t indent="0" pn="section-2.1-9">「Name」フィールド以外のすべてのフィールドは、ルーティング更新処理の一部として埋められます。ルーティング更新処理は、隣接するDCNホストからHELLOメッセージが到着したときに開始されます。このメッセージは、予約済みのプロトコル番号63と、図3に示すデータフィールドを運ぶIPデータグラムの形をとります。</t>
+        <figure anchor="figure-3" align="left" suppress-title="false" pn="figure-3">
+          <name slugifiedName="name-hello-message-format">HELLOメッセージの形式</name>
+          <artwork name="" type="" align="left" alt="" pn="section-2.1-10.1">
+                        1                   0
+              5 4 3 2 1 0 9 8 7 6 5 4 3 2 1 0
+         --- +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+Fixed        |           Checksum            |
+Area         +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+             |             Date              |
+             +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+             |                               |
+             +              Time             +
+             |                               |
+             +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+             |           Timestamp           |
+             +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+             |     Offset    |   Hosts (n)   |
+         --- +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+Host         |          Delay Host 0         |
+Area         +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+             |         Offset Host 0         |
+             +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+            ...                             ...
+             +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+             |         Delay Host n-1        |
+             +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+             |         Offset Host n-1       |
+         --- +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+</artwork>
+        </figure>
+        <t indent="0" pn="section-2.1-11">HELLOメッセージには、メッセージの長さに応じて2つの形式があります。1つ目の形式は、DCNホストが同じローカルネット上の別のホストに送るもので、上に示した固定領域とホスト領域の両方を含みます。2つ目の形式は、それ以外のすべての場合に送るもので、固定領域だけを含みます。</t>
+        <t indent="0" pn="section-2.1-12">示したすべてのワードフィールドは、通常のPDP11の表現に対してバイトスワップされていることに注意してください。「Checksum」フィールドには、示したフィールドを対象とするチェックサムが入ります。「Date」と「Time」のフィールドには、送信元のローカルな日付と時刻が埋められます。「Timestamp」フィールドは、往復遅延の計算に使われます（下記参照）。「Offset」フィールドには、ローカルネットが使うインターネットアドレスのブロックのオフセットが入ります。「Delay Host n」と「Offset Host n」のフィールドは、送信時点で存在するホストテーブルの対応するエントリーのコピーを表します。「Hosts (n)」フィールドには、このテーブルのエントリー数が入ります。</t>
+      </section>
+      <section anchor="roundtrip-delay-calculations" numbered="true" removeInRFC="false" toc="include" pn="section-2.2">
+        <name slugifiedName="name-roundtrip-delay-calculations">往復遅延の計算</name>
+        <t indent="0" pn="section-2.2-1">各DCN物理ホストは、隣接ホストと共有する各通信リンク上で、その隣接ホストに定期的にHELLOメッセージを送ります。送信者はこれらの各リンクについて状態変数の集合を保持しており、その中には最後に受信したHELLOメッセージの送信元アドレスフィールドのコピーも含まれます。HELLOメッセージを構築する際、送信者は宛先アドレスフィールドにこの状態変数を設定し、送信元アドレスフィールドに自分のアドレスを設定します。次に、「Date」と「Time」のフィールドを自分の論理クロックから埋め、「Timestamp」フィールドを別の状態変数から埋めます。最後に、自分のホストテーブルから「Delay」と「Offset」の値をメッセージにコピーします。</t>
+        <t indent="0" pn="section-2.2-2">HELLOメッセージを受信したホストは、形式が不正であるかチェックサムが合わない場合、そのメッセージを破棄します。有効であれば、リンクが稼働していることを示すようにリンク状態変数を初期化します。HELLOメッセージを送信するたびに、この状態変数はデクリメントされます。デクリメントされて0になると、リンクはダウンと宣言されます。</t>
+        <t indent="0" pn="section-2.2-3">次に、ホストは送信元アドレスフィールドが、最後に格納したアドレスを保持する状態変数と一致するかどうかを確認します。一致しない場合は、リンクが新しいホストに切り替わったので、状態変数をクリアし、リンクを強制的に回復状態にします。次に、ホストは宛先アドレスフィールドが自分のアドレスと一致するかどうかを確認します。一致する場合は、メッセージがループしており（これはブロードキャストネットの場合にのみ正当です）、往復遅延の情報を補正します。この場合、ホスト領域とネット領域は無視します。一致しない場合は、メッセージのホスト領域とネット領域を処理して、ホストテーブルとネットテーブルを更新します。</t>
+        <t indent="0" pn="section-2.2-4">往復遅延の計算は次のように行います。各リンクに割り当てられたリンク入出力プロセスは、HELLOメッセージを受信・送信するたびに更新される内部状態変数を保持しています。HELLOメッセージを受信すると、この変数は「Time」フィールドから現在の時刻を引いた値になります。次のHELLOメッセージを送信するとき、「Timestamp」フィールドに割り当てる値は、この変数の下位16ビットに現在の時刻を加えたものとして計算されます。リンクがダウンしているか、最後のHELLOメッセージを受信してからシステムの論理クロックがリセットされた場合には、この変数の値は強制的に0にされます。</t>
+        <t indent="0" pn="section-2.2-5">「Timestamp」フィールドが0のHELLOメッセージを受信した場合は、内部状態変数を埋めること以外の処理は行いません。そうでない場合、往復遅延は、現在の時刻の下位16ビットからこのフィールドの値を引いたものとして計算されます。最高の精度を確保するため、この計算は、最後に送信したHELLOメッセージの長さ（オクテット単位）が受信したHELLOメッセージの長さと一致する場合にのみ行います。</t>
+        <t indent="0" pn="section-2.2-6">上記の手法により、計算はどちらのホストにおけるクロックのオフセットやHELLOメッセージの間隔にも依存しなくなり、HELLOメッセージの喪失によって生じうる誤りを防ぎ、隣接ホストがHELLOメッセージを変更せずに送信元へ単に転送し返すだけの場合でも機能します。後者の振る舞いは、ARPANETのIMPやゲートウェイ、およびブロードキャストネットに典型的なもので、正しい計算ができるように、さらに偽のホスト更新を避けられるように、ループ検出の仕組みに依存しています。</t>
+      </section>
+      <section anchor="host-updates" numbered="true" removeInRFC="false" toc="include" pn="section-2.3">
+        <name slugifiedName="name-host-updates">ホストの更新</name>
+        <t indent="0" pn="section-2.3-1">有効な往復遅延の計算結果をもたらすHELLOメッセージが到着すると、ホスト更新処理が行われます。これは、HELLOメッセージ内の「Delay Host n」の各エントリーに順に往復遅延を加え、計算したこれらの各遅延を、対応するホストテーブルのエントリーの「Host Delay」フィールドと比較するものです。次に、各エントリーを次の規則に従って更新します。</t>
+        <ol spacing="normal" type="1" indent="adaptive" start="1" pn="section-2.3-2">
+          <li pn="section-2.3-2.1" derivedCounter="1.">リンクが同じネット上の別のDCNホストに接続しており、リンク出力プロセスのポートID（PID）がエントリーの「Port ID」フィールドと一致する場合は、エントリーを更新します。</li>
+          <li pn="section-2.3-2.2" derivedCounter="2.">リンクが同じネット上の別のDCNホストに接続しており、リンク出力プロセスのPIDが「Port ID」フィールドと一致せず、かつ計算した遅延が「Host Delay」フィールドよりも、指定された切り替えしきい値（現在は100ミリ秒）以上小さい場合は、エントリーを更新します。</li>
+          <li pn="section-2.3-2.3" derivedCounter="3.">リンクが外部のネットに接続しており、そのエントリーに対応するホストIDが割り当てられている場合は、エントリーを更新します。この場合に限り、計算した遅延として往復遅延を使います。</li>
+          <li pn="section-2.3-2.4" derivedCounter="4.">上記のどの条件も満たされない場合、または仮想ホストがダウンと宣言されていて「TTL」フィールドに0以外の値が入っている場合は、更新を行いません。</li>
+        </ol>
+        <t indent="0" pn="section-2.3-3">更新処理は、「Delay」フィールドを計算した遅延で、「Port ID」フィールドをリンク出力プロセスのPIDで、「Update Timestamp」フィールドを現在の時刻で、「TTL」フィールドを指定された値（現在は120）秒で置き換えることからなります。計算した遅延が指定された最大間隔（現在は30秒）を超える場合、対応する「Delay」フィールドを最大値に設定し、残りのフィールドを前述のように設定することで、仮想ホストはダウンと宣言されます。遅延の計算においては、指定された最小値（現在は100ミリ秒）より小さい値はその最小値に切り上げられます。</t>
+        <t indent="0" pn="section-2.3-4">「Offset」フィールドも更新処理の中で置き換えられます。HELLOメッセージが到着すると、「Time」フィールドから現在の論理クロックの値を引き、その差を往復遅延の半分に加えます。その結果の和は、送信者のクロックに対するローカルクロックのオフセットを表し、これをHELLOメッセージの対応する「Offset」フィールドに加え、その和でホストテーブルの「Offset」フィールドを置き換えます。したがって、ある特定の仮想ホストについてのホストテーブルの「Offset」フィールドが置き換えられるのは、そのホストが稼働しており、かつDCNホストへの最小遅延の経路上にある場合だけです。</t>
+        <t indent="0" pn="section-2.3-5">上記（2）の切り替えしきい値と、更新処理における最小遅延の指定の目的は、伝搬遅延の通常の変動によって起こりうる、リンク間の不要な切り替えと一時的なループを避けることです。上記（4）の「TTL」フィールドの検査の目的は、仮想ホストがダウンしたときにその仮想ホストへのすべての経路を一掃することで、一貫性を確保することです。</t>
+        <t indent="0" pn="section-2.3-6">HELLOメッセージの到着時に行われる更新に加えて、DCNホスト内の各仮想ホストは、自分自身のホストテーブルのエントリーの定期的な更新も行います。更新手順は上記と同じですが、計算した遅延とオフセットは0とみなします。DCNホスト内の仮想ホストのうち少なくとも1つは、DCNホスト自体に割り当てられたホスト番号と同じホストIDを持たなければならず、また、すべての仮想ホストに同じネット番号が割り当てられていなければなりません。これら以外には、1つのDCNホストに常駐するインターネットプロセスの数やアドレスについての制限はありません。</t>
+        <t indent="0" pn="section-2.3-7">仮想ホストは真に移動可能であり、そのような要件が生じれば、ネット内を移動できることを理解しておくべきです。ここで説明したホスト更新プロトコルは、ルーティング手順が常に、稼働中のリンクとDCNホストを経由する最小遅延の経路に収束することを保証します。イーサネットのようなブロードキャストネットの場合は、以下で説明するように手順がわずかに変更されます。この場合、HELLOメッセージは、時刻同期を提供するためだけでなく、さまざまなイーサネットホストからケーブル外の宛先へのルーティングを決定するためにも使われます。</t>
+      </section>
+      <section anchor="timeouts" numbered="true" removeInRFC="false" toc="include" pn="section-2.4">
+        <name slugifiedName="name-timeouts">タイムアウト</name>
+        <t indent="0" pn="section-2.4-1">通常の動作では、すべてのホストテーブルのエントリーの「TTL」フィールドは1秒に1回デクリメントされます。したがって、ホストの更新に続いて、そのフィールドに初期化された値に対応する間隔内に別の更新を受信しなければ、フィールドはデクリメントされて0になり、その時点で仮想ホストはダウンと宣言され、ホストテーブルのエントリーは上記のように設定されます。現在使われている120秒の間隔は、すべてのリンク上のすべての隣接ホストがその間隔内に少なくとも4つのHELLOメッセージを生成できる長さです。なぜなら、最も低速なリンク（1200 bps）でのHELLOメッセージ間の最大遅延は30秒だからです。したがって、HELLOメッセージが失われなければ、ある仮想ホストと他の任意の仮想ホストとの間のリンクの最大数は4です。</t>
+        <t indent="0" pn="section-2.4-2">「TTL」フィールドは、更新が起きたときと、仮想ホストがダウンと宣言されたときに120秒に初期化されます。ダウンと宣言された直後にこのフィールドがデクリメントされて0になるまでの間、更新は無視されます。これにより、悪い知らせがネット全体に伝わり、すべてのDCNホストのホストテーブルにその事実が反映されるのに十分な間隔がとられます。こうして、ルーティングループの形成が防止されます。</t>
+        <t indent="0" pn="section-2.4-3">IPデータグラムの転送手順では、IPヘッダーの「time-to-live」フィールドを、1秒に1回か、データグラムが転送される各地点でのいずれか早い方でデクリメントすることになっています。現在この目的で使われている値は30であり、そのためIPデータグラムがネット内に存在できるのはその秒数までです。したがって、これが2つの仮想ホスト間の任意の経路で許される最大遅延となります。ホストテーブルのエントリーの往復遅延を計算する際にこの最大遅延を超えた場合、対応する仮想ホストはダウンと宣言されます。</t>
+        <t indent="0" pn="section-2.4-4">任意のリンク上のHELLOメッセージの間隔は、そのリンクがサポートするデータレートに依存します。一般的な規則として、この間隔は、そのリンク上で送られる最長のパケットの予想往復時間の16倍に設定されます。1200 bpsの非同期伝送と256オクテットまでのパケット長の場合、これはHELLOメッセージの最大間隔が約30秒であることに相当します。</t>
+        <t indent="0" pn="section-2.4-5">ルーティング処理が依存している往復遅延の計算は、ネットのトラフィックや輻輳の影響を比較的受けにくいものの、計算値には通常、符号化（ビットスタッフィングまたは文字スタッフィング）や媒体の擾乱による確率的な変動が生じます。ループや不要な経路変更を抑制するため、ルーティングの仕組みには最小の切り替えしきい値が組み込まれています（上記参照）。このしきい値と、任意の経路上の最小遅延に使われる間隔は100ミリ秒です。</t>
+      </section>
+    </section>
+    <section anchor="formal-specification" numbered="true" removeInRFC="false" toc="include" pn="section-3">
+      <name slugifiedName="name-formal-specification">形式的な仕様</name>
+      <t indent="0" pn="section-3-1">以下のセクションでは、DCNのHELLOプロトコルを記述する形式的な枠組みを示します。このプロトコルは、共通のポイントツーポイントリンクを共有する隣接するDCNホスト間で実行され、接続性の自動判定、ルーティング、時刻管理の機能を提供します。</t>
+      <t indent="0" pn="section-3-2">以下の説明は次のように構成されています。最初にデータ構造の概要で、グローバル変数とパケットの形式を説明します。次に、プロトコルを実装する3つのプロセス、すなわちCLOCKプロセス、HELLOプロセス、HOSTプロセスを説明します。これらのプロセスの説明は、（1）そのプロセスが使うローカル変数、（2）パラメーターと定数、（3）処理を開始させるイベントとそれが呼び出す手続き、を説明するセクションに分かれています。変数については、手続きの呼び出しの間で内容を保持する状態変数と、プロセスの実行中だけ存続する一時変数とを区別します。以下で注記する場合を除き、状態変数の初期内容は重要ではありません。</t>
+      <section anchor="data-structures" numbered="true" removeInRFC="false" toc="include" pn="section-3.1">
+        <name slugifiedName="name-data-structures">データ構造</name>
+        <section anchor="global-variables" numbered="true" removeInRFC="false" toc="include" pn="section-3.1.1">
+          <name slugifiedName="name-global-variables">グローバル変数</name>
+          <dl newline="true" spacing="normal" indent="3" pn="section-3.1.1-1">
+            <dt pn="section-3.1.1-1.1">ADDRESS</dt>
+            <dd pn="section-3.1.1-1.2"><t indent="0" pn="section-3.1.1-1.2.1">これは、インターネットアドレスを保持するために使われる32ビットのビット列の一時変数です。</t></dd>
+            <dt pn="section-3.1.1-1.3">CLOCK-HID</dt>
+            <dd pn="section-3.1.1-1.4"><t indent="0" pn="section-3.1.1-1.4.1">これは、マスタークロックとして使うローカルネットホストのホストIDを保持するために使われる8ビット整数の状態変数です。ネットの構成に応じて適切な値に初期化されます。</t></dd>
+            <dt pn="section-3.1.1-1.5">DATE</dt>
+            <dd pn="section-3.1.1-1.6"><t indent="0" pn="section-3.1.1-1.6.1">これは、RT-11形式の日付を保持するために使われる16ビットのビット列の状態変数です。ビット0～4には年が入り、0が1972年に対応します。ビット5～9には月の日が入り、ビット10～14には1月を1とする月が入ります。</t></dd>
+            <dt pn="section-3.1.1-1.7">DATE-VALID</dt>
+            <dd pn="section-3.1.1-1.8"><t indent="0" pn="section-3.1.1-1.8.1">これは、ローカルの日付と時刻がマスタークロックと同期しているかどうかを示すために使われる1ビットの状態変数です。値1は、ローカルクロックがマスタークロックと同期していないことを示します。この変数は、初期状態と、ローカルの時刻が真夜中を過ぎて繰り越したときに1に設定されます。マスタークロックから有効な日付と時刻の更新を受信するたびに0に設定されます。</t></dd>
+            <dt pn="section-3.1.1-1.9">DELAY</dt>
+            <dd pn="section-3.1.1-1.10"><t indent="0" pn="section-3.1.1-1.10.1">これは、ホストまでの往復遅延をミリ秒単位で表す16ビット整数の一時変数です。</t></dd>
+            <dt pn="section-3.1.1-1.11">HID</dt>
+            <dd pn="section-3.1.1-1.12"><t indent="0" pn="section-3.1.1-1.12.1">これは、ローカルネット上のあるホストのホストIDを保持する8ビット整数の一時変数です。</t><t indent="0" pn="section-3.1.1-1.12.2">ローカルホストのインターネットアドレスとそのHIDとは1対1に対応しています。両者の対応付けは、インターネットアドレスのオクテット番号に基づいて選択されます。DCNホストの場合は4番目のオクテットであり、クラスAのARPANETのIMPやゲートウェイに直接接続されたホストの場合は3番目のオクテット（論理ホストフィールド）です。このオクテットの内容をADDRESS-OFFSETに加えて、そのアドレスに関連付けられたHIDを作ります。</t></dd>
+            <dt pn="section-3.1.1-1.13">HOLD</dt>
+            <dd pn="section-3.1.1-1.14"><t indent="0" pn="section-3.1.1-1.14.1">これは、タイムスタンプが有効かどうかを示す8ビットのカウンターの状態変数です。HOLDが0以外の間は、タイムスタンプを無効とみなすべきです。0以外の値に設定されると、カウンターは1 Hzの速度でデクリメントされて0になります。初期値は0です。</t></dd>
+            <dt pn="section-3.1.1-1.15">HOST-TABLE</dt>
+            <dd pn="section-3.1.1-1.16"><t indent="0" pn="section-3.1.1-1.16.1">これは、ホストID（HID）でインデックス付けされたNHOSTS個のエントリーからなるテーブルです。ローカルネット内の各ホストにつき1つのエントリーがあります。各エントリーは次の形式です。</t>
+              <dl newline="true" spacing="normal" indent="3" pn="section-3.1.1-1.16.2">
+                <dt pn="section-3.1.1-1.16.2.1">HOST-TABLE.DELAY</dt>
+                <dd pn="section-3.1.1-1.16.2.2"><t indent="0" pn="section-3.1.1-1.16.2.2.1">これは、ホストHIDまでの往復遅延の計算値をミリ秒単位で保持する16ビットのフィールドです。</t></dd>
+                <dt pn="section-3.1.1-1.16.2.3">HOST-TABLE.OFFSET</dt>
+                <dd pn="section-3.1.1-1.16.2.4"><t indent="0" pn="section-3.1.1-1.16.2.4.1">これは、ホストHIDの見かけのクロックと一致させるためにローカルの見かけのクロックに加えなければならない、符号付きのオフセットの計算値をミリ秒単位で保持する16ビットのフィールドです。</t></dd>
+                <dt pn="section-3.1.1-1.16.2.5">HOST-TABLE.PID</dt>
+                <dd pn="section-3.1.1-1.16.2.6"><t indent="0" pn="section-3.1.1-1.16.2.6.1">これは、ホストHIDにパケットを転送するためにルーティングアルゴリズムが選択したネット出力プロセスのPIDを保持する8ビットのフィールドです。</t></dd>
+                <dt pn="section-3.1.1-1.16.2.7">HOST-TABLE.TTL</dt>
+                <dd pn="section-3.1.1-1.16.2.8"><t indent="0" pn="section-3.1.1-1.16.2.8.1">これは、生存時間の指標として使われる8ビットのフィールドです。HOSTプロセスによって1秒に1回デクリメントされ、HELLOメッセージを受信したときに選ばれた値に初期化されます。テーブルは、すべてのエントリーのHOST-TABLE.DELAYフィールドをMAXDELAYに設定して初期化されます。他のフィールドの内容は重要ではありません。</t></dd>
+              </dl>
+            </dd>
+            <dt pn="section-3.1.1-1.17">LOCAL-ADDRESS</dt>
+            <dd pn="section-3.1.1-1.18"><t indent="0" pn="section-3.1.1-1.18.1">これは、ローカルホストのインターネットアドレスを保持するために使われる32ビットのビット列の状態変数です。</t></dd>
+            <dt pn="section-3.1.1-1.19">NET-TABLE</dt>
+            <dd pn="section-3.1.1-1.20"><t indent="0" pn="section-3.1.1-1.20.1">これは、次の形式のNNETS個のエントリーからなるテーブルです。</t>
+              <dl newline="true" spacing="normal" indent="3" pn="section-3.1.1-1.20.2">
+                <dt pn="section-3.1.1-1.20.2.1">NET-TABLE.HID</dt>
+                <dd pn="section-3.1.1-1.20.2.2"><t indent="0" pn="section-3.1.1-1.20.2.2.1">これは、NET-TABLE.NETのネットにパケットを転送する疑似プロセスのホストIDを保持する8ビットのフィールドです。</t></dd>
+                <dt pn="section-3.1.1-1.20.2.3">NET-TABLE.NET</dt>
+                <dd pn="section-3.1.1-1.20.2.4"><t indent="0" pn="section-3.1.1-1.20.2.4.1">これは、インターネットのクラスA（8ビット）、クラスB（16ビット）、クラスC（24ビット）のネット番号を保持する24ビットのフィールドです。サブネットの機能を提供するため、クラスBのネット番号の実際のフィールド幅は24ビットであることに注意してください。この場合、16ビットのホストアドレスの上位8ビットがサブネット番号として解釈されます。</t></dd>
+              </dl>
+              <t indent="0" pn="section-3.1.1-1.20.3">このテーブルは構成時に構築され、隣接する可能性のあるすべてのネットについてのエントリーを含まなければなりません。隣接ネットとは、ローカルネット上のホストに直接接続できるホストを含むネットと定義されます。そのようなネットのエントリーは、NET-TABLE.NETを隣接ネットのネット番号に設定し、NET-TABLE.HIDを他のどのローカルネットの仮想ホストにも割り当てられていない任意の仮想ホストIDに設定して初期化されます。</t>
+              <t indent="0" pn="section-3.1.1-1.20.4">NET-TABLEの残りのエントリーは、最初の起動時に、NET-TABLE.NETフィールドを0に設定し、NET-TABLE.HIDフィールドを、隣接ネット以外のすべてのネットにパケットを転送するために使う、構成で選択されたホストIDに設定して初期化されます。ローカルホストの構成にゲートウェイモジュールが含まれる場合は、これらのエントリーを維持するためにGGPやEGPのプロトコルが使われます。一方、ゲートウェイモジュールが含まれない場合は、そのようなエントリーは1つだけ必要です。</t>
+            </dd>
+            <dt pn="section-3.1.1-1.21">OFFSET</dt>
+            <dd pn="section-3.1.1-1.22"><t indent="0" pn="section-3.1.1-1.22.1">これは、隣接ホストの見かけのクロック時刻を得るために見かけのクロック時刻に加えるオフセットをミリ秒単位で表す、16ビット符号付き整数の一時変数です。</t></dd>
+          </dl>
+        </section>
+        <section anchor="parameters" numbered="true" removeInRFC="false" toc="include" pn="section-3.1.2">
+          <name slugifiedName="name-parameters">パラメーター</name>
+          <dl newline="true" spacing="normal" indent="3" pn="section-3.1.2-1">
+            <dt pn="section-3.1.2-1.1">ADDRESS-OFFSET</dt>
+            <dd pn="section-3.1.2-1.2"><t indent="0" pn="section-3.1.2-1.2.1">これは、HOST-TABLEの最初のホストに対応するインターネットアドレスフィールドの値を表す整数です。</t></dd>
+            <dt pn="section-3.1.2-1.3">NHOSTS</dt>
+            <dd pn="section-3.1.2-1.4"><t indent="0" pn="section-3.1.2-1.4.1">これは、HOST-TABLEのエントリー数を定義する整数です。</t></dd>
+            <dt pn="section-3.1.2-1.5">NNETS</dt>
+            <dd pn="section-3.1.2-1.6"><t indent="0" pn="section-3.1.2-1.6.1">これは、MET-TABLEのエントリー数を定義する整数です。</t></dd>
+          </dl>
+        </section>
+        <section anchor="hello-packet-fields" numbered="true" removeInRFC="false" toc="include" pn="section-3.1.3">
+          <name slugifiedName="name-hello-packet-fields">HELLOパケットのフィールド</name>
+          <dl newline="true" spacing="normal" indent="3" pn="section-3.1.3-1">
+            <dt pn="section-3.1.3-1.1">PKT.ADDRESS-OFFSET</dt>
+            <dd pn="section-3.1.3-1.2"><t indent="0" pn="section-3.1.3-1.2.1">この8ビットは、送信者によってADDRESS-OFFSETからコピーされます。</t></dd>
+            <dt pn="section-3.1.3-1.3">PKT.DATESTAMP</dt>
+            <dd pn="section-3.1.3-1.4"><t indent="0" pn="section-3.1.3-1.4.1">この16ビットのフィールドのビット0～14は送信者によってDATEからコピーされ、ビット15はDATE-VALIDからコピーされます。</t></dd>
+            <dt pn="section-3.1.3-1.5">PKT.DATE-VALID</dt>
+            <dd pn="section-3.1.3-1.6"><t indent="0" pn="section-3.1.3-1.6.1">この1ビットのフィールドは、PKT.DATESTAMPのビット15です。</t></dd>
+            <dt pn="section-3.1.3-1.7">PKT.DESTINATION</dt>
+            <dd pn="section-3.1.3-1.8"><t indent="0" pn="section-3.1.3-1.8.1">この32ビットのフィールドはIPヘッダーの一部です。送信者によってHLO.NEIGHBOR-ADDRESSからコピーされます。</t></dd>
+            <dt pn="section-3.1.3-1.9">PKT.HOST-TABLE</dt>
+            <dd pn="section-3.1.3-1.10"><t indent="0" pn="section-3.1.3-1.10.1">これはPKT.NHOSTS個のエントリーからなるテーブルで、各エントリーは2つのフィールドで構成されます。エントリーはホストIDでインデックス付けされ、次の形式です。</t>
+              <dl newline="true" spacing="normal" indent="3" pn="section-3.1.3-1.10.2">
+                <dt pn="section-3.1.3-1.10.2.1">PKT.HOST-TABLE.DELAY</dt>
+                <dd pn="section-3.1.3-1.10.2.2"><t indent="0" pn="section-3.1.3-1.10.2.2.1">この16ビットのフィールドは、送信者によって対応するHOST-TABLE.DELAYフィールドからコピーされます。</t></dd>
+                <dt pn="section-3.1.3-1.10.2.3">PKT.HOST-TABLE.OFFSET</dt>
+                <dd pn="section-3.1.3-1.10.2.4"><t indent="0" pn="section-3.1.3-1.10.2.4.1">この16ビットのフィールドは、送信者によって対応するHOST-TABLE.OFFSETフィールドからコピーされます。</t></dd>
+              </dl>
+            </dd>
+            <dt pn="section-3.1.3-1.11">PKT.LENGTH</dt>
+            <dd pn="section-3.1.3-1.12"><t indent="0" pn="section-3.1.3-1.12.1">この16ビットのフィールドはIPヘッダーの一部です。送信者によってパケットのオクテット数に設定されます。</t></dd>
+            <dt pn="section-3.1.3-1.13">PKT.NHOSTS</dt>
+            <dd pn="section-3.1.3-1.14"><t indent="0" pn="section-3.1.3-1.14.1">この8ビットのフィールドは、送信者によってNHOSTからコピーされます。</t></dd>
+            <dt pn="section-3.1.3-1.15">PKT.SOURCE</dt>
+            <dd pn="section-3.1.3-1.16"><t indent="0" pn="section-3.1.3-1.16.1">この16ビットのフィールドはIPヘッダーの一部です。送信者によってLOCAL-ADDRESSからコピーされます。</t></dd>
+            <dt pn="section-3.1.3-1.17">PKT.TIMESTAMP</dt>
+            <dd pn="section-3.1.3-1.18"><t indent="0" pn="section-3.1.3-1.18.1">この32ビットのフィールドには、パケットが送信された見かけの時刻が、UTの真夜中からのミリ秒数で入ります。</t></dd>
+            <dt pn="section-3.1.3-1.19">PKT.TSP</dt>
+            <dd pn="section-3.1.3-1.20"><t indent="0" pn="section-3.1.3-1.20.1">この16ビットのフィールドには、往復遅延の計算に使われる変数が入ります。</t></dd>
+          </dl>
+        </section>
+      </section>
+      <section anchor="clock-process-clk" numbered="true" removeInRFC="false" toc="include" pn="section-3.2">
+        <name slugifiedName="name-clock-process-clk">CLOCKプロセス（CLK）</name>
+        <t indent="0" pn="section-3.2-1">時刻管理システムは3つのクロックを維持します。（1）ハードウェアの発振器/カウンターによって決まる物理クロック、（2）クライアントプロセスが使う時刻を維持する見かけのクロック、（3）外部の基準によって提供される時刻を表す実際のクロックです。見かけのクロックと実際のクロックは48ビットの量として維持され、そのうち32ビットの有効桁がクライアントプロセスから利用できます。これらのクロックは1000 Hzの速度で進み、UTの真夜中にリセットされます。</t>
+        <t indent="0" pn="section-3.2-2">CLOCKプロセスは、状態変数の集合と、ハードウェア割り込みやクライアントのリクエストの結果として呼び出される手続きの集合とで構成されます。インターバルタイマーはローカルクロックの仕組みとは論理的に別のものと想定しますが、両者を同じタイミング源から得ることもできます。</t>
+        <section anchor="local-variables" numbered="true" removeInRFC="false" toc="include" pn="section-3.2.1">
+          <name slugifiedName="name-local-variables">ローカル変数</name>
+          <dl newline="true" spacing="normal" indent="3" pn="section-3.2.1-1">
+            <dt pn="section-3.2.1-1.1">CLK.CLOCK</dt>
+            <dd pn="section-3.2.1-1.2"><t indent="0" pn="section-3.2.1-1.2.1">これは、見かけの時刻を表すために使われる48ビット固定小数点の状態変数です。小数点はビット16の右にあります（右端をビット0として数えます）。ビット16は、ハードウェアクロックとは無関係に1000 Hzに相当する速度でインクリメントされます。（プログラマブルクロックのハードウェアの場合は、CLK.CLOCKの値を以下で説明するように補正しなければなりません。）</t></dd>
+            <dt pn="section-3.2.1-1.3">CLK.COUNT</dt>
+            <dd pn="section-3.2.1-1.4"><t indent="0" pn="section-3.2.1-1.4.1">これは、速度Rでインクリメントされるハードウェアレジスターです。これは、商用電源周波数の速度で割り込みを起こす単純なラインクロックか、1000 Hzの速度でカウントするようにプログラムされ、オーバーフロー時に割り込みを起こす16ビットのレジスターを持つプログラマブルクロックで表されます。このレジスターは、小数点がビット0の右にある固定小数点の変数とみなされます。</t></dd>
+            <dt pn="section-3.2.1-1.5">CLK.DELTA</dt>
+            <dd pn="section-3.2.1-1.6"><t indent="0" pn="section-3.2.1-1.6.1">これは、実際の時刻を得るためにCLK.CLOCKに加える増分を表すために使われる、48ビット符号付き固定小数点の状態変数です。小数点はビット16の右にあります。</t></dd>
+          </dl>
+        </section>
+        <section anchor="parameters-2" numbered="true" removeInRFC="false" toc="include" pn="section-3.2.2">
+          <name slugifiedName="name-parameters-2">パラメーター</name>
+          <dl newline="true" spacing="normal" indent="3" pn="section-3.2.2-1">
+            <dt pn="section-3.2.2-1.1">ADJUST-FRACTION</dt>
+            <dd pn="section-3.2.2-1.2"><t indent="0" pn="section-3.2.2-1.2.1">これは、クロック調整間隔ごとに1回CLK.CLOCKを補正するためにCLK.DELTAに掛ける乗数として使われる分数を計算するのに使う、シフト数を定義する整数です。値7を推奨します。</t></dd>
+            <dt pn="section-3.2.2-1.3">ADJUST-INTERVAL</dt>
+            <dd pn="section-3.2.2-1.4"><t indent="0" pn="section-3.2.2-1.4.1">これは、クロック調整間隔をミリ秒単位で定義する整数です。ラインクロックには500（0.5秒）、1000 Hzのクロックには4000（4秒）を推奨します。</t></dd>
+            <dt pn="section-3.2.2-1.5">CLOCK-TICK</dt>
+            <dd pn="section-3.2.2-1.6"><t indent="0" pn="section-3.2.2-1.6.1">これは、クロックティックの結果としてCLK.CLOCKに加える増分をミリ秒単位で定義する固定小数点の整数です。小数点はビット16の右にあります。ラインクロックの割り込みの場合、CLOCK-TICKの値は16.66666（60 Hz）または20.00000（50 Hz）にすべきです。1000 Hzのプログラマブルクロックのオーバーフローの場合、値は65536.00000にすべきです。</t></dd>
+            <dt pn="section-3.2.2-1.7">HOLD-INTERVAL</dt>
+            <dd pn="section-3.2.2-1.8"><t indent="0" pn="section-3.2.2-1.8.1">これは、CLK.CLOCKがリセットされた後にHOLDがカウントダウンする秒数を定義する整数です。その結果の間隔は、どのHELLOプロセスが使うHELLO-INTERVALの最大値以上の長さでなければなりません。</t></dd>
+          </dl>
+        </section>
+        <section anchor="events-and-procedures" numbered="true" removeInRFC="false" toc="include" pn="section-3.2.3">
+          <name slugifiedName="name-events-and-procedures">イベントと手続き</name>
+          <dl newline="true" spacing="normal" indent="3" pn="section-3.2.3-1">
+            <dt pn="section-3.2.3-1.1">INCREMENT-CLOCKイベント</dt>
+            <dd pn="section-3.2.3-1.2"><t indent="0" pn="section-3.2.3-1.2.1">このイベントは、ラインクロックの場合はティック割り込みの結果として、1000 Hzのクロックの場合はカウンターのオーバーフローの結果として呼び出されます。これにより、論理クロックがCLOCK-TICKの値だけインクリメントされます。</t>
+              <ol spacing="normal" type="1" indent="adaptive" start="1" pn="section-3.2.3-1.2.2"><li pn="section-3.2.3-1.2.2.1" derivedCounter="1.">CLOCK-TICKの値をCLK.CLOCKに加えます。</li></ol>
+            </dd>
+            <dt pn="section-3.2.3-1.3">ADJUST-CLOCKイベント</dt>
+            <dd pn="section-3.2.3-1.4"><t indent="0" pn="section-3.2.3-1.4.1">このイベントは、SET-CLOCK手続きによって設定された実際のクロック時刻に見かけのクロック時刻を徐々に合わせるために、ADJUST-INTERVALミリ秒ごとに1回呼び出されます。これは、補正係数CLK.DELTAの一部分をCLK.DELTAの値から引き、同じ分をCLK.CLOCKに加えることによって行われます。これは、次にSET-CLOCKが呼び出されるか、CLK.DELTAが0まで減るまで続きます。</t><t indent="0" pn="section-3.2.3-1.4.2">ADJUST-INTERVALとADJUST-FRACTIONの推奨値は、1000 Hzのクロックの場合、1秒あたり±2ミリ秒未満の最大調整速度に相当します。この動作は、隣接システムから受信したノイズの多いクロック補正を平滑化して高品質のローカルな基準を得ると同時に、見かけのクロック時刻が常に単調増加することを保証するものです。</t>
+              <ol spacing="normal" type="1" indent="adaptive" start="1" pn="section-3.2.3-1.4.3"><li pn="section-3.2.3-1.4.3.1" derivedCounter="1.">CLK.DELTAの48ビットの値をADJUST-FRACTIONビットだけ算術的に右シフトし、右からはみ出したビットを捨てて、結果を一時変数Fに保存します。Fの小数点がビット16の右にあるとみなし、必要に応じて符号拡張して、CLK.DELTAからFを引き、CLK.CLOCKにFを加えます。</li></ol>
+            </dd>
+            <dt pn="section-3.2.3-1.5">DECREMENT-HOLDイベント</dt>
+            <dd pn="section-3.2.3-1.6"><t indent="0" pn="section-3.2.3-1.6.1">このイベントは、HOLDの値をデクリメントするために1秒に1回呼び出されます。</t>
+              <ol spacing="normal" type="1" indent="adaptive" start="1" pn="section-3.2.3-1.6.2"><li pn="section-3.2.3-1.6.2.1" derivedCounter="1.">HOLDの値が0であれば何もしません。そうでなければ、その値をデクリメントします。</li></ol>
+            </dd>
+            <dt pn="section-3.2.3-1.7">READ-CLOCK手続き</dt>
+            <dd pn="section-3.2.3-1.8"><t indent="0" pn="section-3.2.3-1.8.1">この手続きはクライアントプロセスによって呼び出されます。CLK.CLOCKとCLK.COUNTの和の整数部として計算した見かけの時刻を返します。返される値の精度は±1ミリ秒に制限されるので、クライアントプロセスは、ドリフトの補正のために見かけの時刻がときどき「逆戻りする」ことを想定しなければならないことに注意してください。これが起きる場合でも、逆戻りの幅が1ミリ秒を超えることはなく、1秒に2回を超える頻度で起きることもありません。</t>
+              <ol spacing="normal" type="1" indent="adaptive" start="1" pn="section-3.2.3-1.8.2">
+                <li pn="section-3.2.3-1.8.2.1" derivedCounter="1.">ラインクロックの場合、CLK.COUNTは常に0です。一方、プログラマブルクロックの場合は、CLK.COUNTの値を取り出すためにハードウェアに問い合わせなければなりません。問い合わせの後にカウンターのオーバーフロー状態が明らかになった場合は、CLOCK-TICKをCLK.CLOCKに加え、再びハードウェアに問い合わせます。</li>
+                <li pn="section-3.2.3-1.8.2.2" derivedCounter="2."><t indent="0" pn="section-3.2.3-1.8.2.2.1">CLK.COUNTの値が決まったら、和CLK.COUNT + CLK.CLOCKを計算します。この和が24時間のミリ秒数（86,400,000）を超える場合は、CLK.CLOCKを86,400,000だけ減らし、HOLD-INTERVAL -&gt; HOLDと設定し、CLOCK-VALID（DATEのビット15）を1に設定し、DATEを次の暦日に繰り越して、最初からやり直します。超えない場合は、和の整数部を見かけの時刻として返します。</t><t indent="0" pn="section-3.2.3-1.8.2.2.2">CLOCK-VALIDビットを設定するのは、マスタークロックの更新を少なくとも1日に1回は確実に受信するためです。1000 Hzの時間基準として一般に使われる種類の、補償されていない水晶発振器の場合、数ppmのドリフトが予想され、これは補正しなければ1日あたり十分の数秒の時刻のずれになることに注意してください。</t></li>
+              </ol>
+            </dd>
+            <dt pn="section-3.2.3-1.9">SET-CLOCK手続き</dt>
+            <dd pn="section-3.2.3-1.10"><t indent="0" pn="section-3.2.3-1.10.1">この手続きはクライアントプロセスによって呼び出されます。時刻の補正係数をミリ秒単位で設定します。引数は、小数点がビット0の右にある32ビット符号付き固定小数点の量を表し、これをCLK.CLOCKに加えることで、以後READ-CLOCKが実際の時刻を返すようになります。</t>
+              <ol spacing="normal" type="1" indent="adaptive" start="1" pn="section-3.2.3-1.10.2"><li pn="section-3.2.3-1.10.2.1" derivedCounter="1.">補正係数が-2**(16-ADJUST-FRACTION)から+2**(16-ADJUST-FRACTION) - 1の範囲（ADJUST-FRACTIONの推奨値で約±128ミリ秒）にある場合は、引数の値でCLK.DELTAを置き換えて、手続きは完了です。そうでない場合は、符号拡張した引数の値をCLK.CLOCKに加え、CLK.DELTAを0に設定します。さらに、これは見かけの時刻の比較的大きなステップ変化を表すので、HOLD-INTERVAL -&gt; HOLDと設定します。HOLDの値は、タイムスタンプを無効とみなすべき残りの秒数を表し、無効なタイムスタンプが関わる可能性のある往復遅延の計算を抑制するためにHELLOプロセスが使います。</li></ol>
+            </dd>
+          </dl>
+        </section>
+      </section>
+      <section anchor="hello-process" numbered="true" removeInRFC="false" toc="include" pn="section-3.3">
+        <name slugifiedName="name-hello-process">HELLOプロセス</name>
+        <t indent="0" pn="section-3.3-1">HELLOプロセスは、HELLOプロトコルを使って、隣接するHELLOプロセスとのクロック同期を維持します。また、ルーティングアルゴリズムにも参加します。ホストをその隣接ホストの1つに接続する各リンクにつき、1つのHELLOプロセスと1組のローカル状態変数があります。</t>
+        <section anchor="local-variables-2" numbered="true" removeInRFC="false" toc="include" pn="section-3.3.1">
+          <name slugifiedName="name-local-variables-2">ローカル変数</name>
+          <dl newline="true" spacing="normal" indent="3" pn="section-3.3.1-1">
+            <dt pn="section-3.3.1-1.1">HLO.BROADCAST</dt>
+            <dd pn="section-3.3.1-1.2"><t indent="0" pn="section-3.3.1-1.2.1">これは、1ビットのスイッチの状態変数です。0に設定されている場合は、ポイントツーポイントのリンクを想定します。1に設定されている場合は、ブロードキャスト（たとえばイーサネット）のリンクを想定します。</t></dd>
+            <dt pn="section-3.3.1-1.3">HLO.KEEP-ALIVE</dt>
+            <dd pn="section-3.3.1-1.4"><t indent="0" pn="section-3.3.1-1.4.1">これは、リンクが稼働しているかどうかを示すために使われる8ビットのカウンターの状態変数です。値0で初期化されます。</t></dd>
+            <dt pn="section-3.3.1-1.5">HLO.LENGTH</dt>
+            <dd pn="section-3.3.1-1.6"><t indent="0" pn="section-3.3.1-1.6.1">これは、最後に送ったHELLOメッセージの長さをオクテット単位で記録するために使われる16ビット整数の状態変数です。</t></dd>
+            <dt pn="section-3.3.1-1.7">HLO.NEIGHBOR-ADDRESS</dt>
+            <dd pn="section-3.3.1-1.8"><t indent="0" pn="section-3.3.1-1.8.1">これは、隣接ホストのインターネットアドレスを保持するために使われる32ビット整数の状態変数です。</t></dd>
+            <dt pn="section-3.3.1-1.9">HLO.PID</dt>
+            <dd pn="section-3.3.1-1.10"><t indent="0" pn="section-3.3.1-1.10.1">これは、このHELLOプロセスに関連付けられたネット出力プロセスを識別するために使われる8ビット整数の状態変数です。プロセスの作成時にカーネルによって初期化され、その後は変更されません。</t></dd>
+            <dt pn="section-3.3.1-1.11">HLO.POLL</dt>
+            <dd pn="section-3.3.1-1.12"><t indent="0" pn="section-3.3.1-1.12.1">これは、1ビットのスイッチの状態変数です。設定されている場合、HELLOプロセスは自発的にHELLOメッセージを送ります。設定されていない場合、HELLOプロセスはHELLOメッセージに応答しますが、自発的には送りません。</t></dd>
+            <dt pn="section-3.3.1-1.13">HLO.TIMESTAMP</dt>
+            <dd pn="section-3.3.1-1.14"><t indent="0" pn="section-3.3.1-1.14.1">これは、HELLOメッセージの到着時刻を記録するために使われる32ビット整数の一時変数です。</t></dd>
+            <dt pn="section-3.3.1-1.15">HLO.TSP</dt>
+            <dd pn="section-3.3.1-1.16"><t indent="0" pn="section-3.3.1-1.16.1">これは、往復遅延の計算に使われる16ビット符号付き整数の状態変数です。</t></dd>
+          </dl>
+        </section>
+        <section anchor="parameters-3" numbered="true" removeInRFC="false" toc="include" pn="section-3.3.2">
+          <name slugifiedName="name-parameters-3">パラメーター</name>
+          <dl newline="true" spacing="normal" indent="3" pn="section-3.3.2-1">
+            <dt pn="section-3.3.2-1.1">HELLO-INTERVAL</dt>
+            <dd pn="section-3.3.2-1.2"><t indent="0" pn="section-3.3.2-1.2.1">これは、HELLOメッセージの間隔を秒単位で定義する整数です。回線速度に応じて、約8秒から最大30秒までの範囲をとります。</t></dd>
+            <dt pn="section-3.3.2-1.3">HOLD-DOWN-INTERVAL</dt>
+            <dd pn="section-3.3.2-1.4"><t indent="0" pn="section-3.3.2-1.4.1">これは、あるホストが稼働していることを示すHELLOメッセージを受信した後、そのホストが稼働しているとみなされる間隔を秒単位で定義する整数です。値120を推奨します。</t></dd>
+            <dt pn="section-3.3.2-1.5">KEEP-ALIVE-INTERVAL</dt>
+            <dd pn="section-3.3.2-1.6"><t indent="0" pn="section-3.3.2-1.6.1">これは、HELLOプロセスがリンクを稼働しているとみなす間隔を、HELLO-INTERVALを単位として定義する整数です。値4を推奨します。</t></dd>
+            <dt pn="section-3.3.2-1.7">MAXDELAY</dt>
+            <dd pn="section-3.3.2-1.8"><t indent="0" pn="section-3.3.2-1.8.1">これは、到達可能な任意のホストへの経路上の最大往復遅延を秒単位で定義する整数です。値30を推奨します。</t></dd>
+            <dt pn="section-3.3.2-1.9">MINDELAY</dt>
+            <dd pn="section-3.3.2-1.10"><t indent="0" pn="section-3.3.2-1.10.1">これは、それを下回る場合には経路を変更しない最小の切り替えしきい値をミリ秒単位で定義する整数です。値100を推奨します。</t></dd>
+          </dl>
+        </section>
+        <section anchor="events-and-procedures-2" numbered="true" removeInRFC="false" toc="include" pn="section-3.3.3">
+          <name slugifiedName="name-events-and-procedures-2">イベントと手続き</name>
+          <dl newline="true" spacing="normal" indent="3" pn="section-3.3.3-1">
+            <dt pn="section-3.3.3-1.1">INPUT-PACKETイベント</dt>
+            <dd pn="section-3.3.3-1.2"><t indent="0" pn="section-3.3.3-1.2.1">パケットが到着すると、ネット入力プロセスはまずHLO.TIMESTAMPをREAD-CLOCK手続きが返す値に設定し、次にパケットのローカルリーダー、IPヘッダーの形式、チェックサムが有効かどうかを検査します。IPヘッダーのプロトコルフィールドがHELLOメッセージを示している場合、パケットはHELLOプロセスに渡されます。何らかの誤りが見つかった場合、パケットは破棄されます。</t><t indent="0" pn="section-3.3.3-1.2.2">HELLOプロセスは、まずパケットのHELLOヘッダーの形式とチェックサムが有効かどうかを検査します。何らかの誤りが見つかった場合、パケットは破棄されます。そうでなければ、次のように処理を進めます。</t>
+              <ol spacing="normal" type="1" indent="adaptive" start="1" pn="section-3.3.3-1.2.3">
+                <li pn="section-3.3.3-1.2.3.1" derivedCounter="1.">PKT.SOURCEがLOCAL-ADDRESSと等しい場合、隣接ホストへの回線はループしています。これがブロードキャストリンク（HLO.BROADCASTが1に設定されている）であれば、この細部は無視します。そうでなければ、これは誤りとみなされ、以降の処理は中止されます。他のシステム（たとえば、ARPANETのIMPやゲートウェイ）が関わる特殊な構成では、接続性を監視するためにループしたHELLOを使うと便利な場合があることに注意してください。DCNの実装はこの機能を提供していますが、ここでは説明しません。</li>
+                <li pn="section-3.3.3-1.2.3.2" derivedCounter="2.">KEEP-ALIVE-INTERVAL -&gt; HLO.KEEP-ALIVEと設定します。これは、HLO.TSPフィールドが有効とみなされるHELLO間隔の最大数を示します。</li>
+                <li pn="section-3.3.3-1.2.3.3" derivedCounter="3.">PKT.TIMESTAMP - HLO.TIMESTAMP -&gt; HLO.TSPと設定します。これは往復遅延の計算の一部です。HLO.TSPの値は更新され、次に送信するHELLOメッセージで隣接ホストに返されます。次に、生の往復遅延とオフセットを計算します。HLO.TIMESTAMP - PKT.TSP -&gt; DELAY、およびHLO.TSP + DELAY/2 -&gt; OFFSETです。注：ブロードキャストリンク（HLO.BROADCASTが1に設定されている）の場合は、DELAYを0に設定します。</li>
+                <li pn="section-3.3.3-1.2.3.4" derivedCounter="4.">この手順は、ブロードキャストでないリンク（HLO.BROADCASTが0に設定されている）の場合にのみ実行します。PKT.SOURCEがHLO.NEIGHBOR-ADDRESSと等しくない場合、このリンク上に新しい隣接ホストが現れたことになります。PKT.SOURCE -&gt; HLO.NEIGHBOR ADDRESS、MAXDELAY -&gt; DELAYと設定して、次の手順に進みます。これにより、回線は強制的にダウンと宣言され、ホールドダウンサイクルが生じます。そうでない場合、PKT.TSPが0であるかHOLDが0以外であれば、DELAYの計算は無効であり、以降の処理は中止されます。新しい隣接ホストが認識された場合には、いずれにしてもホールドダウンサイクルが強制されることに注意してください。</li>
+                <li pn="section-3.3.3-1.2.3.5" derivedCounter="5."><t indent="0" pn="section-3.3.3-1.2.3.5.1">処理がこの地点に達した場合、DELAYとOFFSETの変数、およびパケット内の残りのデータは有効とみなしてかまいません。まず、DELAY &lt; MINDELAYであれば、MINDELAY -&gt; DELAYと設定します。これにより、遅延の差が重要でない場合の不要な経路切り替えが避けられ、遅延の小さいリンクでは、ルーティングアルゴリズムが最小遅延ではなく最小ホップに退化する効果があります。次に、HLO.PID -&gt; PIDと設定します。2つのケースがあります。</t>
+                  <dl newline="true" spacing="normal" indent="3" pn="section-3.3.3-1.2.3.5.2">
+                    <dt pn="section-3.3.3-1.2.3.5.2.1">ケース1：PKT.NHOSTSが0の場合</dt>
+                    <dd pn="section-3.3.3-1.2.3.5.2.2"><t indent="0" pn="section-3.3.3-1.2.3.5.2.2.1">これは、隣接ホストが起動したばかりであるか、異なるネットまたはサブネット上にある場合です。NEIGHBOR-ADDRESS -&gt; ADDRESSと設定し、ROUTE手続きを呼び出します。ROUTE手続きはホストIDを返します。次に、UPDATE手続きを呼び出します。誤りの場合は、何もせずに戻ります。</t></dd>
+                    <dt pn="section-3.3.3-1.2.3.5.2.3">ケース2：PKT.NHOSTSが0以外の場合</dt>
+                    <dd pn="section-3.3.3-1.2.3.5.2.4"><t indent="0" pn="section-3.3.3-1.2.3.5.2.4.1">これは、隣接ホストが同じネットまたはサブネット上にある場合です。まず、DELAYとOFFSETの値を一時変数FとGに保存します。次に、0からNHOSTS-1までのHIDの各値について、対応するPKT.HOSTS-TABLEのエントリーを考え、次のことを行います。F + PKT.HOST-TABLE.DELAY -&gt; DELAY、およびG + PKT.HOST-TABLE.OFFSET -&gt; OFFSETと設定し、UPDATE手続きを呼び出します。これで処理は完了です。</t></dd>
+                  </dl>
+                </li>
+              </ol>
+            </dd>
+            <dt pn="section-3.3.3-1.3">ROUTE手続き</dt>
+            <dd pn="section-3.3.3-1.4"><t indent="0" pn="section-3.3.3-1.4.1">この手続きは、グローバル変数ADDRESSが表すホストのホストIDをHIDに入れて返します。</t>
+              <ol spacing="normal" type="1" indent="adaptive" start="1" pn="section-3.3.3-1.4.2">
+                <li pn="section-3.3.3-1.4.2.1" derivedCounter="1."><t indent="0" pn="section-3.3.3-1.4.2.1.1">まず、ADDRESSが表すホストがLOCAL-ADDRESSと同じローカルネット上にあるかどうかを判定します。この比較のため、クラスAのネットではビット0～7と16～31を比較し、クラスBとクラスCのネットではビット8～31を比較します。これによりサブネットの機能が提供され、ビット0～7と16～23（クラスA）または8～15（クラスB）がサブネット番号として使われます。</t>
+                  <dl newline="true" spacing="normal" indent="3" pn="section-3.3.3-1.4.2.1.2">
+                    <dt pn="section-3.3.3-1.4.2.1.2.1">ケース1：ホストが同じネットまたはサブネット上にある場合</dt>
+                    <dd pn="section-3.3.3-1.4.2.1.2.2"><t indent="0" pn="section-3.3.3-1.4.2.1.2.2.1">ADDRESSのアドレスフィールドを取り出し、ADDRESS-OFFSETを引いて、結果をHIDに格納します。0 &lt;= HID &lt; NHOSTSであれば、手続きは正常に完了します。そうでなければ、エラー状態で終了します。</t></dd>
+                    <dt pn="section-3.3.3-1.4.2.1.2.3">ケース2：ホストが同じネットまたはサブネット上にない場合</dt>
+                    <dd pn="section-3.3.3-1.4.2.1.2.4"><t indent="0" pn="section-3.3.3-1.4.2.1.2.4.1">LOCAL-ADDRESSのネットフィールドとNET-TABLE.NETが一致するものをNET-TABLEで探します。見つかった場合は、NET-TABLE.HID -&gt; HIDと設定して正常に戻ります。NET-TABLE.NETフィールドが0でテーブルの最後のエントリーであることを示している場合は、HET-TABLE.HID -&gt; HIDと設定して正常に戻ります。GGP/EGPゲートウェイモジュールを含むホストの場合、一致するものが見つからなければ、手続きはエラー状態で終了することに注意してください。</t></dd>
+                  </dl>
+                </li>
+              </ol>
+            </dd>
+            <dt pn="section-3.3.3-1.5">UPDATE手続き</dt>
+            <dd pn="section-3.3.3-1.6"><t indent="0" pn="section-3.3.3-1.6.1">この手続きは、DELAY、OFFSET、PIDの3つのグローバル変数を使って、HIDが示すHOST-TABLEのエントリーを更新します。その目的は、ホストID HIDに対応するHOST-TABLEのエントリーを更新することです。以下では、すべての参照はこのエントリーに対するものです。</t>
+              <ol spacing="normal" type="1" indent="adaptive" start="1" pn="section-3.3.3-1.6.2">
+                <li pn="section-3.3.3-1.6.2.1" derivedCounter="1.">PIDがHOST-TABLE.PIDと等しくない場合、ホストHIDへの経路は、このHELLOプロセスに関連付けられたネット出力プロセスを経由していません。この場合、DELAY + MINDELAY &gt; HOST-TABLE.DELAYであれば、その経路はすでにHOST-TABLEにあるものより長いので、手続きは何もしません。</li>
+                <li pn="section-3.3.3-1.6.2.2" derivedCounter="2."><t indent="0" pn="section-3.3.3-1.6.2.2.1">この手順に到達するのは、ホストHIDへの経路がこのHELLOプロセスに関連付けられたネット出力プロセスを経由しているか、このホストへの新たに報告された経路が少なくともMINDELAYだけ短い場合だけです。2つのケースがあります。</t>
+                  <dl newline="true" spacing="normal" indent="3" pn="section-3.3.3-1.6.2.2.2">
+                    <dt pn="section-3.3.3-1.6.2.2.2.1">ケース1：HOST-TABLE.DELAY &lt; MAXDELAYの場合</dt>
+                    <dd pn="section-3.3.3-1.6.2.2.2.2"><t indent="0" pn="section-3.3.3-1.6.2.2.2.2.1">ホストHIDへの既存の経路は稼働しており、これはポイントツーポイントのリンク（HLO.BROADCASTが0に設定されている）です。DELAY &lt; MAXDELAYであれば、新たに報告された経路も稼働しています。次の手順に進みます。そうでなければ、MAXDELAY -&gt; HOST-TABLE.DELAY、およびHOLD-DOWN-INTERVAL -&gt; HOST-TABLE.TTLと設定してホールドダウンサイクルを開始し、戻ります。</t></dd>
+                    <dt pn="section-3.3.3-1.6.2.2.2.3">ケース2：HOST-TABLE.DELAY &gt;= MAXDELAYの場合</dt>
+                    <dd pn="section-3.3.3-1.6.2.2.2.4"><t indent="0" pn="section-3.3.3-1.6.2.2.2.4.1">ホストHIDへの既存の経路はダウンしています。DELAY &lt; MAXDELAYであり、かつHOST-TABLE.TTLが0であれば、ホールドダウン期間は満了しており、新たに報告された経路はちょうど稼働したところです。次の手順に進みます。そうでなければ、単に戻ります。</t></dd>
+                  </dl>
+                </li>
+                <li pn="section-3.3.3-1.6.2.3" derivedCounter="3.">この手順では、HOST-DELAYエントリーを更新します。DELAY -&gt; HOST-TABLE.DELAY、HOLD-DOWN-INTERVAL -&gt; HOST-TABLE.TTL、HLO.PID -&gt; HOST-TABLE.PIDと設定します。</li>
+                <li pn="section-3.3.3-1.6.2.4" derivedCounter="4.">精密な時刻管理のためには、最後に送信したHELLOパケットの長さが最後に受信したものの長さと等しい場合にのみ、オフセットを有効とみなすことができます。したがって、HLO.LENGTHがPKT.LENGTHと等しければ、OFFSET -&gt; HOST-TABLE.OFFSETと設定します。そうでなければ、このフィールドはそのままにします。最後に、HIDがCLOCK-HIDと等しく、かつDATEのビット15（DATE-VALIDビット）が0であれば、PKT.DATESTAMP -&gt; DATEと設定し、引数HLO.TIMESTAMPでCLOCKプロセスのSET-CLOCK手続きを呼び出します。</li>
+              </ol>
+            </dd>
+            <dt pn="section-3.3.3-1.7">OUTPUT-PACKETイベント</dt>
+            <dd pn="section-3.3.3-1.8"><t indent="0" pn="section-3.3.3-1.8.1">このイベントは、HELLO-INTERVAL秒ごとに1回呼び出されます。HELLOメッセージを送信すべきかどうかを判定し、それを送信して、状態変数を更新します。</t>
+              <ol spacing="normal" type="1" indent="adaptive" start="1" pn="section-3.3.3-1.8.2">
+                <li pn="section-3.3.3-1.8.2.1" derivedCounter="1.">HLO.KEEP-ALIVEが0以外であれば、その値をデクリメントします。</li>
+                <li pn="section-3.3.3-1.8.2.2" derivedCounter="2.">HLO.POLLが0で、かつHLO.KEEP-ALIVEが0であれば、HELLOメッセージを送りません。どちらかが0以外であれば、パケットのフィールドを次のように初期化します。LOCAL-ADDRESS -&gt; PKT.SOURCE、HLO.NEIGHBOR-ADDRESS -&gt; PKT.DESTINATION、DATE -&gt; PKT.DATESTAMPです。注：これがブロードキャストリンク（HLO.BROADCASTが1に設定されている）であれば、PKT.DESTINATIONは0に設定されます。また、DATEのビット15はDATE-VALIDビットであることに注意してください。このビットが1であれば、受信者は送信されたパケット内の情報から自分のマスタークロックを更新しません。これが意味を持つのは、送信側のホストがマスタークロックへの最小遅延の経路上にある場合だけです。PKT.TIMESTAMPをREAD-CLOCK手続きが返す値に設定します。HLO.KEEP-ALIVEが0であるかHOLDが0以外であれば、PKT.TSPを0に設定します。そうでなければ、PKT.TIMESTAMP + HLO.TSP -&gt; PKT.TSPと設定します。</li>
+                <li pn="section-3.3.3-1.8.2.3" derivedCounter="3.">隣接ホストが同じネットまたはサブネット上にあるかどうかを判定します。隣接ホストが異なるネット上にあれば、PKT.NHOSTSを0に設定して次の手順に進みます。そうでなければ、NHOSTS -&gt; PKT.NHOSTSと設定し、0からPKT.HOSTS-1までのHIDの各値について、対応するHOST-TABLEのエントリーのHOST-TABLE.DELAYとHOST-TABLE.OFFSETのフィールドを順にパケットにコピーします。コピーした各エントリーについて、HOST-TABLE.PIDフィールドがHELLOプロセスのHLO.PIDと一致するかどうかを検査します。一致する場合は、ルーティングループの可能性があります。この場合は、代わりにMAXDELAYをパケットの遅延フィールドに使います。</li>
+                <li pn="section-3.3.3-1.8.2.4" derivedCounter="4.">最後に、HLO.LENGTHをパケットのオクテット数に設定し、パケットを送ります。</li>
+              </ol>
+            </dd>
+          </dl>
+        </section>
+      </section>
+      <section anchor="host-process-hos" numbered="true" removeInRFC="false" toc="include" pn="section-3.4">
+        <name slugifiedName="name-host-process-hos">HOSTプロセス（HOS）</name>
+        <t indent="0" pn="section-3.4-1">このプロセスはルーティングテーブルを維持します。1秒に1回起動され、HOST-TABLEを走査して各エントリーのHOST-TABLE.TTLフィールドをデクリメントします。また、ハウスキーピングの機能も実行します。</t>
+        <section anchor="local-variables-3" numbered="true" removeInRFC="false" toc="include" pn="section-3.4.1">
+          <name slugifiedName="name-local-variables-3">ローカル変数</name>
+          <dl newline="true" spacing="normal" indent="3" pn="section-3.4.1-1">
+            <dt pn="section-3.4.1-1.1">HOS.PID</dt>
+            <dd pn="section-3.4.1-1.2"><t indent="0" pn="section-3.4.1-1.2.1">これは、HOSTプロセスを識別するために使われる8ビット整数です。プロセスの作成時にカーネルによって初期化され、その後は変更されません。</t></dd>
+            <dt pn="section-3.4.1-1.3">HOS.HID</dt>
+            <dd pn="section-3.4.1-1.4"><t indent="0" pn="section-3.4.1-1.4.1">これは、8ビットの一時変数です。</t></dd>
+          </dl>
+        </section>
+        <section anchor="events-and-procedures-3" numbered="true" removeInRFC="false" toc="include" pn="section-3.4.2">
+          <name slugifiedName="name-events-and-procedures-3">イベントと手続き</name>
+          <dl newline="true" spacing="normal" indent="3" pn="section-3.4.2-1">
+            <dt pn="section-3.4.2-1.1">SCANイベント</dt>
+            <dd pn="section-3.4.2-1.2"><t indent="0" pn="section-3.4.2-1.2.1">このイベントは、HOST-TABLEを走査してハウスキーピングの機能を実行するために、1秒に1回呼び出されます。</t>
+              <ol spacing="normal" type="1" indent="adaptive" start="1" pn="section-3.4.2-1.2.2">
+                <li pn="section-3.4.2-1.2.2.1" derivedCounter="1."><t indent="0" pn="section-3.4.2-1.2.2.1.1">一時変数Fの0からNHOSTS-1までの各値について、次のことを行います。LOCAL-ADDRESS -&gt; ADDRESSと設定し、ROUTE手続きを呼び出します。ROUTE手続きはホストID HIDを返します。FがHIDと等しければ、DELAYとOFFSETの両方を0に、HOS.PID -&gt; PIDと設定して、UPDATE手続きを呼び出します。これにより、ローカルアドレスで受信したすべてのパケットがこのプロセスにルーティングされるようになります。</t><t indent="0" pn="section-3.4.2-1.2.2.1.2">HOST-TABLE.TTLが0であれば、この手順を飛ばします。そうでなければ、HOST-TABLE.TTLを1だけデクリメントします。結果が0以外であれば、この手順の残りを飛ばします。そうでなければ、HOST-TABLE.DELAY &lt;MAXDELAYであれば、HOLDOFF-INTERVAL -&gt; HOST-TABLE.TTL、およびMAXDELAY -&gt; HOST-TABLE.DELAYと設定します。この手順の効果は、ホストがダウンしたときにホールドダウンサイクルを宣言することです。</t></li>
+              </ol>
+            </dd>
+          </dl>
+        </section>
+      </section>
+    </section>
+  </middle>
+  <back>
+    <references anchor="references" pn="section-4">
+      <name slugifiedName="name-references">参考文献</name>
+      <reference anchor="ref-1" quoteTitle="true" derivedAnchor="1">
+        <front>
+          <title>Final Report on Internet Research, ARPA Packet Switching Program</title>
+          <author fullname="D.L. Mills" initials="D.L." surname="Mills"/>
+          <date year="1982" month="December"/>
+        </front>
+        <refcontent>Technical Report TSLAB 82-7, COMSAT Laboratories</refcontent>
+      </reference>
+    </references>
+    <section anchor="appendix-a" numbered="true" removeInRFC="false" toc="include" pn="section-appendix.a">
+      <name slugifiedName="name-link-level-packet-formats">リンクレベルのパケット形式</name>
+      <section anchor="serial-links-using-program-interrupt-interfaces" numbered="true" removeInRFC="false" toc="include" pn="section-a.1">
+        <name slugifiedName="name-serial-links-using-program-interrupt-interfaces">プログラム割り込みインターフェイスを使うシリアルリンク</name>
+        <t indent="0" pn="section-a.1-1">以下は、DECのDLV11やDPV11のようなプログラム割り込みインターフェイスを持つ非同期および同期のシリアルリンクで使われるフレーム形式の説明です。この形式は、HELLOメッセージを含むすべてのメッセージに透過性符号化を提供しますが、誤り検出や再送の機能は提供しません。この形式は、実装が容易で、標準的な業界プロトコルとできる限り互換性があるように設計されています。</t>
+        <t indent="0" pn="section-a.1-2">このプロトコルはビット単位のシリアルであり、送信順序の解釈は標準的な非同期および同期のインターフェイス装置と同じです。つまり、各オクテットの下位ビットが最初に送信されます。フレームのデータ部分は、「文字スタッフィング」の透過性規約に従って符号化された1つのインターネットデータグラムで構成されます。</t>
+        <ol spacing="normal" type="1" indent="adaptive" start="1" pn="section-a.1-3">
+          <li pn="section-a.1-3.1" derivedCounter="1.">フレームは、非同期リンクの場合は2オクテットの列DLE-STXで、同期リンクの場合は4オクテットの列SYN-SYN-DLE-STXで始まります。次に、以下で説明するように符号化されたデータ部分が送信され、その後に2オクテットの列DLE-ETXが続きます。チェックサムは送信されず、期待もされません。何らかの理由でデータ部分以外でタイムフィルを送信する必要がある場合は、DEL（すべて1）を使います。</li>
+          <li pn="section-a.1-3.2" derivedCounter="2.">フレームのデータ部分では、送信バッファー内でDLEを探します。見つかった各DLEについて、列DLE-DLEを送信します。何らかの理由で送信側がデータ部分内にタイムフィルを挿入する必要がある場合は、列DLE-DELを使います。</li>
+          <li pn="section-a.1-3.3" derivedCounter="3.">フレームのデータ部分内のデータストリームを走査している間に列DLE-DLEが見つかった場合は、単一のDLEを受信バッファーに挿入します。列DLE-ETXが見つかった場合は、バッファーを処理に回します。列DLE-DELは破棄されます。DLEで始まり、DLE、ETX、DEL以外で終わるその他の2オクテットの列は、プロトコルエラーとみなされます（下記の注を参照）。</li>
+        </ol>
+        <t indent="0" pn="section-a.1-4">注：たとえば、DPV11のようなプログラム割り込みインターフェイスを使う同期リンクの場合、リンクの両端が同意すれば、少し変更したプロトコルを推奨します。これらのインターフェイスは通常、受信側の同期パターンを検出するためと、送信バッファーレジスターが次の文字に間に合うように処理されない場合のタイムフィルのための両方に使われるコードをロードできる、パラメーターレジスターを備えています。</t>
+        <t indent="0" pn="section-a.1-5">このプロトコルが正しく機能するには、パラメーターレジスターにSYNコードをロードしなければなりません。しかし、タイムフィルを送信する必要が生じた場合は、規定されたDLE-DELの列ではなく、単一のSYNが送信されます。次の規則を使うことで、これらの事象による混乱を最小限にできます。</t>
+        <ol spacing="normal" type="1" indent="adaptive" start="1" pn="section-a.1-6">
+          <li pn="section-a.1-6.1" derivedCounter="1.">フレーム間で、またはDLEの送信直後に、送信側が（通常はこの目的に割り当てられた制御ビットによって）タイムフィルの状態を検知した場合、その状態は無視されます。</li>
+          <li pn="section-a.1-6.2" derivedCounter="2.">それ以外のときに送信側がタイムフィルの状態を検知した場合は、列DLE-CANを送ります。</li>
+          <li pn="section-a.1-6.3" derivedCounter="3.">受信側がフレーム間で、またはDLEの直後にSYNを見つけた場合、そのSYNは列の復号に影響を与えずに破棄されます。</li>
+          <li pn="section-a.1-6.4" derivedCounter="4.">受信側がデータ部分で列DLE-CANを見つけた場合、その列と直前のオクテットを破棄します。</li>
+        </ol>
+        <t indent="0" pn="section-a.1-7">これらの規則は、送信側が単一のSYNを挿入した場合や、DLE-CANの列の中にSYNが挿入された場合でも機能します。受信側でオーバーラン（データの喪失）状態が検知された場合、適切な動作は初期同期状態に戻ることです。最初のDLEの後にSTX以外のコードが見つかった場合や、データ部分でDLEの後にDLE、ETX、DEL、CAN以外のコードが見つかった場合も、同じ動作にすべきです。</t>
+      </section>
+      <section anchor="serial-links-using-ddcmp-devices" numbered="true" removeInRFC="false" toc="include" pn="section-a.2">
+        <name slugifiedName="name-serial-links-using-ddcmp-devices">DDCMPデバイスを使うシリアルリンク</name>
+        <t indent="0" pn="section-a.2-1">以下は、DECのDMV11やDMR11のようなDMAインターフェイスを持つDECのDDCMPリンクで使われるフレーム形式の説明です。これらのインターフェイスは、誤り検出と再送の機能を含むDECのDDCMPプロトコルを実装しています。DDCMPのフレーム形式は次のとおりです。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-a.2-2">
++-------------+-----+-----+-----+-----+-----+------+------+------+
+| SYN SYN SOH |Count|Flag |Resp | Seq | Adr | CRC1 | Data | CRC2 |
++-------------+-----+-----+-----+-----+-----+------+------+------+
+bits   24       14     2     8     8     8     16     ...    16
+</artwork>
+        <t indent="0" pn="section-a.2-3">この図に関して、各オクテットは左端のオクテットから送信され、各オクテットのビットは下位ビットから送信されます。「Data」フィールド以外のすべてのフィールドの内容はインターフェイスが管理します。インターネットデータグラムは、文字スタッフィングやビットスタッフィングを行わずに、そのままこのフィールドに置かれます（このフィールドの範囲は、インターフェイスが「Count」フィールドで示します。</t>
+      </section>
+      <section anchor="serial-links-using-hdlc-devices" numbered="true" removeInRFC="false" toc="include" pn="section-a.3">
+        <name slugifiedName="name-serial-links-using-hdlc-devices">HDLCデバイスを使うシリアルリンク</name>
+        <t indent="0" pn="section-a.3-1">以下は、DECのDPV11のようなプログラム割り込みインターフェイスを持つHDLCリンクで使われるフレーム形式の説明です。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-a.3-2">
+        +--------+--------+--------+--------+--------+--------+
+        |  Flag  |  Addr  |  Ctrl  |  Data  |  CRC   |  Flag  |
+        +--------+--------+--------+--------+--------+--------+
+coding   01111110 00000000 00000000 xxxxxxxx cccccccc 01111110
+</artwork>
+        <t indent="0" pn="section-a.3-3">この図に関して、各オクテットは左端のオクテットから送信され、各オクテットのビットは下位ビットから送信されます。コードxxxxxxxxはデータ部分を表し、ccccccccはチェックサムを表します。「Flag」フィールドの間のビットは、1のビットが5つ続いた後に0のビットを詰め込むビットスタッフィングの規約で符号化されます。「Addr」と「Ctrl」のフィールドは使われず、チェックサムは無視されます。インターネットデータグラムは「Data」フィールドに置かれ、その長さは8ビットの倍数でなければなりません。</t>
+      </section>
+      <section anchor="arpanet-1822-links-using-local-or-distant-host-interfaces" numbered="true" removeInRFC="false" toc="include" pn="section-a.4">
+        <name slugifiedName="name-arpanet-1822-links-using-local-or-distant-host-interfaces">ローカルまたはディスタントホストインターフェイスを使うARPANET 1822リンク</name>
+        <t indent="0" pn="section-a.4-1">以下は、ARPANET 1822のローカル（Local）またはディスタント（Distant）ホストインターフェイスで使われるフレーム形式の説明です。これらのインターフェイスは、DCNホストをARPANETのIMP、ゲートウェイ、ポートエキスパンダーに接続したり、2つのDCNホストを相互に接続したりするために使えます。DCNホストをARPANETのIMP、ゲートウェイ、ポートエキスパンダーに接続するために使う場合は、96ビットの1822リーダーがインターネットデータグラムの前に付加されます。このリーダーの符号化はBBN Report 1822で説明されているとおりです。2つのDCNホストを相互に接続するために使う場合は、リーダーは使われず、フレームにはインターネットデータグラムだけが入ります。</t>
+      </section>
+      <section anchor="arpanet-1822-links-using-hdh-interfaces" numbered="true" removeInRFC="false" toc="include" pn="section-a.5">
+        <name slugifiedName="name-arpanet-1822-links-using-hdh-interfaces">HDHインターフェイスを使うARPANET 1822リンク</name>
+        <t indent="0" pn="section-a.5-1">以下は、ARPANET 1822のHDHインターフェイスで使われるフレーム形式の説明です。これらのインターフェイスは、DCNホストをARPANETのIMPやゲートウェイに接続したり、2つのDCNホストを相互に接続したりするために使えます。どちらの場合も、フレーム形式はBBN Report 1822の付録Jで説明されているとおりです。</t>
+      </section>
+      <section anchor="x25-lapb-links-using-rsre-interfaces" numbered="true" removeInRFC="false" toc="include" pn="section-a.6">
+        <name slugifiedName="name-x.25-lapb-links-using-rsre-interfaces">RSREインターフェイスを使うX.25 LAPBリンク</name>
+        <t indent="0" pn="section-a.6-1">以下は、Royal Signals and Radar Establishmentのインターフェイスを使うX.25 LAPBリンクで使われるフレーム形式の説明です。これらのインターフェイスは、フレームレベルプロトコルとしても知られるX.25のLink Access Protocol - Balanced（LAPB）を、上記A.3で説明したものと同様のフレーム形式を使って実装しています。インターネットデータグラムはIフレームのデータ部分に置かれ、A.3で説明したビットスタッフィングの手順で符号化されます。これらのインターフェイスでは、パケットレベルの形式は使われません。</t>
+      </section>
+      <section anchor="ethernet-links" numbered="true" removeInRFC="false" toc="include" pn="section-a.7">
+        <name slugifiedName="name-ethernet-links">イーサネットリンク</name>
+        <t indent="0" pn="section-a.7-1">以下は、イーサネットリンクで使われるフレーム形式の説明です。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-a.7-2">
+        +-----------+-----------+------+------+-----+
+        | Dest Addr | Srce Addr | Type | Data | CRC |
+        +-----------+-----------+------+------+-----+
+bits          48          48       16     ...   32
+</artwork>
+        <t indent="0" pn="section-a.7-3">この図に関して、各フィールドは左端のフィールドから送信され、各フィールドのビットは下位ビットから送信されます。「Dest Addr」と「Srce Addr」には48ビットのイーサネットアドレスが入り、「Type」フィールドにはIPデータグラム（16進数で0800）またはARPデータグラム（16進数で0806）に割り当てられた値が入ります。インターネットデータグラムは「Data」フィールドに置かれ、その後に32ビットのチェックサムが続きます。イーサネットアドレスとインターネットアドレスの対応付けを確立するために、アドレス解決プロトコル（ARP）が使われます。</t>
+      </section>
+    </section>
+  </back>
+</rfc>

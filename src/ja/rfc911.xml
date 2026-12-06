@@ -1,0 +1,419 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" number="911" symRefs="true" tocDepth="3" tocInclude="true" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc911" rel="alternate"/>
+  <front>
+    <title>Berkeley UNIX 4.2上のEGPゲートウェイ</title>
+    <seriesInfo name="RFC" value="911" stream="IETF"/>
+    <author fullname="Paul Kirton" initials="P." surname="Kirton">
+      <organization showOnFrontPage="true">USC/ISI</organization>
+      <address/>
+    </author>
+    <date year="1984" month="August" day="22"/>
+    <abstract pn="section-abstract">
+      <t indent="0" pn="section-abstract-1">この報告書は、Unix 4.2 BSDオペレーティングシステム上で動作するExterior Gateway Protocolの実装について説明します。ローカルネットワークの構成に関連するいくつかの問題についても論じます。</t>
+    </abstract>
+    <boilerplate>
+      <section anchor="status-of-memo" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.1">
+        <name slugifiedName="name-status-of-this-memo">このメモのステータス</name>
+        <t indent="0" pn="section-boilerplate.1.1">このメモは、Exterior Gateway Protocol（EGP）の実装について説明します（その意味で、これは状況報告です）。このメモでは、考えられるいくつかの拡張と設計上の問題についても論じます（その意味で、これはさらなる議論への呼びかけです）。このメモの配布は無制限です。</t>
+        <t indent="0" pn="section-boilerplate.1.2">この研究の資金は、DARPAとTelecom Australiaから提供されました。</t>
+      </section>
+    </boilerplate>
+  </front>
+  <middle>
+    <section anchor="introduction" numbered="true" removeInRFC="false" toc="include" pn="section-1">
+      <name slugifiedName="name-introduction">はじめに</name>
+      <t indent="0" pn="section-1-1">Exterior Gateway Protocol（EGP）<xref target="Rosen82" format="default" sectionFormat="of" derivedContent="Rosen 82"/>; <xref target="SeamonsonRosen84" format="default" sectionFormat="of" derivedContent="Seamonson &amp; Rosen 84"/>; <xref target="Mills84a" format="default" sectionFormat="of" derivedContent="Mills 84a"/>は、インターネットの経路情報のグローバルな配布を維持しつつ、異なるゲートウェイシステムが自律的に開発を進められるようにするために規定されました。EGPは、異なる自律ゲートウェイシステムが、それらを経由して到達可能なネットワークについての情報を交換する手段を提供します。</t>
+      <t indent="0" pn="section-1-2">この報告書では主に、VAX**コンピューター上で動作するBerkeley Unix* 4.2オペレーティングシステムのもとで、ユーザープロセスとして動作するEGPの実装について説明します。ローカルの自律システムの構成に関するいくつかの問題についても論じます。</t>
+      <t indent="0" pn="section-1-3">このEGP実装は実験的なものであり、Unix 4.2 BSDの一部ではありません。将来、BerkeleyがEGPの何らかのバージョンを組み込むことが見込まれています。</t>
+      <t indent="0" pn="section-1-4">プログラムはCで書かれています。EGPの部分はMITのLiza Martinが書いたC-Gatewayのコードに基づいており、経路管理の部分はUnix 4.2 BSDの経路管理デーモンである「routed」に基づいています。</t>
+      <t indent="0" pn="section-1-5">EGPの機能は、注記した箇所を除き、<xref target="Mills84a" format="default" sectionFormat="of" derivedContent="Mills 84a"/>の仕様と一致しています。</t>
+      <t indent="0" pn="section-1-6"><xref target="SeamonsonRosen84" format="default" sectionFormat="of" derivedContent="Seamonson &amp; Rosen 84"/>; <xref target="Mills84a" format="default" sectionFormat="of" derivedContent="Mills 84a"/>で説明されているEGPについての知識を前提とします。</t>
+      <t indent="0" pn="section-1-7">この章ではプロジェクトの動機について論じ、第2章ではゲートウェイの設計について説明し、第3章ではテストを扱い、第4章ではいくつかの拡張を提案し、第5章ではトポロジーの問題について論じます。</t>
+      <t indent="0" pn="section-1-8">EGPプログラムの実行方法やソフトウェアの説明についてのさらなる情報は、ISIの研究報告書ISI/RR-84-145<xref target="Kirton84" format="default" sectionFormat="of" derivedContent="Kirton 84"/>として出版される予定です。</t>
+      <t indent="0" pn="section-1-9">EGPプログラムの文書やコピーの要求は、Joyce Reynolds（JKReynolds@USC-ISIF.ARPA）に送ってください。ソフトウェアのサポートは提供されません。</t>
+      <t indent="0" pn="section-1-10">* UnixはAT&amp;Tの商標です</t>
+      <t indent="0" pn="section-1-11">** VAXはDigital Equipment Corporationの商標です</t>
+      <section anchor="motivation-for-development" numbered="true" removeInRFC="false" toc="include" pn="section-1.1">
+        <name slugifiedName="name-motivation-for-development">開発の動機</name>
+        <t indent="0" pn="section-1.1-1">EGPの導入により、インターネットのゲートウェイは、Bolt, Beranek and Newman（BBN）が保守するゲートウェイからなる「コア（core）」自律システム（AS）と、さまざまな組織が保守し、コアASのゲートウェイと共通のネットワークを少なくとも1つ持つ多数の「スタブ（stub）」ASとに分けられます。コアASは、異なるスタブAS間で経路情報を中継するハブとして機能するので、スタブASはコアゲートウェイとだけEGPを行えばよくなります。詳細は<xref target="Rosen82" format="default" sectionFormat="of" derivedContent="Rosen 82"/>に記載されています。</t>
+        <t indent="0" pn="section-1.1-2">このプロジェクトの時点では、インターネットに28の「非ルーティング（non-routing）」ゲートウェイがありました。非ルーティングゲートウェイは経路情報を交換せず、代わりにコアゲートウェイのルーティングテーブルに静的なエントリーを必要としていました。1984年8月1日以降、これらの静的なエントリーは削除され、以前の非ルーティングゲートウェイは、この情報をEGPを介して動的にコアゲートウェイに伝えることが求められています<xref target="Postel84" format="default" sectionFormat="of" derivedContent="Postel 84"/>。</t>
+        <t indent="0" pn="section-1.1-3">USC Information Sciences Institute（ISI）には、University of California at Irvineのネットワーク（UCI-ICS）への非ルーティングゲートウェイがありました。コアゲートウェイのテーブルから非ルーティングゲートウェイが削除されたため、EGPを使用して、UCI-ICSへの経路をISIのコアゲートウェイに知らせる必要があります。</t>
+        <t indent="0" pn="section-1.1-4">また、ISIのコアゲートウェイがダウンした場合に備えて、ISI-NETとARPANETの間にバックアップゲートウェイを置きたいと考えています。そのようなゲートウェイは、EGPを介して経路情報を伝える必要があります。ISIのネットワーク構成の詳細はセクション5.2で論じます。</t>
+        <t indent="0" pn="section-1.1-5">28の非ルーティングゲートウェイのうち、ISIのものを含む23がUnixシステムで実装されていました。また、ISIで提案されていたバックアップゲートウェイもUnixシステムでした。このように、Unix上で動作するEGP実装には、ローカルにも一般的にも需要がありました。国防総省（DoD）のプロトコルを含むUnixの当時のバージョンはBerkeley Unix 4.2だったので、これが選ばれました。</t>
+      </section>
+      <section anchor="overview-of-egp" numbered="true" removeInRFC="false" toc="include" pn="section-1.2">
+        <name slugifiedName="name-overview-of-egp">EGPの概要</name>
+        <t indent="0" pn="section-1.2-1">この報告書はEGPについての知識を前提としていますが、完全を期すためにここで簡単な概要を示します。さらなる詳細については、EGPの背景は<xref target="Rosen82" format="default" sectionFormat="of" derivedContent="Rosen 82"/>、非形式的な説明は<xref target="SeamonsonRosen84" format="default" sectionFormat="of" derivedContent="Seamonson &amp; Rosen 84"/>、より形式的な仕様と実装の詳細は<xref target="Mills84a" format="default" sectionFormat="of" derivedContent="Mills 84a"/>を参照してください。</t>
+        <t indent="0" pn="section-1.2-2">EGPは一般に、共通のネットワークを共有する、異なるASのゲートウェイ間、つまり近隣ゲートウェイ間で行われます。</t>
+        <t indent="0" pn="section-1.2-3">EGPは、近隣獲得（neighbor acquisition）、近隣到達可能性（neighbor reachability）、ネットワーク到達可能性（network reachability）という3つの手順から構成されます。</t>
+        <t indent="0" pn="section-1.2-4">近隣獲得は2ウェイハンドシェイクであり、ゲートウェイは、HelloとPollの最小間隔を含むRequestメッセージとConfirmメッセージを交換することで、EGPを行うことに合意します。獲得は、CeaseメッセージとCease-ackメッセージを交換することで終了します。</t>
+        <t indent="0" pn="section-1.2-5">近隣到達可能性は、各ゲートウェイが稼働していることを確かめるための、HelloコマンドとI-H-U（I heard you）レスポンスの定期的な交換です。現在、ARPANET経由では30秒の最小間隔が使われています。一方のゲートウェイがコマンドを送信するだけで十分です。もう一方のゲートウェイはそのコマンドを使って到達可能性を判定できるからです。到達可能性のコマンドを送信するゲートウェイはアクティブモードにあるといい、応答するだけのゲートウェイはパッシブモードにあるといいます。</t>
+        <t indent="0" pn="section-1.2-6">ネットワーク到達可能性は、Pollコマンドを定期的に送信し、共有ネットワーク上の1つ以上のゲートウェイを経由して到達可能なネットワークを示すUpdateレスポンスを受信することで判定されます。現在、ARPANET経由では2分の最小間隔が使われています。</t>
+      </section>
+    </section>
+    <section anchor="gateway-design" numbered="true" removeInRFC="false" toc="include" pn="section-2">
+      <name slugifiedName="name-gateway-design">ゲートウェイの設計</name>
+      <t indent="0" pn="section-2-1">EGPはタイミングの制約が緩いポーリングプロトコルです。したがって、高い性能を必要とするゲートウェイの機能はパケット転送だけです。Unix 4.2ではすでにパケット転送がカーネルに組み込まれており、そこで最高の性能を実現できます。執筆時点では、Unix 4.2は、誤ってルーティングされたパケットに対してICMP（Internet Control Message Protocol）リダイレクトメッセージを送信しませんでした。これはインターネットゲートウェイの要件であり、後でBerkeleyによって追加される予定です。</t>
+      <t indent="0" pn="section-2-2">EGPと経路更新の機能はユーザープロセスとして実装されています。これにより、Unixカーネルに小さな変更を加えるだけで済むため、開発と配布が容易になります。これは、Xerox NS Routing Information Protocol<xref target="Xerox81" format="default" sectionFormat="of" derivedContent="Xerox 81"/>に基づくUnixの経路配布プログラム「routed」<xref target="Berkeley83" format="default" sectionFormat="of" derivedContent="Berkeley 83"/>と同様のアプローチです。</t>
+      <section anchor="routing-tables" numbered="true" removeInRFC="false" toc="include" pn="section-2.1">
+        <name slugifiedName="name-routing-tables">ルーティングテーブル</name>
+        <t indent="0" pn="section-2.1-1">経路は、宛先ネットワーク番号、直接接続されたネットワーク上で使用する次のゲートウェイのアドレス、および宛先ネットワークまでの距離をゲートウェイのホップ数で表すメトリックから構成されます。</t>
+        <t indent="0" pn="section-2.1-2">ルーティングテーブルには、カーネルのテーブル（パケット転送に使用）とEGPプロセスのテーブルの2組があります。カーネルは、ホスト宛てとネットワーク宛てに別々のテーブルを持っています。EGPプロセスはネットワークのルーティングテーブルだけを保守します。EGPのテーブルは、EGPのUpdateメッセージを受信したときに更新されます。経路が変更されると、SIOCADDRTとSIOCDELRTのioctlシステムコールを介してカーネルのネットワークテーブルが更新されます。初期化時には、一貫性を保つために、カーネルのメモリーイメージファイル/dev/kmemを介してカーネルのネットワークルーティングテーブルが読み取られ、EGPのテーブルにコピーされます。</t>
+        <t indent="0" pn="section-2.1-3">このEGP実装は、ホストでもあるゲートウェイ上で動作するように設計されています。経路の更新を取得するためのポーリングが比較的遅いため、EGPプロセスがEGPを介して通知されるよりも先に、ホストがICMPリダイレクトを介して経路の変更の通知を受け取る可能性があります。リダイレクトはカーネルのテーブルを直接更新します。EGPプロセスはrawソケットでリダイレクトメッセージを待ち受け、カーネルとの一貫性を保つように自身のルーティングテーブルを更新します。</t>
+        <t indent="0" pn="section-2.1-4">EGPプロセスのルーティングテーブルは、外部経路（異なるASのゲートウェイを経由するもの）用と内部経路（このASのゲートウェイを経由するもの）用の2つの別々のテーブルとして保守されます。外部ルーティングテーブルはEGPのUpdateメッセージによって更新されます。内部ルーティングテーブルは現在のところ静的であり、初期化時に設定されます。内部ルーティングテーブルには、SIOCGIFCONF ioctlシステムコールによって判定される、直接接続されたすべてのネットと、EGPの初期化ファイルEGPINITFILEから読み取られる内部の非ルーティングゲートウェイが含まれます。将来は、内部ルーティングテーブルをInterior Gateway Protocol（IGP）によって動的に更新することもできます。</t>
+        <t indent="0" pn="section-2.1-5">外部ルーティングと内部ルーティングのテーブルを別々に保守することで、内部の経路情報だけを含む送信用のUpdateメッセージの準備が容易になります<xref target="Mills84b" format="default" sectionFormat="of" derivedContent="Mills 84b"/>。また、内部経路が失敗した場合に備えて、内部経路に代わる外部経路をバックアップとして保存しておくこともできます。代替経路には、カーネルの経路を更新すべきでないことを示すRTS_NOTINSTALLフラグが付けられます。現在の実装では、代替経路は使用されません。</t>
+        <section anchor="incoming-updates" numbered="true" removeInRFC="false" toc="include" pn="section-2.1.1">
+          <name slugifiedName="name-incoming-updates">受信するUpdate</name>
+          <t indent="0" pn="section-2.1.1-1">EGPのUpdateは、次のいずれかが満たされる場合に、外部ルーティングテーブルの更新に使用されます。</t>
+          <ul spacing="normal" bare="false" empty="false" indent="3" pn="section-2.1.1-2">
+            <li pn="section-2.1.1-2.1">宛先ネットワークのルーティングテーブルエントリーが存在せず、メトリックが経路が到達可能であること（&lt; 255）を示しています。</li>
+            <li pn="section-2.1.1-2.2">通知されたゲートウェイが現在の経路と同じです。</li>
+            <li pn="section-2.1.1-2.3">通知された距離メトリックが現在のメトリックより小さいです。</li>
+            <li pn="section-2.1.1-2.4">現在の経路が、獲得済みのすべてのEGP近隣のポーリング間隔の最大値（にマージンを加えたもの）より古いです。つまり、その経路が直前のUpdateから省かれていたということです。</li>
+          </ul>
+          <t indent="0" pn="section-2.1.1-3">デフォルト経路を除く外部経路のエントリーが、4分とポーリング間隔の最大値の3倍のうち長いほうの時間内にEGPによって更新されなかった場合、そのエントリーは削除されます。</t>
+          <t indent="0" pn="section-2.1.1-4">獲得済みのEGP近隣が複数ある場合、それぞれから受信したUpdateメッセージは、受信した順に同じ方法で扱われます。</t>
+          <t indent="0" pn="section-2.1.1-5">最悪の場合、つまり経路がより長い経路に変更され、古い経路が先に到達不能として通知されない場合、経路の更新にポーリング間隔2つ分かかる可能性があります。現在のポーリング間隔では、これは4分になり得ます。Unix 4.2 BSDでは、TCP（Transmission Control Protocol）コネクションは6分間アイドル状態が続くと自動的に閉じられます。したがって、この最悪の場合でもTCPコネクションが自動的に閉じられることはありません。</t>
+        </section>
+        <section anchor="outgoing-updates" numbered="true" removeInRFC="false" toc="include" pn="section-2.1.2">
+          <name slugifiedName="name-outgoing-updates">送信するUpdate</name>
+          <t indent="0" pn="section-2.1.2-1">送信するUpdateには、EGP近隣と共有しているネットワークを除き、内部ルーティングテーブルにある直接のネットワークと静的なネットワークが含まれます。</t>
+          <t indent="0" pn="section-2.1.2-2">Updateで通知することを許可するネットワークは、初期化時にEGPINITFILEで指定できます。これにより、ルーティングループが問題になり得る場合に、特定の経路を外部へのUpdateから除外できます。このオプションが必要になるもう1つの場合は、まだEGPを実装していない、別のASに属する非ルーティングゲートウェイがある場合です。その経路はカーネルのルーティングテーブルに含める必要があるかもしれませんが、送信するUpdateで通知することは許可されません。</t>
+          <t indent="0" pn="section-2.1.2-3">EGP近隣と共有しているネットワーク上にある他の内部ゲートウェイが内部ルーティングテーブルに含まれている場合、それらのゲートウェイは、それぞれが接続しているネットワークへの適切な最初のホップとしてUpdateに含められます。</t>
+          <t indent="0" pn="section-2.1.2-4">ネットワークまでの距離は、内部ルーティングテーブルのとおりに設定されます。ただし、経路がダウンとマークされている場合は、距離は255に設定されます。現在のところ、経路がダウンとマークされるのは、送信インターフェイスがダウンしている場合だけです。すべてのインターフェイスの状態は、送信するUpdateを準備する前に毎回、SIOCGIFFLAGS ioctlシステムコールを使用して確認されます。</t>
+          <t indent="0" pn="section-2.1.2-5">要求されていない（unsolicited）Updateは送信されません。</t>
+        </section>
+      </section>
+      <section anchor="neighbor-acquisition" numbered="true" removeInRFC="false" toc="include" pn="section-2.2">
+        <name slugifiedName="name-neighbor-acquisition">近隣獲得</name>
+        <t indent="0" pn="section-2.2-1">EGPINITFILEには、信頼できるEGP近隣ゲートウェイのアドレスが列挙されており、初期化時に読み取られます。完全なインターネットの経路情報を提供するのはコアゲートウェイだけなので、これらは通常コアゲートウェイです。執筆時点では、EGPをサポートするコアゲートウェイは、ARPANET上にCSS-GATEWAY、ISI-GATEWAY、PURDUE-CS-GWの3つ、MILNET上にBBN-MINET-A-GWとAERONET-GWの2つがありました。</t>
+        <t indent="0" pn="section-2.2-2">EGPINITFILEには、これらのゲートウェイのうち同時に獲得すべき最大数も含まれています。通常、これは1つだけであると想定されます。このゲートウェイがダウンしたと宣言された場合、現在の経路がタイムアウトしないよう十分間に合うように、リスト上の別のゲートウェイが自動的に獲得されます。</t>
+        <t indent="0" pn="section-2.2-3">ゲートウェイは、信頼できるリストにある近隣からの獲得だけを受け付け、すでに最大の割り当て数まで獲得している場合は受け付けません。これにより、信頼できない可能性のある送信元からのUpdateが受け付けられることを防ぎます。</t>
+        <t indent="0" pn="section-2.2-4">すべてのコアゲートウェイがEGPを実行しているわけではないので、信頼できるリストにはないが、Updateメッセージを介して間接的に知ったコアゲートウェイを獲得する機能は含まれていません。</t>
+        <t indent="0" pn="section-2.2-5">新しい獲得のRequestは、EGPINITFILEに現れる順に近隣に送信されます。一度に送信される新しいRequestは、これから獲得すべき近隣の最大数を超えません。未完了のRequestは、いくつあっても、それぞれ32秒間隔で最大5回まで再送され、その時点で獲得の再送間隔は4分に増やされます。近隣の最大数を獲得すると、未完了のRequestがある未獲得の近隣にはCeaseが送信されます。このアプローチは、近隣が最初に応答しない場合の速い応答と、近隣がConfirmを送信した後、それが受信される前にその近隣がCeaseされる可能性を最小限にしたいという要望との間の妥協点となります。指定された最大数の近隣を獲得できない場合、未獲得のすべての近隣にRequestが無期限に再送されます。</t>
+      </section>
+      <section anchor="hello-and-poll-intervals" numbered="true" removeInRFC="false" toc="include" pn="section-2.3">
+        <name slugifiedName="name-hello-and-poll-intervals">HelloとPollの間隔</name>
+        <t indent="0" pn="section-2.3-1">RequestメッセージとConfirmメッセージには、HelloとPollの間隔の最小値が含まれます。このゲートウェイとコアゲートウェイが通知する最小値は、現在それぞれ30秒と120秒です。</t>
+        <t indent="0" pn="section-2.3-2">受信した間隔は、無意味な値に対処するために上限と照合されます。上限は現在それぞれ120秒と480秒に設定されています。上限を超えた場合、その近隣は不良とみなされ、1時間はそれ以上のRequestを送信しません。これにより、不要なネットワークトラフィックを過剰に発生させることなく、相手のゲートウェイで状況を修正し、このゲートウェイから通常の動作を自動的に再開できます。</t>
+        <t indent="0" pn="section-2.3-3">実際のHelloとPollの間隔は、まず、このゲートウェイとピアが通知した間隔の最大値を選ぶことで決まります。次に、ネットワーク遅延の変動の可能性を考慮してHello間隔に2秒のマージンを加え、Poll間隔をHello間隔の次の整数倍に増やします。その結果、Hello間隔は32秒、Poll間隔は128秒になります。</t>
+        <t indent="0" pn="section-2.3-4">PollへのレスポンスとしてUpdateを受信しなかった場合、次に予定されているHelloの代わりに、最大1回の再ポーリング（同じシーケンス番号）を送信します。</t>
+      </section>
+      <section anchor="neighbor-cease" numbered="true" removeInRFC="false" toc="include" pn="section-2.4">
+        <name slugifiedName="name-neighbor-cease">近隣の停止</name>
+        <t indent="0" pn="section-2.4-1">EGPプロセスにKillコマンドでSIGTERMシグナルが送られると、獲得済みのすべての近隣にCease（going down）コマンドが送信されます。CeaseはHello間隔で最大3回再送されます。すべての近隣がCease-ackで応答するか、3回の再送されたCeaseを送信されると、プロセスは終了します。</t>
+      </section>
+      <section anchor="neighbor-reachability" numbered="true" removeInRFC="false" toc="include" pn="section-2.5">
+        <name slugifiedName="name-neighbor-reachability">近隣到達可能性</name>
+        <t indent="0" pn="section-2.5-1">能動的な到達可能性の判定だけが実装されています。これは、後述の小さな相違点を除き、<xref target="Mills84a" format="default" sectionFormat="of" derivedContent="Mills 84a"/>で推奨されているとおりに行われます。</t>
+        <t indent="0" pn="section-2.5-2">レスポンスのシフトレジスターが保守されます。PollコマンドまたはHelloコマンドを送信するたびに、シフトレジスターに0がシフトインされます。正しいシーケンス番号でレスポンス（I-H-U、Update、またはError）を受信すると、その0は1に置き換えられます。新しいコマンドを送信する前に毎回、シフトレジスターの最新の4つのエントリーを調べて到達可能性を判定します。近隣が到達可能であり、受信したレスポンスが1以下の場合、その近隣は到達不能とみなされます。近隣が到達不能とみなされていて、3以上のレスポンスを受信した場合、その近隣は到達可能とみなされるようになります。</t>
+        <t indent="0" pn="section-2.5-3">近隣は獲得直後に到達可能とみなされます。これは、コアゲートウェイから（コアゲートウェイがこのゲートウェイを到達可能とみなした後に）受信した最初のポーリングに、Updateで応答するためです。Pollは、近隣が到達可能とみなされており、かつその近隣が直前のHello、I-H-U、Pollメッセージでこのゲートウェイを到達不能とみなしていると通知していない場合にだけ送信されます。これにより、ダウンからアップへの遷移の後に最初のPollが破棄されることを防ぎます。Pollは到達可能性の判定に使われるので、これは重要です。獲得後、最初のPollを送信する前に、少なくとも1つのメッセージを受信しなければなりません。これは、ピアがこのゲートウェイをダウンとみなしていないことを確かめるためです。通常、このためには最初のポーリングの前に少なくとも1つのHelloを送信する必要があります。この段落の説明は<xref target="Mills84a" format="default" sectionFormat="of" derivedContent="Mills 84a"/>とは異なります。<xref target="Mills84a" format="default" sectionFormat="of" derivedContent="Mills 84a"/>では、ピアは獲得後にダウンとみなし、ピアがアップとみなされたらすぐにPollを送信してもよいとしています。これは<xref target="Mills84a" format="default" sectionFormat="of" derivedContent="Mills 84a"/>の推奨事項からの唯一の大きな逸脱です。</t>
+        <t indent="0" pn="section-2.5-4">到達不能とみなされているピアから受信したPollには、Errorレスポンスが送信されます。これにより、そのピアの到達可能性の判定が正しく進むようになります。この動作は<xref target="Mills84a" format="default" sectionFormat="of" derivedContent="Mills 84a"/>の中ではオプションです。</t>
+        <t indent="0" pn="section-2.5-5">近隣が到達不能になると、それをゲートウェイとして使用しているすべての経路がルーティングテーブルから削除されます。既知の未獲得の近隣がある場合、到達不能なゲートウェイはCeaseされ、新しい近隣の獲得が試みられます。既知の近隣がすべて獲得済みの場合、到達可能性の判定を30分間（<xref target="Mills84a" format="default" sectionFormat="of" derivedContent="Mills 84a"/>では60分を提案しています）続け、その後、到達不能な近隣はCeaseされ、4分ごとに再獲得が試みられます。これは不要なネットワークトラフィックを減らすことを目的としています。</t>
+        <t indent="0" pn="section-2.5-6">3回連続したポーリングで有効なUpdateレスポンスを受信しなかった場合、その近隣はCeaseされ、代わりの近隣を獲得するか、4分後に再獲得が試みられます。この規定は、近隣が誤った形式のUpdateデータを送信している場合に備えて設けられています。この状況は、テスト中に一度実際に発生しました。</t>
+      </section>
+      <section anchor="sequence-numbers" numbered="true" removeInRFC="false" toc="include" pn="section-2.6">
+        <name slugifiedName="name-sequence-numbers">シーケンス番号</name>
+        <t indent="0" pn="section-2.6-1">シーケンス番号は、<xref target="Mills84a" format="default" sectionFormat="of" derivedContent="Mills 84a"/>で推奨されているとおりに管理されます。近隣ごとに、送信と受信のシーケンス番号を1つずつ保守します。送信シーケンス番号は0に初期化され、新しいPoll（再ポーリングではない）を送信する前に毎回インクリメントされ、それ以外のときにはインクリメントされません。送信シーケンス番号はすべてのコマンドで使用されます。受信シーケンス番号は、近隣から最後に受信したRequest、Hello、またはPollコマンドのシーケンス番号をコピーすることで保守されます。このシーケンス番号は、送信するUpdateで使用されます。すべてのレスポンス（Errorレスポンスを含む）は、直前に受信したメッセージのシーケンス番号を返します。</t>
+      </section>
+      <section anchor="treatment-of-excess-commands" numbered="true" removeInRFC="false" toc="include" pn="section-2.7">
+        <name slugifiedName="name-treatment-of-excess-commands">過剰なコマンドの扱い</name>
+        <t indent="0" pn="section-2.7-1">任意の8分間に近隣から20を超えるコマンドを受信した場合、その近隣は不良とみなされ、Ceaseされ、1時間は再獲得が禁止されます。</t>
+        <t indent="0" pn="section-2.7-2">ポーリング間隔が経過する前（ネットワーク遅延の変動に対する4秒のマージンを差し引く）に受信した再ポーリング（同じシーケンス番号）は、最大1回だけUpdateで応答され、それ以外にはErrorレスポンスが送信されます。再ポーリングへのレスポンスとしてUpdateを送信する場合、unsolicitedビットはセットされません。これは<xref target="Mills84a" format="default" sectionFormat="of" derivedContent="Mills 84a"/>の推奨事項とは異なります。</t>
+      </section>
+      <section anchor="inappropriate-messages" numbered="true" removeInRFC="false" toc="include" pn="section-2.8">
+        <name slugifiedName="name-inappropriate-messages">不適切なメッセージ</name>
+        <t indent="0" pn="section-2.8-1">未獲得の状態にある任意のゲートウェイ（既知か未知かを問わない）からConfirm、Hello、I-H-U、Poll、またはUpdateを受信した場合、何らかの理由で同期が失われている可能性があります。不要なネットワークトラフィックを減らすために、Cease（protocol violation）メッセージが送信されます。この動作は<xref target="Mills84a" format="default" sectionFormat="of" derivedContent="Mills 84a"/>ではオプションです。</t>
+      </section>
+      <section anchor="default-gateway" numbered="true" removeInRFC="false" toc="include" pn="section-2.9">
+        <name slugifiedName="name-default-gateway">デフォルトゲートウェイ</name>
+        <t indent="0" pn="section-2.9-1">デフォルトゲートウェイはEGPINITFILEで指定できます。デフォルト経路（Unix 4.2 BSDではネット0）は、宛先ネットワークへの特定の経路がない場合に、カーネルのパケット転送機能によって使用されます。これは、既知のすべてのEGP近隣が到達不能な場合の最後のバックアップとなります。これは、ISIの場合（セクション5.2.2）のように、利用可能なEGP近隣が1つしかない場合に特に有用です。</t>
+        <t indent="0" pn="section-2.9-2">デフォルト経路は、初期化時にインストールされ、有効なEGPのUpdateメッセージを受信した後に削除されます。デフォルト経路は、既知のすべての近隣が獲得済みであるがどれも到達可能でない場合、獲得済みかつ到達可能なEGP近隣がない間に経路がタイムアウトした場合、およびプロセスの終了前に、再インストールされます。</t>
+        <t indent="0" pn="section-2.9-3">デフォルトゲートウェイはEGPを介して得られる以上の経路情報を知らないので、有効なEGPのUpdateメッセージを受信した後にデフォルト経路は削除されます。削除しなかった場合、Unix 4.2の転送戦略のもとでは、到達不能なネット宛てのすべてのトラフィックがデフォルトゲートウェイに送られてしまいます。</t>
+        <t indent="0" pn="section-2.9-4">通常、デフォルトゲートウェイは、すべてのEGPゲートウェイが同時にダウンした場合に備えたもう1つのバックアップとなるように、既知のEGP近隣ゲートウェイ以外の、完全なルーティングを行うコアゲートウェイに設定すべきです。</t>
+      </section>
+    </section>
+    <section anchor="testing" numbered="true" removeInRFC="false" toc="include" pn="section-3">
+      <name slugifiedName="name-testing">テスト</name>
+      <t indent="0" pn="section-3-1">テスト中に発生した、いくつかの興味深い事例を簡単に説明します。</t>
+      <t indent="0" pn="section-3-2">シーケンス番号の使い方は、実装者によって異なって解釈されていました。その結果、一部の実装はメッセージのシーケンス番号が正しくないとして拒否し、ピアのゲートウェイがダウンと宣言される結果となりました。主な問題は、仕様が文章による記述だけで書かれていたことであり、そのような記述は矛盾、曖昧さ、不完全さに陥りがちです。<xref target="Mills84a" format="default" sectionFormat="of" derivedContent="Mills 84a"/>のより形式的な仕様によって、これらの曖昧さは取り除かれました。</t>
+      <t indent="0" pn="section-3-3">近隣ゲートウェイの、共有ネット上にないインターフェイス宛てのパケットに対するレスポンスをテストしたところ、両方のゲートウェイが無効なインターフェイスを示すエラーメッセージを繰り返し交換し、ループが発生しました。問題は、両方のゲートウェイが、アドレスを確認した後、EGPメッセージの種別を確認する前にErrorレスポンスを送信していたことでした。これは、メッセージ自体がErrorレスポンスでないことが確実な場合を除いてErrorレスポンスを送信しないようにすることで修正されました。</t>
+      <t indent="0" pn="section-3-4">あるとき、コアゲートウェイのUpdateメッセージに何らかのデータエラーがあり、到達可能性の判定は問題なく行われていたにもかかわらず、Updateメッセージが拒否されていました。その結果、すべての経路がタイムアウトしました。解決策は、有効なUpdateの受信につながらなかった連続したPollの回数を数え、この回数が3に達したらEGPをCeaseして、代わりのゲートウェイの獲得を試みることでした。</t>
+      <t indent="0" pn="section-3-5">BerkeleyのMike Karelsが報告したもう1つの興味深い特異な現象は、MILNETとARPANETの間に複数のゲートウェイがあることに起因します。ARPANETの各ホストには、MILNETへのアクセスに使用するゲートウェイが割り当てられています。EGPゲートウェイがゲートウェイであると同時にホストでもある場合、EGPのUpdateメッセージが、割り当てられたものとは異なるMILNET/ARPANETゲートウェイを示すことがあります。そのホスト兼ゲートウェイが、EGPで報告されたゲートウェイを経由してルーティングされるパケットを発信すると、割り当てられたゲートウェイへのリダイレクトを受け取ります。このため、MILNETゲートウェイは、EGPで報告されたゲートウェイと割り当てられたゲートウェイの間で切り替わり続けることがあります。MILNET/ARPANETゲートウェイを経由して到達する他のネットへの経路を使用する場合にも、同様のことが起こります。</t>
+    </section>
+    <section anchor="future-enhancements" numbered="true" removeInRFC="false" toc="include" pn="section-4">
+      <name slugifiedName="name-future-enhancements">将来の拡張</name>
+      <section anchor="multiple-autonomous-systems" numbered="true" removeInRFC="false" toc="include" pn="section-4.1">
+        <name slugifiedName="name-multiple-autonomous-systems">複数の自律システム</name>
+        <t indent="0" pn="section-4.1-1">信頼できるリストから最大数のEGP近隣を獲得する現在の方法は、すべての近隣が同じASにあることを暗に前提としています。意図としては、それらはすべてコアASのメンバーです。ルーティングテーブルを更新する際、Updateはそれぞれ独立に扱われ、通知された経路がピアのASの内部か外部かは区別されません。また、ルーティングメトリックは、送信元のASを考慮せずに比較されます。</t>
+        <t indent="0" pn="section-4.1-2">コアAS以外の追加のASとEGPを行う場合、両方のASのゲートウェイが常に獲得されていることを保証するために、リスト上のすべての近隣を獲得する必要があります。信頼性のために冗長な近隣を獲得すると、その結果として不要なEGPトラフィックが過剰に発生します。より望ましいアプローチは、ASごとに、信頼できるEGPゲートウェイのリストと獲得する最大数を別々に持つことでしょう。所有するASから受信した情報を優先できるように、ルーティングエントリーには送信元のASを追加する必要があります（セクション5.1.2を参照）</t>
+      </section>
+      <section anchor="interface-monitoring" numbered="true" removeInRFC="false" toc="include" pn="section-4.2">
+        <name slugifiedName="name-interface-monitoring">インターフェイスの監視</name>
+        <t indent="0" pn="section-4.2-1">現在のところ、インターフェイスの状態は、PollへのレスポンスとしてUpdateを送信する直前にだけ確認されます。インターフェイスの状態をもっと定期的に監視し、変化を検出したときに要求されていない（unsolicited）Updateを送信することもできるでしょう。これは、EGPのポーリングによる遅い応答を改善できる領域の1つです。これは、ダイヤルイン回線で接続される可能性のあるネットワークにとって特に関心のあることです。そのようなネットワークがダイヤルインすると、関連するインターフェイスはアップとマークされますが、その変化がEGPによって伝播されるまでは、パケットを受信できません。これは要求されていないUpdateメッセージが役立つ場合の1つですが、それでも、他の非コアゲートウェイが新しい経路情報を求めてコアEGPゲートウェイをポーリングするまでの遅延が残ります。</t>
+        <t indent="0" pn="section-4.2-2">これは、当初、カーネル内のEGP実装が役立つかもしれないと考えられた場合の1つでした。しかし、カーネルは現在のところインターフェイスの状態の変化を割り込みで通知しないので、新しい機能を組み込む必要があります。そうするのであれば、インターフェイスの状態が変化したときにユーザーレベルのシグナルを提供するのも同じくらい簡単かもしれません。</t>
+      </section>
+      <section anchor="network-level-status-information" numbered="true" removeInRFC="false" toc="include" pn="section-4.3">
+        <name slugifiedName="name-network-level-status-information">ネットワークレベルの状態情報</name>
+        <t indent="0" pn="section-4.3-1">現在のところ、IMPのDestination Unreachableメッセージのようなネットワークレベルの状態報告は、EGP近隣や他の近隣ゲートウェイの到達可能性の変化を検出するためには使われていません。変化への応答時間を改善するために、この情報を使用すべきです。</t>
+      </section>
+      <section anchor="interior-gateway-protocol-interface" numbered="true" removeInRFC="false" toc="include" pn="section-4.4">
+        <name slugifiedName="name-interior-gateway-protocol-interface">Interior Gateway Protocolとのインターフェイス</name>
+        <t indent="0" pn="section-4.4-1">現在のところ、ASの内部にある経路情報はすべて静的であり、初期化ファイルから読み取られます。内部の経路管理機能は、動的な内部経路の更新のためにIGPと比較的簡単にインターフェイスできるように書かれています。これは、外部ルーティングテーブルと内部ルーティングテーブルを分離していることによって容易になっています。</t>
+        <t indent="0" pn="section-4.4-2">静的な内部ルーティングと動的な内部ルーティングのどちらを行う場合でも、送信するEGPのUpdateは、rt_NRnets()によって内部ルーティングテーブルから正しく準備されます。内部経路の検索、追加、変更、削除を行う関数として、それぞれrt_int_lookup()、rt_add()、rt_change()、rt_delete()も用意されています。</t>
+        <t indent="0" pn="section-4.4-3">IGPと現在のデータ構造との相互作用には、基本的に3つの機能が関係します。すなわち、rt_NRupdate()と同様の関数を使用した内部ルーティングテーブルの更新、rt_NRnets()と同様の方法による送信用の内部の更新の準備、およびrt_time()と同様の方法による内部経路のタイムアウトです。</t>
+      </section>
+    </section>
+    <section anchor="topology-issues" numbered="true" removeInRFC="false" toc="include" pn="section-5">
+      <name slugifiedName="name-topology-issues">トポロジーの問題</name>
+      <section anchor="topology-restrictions-and-routing-loops" numbered="true" removeInRFC="false" toc="include" pn="section-5.1">
+        <name slugifiedName="name-topology-restrictions-and-routing-loops">トポロジーの制限とルーティングループ</name>
+        <section anchor="background" numbered="true" removeInRFC="false" toc="include" pn="section-5.1.1">
+          <name slugifiedName="name-background">背景</name>
+          <t indent="0" pn="section-5.1.1-1">EGPはルーティングアルゴリズムではありません。EGPは、ルーティングアルゴリズムが必要とする可能性の高い経路情報を外部の近隣同士が交換できるようにするだけです。トポロジーに閉路が存在する場合、EGPはルーティングループを防ぐのに十分な情報を渡しません<xref target="Rosen82" format="default" sectionFormat="of" derivedContent="Rosen 82"/>。</t>
+          <t indent="0" pn="section-5.1.1-2">ルーティングループは、2つのゲートウェイが、互いを経由して3つ目のゲートウェイに到達する代替経路があると考えている場合に発生する可能性があります。3つ目のゲートウェイがダウンすると、2つのゲートウェイは最終的に互いを指し合い、ルーティングループを形成します。現在のコアシステム内では、ループは「無限大」（ゲートウェイのホップ数で表したインターネットの直径）まで数えることによって解消されます。変化が起こるとすぐにルーティングの更新が送信されるため、GGPは変化をかなり速く伝播するので、これは（通常は）満足に機能します。また、インターネットの直径はかなり小さく（5）、共通の距離メトリックであるホップ数が使用されています。しかし、これは将来変更される予定です。</t>
+          <t indent="0" pn="section-5.1.1-3">EGPでは、変化はゆっくりと伝播します。要求されていない（unsolicited）NRメッセージを1つ送信することはできますが、それが他のゲートウェイにそのまま中継されるとは限らず、他のゲートウェイはその変化を間接的に知らなければなりません。また、異なるASの距離メトリックは互いにまったく独立しているので、無限大まで数えるために使うことはできません。</t>
+          <t indent="0" pn="section-5.1.1-4">当初の提案は、ASのトポロジーを木構造に制限し、代替のASを経由する複数の経路が存在しないようにすることで、ルーティングループを防ぐというものでした。同じAS内の複数の経路は許可されます。ループを制御するのは内部ルーティング戦略の責任だからです。</t>
+          <t indent="0" pn="section-5.1.1-5"><xref target="Mills84b" format="default" sectionFormat="of" derivedContent="Mills 84b"/>は、木構造のトポロジーの制限があっても、「コアシステム内で一時的なループが時折形成され、この情報が他のシステムに漏れ出す可能性があると想定しなければならない。ただし、これらのループは長くは続かず、コアシステム自体の中で短時間のうちに解消されると予想される。したがって、非コアシステム間のループは、コアシステムからループの痕跡がすべて除去された後に他のシステムに送信される最初のUpdateメッセージまで、または到達可能性の情報がテーブルから期限切れで消えるまでの、どちらか早いほうまで存続し得る」と指摘しています。</t>
+          <t indent="0" pn="section-5.1.1-6">初期の単純なスタブEGPシステムでは、木構造のトポロジーの制限を満たすことができました。しかし、長期的には、これでは十分な堅牢性が得られません。</t>
+          <t indent="0" pn="section-5.1.1-7"><xref target="Mills83" format="default" sectionFormat="of" derivedContent="Mills 83"/>は、単一の「コア」ASを必要とせずに、トポロジーの制限が常に満たされるようにASが動的に自身を再構成する手順を提案しました。1つのASが共有ネットを所有し、その近隣のASは所有者とだけEGPを行います。所有者は、現在コアシステムが行っているように、そのような情報を間接的に中継します。所有するASが木構造のトポロジーの根に最も近いと定義すれば、どのような無秩序な相互接続も、適切な木構造のルーティングトポロジーを自ら形成できます。ここでルーティングトポロジーとは、ルーティングの更新で通知されるトポロジーを意味します。他にも物理的な接続があるかもしれませんが、それらが通知されなければルーティングには使われません。各ASは、自身の共有ネットのいずれかを所有する最大1つのASとEGPを行うことができます。他のASが所有するどのネット上でもEGPを行っていないASは、部分木の根です。そのASは、自身の共有ネットのいずれかを所有する他の1つのASとだけEGPを行うことができます。この「接続」によって2つの部分木が1つの部分木に結合され、全体のトポロジーは引き続き木になります。2つの異なるASが同じネットに到達できると報告するので、トポロジーの違反を判定できます。</t>
+          <t indent="0" pn="section-5.1.1-8">このような動的な木では、優先リンクとバックアップリンクがある場合があります。そのような場合、サービスが回復したときにルーティングを優先リンクに戻せるように、障害が発生したリンクを監視する必要があります。</t>
+          <t indent="0" pn="section-5.1.1-9">考慮すべきもう1つの側面は、ルーティングループを検出し、それを解消できる可能性です。これには、パケットの生存時間（TTL）の満了を利用できるでしょう。そのようなループが疑われる場合、ICMPエコーのような診断用パケットを疑わしい経路に送信して、それがループであるかどうかを確認できます。ループが検出された場合、パケットを転送した後にその経路を削除するよう各ゲートウェイに指示する特別なルーティングパケットを、その経路に送信できます。新しい経路情報の受け入れは、ホールドダウン期間の間、遅らせる必要があるかもしれません。このアプローチでは、TTLの初期値を適切に選択する必要があります。しかし、多くのホストはそうしていません。</t>
+        </section>
+        <section anchor="current-policy" numbered="true" removeInRFC="false" toc="include" pn="section-5.1.2">
+          <name slugifiedName="name-current-policy">現在の方針</name>
+          <t indent="0" pn="section-5.1.2-1">ネットワークの相互接続が増加する一般的な傾向と、ARPANET、WBNET（広帯域衛星ネットワーク）、公衆データネットワークなどの代替の長距離ネットワークが利用可能であることを考慮すると、木構造のトポロジーの制限は一般に受け入れられません。現在は、より制限の緩いトポロジーが推奨されています。以下は<xref target="Mills84b" format="default" sectionFormat="of" derivedContent="Mills 84b"/>からの引用です。</t>
+          <t indent="0" pn="section-5.1.2-2">EGPのトポロジーモデル：</t>
+          <ul spacing="normal" bare="false" empty="false" indent="3" pn="section-5.1.2-3">
+            <li pn="section-5.1.2-3.1">自律システムは、ネットワークによって接続されたゲートウェイの集合から構成されます。システム内の各ゲートウェイは、そのシステム内の他のすべてのゲートウェイから、そのシステム内のゲートウェイだけを含む経路で到達可能でなければなりません。</li>
+            <li pn="section-5.1.2-3.2">システム内のゲートウェイは、EGP自体が実行される経路が第3のシステムのゲートウェイを含まない限り、他の任意のシステムのゲートウェイとEGPを実行できます。</li>
+            <li pn="section-5.1.2-3.3">「コアシステム」は、自身以外のシステムについての到達可能性の情報を配布することが許されている唯一のシステムであるという点で、他のシステムと区別されます。</li>
+            <li pn="section-5.1.2-3.4">すべてのシステムの少なくとも1つのゲートウェイは、コアシステムのゲートウェイと共通のネットを持たなければなりません。</li>
+            <li pn="section-5.1.2-3.5">上記で暗に示されたもの以外に、トポロジーや接続性の制限はありません。</li>
+          </ul>
+          <t indent="0" pn="section-5.1.2-4">ゲートウェイは、自身の構成（直接接続されたネット）、以下ではSと呼ぶ自身のシステムのIGP（内部ネット）、およびEGP（近隣システムの内部ネットと外部ネット）から得られる情報を使用して、ルーティングテーブルを構築します。特定のネットNについて矛盾が発生した場合、それは次のように解決されます。</t>
+          <ul spacing="normal" bare="false" empty="false" indent="3" pn="section-5.1.2-5">
+            <li pn="section-5.1.2-5.1">Nがゲートウェイに直接接続されている場合、NについてのすべてのIGPとEGPの報告は無視されます。</li>
+            <li pn="section-5.1.2-5.2">NがIGPによってSの内部として報告され、EGPによって別のシステムの内部または外部として報告された場合、IGPの報告が優先されます。</li>
+            <li pn="section-5.1.2-5.3">NがEGPによって、あるシステムの内部として報告され、別のシステムの外部として報告された場合、内部としての報告が優先されます。</li>
+            <li pn="section-5.1.2-5.4">NがEGPを使用する同じシステムの2つ以上のゲートウェイによって内部として報告された場合、最小のホップ数を指定している報告が優先されます。</li>
+            <li pn="section-5.1.2-5.5">その他のすべての場合は、最も新しく受信した報告が優先されます。</li>
+          </ul>
+          <t indent="0" pn="section-5.1.2-6">古い情報は期限切れによってテーブルから消えていきます。</t>
+          <t indent="0" pn="section-5.1.2-7">この暫定モデルは、許容できる程度の自己組織化を提供します。システム間で一時的なルーティングループが発生する可能性がありますが、それらは最終的に、古い到達可能性の情報が期限切れでテーブルから消えることによって解消されます。一時的なコアシステムのループによって一時的なループが発生し得ることを考えると、複数のシステムにホーミングされたローカルネットの場合に発生し得る追加のループによって、リスクが大幅に増加することはないように思われます。</t>
+        </section>
+      </section>
+      <section anchor="present-isi-configuration" numbered="true" removeInRFC="false" toc="include" pn="section-5.2">
+        <name slugifiedName="name-present-isi-configuration">現在のISIの構成</name>
+        <t indent="0" pn="section-5.2-1">ISIのネットワーク構成を簡略化したものを図5-1に示します。ISI-Hobgoblinは、ARPANETとISI-NETの間のコアのISI-Gatewayに対して、バックアップゲートウェイの機能を提供できます。ISI-HobgoblinはBerkeley Unix 4.2を実行するVAX 11/750です。この報告書で説明しているEGP実装はISI-Hobgoblin上で実行されています。</t>
+        <t indent="0" pn="section-5.2-2">ISI-Trollは、University of California at Irvineのネットワーク（UCI-ICS）への分割ゲートウェイの一部です。論理的なゲートウェイ全体は、ISI-Troll、9600ボーのリンク、およびUCI-750Aから構成されます<xref target="Rose84" format="default" sectionFormat="of" derivedContent="Rose 84"/>。ISI-TrollはBerkeley Unix 4.1aを実行しているため、EGPプログラムを実行できません。したがって、これは非ルーティングゲートウェイです。UCI-ICSネットの存在は、ISI-HobgoblinによってコアASに通知されなければなりません。これは、EGPINITFILEに適切なエントリーを含めることで実現できます。</t>
+        <t indent="0" pn="section-5.2-3">ISI-Trollを含むISI-NET上のホストは、UCI-ICSとISI-NET以外のすべてのネットワークについて、ISI-Gatewayを最初のホップとして示す静的な経路エントリーを持っています。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-5.2-4"><![CDATA[
+          -------------------------------------------------
+         /                                                 \
+        /                      ARPANET                      \
+        \                        10                         /
+         \                                                 /
+          -------------------------------------------------
+             |                    |                    |
+             |                    |                    |
+             |                    |                    |
+      +-------------+      +-------------+      +---------------+
+      | ISI-PNG11   |      |             |      |               |
+      | Arpanet     |      | ISI-GATEWAY |      | ISI-HOBGOBLIN |
+      | Address     |      |             |      |   Vax 11/750  |
+      | logical     |      |  Core EGP   |      |   Unix 4.2    |
+      | multiplexer |      |             |      |               |
+      +-------------+      +-------------+      +---------------+
+             |                    |                    |
+             |                    |                    |
+             |                    |                    |
+      ---------------          ----------------------------
+     /               \        /                            \
+    / 3 Mb/s Ethernet \      /           ISI-NET            \
+    \     net 10      /      \            128.9             /
+     \               /        \                            /
+      ---------------          ----------------------------
+                                      |
+                                      |
+                                      |
+                               +--------------+
+                               |  ISI-TROLL   |
+                               |  Vax 11/750  |
+                               |  Unix 4.1a   |
+                               |  Non-routing |
+                               |      |       |
+                               |      | 9600  |   ISI-TROLL, UCI-750A
+                               |      | baud  |   and the link form a
+                               |      | link  |   single logical gateway
+                               |      |       |
+                               |  UCI-750A    |
+                               |  Vax 11/750  |
+                               |  Unix 4.2    |
+                               +--------------+
+                                      |
+                                      |
+                                      |
+                            ----------------------
+                           /                      \
+                          /        UCI-ICS         \
+                          \        192.5.19        /
+                           \                      /
+                            ----------------------
+]]></artwork>
+        <t indent="0" pn="section-5.2-5">図5-1：ISIのネットワーク構成（簡略化）</t>
+        <t indent="0" pn="section-5.2-6">EGPは、ARPANET経由とISI-NET経由のどちらでも、ISI-Gatewayと行うことができます。</t>
+        <section anchor="egp-across-arpanet" numbered="true" removeInRFC="false" toc="include" pn="section-5.2.1">
+          <name slugifiedName="name-egp-across-arpanet">ARPANET経由のEGP</name>
+          <t indent="0" pn="section-5.2.1-1">ISI-Hobgoblinは、ARPANET経由でISI-Gatewayに、ひいてはコアシステムに、ISI-NETとUCI-ICSに到達できることを通知します。</t>
+          <t indent="0" pn="section-5.2.1-2">ISIの外部のASからのUCI-ICS宛てのパケットは、ISI-Gateway、ISI-Hobgoblin、ISI-Trollを経由してルーティングされます。ISI-Gateway（または他のコアEGPゲートウェイ）を経由する余分なホップが生じるのは、現在のところ、コアゲートウェイが間接的な近隣の外部ゲートウェイのアドレスをIGPメッセージ（Gateway-to-Gateway Protocol）で中継しないためです。UCI-ICSから発信される外部のAS宛てのパケットは、ISI-TrollとISI-Gatewayを経由してルーティングされます。したがって、受信するパケットと送信するパケットの経路は異なります。</t>
+          <t indent="0" pn="section-5.2.1-3">ISI-Hobgoblinからホストとして発信される外部のAS宛てのパケットは、ARPANET上の適切なゲートウェイを経由してルーティングされます。</t>
+          <t indent="0" pn="section-5.2.1-4">UCI-ICSが外部のASと通信できるのは、ISI-Troll、ISI-Hobgoblin、ISI-Gatewayがすべて稼働している場合だけです。ISI-TrollがISI-GatewayではなくISI-Hobgoblinを経由してパケットをルーティングすれば、ISI-Gatewayへの依存をなくすことができます。しかし、ISI-Hobgoblinは主にホストであってゲートウェイではないので、可能な場合はISI-Gatewayがパケットをルーティングすることが望ましいです。</t>
+          <t indent="0" pn="section-5.2.1-5">ISI-Hobgoblinは、ISI-Gatewayがダウンした場合に代わりのコアEGPピアに自動的に切り替えることができるので、ISI-Gatewayに対してバックアップゲートウェイの機能を提供できます。ISI-Hobgoblinは通常、ISI-NETに到達できることをコアシステムに通知していますが、コアはISI-Gatewayを経由する自身の内部経路を優先して使用します。ISI-NET上のホストが送信するパケットを正しくルーティングするには、静的なゲートウェイのエントリーをISI-GatewayからISI-Hobgoblinに変更する必要があります。現在のところ、これは手作業で行わなければなりません。これは、ISI-Gatewayが長期間ダウンする場合にだけ適切でしょう。</t>
+        </section>
+        <section anchor="egp-across-isi-net" numbered="true" removeInRFC="false" toc="include" pn="section-5.2.2">
+          <name slugifiedName="name-egp-across-isi-net">ISI-NET経由のEGP</name>
+          <t indent="0" pn="section-5.2.2-1">ISI-Hobgoblinは、ISI-NET経由でISI-Gatewayに、自身の間接的な近隣であるISI-TrollがUCI-ICSネットに到達できることを通知します。</t>
+          <t indent="0" pn="section-5.2.2-2">UCI-ICSの外部とのパケットのルーティングはすべて、両方向ともISI-Gatewayを経由し、ISI-Hobgoblinを経由するホップはありません。ISI-Hobgoblinからホストとして発信される外部のAS宛てのパケットは、両方向とも、ARPANETインターフェイスではなくISI-Gatewayを経由してルーティングされるので、ホップが1つ増えます。</t>
+          <t indent="0" pn="section-5.2.2-3">UCI-ICSが外部のASと通信できるのは、ISI-TrollとISI-Gatewayが稼働しており、かつISI-HobgoblinがUCI-ICSへの経路をISI-Gatewayに通知した場合だけです。ISI-Hobgoblinがダウンしても、ISI-gateway（および他のコアゲートウェイ）は間接的な近隣への経路をタイムアウトさせないので、通信は引き続き可能です。その後ISI-Gatewayがダウンした場合、ISI-Gatewayが復帰したときに、ISI-HobgoblinがUCI-ICSへの経路を改めて通知する必要があります。</t>
+          <t indent="0" pn="section-5.2.2-4">次の理由から、ARPANETではなくISI-NET上でEGPを行うほうが、UCI-ICSに対してより信頼性の高いサービスを提供できるはずです。ISI-Gatewayはゲートウェイとして特別に設計されていること、ISI-HobgoblinよりもISI-Gatewayのほうが稼働している時間が長いと予想されること、可能な場合は余分なルーティングのホップをなくすことが望ましいこと、そして外部の経路情報がISI-hobgoblinのダウン後も存続することです。ISI-Hobgoblinをバックアップモードで使用する場合は、新しいゲートウェイの経路をホストに手作業でインストールした後に、ARPANET経由でEGPを再開できます。したがって、望ましい運用モードとしてISI-NET経由のEGPが選ばれました。</t>
+        </section>
+        <section anchor="potential-routing-loop" numbered="true" removeInRFC="false" toc="include" pn="section-5.2.3">
+          <name slugifiedName="name-potential-routing-loop">潜在的なルーティングループ</name>
+          <t indent="0" pn="section-5.2.3-1">ISI-GatewayとISI-Hobgoblinの両方がARPANETとISI-NETの間の経路を提供しているので、潜在的なルーティングループがあります。実際、このトポロジーは当初の木構造の制限に違反しています。ISI-HobgoblinがISI-NETとARPANETの両方で同時にISI-GatewayとEGPを行わない限り、ゲートウェイが代替経路について知るのは、EGPを行っている共有ネットワークからだけであり、もう一方のネットワークから知ることはありません。したがって、ループは発生し得ません。たとえば、EGPがISI-NET上で行われている場合、ISI-GatewayとISI-Hobgoblinはどちらも、ISI-NETからARPANETへの、互いを経由する代替経路については知っていますが、ARPANETからISI-NETにアクセスできるARPANET上のゲートウェイのアドレスについては知りません。したがって、両者の間でパケットをループさせてルーティングできるだけの経路データを持っていません。</t>
+        </section>
+      </section>
+      <section anchor="possible-future-configuration" numbered="true" removeInRFC="false" toc="include" pn="section-5.3">
+        <name slugifiedName="name-possible-future-configuration">将来考えられる構成</name>
+        <section anchor="gateway-to-uci-ics" numbered="true" removeInRFC="false" toc="include" pn="section-5.3.1">
+          <name slugifiedName="name-gateway-to-uci-ics">UCI-ICSへのゲートウェイ</name>
+          <t indent="0" pn="section-5.3.1-1">UCI-ICSのインターフェイスをISI-TrollからISI-Hobgoblinに移すことで、UCI-ICSに提供するサービスの信頼性と性能を向上できます。接続に必要なのがISI-HobgoblinとそのARPANETインターフェイスが稼働していることだけになるので信頼性が向上し、余分なゲートウェイのホップがなくなるので性能が向上します。</t>
+          <t indent="0" pn="section-5.3.1-2">これにより、ARPANET経由でEGPを行えるようにもなり、EGPを実行している代替のコアゲートウェイにアクセスできるようになります。これにより、常に確実にEGP近隣を獲得できる可能性が高まります。また、ISI-Hobgoblinからホストとして発信される外部ネットワーク宛てのパケットについて、ISI-Gatewayを経由する余分なホップもなくなります。</t>
+          <t indent="0" pn="section-5.3.1-3">この構成の変更は将来のどこかの時点で行われる予定です。当初これを行わなかったのは、ISI-Hobgoblinが実験的なものであり、ISI-Trollよりも頻繁にダウンしていたためです。</t>
+        </section>
+        <section anchor="dynamic-switch-to-backup-gateway" numbered="true" removeInRFC="false" toc="include" pn="section-5.3.2">
+          <name slugifiedName="name-dynamic-switch-to-backup-gateway">バックアップゲートウェイへの動的な切り替え</name>
+          <t indent="0" pn="section-5.3.2-1">セクション5.2.1では、ISI-HobgoblinがARPANETとISI-NETの間でISI-Gatewayに対してバックアップゲートウェイの機能を提供できることを述べました。このようなバックアップゲートウェイは、信頼性を高めるための一般的なアプローチになり得ます。</t>
+          <t indent="0" pn="section-5.3.2-2">現在のところ、バックアップゲートウェイへの切り替えには、ISI-NET上のホストに新しいゲートウェイの経路を手作業で入力する必要があります。このセクションでは、プライマリーゲートウェイがダウンしたときに、この切り替えを動的に実現するための方法の案を説明します。</t>
+          <t indent="0" pn="section-5.3.2-3">目的は、プライマリーゲートウェイがダウンしたことを検出し、追加のネットワークトラフィックを最小限に抑えて、ローカルネットワーク上のすべてのホストをバックアップゲートウェイに切り替えられるようにすることです。プライマリーゲートウェイが再び稼働したら、ホストはプライマリーゲートウェイに戻るべきです。</t>
+          <t indent="0" pn="section-5.3.2-4">提案する方法は、バックアップゲートウェイだけがプライマリーゲートウェイの状態を監視し、変化があったときにバックアップゲートウェイがすべてのホストに新しいゲートウェイのアドレスを通知するというものです。</t>
+          <section anchor="usual-operation" numbered="true" removeInRFC="false" toc="include" pn="section-5.3.2.1">
+            <name slugifiedName="name-usual-operation">通常の動作</name>
+            <t indent="0" pn="section-5.3.2.1-1">バックアップゲートウェイは、ICMPエコーのような到達可能性プローブメッセージを30秒ごとにプライマリーゲートウェイに送信するプロセスを実行し、EGPと同様にそのレスポンスを使用して到達可能性を判定します。プライマリーゲートウェイがダウンした場合、バックアップゲートウェイのアドレスを示す「ゲートウェイアドレスメッセージ」がすべてのホストにブロードキャスト（できればマルチキャスト）されます。プライマリーゲートウェイが稼働したときには、プライマリーゲートウェイのアドレスを示す別のゲートウェイメッセージがブロードキャストされます。確認応答やホストのアドレスについての知識を不要にするために、これらのブロードキャストは30秒間隔で4回行うべきです。</t>
+            <t indent="0" pn="section-5.3.2.1-2">各ホストは、ゲートウェイアドレスメッセージを待ち受けるプロセスを実行します。異なるゲートウェイが通知された場合、ホストはデフォルトゲートウェイのエントリーを新しいアドレスに変更します。</t>
+          </section>
+          <section anchor="host-initialization" numbered="true" removeInRFC="false" toc="include" pn="section-5.3.2.2">
+            <name slugifiedName="name-host-initialization">ホストの初期化</name>
+            <t indent="0" pn="section-5.3.2.2-1">ホストが起動したときにプライマリーゲートウェイがダウンしている可能性があるので、ホストは、バックアップゲートウェイを使うべきであることを判定できる必要があります。ホストは、プライマリーゲートウェイとバックアップゲートウェイのアドレスを静的な初期化ファイルから読み取ることができます。次に、ホストはデフォルトゲートウェイをプライマリーゲートウェイに設定し、現在のゲートウェイのアドレスを要求する「ゲートウェイリクエストメッセージ」をバックアップゲートウェイに送信します。バックアップゲートウェイはゲートウェイアドレスメッセージで応答します。レスポンスを受信しなかった場合、ゲートウェイリクエストを30秒間隔で3回再送すべきです。それでもレスポンスを受信しなかった場合、バックアップゲートウェイはダウンしているとみなし、プライマリーゲートウェイをデフォルトのまま維持できます。</t>
+            <t indent="0" pn="section-5.3.2.2-2">バックアップゲートウェイは、起動するたびにゲートウェイアドレスメッセージをブロードキャストします。</t>
+            <t indent="0" pn="section-5.3.2.2-3">あるいは、ゲートウェイだけが応答するブロードキャスト（またはマルチキャスト）のゲートウェイリクエストメッセージを定義することもできます。今後のリクエストをブロードキャストしなくても済むように、バックアップのゲートウェイアドレスメッセージは、それがバックアップゲートウェイであることを示す必要があります。この場合も、3回の再送を使用すべきです。ただし、プライマリーゲートウェイも、起動するたびに自身のアドレスをブロードキャストする必要があります。</t>
+          </section>
+          <section anchor="when-both-the-primary-and-backup-are-down" numbered="true" removeInRFC="false" toc="include" pn="section-5.3.2.3">
+            <name slugifiedName="name-when-both-the-primary-and-backup-are-down">プライマリーとバックアップの両方がダウンしているとき</name>
+            <t indent="0" pn="section-5.3.2.3-1">プライマリーゲートウェイがダウンしていて、バックアップゲートウェイが自身がダウンしようとしていることを知っている場合、プライマリーゲートウェイが先に起動する場合に備えて、バックアップゲートウェイはプライマリーゲートウェイを示すゲートウェイアドレスメッセージをブロードキャストすべきです。</t>
+            <t indent="0" pn="section-5.3.2.3-2">しかし、バックアップゲートウェイが予告なしにダウンし、それより先にプライマリーゲートウェイが起動する可能性もあります。プライマリーゲートウェイが起動時にゲートウェイアドレスメッセージをブロードキャストするなら、問題はありません。そうでない場合、ホストは、バックアップゲートウェイを使用している間、10分ごとにゲートウェイリクエストメッセージを送信すべきです。レスポンスを受信しなかった場合は、30秒間隔で3回再送すべきです。それでもレスポンスがなければ、バックアップゲートウェイはダウンしているとみなして、プライマリーゲートウェイに戻すべきです。</t>
+            <t indent="0" pn="section-5.3.2.3-3">したがって、ホストが定期的にメッセージを送信する必要があるのは、プライマリーゲートウェイが起動時にゲートウェイアドレスメッセージを送信せず、かつバックアップゲートウェイが使用されている場合だけです。ISIの場合のように、プライマリーゲートウェイが別の組織によって管理されていて、実験的な機能を手軽に追加できない場合もあります。</t>
+          </section>
+          <section anchor="unix-4-2-bsd" numbered="true" removeInRFC="false" toc="include" pn="section-5.3.2.4">
+            <name slugifiedName="name-unix-4-2-bsd">Unix 4.2 BSD</name>
+            <t indent="0" pn="section-5.3.2.4-1">上記の難点の1つは、インターネットのブロードキャストアドレスやマルチキャストアドレスを指定する標準的な方法がないことです。参加しているものだけがメッセージを処理すればよいので、マルチキャストアドレス指定のほうが望ましいです（ハードウェアでマルチキャストを検出するインターフェイスが利用可能です）。Unix 4.2 BSDの場合、ローカルアドレスが0のインターネットアドレスがインターネットのブロードキャストアドレスとみなされます。しかし、インターネットのアドレス指定の一般的な方針では、ブロードキャスト機能を示すにはすべて1の値を使用します。</t>
+            <t indent="0" pn="section-5.3.2.4-2">Unix 4.2 BSDシステムでは、カーネルの変更が不要になるように、ゲートウェイとホストのプロセスはどちらもユーザーレベルで実行できます。</t>
+            <t indent="0" pn="section-5.3.2.4-3">ホストとバックアップゲートウェイの間の通信用に、User Datagram Protocol（UDP）ソケットを1つ予約しておくことができます。</t>
+            <t indent="0" pn="section-5.3.2.4-4">ICMP Echoメッセージを送受信するためにスーパーユーザーがrawソケットにアクセスするには、インターネットファミリーのプロトコルスイッチテーブルに小さな変更を加える必要があります。</t>
+          </section>
+        </section>
+      </section>
+    </section>
+    <section anchor="acknowledgement" numbered="true" removeInRFC="false" toc="include" pn="section-6">
+      <name slugifiedName="name-acknowledgement">謝辞</name>
+      <t indent="0" pn="section-6-1">このプロジェクトで私を助けてくださった多くの方々に感謝します。特に、このプロジェクトを提案してくれたDave Mills、議論と励ましをくれたJon Postel、最初のEGPのコードを提供してくれたLiza Martin、「routed」のコードを提供してくれたBerkeley、テストを手伝ってくれたMike Brescia、私に資金を提供してくれたTelecom Australia、そして設備を提供してくれたISIに感謝します。</t>
+    </section>
+  </middle>
+  <back>
+    <references anchor="references" pn="section-7">
+      <name slugifiedName="name-references">参考文献</name>
+      <reference anchor="Berkeley83" quoteTitle="true" derivedAnchor="Berkeley 83">
+        <front>
+          <title>Unix Programmer's Manual</title>
+        </front>
+        <refcontent>Vol. 1, 4.2 Berkeley Software Distribution, University of California, Berkeley</refcontent>
+      </reference>
+      <reference anchor="Kirton84" quoteTitle="true" derivedAnchor="Kirton 84">
+        <front>
+          <title>EGP Gateway Under Berkeley Unix 4.2</title>
+          <author fullname="P.A. Kirton" initials="P.A." surname="Kirton"/>
+        </front>
+        <refcontent>University of Southern California, Information Sciences Institute, Research Report ISI/RR-84-145, to be published</refcontent>
+      </reference>
+      <reference anchor="Mills83" quoteTitle="true" derivedAnchor="Mills 83">
+        <front>
+          <title>EGP Models and Self-Organizing Systems</title>
+          <author fullname="D.L. Mills" initials="D.L." surname="Mills"/>
+          <date year="1983" month="November"/>
+        </front>
+        <refcontent>Message to EGP-PEOPLE@BBN-UNIX</refcontent>
+      </reference>
+      <reference anchor="Mills84a" quoteTitle="true" derivedAnchor="Mills 84a">
+        <front>
+          <title>Exterior Gateway Protocol Formal Specification</title>
+          <author fullname="D.L. Mills" initials="D.L." surname="Mills"/>
+          <date year="1984" month="April"/>
+        </front>
+        <seriesInfo name="RFC" value="904"/>
+        <refcontent>Network Information Center</refcontent>
+      </reference>
+      <reference anchor="Mills84b" quoteTitle="true" derivedAnchor="Mills 84b">
+        <front>
+          <title>Revised EGP Model Clarified and Discussed</title>
+          <author fullname="D.L. Mills" initials="D.L." surname="Mills"/>
+          <date year="1984" month="May"/>
+        </front>
+        <refcontent>Message to EGP-PEOPLE@BBN-UNIX</refcontent>
+      </reference>
+      <reference anchor="Postel84" quoteTitle="true" derivedAnchor="Postel 84">
+        <front>
+          <title>Exterior Gateway Protocol Implementation Schedule</title>
+          <author fullname="J. Postel" initials="J." surname="Postel"/>
+          <date year="1984" month="February"/>
+        </front>
+        <seriesInfo name="RFC" value="890"/>
+        <refcontent>Network Information Center</refcontent>
+      </reference>
+      <reference anchor="Rose84" quoteTitle="true" derivedAnchor="Rose 84">
+        <front>
+          <title>Low-Tech Connection into the ARPA-Internet: The Raw-Packet Split Gateway</title>
+          <author fullname="M.T. Rose" initials="M.T." surname="Rose"/>
+          <date year="1984" month="February"/>
+        </front>
+        <refcontent>Department of Information and Computer Science, University of California, Irvine, Technical Report 216</refcontent>
+      </reference>
+      <reference anchor="Rosen82" quoteTitle="true" derivedAnchor="Rosen 82">
+        <front>
+          <title>Exterior Gateway Protocol</title>
+          <author fullname="E.C. Rosen" initials="E.C." surname="Rosen"/>
+          <date year="1982" month="October"/>
+        </front>
+        <seriesInfo name="RFC" value="827"/>
+        <refcontent>Network Information Center</refcontent>
+      </reference>
+      <reference anchor="SeamonsonRosen84" quoteTitle="true" derivedAnchor="Seamonson &amp; Rosen 84">
+        <front>
+          <title>Stub Exterior Gateway Protocol</title>
+          <author fullname="L.J. Seamonson" initials="L.J." surname="Seamonson"/>
+          <author fullname="E.C. Rosen" initials="E.C." surname="Rosen"/>
+          <date year="1984" month="January"/>
+        </front>
+        <seriesInfo name="RFC" value="888"/>
+        <refcontent>Network Information Center</refcontent>
+      </reference>
+      <reference anchor="Xerox81" quoteTitle="true" derivedAnchor="Xerox 81">
+        <front>
+          <title>Internet Transport Protocols</title>
+          <date year="1981" month="December"/>
+        </front>
+        <refcontent>Xerox System Integration Standard XSIS 028112</refcontent>
+      </reference>
+    </references>
+  </back>
+</rfc>

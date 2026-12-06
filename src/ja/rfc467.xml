@@ -1,0 +1,151 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" number="467" symRefs="true" tocDepth="3" tocInclude="true" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc467" rel="alternate"/>
+  <front>
+    <title>ホスト間プロトコルの変更の提案：コネクション状態の再同期</title>
+    <seriesInfo name="RFC" value="467" stream="IETF"/>
+    <author fullname="J. Burchfiel" initials="J." surname="Burchfiel">
+      <organization showOnFrontPage="true">Bolt Beranek and Newman</organization>
+      <address/>
+    </author>
+    <author fullname="R. Tomlinson" initials="R." surname="Tomlinson">
+      <organization showOnFrontPage="true">Bolt Beranek and Newman</organization>
+      <address/>
+    </author>
+    <date year="1973" month="February" day="20"/>
+    <abstract pn="section-abstract">
+    </abstract>
+  </front>
+  <middle>
+    <section anchor="introduction" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-1">
+      <name slugifiedName="name-i-introduction">I. はじめに</name>
+      <t indent="0" pn="section-unnumbered-1-1">現在のホスト間プロトコル（NIC #8246）には、各コネクションの両端で保持されている状態情報を再同期させるための規定がありません。特に、どちらかのホストでサービスが中断した場合や、制御メッセージがインターフェイスやサブネットで失われたり壊れたりした場合、コネクションの両端の状態情報は矛盾したものになります。</t>
+      <t indent="0" pn="section-unnumbered-1-2">現在のプロトコルにはこの状態を正す方法がないため、両端のNCPはいつまでも「混乱」したままになります。この影響のよくある厄介な症状は「割り当ての喪失（lost allocate）」現象で、受信側のNCPはビットとメッセージの未消化の割り当てがあると考えている一方で、送信側のNCPは割り当てをまったく持っていないと考えている状態です。その結果、そのコネクション上の情報の流れは二度と再開できなくなります。</t>
+      <t indent="0" pn="section-unnumbered-1-3">ここでホスト間のRST（リセット）コマンドを使うのは不適切です。それは2つのホスト間のすべてのコネクションを破壊してしまうからです。必要なのは、ほかのコネクションを乱すことなく、影響を受けたコネクションだけをリセットする方法です。</t>
+      <t indent="0" pn="section-unnumbered-1-4">状態情報の矛盾の2つ目の厄介な症状は、「半クローズ（half-closed）」のコネクションです。サービスの中断やネットワークの分断のあと、一方のNCPはコネクションがまだオープンしていると考え、もう一方はコネクションがクローズしている（存在しない）と考えることがあります。このような矛盾が見つかった場合は、コネクションの「オープン」側をクローズすべきです。</t>
+    </section>
+    <section anchor="the-rcr-and-rcs-commands" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-2">
+      <name slugifiedName="name-ii-the-rcr-and-rcs-commands">II. RCRコマンドとRCSコマンド</name>
+      <t indent="0" pn="section-unnumbered-2-1">割り当ての再同期を実現するため、ホスト間プロトコルに次の2つのコマンドを追加することを提案します。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-2-2"><![CDATA[
+      8           8
++-----------+-----------+
+|    RCS    |   link    |   Reset connection by sender
++-----------+-----------+
+
+      8           8
++-----------+-----------+
+|    RCR    |   link    |   Reset connection by receiver
++-----------+-----------+
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-2-3">RCSコマンドは、「link」で送信しているホストから、「link」で受信しているホストへ送られます。このコマンドは、送信側ホストがコネクションに関連付けられた状態情報を再同期させたいときにはいつでも送ってかまいません。送信側ホストがこれを行うことを選ぶ状況には、次のようなものがあります。</t>
+      <ol spacing="normal" type="%d.)" indent="adaptive" start="1" pn="section-unnumbered-2-4">
+        <li pn="section-unnumbered-2-4.1">転送すべきトラフィックがあるのに割り当てがない状態でタイムアウトしたあと。（割り当てが失われたと想定します）</li>
+        <li pn="section-unnumbered-2-4.2">そのコネクションに関連して矛盾した事象が発生したとき（たとえば、2^32ビットまたは2^16メッセージを超える未消化の割り当て）。</li>
+      </ol>
+      <t indent="0" pn="section-unnumbered-2-5">割り当てを再同期させるしくみは、単純に次のとおりです。</t>
+      <ol spacing="normal" type="%d.)" indent="adaptive" start="1" pn="section-unnumbered-2-6">
+        <li pn="section-unnumbered-2-6.1">「パイプライン」からすべてのメッセージと割り当てを空にします。</li>
+        <li pn="section-unnumbered-2-6.2">ビットとメッセージの割り当てを示す両端の変数をゼロにします。</li>
+        <li pn="section-unnumbered-2-6.3">割り当てとメッセージのやり取りを通常どおり再開します。</li>
+      </ol>
+      <t indent="0" pn="section-unnumbered-2-7">この再同期の方式では、RCSコマンドとRCRコマンドを肯定確認応答の対として使うため、競合が起きません。</t>
+    </section>
+    <section anchor="resynchronization-by-sender" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-3">
+      <name slugifiedName="name-iii-resynchronization-by-sender">III. 送信者による再同期</name>
+      <t indent="0" pn="section-unnumbered-3-1">再同期を開始するには、送信側のNCPは次のようにすべきです。</t>
+      <ol spacing="normal" type="%d.)" indent="adaptive" start="1" pn="section-unnumbered-3-2">
+        <li pn="section-unnumbered-3-2.1">コネクションを「waiting-for-RCR-reply」状態にします。RCRの応答を受信するまで、このコネクション上ではそれ以上通常のメッセージを送信できません。</li>
+        <li pn="section-unnumbered-3-2.2">メッセージのパイプラインが空になるまで、つまり、このコネクション上で送信した各通常メッセージに対するRFNMを受信するまで待ちます。これにより、制御とデータの活動が同期し、制御の再同期のやり取りの間にデータストリームが壊れないことも保証されます。</li>
+        <li pn="section-unnumbered-3-2.3">RCSコマンドを送信します。</li>
+        <li pn="section-unnumbered-3-2.4">割り当ての処理は通常どおり続け、ビットとメッセージの未消化の割り当てを示す変数を更新します。</li>
+      </ol>
+      <t indent="0" pn="section-unnumbered-3-3">受信側のNCPは、RCSを受信したら、次のようにすべきです。</t>
+      <ol spacing="normal" type="%d.)" indent="adaptive" start="1" pn="section-unnumbered-3-4">
+        <li pn="section-unnumbered-3-4.1">ビットとメッセージの未消化の割り当てを示す変数をゼロにします。</li>
+        <li pn="section-unnumbered-3-4.2">コネクションを、メッセージを受け付ける準備ができていることを示す状態にリセットします。</li>
+        <li pn="section-unnumbered-3-4.3">RCRの応答を送信して、再同期を確認します。</li>
+        <li pn="section-unnumbered-3-4.4">ビットとメッセージの割り当てを再検討し、行いたい割り当てがあればALLコマンドを送信します。</li>
+      </ol>
+      <t indent="0" pn="section-unnumbered-3-5">送信側のホストは、RCRの応答を受信したら、次のようにすべきです。</t>
+      <ol spacing="normal" type="%d.)" indent="adaptive" start="1" pn="section-unnumbered-3-6">
+        <li pn="section-unnumbered-3-6.1">ビットとメッセージの未消化の割り当てを示す変数をゼロにします。</li>
+        <li pn="section-unnumbered-3-6.2">これから来るALLコマンドに備えて、コネクションを「ready-to-send-message」状態にします。</li>
+      </ol>
+      <t indent="0" pn="section-unnumbered-3-7">この時点で、「パイプライン」にはメッセージも割り当ても含まれておらず、両端の未消化の割り当ての変数は一致しています。（値はゼロです）</t>
+    </section>
+    <section anchor="resynchronization-by-receiver" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-4">
+      <name slugifiedName="name-iv-resynchronization-by-receiver">IV. 受信者による再同期</name>
+      <t indent="0" pn="section-unnumbered-4-1">再同期のシーケンスは、受信側のNCPが起動することもできます。このような再同期は、出力を待っているのに何も受け取れないTIPやTELNETのユーザーが手動で開始することもできます。この場合も割り当てが失われたと想定すると、適切な動作は、RCRコマンドを送信してコネクションをリセットすることです。この動作は、コネクションに関して矛盾した事象（たとえば、割り当てを超えるメッセージの到着）が発生した場合にも適切です。</t>
+      <t indent="0" pn="section-unnumbered-4-2">再同期を開始するには、受信側のNCPは次のようにすべきです。</t>
+      <ol spacing="normal" type="%d.)" indent="adaptive" start="1" pn="section-unnumbered-4-3">
+        <li pn="section-unnumbered-4-3.1">コネクションを「waiting-for-RCS-reply」状態にします。RCSの応答を受信するまで、このコネクションに対してそれ以上割り当てを送信できません。</li>
+        <li pn="section-unnumbered-4-3.2">RCRコマンドを送信します。</li>
+        <li pn="section-unnumbered-4-3.3">通常のメッセージの処理は通常どおり続け、ビットとメッセージの未消化の割り当てを示す変数を更新します。</li>
+      </ol>
+      <t indent="0" pn="section-unnumbered-4-4">送信側のNCPは、RCRコマンドを受信したら、次のようにすべきです。</t>
+      <ol spacing="normal" type="%d.)" indent="adaptive" start="1" pn="section-unnumbered-4-5">
+        <li pn="section-unnumbered-4-5.1">メッセージのパイプラインが空になるまで、つまり、このコネクション上で送信した各通常メッセージに対するRFNMを受信するまで待ちます。これにより、制御とデータの活動が同期し、制御の再同期のやり取りの間にデータストリームが壊れないことも保証されます。</li>
+        <li pn="section-unnumbered-4-5.2">ビットとメッセージの未消化の割り当てを示す変数をゼロにします。</li>
+        <li pn="section-unnumbered-4-5.3">これから来るALLコマンドに備えて、コネクションを「ready-to-send-message」状態にします。</li>
+        <li pn="section-unnumbered-4-5.4">RCSの応答を送信して、再同期を確認します。</li>
+      </ol>
+      <t indent="0" pn="section-unnumbered-4-6">受信側のホストは、RCSの応答を受信したら、次のようにすべきです。</t>
+      <ol spacing="normal" type="%d.)" indent="adaptive" start="1" pn="section-unnumbered-4-7">
+        <li pn="section-unnumbered-4-7.1">ビットとメッセージの未消化の割り当てを示す変数をゼロにします。</li>
+        <li pn="section-unnumbered-4-7.2">コネクションを、メッセージを受け付ける準備ができていることを示す状態にリセットします。</li>
+        <li pn="section-unnumbered-4-7.3">ビットとメッセージの割り当てを再検討し、行いたい割り当てがあればALLコマンドを送信します。</li>
+      </ol>
+    </section>
+    <section anchor="simultaneous-resynchronization" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-5">
+      <name slugifiedName="name-v-simultaneous-resynchronization">V. 同時の再同期</name>
+      <t indent="0" pn="section-unnumbered-5-1">この再同期のやり取りの仕様は、両端の割り当て情報を一貫した状態に戻すことを保証します。これは、再同期を起動したのが送信者でも、受信者でも、両者が同時でも、正しく行われます。両端が同時にコマンドを開始した場合（RCSコマンドとRCRコマンドがパイプライン内ですれ違う場合）、それぞれが相手のコマンドを確認の応答として解釈します。したがって、再同期は相対的なタイミングにかかわらず正しく行われます。</t>
+      <t indent="0" pn="section-unnumbered-5-2">ここで本質的な要素は、どちらの端もリセット要求を受信した時点で、相手側が割り当ての変数に影響しうる動作をそれ以上行わないことを確信できるという点です。両端による同時の再同期の間に起こる活動は次のとおりです。</t>
+      <t indent="0" pn="section-unnumbered-5-3">送信側のNCPは：</t>
+      <ol spacing="normal" type="%d." indent="adaptive" start="1" pn="section-unnumbered-5-4">
+        <li pn="section-unnumbered-5-4.1">コネクションを「waiting-for-RCR-reply」状態にします。RCRの応答を受信するまで、このコネクション上ではそれ以上通常のメッセージを送信できません。</li>
+        <li pn="section-unnumbered-5-4.2">メッセージのパイプラインが空になるまで、つまり、このコネクション上で送信した各通常メッセージに対するRFNMを受信するまで待ちます。これにより、制御とデータの活動が同期し、制御の再同期のやり取りの間にデータストリームが壊れないことも保証されます。</li>
+        <li pn="section-unnumbered-5-4.3">RCSコマンドを送信します。</li>
+        <li pn="section-unnumbered-5-4.4">割り当ての処理を通常どおり続け、ビットとメッセージの未消化の割り当てを示す変数を更新します。</li>
+      </ol>
+      <t indent="0" pn="section-unnumbered-5-5">上記の1、2、3、4と並行して、受信側のNCPは：</t>
+      <ol spacing="normal" type="%d." indent="adaptive" start="5" pn="section-unnumbered-5-6">
+        <li pn="section-unnumbered-5-6.1">コネクションを「waiting-for-RCS-reply」状態にします。RCSの応答を受信するまで、このコネクションに対してそれ以上割り当てを送信できません。</li>
+        <li pn="section-unnumbered-5-6.2">RCRコマンドを送信します。</li>
+        <li pn="section-unnumbered-5-6.3">通常のメッセージの処理を通常どおり続けます。</li>
+      </ol>
+      <t indent="0" pn="section-unnumbered-5-7">RCSコマンドとRCRコマンドは、パイプラインのどこかですれ違います。送信者はRCRコマンドを受信すると、それを自分のRCSコマンドに対する応答として解釈します。そして次のようにします。</t>
+      <ol spacing="normal" type="%d." indent="adaptive" start="8" pn="section-unnumbered-5-8">
+        <li pn="section-unnumbered-5-8.1">ビットとメッセージの未消化の割り当てを示す変数をゼロにします。</li>
+        <li pn="section-unnumbered-5-8.2">これから来るALLコマンドに備えて、コネクションを「ready-to-send-message」状態にします。</li>
+      </ol>
+      <t indent="0" pn="section-unnumbered-5-9">上記の8、9と並行して、受信側のNCPはRCSコマンドを受信します。受信側のNCPはそれを自分のRCRコマンドに対する応答として解釈します。そして次のようにします。</t>
+      <ol spacing="normal" type="%d." indent="adaptive" start="10" pn="section-unnumbered-5-10">
+        <li pn="section-unnumbered-5-10.1">ビットとメッセージの未消化の割り当てを示す変数をゼロにします。</li>
+        <li pn="section-unnumbered-5-10.2">コネクションを、メッセージを受け付ける準備ができていることを示す状態にリセットします。</li>
+        <li pn="section-unnumbered-5-10.3">ビットとメッセージの割り当てを再検討し、行いたい割り当てがあればALLコマンドを送信します。</li>
+      </ol>
+    </section>
+    <section anchor="the-problem-of-half-closed-connections" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-6">
+      <name slugifiedName="name-vi-the-problem-of-half-closed-connections">VI. 半クローズのコネクションの問題</name>
+      <t indent="0" pn="section-unnumbered-6-1">上記の手順は、通信コンポーネントが短時間機能しなくなり、その結果オープンしているコネクションのメッセージや割り当てが失われたあとで、コネクションを再同期させる方法を提供します。</t>
+      <t indent="0" pn="section-unnumbered-6-2">サブネットの分断や、通信しているホストの一方でのサービスの中断によって、より長く深刻な通信の中断が起こることもあります。このような状況でリソースを無期限に占有し続けるのは望ましくないため、ユーザーには、コネクションを一方的に解消することによってこれらのリソース（ユーザー自身を含む）を解放するという選択肢が与えられています。ここで「一方的に」とは、CLSコマンドを送信し、CLSの確認応答を受信せずにコネクションをクローズすることを意味します。これが正当なのは、宛先がダウンしていることをサブネットが示している場合だけであることに注意してください。</t>
+      <t indent="0" pn="section-unnumbered-6-3">このような中断のあとでサービスが回復すると、コネクションの両端の状態情報は同期がとれていません。一方の端はコネクションがオープンしていると考えており、コネクションを使い続けることがあります。切断した側の端はコネクションがクローズしている（存在しない）と考えており、同じローカルソケットを使って新しいコネクションをオープンする（RTSコマンドまたはSTRコマンド）ことで、通信を再初期化しようとすることがあります。</t>
+      <t indent="0" pn="section-unnumbered-6-4">ここで必要な再同期は、矛盾が検出されたときにコネクションのオープン側を適切にクローズすることです。これを、既存の3つのホスト間プロトコルのコマンドの意味を変更することによって実現することを提案します。</t>
+    </section>
+    <section anchor="redefinition-of-rts-str-err" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-7">
+      <name slugifiedName="name-vii-redefinition-of-rts-str-err-link-to-handle-half-closed-connect">VII. 半クローズのコネクションを扱うためのRTS、STR、ERR（link）の再定義</name>
+      <t indent="0" pn="section-unnumbered-7-1">上で述べた「CLSの欠落」の状況は、2つの形で現れることがあります。1つ目は、コネクションの「オープン」側のNCPが行う動作に関わるものです。このNCPは、半クローズのコネクションのリンク上で通常のメッセージを送り続けたり、そのリンクを参照する制御メッセージを送り続けたりすることがあります。「クローズ」側のNCPは、リンクが不明であることを示すERRメッセージで応答すべきです（エラーコード＝5は、オープンしているコネクションに対応しません）。このようなERRメッセージを受信したら、「オープン」側のNCPは、（CLSコマンドを一切送らずに）自分の表を変更することでコネクションをクローズし、それによって両端を一致させるべきです。</t>
+      <t indent="0" pn="section-unnumbered-7-2">この矛盾が現れる2つ目の形は、「クローズ」側のNCPが開始する動作に関わるものです。このNCPは、（コネクションがクローズしていると考えて）コネクションを再オープンするためにSTRまたはRTSを送ることがあります。「オープン」側のNCPは、このようなRTSコマンドまたはSTRコマンドを受信したときに矛盾を検出します。そのコマンドが、既存のオープンしているコネクションと同じ外部ソケットを指定しているからです。この場合、「オープン」側のNCPは、RTS/STRに応答する前に、（CLSコマンドを一切送らずに）コネクションをクローズして両端を一致させるべきです。</t>
+    </section>
+    <section anchor="conclusions" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-8">
+      <name slugifiedName="name-viii-conclusions">VIII. 結論</name>
+      <t indent="0" pn="section-unnumbered-8-1">セクションIIで示した割り当てを再同期させる方式には、非常に重要な性質が1つあります。それは、やり取りを通じてデータストリームが保たれることです。データが失われないため、どちらの端からいつ再同期を開始しても安全です。迷ったら再同期してください。</t>
+      <t indent="0" pn="section-unnumbered-8-2">RTS、STR、ERR（コード5）コマンドの意味の変更により、「半クローズ」のコネクションのクローズを完了するために必要な同期が得られます。</t>
+      <t indent="0" pn="section-unnumbered-8-3">上記のプロトコルの変更によって、通信コンポーネントが機能しなくなっても有用な作業を続けられるという点で、ホスト間プロトコルははるかに堅牢になります。</t>
+      <t indent="0" pn="section-unnumbered-8-4">[このRFCは、Via Genieによって機械可読形式にされ、オンラインRFCアーカイブに登録されました。08/00]</t>
+    </section>
+  </middle>
+  <back>
+  </back>
+</rfc>

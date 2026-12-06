@@ -1,0 +1,138 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" number="681" symRefs="true" tocDepth="3" tocInclude="true" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc681" rel="alternate"/>
+  <front>
+    <title>ネットワークUNIX</title>
+    <seriesInfo name="RFC" value="681" stream="IETF"/>
+    <author fullname="S. Holmgren" initials="S." surname="Holmgren">
+      <address/>
+    </author>
+    <date year="1975" month="March" day="18"/>
+  </front>
+  <middle>
+    <section anchor="introduction" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-1">
+      <name slugifiedName="name-introduction">はじめに</name>
+      <t indent="0" pn="section-unnumbered-1-1">UNIXタイムシェアリングシステム[1]は、ARPAネットワークのミニホストとして、いくつかの興味深い能力を備えています。UNIXは、ユーザープログラム、いくつかのコンパイラー、QEDをベースにしたエディター、多機能な文書作成システム、そして高度なアクセス制御、マウントおよびマウント解除が可能なボリューム、周辺機器を特殊ファイルとして統一的に扱う仕組みを特徴とする効率的なファイルシステムといった点で、強力なローカル処理機能を提供します。</t>
+      <t indent="0" pn="section-unnumbered-1-2">ネットワーク制御プログラム（NCP）は、UNIXのファイルシステムの中に統合されています。ネットワークコネクションは特殊ファイルとして扱われ、標準のUNIX I/Oコール、すなわちREAD、WRITE、OPEN、CLOSEを通じてアクセスできます。特殊ファイルは、特定のフラグビットがセットされていることを除けば、通常のファイルと同様のディレクトリーエントリーを持ちます。これらのフラグビットにより、システムのI/Oルーチンは特別な動作をします。UNIXでは、特殊ファイルは周辺機器を表します。たとえば、磁気テープ0とのI/Oのやり取りは、特殊ファイル"/DEV/MT0"にアクセスすることで行います。UNIXネットワークシステムのために、追加の特殊ファイルが作成されました。そのそれぞれがARPAネットワーク上のホストを1つ指定します。たとえば、"/DEV/NET/HARV"はハーバードのPDP-10を表します。ファイルシステムを通じたこの単純なアクセス機構により、TELNETやFTPのような標準のARPAプロトコルを、必要なときだけ常駐するスワップ可能なユーザープログラムとして実装できます。さらに、ユーザーは、TELNETプログラムがするのと同じように、これらの特殊ファイルと通信する独自のプログラムを書けます。後に示すサンプルプログラムは、UNIXからのネットワーク利用の要点を示しています。</t>
+    </section>
+    <section anchor="standard-i-o" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-2">
+      <name slugifiedName="name-standard-i-o">標準I/O</name>
+      <t indent="0" pn="section-unnumbered-2-1">UNIXのI/Oの基本的な特性を示すために、READ、WRITE、OPEN、CLOSEの各関数コールを以下に要約します。どのコールも、エラーコードとしてマイナス1を返すことがあります。</t>
+      <t indent="0" pn="section-unnumbered-2-2">既存のファイルをREADやWRITEで操作するには、まず次のコールでファイルをオープンしなければなりません。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-2-3"><![CDATA[
+FILEDES = OPEN( "ANYFILENAME",FLAG )
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-2-4">ここで、"ANYFILENAME"はオープンするファイルの任意の名前です。2番目のパラメーターは、ファイルを読むのか、書くのか、更新するのかを示します。返される値"FILEDES"はファイルディスクリプターと呼ばれます。これは整数で、以降のREADやWRITEのコールでファイルを識別するために使います。</t>
+      <t indent="0" pn="section-unnumbered-2-5">ファイルをオープンしたら、次のコールを使えます。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-2-6"><![CDATA[
+NBYTES = READ( FILEDES,BUFFER,COUNT );
+NBYTES = WRITE( FILEDES,BUFFER,COUNT );
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-2-7">COUNTは、'FILEDES'が表すファイルと'BUFFER'が表すバイト配列との間で転送されるバイト数です。NBYTESは実際に転送されたバイト数です。READコールでは、'NBYTES'がゼロになることでファイルの終わりを示す場合があります。いずれの場合も、エラーがあったときにはマイナス1が返されます。</t>
+      <t indent="0" pn="section-unnumbered-2-8">オープンしている各ファイルについて、システムは次に読み書きするバイトへのポインターを保持しています。Nバイトが転送されると、ポインターはNバイト進みます。ファイルに書き込まれたデータは、書き込みポインターの位置とカウントで示されるファイル内のバイトだけに影響し、ファイルのほかの部分は変更されません。書き込まれるバイトのいずれかがファイルの終わりを越えることをシステムのポインターが示している場合、ファイルは必要に応じて拡張されます。</t>
+      <t indent="0" pn="section-unnumbered-2-9">ユーザーがファイルの処理を終えたら、そのファイルはクローズすべきです。これは次のコールで行います。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-2-10"><![CDATA[
+CLOSE( FILEDES );
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-2-11">処理を終えたときにファイルを明示的にクローズすることは絶対に必要というわけではありませんが（プログラムが終了するとシステムはすべてのファイルをクローズします）、ユーザーがオープンできるファイルは16個までなので、そうするのはよい習慣です。</t>
+      <t indent="0" pn="section-unnumbered-2-12">I/Oに関連するシステムコールはほかにもいくつかありますが、ここでは詳しく説明しません。そのうちの主なものを挙げると、ユーザーは、ファイルのステータスを取得する、ファイルの保護や所有者を変更する、ファイルを作成する、ディレクトリーを作成する、既存のファイルへのリンクを作成する、ファイルを削除する、といったことができます。各種のI/Oコールについての詳しい情報は、UNIX PROGRAMMER'S MANUAL, FIFTH EDITION（K. THOMPSON、D. M. RITCHIE、1974年6月）を参照してください。</t>
+      <t indent="0" pn="section-unnumbered-2-13">ユーザーは、これらと同じシステムコールを通じてネットワークと通信します。たとえば、ハーバードのPDP-10に接続したい場合には、次のような一連のコールを使うことになるでしょう。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-2-14"><![CDATA[
+FILEDES = OPEN( "/DEV/NET/HARV",2 );
+IF( FILEDES < 0 )
+   PRINTF(" HARVARD IS DEAD");
+ELSE
+   WHILE( (NBYTES=READ(FILEDES,BUF,80)) > 0 )
+      WRITE( 0,BUF,NBYTES );
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-2-15">OPENは、ハーバードへのTELNETコネクションをオープンするようシステムに指示します。マイナス1が返された場合、プログラムはメッセージを表示して終了します。そうでなければ、プログラムはハーバードから送られてくるバイトをすべて読み、それを制御用のテレタイプに表示します。これはハーバードがコネクションをクローズするまで続きます（コネクションがクローズされるとREADはマイナス1を返します）。</t>
+    </section>
+    <section anchor="unix-telnet" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-3">
+      <name slugifiedName="name-unix-telnet">UNIX TELNET</name>
+      <t indent="0" pn="section-unnumbered-3-1">ARPAネットワーク上のリモートホストと通信するには、まず通常のユーザーとしてUNIXにログインします。次にユーザーはTELNETというプログラムを実行します。このプログラムは、起動したことを知らせた後、ユーザーにいくつかの選択肢を与えます。</t>
+      <t indent="0" pn="section-unnumbered-3-2">ユーザーは通常のUNIXでの作業を続けてもかまいません。TELNETはUNIXのコマンドを見つけると、UNIXのコマンドプロセッサー（シェル）と同じ方法で、そのリクエストを並列のタスクとして起動します。これはネットワークコネクションがオープンしているかどうかにかかわらず行えるので、ユーザーは、外部ホストのサーバーTELNETからの出力を受け取りながら、同時にローカルのUNIXシステムと対話できます。</t>
+      <t indent="0" pn="section-unnumbered-3-3">TELNETのユーザーがコネクションをオープンするとき、TELNETはホスト名と特別なパラメーターを受け付け、そのホストに対応する特殊ファイルに対してOPENを行います。制御が戻ってきたときには、コネクションはオープンしています。それ以降に端末から受け取ったデータのうち、エスケープ文字を含まないものはネットワークファイルに送られます。ネットワークファイルに対するREADへの応答として受け取ったデータは、ユーザーのタイプライターに書き出されます。</t>
+      <t indent="0" pn="section-unnumbered-3-4">ユーザーがコネクションをクローズしたくなるまで、そのホストとの通信が続きます。ユーザーはコマンドでその旨をTELNETに知らせるだけでよく、TELNETはネットワークファイルに対して標準のCLOSEを行います。ネットワークコネクションのクローズのネゴシエーションはシステムに任されるので、ユーザーはほかの計算作業に取りかかれます。</t>
+      <t indent="0" pn="section-unnumbered-3-5">外部ホストとTELNETプロセスとの間では、ある程度の文字変換と、目に見えない制御情報のやり取りが行われます。これには、TELNETのIACの認識と、ネットワークから受け取ったすべてのデータについてキャリッジリターン（CR）とラインフィード（LF）をラインフィードに変換すること、そしてネットワークに送るすべてのデータについてその逆にLFをCR LFに変換することが含まれます。</t>
+    </section>
+    <section anchor="ncp-structure" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-4">
+      <name slugifiedName="name-ncp-structure">NCPの構造</name>
+      <t indent="0" pn="section-unnumbered-4-1">IMP-ホスト間[2]とホスト間[3]の両方のネットワークプロトコルの構造上、ネットワークから来るデータは、多数のアクティブなプロセスのうちのどれか1つに宛てられたものだけでなく、ローカルホスト全体に向けた情報でもあります。たとえば、ホスト間のリセットのようなネットワークトラフィックは、一般に外部ホストが「生き返った」ことを知らせるものであり、ローカルホスト自身も「生きている」ことをそのホストに知らせるために、確認応答しなければなりません。したがって、ローカルホストはネットワークから来るデータを監視して、ネットワークトラフィックの大部分を占めるメッセージ交換の機能を果たすだけでなく、制御とステータスの機能も提供しなければなりません。</t>
+      <t indent="0" pn="section-unnumbered-4-2">さらに、ローカルホストに関係する人がネットワークのサーバーと対話したい場合、後続の情報の流れのための論理ポートを各サイトに用意するために、初期接続プロトコル[4]を使わなければなりません。</t>
+      <t indent="0" pn="section-unnumbered-4-3">ANTS MARK I[5]とANTS MARK II[6]のシステムでの経験から、上記の種類のネットワークイベントは比較的まれであり、ネットワークトラフィックの大部分はユーザーデータの流れとそれに伴うフロー制御（ホスト間のALLOCATEとIMP-ホスト間のRFNM）であることがわかっています。また、ステータスと制御の機能を実装するのに必要なソフトウェアがNCPの中で最もかさばる部分であることも事実です。</t>
+      <t indent="0" pn="section-unnumbered-4-4">UNIXでは、オペレーティングシステムのカーネルはコアに常駐し、スワップできません。カーネルが大きいと、ユーザープログラムが使えるメモリーが減ります。したがって、NCPのために基本のUNIXカーネルに追加するコードの量は最小限にすることが望まれます。この理由から、NCPは2つの部分に分けて実装されています。一方の部分はカーネルに根ざしていて、スワップできない部分を構成しており、コアの約3.5Kワードを占めます。もう一方の部分（NCPデーモンと呼びます）は、コネクションのオープンとクローズを求めるユーザーのリクエストを扱い、上で説明したステータストラフィックを処理します。NCPデーモンは、大きさが約8.5Kワードのスワップ可能なユーザープロセスとして動作し、特殊ファイルを介してカーネルと通信します。</t>
+    </section>
+    <section anchor="hardware-and-software-requirements" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-5">
+      <name slugifiedName="name-hardware-and-software-requirements">ハードウェアとソフトウェアの要件</name>
+      <t indent="0" pn="section-unnumbered-5-1">UNIX用のネットワークソフトウェアは、メモリー管理機構、2台のRK05ディスクパック、2台の9トラック磁気テープドライブ、4台のDECtapeドライブ、32Kワードのコア、3台の端末を備えたPDP-11/50で開発されました。現在、これはDH11端末マルチプレクサー、RP03可動ヘッドディスク、2枚プラッターのRF11固定ヘッドディスク、浮動小数点演算機構、48Kのコアを含むところまで拡張されています。ユーザーファイルはRP03に格納されています。RF11はスワップディスクと一時ファイルの格納に使われます。RK05の一方のプラッターにはシステムファイルが入っており、もう一方にはログインとアカウンティングの情報が入っています。近いうちに、システムは128Kワードのコアメモリーと、10本のダイヤルイン端末回線および10本の専用端末回線に拡張される予定です。</t>
+      <t indent="0" pn="section-unnumbered-5-2">基本のオペレーティングシステムは、24.5Kワードのメモリーを占めます。このシステムには多数のデバイスドライバーが含まれており、I/Oバッファーとシステムテーブルのための領域もたっぷりあります。最小構成のシステムでも、40Kワードのハードウェアメモリーが必要です。なお、UNIXはそもそも動作するためにDECが提供するメモリー管理オプションを必要とすることにも注意してください。</t>
+      <t indent="0" pn="section-unnumbered-5-3">基本のオペレーティングシステムは、ニュージャージー州マレーヒルのベル研究所で開発されました。ベルの設置拠点では、高速紙テープリーダー・パンチ、9トラック磁気テープ、DECtapeをサポートしています。コンソール端末のほかに、14台の可変速通信データセットと、共用のラインプリンターに出力をスプールするための201シリーズのデータセットがあります。また、音声応答装置、音声合成装置、写真植字機、デジタル交換網、そしてTEKTRONIX 611蓄積管ディスプレイのためにベクトル、曲線、文字を生成するサテライトのPDP-11/20など、一点物の装置もいくつかあります。</t>
+    </section>
+    <section anchor="reliability" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-6">
+      <name slugifiedName="name-reliability">信頼性</name>
+      <t indent="0" pn="section-unnumbered-6-1">これを書いている時点で、ネットワークUNIXは約4週間にわたって常時稼働しています。その期間中、クラッシュは1日に3回から4回ありました。しかし、障害の多くはハードウェアの問題によるものだったので、これは妥当な指標ではありません。最近になって、信頼性を向上させるためにハードウェアの構成を変更し、クラッシュの頻度は1日1回、停止時間2〜3分にまで減りました。この状態が続くと見込まれますが、信頼できる分析ができるほど長い期間のサンプルはまだ取れていません。</t>
+    </section>
+    <section anchor="availability" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-7">
+      <name slugifiedName="name-availability">入手方法</name>
+      <t indent="0" pn="section-unnumbered-7-1">UNIXネットワークソフトウェアはARPAの支援を受けずに開発されましたが、高度計算センター（Center for Advanced Computation）は、ARPAコミュニティーの人々にこれを無償で提供する用意があります。</t>
+      <t indent="0" pn="section-unnumbered-7-2">ただし、基本システムそのもののライセンスについては、ベル研究所に連絡しなければなりません。これまでのベルの方針は、大学に対しては名目的な料金である150.00ドルでシステムのライセンスを与え、残念なことに「大学以外の」機関に対しては20,000.00ドルの費用を課すというものでした。</t>
+      <t indent="0" pn="section-unnumbered-7-3">この点を踏まえて、ARPAネットワーク全体でのライセンスについてどう考えるかをベルに打診したところ、その分野については提案を受け付けるとのことでした。そのため、十分な数の人が関心を持てば、もっと安い料金で交渉できるかもしれません。</t>
+      <t indent="0" pn="section-unnumbered-7-4">ソースリストかソースファイルのいずれかを持っている関心のあるユーザーには、次のところがあります。</t>
+      <t indent="0" pn="section-unnumbered-7-5">RAND CORPORATION：われわれの実装を独自のバージョンの基礎として使っています。</t>
+      <t indent="0" pn="section-unnumbered-7-6">LINCOLN LABORATORIES：UNIXシステムの評価の助けとして使うソースリストを持っています。</t>
+      <t indent="0" pn="section-unnumbered-7-7">バージニア州マクリーンのINCO CORPORATION：DECのRSTSオペレーティングシステムにNCPを組み込む助けとするためのリストを持っています。</t>
+      <t indent="0" pn="section-unnumbered-7-8">いずれにせよ、われわれはシステムを入手しようとするどのグループにも喜んで協力します。</t>
+      <t indent="0" pn="section-unnumbered-7-9">システムについての詳しい情報は、次の連絡先に問い合わせてください。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-7-10"><![CDATA[
+STEVE HOLMGREN
+210 ADVANCED COMPUTATION BLDG.
+UNIVERSITY OF ILLINOIS
+URBANA ILLINOIS 61801
+
+   (217)-333-8469
+   OR
+   HOLMGREN AT BBN
+]]></artwork>
+    </section>
+    <section anchor="outlook-and-future-plans" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-8">
+      <name slugifiedName="name-outlook-and-future-plans">見通しと今後の計画</name>
+      <t indent="0" pn="section-unnumbered-8-1">UNIXでTELNETが使えるようになったので、現在の計画では、今後1、2か月間システムを運用して、残っているバグを解決します。その間に、帯域幅と負荷の大規模なテストを行い、妥当な改善を加える予定です。</t>
+      <t indent="0" pn="section-unnumbered-8-2">TELNETの信頼性が確認された後、OPENシステムコールを拡張して、さらにパラメーターを指定できるようにします。このパラメーター化には、特定のソケットへのコネクション、すでに使用中のソケットに基づく単方向のコネクション、ローカルのソケットでリッスンする機能が含まれます。</t>
+      <t indent="0" pn="section-unnumbered-8-3">それらの拡張の後に、ネットワークメール、次にネットワークFTP、最後にネットワークRJEを実装します。いずれもユーザープログラムとして動作するので、カーネルシステムのサイズは増えません。</t>
+      <t indent="0" pn="section-unnumbered-8-4">National Software Worksが開発中の手続き呼び出しプロトコルの一部を実装することにも関心がありますが、明確な計画はまだ立てていません。</t>
+    </section>
+    <section anchor="acknowledgements" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-9">
+      <name slugifiedName="name-acknowledgements">謝辞</name>
+      <t indent="0" pn="section-unnumbered-9-1">設計に参加し、NCPデーモンを書いたGARY GROSSMANと、われわれの設計グループの3人目のメンバーとしてカーネルのメッセージソフトウェアを書いたSTEVE BUNCHに、大いに感謝しています。</t>
+      <t indent="0" pn="section-unnumbered-9-2">われわれ3人は、DR. HUGH FOLK、DR. PETER ALSBERG、GREG CHESSON、JOHN MULLEN、KARL KELLEY、DAVE HEALYの批評と支援に特に感謝しています。</t>
+    </section>
+    <section anchor="references" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-10">
+      <name slugifiedName="name-references">参考文献</name>
+      <ol spacing="normal" type="1" indent="adaptive" start="1" pn="section-unnumbered-10-1">
+        <li pn="section-unnumbered-10-1.1" derivedCounter="1.">UNIX TIME-SHARING SYSTEM
+KEN THOMPSON AND DENNIS RITCHIE
+COMMUNICATIONS OF THE ACM
+JULY 1974, VOL 17, NUMBER 7</li>
+        <li pn="section-unnumbered-10-1.2" derivedCounter="2.">SPECIFICATIONS FOR THE INTERCONNECTION OF A
+HOST TO AN IMP
+REPORT NO. 1822 BOLT BERANEK AND NEWMAN INC.
+CHAPTER 3, SYSTEM OPERATION</li>
+        <li pn="section-unnumbered-10-1.3" derivedCounter="3.">HOST/HOST PROTOCOL FOR THE ARPA NETWORK
+ALEX MCKENZIE, BBN
+NIC DOCUMENT 8246</li>
+        <li pn="section-unnumbered-10-1.4" derivedCounter="4.">OFFICIAL INITIAL CONNECIION PROTOCOL
+DOCUMENT #2
+J. POSTEL,  UCLA-NMC
+NIC DOCUMENT 7101</li>
+        <li pn="section-unnumbered-10-1.5" derivedCounter="5.">ANTS MARK I USER'S GUIDE
+KARL KELLEY
+CENTER FOR ADVANCED COMPUTATION  2/1/74</li>
+        <li pn="section-unnumbered-10-1.6" derivedCounter="6.">ANTS MARK TWO SYSTEM
+KARL KELLEY
+CENTER FOR ADVANCED COMPUTATION  1/10/74</li>
+      </ol>
+    </section>
+  </middle>
+  <back>
+  </back>
+</rfc>

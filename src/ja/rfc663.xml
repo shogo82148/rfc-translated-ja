@@ -1,0 +1,305 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" number="663" symRefs="true" tocDepth="3" tocInclude="true" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc663" rel="alternate"/>
+  <front>
+    <title>メッセージ消失の検出と回復のプロトコル</title>
+    <seriesInfo name="RFC" value="663" stream="IETF"/>
+    <author fullname="Rajendra K. Kanodia" initials="R." surname="Kanodia">
+      <organization showOnFrontPage="true">MIT, Project MAC</organization>
+      <address/>
+    </author>
+    <date year="1974" month="November" day="29"/>
+  </front>
+  <middle>
+    <section anchor="introduction" numbered="true" removeInRFC="false" toc="include" pn="section-1.0">
+      <name slugifiedName="name-introduction">はじめに</name>
+      <t indent="0" pn="section-1.0-1">現在のホスト間プロトコルは、ネットワーク通信の次の3つの側面に対応していません：</t>
+      <ol spacing="normal" indent="adaptive" start="1" type="1" pn="section-1.0-2">
+        <li pn="section-1.0-2.1">伝送経路で失われたメッセージの検出</li>
+        <li pn="section-1.0-2.2">データの誤りの検出</li>
+        <li pn="section-1.0-2.3">メッセージの消失やデータの誤りが起きた場合の回復の手順</li>
+      </ol>
+      <t indent="0" pn="section-1.0-3">このメモでは、メッセージの消失を検出し、その状況から秩序立てて回復できるようにする、ホスト間プロトコルの拡張を提案します。データの誤りを検出できるようにホスト間プロトコルが改訂されるとしたら、ここで提案する回復手順はそれにも適用できると考えています。</t>
+      <t indent="0" pn="section-1.0-4">現在のプロトコルでも、伝送経路でのメッセージの消失を検出できる場合があるかもしれません。しかし、メッセージが失われると（特に制御リンク上のメッセージの場合）、ネットワークコネクションが単に一貫性のない状態になってしまうことがよくあります。制御リンク上でのメッセージの消失のよくある（そして厄介な）症状の1つが「割り当ての消失（lost allocate）」問題で、これはコネクションの「麻痺」を引き起こします。受信側サイトのNCP（Network Control Program）は、送信者があるコネクションについて十分な割り当てを持っていると考えているのに対し、送信側ホストのNCPは、（割り当てコマンドを含むメッセージの消失または誤りのために）割り当てを持っていないと考えています。その結果、送信側サイトはそのコネクションでそれ以上メッセージを送信できなくなります。この問題は、BurchfielとTomlinsonによってNWG-RFC #467で報告されました。彼らは、コネクションの状態を再同期できるようにするホスト間プロトコルの拡張も提案しました。彼らの提案した解決策には、Edwin Meyer（NWG-RFC #492）とWayne Hathaway（NWG-RFC #512）が、メッセージの消失という基本的な問題を覆い隠してしまう傾向があるという理由で反対し、症状ではなくメッセージの消失という根本的な問題を解決すべきだと提案しました。NWG-RFC #467で提案された解決策の代案として、Wayne Hathawayは、メッセージの消失を検出できるように、ホスト間プロトコルのヘッダーを拡張して「Sequence Control Byte」を含めることを提案しました。ほぼ同じころ、Jon Postelはメッセージ番号を使う同様の方式を提案しました（NWG-RFC #516）。少し後に、David Waldenは、（IMPのリーダーの中の）メッセージシーケンス番号の未使用の4ビットをメッセージの順序付けに利用することを提案しました（NWG-RFC #534）。彼の方式はPostelとHathawayが提案したものと似ていますが、ホスト間プロトコルの仕組みをIMP-ホスト間プロトコルの仕組みと結び付けられるという利点があります。</t>
+      <t indent="0" pn="section-1.0-5">ここで提案するプロトコル拡張では、メッセージの消失の検出にメッセージリーダーのメッセージシーケンス番号の4ビットを使います。ただし、回復を容易にするために、通常メッセージの72ビットのヘッダーの中にある別の8ビットのフィールド（現在は未使用）を使います。この論文の次のセクションでは、私たちのプロトコルの根底にある基本的な考え方のいくつかを論じます。セクション3では、プロトコルの記述を示します。セクション3は、それだけで完結した、プロトコルの完全な記述にすることを意図しています。</t>
+    </section>
+    <section anchor="basic-ideas" numbered="true" removeInRFC="false" toc="include" pn="section-2.0">
+      <name slugifiedName="name-basic-ideas">基本的な考え方</name>
+      <t indent="0" pn="section-2.0-1">このセクションの目的は、このプロトコルの基礎となっている中心的な考え方を穏やかに紹介することです。大まかにいうと、私たちのプロトコルは3つの主要な構成要素に分けられます。1つ目は、メッセージの消失を検出する仕組みです。2つ目は、メッセージが失われた場合の送信者と受信者の間の情報の交換です。すぐに明らかになる理由から、私たちはこの分野を「制御メッセージの交換」と呼んでいます。私たちのプロトコルの3つ目の構成要素は、失われたメッセージを再送する方法です。このセクションでは、2つ目と3つ目の構成要素の議論の順序を逆にしています。制御メッセージを交換する仕組みが、再送の方法に大きく依存しているからです。</t>
+      <t indent="0" pn="section-2.0-2">注意深い読者は、このセクションでいくつかの細かい問題が未解決のまま残されていることに気付くでしょう。その読者は、このセクションがプロトコルの完全な記述を意図したものではないことを覚えておいてください。願わくは、セクション3で示すプロトコルの形式的な記述で、これらの問題のほとんどを解決できていればと思います。</t>
+      <section anchor="detection-of-loss-of-messages" numbered="true" removeInRFC="false" toc="include" pn="section-2.1">
+        <name slugifiedName="name-detection-of-loss-of-messages">メッセージの消失の検出</name>
+        <t indent="0" pn="section-2.1-1">32ビットのホスト-IMP間とIMP-ホスト間のリーダーには、ビット位置17から28に12ビットのメッセージIDが含まれています（BBN Report #1822）。ホスト間プロトコル（NIC 8246）は、メッセージIDのうち8ビット（ビット位置17から24）をリンク番号として使います。メッセージIDの残りの4ビット（ビット25から28）は現在使われていません。ここで示すプロトコルのために、この4ビットを、リンクに関連付けられたメッセージシーケンス番号（略してMSN）と定義します。したがって、メッセージIDは8ビットのリンク番号と4ビットのメッセージシーケンス番号から成ります。4ビットのMSNは、各リンクについて16要素のシーケンス番号を提供します。ネットワークコネクションには、送信側ホスト（以後「送信者」と呼びます）、受信側ホスト（以後、受信者と呼びます）、およびメッセージが送信されるリンクがあります。私たちのプロトコルでは、送信者はMSNの値を1に設定して通信を開始します（つまり、どのリンクでも最初のメッセージのMSNフィールドは1です）。同じリンク上の次のメッセージでは、MSNの値を1つ増やします。MSNの値が15になったら、次に選ぶ値は1です。これにより、1, 2, ...., 13, 14, 15, 1, 2, ....というシーケンスになります。受信者はこのシーケンスを調べることで、メッセージの消失を検出できます。それぞれの欠番が、失われたメッセージに対応します。ちょうど15個のメッセージが連続して失われた場合には、この検出の仕組みが機能しないことに注意してください。当面は、ちょうど15個のメッセージが連続して失われる確率は無視できるほど小さいと仮定します。ただし、この失敗を防ぐために使える状態交換の仕組み（セクション2.6）を後で示します。</t>
+        <t indent="0" pn="section-2.1-2">上で説明したシーケンスでは、値0を省いていることに注意してください。Hathaway（NWG-RFC #512）とWalden（NWG-RFC #534）の提案に従い、新しいプロトコルでは、送信側ホストがメッセージシーケンス番号を使っていないことを受信側ホストに示すために値0を使います。実際には、MSNの値0に関連付けられる意味を拡張して、送信側ホストがここで提案する検出と誤り回復のプロトコルを実装していないことを意味するようにします。</t>
+      </section>
+      <section anchor="compatibility" numbered="true" removeInRFC="false" toc="include" pn="section-2.2">
+        <name slugifiedName="name-compatibility">互換性</name>
+        <t indent="0" pn="section-2.2-1">上の議論から、現在のプロトコルと新しいプロトコルの互換性の問題に行き着きます。現在のプロトコルを使うホストをタイプA、新しいプロトコルを使うホストをタイプBと定義しましょう。次の3つの状況があります：</t>
+        <ol spacing="normal" indent="adaptive" start="1" type="1" pn="section-2.2-2">
+          <li pn="section-2.2-2.1">タイプAがタイプAと通信する場合：現在の状況と何も違いはありません。</li>
+          <li pn="section-2.2-2.2">タイプAがタイプBと通信する場合：タイプAのホストが送信するメッセージのMSNの値が0であることから、タイプBのホストは相手のホストがタイプAのホストであることを検出できます。したがって、タイプBのホストは相手のホストとの通信においてタイプAのホストの振る舞いを模倣でき、タイプAのホストが混乱することはありません。後で見るように、この模倣は実に単純で、選択的に容易に適用できます。</li>
+          <li pn="section-2.2-2.3">タイプBのホストがタイプBと通信する場合：どちらのホストも相手のホストがタイプBのホストであることを検出でき、メッセージの検出と誤り回復のプロトコルを使えます。</li>
+        </ol>
+        <t indent="0" pn="section-2.2-3">ここに、まだ解決していない難点が1つあります。通信を開始するときに、タイプBのホストは相手のホストがタイプAかタイプBかをどうやって知るのでしょうか？この難点は、タイプAのホストは受信したメッセージのMSNが0以外であっても混乱しないと仮定することで解決できます。この仮定は不合理ではありません。タイプAのホストは、まだこの要件を満たしていなければ、そのNCP（Network Control Program）にごく単純な変更を加えることで容易にこの要件を満たせるからです。私たちのプロトコルにとって決定的に重要なもう1つの仮定は、タイプAのホストが（送出する）メッセージのMSNフィールドを常に0に設定することです。これを書いている時点では、MSNフィールドを使っているホストはなく、したがって互換性の問題は起きないはずだと著者は考えています。</t>
+      </section>
+      <section anchor="retransmission-of-messages" numbered="true" removeInRFC="false" toc="include" pn="section-2.3">
+        <name slugifiedName="name-retransmission-of-messages">メッセージの再送</name>
+        <t indent="0" pn="section-2.3-1">実際のプロトコルの詳細に入る前に、ここでは、ある程度単純化した状況を考えることで、このプロトコルの根底にある本質的な考え方を説明してみます。論理的な通信チャネルXがあり、自由に使える物理的な通信チャネルC(1), C(2), C(3), ........がいくらでも供給されるとします（脚注#1を参照）。チャネルXはメッセージの送信に使います。これらのメッセージには、データを運ぶことに加えて、(1)チャネル名Xと(2)メッセージシーケンス番号（MSN）が含まれます。このチャネル上の送信者をS、受信者をRと表しましょう。また、通信の開始時に、RとSは同期しており、Rは論理チャネルXのメッセージを物理チャネルC(1)で受信する準備ができていて、SはこれらのメッセージをC(1)で送信する準備ができていると仮定します。Sは、一連のメッセージM(1), M(2), M(3), ........, M(n)をチャネルC(1)に送り込むことから始めます。これらのメッセージにはシーケンス番号が含まれているので、RはチャネルC(1)上でのメッセージの消失を検出できます。ここで、Rが、番号K（ここでK &lt;n）のメッセージが伝送経路で失われたことを発見したとします。さらに、メッセージの消失を発見したRは、RからSへの制御メッセージの送信のために明示的に予約された別の論理チャネル上で適切な制御メッセージを送ることによって、その事実をSに伝えられると仮定します。Yという名前のこのチャネルは、完全に信頼できると仮定します。</t>
+        <t indent="0" pn="section-2.3-2">(1) 回復の方法の1つは、受信者に正しく受信したメッセージをすべて保存させ、送信者には失われたメッセージだけを再送させることです。この方法では、受信者がメッセージを組み立て直してデータストリームを構築する能力を持つ必要があります。回復の2つ目の方法は、誤りの地点で送信を中止して再開することです。この方法では、受信側ホストが正規のメッセージと無視すべきメッセージを区別できる必要があります。単純にするため、私たちは2つ目の方法を選びました。物理チャネルがいくらでも供給されることで、メッセージを区別できるようになります。</t>
+        <t indent="0" pn="section-2.3-3">ここで、上で描いたシナリオに対する、かなり単純な回復プロトコルを示します。チャネルX上でメッセージM(K)の消失を検出すると、Rは次の一連の動作を行います：</t>
+        <ul empty="true" spacing="normal" indent="adaptive" pn="section-2.3-4">
+          <li pn="section-2.3-4.1">1- RはC(1)上でのメッセージの読み取りをやめます。</li>
+          <li pn="section-2.3-4.2">2- RはC1で受信したメッセージのうち、論理的なメッセージのシーケンスでM(K)の後に位置するものを破棄します。</li>
+          <li pn="section-2.3-4.3">3- Rは物理チャネルC(2)上でメッセージM(K), M(K+1), .....を読む準備をします。</li>
+          <li pn="section-2.3-4.4">そして4- Rは制御チャネルY上でSに制御メッセージを送り、論理チャネルXで物理チャネルC(1)を使っていたときにメッセージ番号Kで誤りがあったという趣旨をSに知らせます。</li>
+        </ul>
+        <t indent="0" pn="section-2.3-5">SはY上でこの制御メッセージを受信すると、次の動作を行います：</t>
+        <ul empty="true" spacing="normal" indent="adaptive" pn="section-2.3-6">
+          <li pn="section-2.3-6.1">1- SはC(1)上でのメッセージの送信をやめます。</li>
+          <li pn="section-2.3-6.2">そして2- 物理チャネルC(2)上で、シーケンス番号Kから始まるメッセージの送信を開始します。</li>
+        </ul>
+        <t indent="0" pn="section-2.3-7">この再同期のプロトコルは、Rが誤りを検出するたびに実行されます。誤りの時点で物理チャネルC(CN)を使っていた場合、次に使うチャネルはC(CN+1)です。チャネルXについて、「受信者同期状態」を三つ組R(C, CN, MSN)として定義できます。ここで、Cは物理チャネルのグループの名前、CNは使用中の物理チャネルの番号、MSNは期待されるメッセージの番号です（脚注#1を参照）。あるCチャネル上で受信したメッセージをM(MSN)と表せます。RがチャネルC(R.CN)上でメッセージM(R.MSN)を受信すると、同期状態はR(C, CN, MSN)からR(C, CN, MSN+1)に変わります。しかし、受信したメッセージのM.MSNがR.MSNより大きい場合はメッセージが失われているので、Rは同期状態をR(C, CN+1, MSN)に変更します。実際に起きていることは次のように説明できます：論理チャネルXで誤りを検出したら、単に誤りの時点で使っていた物理チャネルを破棄し、中断が起きた地点から新しい物理チャネル上で通信を再開するのです。</t>
+        <t indent="0" pn="section-2.3-8">(1) この三つ組の前に文字R（受信者を表す）を付けていることに注意してください。同様に定義する他の量には、別の文字を前に付けます。たとえば、メッセージにはMを使えます。この表記により、M.MSN = R.MSNのような式を書けます。ここで、M.MSNはそのメッセージのメッセージシーケンス番号を表します。</t>
+        <t indent="0" pn="section-2.3-9">この方式は、関係する物理チャネルが信頼できないものであっても、信頼できる伝送経路Xを提供します。この方式では、(1)制御メッセージの交換に完全に信頼できるチャネルYが利用でき、(2)Xが使える物理チャネルが大量に供給されると仮定しました。以下の段落では、1つの物理チャネルを使うようにプロトコルを改訂し、さらにこのプロトコルをチャネルYに適用して、Yが「自己修正」するようにします。</t>
+        <t indent="0" pn="section-2.3-10">ここで、チャネルXが使える物理チャネルが、いくらでも供給されるのではなく、1つだけ（X'という名前）だとします。単一のチャネルX'を使って多数のCチャネルの効果を何らかの方法で模倣できれば、私たちのプロトコルはそれでも機能するでしょう。この模倣を提供する方法の1つは、各メッセージに、それが送信されるCチャネルの名前を含めて、X'上で送ることです。そうすると、受信者はX'上で受信した各メッセージを調べて、そのメッセージがどのCチャネルで送信されたかを判断しなければなりません。私たちのプロトコルは、1つの小さな違いを除いてそのまま機能します。その違いとは、以前のシステムでは使われなくなったCチャネルは単に破棄されていたのに対し、今度は受信者が、もう使われていないCチャネルに対応するメッセージを破棄しなければならないということです。確かに、X'は有限個のCチャネルの間でしか多重化できません。しかし、論理チャネルXの存続期間中にCチャネルの供給を使い果たす確率が非常に低くなるように、十分多くのCチャネルを提供できます。また、たとえCチャネルの供給を使い果たしたとしても、メッセージシーケンス番号を再利用するのと同じように、Cチャネルを再利用できます。</t>
+        <t indent="0" pn="section-2.3-11">X'上で受信した物理的なメッセージは、ここでCチャネル番号とメッセージシーケンス番号の組として、M(CN, MSN)のように特徴付けられます。受信者同期状態は三つ組R(X', CN, MSN)になります。この状態は、Rが物理チャネルX'上でXのメッセージを受信する準備ができていて、そのメッセージについてM.CNがR.CNに等しく、M.MSNがR.MSNに等しくなるはずであることを示します。M.CNがR.CNより小さいメッセージはすべて無視されます。X'上で受信した次のメッセージについてM.CN = R.CNかつM.MSN = R.MSNであれば、Rは同期状態をR(X', CN, MSN+1)に変更します。M.CN = R.CNだがM.MSN &gt; R.MSNの場合は、メッセージが失われており、同期状態R(X', CN, MSN)はR(X', CN+1, MSN)に変わります。M.CN &gt; R.CNの状況についてはまだ何も述べていないことに注意してください。後で、この場合を使って制御チャネル自体の誤り訂正を提供する方式を説明します。</t>
+      </section>
+      <section anchor="exchange-of-control-information" numbered="true" removeInRFC="false" toc="include" pn="section-2.4">
+        <name slugifiedName="name-exchange-of-control-information">制御情報の交換</name>
+        <t indent="0" pn="section-2.4-1">ここまで、メッセージ消失の問題の検出と再送の側面に関する2つの方式を論じてきました。このセクションでは、受信者がメッセージの消失という事実を送信者に伝える方法を論じます。</t>
+        <t indent="0" pn="section-2.4-2">上のセクションで展開したシナリオを、少し変更して続けます。これからの議論のために、制御メッセージの交換に使える完全なチャネルが実際には2つあると仮定します。1つはSからRへのS-&gt;Rという名前のチャネルで、もう1つはRからSへのR-&gt;Sという名前のチャネルです。S-&gt;Rの目的はすぐに明らかになります。Rがメッセージの消失という事実をSに伝えられるように、Lost Message from Receiver（LMR）という制御メッセージを用意します。これはLMR(X, CN, MSN)という形式で、Xはチャネルの名前、CNは新しいCチャネル番号、MSNは失われたメッセージのメッセージシーケンス番号です。複数のメッセージが失われた場合、Rは最初のメッセージのMSNだけを使います。Sはこのメッセージを受信すると、LMRメッセージで指定されたCチャネルを使って、中断が起きた地点から通信を再開できます。これにより、通信経路Xが復旧します。関係するメッセージをもう持っていないために、Sが中断地点から通信を復旧できない場合はどうなるでしょうか？この問題は、次の2つの方法のどちらかで解決できます：プロトコルでSにコネクションのクローズを義務付ける固定の規則を定めるか、あるいはプロトコルでSとR（そして、場合によってはSとRがX上で代理で通信しているユーザー）に、とるべき動作を交渉させるかです。ここで示すプロトコルでは、Sが自身の選択によってコネクションをクローズするか、Rと交渉するかのどちらかをしてよいという手法をとりました。特定のホストがどの動作をとるかは、そのNCPに組み込むことも、動的に決めることもできます。あまり強力なマシンを持たないホストは、おそらくコネクションをクローズするという静的な選択肢を選ぶでしょう。他のホストは状況に応じて決定するかもしれません。たとえば、ホストは、ファイル転送中のメッセージの消失は許容できないが、対話型ユーザーへの端末出力では1つのメッセージの消失は無視できると判断するかもしれません。ホストは、とるべき動作の方針をユーザープロセスに決めさせることさえあるかもしれません。失われたメッセージを再送できないとSが判断した場合、Sはとるべき動作をRに決めさせたいと思うかもしれません。Sがそう決めた場合、Sは、チャネルS-&gt;R上でLost Message from Sender（LMS）制御メッセージをRに送信することによって、この事実をRに伝えられます。LMSメッセージはLMS(X, CN, MSN, COUNT)という形式で、Xはチャネルの名前、CNはLMRメッセージから得たCチャネルの名前、MSNは失われたメッセージのシーケンスの最初のメッセージのメッセージシーケンス番号、COUNTはそのシーケンスに含まれるメッセージの数です。Sは、コネクションXについての自身の同期状態をS(X, CN, MSN+COUNT)にリセットします。Sが失われたメッセージを再送できないことをRに知らせると、決定の責任はRに移り、SはチャネルXについて何らかの動作をとる前に単にRの応答を待ちます。RはLMSを受信すると、消失は許容できないと判断してコネクションをクローズするか、Sに続行させると判断するかのどちらかをしてよいです。後者の場合、RはLoss of Message Acceptable（LMA）制御メッセージをSに送信することによって、続行するという決定をSに知らせます。LMA制御メッセージを受信すると、SはX上での送信を再開します。制御メッセージの交換で誤りが起きる可能性を避けるため、LMA制御メッセージは、制御メッセージがLMAかLMSかそれ以外のものかを決めるメッセージコードを除いて、LMS制御メッセージの正確な複製であると規定します。</t>
+        <t indent="0" pn="section-2.4-3">一般に、送信側ホストが、後で再送する可能性に備えてメッセージを保存しておくために使えるメモリーの量は限られています。セクション2.6では、これらのメッセージをいつ破棄するかを決めるために使える状態交換の仕組みを示します。</t>
+      </section>
+      <section anchor="recovery-on-control-links" numbered="true" removeInRFC="false" toc="include" pn="section-2.5">
+        <name slugifiedName="name-recovery-on-control-links">制御リンク上での回復</name>
+        <t indent="0" pn="section-2.5-1">前のセクションで展開したシナリオで議論を続けます。受信者Rは、メッセージ上のメッセージシーケンス番号を調べることで、制御チャネル上でのメッセージの消失を検出できます。チャネルS-&gt;R上でメッセージが失われたことを検出すると、R（受信者）は、R-&gt;S上でSにLMRを送信して、メッセージの消失という事実を伝えてよいです。Sは制御リンクについてのLMRを受信すると、失われたメッセージを再送するか、コネクションを「クローズ」するかのどちらかをしなければなりません。（ホスト間プロトコルの文脈では、制御リンクについてネットワークコネクションをクローズすることは、リセットコマンドの交換を意味し、これはRとSの間のすべての通信を再初期化する効果を持ちます。）制御リンクの場合、Sには受信者にLMSを送るという選択肢はありません。Sが失われたメッセージを再送できない場合、SはチャネルS-&gt;Rの出力キューを（あれば）破棄し、中断地点にResetコマンドを挿入します。基本的に、Sが失われた制御メッセージを再送できない場合、その誤りは回復不能かつ致命的とみなすと規定しているのです。SとRの間のユーザーの通信はすべて断たれ、最初からやり直さなければなりません。</t>
+        <t indent="0" pn="section-2.5-2">上の段落では、Rがメッセージの消失を検出できる状況を考えました。しかし、S-&gt;R上で最後に送信されたメッセージが失われる可能性もあります。この場合、Rは消失に気付きません。この状況では、Sがメッセージが失われたことを確実に判断できるか、単に疑える場合にのみ回復を開始できます。一般に、Sは制御メッセージを送信した後、Rからの何らかのレスポンスを期待しています。たとえば、SがRequest-for-Connection（RFC）制御メッセージをRに送信した場合、SはRがClose（CLS）コマンドか別のRFCで応答することを期待します。適切な時間が経過してもSがRから応答を受信していない場合、私たちのプロトコルでは、Sがその制御メッセージを再送してよいと規定しています。再送するとき、Sは元のメッセージに使ったのと同じCチャネルとMSNの値を使わなければなりません。これでRは重複したコピーを受信する可能性があるため、Rがすでに受信したメッセージの重複を受信した場合、Rはその重複を単に無視してよいと定めます。</t>
+      </section>
+      <section anchor="some-other-problems" numbered="true" removeInRFC="false" toc="include" pn="section-2.6">
+        <name slugifiedName="name-some-other-problems">その他の問題</name>
+        <t indent="0" pn="section-2.6-1">まだ解決していない問題が2つあります。1つ目に、送信側ホストが後で再送する可能性に備えてメッセージを保存できるバッファー空間は、通常は限られています。ここまで、受信者があるメッセージを正しく受信したかどうかをホストが確実に判断できる方法を何も示していません。そのため、ホストには、すでに送信したメッセージが使っている空間を解放してよいかを判断する確かな根拠がありません。2つ目の問題は、メッセージシーケンス番号を再利用することで生じます。MSNの仕組みが正しく機能するためには、どの時点でも伝送経路上のメッセージが15個を超えないことが不可欠です。15個を超えるメッセージがあると、それらのメッセージのいくつかは同じMSNとLRNを持つことになり、そのうちの1つが失われた場合、失われたメッセージを特定できなくなります。ただし、IMPサブネットワークはどのホストのペアの間でも8個を超える未処理のメッセージを許さないので（NWG-RFC #660）、ARPAネットワークでは2つ目の問題は起きないはずです。</t>
+        <t indent="0" pn="section-2.6-2">これらの問題はどちらも、単純でありながら非常に柔軟な方式で解決できます。この方式には、2つの新しい制御メッセージがあります。その1つはRequest Status from Sender（RSS）と呼び、送信側ホストが受信者の同期状態について受信者に問い合わせるために使えます。受信者は、制御チャネル上でStatus from Receiver（SFR）制御メッセージを送信することによって、ある伝送経路について自身が持つCチャネル番号とMSNの写しを提供できます。SFRは肯定確認応答を提供します。通常の確認応答の方式との違いは、ここでは確認応答が要求に応じてのみ提供されるという点だけです。SFRを受信すると、送信者はどのメッセージが正しく配送されたかを正確に知り、それらのメッセージが使っていたバッファー空間を解放できます。RSSとSFRの方式は、どの時点でも伝送経路上のメッセージが15個を超えないことを保証するためにも使えます。</t>
+      </section>
+    </section>
+    <section anchor="lost-message-detection-and-recovery-protocol" numbered="true" removeInRFC="false" toc="include" pn="section-3.0">
+      <name slugifiedName="name-lost-message-detection-and-recovery-protocol">メッセージ消失の検出と回復のプロトコル</name>
+      <t indent="0" pn="section-3.0-1">このプロトコルは、ホストがネットワーク内でのメッセージの消失を検出できるようにすることを目的として、ホスト間プロトコルの修正として提案するものです。また、そのような消失からの回復手順も提供します。このプロトコルは2つの部分に分かれています。パート1では互換性の要件を述べます。パート2では新しいプロトコルを述べ、これはネットワーク内でのメッセージの消失から回復する能力を持ちたいホストが実装しなければなりません。読者は、このプロトコルの記述のあちこちに多くのコメントが散りばめられていることに気付くでしょう。これらのコメントはプロトコルの一部ではなく、もっぱら読者のこのプロトコルへの理解を深める目的で示しています。</t>
+      <t indent="0" pn="section-3.0-2">このプロトコルで使う用語は、ホスト間プロトコルで使われているものと似ています。「受信者」と「送信者」と呼ぶホストのペアの間の「ネットワークコネクション」について述べます。ネットワークコネクションはソケット番号のペアで記述され、いったん確立されると、ネットワークコネクションは（リンク番号で記述される）リンクに関連付けられます。ネットワークコネクションは論理的な通信経路であり、それに割り当てられたリンクは物理的な通信経路です。ネットワークコネクションに関連付けられたリンクに加えて、「制御コマンド」を送信するための「制御リンク」があります。「コネクション」という用語を使うとき、それはネットワークコネクションか、それに割り当てられたリンクのどちらかを指すことがあり、どちらであるかは文脈で決まります。「リンク」という用語は、コネクションに関連付けられたリンクと制御リンクの両方を含みます。コネクションの受信者が、そのコネクションに関する制御コマンドを送信する場合があることに注意してください。</t>
+      <section anchor="defintions" numbered="true" removeInRFC="false" toc="include" pn="section-3.1">
+        <name slugifiedName="name-defintions">定義</name>
+        <section anchor="host-type-a" numbered="true" removeInRFC="false" toc="include" pn="section-3.1.1">
+          <name slugifiedName="name-host-type-a">ホストタイプ「A」</name>
+          <t indent="0" pn="section-3.1.1-1">このプロトコル修正のパート2を採用していないホストを、タイプAのホストと呼びます。</t>
+          <t indent="0" pn="section-3.1.1-2">（コメント：既存のホストはすべてタイプAのホストです。）</t>
+        </section>
+        <section anchor="host-type-b" numbered="true" removeInRFC="false" toc="include" pn="section-3.1.2">
+          <name slugifiedName="name-host-type-b">ホストタイプ「B」</name>
+          <t indent="0" pn="section-3.1.2-1">このプロトコル修正のパート2を採用するホストを、タイプBのホストと呼びます。</t>
+        </section>
+        <section anchor="message-sequence-number-msn" numbered="true" removeInRFC="false" toc="include" pn="section-3.1.3">
+          <name slugifiedName="name-message-sequence-number-msn">メッセージシーケンス番号（MSN）</name>
+          <t indent="0" pn="section-3.1.3-1">通常メッセージに関連付けられた4ビットの数で、通常メッセージのホスト-IMP間とIMP-ホスト間のリーダーのビット25から28に含まれます［BBN Report No. 1822］。この数は、タイプBのホストがあるリンク上でのメッセージの消失を検出するために使います。タイプAのホストは、（送出するメッセージの）MSNを常に0に設定します。タイプBのホストが使う場合、（コネクションが確立された後の）リンク上の最初のメッセージのMSNの値は1です。このリンク上で後に続くメッセージごとに、MSNの値は15に達するまで1つずつ増やします。その次のメッセージのMSNの値は1です。</t>
+          <t indent="0" pn="section-3.1.3-2">（コメント：タイプBのホストは、他のタイプBのホストと通信するときにだけMSNの仕組みを使います。タイプBのホストがタイプAのホストと通信している場合、タイプBのホストは基本的にタイプAのホストの振る舞いを模倣し、この通信では0のMSNの値を使います。）</t>
+        </section>
+        <section anchor="link-resynch-number-lrn" numbered="true" removeInRFC="false" toc="include" pn="section-3.1.4">
+          <name slugifiedName="name-link-resynch-number-lrn">リンク再同期番号（LRN）</name>
+          <t indent="0" pn="section-3.1.4-1">リンク再同期番号（Link Resynch Number）は、リンクに関連付けられた8ビットの数で、通信の再同期に使います。ネットワークコネクションに関連付けられたリンク（つまりユーザーリンク）では、最初は0に設定します。制御リンクでは、ネットワーク制御プログラム（NCP）の初期化の時点で0に設定します。あるリンクについて、その現在のLRNの値を、そのリンク上で送出されるすべてのメッセージのLRNフィールドに複写します。LRNの値は、後で記述するプロトコルに従って、タイプBのホストが操作できます。</t>
+          <t indent="0" pn="section-3.1.4-2">（コメント：私たちのプロトコルでは、タイプAのホストが関わるすべての通信について、LRNの値は決して0から変わらないと規定しています。LRNフィールドは現在使われていないので、すべてのホストは、このフィールドをLRNフィールドとして明示的に認識していなくても、これを0に設定しています。これにより互換性が保証されます。）</t>
+        </section>
+        <section anchor="lrn-field" numbered="true" removeInRFC="false" toc="include" pn="section-3.1.5">
+          <name slugifiedName="name-lrn-field">LRNフィールド</name>
+          <t indent="0" pn="section-3.1.5-1">ホスト間メッセージヘッダーのビット33から40にある8ビットのフィールドです。</t>
+        </section>
+      </section>
+      <section anchor="new-control-commands" numbered="true" removeInRFC="false" toc="include" pn="section-3.2">
+        <name slugifiedName="name-new-control-commands">新しい制御コマンド</name>
+        <section anchor="lmr-lost-message-from-receiver" numbered="true" removeInRFC="false" toc="include" pn="section-3.2.1">
+          <name slugifiedName="name-lmr-lost-message-from-receiver">LMR - LOST MESSAGE FROM RECEIVER（受信者からのメッセージ消失）</name>
+          <artwork name="" type="" align="left" alt="" pn="section-3.2.1-1"><![CDATA[
+___8_____8______8______8___
+|     I      I      I     I
+I LMR | link | LRN  | MSN I
+I_____I______I______I_____I
+]]></artwork>
+          <t indent="0" pn="section-3.2.1-2">LMRコマンドは、1つ以上のメッセージが失われたことを送信側ホストに知らせるために、受信側ホストが送信します。MSNフィールドは、失われた最初のメッセージのメッセージシーケンス番号を指定します。LRNフィールドは、通信が復旧した場合にその時点で使わなければならない新しいLRNの値を指定します。</t>
+          <t indent="0" pn="section-3.2.1-3">（コメント：後で見るように、LMRコマンドには、送信側ホストのビットとメッセージの割り当てを0にリセットする効果もあります。送信者が通信を復旧できるようにするため、LMRコマンドには通常、割り当てコマンドが伴います。ただし、制御リンクには割り当ての仕組みがないため、これらのコメントは制御リンクには当てはまらないことに注意してください。）</t>
+        </section>
+        <section anchor="lms-lost-message-from-sender" numbered="true" removeInRFC="false" toc="include" pn="section-3.2.2">
+          <name slugifiedName="name-lms-lost-message-from-sender">LMS - LOST MESSAGE FROM SENDER（送信者からのメッセージ消失）</name>
+          <artwork name="" type="" align="left" alt="" pn="section-3.2.2-1"><![CDATA[
+____8________8_______8_________8________8____
+I        I       I        I         I       I
+I  LMS   I Link  I  LRN   I  MSN    I COUNT I
+I________I_______I________I_________I_______I
+]]></artwork>
+          <t indent="0" pn="section-3.2.2-2">このコマンドは、LMRコマンドで指定された失われたメッセージを送信者が再送できない場合に、LMRコマンドへの応答として送信側ホストが送信します。このコマンドの目的は、メッセージの消失が許容できるかどうかを受信者に問い合わせることです。このコマンドを送信した後、送信者は、関係するリンク上でメッセージを送信する前に応答を待ちます。このコマンドを制御リンクについて送ってはいけません。LRNとMSNの値は、LMRコマンドで指定されたものと同じです。COUNTは失われたメッセージの数を指定します。</t>
+        </section>
+        <section anchor="lma-loss-of-messages-acceptable" numbered="true" removeInRFC="false" toc="include" pn="section-3.2.3">
+          <name slugifiedName="name-lma-loss-of-messages-acceptable">LMA - LOSS OF MESSAGES ACCEPTABLE（メッセージの消失を許容）</name>
+          <t indent="0" pn="section-3.2.3-1">このコマンドは、コマンドコードを除いて、LMSコマンドと同一です。LMSコマンドを受信すると、受信者は、メッセージの消失が許容できることを送信者に知らせるために、このコマンドを送信者に送ってよいです。このコマンドのすべてのフィールドには、LMSコマンドの対応する値を設定します。</t>
+        </section>
+        <section anchor="cls2-close2" numbered="true" removeInRFC="false" toc="include" pn="section-3.2.4">
+          <name slugifiedName="name-cls2-close2">CLS2 - CLOSE2</name>
+          <artwork name="" type="" align="left" alt="" pn="section-3.2.4-1"><![CDATA[
+____8__________32______________32____________8______8____
+I       I              I                 I       I      I
+I CLS2  I  my socket   I your socket     I  LRN  I MSN  I
+I_______I______________I_________________I_______I______I
+]]></artwork>
+          <t indent="0" pn="section-3.2.4-2">CLS2コマンドは、新しいコマンドに含まれるLRNフィールドとMSNフィールドを除いて、現在のCLSコマンドと似ています。受信側ホストと送信側ホストのどちらも、自身のLRNとMSNの値をCLS2コマンドに複写します。CLS2コマンドを受信すると、ホストは、CLS2コマンドに含まれるLRNとMSNの値を、関係するコネクションについての自身の値と比較します。これらの値が一致しない場合は誤りが起きているので、ホストは回復手順を開始してよいです。</t>
+          <t indent="0" pn="section-3.2.4-3">（コメント：このコマンドの目的は、コネクション上で最後に送信されたメッセージが正常に受信されたことを保証することです。）</t>
+        </section>
+        <section anchor="ecls-error-close" numbered="true" removeInRFC="false" toc="include" pn="section-3.2.5">
+          <name slugifiedName="name-ecls-error-close">ECLS - ERROR CLOSE（エラークローズ）</name>
+          <artwork name="" type="" align="left" alt="" pn="section-3.2.5-1"><![CDATA[
+_____8__________32__________32________
+I        I             I             I
+I  ECLS  I my socket   I  your socketI
+I________I_____________I_____________I
+]]></artwork>
+          <t indent="0" pn="section-3.2.5-2">ECLSコマンドは、現在のCLSコマンドと似ています。これは、回復不能なメッセージの消失を被ったコネクションをクローズするために使います。</t>
+          <t indent="0" pn="section-3.2.5-3">（コメント：コネクションは、次の3つの方法のいずれかでクローズできます：</t>
+          <ol spacing="normal" indent="adaptive" start="1" type="1" pn="section-3.2.5-4">
+            <li pn="section-3.2.5-4.1">まだ正常にオープンされていないコネクションは、CLSコマンドでクローズできます。タイプAのホストが関わるすべてのコネクションは、CLSコマンドを使ってクローズしなければなりません。</li>
+            <li pn="section-3.2.5-4.2">タイプBのホスト間のコネクションは、CLS2コマンドを使ってクローズできます。コネクションは、送信者と受信者の間で一致するCLS2コマンドが交換された場合にのみクローズされたとみなされます。</li>
+            <li pn="section-3.2.5-4.3">タイプBのホスト間のコネクションのうち、回復不能なメッセージの消失を被ったものは、ECLSコマンドでクローズしなければなりません。）</li>
+          </ol>
+        </section>
+        <section anchor="rss-request-status-from-sender" numbered="true" removeInRFC="false" toc="include" pn="section-3.2.6">
+          <name slugifiedName="name-rss-request-status-from-sender">RSS - REQUEST STATUS FROM SENDER（送信者からの状態要求）</name>
+          <artwork name="" type="" align="left" alt="" pn="section-3.2.6-1"><![CDATA[
+____8______8_____
+I      I        I
+I RSS  I LINK   I
+I______I________I
+]]></artwork>
+          <t indent="0" pn="section-3.2.6-2">送信側ホストは、特定のコネクションまたは制御リンク上での送信の状態を調べるために、RSSコマンドを発行してよいです。</t>
+        </section>
+        <section anchor="rsr-request-status-from-receiver" numbered="true" removeInRFC="false" toc="include" pn="section-3.2.7">
+          <name slugifiedName="name-rsr-request-status-from-receiver">RSR - REQUEST STATUS FROM RECEIVER（受信者からの状態要求）</name>
+          <artwork name="" type="" align="left" alt="" pn="section-3.2.7-1"><![CDATA[
+____8________8____
+I       I        I
+I RSR   I LINK   |
+I_______I________I
+]]></artwork>
+          <t indent="0" pn="section-3.2.7-2">受信者は、特定のコネクションまたは制御リンク上での送信の状態を調べるために、RSRコマンドを発行できます。</t>
+        </section>
+        <section anchor="sfr-status-from-receiver" numbered="true" removeInRFC="false" toc="include" pn="section-3.2.8">
+          <name slugifiedName="name-sfr-status-from-receiver">SFR - STATUS FROM RECEIVER（受信者からの状態）</name>
+          <artwork name="" type="" align="left" alt="" pn="section-3.2.8-1"><![CDATA[
+____8________8________8________8___
+I        I        I        I       I
+I SFR    I  LINK  I  LRN   I MSN   I
+I________I________I________I_______I
+]]></artwork>
+          <t indent="0" pn="section-3.2.8-2">受信側ホストは、特定のコネクションまたは制御リンクの状態について送信者に知らせるために、このコマンドを発行してよいです。</t>
+        </section>
+        <section anchor="sfs-status-from-sender" numbered="true" removeInRFC="false" toc="include" pn="section-3.2.9">
+          <name slugifiedName="name-sfs-status-from-sender">SFS - STATUS FROM SENDER（送信者からの状態）</name>
+          <artwork name="" type="" align="left" alt="" pn="section-3.2.9-1"><![CDATA[
+____8________8________8________8___
+I        I        I        I       I
+I SFS    I  LINK  I  LRN   I MSN   I
+I________I________I________I_______I
+]]></artwork>
+          <t indent="0" pn="section-3.2.9-2">送信側ホストは、特定のコネクションまたは制御リンクの状態について受信者に知らせるために、このコマンドを発行してよいです。</t>
+        </section>
+      </section>
+      <section anchor="the-protocol" numbered="true" removeInRFC="false" toc="include" pn="section-3.3">
+        <name slugifiedName="name-the-protocol">プロトコル</name>
+        <section anchor="part-one" numbered="true" removeInRFC="false" toc="include" pn="section-3.3.1">
+          <name slugifiedName="name-part-one">パート1</name>
+          <t indent="0" pn="section-3.3.1-1">すべてのタイプAのホストは、送出するメッセージに0のMSNとLRNの値を使わなければなりません。タイプAのホストと通信するとき、タイプBのホストはタイプAのホストの振る舞いを模倣しなければなりません。</t>
+          <t indent="0" pn="section-3.3.1-2">（コメント：この模倣はまったく複雑でないことに注意してください。必要なのは、このプロトコルを採用するホストが、それを採用していないホストと通信するときには、このプロトコルを使ってはならないということだけです。）</t>
+        </section>
+        <section anchor="part-two" numbered="true" removeInRFC="false" toc="include" pn="section-3.3.2">
+          <name slugifiedName="name-part-two">パート2</name>
+          <t indent="0" pn="section-3.3.2-1">プロトコルのこの部分は、すべてのタイプBのホストが他のタイプBのホストと通信するときに守らなければならない一連の規則として述べます。</t>
+          <section anchor="responsibilities-of-hosts-as-senders" numbered="true" removeInRFC="false" toc="include" pn="section-3.3.2.1">
+            <name slugifiedName="name-responsibilities-of-hosts-as-senders">送信者としてのホストの責任</name>
+            <ol spacing="normal" indent="adaptive" start="1" type="(%d)." pn="section-3.3.2.1-1">
+              <li pn="section-3.3.2.1-1.1">タイプBの送信側ホストは、他のタイプBのホストに送信するすべての通常メッセージで、メッセージシーケンス番号の定義（セクション3.1.3）で規定されているとおりにメッセージシーケンス番号を使わなければなりません。</li>
+              <li pn="section-3.3.2.1-1.2">タイプBの送信側ホストは、他のタイプBのホストに送信するすべての通常メッセージで、リンク再同期番号の定義（セクション3.1.4）で規定されているとおりにリンク再同期番号を使わなければなりません。</li>
+              <li pn="section-3.3.2.1-1.3">送信側ホストは、以前の送信の間にネットワーク内でメッセージが失われたかもしれないと疑う場合、そのメッセージを再送してよいです。</li>
+              <li pn="section-3.3.2.1-1.4">送信側ホストは、任意のリンク上での送信の状態を判断するために、受信者にRSSコマンドを発行してよいです。</li>
+              <li pn="section-3.3.2.1-1.5">送信側ホストは、回復不能な送信の誤りのためにコネクションをクローズする場合、ECLSコマンドを使ってコネクションをクローズしなければなりません。それ以外の場合は、CLS2コマンドを使わなければなりません。</li>
+            </ol>
+          </section>
+          <section anchor="responsibilities-of-hosts-as-receivers" numbered="true" removeInRFC="false" toc="include" pn="section-3.3.2.2">
+            <name slugifiedName="name-responsibilities-of-hosts-as-receivers">受信者としてのホストの責任</name>
+            <ol spacing="normal" indent="adaptive" start="1" type="(%d)." pn="section-3.3.2.2-1">
+              <li pn="section-3.3.2.2-1.1">受信者ホストは、メッセージを受信する各リンクについてLRNとMSNの値を保持します。LRNの初期値は0、MSNの初期値は1です。各受信リンクについて、ホストは、自身のテーブルで指定されたLRNとMSNの値を持つメッセージを受信する準備をしておくべきです。ホストは、あるリンク上で期待どおりのメッセージを受信したら、MSNの定義で規定されているとおりに、テーブルのMSNの値を変更します。</li>
+              <li pn="section-3.3.2.2-1.2">あるリンク上で、使用中のものより小さいLRNの値を持つメッセージを受信した場合、ホストはそのメッセージを無視します。</li>
+              <li pn="section-3.3.2.2-1.3">ホストは、重複したメッセージ（LRNとMSNの値が同じ）を受信した場合、その重複を無視します。</li>
+              <li pn="section-3.3.2.2-1.4">
+                <t indent="0" pn="section-3.3.2.2-1.4.1">ホストは、受信するすべての通常メッセージのMSNの値を調べて、メッセージの消失を検出します。いずれかのリンク上で1つ以上のメッセージが欠けていることがわかった場合、ホストは失われた最初のメッセージだけを対象とし、次の一連の動作を行います：</t>
+                <ol spacing="normal" indent="adaptive" start="1" type="1" pn="section-3.3.2.2-1.4.2">
+                  <li pn="section-3.3.2.2-1.4.2.1">このリンクについての自身のLRNの値を1つ増やします。</li>
+                  <li pn="section-3.3.2.2-1.4.2.2">LRNフィールドに新しい値を設定し、MSNフィールドに失われた最初のメッセージのシーケンス番号を設定したLMRコマンドを、送信側ホストに送ります。</li>
+                  <li pn="section-3.3.2.2-1.4.2.3">LMRコマンドによって割り当てが0にリセットされることを踏まえて、さらに割り当てを送ります。これは制御リンクには当てはまりません。</li>
+                </ol>
+                <t indent="0" pn="section-3.3.2.2-1.4.3">ただし、ホストが回復手順を開始したくない場合は、単にECLSコマンドでコネクションをクローズしてもかまいません。</t>
+              </li>
+              <li pn="section-3.3.2.2-1.5">受信者ホストは、任意のリンク上での送信の状態を判断するために、RSRコマンドを発行してよいです。</li>
+              <li pn="section-3.3.2.2-1.6">回復不能な誤りのためにコネクションをクローズする場合、受信側ホストはECLSコマンドを使わなければなりません。それ以外の場合は、CLS2コマンドを使わなければなりません。</li>
+            </ol>
+          </section>
+          <section anchor="sending-hosts-response-to-control-messages" numbered="true" removeInRFC="false" toc="include" pn="section-3.3.2.3">
+            <name slugifiedName="name-sending-hosts-response-to-control-messages">制御メッセージに対する送信側ホストの応答</name>
+            <ol spacing="normal" indent="adaptive" start="1" type="(%d)." pn="section-3.3.2.3-1">
+              <li pn="section-3.3.2.3-1.1">RSRコマンド：送信者は、関係するリンクについて、受信者にSFSコマンドを送信しなければなりません。</li>
+              <li pn="section-3.3.2.3-1.2">ECLSコマンド：送信者は、まだそうしていなければ送信を中止し、まだECLSコマンドとCLS2コマンドのどちらも発行していなければ、ECLSコマンドを発行しなければなりません。</li>
+              <li pn="section-3.3.2.3-1.3">CLS2コマンド：送信者は、CLS2コマンドのLRNとMSNの値を、関係するコネクションについての自身のLRNとMSNの値と比較しなければなりません。誤りが示された場合、送信者はECLSでコネクションをクローズするか、セクション3.3.2.1で規定されているとおりに回復動作を開始するかのどちらかをしてよいです。</li>
+              <li pn="section-3.3.2.3-1.4">
+                <t indent="0" pn="section-3.3.2.3-1.4.1">コネクション（つまり、制御リンクではないもの）についてのLMRコマンド：送信者は、次の3つの動作方針のうち、いずれか1つに従ってよいです：</t>
+                <ol spacing="normal" indent="adaptive" start="1" type="1" pn="section-3.3.2.3-1.4.2">
+                  <li pn="section-3.3.2.3-1.4.2.1">ECLSコマンドでコネクションをクローズします。</li>
+                  <li pn="section-3.3.2.3-1.4.2.2">関係するリンクの割り当てを0に設定し、LRNをLMRコマンドで指定されたものに設定し、中断地点から通信を再開します。</li>
+                  <li pn="section-3.3.2.3-1.4.2.3">関係するリンクの割り当てを0に設定し、LRNをLMRコマンドで指定されたものに設定し、失われたメッセージのうちの1つ以上を再送できないことを受信側ホストに知らせるLMSコマンドを受信側ホストに送ります。LMSコマンドを送った後、送信側ホストは、受信側ホストからLMAコマンドを受信しない限り、またそれを受信するまでは、関係するリンク上でそれ以上メッセージを送信してはなりません。</li>
+                </ol>
+              </li>
+            </ol>
+            <t indent="0" pn="section-3.3.2.3-2">（コメント：前に述べたように（セクション2.3）、どの動作方針に従うかの決定は、いくつかの要因に依存します。たとえば、ホストが私たちのプロトコルのうち失われたメッセージの検出の側面だけを実装している（そして回復は実装していない）場合、そのホストはコネクションをクローズするという1つ目の選択肢を選ぶでしょう。）</t>
+            <ol spacing="normal" indent="adaptive" start="5" type="(%d)." pn="section-3.3.2.3-3">
+              <li pn="section-3.3.2.3-3.1">
+                <t indent="0" pn="section-3.3.2.3-3.1.1">制御リンクについてのLMR：送信者は、次の2つの動作のうち1つをとってよいです：</t>
+                <ol spacing="normal" indent="adaptive" start="1" type="1" pn="section-3.3.2.3-3.1.2">
+                  <li pn="section-3.3.2.3-3.1.2.1">LRNをLMRコマンドで指定されたものに設定し、失われたメッセージの再送を開始します。</li>
+                  <li pn="section-3.3.2.3-3.1.2.2">LRNをLMRコマンドで指定されたものに設定し、中断地点にResetコマンドを挿入します。</li>
+                </ol>
+              </li>
+            </ol>
+            <t indent="0" pn="section-3.3.2.3-4">（コメント：送信側ホストが制御リンク上で失われたメッセージを再送できない場合、このプロトコルでは、2つのホストの間のすべての通信を断ち、再初期化することを求めています。Resetコマンドの交換に関連する動作は明示的には規定しません。これらの動作はホスト間プロトコルで規定されています。）</t>
+            <ol spacing="normal" indent="adaptive" start="6" type="(%d)." pn="section-3.3.2.3-5">
+              <li pn="section-3.3.2.3-5.1">LMAコマンド：送信側ホストは、自身が以前に発行したLMSコマンドに一致するLMAコマンドを受信したら、送信を再開してよいです。</li>
+            </ol>
+            <t indent="0" pn="section-3.3.2.3-6">（コメント：このプロトコルは、SFRに関して送信側ホストに特定の動作をとることを求めていません。しかし、送信側ホストは、SFRコマンドに含まれる送信の状態に関する情報を利用してもかまいません。送信側ホストは、SFRコマンドから、どのメッセージが正しく受信されたかを判断できます。送信者は、この情報を使ってバッファー空間を片付けたり、失われたかもしれないと疑うメッセージを再送したりしてもかまいません。）</t>
+          </section>
+          <section anchor="receiving-hosts-response-to-control-messages" numbered="true" removeInRFC="false" toc="include" pn="section-3.3.2.4">
+            <name slugifiedName="name-receiving-hosts-response-to-control-messages">制御メッセージに対する受信側ホストの応答</name>
+            <ol spacing="normal" indent="adaptive" start="1" type="(%d)." pn="section-3.3.2.4-1">
+              <li pn="section-3.3.2.4-1.1">RSSコマンド：受信者は、関係するリンクについて、送信者にSFRを送信する義務があります。</li>
+              <li pn="section-3.3.2.4-1.2">ECLSコマンド：受信者は、まだそうしていなければ、ECLSコマンドを発行してコネクションをクローズしなければなりません。</li>
+              <li pn="section-3.3.2.4-1.3">CLS2コマンド：受信者は、コマンドのLRNとMSNの値を、関係するコネクションについての自身の値と比較しなければなりません。誤りが示された場合、受信者はECLSコマンドでコネクションをクローズするか、セクション3.3.2.2で規定されているとおりに回復手順を開始するかのどちらかをしてよいです。</li>
+              <li pn="section-3.3.2.4-1.4">
+                <t indent="0" pn="section-3.3.2.4-1.4.1">LMSコマンド：受信者は、次の2つの動作方針のうち1つをとってよいです：</t>
+                <ol spacing="normal" indent="adaptive" start="1" type="(%d)." pn="section-3.3.2.4-1.4.2">
+                  <li pn="section-3.3.2.4-1.4.2.1">ECLSコマンドを発行して、LMSコマンドで指定されたコネクションをクローズします。</li>
+                  <li pn="section-3.3.2.4-1.4.2.2">関係するリンクを、シーケンス番号MSN + COUNTから始まるメッセージを受信する準備ができた状態に設定します。ここで、MSNとCOUNTはLMSコマンドで指定されたものです。（コメント：この動作は、受信者がLMSコマンドで指定されたメッセージの消失を受け入れる意思があることを意味します。）</li>
+                </ol>
+              </li>
+            </ol>
+            <t indent="0" pn="section-3.3.2.4-2">（コメント：このプロトコルは、SFSコマンドに関して受信者に特定の動作をとることを求めていません。しかし、受信側ホストは、そこに含まれる情報を利用してもかまいません。）</t>
+          </section>
+        </section>
+      </section>
+    </section>
+    <section anchor="concluding-remarks" numbered="true" removeInRFC="false" toc="include" pn="section-4.0">
+      <name slugifiedName="name-concluding-remarks">結び</name>
+      <t indent="0" pn="section-4.0-1">このプロトコルの設計は、3つの主要な原則に従っています。1つ目に、ARPAネットワークの中で役立つためには、新しいプロトコルは既存のプロトコルと互換性を持たなければならず、それによって各ホストが自身のペースで大きな投資をせずに新しいプロトコルに移行できるようにすべきだと私たちは考えています。2つ目に、プロトコルはIMP-ホスト間プロトコルの回復の仕組みと結び付くべきです。そのために払う代償は、MSNフィールドが小さいことと、バイトストリーム指向のプロトコルではなくメッセージ指向のプロトコルになることです。3つ目に考慮したのは柔軟性です。このプロトコルは失われたメッセージの検出を保証しますが、回復手順の背後にある考え方は、ホストがいくつかの選択肢を持ち、それぞれの選択肢が異なる程度の高度さを提供すべきだというものです。ホストは、自身の必要性とマシンの能力に最も適した回復手順を実装できます。2つのホストが異なる回復手順を実装していても、互いに互換性のある方法で通信できます。能力も要件も大きく異なる独立したマシンから成るネットワークでは、これがこのようなプロトコルを実装する唯一の方法であるように思われます。このプロトコルはある誤りの状況において多様な選択肢を提供しますが、特定の動作の選択は、通信経路の基本的な要件と矛盾しないものでなければなりません。たとえば、ファイル転送中の部分的な回復は許容できません。私たちは、回復不能な誤りが起きた場合にはファイル転送を中止しなければならないと、ファイル転送プロトコルが規定することを十分に期待しています。</t>
+    </section>
+  </middle>
+  <back>
+  </back>
+</rfc>

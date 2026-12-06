@@ -1,0 +1,136 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" number="893" symRefs="true" tocDepth="3" tocInclude="true" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc893" rel="alternate"/>
+  <front>
+    <title>トレーラーカプセル化</title>
+    <seriesInfo name="RFC" value="893" stream="IETF"/>
+    <author fullname="Samuel J. Leffler" initials="S. J." surname="Leffler">
+      <organization showOnFrontPage="true">University of California at Berkeley</organization>
+      <address/>
+    </author>
+    <author fullname="Michael J. Karels" initials="M. J." surname="Karels">
+      <organization showOnFrontPage="true">University of California at Berkeley</organization>
+      <address/>
+    </author>
+    <date year="1984" month="April"/>
+    <abstract pn="section-abstract">
+    </abstract>
+    <boilerplate>
+      <section anchor="status-of-memo" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.1">
+        <name slugifiedName="name-status-of-this-memo">このメモのステータス</name>
+        <t indent="0" pn="section-boilerplate.1.1">このRFCは、ローカルエリアネットワーク上で「トレーラーカプセル化」を使う動機について議論し、さまざまな媒体上でのそのようなカプセル化の実装を説明します。この文書は情報提供のみを目的としています。これはARPAインターネットコミュニティーの公式なプロトコルではありません。</t>
+      </section>
+    </boilerplate>
+  </front>
+  <middle>
+    <section anchor="introduction" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-1">
+      <name slugifiedName="name-introduction">はじめに</name>
+      <t indent="0" pn="section-unnumbered-1-1">トレーラーカプセル化は、（とりわけ）4.2BSD UNIXが採用しているリンクレベルのパケット形式です。トレーラーカプセル化、すなわち「トレーラー」は、受信側ホストがデータパケットを処理する際に行うメモリー間コピー操作の回数とサイズを最小化しようとして、特定の条件下でシステムが生成することがあります。トレーラーは厳密にリンクレベルのパケット形式であり、（適切に実装されていれば）上位レベルのプロトコル処理からは見えません。このメモでは、トレーラーカプセル化の背後にある動機を挙げ、3 Mb/sの実験的イーサネット、10 Mb/sイーサネット、10 Mb/s V2LNIリングネットワーク<xref target="ref-1" format="default" sectionFormat="of" derivedContent="1"/>で現在使われているトレーラーカプセル化のパケット形式を説明します。</t>
+      <t indent="0" pn="section-unnumbered-1-2">トレーラーカプセル化を使うことはGreg Chessonが提案したもので、ここで説明するカプセル化はBill Joyが設計しました。</t>
+    </section>
+    <section anchor="motivation" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-2">
+      <name slugifiedName="name-motivation">動機</name>
+      <t indent="0" pn="section-unnumbered-2-1">トレーラーの動機は、1回以上のメモリー間コピーを行わなければならない場合に、プロトコル処理中に生じうるオーバーヘッドです。コピーは、ネットワーク媒体とホストのメモリーとの間のデータの移動から、オペレーティングシステムとユーザーアドレス空間との間のデータの受け渡しまで、処理の多くのレベルで必要になることがあります。最適なネットワーク実装では、データパケットがホストのメモリーに届けられてから、受信プロセスに適切なデータが提示されるまでの間のコピー操作はゼロになると期待されます。多くのパケットは何らかのコピー操作なしには処理できないかもしれませんが、ホストコンピューターが適切なメモリー管理のサポートを提供している場合には、適切な仮想メモリーハードウェアを操作するだけでコピーを避けられることがしばしばあります。</t>
+      <t indent="0" pn="section-unnumbered-2-2">ページマップ方式の仮想メモリー環境では、パケット処理中のコピー操作をゼロにするという目標を達成するために、通常2つの前提条件が必要です。受信エージェント宛てのデータは、ページ境界に整列していなければならず、また、ハードウェアのページサイズの倍数のサイズを持って（またはページ境界まで埋められて）いなければなりません。後者の制約は、仮想メモリーの保護がページ単位で維持されていることを前提としています。アーキテクチャーが異なれば、これらの前提条件も変わるかもしれません。</t>
+      <t indent="0" pn="section-unnumbered-2-3">ネットワークを越えて送信されるデータは、適切なサイズに容易に分割できますが、カプセル化するプロトコルのヘッダー情報のサイズが固定されていない限り、ページ境界への整列は事実上不可能です。プロトコルのヘッダー情報は、複数のプロトコル（それぞれヘッダーが異なる）を使うことによってサイズが変わることもあれば、取り決めによって（たとえば、省略可能な情報がヘッダーに含まれる場合に）サイズが変わることもあります。ページ整列を確実にするには、受信者宛てのデータの前に付くヘッダー情報を固定サイズにまで減らさなければなりません。ネットワークのリンクレベルでは通常そうなっています。（場合によっては）可変長のヘッダー情報をすべて取り出してデータセグメントの後ろに移すことで、送信側ホストは、受信側ホストがページ境界に整列したデータを受信できる機会を与えるよう「最善を尽くす」ことができます。可変長のヘッダー情報がデータの「後ろに付く（trail）」ように、リンクレベルでデータをこのように並べ替えることが、トレーラーカプセル化の本質です。</t>
+      <t indent="0" pn="section-unnumbered-2-4">上の議論には、暗黙の前提がいくつかあります。</t>
+      <ol spacing="normal" type="1" indent="adaptive" start="1" pn="section-unnumbered-2-5">
+        <li pn="section-unnumbered-2-5.1" derivedCounter="1.">受信側ホストはトレーラーを受け入れる意思がなければなりません。これはリンクレベルのカプセル化であるため、ホスト間のネゴシエーションを（できれば階層化の原則に反しないようにリンクレベルで）行わない限り、特定のホストしか会話できなくなるか、トレーラーパケットと非トレーラーパケットが混在した場合にはそれらの通信が著しく損なわれるかもしれません。</li>
+        <li pn="section-unnumbered-2-5.2" derivedCounter="2.">ページ境界に整列してデータを受信するコストは、ページ境界に整列せずにデータを受信するコストと同程度であるべきです。適切な整列を確保するオーバーヘッドが高すぎると、コピー操作を避けることによる節約が費用に見合わないかもしれません。</li>
+        <li pn="section-unnumbered-2-5.3" derivedCounter="3.">可変長のヘッダー情報のサイズは、送信するデータセグメントのサイズよりも大幅に小さいべきです。後ろに付く情報を物理的にコピーせずに移動することも可能ですが、多くの場合、実装上の制約や下位のネットワークハードウェアの特性のために、単にヘッダーを再マッピングするだけで済ませることはできません。</li>
+        <li pn="section-unnumbered-2-5.4" derivedCounter="4.">受信者が行うと見込まれるメモリー間コピーのオーバーヘッドは、送信側と受信側の両方のホストソフトウェアで複雑さが増すことを正当化できるほど大きくなければなりません。</li>
+      </ol>
+      <t indent="0" pn="section-unnumbered-2-6">1点目はよく知られており、このメモの動機でもあります。アドレス解決プロトコル（Address Resolution Protocol）<xref target="ref-2" format="default" sectionFormat="of" derivedContent="2"/>の変種を使って（実際にはこのプロトコルを拡張して）、トレーラーのユーザーをホストごとにネゴシエートすることが検討されてきましたが、現時点では、トレーラーを使うすべてのシステムは、ネットワーク媒体を共有するホストが一様にトレーラーを受け入れるか、トレーラーをまったく送信しないかのどちらかであることを要求しています。（後者は、4.2BSDではオペレーティングシステムのソースコードを変更することなく、起動時に簡単に実現できます。）</t>
+      <t indent="0" pn="section-unnumbered-2-7">2点目は（私たちの知る限り）重要ではありません。ホストがトレーラーパケットの整列とサイズの特性を活用できない場合もありますが、それでも、トレーラーパケットがホストの妨げになることは決してないはずです。</t>
+      <t indent="0" pn="section-unnumbered-2-8">3点目については、後ろに付くヘッダー情報が再マッピングされずにコピーされると仮定し、代表的な例としてTCP/IPプロトコルにおけるヘッダーのオーバーヘッドを考えてみます<xref target="ref-3" format="default" sectionFormat="of" derivedContent="3"/>。TCPとIPの両方のプロトコルヘッダーが可変長のヘッダー情報の一部であると仮定すると、（VAXが生成する）最小のトレーラーパケットは、512バイトのデータと40+バイトのヘッダー情報（に加えて後述するトレーラーヘッダー）を持つことになります。後ろに付くヘッダーにIPやTCPのオプションが含まれることもありえますが、それは通常まれであり（たとえば、TCPのオプションのほとんどは最初のコネクション確立のやりとりに含まれると予想されます）、512バイトよりもはるかに小さいことは確かです。データセグメントがより大きければ、この比率は下がり、受信側でコピーが減ることによる期待利得は増えます。メモリー間コピー操作のオーバーヘッドと、（変換バッファーの無効化を含む）ページマップ操作のオーバーヘッドとの相対的な大きさを考えれば、利点は明らかです。</t>
+      <t indent="0" pn="section-unnumbered-2-9">4点目の問題は、実際には問題にならないと私たちは考えています。私たちの実装では、トレーラーカプセル化をサポートするために必要な追加コードは、リンクレベルの各「ネットワークインターフェイスドライバー」につき十数行程度です。その結果得られる性能向上は、このソフトウェアへのわずかな投資を十分に上回るものです。</t>
+      <t indent="0" pn="section-unnumbered-2-10">説明したような方法でパケットのネットワーク（および通常のリンク）レベルの形式を変更すると、受信側ホストは処理の前にパケット全体をバッファリングせざるをえなくなることを認識しておくべきです。賢い実装では、到着するメッセージの実際のサイズ（またはネットワークレベルのパケットタイプ）を知るために、パケットの到着中にプロトコルヘッダーを解析することがあります。これにより、そうした実装は、受け入れられないと認識できる到着パケットに最大サイズのバッファーを事前に割り当てるのを避けることができます。ネットワークレベルの形式をその場で解析する実装は、設計においてかねてから称賛されてきた（しかし実装ではしばしば破られてきた）階層化の原則に違反しています。リンクレベルのタイプの認識を後回しにするという問題は、正当な批判です。しかし、DMAをサポートするネットワークハードウェアの場合は、処理が始まる前に常にパケット全体が受信されます。</t>
+    </section>
+    <section anchor="trailer-encapsulation-packet-formats" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-3">
+      <name slugifiedName="name-trailer-encapsulation-packet-formats">トレーラーカプセル化のパケット形式</name>
+      <t indent="0" pn="section-unnumbered-3-1">この節では、3 Mb/sの実験的イーサネットと10 Mb/sイーサネットのネットワーク、および10 Mb/s V2LNIリングネットワークで使われるリンクレベルのパケット形式を説明します。それぞれの場合で使われる形式は、各ローカルエリアネットワークのヘッダーで使われる形式とタイプフィールドの値だけが異なります。</t>
+      <t indent="0" pn="section-unnumbered-3-2">トレーラーパケットの形式を次の図に示します。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-3-3">
++----+-------------------------------------------------+----+
+| LH |                     data                        | TH |
++----+-------------------------------------------------+----+
+     ^                    (  ^  )                      ^
+</artwork>
+      <dl newline="true" spacing="normal" indent="3" pn="section-unnumbered-3-4">
+        <dt pn="section-unnumbered-3-4.1">LH:</dt>
+        <dd pn="section-unnumbered-3-4.2">
+          <t indent="0" pn="section-unnumbered-3-4.2.1">固定サイズのローカルネットワークヘッダーです。10 Mb/sイーサネットの場合は、16バイトのイーサネットヘッダーです。ヘッダー内のタイプフィールドは、パケットタイプ（トレーラー）とデータセグメントの長さの両方を示します。</t>
+          <t indent="0" pn="section-unnumbered-3-4.2.2">10 Mb/sイーサネットの場合、タイプは16進数で1001から1010の間（10進数で4096から4112）です。タイプは、1000（16進数）にデータの512バイトページの数を加えたものとして計算されます。1つのトレーラーパケットでは、最大16ページのデータ（8192バイト）を送信できます。</t>
+        </dd>
+        <dt pn="section-unnumbered-3-4.3">data:</dt>
+        <dd pn="section-unnumbered-3-4.4">
+          <t indent="0" pn="section-unnumbered-3-4.4.1">パケットの「データ」部分です。これは通常、受信プロセスに配送されるデータだけです（つまり、TCPやIPのヘッダー情報は含みません）。データのサイズは常に512バイトの倍数です。</t>
+        </dd>
+        <dt pn="section-unnumbered-3-4.5">TH:</dt>
+        <dd pn="section-unnumbered-3-4.6">
+          <t indent="0" pn="section-unnumbered-3-4.6.1">「トレーラー」です。これは実際には、元のプロトコルヘッダーと、後ろに付くデータのタイプとサイズを定義する固定サイズのトレーラープレフィックスとを組み合わせたものです。トレーラーの形式を以下に示します。</t>
+        </dd>
+      </dl>
+      <t indent="0" pn="section-unnumbered-3-5">キャレット（^）は、トレーラーパケットを受信する際に最適な整列となるよう、受信側ホストが入力バッファーを配置するページ境界を示します。リンクレベルの受信ルーチンは、リンクレベルヘッダーのタイプフィールドが示すサイズを使って、トレーラーの位置を特定できます。受信ルーチンは、リンクレベルヘッダーとトレーラープレフィックスを破棄し、後ろに付くデータセグメントをパケットの先頭に再マッピングして、元のネットワークレベルのパケット形式を再生成することが想定されています。</t>
+    </section>
+    <section anchor="trailer-format" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-4">
+      <name slugifiedName="name-trailer-format">トレーラーの形式</name>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-4-1">
++----------------+----------------+------~...~----------+
+|      TYPE      |  HEADER LENGTH |  ORIGINAL HEADER(S) |
++----------------+----------------+------~...~----------+
+</artwork>
+      <dl newline="true" spacing="normal" indent="3" pn="section-unnumbered-4-2">
+        <dt pn="section-unnumbered-4-2.1">タイプ：16ビット</dt>
+        <dd pn="section-unnumbered-4-2.2">
+          <t indent="0" pn="section-unnumbered-4-2.2.1">タイプフィールドは、送信されたパケットの元のリンクレベルのタイプを符号化したものです。これは、トレーラーが生成されなかった場合に、通常リンクレベルヘッダーに置かれる値です。</t>
+        </dd>
+        <dt pn="section-unnumbered-4-2.3">ヘッダー長：16ビット</dt>
+        <dd pn="section-unnumbered-4-2.4">
+          <t indent="0" pn="section-unnumbered-4-2.4.1">トレーラーデータセグメントのヘッダー長フィールドです。これは、後続のヘッダーデータの長さをバイト単位で指定します。</t>
+        </dd>
+        <dt pn="section-unnumbered-4-2.5">元のヘッダー：&lt;可変長&gt;</dt>
+        <dd pn="section-unnumbered-4-2.6">
+          <t indent="0" pn="section-unnumbered-4-2.6.1">論理的にはデータセグメントの前に属するヘッダー情報です。これは通常、ネットワークレベルとトランスポートレベルのプロトコルヘッダーです。</t>
+        </dd>
+      </dl>
+    </section>
+    <section anchor="summary" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-5">
+      <name slugifiedName="name-summary">まとめ</name>
+      <t indent="0" pn="section-unnumbered-5-1">仮想メモリーハードウェア機能を効率的に使うのに必要な整列特性を促進する、リンクレベルのカプセル化を説明しました。このカプセル化形式は多くのシステムで使われており、4.2BSD UNIXの標準機能です。このカプセル化は、ローカルネットワーク上で協調するホストが大幅な性能向上を得られる効率的な仕組みを提供します。現在、このカプセル化手法を使うには、ネットワーク上のすべてのホストが一様に協調する必要があります。ホストごとのネゴシエーションの仕組みが追加され、一様でない環境でも、合意したホスト同士がこのカプセル化を利用できるようになることが望まれます。</t>
+    </section>
+  </middle>
+  <back>
+    <references anchor="references" pn="section-unnumbered-6">
+      <name slugifiedName="name-references">参考文献</name>
+      <reference anchor="ref-1" quoteTitle="true" derivedAnchor="1">
+        <front>
+          <title>The Ethernet - A Local Area Network</title>
+          <author>
+            <organization showOnFrontPage="true">Digital Equipment Corporation, Intel Corporation, Xerox Corporation</organization>
+          </author>
+          <date year="1980" month="September"/>
+        </front>
+        <refcontent>Version 1.0</refcontent>
+      </reference>
+      <reference anchor="ref-2" quoteTitle="true" derivedAnchor="2">
+        <front>
+          <title>An Ethernet Address Resolution Protocol</title>
+          <author fullname="David C. Plummer" initials="D. C." surname="Plummer"/>
+          <date year="1982" month="November"/>
+        </front>
+        <seriesInfo name="RFC" value="826"/>
+        <refcontent>Symbolics Cambridge Research Center</refcontent>
+      </reference>
+      <reference anchor="ref-3" quoteTitle="true" derivedAnchor="3">
+        <front>
+          <title>Internet Protocol</title>
+          <author fullname="J. Postel" initials="J." surname="Postel"/>
+          <date year="1981" month="September"/>
+        </front>
+        <seriesInfo name="RFC" value="791"/>
+        <refcontent>USC/Information Sciences Institute</refcontent>
+      </reference>
+    </references>
+  </back>
+</rfc>

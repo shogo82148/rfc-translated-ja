@@ -1,0 +1,721 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" number="882" symRefs="true" tocDepth="3" tocInclude="true" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc882" rel="alternate"/>
+  <front>
+    <title>Domain names: Concepts and facilities</title>
+    <seriesInfo name="RFC" value="882" stream="IETF"/>
+    <author fullname="P. Mockapetris" initials="P." surname="Mockapetris">
+      <organization showOnFrontPage="true">ISI</organization>
+      <address/>
+    </author>
+    <date year="1983" month="November"/>
+    <abstract pn="section-abstract">
+      <t indent="0" pn="section-abstract-1">This RFC introduces domain style names, their use for ARPA Internet mail and host address support, and the protocols and servers used to implement domain name facilities.</t>
+      <t indent="0" pn="section-abstract-2">This memo describes the conceptual framework of the domain system and some uses, but it omits many uses, fields, and implementation details.  A complete specification of formats, timeouts, etc. is presented in RFC 883, &quot;Domain Names - Implementation and Specification&quot;.  That RFC assumes that the reader is familiar with the concepts discussed in this memo.</t>
+    </abstract>
+  </front>
+  <middle>
+    <section anchor="introduction" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-1">
+      <name slugifiedName="name-introduction">INTRODUCTION</name>
+      <section anchor="the-need-for-domain-names" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-1.1">
+        <name slugifiedName="name-the-need-for-domain-names">The need for domain names</name>
+        <t indent="0" pn="section-unnumbered-1.1-1">As applications grow to span multiple hosts, then networks, and finally internets, these applications must also span multiple administrative boundaries and related methods of operation (protocols, data formats, etc).  The number of resources (for example mailboxes), the number of locations for resources, and the diversity of such an environment cause formidable problems when we wish to create consistent methods for referencing particular resources that are similar but scattered throughout the environment.</t>
+        <t indent="0" pn="section-unnumbered-1.1-2">The ARPA Internet illustrates the size-related problems; it is a large system and is likely to grow much larger.  The need to have a mapping between host names (e.g., USC-ISIF) and ARPA Internet addresses (e.g., 10.2.0.52) is beginning to stress the existing mechanisms.  Currently hosts in the ARPA Internet are registered with the Network Information Center (NIC) and listed in a global table (available as the file &lt;NETINFO&gt;HOSTS.TXT on the SRI-NIC host) <xref target="ref-1" format="default" sectionFormat="of" derivedContent="1"/>.  The size of this table, and especially the frequency of updates to the table are near the limit of manageability.  What is needed is a distributed database that performs the same function, and hence avoids the problems caused by a centralized database.</t>
+        <t indent="0" pn="section-unnumbered-1.1-3">The problem for computer mail is more severe.  While mail system implementers long ago recognized the impossibility of centralizing mailbox names, they have also created an increasingly large and irregular set of methods for identifying the location of a mailbox.  Some of these methods involve the use of routes and forwarding hosts as part of the mail destination address, and consequently force the mail user to know multiple address formats, the capabilities of various forwarders, and ad hoc tricks for passing address specifications through intermediaries.</t>
+        <t indent="0" pn="section-unnumbered-1.1-4">These problems have common characteristics that suggest the nature of any solution:</t>
+        <t indent="0" pn="section-unnumbered-1.1-5">The basic need is for a consistent name space which will be used for referring to resources.  In order to avoid the problems caused by ad hoc encodings, names should not contain addresses, routes, or similar information as part of the name.</t>
+        <t indent="0" pn="section-unnumbered-1.1-6">The sheer size of the database and frequency of updates suggest that it must be maintained in a distributed manner, with local caching to improve performance.  Approaches that attempt to collect a consistent copy of the entire database will become more and more expensive and difficult, and hence should be avoided.  The same principle holds for the structure of the name space, and in particular mechanisms for creating and deleting names; these should also be distributed.</t>
+        <t indent="0" pn="section-unnumbered-1.1-7">The costs of implementing such a facility dictate that it be generally useful, and not restricted to a single application. We should be able to use names to retrieve host addresses, mailbox data, and other as yet undetermined information.</t>
+        <t indent="0" pn="section-unnumbered-1.1-8">Because we want the name space to be useful in dissimilar networks, it is unlikely that all users of domain names will be able to agree on the set of resources or resource information that names will be used to retrieve.  Hence names refer to a set of resources, and queries contain resource identifiers. The only standard types of information that we expect to see throughout the name space is structuring information for the name space itself, and resources that are described using domain names and no nonstandard data.</t>
+        <t indent="0" pn="section-unnumbered-1.1-9">We also want the name server transactions to be independent of the communications system that carries them. Some systems may wish to use datagrams for simple queries and responses, and only establish virtual circuits for transactions that need the reliability (e.g. database updates, long transactions); other systems will use virtual circuits exclusively.</t>
+      </section>
+      <section anchor="elements-of-the-solution" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-1.2">
+        <name slugifiedName="name-elements-of-the-solution">Elements of the solution</name>
+        <t indent="0" pn="section-unnumbered-1.2-1">The proposed solution has three major components:</t>
+        <t indent="0" pn="section-unnumbered-1.2-2">The DOMAIN NAME SPACE, which is a specification for a tree structured name space.  Conceptually, each node and leaf of the domain name space tree names a set of information, and query operations are attempts to extract specific types of information from a particular set.  A query names the domain name of interest and describes the type of resource information that is desired.  For example, the ARPA Internet uses some of its domain names to identify hosts; queries for address resources return ARPA Internet host addresses.  However, to preserve the generality of the domain mechanism, domain names are not required to have a one-to-one correspondence with host names, host addresses, or any other type of information.</t>
+        <t indent="0" pn="section-unnumbered-1.2-3">NAME SERVERS are server programs which hold information about the domain tree's structure and set information.  A name server may cache structure or set information about any part of the domain tree, but in general a particular name server has complete information about a subset of the domain space, and pointers to other name servers that can be used to lead to information from any part of the domain tree.  Name servers know the parts of the domain tree for which they have complete information; these parts are called ZONEs; a name server is an AUTHORITY for these parts of the name space.</t>
+        <t indent="0" pn="section-unnumbered-1.2-4">RESOLVERS are programs that extract information from name servers in response to user requests.  Resolvers must be able to access at least one name server and use that name server's information to answer a query directly, or pursue the query using referrals to other name servers.  A resolver will typically be a system routine that is directly accessible to user programs; hence no protocol is necessary between the resolver and the user program.</t>
+        <t indent="0" pn="section-unnumbered-1.2-5">These three components roughly correspond to the three layers or views of the domain system:</t>
+        <t indent="0" pn="section-unnumbered-1.2-6">From the user's point of view, the domain system is accessed through simple procedure or OS calls to resolvers.  The domain space consists of a single tree and the user can request information from any section of the tree.</t>
+        <t indent="0" pn="section-unnumbered-1.2-7">From the resolver's point of view, the domain system is composed of an unknown number of name servers.  Each name server has one or more pieces of the whole domain tree's data, but the resolver views each of these databases as essentially static.</t>
+        <t indent="0" pn="section-unnumbered-1.2-8">From a name server's point of view, the domain system consists of separate sets of local information called zones.  The name server has local copies of some of the zones.  The name server must periodically refresh its zones from master copies in local files or foreign name servers.  The name server must concurrently process queries that arrive from resolvers using the local zones.</t>
+        <t indent="0" pn="section-unnumbered-1.2-9">In the interests of performance, these layers blur a bit.  For example, resolvers on the same machine as a name server may share a database and may also introduce foreign information for use in later queries.  This cached information is treated differently from the authoritative data in zones.</t>
+      </section>
+      <section anchor="database-model" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-1.3">
+        <name slugifiedName="name-database-model">Database model</name>
+        <t indent="0" pn="section-unnumbered-1.3-1">The organization of the domain system derives from some assumptions about the needs and usage patterns of its user community and is designed to avoid many of the the complicated problems found in general purpose database systems.</t>
+        <t indent="0" pn="section-unnumbered-1.3-2">The assumptions are:</t>
+        <t indent="0" pn="section-unnumbered-1.3-3">The size of the total database will initially be proportional to the number of hosts using the system, but will eventually grow to be proportional to the number of users on those hosts as mailboxes and other information are added to the domain system.</t>
+        <t indent="0" pn="section-unnumbered-1.3-4">Most of the data in the system will change very slowly (e.g., mailbox bindings, host addresses), but that the system should be able to deal with subsets that change more rapidly (on the order of minutes).</t>
+        <t indent="0" pn="section-unnumbered-1.3-5">The administrative boundaries used to distribute responsibility for the database will usually correspond to organizations that have one or more hosts.  Each organization that has responsibility for a particular set of domains will provide redundant name servers, either on the organization's own hosts or other hosts that the organization arranges to use.</t>
+        <t indent="0" pn="section-unnumbered-1.3-6">Clients of the domain system should be able to identify trusted name servers they prefer to use before accepting referrals to name servers outside of this &quot;trusted&quot; set.</t>
+        <t indent="0" pn="section-unnumbered-1.3-7">Access to information is more critical than instantaneous updates or guarantees of consistency.  Hence the update process allows updates to percolate out though the users of the domain system rather than guaranteeing that all copies are simultaneously updated.  When updates are unavailable due to network or host failure, the usual course is to believe old information while continuing efforts to update it.  The general model is that copies are distributed with timeouts for refreshing.  The distributor sets the timeout value and the recipient of the distribution is responsible for performing the refresh.  In special situations, very short intervals can be specified, or the owner can prohibit copies.</t>
+        <t indent="0" pn="section-unnumbered-1.3-8">Some users will wish to access the database via datagrams; others will prefer virtual circuits.  The domain system is designed so that simple queries and responses can use either style, although refreshing operations need the reliability of virtual circuits.  The same overall message format is used for all communication.  The domain system does not assume any special properties of the communications system, and hence could be used with any datagram or virtual circuit protocol.</t>
+        <t indent="0" pn="section-unnumbered-1.3-9">In any system that has a distributed database, a particular name server may be presented with a query that can only be answered by some other server.  The two general approaches to dealing with this problem are &quot;recursive&quot;, in which the first server pursues the query for the client at another server, and &quot;iterative&quot;, in which the server refers the client to another server and lets the client pursue the query.  Both approaches have advantages and disadvantages, but the iterative approach is preferred for the datagram style of access.  The domain system requires implementation of the iterative approach, but allows the recursive approach as an option.  The optional recursive style is discussed in <xref target="ref-14" format="default" sectionFormat="of" derivedContent="14"/>, and omitted from further discussion in this memo.</t>
+        <t indent="0" pn="section-unnumbered-1.3-10">The domain system assumes that all data originates in master files scattered through the hosts that use the domain system.  These master files are updated by local system administrators.  Master files are text files that are read by a local name server, and hence become available to users of the domain system.  A standard format for these files is given in <xref target="ref-14" format="default" sectionFormat="of" derivedContent="14"/>.</t>
+        <t indent="0" pn="section-unnumbered-1.3-11">The standard format allows these files to be exchanged between hosts (via FTP, mail, or some other mechanism); this facility is useful when an organization wants a domain, but doesn't want to support a name server.  The organization can maintain the master files locally using a text editor, transfer them to a foreign host which runs a name server, and then arrange with the system administrator of the name server to get the files loaded.</t>
+        <t indent="0" pn="section-unnumbered-1.3-12">Each host's name servers and resolvers are configured by a local system administrator.  For a name server, this configuration data includes the identity of local master files and instructions on which non-local master files are to be loaded from foreign servers.  The name server uses the master files or copies to load its zones.  For resolvers, the configuration data identifies the name servers which should be the primary sources of information.</t>
+        <t indent="0" pn="section-unnumbered-1.3-13">The domain system defines procedures for accessing the data and for referrals to other name servers.  The domain system also defines procedures for caching retrieved data and for periodic refreshing of data defined by the system administrator.</t>
+        <t indent="0" pn="section-unnumbered-1.3-14">The system administrators provide:</t>
+        <ul spacing="normal" indent="3" pn="section-unnumbered-1.3-15">
+          <li pn="section-unnumbered-1.3-15.1">The definition of zone boundaries</li>
+          <li pn="section-unnumbered-1.3-15.2">Master files of data</li>
+          <li pn="section-unnumbered-1.3-15.3">Updates to master files</li>
+          <li pn="section-unnumbered-1.3-15.4">Statements of the refresh policies desired</li>
+        </ul>
+        <t indent="0" pn="section-unnumbered-1.3-16">The domain system provides:</t>
+        <ul spacing="normal" indent="3" pn="section-unnumbered-1.3-17">
+          <li pn="section-unnumbered-1.3-17.1">Standard formats for resource data</li>
+          <li pn="section-unnumbered-1.3-17.2">Standard methods for querying the database</li>
+          <li pn="section-unnumbered-1.3-17.3">Standard methods for name servers to refresh local data from foreign name servers</li>
+        </ul>
+      </section>
+    </section>
+    <section anchor="domain-name-space" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-2">
+      <name slugifiedName="name-domain-name-space">DOMAIN NAME SPACE</name>
+      <section anchor="name-space-specifications-and-terminology" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-2.1">
+        <name slugifiedName="name-name-space-specifications-and-terminology">Name space specifications and terminology</name>
+        <t indent="0" pn="section-unnumbered-2.1-1">The domain name space is a tree structure.  Each node and leaf on the tree corresponds to a resource set (which may be empty).  Each node and leaf has an associated label.  Labels are NOT guaranteed to be unique, with the exception of the root node, which has a null label.  The domain name of a node or leaf is the path from the root of the tree to the node or leaf.  By convention, the labels that compose a domain name are read left to right, from the most specific (lowest) to the least specific (highest).</t>
+        <t indent="0" pn="section-unnumbered-2.1-2">Internally, programs that manipulate domain names represent them as sequences of labels, where each label is a length octet followed by an octet string.  Because all domain names end at the root, which has a null string for a label, these internal representations can use a length byte of zero to terminate a domain name.  When domain names are printed, labels in a path are separated by dots (&quot;.&quot;).  The root label and its associated dot are omitted from printed domain names, but the root can be named by a null domain name (&quot; &quot; in this memo).</t>
+        <t indent="0" pn="section-unnumbered-2.1-3">To simplify implementations, the total number of octets that represent label octets and label lengths is limited to 255.  Thus a printed domain name can be up to 254 characters.</t>
+        <t indent="0" pn="section-unnumbered-2.1-4">A special label is defined that matches any other label.  This label is the asterisk or &quot;*&quot;.  An asterisk matches a single label. Thus *.ARPA matches FOO.ARPA, but does not match FOO.BAR.ARPA. The asterisk is mainly used to create default resource records at the boundary between protocol families, and requires prudence in its use.</t>
+        <t indent="0" pn="section-unnumbered-2.1-5">A domain is identified by a domain name, and consists of that part of the domain name space that is at or below the domain name which specifies the domain.  A domain is a subdomain of another domain if it is contained within that domain.  This relationship can be tested by seeing if the subdomain's name has the containing domain's name as the right part of its name.  For example, A.B.C.D is a subdomain of B.C.D, C.D, D, and &quot; &quot;.</t>
+        <t indent="0" pn="section-unnumbered-2.1-6">This tree structure is intended to parallel the administrative organization and delegation of authority.  Potentially, each node or leaf on the tree can create new subdomains ad infinitum.  In practice, this delegation can be limited by the administrator of the name servers that manage the domain space and resource data.</t>
+        <t indent="0" pn="section-unnumbered-2.1-7">The following figure shows an example of a domain name space.</t>
+        <artwork name="" type="" align="left" alt="" pn="section-unnumbered-2.1-8"><![CDATA[
+                                   |
+                +------------------+------------------+
+                |                  |                  |
+              COLORS            FLAVORS             TRUTH
+                |                  |
+          +-----+-----+            |
+          |     |     |         NATURAL
+         RED  BLUE  GREEN          |
+                                   |
+                   +---------------+---------------+
+                   |               |               |
+               CHOCOLATE        VANILLA        STRAWBERRY
+]]></artwork>
+        <t indent="0" pn="section-unnumbered-2.1-9">In this example, the root domain has three immediate subdomains: COLORS, FLAVORS, and TRUTH.  The FLAVORS domain has one immediate subdomain named NATURAL.FLAVORS.  All of the leaves are also domains.  This domain tree has the names &quot; &quot;(the root), COLORS, RED.COLORS, BLUE.COLORS, GREEN.COLORS, FLAVORS, NATURAL.FLAVORS, CHOCOLATE.NATURAL.FLAVORS, VANILLA.NATURAL.FLAVORS, STRAWBERRY.NATURAL.FLAVORS, and TRUTH.  If we wished to add a new domain of ARTIFICIAL under FLAVORS, FLAVORS would typically be the administrative entity that would decide; if we wished to create CHIP and MOCHA names under CHOCOLATE, CHOCOLATE.NATURAL.FLAVORS would typically be the appropriate administrative entity.</t>
+      </section>
+      <section anchor="resource-set-information" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-2.2">
+        <name slugifiedName="name-resource-set-information">Resource set information</name>
+        <t indent="0" pn="section-unnumbered-2.2-1">A domain name identifies a set of resource information.  The set of resource information associated with a particular name is composed of separate resource records (RRs).</t>
+        <t indent="0" pn="section-unnumbered-2.2-2">Each resource record has the following major components:</t>
+        <t indent="0" pn="section-unnumbered-2.2-3">The domain name which identifies resource set that holds this record, and hence the &quot;owner&quot; of the information.  For example, a RR that specifies a host address has a domain name the specifies the host having that address.  Thus F.ISI.ARPA might be the owner of a RR which specified an address field of 10.2.0.52.  Since name servers typically store their resource information in tree structures paralleling the organization of the domain space, this information can usually be stored implicitly in the database; however it is always included in each resource record carried in a message.</t>
+        <t indent="0" pn="section-unnumbered-2.2-4">Other information used to manage the RR, such as length fields, timeouts, etc.  This information is omitted in much of this memo, but is discussed in <xref target="ref-14" format="default" sectionFormat="of" derivedContent="14"/>.</t>
+        <t indent="0" pn="section-unnumbered-2.2-5">A resource type field that specifies the type of the resource in this resource record.  Types refer to abstract resources such as host addresses or mail delivery agents.  The type field is two octets long and uses an encoding that is standard throughout the domain name system.</t>
+        <t indent="0" pn="section-unnumbered-2.2-6">A class field identifies the format of the resource data, such as the ARPA Internet format (IN) or the Computer Science Network format (CSNET), for certain RR types (such as address data).  Note that while the class may separate different protocol families, networks, etc. it does not do so in all cases.  For example, the IN class uses 32 bit IP addresses exclusively, but the CSNET class uses 32 bit IP addresses, X.25 addresses, and phone numbers.  Thus the class field should be used as a guide for interpreting the resource data.  The class field is two octets long and uses an encoding that is standard throughout the domain name system.</t>
+        <t indent="0" pn="section-unnumbered-2.2-7">Resource data that describes the resource.  The format of this data can be determined given the type and class fields, but always starts with a two octet length field that allows a name server or resolver to determine the boundaries of the resource data in any transaction, even if it cannot &quot;understand&quot; the resource data itself.  Thus name servers and resolvers can hold and pass on records which they cannot interpret.  The format of the internal data is restricted only by the maximum length of 65535 octets; for example the host address record might specify a fixed 32 bit number for one class, and a variable length list of addresses in another class.</t>
+        <t indent="0" pn="section-unnumbered-2.2-8">While the class field in effect partitions the resource data in the domain name system into separate parallel sections according to class, services can span class boundaries if they use compatible resource data formats.  For example, the domain name system uses compatible formats for structure information, and the mail data decouples mail agent identification from details of how to contact the agent (e.g. host addresses).</t>
+        <t indent="0" pn="section-unnumbered-2.2-9">This memo uses the following types in its examples:</t>
+        <dl newline="false" spacing="normal" indent="3" pn="section-unnumbered-2.2-10">
+          <dt pn="section-unnumbered-2.2-10.1">A</dt>
+          <dd pn="section-unnumbered-2.2-10.2">the host address associated with the domain name</dd>
+          <dt pn="section-unnumbered-2.2-10.3">MF</dt>
+          <dd pn="section-unnumbered-2.2-10.4">identifies a mail forwarder for the domain</dd>
+          <dt pn="section-unnumbered-2.2-10.5">MD</dt>
+          <dd pn="section-unnumbered-2.2-10.6">identifies a mail destination for the domain</dd>
+          <dt pn="section-unnumbered-2.2-10.7">NS</dt>
+          <dd pn="section-unnumbered-2.2-10.8">the authoritative name server for the domain</dd>
+          <dt pn="section-unnumbered-2.2-10.9">SOA</dt>
+          <dd pn="section-unnumbered-2.2-10.10">identifies the start of a zone of authority</dd>
+          <dt pn="section-unnumbered-2.2-10.11">CNAME</dt>
+          <dd pn="section-unnumbered-2.2-10.12">identifies the canonical name of an alias</dd>
+        </dl>
+        <t indent="0" pn="section-unnumbered-2.2-11">This memo uses the following classes in its examples:</t>
+        <dl newline="false" spacing="normal" indent="3" pn="section-unnumbered-2.2-12">
+          <dt pn="section-unnumbered-2.2-12.1">IN</dt>
+          <dd pn="section-unnumbered-2.2-12.2">the ARPA Internet system</dd>
+          <dt pn="section-unnumbered-2.2-12.3">CS</dt>
+          <dd pn="section-unnumbered-2.2-12.4">the CSNET system</dd>
+        </dl>
+        <t indent="0" pn="section-unnumbered-2.2-13">The first type of resource record holds a host name to host address binding.  Its fields are:</t>
+        <artwork name="" type="" align="left" alt="" pn="section-unnumbered-2.2-14"><![CDATA[
+  +--------+--------+--------+--------------//----------------------+
+  |<owner> |   A    | <class>| <class specific address>information  |
+  +--------+--------+--------+--------------//----------------------+
+]]></artwork>
+        <t indent="0" pn="section-unnumbered-2.2-15">The content of the class specific information varies according to the value in the CLASS field; for the ARPA Internet, it is the 32 bit ARPA Internet address of the host, for the CSNET it might be the phone number of the host.  For example, F.ISI.ARPA might have two A records of the form:</t>
+        <artwork name="" type="" align="left" alt="" pn="section-unnumbered-2.2-16"><![CDATA[
+       +----------+--------+--------+----------------------------+
+       |F.ISI.ARPA|   A    |   IN   |          10.2.0.52         |
+       +----------+--------+--------+----------------------------+
+                                  and
+       +----------+--------+--------+----------------------------+
+       |F.ISI.ARPA|   A    |   CS   |         213-822-2112       |
+       +----------+--------+--------+----------------------------+
+]]></artwork>
+        <t indent="0" pn="section-unnumbered-2.2-17">Note that the data formats for the A type are class dependent, and the Internet address and phone number formats shown above are for purposes of illustration only.  The actual data formats are specified in <xref target="ref-14" format="default" sectionFormat="of" derivedContent="14"/>.  For example, CS class data for type A records might actually be a list of Internet addresses, phone numbers and TELENET addresses.</t>
+        <t indent="0" pn="section-unnumbered-2.2-18">The mail forwarder (MF) and mail delivery (MD) records have the following format:</t>
+        <artwork name="" type="" align="left" alt="" pn="section-unnumbered-2.2-19"><![CDATA[
+        +--------+--------+--------+----------------------------+
+        |<owner> | MD/MF  | <class>|       <domain name>        |
+        +--------+--------+--------+----------------------------+
+]]></artwork>
+        <t indent="0" pn="section-unnumbered-2.2-20">The &lt;domain name&gt; field is a domain name of the host that will handle mail; note that this domain name may be completely different from the domain name which names the resource record. For example, F.ISI.ARPA might have two records of the form:</t>
+        <artwork name="" type="" align="left" alt="" pn="section-unnumbered-2.2-21"><![CDATA[
+       +----------+--------+--------+----------------------------+
+       |F.ISI.ARPA|  MD    |   IN   |         F.ISI.ARPA         |
+       +----------+--------+--------+----------------------------+
+                                  and
+       +----------+--------+--------+----------------------------+
+       |F.ISI.ARPA|  MF    |   IN   |         B.ISI.ARPA         |
+       +----------+--------+--------+----------------------------+
+]]></artwork>
+        <t indent="0" pn="section-unnumbered-2.2-22">These records mean that mail for F.ISI.ARPA can either be delivered to the host F.ISI.ARPA or forwarded to B.ISI.ARPA, which will accept responsibility for its eventual delivery.  In principle, an additional name lookup is required to map the domain name of the host to the appropriate address, in practice this information is usually returned in the response to the mail query.</t>
+        <t indent="0" pn="section-unnumbered-2.2-23">The SOA and NS types of resource records are used to define limits of authority.  The domain name given by the owner field of a SOA record is the start of a zone; the domain name given by the owner field of a NS record identifies a point in the name space where authority has been delegated, and hence marks the zone boundary. Except in the case where a name server delegates authority to itself, the SOA identifies the top limit of authority, and NS records define the first name outside of a zone.  These resource records have a standard format for all of the name space:</t>
+        <artwork name="" type="" align="left" alt="" pn="section-unnumbered-2.2-24"><![CDATA[
+      +----------+--------+--------+-----------------------------+
+      | <owner>  |   SOA  | <class>|       <domain name, etc>    |
+      +----------+--------+--------+-----------------------------+
+
+      +----------+--------+--------+-----------------------------+
+      | <owner>  |   NS   | <class>|       <domain name>         |
+      +----------+--------+--------+-----------------------------+
+]]></artwork>
+        <t indent="0" pn="section-unnumbered-2.2-25">The SOA record marks the start of a zone when it is present in a database; the NS record both marks the end of a zone started by an SOA (if a higher SOA is present) and also points to a name server that has a copy of the zone specified by the &lt;owner. field of the NS record.</t>
+        <t indent="0" pn="section-unnumbered-2.2-26">The &lt;domain name, etc&gt; in the SOA record specifies the original source of the information in the zone and other information used by name servers to organize their activities.  SOA records are never cached (otherwise they would create false zones); they can only be created in special name server maintenance operations.</t>
+        <t indent="0" pn="section-unnumbered-2.2-27">The NS record says that a name server which is authoritative for records of the given CLASS can be found at &lt;domain name&gt;.</t>
+      </section>
+      <section anchor="queries" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-2.3">
+        <name slugifiedName="name-queries">Queries</name>
+        <t indent="0" pn="section-unnumbered-2.3-1">Queries to a name server must include a domain name which identifies the target resource set (QNAME), and the type and class of desired resource records.  The type and class fields in a query can include any of the corresponding type and class fields that are defined for resource records; in addition, the query type (QTYPE) and query class (QCLASS) fields may contain special values that match more than one of the corresponding fields in RRs.</t>
+        <t indent="0" pn="section-unnumbered-2.3-2">For example, the QTYPE field may contain:</t>
+        <dl newline="false" spacing="normal" indent="3" pn="section-unnumbered-2.3-3">
+          <dt pn="section-unnumbered-2.3-3.1">MAILA</dt>
+          <dd pn="section-unnumbered-2.3-3.2">matches all mail agent RRs (e.g. MD and MF).</dd>
+          <dt pn="section-unnumbered-2.3-3.3">*</dt>
+          <dd pn="section-unnumbered-2.3-3.4">matches any RR type.</dd>
+        </dl>
+        <t indent="0" pn="section-unnumbered-2.3-4">The QCLASS field may contain:</t>
+        <dl newline="false" spacing="normal" indent="3" pn="section-unnumbered-2.3-5">
+          <dt pn="section-unnumbered-2.3-5.1">*</dt>
+          <dd pn="section-unnumbered-2.3-5.2">matches any RR class.</dd>
+        </dl>
+        <t indent="0" pn="section-unnumbered-2.3-6">Using the query domain name, QTYPE, and QCLASS, the name server looks for matching RRs.  In addition to relevant records, the name server may return RRs that point toward a name server that has the desired information or RRs that are expected to be useful in interpreting the relevant RRs.  For example a name server that doesn't have the requested information may know a name server that does; a name server that returns a domain name in a relevant RR may also return the RR that binds that domain name to an address.</t>
+        <t indent="0" pn="section-unnumbered-2.3-7">Note that the QCLASS=* construct requires special interpretation regarding authority.  Since a name server may not know all of the classes available in the domain system, it can never know if it is authoritative for all classes.  Hence responses to QCLASS=* queries can never be authoritative.</t>
+      </section>
+      <section anchor="example-space" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-2.4">
+        <name slugifiedName="name-example-space">Example space</name>
+        <t indent="0" pn="section-unnumbered-2.4-1">For purposes of exposition, the following name space is used for the remainder of this memo:</t>
+        <artwork name="" type="" align="left" alt="" pn="section-unnumbered-2.4-2"><![CDATA[
+                                    |
+                 +------------------+------------------+
+                 |                  |                  |
+                DDN               ARPA               CSNET
+                 |                  |                  |
+           +-----+-----+            |            +-----+-----+
+           |     |     |            |            |           |
+          JCS  ARMY  NAVY           |           UDEL        UCI
+                                    |
+           +--------+---------------+---------------+--------+
+           |        |               |               |        |
+          DTI      MIT             ISI             UDEL     NBS
+                    |               |
+                +---+---+       +---+---+
+                |       |       |   |   |
+               DMS     AI       A   B   F
+]]></artwork>
+      </section>
+    </section>
+    <section anchor="name-servers" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-3">
+      <name slugifiedName="name-name-servers">NAME SERVERS</name>
+      <section anchor="introduction-2" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-3.1">
+        <name slugifiedName="name-introduction-2">Introduction</name>
+        <t indent="0" pn="section-unnumbered-3.1-1">Name servers store a distributed database consisting of the structure of the domain name space, the resource sets associated with domain names, and other information used to coordinate actions between name servers.</t>
+        <t indent="0" pn="section-unnumbered-3.1-2">In general, a name server will be an authority for all or part of a particular domain.  The region covered by this authority is called a zone.  Name servers may be responsible for no authoritative data, and hence have no zones, or may have several zones.  When a name server has multiple zones, the zones may have no common borders or zones may be contiguous.</t>
+        <t indent="0" pn="section-unnumbered-3.1-3">While administrators should not construct overlapping zones, and name servers must defend against overlapping zones, overlapping is regarded as a non-fatal flaw in the database.  Hence the measures taken to protect against it are omitted for the remainder of this memo.  A detailed discussion can be found in <xref target="ref-14" format="default" sectionFormat="of" derivedContent="14"/>.</t>
+        <t indent="0" pn="section-unnumbered-3.1-4">When presented with a query for a domain name over which it has authority, a name server returns the desired resource information or an indication that the query refers to a domain name or resource that does not exist.  If a name server is presented with a query for a domain name that is not within its authority, it may have the desired information, but it will also return a response that points toward an authoritative name server.  If a name server is not an authority for a query, it can never return a negative response.</t>
+        <t indent="0" pn="section-unnumbered-3.1-5">There is no requirement that a name server for a domain reside in a host which has a name in the same domain, although this will usually be the case.  There is also no restriction on the number of name servers that can have authority over a particular domain; most domains will have redundant authoritative name servers.  The assumption is that different authoritative copies are identical, even though inconsistencies are possible as updates are made.</t>
+        <t indent="0" pn="section-unnumbered-3.1-6">Name server functions are designed to allow for very simple implementations of name servers.  The simplest name server has a static set of information and uses datagrams to receive queries and return responses.</t>
+        <t indent="0" pn="section-unnumbered-3.1-7">More sophisticated name server implementations can improve the performance of their clients by caching information from other domains.  Although this information can be acquired in a number of ways, the normal method is to store the information acquired by a resolver when the resolver consults other name servers.  In a sophisticated host, the resolver and name server will coordinate their actions and use a shared database.  This cooperation requires the incorporation of a time-to-live (TTL) field in all cached resource records.  Caching is discussed in the resolver section of this memo; this section is devoted to the actions of a name servers that don't cache.</t>
+        <t indent="0" pn="section-unnumbered-3.1-8">In order to free simple name servers of the requirement of managing these timeouts, simple name servers should only contain resource records that are expected to remain constant over very long periods or resource records for which the name server is an authority.  In the following discussion, the TTL field is assumed to be stored in the resource record but is omitted in descriptions of databases and responses in the interest of clarity.</t>
+      </section>
+      <section anchor="authority-and-administrative-control-of-domains" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-3.2">
+        <name slugifiedName="name-authority-and-administrative-control-of-domains">Authority and administrative control of domains</name>
+        <t indent="0" pn="section-unnumbered-3.2-1">Although we want to have the potential of delegating the privileges of name space management at every node, we don't want such delegation to be required.</t>
+        <t indent="0" pn="section-unnumbered-3.2-2">Hence we introduce the concept of authority.  Authority is vested in name servers.  A name server has authority over all of its domain until it delegates authority for a subdomain to some other name server.</t>
+        <t indent="0" pn="section-unnumbered-3.2-3">Any administrative entity that wishes to establish its own domain must provide a name server, and have that server accepted by the parent name server (i.e. the name server that has authority over the place in the domain name space that will hold the new domain). While the principles of authority allow acceptance to be at the discretion of parent name servers, the following criteria are used by the root, and are recommended to all name servers because they are responsible for their children's actions:</t>
+        <ol spacing="normal" type="1" indent="adaptive" start="1" pn="section-unnumbered-3.2-4">
+          <li pn="section-unnumbered-3.2-4.1">It must register with the parent administrator of domains.</li>
+          <li pn="section-unnumbered-3.2-4.2">It must identify a responsible person.</li>
+          <li pn="section-unnumbered-3.2-4.3">In must provide redundant name servers.</li>
+        </ol>
+        <t indent="0" pn="section-unnumbered-3.2-5">The domain name must be registered with the administrator to avoid name conflicts and to make the domain related information available to other domains.  The central administrator may have further requirements, and a domain is not registered until the central administrator agrees that all requirements are met.</t>
+        <t indent="0" pn="section-unnumbered-3.2-6">There must be a responsible person associated with each domain to be a contact point for questions about the domain, to verify and update the domain related information, and to resolve any problems (e.g., protocol violations) with hosts in the domain.</t>
+        <t indent="0" pn="section-unnumbered-3.2-7">The domain must provide redundant (i.e., two or more) name servers to provide the name to address resolution service.  These name servers must be accessible from outside the domain (as well as inside) and must resolve names for at least all the hosts in the domain.</t>
+        <t indent="0" pn="section-unnumbered-3.2-8">Once the central administrator is satisfied, he will communicate the existence to the appropriate administrators of other domains so that they can incorporate NS records for the new name server into their databases.</t>
+      </section>
+      <section anchor="name-server-logic" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-3.3">
+        <name slugifiedName="name-name-server-logic">Name server logic</name>
+        <t indent="0" pn="section-unnumbered-3.3-1">The processing steps that a name server performs in responding to a query are conceptually simple, although implementations may have internal databases that are quite complex.</t>
+        <t indent="0" pn="section-unnumbered-3.3-2">For purposes of explanation, we assume that the query consists of a type QTYPE, a class QCLASS, and a domain name QNAME; we assume that the name server stores its RRs in sets where each set has all of the RRs for a particular domain.  Note that this database structure and the following algorithms are meant to illustrate one possible implementation, rather than a specification of how all servers must be implemented.</t>
+        <t indent="0" pn="section-unnumbered-3.3-3">The following notation is used:</t>
+        <dl newline="false" spacing="normal" indent="3" pn="section-unnumbered-3.3-4">
+          <dt pn="section-unnumbered-3.3-4.1">ord(DOMAIN-NAME)</dt>
+          <dd pn="section-unnumbered-3.3-4.2">returns the number of labels in DOMAIN-NAME.</dd>
+          <dt pn="section-unnumbered-3.3-4.3">findset(DOMAIN-NAME)</dt>
+          <dd pn="section-unnumbered-3.3-4.4">returns a pointer to the set of stored RRs for DOMAIN-NAME, or NULL if there is no such information.</dd>
+          <dt pn="section-unnumbered-3.3-4.5">set(POINTER)</dt>
+          <dd pn="section-unnumbered-3.3-4.6">refers to a set located previously by findset, where POINTER is the value returned by findset.</dd>
+          <dt pn="section-unnumbered-3.3-4.7">relevant(QTYPE,TYPE)</dt>
+          <dd pn="section-unnumbered-3.3-4.8">returns true if a RR of the specified TYPE is relevant to the specified QTYPE.  For example, relevant(MAILA,MF) is true and relevant(MAILA,NS) is false.</dd>
+          <dt pn="section-unnumbered-3.3-4.9">right(NAME,NUMBER)</dt>
+          <dd pn="section-unnumbered-3.3-4.10">returns a domain name that is the rightmost NUMBER labels in the string NAME.</dd>
+          <dt pn="section-unnumbered-3.3-4.11">copy(RR)</dt>
+          <dd pn="section-unnumbered-3.3-4.12">copies the resource record specified by RR into the response.</dd>
+        </dl>
+        <t indent="0" pn="section-unnumbered-3.3-5">The name server code could be represented as the following sequence of steps:</t>
+        <artwork name="" type="" align="left" alt="" pn="section-unnumbered-3.3-6"><![CDATA[
+     {    find out whether the database makes this server
+          authoritative for the domain name specified by QNAME   }
+
+     for i:=0 to ord(QNAME) { sequence through all nodes in QNAME }
+     do   begin
+          ptr:=findset(right(QNAME,i));
+          if ptr<>NULL
+          then { there is domain data for this domain name }
+               begin
+               for all RRs in set(ptr)
+               do   if type(RR)=NS and class(RR)=QCLASS
+                    then begin
+                         auth=false;
+                         NSptr:=ptr
+                         end;
+               for all RRs in set(ptr)
+               do   if type(RR)=SOA and class(RR)=QCLASS
+                    then auth:=true
+                    end
+               end;
+           end;
+
+      {    copy out authority search results }
+
+      if auth
+      then { if authority check for domain found }
+           if ptr=null
+           then return(Name error)
+           else
+      else { if not authority, copy NS RRs }
+           for all RRs in set(nsptr)
+           do   if (type(RR)=NS and class(RR)=QCLASS)
+                                 or
+                              (QCLASS=*)
+                then copy(RR);
+
+      {    Copy all RRs that answer the question }
+
+      for all RRs in set(ptr)
+      do   if class(RR)=QCLASS and relevant(QTYPE,type(RR))
+           then copy(RR);
+]]></artwork>
+        <t indent="0" pn="section-unnumbered-3.3-7">The first section of the code (delimited by the for loop over all of the subnodes of QNAME) discovers whether the name server is authoritative for the domain specified by QNAME.  It sequences through all containing domains of QNAME, starting at the root.  If it encounters a SOA it knows that the name server is authoritative unless it finds a lower NS RR which delegates authority.  If the name server is authoritative, it sets auth=true; if the name server is not authoritative, it sets NSptr to point to the set which contains the NS RR closest to the domain specified by QNAME.</t>
+        <t indent="0" pn="section-unnumbered-3.3-8">The second section of the code reflects the result of the authority search into the response.  If the name server is authoritative, the code checks to see that the domain specified by QNAME exists; if not, a name error is returned.  If the name server is not authoritative, the code copies the RRs for a closer name server into the response.</t>
+        <t indent="0" pn="section-unnumbered-3.3-9">The last section of the code copies all relevant RRs into the response.</t>
+        <t indent="0" pn="section-unnumbered-3.3-10">Note that this code is not meant as an actual implementation and is incomplete in several aspects.  For example, it doesn't deal with providing additional information, wildcards, QCLASS=*, or with overlapping zones.  The first two of these issues are dealt with in the following discussions, the remaining issues are discussed in <xref target="ref-14" format="default" sectionFormat="of" derivedContent="14"/>.</t>
+      </section>
+      <section anchor="additional-information" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-3.4">
+        <name slugifiedName="name-additional-information">Additional information</name>
+        <t indent="0" pn="section-unnumbered-3.4-1">When a resolver returns information to a user program, the returned information will often lead to a second query.  For example, if a mailer asks a resolver for the appropriate mail agent for a particular domain name, the name server queried by the resolver returns a domain name that identifies the agent.  In general, we would expect that the mailer would then request the domain name to address binding for the mail agent, and a new name server query would result.</t>
+        <t indent="0" pn="section-unnumbered-3.4-2">To avoid this duplication of effort, name servers return additional information with a response which satisfies the anticipated query.  This information is kept in a separate section of the response.  Name servers are required to complete the appropriate additional information if such information is available, but the requestor should not depend on the presence of the information since the name server may not have it.  If the resolver caches the additional information, it can respond to the second query without an additional network transaction.</t>
+        <t indent="0" pn="section-unnumbered-3.4-3">The appropriate information is defined in <xref target="ref-14" format="default" sectionFormat="of" derivedContent="14"/>, but generally consists of host to address bindings for domain names in returned RRs.</t>
+      </section>
+      <section anchor="aliases-and-canonical-names" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-3.5">
+        <name slugifiedName="name-aliases-and-canonical-names">Aliases and canonical names</name>
+        <t indent="0" pn="section-unnumbered-3.5-1">In existing systems, hosts and other resources often have several names that identify the same resource.  For example, under current ARPA Internet naming support, USC-ISIF and ISIF both identify the same host.  Similarly, in the case of mailboxes, many organizations provide many names that actually go to the same mailbox; for example Mockapetris@ISIF, Mockapetris@ISIB, etc., all go to the same mailbox (although the mechanism behind this is somewhat complicated).</t>
+        <t indent="0" pn="section-unnumbered-3.5-2">Most of these systems have a notion that one of the equivalent set of names is the canonical name and all others are aliases.</t>
+        <t indent="0" pn="section-unnumbered-3.5-3">The domain system provides a similar feature using the canonical name (CNAME) RR.  When a name server fails to find a desired RR in a set associated with some domain name, it checks to see if the resource set contains a CNAME record with a matching class.  If so, the name server includes the CNAME record in the response, and continues the query at the domain name specified in the data field of the CNAME record.</t>
+        <t indent="0" pn="section-unnumbered-3.5-4">Suppose a name server was processing a query with QNAME=ISIF.ARPA, QTYPE=A, and QCLASS=IN, and had the following resource records:</t>
+        <artwork name="" type="" align="left" alt="" pn="section-unnumbered-3.5-5"><![CDATA[
+            ISIF.ARPA     CNAME   IN     F.ISI.ARPA
+            F.ISI.ARPA    A       IN     10.2.0.52
+]]></artwork>
+        <t indent="0" pn="section-unnumbered-3.5-6">Both of these RRs would be returned in the response.</t>
+        <t indent="0" pn="section-unnumbered-3.5-7">In the above example, because ISIF.ARPA has no RRs other than the CNAME RR, the resources associated with ISIF.ARPA will appear to be exactly those associated with F.ISI.ARPA for the IN CLASS. Since the CNAME is effective only when the search fails, a CNAME can also be used to construct defaults.  For example, suppose the name server had the following set of RRs:</t>
+        <artwork name="" type="" align="left" alt="" pn="section-unnumbered-3.5-8"><![CDATA[
+            F.ISI.ARPA    A       IN     10.2.0.52
+            F.ISI.ARPA    MD      IN     F.ISI.ARPA
+            XXXX.ARPA     CNAME   IN     F.ISI.ARPA
+            XXXX.ARPA     MF      IN     A.ISI.ARPA
+]]></artwork>
+        <t indent="0" pn="section-unnumbered-3.5-9">Using this database, type A queries for XXXX.ARPA would return the XXXX.ARPA CNAME RR and the F.ISI.ARPA A RR, but MAILA or MF queries to XXXX.ARPA would return the XXXX.ARPA MF RR without any information from F.ISI.ARPA.  This structure might be used to send mail addressed to XXXX.ARPA to A.ISI.ARPA and to direct TELNET for XXXX.ARPA to F.ISI.ARPA.</t>
+      </section>
+      <section anchor="wildcards" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-3.6">
+        <name slugifiedName="name-wildcards">Wildcards</name>
+        <t indent="0" pn="section-unnumbered-3.6-1">In certain cases, an administrator may wish to associate default resource information for all or part of a domain.  For example, the CSNET domain administrator may wish to establish IN class mail forwarding for all hosts in the CSNET domain without IN capability.  In such a case, the domain system provides a special label &quot;*&quot; that matches any other label.  Note that &quot;*&quot; matches only a single label, and not zero or more than one label.  Note also that the &quot;*&quot; is distinct from the &quot;*&quot; values for QCLASS and QTYPE.</t>
+        <t indent="0" pn="section-unnumbered-3.6-2">The semantics of &quot;*&quot; depend upon whether it appears in a query domain name (QNAME) or in a RR in a database.</t>
+        <t indent="0" pn="section-unnumbered-3.6-3">When an &quot;*&quot; is used in a QNAME, it can only match a &quot;*&quot; in a resource record.</t>
+        <t indent="0" pn="section-unnumbered-3.6-4">When &quot;*&quot; appears in a RR in a database, it can never override an existing exact match.  For example, if a name server received a query for the domain UDEL.CSNET, and had appropriate RRs for both UDEL.CSNET and *.CSNET, the UDEL.CSNET RRs would be used and the *.CSNET RRs would be ignored.  If a query to the same database specified FOO.CSNET, the *.CSNET RR would be used, but the corresponding labels from the QNAME would replace the &quot;*&quot;.  Thus the FOO.CSNET query would match the *.CSNET RR and return a RR for FOO.CSNET rather than *.CSNET.</t>
+        <t indent="0" pn="section-unnumbered-3.6-5">RRs containing &quot;*&quot; labels are copied exactly when zones are transfered via name server maintenance operations.</t>
+        <t indent="0" pn="section-unnumbered-3.6-6">These semantics are easily implemented by having the name server first search for an exact match for a query, and then replacing the leftmost label with a &quot;*&quot; and trying again, repeating the process until all labels became &quot;*&quot; or the search succeeded.</t>
+        <t indent="0" pn="section-unnumbered-3.6-7">TYPE=* in RRs is prohibited.  If it were to be allowed, the requestor would have no way of interpreting the data in the RR because this data is type dependent.</t>
+        <t indent="0" pn="section-unnumbered-3.6-8">CLASS=* is also prohibited.  Similar effects can be achieved using QCLASS=*, and allowing both QCLASS=* and CLASS=* leads to complexities without apparent benefit.</t>
+      </section>
+      <section anchor="a-scenario" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-3.7">
+        <name slugifiedName="name-a-scenario">A scenario</name>
+        <t indent="0" pn="section-unnumbered-3.7-1">In our sample domain space, suppose we wanted separate administrative control for the root, DDN, ARPA, CSNET, MIT and ISI domains.  We might allocate name servers as follows:</t>
+        <artwork name="" type="" align="left" alt="" pn="section-unnumbered-3.7-2"><![CDATA[
+                                   |(B.ISI.ARPA)
+                                   |(UDEL.CSNET)
+                +------------------+------------------+
+                |                  |                  |
+               DDN               ARPA               CSNET
+                |(JCS.DDN)         |(F.ISI.ARPA)      |(UDEL.ARPA)
+          +-----+-----+            |(A.ISI.ARPA)+-----+-----+
+          |     |     |            |            |           |
+         JCS  ARMY  NAVY           |           UDEL        UCI
+                                   |
+          +--------+---------------+---------------+--------+
+          |        |               |               |        |
+         DTI      MIT             ISI             UDEL     NBS
+                   |(AI.MIT.ARPA)  |(F.ISI.ARPA)
+               +---+---+       +---+---+
+               |       |       |   |   |
+              DMS     AI       A   B   F
+]]></artwork>
+        <t indent="0" pn="section-unnumbered-3.7-3">In this example the authoritative name server is shown in parentheses at the point in the domain tree at which is assumes control.</t>
+        <t indent="0" pn="section-unnumbered-3.7-4">Thus the root name servers are on B.ISI.ARPA and UDEL.CSNET, the DDN name server is on JCS.DDN, the CSNET domain server is on UDEL.ARPA, etc.</t>
+        <t indent="0" pn="section-unnumbered-3.7-5">In an actual system, all domains should have redundant name servers, but in this example only the ARPA domain has redundant servers A.ISI.ARPA and F.ISI.ARPA.  (The B.ISI.ARPA and UDEL.CSNET name servers happen to be not redundant because they handle different classes.)  The F.ISI.ARPA name server has authority over the ARPA domain, but delegates authority over the MIT.ARPA domain to the name server on AI.MIT.ARPA.  The A.ISI.ARPA name server also has authority over the ARPA domain, but delegates both the ISI.ARPA and MIT.ARPA domains to other name servers.</t>
+      </section>
+      <section anchor="b.isi.arpa-name-server-for" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-3.8">
+        <name slugifiedName="name-b.isi.arpa-name-server-for">B.ISI.ARPA Name server for &quot; &quot;</name>
+        <t indent="0" pn="section-unnumbered-3.8-1">B.ISI.ARPA has the root name server for the IN class.  Its database might contain:</t>
+        <artwork name="" type="" align="left" alt="" pn="section-unnumbered-3.8-2"><![CDATA[
+            Domain        Resource Record
+
+            " "           SOA     IN     A.ISI.ARPA
+            DDN           NS      IN     JCS.DDN
+            ARPA          NS      IN     F.ISI.ARPA
+            CSNET         NS      IN     UDEL.ARPA
+            " "           NS      IN     B.ISI.ARPA
+            " "           NS      CS     UDEL.CSNET
+
+            JCS.DDN       A       IN     9.0.0.1
+            F.ISI.ARPA    A       IN     10.2.0.52
+            UDEL.CSNET    A       CS     302-555-0000
+            UDEL.ARPA     A       IN     10.0.0.96
+]]></artwork>
+        <t indent="0" pn="section-unnumbered-3.8-3">The SOA record for the root is necessary so that the name server knows that it is authoritative for the root domain for class IN. The contents of the SOA resource record point back to A.ISI.ARPA and denote that the master data for the zone of authority is originally from this host.  The first three NS records denote delegation of authority.  The NS root entry for the B.ISI.ARPA name server is necessary so that this name server knows about itself, and can respond correctly to a query for NS information about the root (for which it is an authority).  The root entry for class CS denotes that UDEL.CSNET is the authoritative name server for the CS class root.  UDEL.CSNET and UDEL.ARPA may or may not refer to the same name server; from this information it is impossible to tell.</t>
+        <t indent="0" pn="section-unnumbered-3.8-4">If this name server was sent a query specifying QTYPE=MAILA, QCLASS=IN, QNAME=F.ISI.ARPA, it would begin processing (using the previous algorithm) by determining that it was not an authority for F.ISI.ARPA.  The test would note that it had authority at &quot; &quot;, but would also note that the authority was delegated at ARPA and never reestablished via another SOA.  Thus the response would return the NS record for the domain ARPA.</t>
+        <t indent="0" pn="section-unnumbered-3.8-5">Any queries presented to this server with QCLASS=CS would result in the UDEL.CSNET NS record being returned in the response.</t>
+      </section>
+      <section anchor="f.isi.arpa-name-server-for-arpa-and-isi.arpa" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-3.9">
+        <name slugifiedName="name-f.isi.arpa-name-server-for-arpa-and-isi.arpa">F.ISI.ARPA Name server for ARPA and ISI.ARPA</name>
+        <t indent="0" pn="section-unnumbered-3.9-1">In the same domain space, the F.ISI.ARPA database for the domains ARPA and ISI.ARPA might be:</t>
+        <artwork name="" type="" align="left" alt="" pn="section-unnumbered-3.9-2"><![CDATA[
+            Domain        Resource Record
+
+            " "           NS      IN     B.ISI.ARPA
+            " "           NS      CS     CSNET.UDEL
+            ARPA          SOA     IN     B.ISI.ARPA
+            ARPA          NS      IN     A.ISI.ARPA
+            ARPA          NS      IN     F.ISI.ARPA
+            MIT.ARPA      NS      IN     AI.MIT.ARPA
+            ISI.ARPA      SOA     IN     F.ISI.ARPA
+            ISI.ARPA      NS      IN     F.ISI.ARPA
+
+            A.ISI.ARPA    MD      IN     A.ISI.ARPA
+            ISI.ARPA      MD      IN     F.ISI.ARPA
+            A.ISI.ARPA    MF      IN     F.ISI.ARPA
+            B.ISI.ARPA    MD      IN     B.ISI.ARPA
+            B.ISI.ARPA    MF      IN     F.ISI.ARPA
+            F.ISI.ARPA    MD      IN     F.ISI.ARPA
+            F.ISI.ARPA    MF      IN     A.ISI.ARPA
+            DTI.ARPA      MD      IN     DTI.ARPA
+            NBS.ARPA      MD      IN     NBS.ARPA
+            UDEL.ARPA     MD      IN     UDEL.ARPA
+
+            A.ISI.ARPA    A       IN     10.1.0.32
+            F.ISI.ARPA    A       IN     10.2.0.52
+            B.ISI.ARPA    A       IN     10.3.0.52
+            DTI.ARPA      A       IN     10.0.0.12
+            AI.MIT.ARPA   A       IN     10.2.0.6
+            DMS.MIT.ARPA  A       IN     10.1.0.6
+            NBS.ARPA      A       IN     10.0.0.19
+            UDEL.ARPA     A       IN     10.0.0.96
+]]></artwork>
+        <t indent="0" pn="section-unnumbered-3.9-3">For the IN class, the SOA RR for ARPA denotes that this name server is authoritative for the domain ARPA, and that the master file for this authority is stored on B.ISI.ARPA.  This zone extends to ISI.ARPA, where the database delegates authority back to this name server in another zone, and doesn't include the domain MIT.ARPA, which is served by a name server on AI.MIT.ARPA.</t>
+        <t indent="0" pn="section-unnumbered-3.9-4">This name server is not authoritative for any data in the CS class.  It has a pointer to the root server for CS data which could be use to resolve CS class queries.</t>
+        <t indent="0" pn="section-unnumbered-3.9-5">Suppose this name server received a query of the form QNAME=A.ISI.ARPA, QTYPE=A, and QCLASS=IN.  The authority search would notice the NS record for &quot; &quot;, its SOA at ARPA, a delegation at ISI.ARPA, and the reassumption of authority at ISI.ARPA.  Hence it would know that it was an authority for this query.  It would then find the A record for A.ISI.ARPA, and return a datagram containing this record.</t>
+        <t indent="0" pn="section-unnumbered-3.9-6">Another query might be QNAME=B.ISI.ARPA, QTYPE=MAILA, QCLASS=*. In this case the name server would know that it cannot be authoritative because of the &quot;*&quot; value of QCLASS, and would look for records for domain B.ISI.ARPA that match.  Assuming that the name server performs the additional record inclusion mentioned in the name server algorithm, the returned datagram would include:</t>
+        <artwork name="" type="" align="left" alt="" pn="section-unnumbered-3.9-7"><![CDATA[
+            ISI.ARPA      NS      IN     F.ISI.ARPA
+            " "           NS      CS     UDEL.CSNET
+            B.ISI.ARPA    MD      IN     B.ISI.ARPA
+            B.ISI.ARPA    MF      IN     F.ISI.ARPA
+            B.ISI.ARPA    A       IN     10.3.0.52
+            F.ISI.ARPA    A       IN     10.2.0.52
+]]></artwork>
+        <t indent="0" pn="section-unnumbered-3.9-8">If the query were QNAME=DMS.MIT.ARPA, QTYPE=MAILA, QCLASS=IN, the name server would discover that AI.MIT.ARPA was the authoritative name server and return the following:</t>
+        <artwork name="" type="" align="left" alt="" pn="section-unnumbered-3.9-9"><![CDATA[
+            MIT.ARPA      NS      IN     AI.MIT.ARPA
+            AI.MIT.ARPA   A       IN     10.2.0.6
+]]></artwork>
+        <t indent="0" pn="section-unnumbered-3.9-10">In this case, the requestor is directed to seek information from the MIT.ARPA domain name server residing on AI.MIT.ARPA.</t>
+      </section>
+      <section anchor="udel.arpa-and-udel.csnet-name-server" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-3.10">
+        <name slugifiedName="name-udel.arpa-and-udel.csnet-name-server">UDEL.ARPA and UDEL.CSNET name server</name>
+        <t indent="0" pn="section-unnumbered-3.10-1">In the previous discussion of the sample domain, we stated that UDEL.CSNET and UDEL.ARPA might be the same name server.  In this example, we assume that this is the case.  As such, the name server is an authority for the root for class CS, and an authority for the CSNET domain for class IN.</t>
+        <t indent="0" pn="section-unnumbered-3.10-2">This name server deals with mail forwarding between the ARPA Internet and CSNET systems.  Its RRs illustrate one approach to solving this problem.  The name server has the following resource records:</t>
+        <artwork name="" type="" align="left" alt="" pn="section-unnumbered-3.10-3"><![CDATA[
+            " "           SOA     CS     UDEL.CSNET
+            " "           NS      CS     UDEL.CSNET
+            " "           NS      IN     B.ISI.ARPA
+            CSNET         SOA     IN     UDEL.ARPA
+            CSNET         NS      IN     UDEL.ARPA
+            ARPA          NS      IN     A.ISI.ARPA
+
+            *.CSNET       MF      IN     UDEL.ARPA
+            UDEL.CSNET    MD      CS     UDEL.CSNET
+            UCI.CSNET     MD      CS     UCI.CSNET
+            UDEL.ARPA     MD      IN     UDEL.ARPA
+
+            B.ISI.ARPA    A       IN     10.3.0.52
+            UDEL.ARPA     A       IN     10.0.0.96
+            UDEL.CSNET    A       CS     302-555-0000
+            UCI.CSNET     A       CS     714-555-0000
+]]></artwork>
+        <t indent="0" pn="section-unnumbered-3.10-4">Suppose this name server received a query of the form QNAME=UCI.CSNET, QTYPE=MAILA, and QCLASS=IN.  The name server would discover it was authoritative for the CSNET domain under class IN, but would find no explicit mail data for UCI.CSNET. However, using the *.CSNET record, it would construct a reply:</t>
+        <artwork name="" type="" align="left" alt="" pn="section-unnumbered-3.10-5"><![CDATA[
+            UCI.CSNET     MF      IN     UDEL.ARPA
+            UDEL.ARPA     A       IN     10.0.0.96
+]]></artwork>
+        <t indent="0" pn="section-unnumbered-3.10-6">If this name server received a query of the form QNAME=UCI.CSNET, QTYPE=MAILA, and QCLASS=CS, the name server would return:</t>
+        <artwork name="" type="" align="left" alt="" pn="section-unnumbered-3.10-7"><![CDATA[
+            UCI.CSNET     MD      CS     UCI.CSNET
+            UCI.CSNET     A       CS     714-555-0000
+]]></artwork>
+        <t indent="0" pn="section-unnumbered-3.10-8">Note that although this scheme allows for forwarding of all mail addressed as &lt;anything&gt;.CSNET, it doesn't help with names that have more than two components, e.g. A.B.CSNET.  Although this problem could be &quot;fixed&quot; by a series of MF entries for *.*.CSNET, *.*.*.CSNET, etc, a more tasteful solution would be to introduce a cleverer pattern matching algorithm in the CSNET name server.</t>
+      </section>
+      <section anchor="summary-of-requirements-for-name-servers" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-3.11">
+        <name slugifiedName="name-summary-of-requirements-for-name-servers">Summary of requirements for name servers</name>
+        <t indent="0" pn="section-unnumbered-3.11-1">The requirements for a name server are as follows:</t>
+        <ol spacing="normal" type="1" indent="adaptive" start="1" pn="section-unnumbered-3.11-2">
+          <li pn="section-unnumbered-3.11-2.1">It must be recognized by its parent.</li>
+          <li pn="section-unnumbered-3.11-2.2">It must have complete resource information for all domain names for which it is the authority.</li>
+          <li pn="section-unnumbered-3.11-2.3">It must periodically refresh authoritative information from a master file or name server which holds the master.</li>
+          <li pn="section-unnumbered-3.11-2.4">If it caches information it must also handle TTL management for that information.</li>
+          <li pn="section-unnumbered-3.11-2.5">It must answer simple queries.</li>
+        </ol>
+      </section>
+      <section anchor="inverse-queries" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-3.12">
+        <name slugifiedName="name-inverse-queries">Inverse queries</name>
+        <t indent="0" pn="section-unnumbered-3.12-1">Name servers may also support inverse queries that map a particular resource to a domain name or domain names that have that resource.  For example, while a query might map a domain name to a host address, the corresponding inverse query might map the address back to the domain name.</t>
+        <t indent="0" pn="section-unnumbered-3.12-2">Implementation of this service is optional in a name server, but all name servers must at least be able to understand an inverse query message and return an error response.</t>
+        <t indent="0" pn="section-unnumbered-3.12-3">The domain system cannot guarantee the completeness or uniqueness of inverse queries because the domain system is organized by domain name rather than by host address or any other resource type.  In general, a resolver or other program that wishes to guarantee that an inverse query will work must use a name server that is known to have the appropriate data, or ask all name servers in a domain of interest.</t>
+        <t indent="0" pn="section-unnumbered-3.12-4">For example, if a resolver wishes to perform an inverse query for an arbitrary host on the ARPA Internet, it must consult a set of name servers sufficient to know that all IN data was considered. In practice, a single inverse query to a name server that has a fairly comprehensive database should satisfy the vast majority of inverse queries.</t>
+        <t indent="0" pn="section-unnumbered-3.12-5">A detailed discussion of inverse queries is contained in <xref target="ref-14" format="default" sectionFormat="of" derivedContent="14"/>.</t>
+      </section>
+      <section anchor="completion-services" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-3.13">
+        <name slugifiedName="name-completion-services">Completion services</name>
+        <t indent="0" pn="section-unnumbered-3.13-1">Some existing systems provide the ability to complete partial specifications of arguments.  The general principle is that the user types the first few characters of the argument and then hits an escape character to prompt the system to complete the rest. Some completion systems require that the user type enough of the argument to be unique; others do not.</t>
+        <t indent="0" pn="section-unnumbered-3.13-2">Other systems allow the user to specify one argument and ask the system to fill in other arguments.  For example, many mail systems allow the user to specify a username without a host for local mail delivery.</t>
+        <t indent="0" pn="section-unnumbered-3.13-3">The domain system defines name server completion transactions that perform the analogous service for the domain system. Implementation of this service is optional in a name server, but all name servers must at least be able to understand a completion request and return an error response.</t>
+        <t indent="0" pn="section-unnumbered-3.13-4">When a resolver wishes to request a completion, it sends a name server a message that sets QNAME to the partial string, QTYPE to the type of resource desired, and QCLASS to the desired class. The completion request also includes a RR for the target domain. The target domain RR identifies the preferred location of the resource.  In completion requests, QNAME must still have a null label to terminate the name, but its presence is ignored.  Note that a completion request is not a query, but shares some of the same field formats.</t>
+        <t indent="0" pn="section-unnumbered-3.13-5">For example, a completion request might contain QTYPE=A, QNAME=B, QCLASS=IN and a RR for ISI.ARPA.  This request asks for completion for a resource whose name begins with &quot;B&quot; and is &quot;close&quot; to ISI.ARPA.  This might be a typical shorthand used in the ISI community which uses &quot;B&quot; as a way of referring to B.ISI.ARPA.</t>
+        <t indent="0" pn="section-unnumbered-3.13-6">The first step in processing a completion request is to look for a &quot;whole label&quot; match.  When the name server receives the request mentioned above, it looks at all records that are of type A, class IN, and whose domain name starts (on the left) with the labels of QNAME, in this case, &quot;B&quot;.  If multiple records match, the name server selects those whose domain names match (from the right) the most labels of the preferred domain name.  If there are still multiple candidates, the name server selects the records that have the shortest (in terms of octets in the name) domain name.  If several records remain, then the name server returns them all.</t>
+        <t indent="0" pn="section-unnumbered-3.13-7">If no records are found in the previous algorithm, the name server assumes that the rightmost label in QNAME is not complete, and looks for records that match but require addition of characters to the rightmost label of QNAME.  For example, the previous search would not match BB.ARPA to B, but this search would.  If multiple hits are found, the same discarding strategy is followed.</t>
+        <t indent="0" pn="section-unnumbered-3.13-8">A detailed discussion of completion can be found in <xref target="ref-14" format="default" sectionFormat="of" derivedContent="14"/>.</t>
+      </section>
+    </section>
+    <section anchor="resolvers" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-4">
+      <name slugifiedName="name-resolvers">RESOLVERS</name>
+      <section anchor="introduction-3" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-4.1">
+        <name slugifiedName="name-introduction-3">Introduction</name>
+        <t indent="0" pn="section-unnumbered-4.1-1">Resolvers are programs that interface user programs to domain name servers.  In the simplest case, a resolver receives a request from a user program (e.g. mail programs, TELNET, FTP) in the form of a subroutine call, system call etc., and returns the desired information in a form compatible with the local host's data formats.</t>
+        <t indent="0" pn="section-unnumbered-4.1-2">Because a resolver may need to consult several name servers, the amount of time that a resolver will take to complete can vary. This variance is part of the justification for the split between name servers and resolvers; name servers may use datagrams and have a response time that is essentially equal to network delay plus a short service time, while resolvers may take an essentially indeterminate amount of time.</t>
+        <t indent="0" pn="section-unnumbered-4.1-3">We expect to see two types of resolvers: simple resolvers that can chain through multiple name servers when required, and more complicated resolvers that cache resource records for use in future queries.</t>
+      </section>
+      <section anchor="simple-resolvers" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-4.2">
+        <name slugifiedName="name-simple-resolvers">Simple resolvers</name>
+        <t indent="0" pn="section-unnumbered-4.2-1">A simple resolver needs the following capabilities:</t>
+        <ol spacing="normal" type="1" indent="adaptive" start="1" pn="section-unnumbered-4.2-2">
+          <li pn="section-unnumbered-4.2-2.1">It must know how to access a name server, and should know the authoritative name server for the host that it services.</li>
+          <li pn="section-unnumbered-4.2-2.2">
+            <t indent="0" pn="section-unnumbered-4.2-2.2.1">It must know the protocol capabilities for its clients so that it can set the class fields of the queries it sends to return information that is useful to its clients.  If the resolver serves a client that has multiple protocol capabilities, it should be able to support the preferences of the client.</t>
+            <t indent="0" pn="section-unnumbered-4.2-2.2.2">The resolver for a multiple protocol client can either collect information for all classes using the * class value, or iterate on the classes supported by the client.  Note that in either case, the resolver must understand the preferences of the host. For example, the host that supports both CSNET and ARPA Internet protocols might prefer mail delivery (MD) to mail forwarding (MF), regardless of protocol, or might prefer one protocol regardless of whether MD or MF is required.  Care is required to prevent loops.</t>
+          </li>
+          <li pn="section-unnumbered-4.2-2.3">The resolver must be capable of chaining through multiple name servers to get to an authoritative name server for any query. The resolver should guard against loops in referrals; a simple policy is to discard referrals that don't match more of the query name than the referring name server, and also to avoid querying the same name server twice (This test should be done using addresses of name servers instead of domain names to avoid problems when a name server has multiple domain names or errors are present in aliases).</li>
+          <li pn="section-unnumbered-4.2-2.4">The resolver must be able to try alternate name servers when a name server doesn't respond.</li>
+          <li pn="section-unnumbered-4.2-2.5">The resolver must be able to communicate different failure conditions to its client.  These failure conditions include unknown domain name, unknown resource for a know domain name, and inability to access any of the authoritative name servers for a domain.</li>
+          <li pn="section-unnumbered-4.2-2.6">If the resolver uses datagrams for queries, it must recover from lost and duplicate datagrams.</li>
+        </ol>
+      </section>
+      <section anchor="resolvers-with-cache-management" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-4.3">
+        <name slugifiedName="name-resolvers-with-cache-management">Resolvers with cache management</name>
+        <t indent="0" pn="section-unnumbered-4.3-1">Caching provides a tool for improving the performance of name service, but also is a potential source of incorrect results.  For example, a database might cache information that is later changed in the authoritative name servers.  While this problem can't be eliminated without eliminating caching, it can be reduced to an infrequent problem through the use of timeouts.</t>
+        <t indent="0" pn="section-unnumbered-4.3-2">When name servers return resource records, each record has an associated time-to-live (TTL) field.  This field is expressed in seconds, and has 16 bits of significance.</t>
+        <t indent="0" pn="section-unnumbered-4.3-3">When a resolver caches a returned resource record it must also remember the TTL field.  The resolver must discard the record when the equivalent amount of time has passed.  If the resolver shares a database with a name server, it must decrement the TTL field of imported records periodically rather than simply deleting the record.  This strategy is necessary to avoid exporting a resource record whose TTL field doesn't reflect the amount of time that the resource record has been cached.  Of course, the resolver should not decrement the TTL fields of records for which the associated name server is an authority.</t>
+      </section>
+    </section>
+    <section anchor="appendix-1-domain-name-syntax-specification" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-5">
+      <name slugifiedName="name-appendix-1-domain-name-syntax-specification">Appendix 1 - Domain Name Syntax Specification</name>
+      <t indent="0" pn="section-unnumbered-5-1">The preferred syntax of domain names is given by the following BNF rules.  Adherence to this syntax will result in fewer problems with many applications that use domain names (e.g., mail, TELNET).  Note that some applications described in <xref target="ref-14" format="default" sectionFormat="of" derivedContent="14"/> use domain names containing binary information and hence do not follow this syntax.</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-5-2"><![CDATA[
+      <domain> ::=  <subdomain> | " "
+
+      <subdomain> ::=  <label> | <subdomain> "." <label>
+
+      <label> ::= <letter> [ [ <ldh-str> ] <let-dig> ]
+
+      <ldh-str> ::= <let-dig-hyp> | <let-dig-hyp> <ldh-str>
+
+      <let-dig-hyp> ::= <let-dig> | "-"
+
+      <let-dig> ::= <letter> | <digit>
+
+      <letter> ::= any one of the 52 alphabetic characters A through Z
+      in upper case and a through z in lower case
+
+      <digit> ::= any one of the ten digits 0 through 9
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-5-3">Note that while upper and lower case letters are allowed in domain names no significance is attached to the case.  That is, two names with the same spelling but different case are to be treated as if identical.</t>
+      <t indent="0" pn="section-unnumbered-5-4">The labels must follow the rules for ARPANET host names.  They must start with a letter, end with a letter or digit, and have as interior characters only letters, digits, and hyphen.  There are also some restrictions on the length.  Labels must be 63 characters or less.</t>
+      <t indent="0" pn="section-unnumbered-5-5">For example, the following strings identify hosts in the ARPA Internet:</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-5-6"><![CDATA[
+      F.ISI.ARPA     LINKABIT-DCN5.ARPA     UCL-TAC.ARPA
+]]></artwork>
+    </section>
+  </middle>
+  <back>
+    <references anchor="references" pn="section-unnumbered-6">
+      <name slugifiedName="name-references-and-bibliography">REFERENCES and BIBLIOGRAPHY</name>
+      <reference anchor="ref-1" quoteTitle="true" derivedAnchor="1">
+        <front>
+          <title>DOD Internet Host Table Specification</title>
+          <author fullname="E. Feinler" initials="E." surname="Feinler"/>
+          <author fullname="K. Harrenstien" initials="K." surname="Harrenstien"/>
+          <author fullname="Z. Su" initials="Z." surname="Su"/>
+          <author fullname="V. White" initials="V." surname="White"/>
+          <date year="1982" month="March"/>
+        </front>
+        <seriesInfo name="RFC" value="810"/>
+        <refcontent>Network Information Center, SRI International</refcontent>
+      </reference>
+      <reference anchor="ref-2" quoteTitle="true" derivedAnchor="2">
+        <front>
+          <title>Computer Mail Meeting Notes</title>
+          <author fullname="J. Postel" initials="J." surname="Postel"/>
+          <date year="1982" month="February"/>
+        </front>
+        <seriesInfo name="RFC" value="805"/>
+        <refcontent>USC/Information Sciences Institute</refcontent>
+      </reference>
+      <reference anchor="ref-3" quoteTitle="true" derivedAnchor="3">
+        <front>
+          <title>The Domain Naming Convention for Internet User Applications</title>
+          <author fullname="Z. Su" initials="Z." surname="Su"/>
+          <author fullname="J. Postel" initials="J." surname="Postel"/>
+          <date year="1982" month="August"/>
+        </front>
+        <seriesInfo name="RFC" value="819"/>
+        <refcontent>Network Information Center, SRI International</refcontent>
+      </reference>
+      <reference anchor="ref-4" quoteTitle="true" derivedAnchor="4">
+        <front>
+          <title>A Distributed System for Internet Name Service</title>
+          <author fullname="Z. Su" initials="Z." surname="Su"/>
+          <date year="1982" month="October"/>
+        </front>
+        <seriesInfo name="RFC" value="830"/>
+        <refcontent>Network Information Center, SRI International</refcontent>
+      </reference>
+      <reference anchor="ref-5" quoteTitle="true" derivedAnchor="5">
+        <front>
+          <title>NICNAME/WHOIS</title>
+          <author fullname="K. Harrenstien" initials="K." surname="Harrenstien"/>
+          <author fullname="V. White" initials="V." surname="White"/>
+          <date year="1982" month="March"/>
+        </front>
+        <seriesInfo name="RFC" value="812"/>
+        <refcontent>Network Information Center, SRI International</refcontent>
+      </reference>
+      <reference anchor="ref-6" quoteTitle="true" derivedAnchor="6">
+        <front>
+          <title>The CSNET Name Server</title>
+          <author fullname="M. Solomon" initials="M." surname="Solomon"/>
+          <author fullname="L. Landweber" initials="L." surname="Landweber"/>
+          <author fullname="D. Neuhengen" initials="D." surname="Neuhengen"/>
+          <date year="1982" month="July"/>
+        </front>
+        <refcontent>Computer Networks, vol 6, nr 3</refcontent>
+      </reference>
+      <reference anchor="ref-7" quoteTitle="true" derivedAnchor="7">
+        <front>
+          <title>NAME/FINGER</title>
+          <author fullname="K. Harrenstien" initials="K." surname="Harrenstien"/>
+          <date year="1977" month="December"/>
+        </front>
+        <seriesInfo name="RFC" value="742"/>
+        <refcontent>Network Information Center, SRI International</refcontent>
+      </reference>
+      <reference anchor="ref-8" quoteTitle="true" derivedAnchor="8">
+        <front>
+          <title>Internet Name Server</title>
+          <author fullname="J. Postel" initials="J." surname="Postel"/>
+          <date year="1979" month="August"/>
+        </front>
+        <seriesInfo name="IEN" value="116"/>
+        <refcontent>USC/Information Sciences Institute</refcontent>
+      </reference>
+      <reference anchor="ref-9" quoteTitle="true" derivedAnchor="9">
+        <front>
+          <title>Hostnames Server</title>
+          <author fullname="K. Harrenstien" initials="K." surname="Harrenstien"/>
+          <author fullname="V. White" initials="V." surname="White"/>
+          <author fullname="E. Feinler" initials="E." surname="Feinler"/>
+          <date year="1982" month="March"/>
+        </front>
+        <seriesInfo name="RFC" value="811"/>
+        <refcontent>Network Information Center, SRI International</refcontent>
+      </reference>
+      <reference anchor="ref-10" quoteTitle="true" derivedAnchor="10">
+        <front>
+          <title>Transmission Control Protocol</title>
+          <author fullname="J. Postel" initials="J." surname="Postel"/>
+          <date year="1981" month="September"/>
+        </front>
+        <seriesInfo name="RFC" value="793"/>
+        <refcontent>USC/Information Sciences Institute</refcontent>
+      </reference>
+      <reference anchor="ref-11" quoteTitle="true" derivedAnchor="11">
+        <front>
+          <title>User Datagram Protocol</title>
+          <author fullname="J. Postel" initials="J." surname="Postel"/>
+          <date year="1980" month="August"/>
+        </front>
+        <seriesInfo name="RFC" value="768"/>
+        <refcontent>USC/Information Sciences Institute</refcontent>
+      </reference>
+      <reference anchor="ref-12" quoteTitle="true" derivedAnchor="12">
+        <front>
+          <title>Simple Mail Transfer Protocol</title>
+          <author fullname="J. Postel" initials="J." surname="Postel"/>
+          <date year="1980" month="August"/>
+        </front>
+        <seriesInfo name="RFC" value="821"/>
+        <refcontent>USC/Information Sciences Institute</refcontent>
+      </reference>
+      <reference anchor="ref-13" quoteTitle="true" derivedAnchor="13">
+        <front>
+          <title>Assigned Numbers</title>
+          <author fullname="J. Reynolds" initials="J." surname="Reynolds"/>
+          <author fullname="J. Postel" initials="J." surname="Postel"/>
+          <date year="1983" month="October"/>
+        </front>
+        <seriesInfo name="RFC" value="870"/>
+        <refcontent>USC/Information Sciences Institute</refcontent>
+      </reference>
+      <reference anchor="ref-14" quoteTitle="true" derivedAnchor="14">
+        <front>
+          <title>Domain Names - Implementation and Specification</title>
+          <author fullname="P. Mockapetris" initials="P." surname="Mockapetris"/>
+          <date year="1983" month="November"/>
+        </front>
+        <seriesInfo name="RFC" value="883"/>
+        <refcontent>USC/Information Sciences Institute</refcontent>
+      </reference>
+    </references>
+  </back>
+</rfc>

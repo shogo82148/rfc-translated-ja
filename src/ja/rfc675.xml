@@ -1,0 +1,2178 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" number="675" symRefs="true" tocDepth="3" tocInclude="true" xml:lang="en">
+  <link href="https://dx.doi.org/10.17487/rfc675" rel="alternate"/>
+  <front>
+    <title>インターネット伝送制御プログラムの仕様</title>
+    <seriesInfo name="RFC" value="675" stream="IETF"/>
+    <author fullname="Vinton Cerf" initials="V." surname="Cerf"/>
+    <author fullname="Yogen Dalal" initials="Y." surname="Dalal"/>
+    <author fullname="Carl Sunshine" initials="C." surname="Sunshine"/>
+    <date year="1974" month="December"/>
+    <abstract pn="section-abstract">
+    </abstract>
+  </front>
+  <middle>
+    <section anchor="introduction" numbered="true" removeInRFC="false" toc="include" pn="section-1">
+      <name slugifiedName="name-introduction">はじめに</name>
+      <t pn="section-1-1" indent="0">この文書では、インターネットワーク伝送制御プログラム（Transmission Control Program）[TCP]が実行する機能と、そのサービスを必要とするプログラムやユーザーに対するインターフェイスについて説明します。プロセス間の通信についていくつかの基本的な仮定を置いており、ここではそれらを、これ以上の正当化はせずに列挙します。関心のある読者は、さらなる議論について[CEKA74, TOML74, BELS74, DALA74, SUNS74]を参照してください。</t>
+      <t pn="section-1-2" indent="0">著者らは、R. Tomlinson（スリーウェイハンドシェイクと初期シーケンス番号の選択）、D. Belsnes、J. Burchfiel、M. Galland、R. Kahn、D. Lloyd、W. Plummer、J. Postelの貢献に感謝します。彼らの優れたアイデアと助言はすべて、このプロトコルの設計に（そうであってほしいのですが）よい効果をもたらしました。設計作業の初期の段階では、R. Metcalfe、A. McKenzie、H. Zimmerman、G. LeLann、M. Elieが、解決すべきさまざまな問題を説明するうえで非常に助けになりました。もちろん、本文の隅々にきっと潜んでいる残りの誤りや誤った記述については、引き続き著者らが責任を負います。</t>
+      <t pn="section-1-3" indent="0">プロセスは、ネットワーク内のすべてのホストコンピューターの能動的な要素とみなします。端末やファイル、その他のI/O媒体でさえも、プロセスを用いて通信するものとみなします。したがって、すべてのネットワーク通信はプロセス間通信とみなします。</t>
+      <t pn="section-1-4" indent="0">プロセスは、自身と別のプロセス[または複数のプロセス]との間のいくつかの通信ストリームを区別する必要があるかもしれないので、各プロセスはいくつかのポート（PORT）を持つことができ、それを通じてほかのプロセスのポートと通信するものと考えます。</t>
+      <t pn="section-1-5" indent="0">ポート名は各オペレーティングシステム、TCP、またはユーザーによって独立に選ばれるので、一意であるとは限りません。各TCPで一意な名前を提供するために、ネットワーク（NETWORK）識別子とTCP識別子をポート名と連結して、接続されたすべてのネットワーク全体で一意となるソケット（SOCKET）名を作成します。</t>
+      <t pn="section-1-6" indent="0">ソケットの組はコネクション（CONNECTION）を形成し、これはどちらの方向にもデータを運ぶのに使用できます[つまり全二重]。コネクションは&lt;ローカルソケット, 外部ソケット&gt;というアドレスの組によって一意に識別され、同じローカルソケットが、異なる外部ソケットへの複数のコネクションに参加できます[セクション2.2を参照]。</t>
+      <t pn="section-1-7" indent="0">プロセスは、通信の手段として有限長のレター（LETTER）を交換します。したがって、レターの境界には意味があります。しかし、レターの長さによっては、宛先に送信する前にフラグメント（FRAGMENT）に分割しなければならないこともあります。通常、フラグメントは受信プロセスに渡される前にレターに再組み立てされると想定します。この文書全体を通じて、フラグメントはレターの全部または一部を含むが、フラグメントが複数のレターの一部ずつを含むことはないと想定して構いません。</t>
+      <t pn="section-1-8" indent="0">具体的には、フラグメントはパケット交換ネットワーク（PACKET SWITCHING NETWORK）[PSN] [ROWE70, POUZ73]によってホストからホストへ送信されると想定します。回線交換ネットワークも使用できるので、この想定はおそらく不要ですが、具体性のために、ホストはPSNの1つ以上のパケットスイッチ（PACKET SWITCH）[PS]に接続されていると明示的に想定します[HEKA7O, POUZ74, SCWI71]。</t>
+      <t pn="section-1-9" indent="0">プロセスは、TCPにレターを渡すことでTCPを利用します。TCPは、必要であればレターをフラグメントに分割し、各フラグメントをインターネットワークパケット（INTERNETWORK PACKET）に埋め込みます。各インターネットワークパケットは、さらに、ホストからそのホストにサービスを提供するPSの1つへの送信に適したローカルパケット（LOCAL PACKET）に埋め込まれます。パケットスイッチは、宛先ホストへのローカルパケットの配送を達成するために、さらに整形やその他の操作を行うことがあります。</t>
+      <t pn="section-1-10" indent="0">ここでは、ローカルパケットという用語を、ホストとパケットスイッチの間で交換される整形されたビット列を意味する総称として使用します。PSN内のパケットスイッチ間で交換されるビット列の形式は、一般に関心の対象ではありません。インターネットワークパケットが外部のPSN内のTCP宛てである場合、そのパケットは、発信元のPSNを中間のPSNまたは宛先のPSNと接続するゲートウェイ（GATEWAY）へと経路制御されます。インターネットワークパケットをゲートウェイへ経路制御するのは、PSNの実装に応じて、送信元のTCPの責任である場合も、ローカルのPSNの責任である場合もあります。</t>
+      <t pn="section-1-11" indent="0">TCPの動作の1つのモデルは、各TCPに関連付けられた基本ゲートウェイがあり、それがローカルネットワークへのインターフェイスを提供すると考えることです。この基本ゲートウェイは、経路制御とパケットの再整形または埋め込みを行い、さらに、TCPと、宛先のTCPにある、または宛先のTCPまでの中間にあるゲートウェイとの間で、輻輳制御とエラー制御を実装することもあります。</t>
+      <t pn="section-1-12" indent="0">ネットワーク間のゲートウェイでは、インターネットワークパケットがローカルパケット形式から取り出され、インターネットワークパケットが次にどのネットワークを通るべきかを決めるために調べられます。次に、インターネットワークパケットは次のネットワークに適したローカルパケット形式で包まれ、新しいパケットスイッチに渡されます。</t>
+      <t pn="section-1-13" indent="0">次のネットワークを通じた送信に必要であれば、ゲートウェイは、インターネットワークパケットが運ぶフラグメントをより小さなフラグメントに分割することが許されています。そのために、ゲートウェイは、それぞれが新しいフラグメントを運ぶ一連のインターネットワークパケットを生成します。パケット形式は、宛先のTCPが、送信元のTCPによって作成されたフラグメントと中間のゲートウェイによって作成されたフラグメントをほぼ同じように扱えるように設計されています。</t>
+      <t pn="section-1-14" indent="0">TCPは、自身のホストがトラフィックで飽和したり過負荷になったりするのを防ぐ手段として、自身がサービスを提供するプロセスとの間で送受信されるインターネットワークパケットの流れを調整する責任を負います。TCPは、確認応答されていないパケットを再送する責任と、重複を検出する責任も負います。このエラー検出／再送の方式の結果として、あるコネクションで受信されるレターの順序も維持されます[CEKA74, SUNS74]。これらの機能を実行するために、TCPはセクション4.3で説明するように、ポート間のコネクションを開いたり閉じたりします。TCPは、自身がサービスを提供するプロセス間のすべての通信について、再送、重複検出、順序付け、フロー制御を実行します。</t>
+    </section>
+    <section anchor="the-tcp-interface-to-the-user" numbered="true" removeInRFC="false" toc="include" pn="section-2">
+      <name slugifiedName="name-the-tcp-interface-to-the-user">ユーザーに対するTCPのインターフェイス</name>
+      <section anchor="the-tcp-as-a-post-office" numbered="true" removeInRFC="false" toc="include" pn="section-2.1">
+        <name slugifiedName="name-the-tcp-as-a-post-office">郵便局としてのTCP</name>
+        <t pn="section-2.1-1" indent="0">TCPは、プロセスが互いにレターを交換する方法を提供するので、多くの点で郵便サービスのように振る舞います。あるプロセスが何らかのサービスを提供するものの、通信相手のアドレスを事前に知らないということもあります。これは、任意の差出人からの郵便を受け付けられる私書箱を開設する通信販売業者にたとえることができます。しかし、私書箱とは異なり、特定の通信相手からのレターがいったん到着すると、ポートの所有者が別の宣言をするまで、そのポートはその通信相手専用になります。</t>
+        <t pn="section-2.1-2" indent="0">郵便サービスのように振る舞うことに加えて、TCPはエンドツーエンドの確認応答、誤り訂正、重複検出、順序付け、フロー制御を保証します。</t>
+      </section>
+      <section anchor="sockets-and-addressing" numbered="true" removeInRFC="false" toc="include" pn="section-2.2">
+        <name slugifiedName="name-sockets-and-addressing">ソケットとアドレッシング</name>
+        <t pn="section-2.2-1" indent="0">ソケット（SOCKET）という用語は、ARPANETの用語から借用しました[CACR70, MCKE73]。一般に、ソケットはネットワーク（NETWORK）識別子、TCP識別子、ポート（PORT）識別子を連結したものです。同じローカルソケットが異なる外部ソケットへの多くのコネクションに参加できるので、コネクション（CONNECTION）は両端のソケット（SOCKET）の組によって完全に指定されます。</t>
+        <t pn="section-2.2-2" indent="0">OPENコマンドでコネクションが指定されると[セクション2.3.2を参照]、TCPは[短い]ローカルコネクション名を提供し、ユーザーは以降のコマンドでそれを使ってそのコネクションを参照します。特に、これは最初は外部ソケットが指定されていないコネクションを使用しやすくします。</t>
+        <t pn="section-2.2-3" indent="0">TCPは、ポートをどのようにプロセスに関連付けるかを自由に選べます。しかし、実装にはいくつかの基本的な概念が必要と思われます。ウェルノウンソケット[WKS]がなければならず、TCPは何らかの手段によってそれを「適切な」プロセスにだけ関連付けます。プロセスはソケットを「所有」でき、プロセスは自身が所有するソケット上でのみコネクションを開始できることを想定しています[所有権を実装する手段はローカルな問題ですが、Request Portというユーザー呼び出しや、ポートのグループを特定のプロセスに一意に割り当てる方法、たとえばポート名の上位ビットを特定のプロセスに関連付けることなどを想定しています。]</t>
+        <t pn="section-2.2-4" indent="0">いったん開始されたコネクションは、そのローカルソケットを所有していない別のプロセスに渡されることがあります[たとえば、ロガーからサービスプロセスへ]。厳密にいえば、これは再接続の問題であり、セクション3.3で議論するような汎用的な再接続プロトコルによってより洗練された方法で扱えるかもしれません。単一のTCP内でのコネクションの受け渡しを簡単にするために、TENEXシステムのように、このような「目に見えない」切り替えを許してもよいでしょう。</t>
+        <t pn="section-2.2-5" indent="0">もちろん、各コネクションはちょうど1つのプロセスに関連付けられ、別のプロセスがそのコネクションを参照しようとすると、TCPによってエラーとして通知されます。これにより、別のプロセスのデータストリームからデータを盗んだり、そこにデータを挿入したりすることを防ぎます。</t>
+        <t pn="section-2.2-6" indent="0">コネクションは、到着したインターネットワークパケットと、ユーザーのOPEN、SEND、INTERRUPT、またはRECEIVE呼び出しによって作成された、待機中の伝送制御ブロック（Transmission Control Block）[TCB]とのランデブーによって開始されます[セクション2.3を参照]。ローカルと外部のソケット識別子の照合によって、コネクションの開始がいつ成功したかが決まります。コネクションは、セクション4.3.2で説明するように、両方向でシーケンス番号が同期したときに確立されます。</t>
+        <t pn="section-2.2-7" indent="0">ポート（PORT）識別子をゼロにするか、TCP識別子とポート（PORT）識別子の両方をゼロにすることで、ソケットを部分的にだけ指定することができます。すべてゼロのソケットは、未指定（UNSPECIFIED）と呼ばれます。未指定のソケットの目的は、一種の「局留め」の機能を提供することです[ウェルノウンソケットを持つロガー型のプロセスに有用です]。</t>
+        <t pn="section-2.2-8" indent="0">ソケット識別子をどこまで未指定にできるかには限度があります。TCBは完全に指定されたローカルソケットを持たなければなりませんが、外部ソケットは完全にまたは部分的に未指定であっても構いません。到着するパケットは完全に指定されたソケットを持たなければなりません。</t>
+        <t pn="section-2.2-9" indent="0">次の表記を用います：</t>
+        <artwork pn="section-2.2-10" name="" type="" align="left" alt="">
+x.y.z = fully specified socket with x=net, y=TCP, z=port
+
+x.y.u = as above, but unspecified port
+
+x.u.u = as above, but unspecified TCP and port
+
+u.u.u = completely unspecified
+</artwork>
+        <t pn="section-2.2-11" indent="0">実装に関しては、u = 0 [ゼロ]です</t>
+        <t pn="section-2.2-12" indent="0">既存のTCBと一致する到着パケットのすべての場合を示すことで、照合の原則を説明します。一般に、TCBのローカル（外部）ソケットとパケットの外部（ローカル）ソケットの両方が一致しなければなりません。</t>
+        <artwork pn="section-2.2-13" name="" type="" align="left" alt="">
+      TCB local   TCB foreign     Packet local    Packet foreign
+
+(a)     a.b.c       e.f.g           e.f.g           a.b.c
+
+(b)     a.b.c       e.f.u           e.f.g           a.b.c
+
+(c)     a.b.c       e.u.u           e.f.g           a.b.c
+
+(d)     a.b.c       u.u.u           e.f.g           a.b.c
+</artwork>
+        <t pn="section-2.2-14" indent="0">一致するソケット識別子の正当な組み合わせはほかにありません。場合（d）は、ARPANETのウェルノウンソケットの考え方の典型であり、ウェルノウンソケット（a.b.c）は任意の（u.u.u）ソケットからのコネクションを待ち受けます（LISTENS）。場合（b）と（c）は、照合を特定のTCPまたはネットに制限するために使用できます。</t>
+      </section>
+      <section anchor="tcp-user-calls" numbered="true" removeInRFC="false" toc="include" pn="section-2.3">
+        <name slugifiedName="name-tcp-user-calls">TCPのユーザー呼び出し</name>
+        <section anchor="a-note-on-style" numbered="true" removeInRFC="false" toc="include" pn="section-2.3.1">
+          <name slugifiedName="name-a-note-on-style">スタイルについての注記</name>
+          <t pn="section-2.3.1-1" indent="0">以降のセクションでは、ユーザー／TCPのインターフェイスを機能的に定義します。使用する表記は、高水準言語のほとんどの手続き呼び出しや関数呼び出しに似ていますが、この使い方は、トラップ型のサービス呼び出し[たとえばSVC、UUO、EMTなど]を除外することを意図したものではありません。</t>
+          <t pn="section-2.3.1-2" indent="0">以下で説明するユーザー呼び出しは、プロセス間通信をサポートするためにTCPが実行する基本的な機能を規定します。個々の実装は独自の正確な形式を定義すべきであり、基本的な機能の組み合わせや部分集合を単一の呼び出しで提供してもよいです。特に、実装によっては、あるコネクションに対してユーザーが最初にSEND、RECEIVE、またはINTERRUPTを発行したときに、自動的にそのコネクションをOPENしたい場合もあるでしょう。</t>
+          <t pn="section-2.3.1-3" indent="0">プロセス間通信の機能を提供するにあたって、TCPはコマンドを受け付けるだけでなく、サービスを提供するプロセスに情報を返さなければなりません。この通信は次のものからなります：</t>
+          <ol type="(%c)" pn="section-2.3.1-4" spacing="normal" indent="adaptive" start="1">
+            <li pn="section-2.3.1-4.1">
+              <t pn="section-2.3.1-4.1.1" indent="0">コネクションに関する一般的な情報[割り込み、リモートのクローズ、未指定の外部ソケットのバインド]。</t>
+            </li>
+            <li pn="section-2.3.1-4.2">
+              <t pn="section-2.3.1-4.2.1" indent="0">特定のユーザーコマンドに対する、成功またはさまざまな種類の失敗を示す応答。</t>
+            </li>
+          </ol>
+          <t pn="section-2.3.1-5" indent="0">ユーザープロセスに通知する手段や応答の正確な形式は実装ごとに異なるでしょうが、共通のコードの集合を採用すれば、共通の理解とテストが促進されるでしょう。そのようなイベントコードの集合をセクション2.4で説明します。</t>
+          <t pn="section-2.3.1-6" indent="0">エラーメッセージに関しては、「ローカル」と「外部」への言及は、それがエラーメッセージの送信者から見た世界を指すのか受信者から見た世界を指すのかがわからなければ、あいまいです。著者らはいくつかの異なるアプローチを試み、最終的に、これらの言及はメッセージの受信者から見たものとするという規約に落ち着きました。</t>
+        </section>
+        <section anchor="open-connection" numbered="true" removeInRFC="false" toc="include" pn="section-2.3.2">
+          <name slugifiedName="name-open-connection">コネクションのオープン</name>
+          <t pn="section-2.3.2-1" indent="0">形式：OPEN(local port, foreign socket [, timeout])</t>
+          <t pn="section-2.3.2-2" indent="0">ローカルのTCPは、サービスを提供するプロセスの身元を知っており、指定されたコネクションを使用する権限がそのプロセスにあるかを確認するものと想定します。TCPの実装に応じて、送信元のネットワーク識別子とTCP識別子は、TCPによって提供されるか、TCPにサービスを提供するプロセス[たとえば、TCPをそのパケットスイッチに接続するプログラムや、パケットスイッチ自体]によって提供されます。これらの考慮は、どのTCPもほかのTCPになりすますことができないようにするなど、セキュリティーへの懸念から生じたものです。同様に、どのプロセスも、TCPの共謀なしにはほかのプロセスになりすますことはできません。</t>
+          <t pn="section-2.3.2-3" indent="0">外部ソケットが指定されていない場合[つまり、外部ソケットのパラメーターが0であるか存在しない場合]、これは任意の外部ソケットからの通信を受け付けることができる、待ち受け（LISTENING）状態のローカルソケットとなります。セクション2.2で説明したように、外部ソケットを部分的に指定するための備えもあります。</t>
+          <t pn="section-2.3.2-4" indent="0">指定されたコネクションがすでにOPENであればエラーが返され、そうでなければ全二重の伝送制御ブロック[TCB]が作成され、OPENコマンドのパラメーターのデータで部分的に埋められます。TCBの形式については、セクション4.2.2でより詳しく説明します。</t>
+          <t pn="section-2.3.2-5" indent="0">OPENコマンドによってネットワークトラフィックは発生しません。ローカルのユーザーまたは外部のユーザーによる最初のSENDまたはINTERRUPTによって、TCPはコネクションを同期させます。</t>
+          <t pn="section-2.3.2-6" indent="0">タイムアウトがある場合、呼び出し元は、そのコネクションで送信されるすべてのレターについてタイムアウトを設定できます。タイムアウト期間内にレターが正常に送信されなければ、ユーザーに通知され、ユーザーはその状況を無視する[TCPは送信を試み続けます]か、TCPにコネクションをクローズするよう指示することができます。現在のグローバルなデフォルトは30秒であり、別のタイムアウトを指定せずに設定されたコネクションは、ユーザーに通知する前に、すべてのレターを少なくとも30秒間再送します。再送の頻度は変わることがあり、それはユーザーではなくTCPの責任です。おそらく、送信したレターに対するレスポンスが戻ってくるまでの測定時間に関連したものになるでしょう。</t>
+          <t pn="section-2.3.2-7" indent="0">TCPの実装に応じて、TCPがユーザーにローカルコネクション名を返すか、ユーザーがこのローカルコネクション名を指定します（その場合、呼び出しにもう1つパラメーターが必要です）。その後、ローカルコネクション名は、&lt;ローカルソケット, 外部ソケット&gt;の組で定義されるコネクションの略称として使用できます。</t>
+          <t pn="section-2.3.2-8" indent="0">この呼び出しの結果として発生しうるTCPからのレスポンスについては、セクション2.4で詳しく説明します。</t>
+        </section>
+        <section anchor="send-letter" numbered="true" removeInRFC="false" toc="include" pn="section-2.3.3">
+          <name slugifiedName="name-send-letter">レターの送信</name>
+          <t pn="section-2.3.3-1" indent="0">形式：SEND(local connection name, buffer address, byte count, EOL flag [, timeout])</t>
+          <t pn="section-2.3.3-2" indent="0">この呼び出しは、指定されたユーザーバッファーに含まれるデータを、指定されたコネクションで送信させます。コネクションがオープンされていなければ、そのSENDはエラーとみなされます。実装によっては、ユーザーが先にSENDすることを許す場合もあり、その場合は自動的なOPENが行われるでしょう。呼び出し元のプロセスにこのコネクションを使用する権限がなければ、エラーが返されます。</t>
+          <t pn="section-2.3.3-3" indent="0">EOLフラグがセットされていれば、そのデータはレターの終わり（End Of a Letter）であり、そのバッファーから作成された最後のパケットでEOLビットがセットされます。EOLフラグがセットされていなければ、後続のSENDは同じレターの一部として現れます。TCPによってはレター全体を受信するまでパケットの処理を遅らせることがあるので、この拡張レター機能は控えめに使用すべきです。</t>
+          <t pn="section-2.3.3-4" indent="0">OPENで外部ソケットが指定されていなかったが、コネクションが確立されている場合[たとえば、ローカルポート宛ての外部のレターが到着したために待ち受け中のコネクションが特定のものになった場合]、指定されたレターは暗黙の外部ソケットへ送信されます。一般に、未指定の外部ソケットでOPENを利用するユーザーは、外部ソケットのアドレスを明示的に知ることなくSENDを利用できます。</t>
+          <t pn="section-2.3.3-5" indent="0">しかし、外部ソケットが指定される前にSENDを試みると、エラーが返されます。ユーザーは、STATUS呼び出しを使ってコネクションの状態を判断できます。実装によっては、未指定のソケットがバインドされたときに、TCPがユーザーに通知することもあります。</t>
+          <t pn="section-2.3.3-6" indent="0">タイムアウトが指定された場合、このコネクションの現在のデフォルトのタイムアウトが新しいものに変更されます。タイムアウトは送信される各レターに関連付けられるのではなくTCBに保持されるので、これは、このレター以降に送信されるすべてのレターだけでなく、まだ送信されていないレターにも影響することがあります。もちろん、各インターネットワークパケットが再送キューにどれだけの間置かれているかを判断するために、作成されたインターネットワークパケットごとに時間が保持されます。</t>
+          <t pn="section-2.3.3-7" indent="0">最も単純な実装では、SENDは、送信が完了するか、タイムアウトを超えるまで、送信プロセスに制御を戻さないでしょう。この単純な方法は非常にデッドロックに陥りやすく、推奨されません。[たとえば、コネクションの両側が、RECEIVEを行う前にSENDを行おうとする場合です。]より洗練された実装では、プロセスがネットワークI/Oと並行して実行できるように、さらに複数のSENDを同時に進行させられるように、すぐに制御を戻すでしょう。複数のSENDは先着順に処理されるので、TCPはすぐに処理できないSENDをキューに入れます。</t>
+          <t pn="section-2.3.3-8" indent="0">注意（NOTA BENE）：プロセスが異なるレターに対するエラーや成功の通知を区別できるように、SENDリクエストに対するコード化されたレスポンスとともに、バッファーアドレスを返すべきです。セクション2.4で、呼び出し元のプロセスに返すべき情報を示すイベントコードの形式の例を提示します。</t>
+          <t pn="section-2.3.3-9" indent="0">INTERRUPT呼び出しのセマンティクスは後で説明します。ただし、この呼び出しは、TCPに渡されたもののまだ送信されていないレターに影響を与えることがあります。特に、そのようなレターはすべて送信元のTCPによって破棄されます。したがって、SENDに対するレスポンスの1つとして、「割り込みにより破棄（flushed due to interrupt）」がありえます。</t>
+          <t pn="section-2.3.3-10" indent="0">この呼び出しの結果として発生しうるTCPからのレスポンスについては、セクション2.4で詳しく説明します。</t>
+        </section>
+        <section anchor="receive-letter" numbered="true" removeInRFC="false" toc="include" pn="section-2.3.4">
+          <name slugifiedName="name-receive-letter">レターの受信</name>
+          <t pn="section-2.3.4-1" indent="0">形式：RECEIVE(local connection name, buffer address, byte count)</t>
+          <t pn="section-2.3.4-2" indent="0">このコマンドは、指定されたコネクションに関連付けられた受信バッファーを割り当てます。このコマンドの前にOPENがない場合、または呼び出し元のプロセスにこのコネクションを使用する権限がない場合は、エラーが返されます。</t>
+          <t pn="section-2.3.4-3" indent="0">最も単純な実装では、レターを受信するか何らかのエラーが発生するまで、呼び出し元のプログラムに制御が戻らないでしょうが、この方式は非常にデッドロックに陥りやすいです[セクション2.3.3を参照]。より洗練された実装では、複数のRECEIVEを同時に未処理のままにしておくことを許すでしょう。それらはレターが到着するにつれて埋められます。この戦略では、呼び出し元のプログラムにレターを受信したことを通知するための、より複雑な方式[おそらく非同期]という代償を払って、スループットを高めることができます。</t>
+          <t pn="section-2.3.4-4" indent="0">完全なレターを再組み立てするのに十分なバッファー空間が与えられていない場合、バッファーが部分的なレターを保持していることが示されます。バッファーには、保持できるだけのデータが埋められます。</t>
+          <t pn="section-2.3.4-5" indent="0">部分的に配送されたレターの残りの部分は、後続のRECEIVEによってバッファーが利用可能になるにつれて、そこに置かれます。いくつかのRECEIVEが未処理である場合、それらは1つの長いレターの各部分で埋められることも、それぞれ高々1つのレターで埋められることもあります。各RECEIVEに関連付けられたイベントコードが、バッファーに何が含まれているかを示します。</t>
+          <t pn="section-2.3.4-6" indent="0">複数の未処理のRECEIVEを区別するため、またレターが提供されたバッファーよりも小さい場合に対処するために、イベントコードには、バッファーポインターと、受信したレターの実際の長さを示すバイト数の両方が付随します。</t>
+          <t pn="section-2.3.4-7" indent="0">INTERRUPTシステムコールのセマンティクスは後で議論しますが、この呼び出しは未処理のRECEIVEに影響を与えることがあります。TCPはINTERRUPTを受信すると、受信プロセスによる受け取りを待ってキューに入っているすべてのデータを破棄します。待機中のデータがなく、先行的なRECEIVEコマンドによっていくつかのバッファーが利用可能になっている場合、これらのバッファーは、そこに置かれたかもしれないデータが破棄されたことを示すエラーとともにプロセスに返されます。これにより、受信プロセスは自身のRECEIVEを割り込みと同期させることができます。つまり、プロセスは、INTERRUPTを受け取る前に発行したRECEIVEと、その後に発行したRECEIVEを区別できます。</t>
+          <t pn="section-2.3.4-8" indent="0">この呼び出しの結果として発生しうるTCPからのレスポンスについては、セクション2.4で詳しく説明します。</t>
+        </section>
+        <section anchor="close-connection" numbered="true" removeInRFC="false" toc="include" pn="section-2.3.5">
+          <name slugifiedName="name-close-connection">コネクションのクローズ</name>
+          <t pn="section-2.3.5-1" indent="0">形式：CLOSE(local connection name)</t>
+          <t pn="section-2.3.5-2" indent="0">このコマンドは、指定されたコネクションをクローズさせます。コネクションがオープンしていない場合、または呼び出し元のプロセスにこのコネクションを使用する権限がない場合は、エラーが返されます。埋められていない受信バッファーや保留中の送信バッファーは、CLOSEのために中止されたことを示すイベントコードとともにユーザーに返されます。すべてのレターが正常に配送されたことを確実にしたい場合、ユーザーはコネクションをクローズする前に、各SENDに対するイベントコードを待つべきです。</t>
+          <t pn="section-2.3.5-3" indent="0">ユーザーは、いつでも自分の判断で、またはTCPからのさまざまな促し[リモートでのクローズの実行、送信タイムアウトの超過、宛先への到達不能]に応じて、コネクションをCLOSEできます。</t>
+          <t pn="section-2.3.5-4" indent="0">コネクションのクローズには外部のTCPとの通信が必要なので、コネクションは短い間クローズ中の状態にとどまることがあります。TCPがCLOSEコマンドに応答する前にコネクションを再びオープンしようとすると、エラーになります。</t>
+          <t pn="section-2.3.5-5" indent="0">この呼び出しの結果として発生しうるTCPからのレスポンスについては、セクション2.4で詳しく説明します。</t>
+        </section>
+        <section anchor="interrupt" numbered="true" removeInRFC="false" toc="include" pn="section-2.3.6">
+          <name slugifiedName="name-interrupt">割り込み</name>
+          <t pn="section-2.3.6-1" indent="0">形式：INTERRUPT(local connection name)</t>
+          <t pn="section-2.3.6-2" indent="0">割り込み状態を示す特別な制御信号が宛先に送信されます。この機能は、たとえば、端末からの「ブレーク」信号や、I/Oデバイスからのエラーコードまたは完了コードを模擬するために使用できます。受信プロセスに対するこの信号のセマンティクスは規定しません。受信側のTCPは、受信するとただちに受信プロセスに割り込みを通知し、さらに、配送を待っている未処理のレターをすべて破棄します。このコマンドがレターのストリームのどこで呼び出されたかを知ることができるので、受信側のTCPはそれより前のデータだけを破棄することができます。送信側のTCPは、送信が保留されているレターをすべて破棄し、破棄を示す特別なエラーコードを返します。</t>
+          <t pn="section-2.3.6-3" indent="0">コネクションがオープンしていない場合、または呼び出し元のプロセスにこのコネクションを使用する権限がない場合は、エラーが返されます。</t>
+          <t pn="section-2.3.6-4" indent="0">この呼び出しの結果として発生しうるTCPからのレスポンスについては、セクション2.4で詳しく説明します。</t>
+        </section>
+        <section anchor="status" numbered="true" removeInRFC="false" toc="include" pn="section-2.3.7">
+          <name slugifiedName="name-status">ステータス</name>
+          <t pn="section-2.3.7-1" indent="0">形式：STATUS(local connection name)</t>
+          <t pn="section-2.3.7-2" indent="0">このコマンドは、次の情報を含むデータブロックを返します：</t>
+          <t pn="section-2.3.7-3" indent="0">ローカルソケット、外部ソケット、ローカルコネクション名、受信ウィンドウ、送信ウィンドウ、コネクションの状態、確認応答を待っているレターの数、受け取りが保留されているレターの数[部分的なものを含む]、デフォルトの送信タイムアウト</t>
+          <t pn="section-2.3.7-4" indent="0">コネクションの状態によっては、この情報の一部が利用できないか、意味を持たないことがあります。呼び出し元のプロセスにこのコネクションを使用する権限がなければ、エラーが返されます。これにより、権限のないプロセスがコネクションについての情報を得ることを防ぎます。</t>
+          <t pn="section-2.3.7-5" indent="0">この呼び出しの結果として発生しうるTCPからのレスポンスについては、セクション2.4で詳しく説明します。</t>
+        </section>
+      </section>
+      <section anchor="tcp-to-user-messages" numbered="true" removeInRFC="false" toc="include" pn="section-2.4">
+        <name slugifiedName="name-tcp-to-user-messages">TCPからユーザーへのメッセージ</name>
+        <section anchor="type-codes" numbered="true" removeInRFC="false" toc="include" pn="section-2.4.1">
+          <name slugifiedName="name-type-codes">タイプコード</name>
+          <t pn="section-2.4.1-1" indent="0">すべてのメッセージには、そのメッセージが対象とするユーザー呼び出しの種類を識別するタイプコードが含まれます。タイプは次のとおりです：</t>
+          <ul empty="true" pn="section-2.4.1-2" spacing="normal" indent="adaptive">
+            <li pn="section-2.4.1-2.1">
+              <t pn="section-2.4.1-2.1.1" indent="0">0 - 一般的なメッセージ。特定のユーザー呼び出しを対象としない</t>
+            </li>
+            <li pn="section-2.4.1-2.2">
+              <t pn="section-2.4.1-2.2.1" indent="0">1 - OPENを対象とする</t>
+            </li>
+            <li pn="section-2.4.1-2.3">
+              <t pn="section-2.4.1-2.3.1" indent="0">2 - CLOSEを対象とする</t>
+            </li>
+            <li pn="section-2.4.1-2.4">
+              <t pn="section-2.4.1-2.4.1" indent="0">3 - INTERRUPTを対象とする</t>
+            </li>
+            <li pn="section-2.4.1-2.5">
+              <t pn="section-2.4.1-2.5.1" indent="0">10 - SENDを対象とする</t>
+            </li>
+            <li pn="section-2.4.1-2.6">
+              <t pn="section-2.4.1-2.6.1" indent="0">20 - RECEIVEを対象とする</t>
+            </li>
+            <li pn="section-2.4.1-2.7">
+              <t pn="section-2.4.1-2.7.1" indent="0">30 - STATUSを対象とする</t>
+            </li>
+          </ul>
+        </section>
+        <section anchor="message-format-notional" numbered="true" removeInRFC="false" toc="include" pn="section-2.4.2">
+          <name slugifiedName="name-message-format-notional">メッセージ形式[概念的なもの]</name>
+          <t pn="section-2.4.2-1" indent="0">すべてのメッセージには、次の3つのフィールドが含まれます：</t>
+          <ul pn="section-2.4.2-2" spacing="normal" indent="adaptive">
+            <li pn="section-2.4.2-2.1">
+              <t pn="section-2.4.2-2.1.1" indent="0">タイプコード</t>
+            </li>
+            <li pn="section-2.4.2-2.2">
+              <t pn="section-2.4.2-2.2.1" indent="0">ローカルコネクション名</t>
+            </li>
+            <li pn="section-2.4.2-2.3">
+              <t pn="section-2.4.2-2.3.1" indent="0">イベントコード</t>
+            </li>
+          </ul>
+          <t pn="section-2.4.2-3" indent="0">メッセージタイプ0～3[一般、Open、Close、Interrupt]では、これら3つのフィールドだけが必要です。</t>
+          <t pn="section-2.4.2-4" indent="0">メッセージタイプ10[Send]では、追加のフィールドが1つ必要です：</t>
+          <ul pn="section-2.4.2-5" spacing="normal" indent="adaptive">
+            <li pn="section-2.4.2-5.1">
+              <t pn="section-2.4.2-5.1.1" indent="0">バッファーアドレス</t>
+            </li>
+          </ul>
+          <t pn="section-2.4.2-6" indent="0">メッセージタイプ20[Receive]では、追加のフィールドが3つ必要です：</t>
+          <ul pn="section-2.4.2-7" spacing="normal" indent="adaptive">
+            <li pn="section-2.4.2-7.1">
+              <t pn="section-2.4.2-7.1.1" indent="0">バッファーアドレス</t>
+            </li>
+            <li pn="section-2.4.2-7.2">
+              <t pn="section-2.4.2-7.2.1" indent="0">バイト数</t>
+            </li>
+            <li pn="section-2.4.2-7.3">
+              <t pn="section-2.4.2-7.3.1" indent="0">レター終端フラグ</t>
+            </li>
+          </ul>
+          <t pn="section-2.4.2-8" indent="0">メッセージタイプ30[status]では、追加のデータとして次のものが考えられます。</t>
+          <ul pn="section-2.4.2-9" spacing="normal" indent="adaptive">
+            <li pn="section-2.4.2-9.1">
+              <t pn="section-2.4.2-9.1.1" indent="0">ローカルソケット、外部ソケット</t>
+            </li>
+            <li pn="section-2.4.2-9.2">
+              <t pn="section-2.4.2-9.2.1" indent="0">送信ウィンドウ[外部のTCPにおけるバッファー空間を表す]</t>
+            </li>
+            <li pn="section-2.4.2-9.3">
+              <t pn="section-2.4.2-9.3.1" indent="0">受信ウィンドウ[ローカルのTCPにおけるバッファー空間を表す]</t>
+            </li>
+            <li pn="section-2.4.2-9.4">
+              <t pn="section-2.4.2-9.4.1" indent="0">コネクションの状態[セクション4.3.6を参照]</t>
+            </li>
+            <li pn="section-2.4.2-9.5">
+              <t pn="section-2.4.2-9.5.1" indent="0">確認応答を待っているレターの数</t>
+            </li>
+            <li pn="section-2.4.2-9.6">
+              <t pn="section-2.4.2-9.6.1" indent="0">受け取りを待っているレターの数</t>
+            </li>
+            <li pn="section-2.4.2-9.7">
+              <t pn="section-2.4.2-9.7.1" indent="0">再送タイムアウト</t>
+            </li>
+          </ul>
+        </section>
+        <section anchor="event-codes" numbered="true" removeInRFC="false" toc="include" pn="section-2.4.3">
+          <name slugifiedName="name-event-codes">イベントコード</name>
+          <t pn="section-2.4.3-1" indent="0">イベントコードは、TCPがユーザーに伝えたい特定のイベントを示します。</t>
+          <t pn="section-2.4.3-2" indent="0">イベントコードに加えて、イベントを大きなカテゴリーに分類し、ユーザーによるイベント処理を容易にするために、3つのフラグが役立つかもしれません：</t>
+          <ul pn="section-2.4.3-3" spacing="normal" indent="adaptive">
+            <li pn="section-2.4.3-3.1">
+              <t pn="section-2.4.3-3.1.1" indent="0">Eフラグ：イベントがエラーであればセットされる</t>
+            </li>
+            <li pn="section-2.4.3-3.2">
+              <t pn="section-2.4.3-3.2.1" indent="0">L/Fフラグ：イベントがローカルのTCP（Local TCP）によって生成されたのか、外部のTCP（Foreign TCP）またはネットワークによって生成されたのかを示す</t>
+            </li>
+            <li pn="section-2.4.3-3.3">
+              <t pn="section-2.4.3-3.3.1" indent="0">P/Tフラグ：イベントが永続的（Permanent）か一時的（Temporary）か[再試行すれば成功するかもしれない]を示す</t>
+            </li>
+          </ul>
+          <t pn="section-2.4.3-4" indent="0">イベントは8ビットに符号化され、上位のビットがそれぞれE、L/F、P/Tフラグの状態を示すようにセットされます。</t>
+          <t pn="section-2.4.3-5" indent="0">これまでに規定したイベントを、そのコードとフラグの設定とともに以下に示します。*は、そのイベントについてフラグが適用されないか、両方の値を取りうることを意味します。実験の過程で、追加のイベントが定義されるかもしれません。</t>
+          <artwork pn="section-2.4.3-6" name="" type="" align="left" alt="">
+0  0**  general success
+
+1  ELP  connection illegal for this process
+
+2  OF*  unspecified foreign socket has become bound
+
+3  ELP  connection not open
+
+4  ELT  no room for TCB
+
+5  ELT  foreign socket unspecified
+
+6  ELP  connection already open
+   EFP  unacceptable SYN [or SYN/ACK] arrived at foreign
+TCP. Note: This is not a misprint, the local meaning is different
+from foreign.
+
+7  EFP  connection does not exist at foreign TCP
+
+8  EFT  foreign TCP inaccessible [may have subcases]
+
+9  ELT  retransmission timeout
+
+10 E*P  buffer flushed due to interrupt
+
+11 OF*  interrupt to user
+
+12 **P  connection closing
+
+13 E**  general error
+
+14 E*P  connection reset
+</artwork>
+          <t pn="section-2.4.3-7" indent="0">各メッセージタイプで発生しうるイベントは次のとおりです：</t>
+          <artwork pn="section-2.4.3-8" name="" type="" align="left" alt="">
+Type 0[general]: 2,11,12,14
+
+Type 1[open]: 0,1,4,6,13
+
+Type 2[close]: 0,1,3,13
+
+Type 3[interrupt]: 0,1,3,5,7,8,9,12,13
+
+Type 10[send]: 0,1,3,5,7,8,9,10,11,12,13
+
+Type 20[receive]: 0,1,3,10,12,13
+
+Type 30[status]: 0,1,13
+</artwork>
+          <t pn="section-2.4.3-9" indent="0">イベント6（外部）、7、8は外部のTCPまたはネットワークで生成されること、そしてこれらと同じコードがインターネットパケットのエラーフィールドで使用されることに注意してください[セクション4.2.1を参照]。</t>
+        </section>
+      </section>
+    </section>
+    <section anchor="higher-level-protocols" numbered="true" removeInRFC="false" toc="include" pn="section-3">
+      <name slugifiedName="name-higher-level-protocols">上位レベルのプロトコル</name>
+      <section anchor="introduction-2" numbered="true" removeInRFC="false" toc="include" pn="section-3.1">
+        <name slugifiedName="name-introduction-2">はじめに</name>
+        <t pn="section-3.1-1" indent="0">TCPは上位レベルのプロトコルを効率よくサポートできるようになると想定しています。TELNETやFTPのような既存のARPANETプロトコルをTCPに接続するのは容易なはずです。</t>
+      </section>
+      <section anchor="well-known-sockets" numbered="true" removeInRFC="false" toc="include" pn="section-3.2">
+        <name slugifiedName="name-well-known-sockets">ウェルノウンソケット</name>
+        <t pn="section-3.2-1" indent="0">いずれかの時点で、24ビットのウェルノウンポート番号の集合を選ばなければなりません。ウェルノウンポートに関連付けられるサービスの種類には、次のものが考えられます：</t>
+        <ol type="(%c)" pn="section-3.2-2" spacing="normal" indent="adaptive" start="1">
+          <li pn="section-3.2-2.1">
+            <t pn="section-3.2-2.1.1" indent="0">ロガー</t>
+          </li>
+          <li pn="section-3.2-2.2">
+            <t pn="section-3.2-2.2.1" indent="0">FTP（ファイル転送プロトコル）</t>
+          </li>
+          <li pn="section-3.2-2.3">
+            <t pn="section-3.2-2.3.1" indent="0">RJE（リモートジョブエントリー）</t>
+          </li>
+          <li pn="section-3.2-2.4">
+            <t pn="section-3.2-2.4.1" indent="0">ホストのステータス</t>
+          </li>
+          <li pn="section-3.2-2.5">
+            <t pn="section-3.2-2.5.1" indent="0">TTYテスト</t>
+          </li>
+          <li pn="section-3.2-2.6">
+            <t pn="section-3.2-2.6.1" indent="0">HELP - 説明的で対話的なシステムのドキュメント</t>
+          </li>
+        </ol>
+        <t pn="section-3.2-3" indent="0">ウェルノウンソケット0（24ビットの0）は、特定のTCP宛てだが特定のコネクションには関係しないグローバルなメッセージのために予約します（WE RESERVE）。このソケットは、通常とは異なるTCPの同期（たとえばRESET ALL）やテストの目的（たとえばTRASHCANやECHOへのレターの送信）に使用されると考えています。どのユーザーもソケット0でSEND、CLOSE、INTERRUPTを行うことはできないので、これは、ソケットが0であれば未指定であるという用法と衝突しません。</t>
+      </section>
+      <section anchor="reconnection-protocol-rcp" numbered="true" removeInRFC="false" toc="include" pn="section-3.3">
+        <name slugifiedName="name-reconnection-protocol-rcp">再接続プロトコル（RCP）</name>
+        <t pn="section-3.3-1" indent="0">ポート識別子は、恒久的なものと一時的なものの2つのカテゴリーに分かれます。たとえば、ロガープロセスには一般に、固定されたウェルノウンのポート識別子が割り当てられます。一時的なプロセスは、一般に動的に割り当てられるIDを持ちます。</t>
+        <t pn="section-3.3-2" indent="0">ネットワークの分散処理環境では、ウェルノウンのポート識別子を持たない2つのプロセスが通信を望むことがよくあります。これは、再接続プロトコルを使用するウェルノウンのプロセスの助けによって実現できます。そのようなプロトコルを、TCPが提供する通信機能を用いて簡単に概説します。これは本質的に、ソケットの組の間にコネクションを確立するためにポート識別子を交換するメカニズムを提供します。</t>
+        <t pn="section-3.3-3" indent="0">そのようなプロトコルは、複数のプロセスが協調して問題を解くために新しいコネクションを動的に確立したり、コネクションのロガー側の端をサーバープロセスに目に見えない形で渡すことができない場合に、ロガーを介してユーザープロセスにサーバープロセスへのアクセスを提供したりするために使用できます。</t>
+        <t pn="section-3.3-4" indent="0">この主題に関するR. Schantzの論文[SCHA74]は、再接続に関連する問題のいくつかを議論しており、そこに含まれるアイデアのいくつかは、以下で概説するプロトコルの設計に取り入れられています。</t>
+        <t pn="section-3.3-5" indent="0">ARPANETでは、プロセスがウェルノウンソケットに接続し、それによって暗黙的にサービスをリクエストし、その後、ウェルノウンソケットをほかのプロセスが使用できるように解放するために別のソケットに切り替えられる、というプロトコルが実装されました。私たちのTCPでは、ソケットが複数の外部ソケットとのコネクションを持つことが許されているので、この機能は明示的には必要ないかもしれません（つまり、コネクション&lt;A,B&gt;と&lt;A,C&gt;は区別できます）。</t>
+        <t pn="section-3.3-6" indent="0">しかし、ウェルノウンソケットがあるネットワークにあり、実際のサービスソケットが別のネットワークに（または少なくとも別のTCPに）ある場合があります。したがって、TCP内であるポートから別のポートへコネクションを目に見えない形で切り替えるだけでは、「初期接続プロトコル（Initial Connection Protocol）」として十分でないかもしれません。プロセスが、ソケットN1.T1.Qを使ってウェルノウンソケットN2.T2.Pにアクセスしたいとします。しかし、ソケットN2.T2.Pに関連付けられたプロセスは、実際にはどこかで新しいプロセスを起動し、それがN3.T3.Sをサーバーソケットとして使用します。N(i)とT(i)は、異なっていても同じでも構いません。ユーザーは、ユーザー名、パスワード、アカウントなどの関連するユーザー情報をN2.T2.Pに送信します。サーバーはサーバープロセスを起動し、実際のサービスソケットの識別子N3.T3.SをN1.T1.Qに送信します。その後、コネクション（N1.T1.Q,N2.T2.P）をクローズでき、ユーザーは（N1.T1.Q,N3.T3.S）でRECEIVEを行うことができます。サービスを提供するプロセスは、（N3.T3.S,N1.T1.Q）でSENDを行うことができます。この方式には多くの変形があり、ユーザープロセスが別のソケット（たとえば（N1.T1.X,U.U.U））でRECEIVEを行い、サーバーが（N3.T3.S,N1.T1.X）でSENDを行うものもあります。シーケンス番号の同期などの詳細をすべて示すことはせずに、このやりとりを以下のように示すことができます。</t>
+        <artwork pn="section-3.3-7" name="" type="" align="left" alt="">
+USER                             SERVER
+
+                                 1. RECEIVE(N2.T2.P,U.U.U)
+
+1. SEND (N1.T1.Q,N2.T2.P)==&gt;
+
+                             &lt;== 2. SEND(N2.T2.P,N1.T1.Q)
+
+                                    With "N3.T3.S" as data
+
+2. RECEIVE(N1.T1.Q,N2.T2.P)
+
+3. CLOSE(N1.T1.Q,N2.T2.P)==&gt;
+
+                             &lt;:= 3. CLOSE(N2.T2.P,N1.T1.Q)
+
+4. RECEIVE(N1.T1.Q,N3.T3.S)
+
+                             &lt;== 4. SEND(N3.T3.S,N1.T1.Q)
+</artwork>
+        <t pn="section-3.3-8" indent="0">この時点で、N1.T1.QとN3.T3.Sの間でコネクションがオープンしています。変形として、ユーザーが（N1.T1.X,U.U.U）で追加のRECEIVEを行い、最初のユーザーのSENDで「N1.T1.X」というデータを送信させることも考えられます。そうすれば、サーバーは、ユーザーに「N3.T3.S」というデータを送信することなく、実際にサービスを提供するプロセスを起動して（N3.T3.S,N1.T1.X）でSENDを行うことができます。あるいは、最終的なコネクションのセキュリティーを確保するために、サーバーと受信者の両方がこのデータを交換するかもしれません（つまり、単に外部ソケットU.U.U.でRECEIVEしているだけだと、何らかの無関係なプロセスがN1.T1.Xに接続しようとするかもしれないからです）。</t>
+        <t pn="section-3.3-9" indent="0">これは実際にはユーザーレベルのプロトコルの問題なので、ここでは特定の再接続プロトコルは提案せず、さらなる検討に委ねます。</t>
+      </section>
+    </section>
+    <section anchor="tcp-implementation" numbered="true" removeInRFC="false" toc="include" pn="section-4">
+      <name slugifiedName="name-tcp-implementation">TCPの実装</name>
+      <section anchor="introduction-3" numbered="true" removeInRFC="false" toc="include" pn="section-4.1">
+        <name slugifiedName="name-introduction-3">はじめに</name>
+        <t pn="section-4.1-1" indent="0">概念的には、TCPはいくつかのプロセスで構成されます。そのうちのいくつかはユーザー／TCPのコマンドを扱い、ほかのものはネットワークから到着するパケットを扱います。TCPには、リモートから起動できる内部の測定機能もあります。</t>
+        <t pn="section-4.1-2" indent="0">どのTCPも、さまざまな見方ができます。多くのユーザープロセスにサービスを提供する独立したプロセスとして実装することもできます。ローカルのPSNへの共通のインターフェイスと共通のバッファー記憶域を共有する、再入可能なライブラリールーチンの集合とみなすこともできます。さらに、ユーザーを扱うもの、ネットからのパケットの入力を扱うもの、ネットへのパケットの出力を扱うものからなる、プロセスの集合とみなすことさえできます。</t>
+      </section>
+      <section anchor="tcp-data-structures" numbered="true" removeInRFC="false" toc="include" pn="section-4.2">
+        <name slugifiedName="name-tcp-data-structures">TCPのデータ構造</name>
+        <section anchor="internetwork-packet-fonmat" numbered="true" removeInRFC="false" toc="include" pn="section-4.2.1">
+          <name slugifiedName="name-internetwork-packet-fonmat">インターネットワークパケット形式</name>
+          <ul pn="section-4.2.1-1" spacing="normal" indent="adaptive">
+            <li pn="section-4.2.1-1.1">
+              <t pn="section-4.2.1-1.1.1" indent="0">8ビット：インターネット情報</t>
+              <ul pn="section-4.2.1-1.1.2" spacing="normal" indent="adaptive">
+                <li pn="section-4.2.1-1.1.2.1">
+                  <t pn="section-4.2.1-1.1.2.1.1" indent="0">2ビット：ローカルのPSNでの使用のために予約</t>
+                </li>
+                <li pn="section-4.2.1-1.1.2.2">
+                  <t pn="section-4.2.1-1.1.2.2.1" indent="0">2ビット：ヘッダー形式（2進数で11）</t>
+                </li>
+                <li pn="section-4.2.1-1.1.2.3">
+                  <t pn="section-4.2.1-1.1.2.3.1" indent="0">4ビット：プロトコルのバージョン番号</t>
+                </li>
+              </ul>
+            </li>
+            <li pn="section-4.2.1-1.2">
+              <t pn="section-4.2.1-1.2.1" indent="0">8ビット：オクテット単位のヘッダー長（現在の値は32）</t>
+            </li>
+            <li pn="section-4.2.1-1.3">
+              <t pn="section-4.2.1-1.3.1" indent="0">16ビット：オクテット単位のテキストの長さ</t>
+            </li>
+            <li pn="section-4.2.1-1.4">
+              <t pn="section-4.2.1-1.4.1" indent="0">32ビット：パケットのシーケンス番号</t>
+            </li>
+            <li pn="section-4.2.1-1.5">
+              <t pn="section-4.2.1-1.5.1" indent="0">32ビット：確認応答番号（つまり、次に期待するオクテットのシーケンス番号）。</t>
+            </li>
+            <li pn="section-4.2.1-1.6">
+              <t pn="section-4.2.1-1.6.1" indent="0">16ビット：ウィンドウサイズ（オクテット単位）</t>
+            </li>
+            <li pn="section-4.2.1-1.7">
+              <t pn="section-4.2.1-1.7.1" indent="0">16ビット：制御情報</t>
+              <t pn="section-4.2.1-1.7.2" indent="0">上位から下位の順に示します：</t>
+              <ul pn="section-4.2.1-1.7.3" spacing="normal" indent="adaptive">
+                <li pn="section-4.2.1-1.7.3.1">
+                  <t pn="section-4.2.1-1.7.3.1.1" indent="0">SYN：送信シーケンス番号の同期のリクエスト</t>
+                </li>
+                <li pn="section-4.2.1-1.7.3.2">
+                  <t pn="section-4.2.1-1.7.3.2.1" indent="0">ACK：32ビットのACKフィールドに有効な確認応答がある</t>
+                </li>
+                <li pn="section-4.2.1-1.7.3.3">
+                  <t pn="section-4.2.1-1.7.3.3.1" indent="0">FIN：送信者はこのコネクションでのSENDとRECEIVEを停止する</t>
+                </li>
+                <li pn="section-4.2.1-1.7.3.4">
+                  <t pn="section-4.2.1-1.7.3.4.1" indent="0">DSN：送信者はシーケンス番号の使用を停止し、送信用に新しいシーケンス番号を開始したい</t>
+                </li>
+                <li pn="section-4.2.1-1.7.3.5">
+                  <t pn="section-4.2.1-1.7.3.5.1" indent="0">EOS：このパケットはセグメントの終わりであり、したがって16ビットのチェックサムフィールドにチェックサムを持つ。このビットがセットされていなければ、16ビットのチェックサムフィールドは無視される。このビットは通常セットされるが、ゲートウェイでフラグメント化が起きた場合、最後のパケットより前のパケットはチェックサムを持たず、最後のパケットが、送信側のTCPによって計算されたとおりの元のフラグメント（セグメント）全体に対するチェックサムを持つ。</t>
+                </li>
+                <li pn="section-4.2.1-1.7.3.6">
+                  <t pn="section-4.2.1-1.7.3.6.1" indent="0">EOL：このパケットはレターの最後のフラグメントを含む。この場合、EOSビットは常にセットされる。</t>
+                </li>
+                <li pn="section-4.2.1-1.7.3.7">
+                  <t pn="section-4.2.1-1.7.3.7.1" indent="0">INT：送信者はこのコネクションでINTERRUPTしたい。</t>
+                </li>
+                <li pn="section-4.2.1-1.7.3.8">
+                  <t pn="section-4.2.1-1.7.3.8.1" indent="0">XXX：6個の未使用の制御ビット</t>
+                </li>
+                <li pn="section-4.2.1-1.7.3.9">
+                  <t pn="section-4.2.1-1.7.3.9.1" indent="0">OD：3ビットの制御ディスパッチ：</t>
+                  <ul pn="section-4.2.1-1.7.3.9.2" spacing="normal" indent="adaptive">
+                    <li pn="section-4.2.1-1.7.3.9.2.1">
+                      <t pn="section-4.2.1-1.7.3.9.2.1.1" indent="0">000：Null（制御オクテットの内容は無視すべき）</t>
+                    </li>
+                    <li pn="section-4.2.1-1.7.3.9.2.2">
+                      <t pn="section-4.2.1-1.7.3.9.2.2.1" indent="0">001：制御オクテットにイベントコードがある。これらはセクション2.4.3で定義した。</t>
+                    </li>
+                    <li pn="section-4.2.1-1.7.3.9.2.3">
+                      <t pn="section-4.2.1-1.7.3.9.2.3.1" indent="0">010：特殊機能（Special Functions）</t>
+                    </li>
+                    <li pn="section-4.2.1-1.7.3.9.2.4">
+                      <t pn="section-4.2.1-1.7.3.9.2.4.1" indent="0">011：拒否（Reject）（コードはまだ定義されていない）</t>
+                    </li>
+                    <li pn="section-4.2.1-1.7.3.9.2.5">
+                      <t pn="section-4.2.1-1.7.3.9.2.5.1" indent="0">1XX：未使用</t>
+                    </li>
+                  </ul>
+                </li>
+              </ul>
+            </li>
+            <li pn="section-4.2.1-1.8">
+              <t pn="section-4.2.1-1.8.1" indent="0">8ビット：制御データオクテット</t>
+              <ul pn="section-4.2.1-1.8.2" spacing="normal" indent="adaptive">
+                <li pn="section-4.2.1-1.8.2.1">
+                  <t pn="section-4.2.1-1.8.2.1.1" indent="0">CDが000であれば、このオクテットは無視される。</t>
+                </li>
+                <li pn="section-4.2.1-1.8.2.2">
+                  <t pn="section-4.2.1-1.8.2.2.1" indent="0">CDが001であれば、このオクテットはセクション2.4.3で定義したイベントコードを含む</t>
+                </li>
+                <li pn="section-4.2.1-1.8.2.3">
+                  <t pn="section-4.2.1-1.8.2.3.1" indent="0">CDが010であれば、このオクテットは以下で定義する特殊機能コードを含む：</t>
+                  <ul pn="section-4.2.1-1.8.2.3.2" spacing="normal" indent="adaptive">
+                    <li pn="section-4.2.1-1.8.2.3.2.1">
+                      <t pn="section-4.2.1-1.8.2.3.2.1.1" indent="0">0：RESET送信元と宛先のTCPの間のすべてのコネクション</t>
+                    </li>
+                    <li pn="section-4.2.1-1.8.2.3.2.2">
+                      <t pn="section-4.2.1-1.8.2.3.2.2.1" indent="0">1：RESETこのパケットで参照される特定のコネクション</t>
+                    </li>
+                    <li pn="section-4.2.1-1.8.2.3.2.3">
+                      <t pn="section-4.2.1-1.8.2.3.2.3.1" indent="0">2：ECHO特殊機能コードECHOR（エコー応答）を付けてパケットを送信者に返す。</t>
+                    </li>
+                    <li pn="section-4.2.1-1.8.2.3.2.4">
+                      <t pn="section-4.2.1-1.8.2.3.2.4.1" indent="0">3：QUERYこのパケットで参照されるコネクションのステータスを問い合わせる</t>
+                    </li>
+                    <li pn="section-4.2.1-1.8.2.3.2.5">
+                      <t pn="section-4.2.1-1.8.2.3.2.5.1" indent="0">4：STATUS QUERYに対して、要求されたステータスで応答する。</t>
+                    </li>
+                    <li pn="section-4.2.1-1.8.2.3.2.6">
+                      <t pn="section-4.2.1-1.8.2.3.2.6.1" indent="0">5：ECHORエコー応答</t>
+                    </li>
+                    <li pn="section-4.2.1-1.8.2.3.2.7">
+                      <t pn="section-4.2.1-1.8.2.3.2.7.1" indent="0">6：TRASH確認応答せずにパケットを破棄する</t>
+                    </li>
+                    <li pn="section-4.2.1-1.8.2.3.2.8">
+                      <t pn="section-4.2.1-1.8.2.3.2.8.1" indent="0">&gt;6：未使用</t>
+                    </li>
+                  </ul>
+                  <t pn="section-4.2.1-1.8.2.3.3" indent="0">注：特定のコネクションに関係しない特殊機能パケット[RESET all、ECHO、ECHOR、TRASH]は、通常、セクション3.2で説明したようにソケット0を使って送信されます。</t>
+                </li>
+                <li pn="section-4.2.1-1.8.2.4">
+                  <t pn="section-4.2.1-1.8.2.4.1" indent="0">CDが011であれば、このオクテットはまだ定義されていないREJECTコードを含む。</t>
+                </li>
+                <li pn="section-4.2.1-1.8.2.5">
+                  <t pn="section-4.2.1-1.8.2.5.1" indent="0">CDが1XXであれば、このオクテットは未定義です。</t>
+                </li>
+              </ul>
+            </li>
+            <li pn="section-4.2.1-1.9">
+              <t pn="section-4.2.1-1.9.1" indent="0">4ビット：4ビット単位での宛先ネットワークアドレスの長さ（現在の値は1）</t>
+            </li>
+            <li pn="section-4.2.1-1.10">
+              <t pn="section-4.2.1-1.10.1" indent="0">4ビット：宛先ネットワークアドレス</t>
+              <t pn="section-4.2.1-1.10.2" indent="0">1010～1111は、それぞれARPANET、UCL、CYCLADES、NPL、CADC、EPSSのアドレスです。</t>
+            </li>
+            <li pn="section-4.2.1-1.11">
+              <t pn="section-4.2.1-1.11.1" indent="0">16ビット：宛先TCPアドレス</t>
+            </li>
+            <li pn="section-4.2.1-1.12">
+              <t pn="section-4.2.1-1.12.1" indent="0">8ビット：パディング</t>
+            </li>
+            <li pn="section-4.2.1-1.13">
+              <t pn="section-4.2.1-1.13.1" indent="0">4ビット：4ビット単位での送信元ネットワークアドレスの長さ（現在の値は1）</t>
+            </li>
+            <li pn="section-4.2.1-1.14">
+              <t pn="section-4.2.1-1.14.1" indent="0">4ビット：送信元ネットワークアドレス（宛先アドレスと同様）</t>
+            </li>
+            <li pn="section-4.2.1-1.15">
+              <t pn="section-4.2.1-1.15.1" indent="0">16ビット：送信元TCPアドレス</t>
+            </li>
+            <li pn="section-4.2.1-1.16">
+              <t pn="section-4.2.1-1.16.1" indent="0">24ビット：宛先ポートアドレス</t>
+            </li>
+            <li pn="section-4.2.1-1.17">
+              <t pn="section-4.2.1-1.17.1" indent="0">24ビット：送信元ポートアドレス</t>
+            </li>
+            <li pn="section-4.2.1-1.18">
+              <t pn="section-4.2.1-1.18.1" indent="0">16ビット：チェックサム（EOSビットがセットされている場合）</t>
+            </li>
+          </ul>
+        </section>
+        <section anchor="transmission-control-block" numbered="true" removeInRFC="false" toc="include" pn="section-4.2.2">
+          <name slugifiedName="name-transmission-control-block">伝送制御ブロック</name>
+          <t pn="section-4.2.2-1" indent="0">どの実装にも、TCPの各部分の間で共有されるデータ構造と、レターが配送されたときにユーザーに通知する何らかの非同期の手段が含まれる可能性が非常に高いです。</t>
+          <t pn="section-4.2.2-2" indent="0">典型的なデータ構造の1つは、伝送制御ブロック（TCB）であり、これはあるコネクションの存続期間中に作成され維持されます。TCBには次の情報が含まれます（フィールドのサイズはあくまで概念的なものであり、実装によって異なることがあります）：</t>
+          <ul pn="section-4.2.2-3" spacing="normal" indent="adaptive">
+            <li pn="section-4.2.2-3.1">
+              <t pn="section-4.2.2-3.1.1" indent="0">16ビット：ローカルコネクション名</t>
+            </li>
+            <li pn="section-4.2.2-3.2">
+              <t pn="section-4.2.2-3.2.1" indent="0">48ビット：ローカルソケット</t>
+            </li>
+            <li pn="section-4.2.2-3.3">
+              <t pn="section-4.2.2-3.3.1" indent="0">48ビット：外部ソケット</t>
+            </li>
+            <li pn="section-4.2.2-3.4">
+              <t pn="section-4.2.2-3.4.1" indent="0">16ビット：オクテット単位の受信ウィンドウサイズ</t>
+            </li>
+            <li pn="section-4.2.2-3.5">
+              <t pn="section-4.2.2-3.5.1" indent="0">32ビット：受信ウィンドウの左端（次に期待するシーケンス番号）</t>
+            </li>
+            <li pn="section-4.2.2-3.6">
+              <t pn="section-4.2.2-3.6.1" indent="0">16ビット：TCBの受信パケットバッファーのサイズ（ウィンドウより小さいことがある）</t>
+            </li>
+            <li pn="section-4.2.2-3.7">
+              <t pn="section-4.2.2-3.7.1" indent="0">16ビット：オクテット単位の送信ウィンドウサイズ</t>
+            </li>
+            <li pn="section-4.2.2-3.8">
+              <t pn="section-4.2.2-3.8.1" indent="0">32ビット：送信ウィンドウの左端（確認応答されていない最も古いオクテット）</t>
+            </li>
+            <li pn="section-4.2.2-3.9">
+              <t pn="section-4.2.2-3.9.1" indent="0">32ビット：次のパケットのシーケンス番号</t>
+            </li>
+            <li pn="section-4.2.2-3.10">
+              <t pn="section-4.2.2-3.10.1" indent="0">16ビット：TCBの送信パケットバッファーのサイズ（ウィンドウより小さいことがある）</t>
+            </li>
+            <li pn="section-4.2.2-3.11">
+              <t pn="section-4.2.2-3.11.1" indent="0">8ビット：コネクションの状態</t>
+              <ul pn="section-4.2.2-3.11.2" spacing="normal" indent="adaptive">
+                <li pn="section-4.2.2-3.11.2.1">
+                  <t pn="section-4.2.2-3.11.2.1.1" indent="0">E/C - TCPが少なくとも一度同期した（つまり確立された）ことがあれば1、そうでなければ0であり、これはクローズしていることを意味する。このビットは、FINが交換され、ユーザーがCLOSEを行った後にリセットされる。コネクションが送信方向、受信方向、またはその両方向で同期を失っただけであれば、このビットはリセットされない。</t>
+                </li>
+                <li pn="section-4.2.2-3.11.2.2">
+                  <t pn="section-4.2.2-3.11.2.2.1" indent="0">SS - 送信側でSYNCしている（セットされている場合）、そうでなければ同期していない</t>
+                </li>
+                <li pn="section-4.2.2-3.11.2.3">
+                  <t pn="section-4.2.2-3.11.2.3.1" indent="0">SR - 受信側でSYNCしている（セットされている場合。そうでなければ同期していない）</t>
+                </li>
+              </ul>
+            </li>
+            <li pn="section-4.2.2-3.12">
+              <t pn="section-4.2.2-3.12.1" indent="0">16ビット：特殊フラグ</t>
+              <ul pn="section-4.2.2-3.12.2" spacing="normal" indent="adaptive">
+                <li pn="section-4.2.2-3.12.2.1">
+                  <t pn="section-4.2.2-3.12.2.1.1" indent="0">S1 - セットされていればSYNを送信した</t>
+                </li>
+                <li pn="section-4.2.2-3.12.2.2">
+                  <t pn="section-4.2.2-3.12.2.2.1" indent="0">S2 - セットされていればSYNが検証された</t>
+                </li>
+                <li pn="section-4.2.2-3.12.2.3">
+                  <t pn="section-4.2.2-3.12.2.3.1" indent="0">R - セットされていればSYNを受信した</t>
+                </li>
+                <li pn="section-4.2.2-3.12.2.4">
+                  <t pn="section-4.2.2-3.12.2.4.1" indent="0">Y - セットされていればFINを送信した</t>
+                </li>
+                <li pn="section-4.2.2-3.12.2.5">
+                  <t pn="section-4.2.2-3.12.2.5.1" indent="0">C - セットされていればローカルのユーザーからCLOSEを受け取った</t>
+                </li>
+                <li pn="section-4.2.2-3.12.2.6">
+                  <t pn="section-4.2.2-3.12.2.6.1" indent="0">U - セットされていれば外部ソケットが未指定である</t>
+                </li>
+                <li pn="section-4.2.2-3.12.2.7">
+                  <t pn="section-4.2.2-3.12.2.7.1" indent="0">SDS - セットされていれば送信側のDSNを送信した</t>
+                </li>
+                <li pn="section-4.2.2-3.12.2.8">
+                  <t pn="section-4.2.2-3.12.2.8.1" indent="0">SDV - セットされていれば送信側のDSNが検証された</t>
+                </li>
+                <li pn="section-4.2.2-3.12.2.9">
+                  <t pn="section-4.2.2-3.12.2.9.1" indent="0">RDR - セットされていれば受信側のDSNを受信した</t>
+                </li>
+              </ul>
+              <t pn="section-4.2.2-3.12.3" indent="0">初期状態では、すべてのビットはオフです[しゃれのつもりはありません]（つまり、SS、SR、E/C、S1、S2、R、F、C、SDS、SDV、RDR =0）。Rがセットされると、SRもセットされます。S1とS2が両方セットされると、SSもセットされます。RDRがセットされると、SRはリセットされます。SDSとSDVが両方セットされると、SSはリセットされます。これらのビットは、コネクションの状態を追跡し、到着したパケットの処理を助けるために使用されます（たとえば、シーケンス番号を検証できるか？　SRがセットされている場合に限ります）。</t>
+            </li>
+            <li pn="section-4.2.2-3.13">
+              <t pn="section-4.2.2-3.13.1" indent="0">16ビット：再送タイムアウト（8分の1秒単位）</t>
+            </li>
+            <li pn="section-4.2.2-3.14">
+              <t pn="section-4.2.2-3.14.1" indent="0">16ビット：送信バッファーキューの先頭[ユーザーからTCPへSENDされたが、まだパケット化されていないバッファー]</t>
+            </li>
+            <li pn="section-4.2.2-3.15">
+              <t pn="section-4.2.2-3.15.1" indent="0">16ビット：送信バッファーキューの末尾</t>
+            </li>
+            <li pn="section-4.2.2-3.16">
+              <t pn="section-4.2.2-3.16.1" indent="0">16ビット：部分的にパケット化されたバッファー内で、最後にパケット化されたオクテットへのポインター（キューの先頭のバッファーを指す）</t>
+            </li>
+            <li pn="section-4.2.2-3.17">
+              <t pn="section-4.2.2-3.17.1" indent="0">16ビット：送信パケットキューの先頭</t>
+            </li>
+            <li pn="section-4.2.2-3.18">
+              <t pn="section-4.2.2-3.18.1" indent="0">16ビット：送信パケットキューの末尾</t>
+            </li>
+            <li pn="section-4.2.2-3.19">
+              <t pn="section-4.2.2-3.19.1" indent="0">16ビット：パケット化済みバッファーキューの先頭</t>
+            </li>
+            <li pn="section-4.2.2-3.20">
+              <t pn="section-4.2.2-3.20.1" indent="0">16ビット：パケット化済みバッファーキューの末尾</t>
+            </li>
+            <li pn="section-4.2.2-3.21">
+              <t pn="section-4.2.2-3.21.1" indent="0">16ビット：再送パケットキューの先頭</t>
+            </li>
+            <li pn="section-4.2.2-3.22">
+              <t pn="section-4.2.2-3.22.1" indent="0">16ビット：再送パケットキューの末尾</t>
+            </li>
+            <li pn="section-4.2.2-3.23">
+              <t pn="section-4.2.2-3.23.1" indent="0">16ビット：受信バッファーキューの先頭[レターをRECEIVEするためにユーザーから渡されたが、まだ埋められていないバッファーのキュー]</t>
+            </li>
+            <li pn="section-4.2.2-3.24">
+              <t pn="section-4.2.2-3.24.1" indent="0">16ビット：受信バッファーキューの末尾</t>
+            </li>
+            <li pn="section-4.2.2-3.25">
+              <t pn="section-4.2.2-3.25.1" indent="0">16ビット：受信パケットキューの先頭</t>
+            </li>
+            <li pn="section-4.2.2-3.26">
+              <t pn="section-4.2.2-3.26.1" indent="0">16ビット：受信パケットキューの末尾</t>
+            </li>
+            <li pn="section-4.2.2-3.27">
+              <t pn="section-4.2.2-3.27.1" indent="0">16ビット：最後の連続した受信パケットへのポインター</t>
+            </li>
+            <li pn="section-4.2.2-3.28">
+              <t pn="section-4.2.2-3.28.1" indent="0">16ビット：部分的に埋められたバッファー内で、最後に埋められたオクテットへのポインター</t>
+            </li>
+            <li pn="section-4.2.2-3.29">
+              <t pn="section-4.2.2-3.29.1" indent="0">16ビット：部分的に取り出されたパケット内で、次に読み出すオクテットへのポインター</t>
+              <t pn="section-4.2.2-3.29.2" indent="0">[注：上の2つのポインターは、それぞれ受信バッファーキューと受信パケットキューの先頭を指します]</t>
+            </li>
+            <li pn="section-4.2.2-3.30">
+              <t pn="section-4.2.2-3.30.1" indent="0">16ビット：前方TCBポインター</t>
+            </li>
+            <li pn="section-4.2.2-3.31">
+              <t pn="section-4.2.2-3.31.1" indent="0">16ビット：後方TCBポインター</t>
+            </li>
+          </ul>
+        </section>
+      </section>
+      <section anchor="connection-management" numbered="true" removeInRFC="false" toc="include" pn="section-4.3">
+        <name slugifiedName="name-connection-management">コネクションの管理</name>
+        <section anchor="initial-sequence-number-selection" numbered="true" removeInRFC="false" toc="include" pn="section-4.3.1">
+          <name slugifiedName="name-initial-sequence-number-selection">初期シーケンス番号の選択</name>
+          <t pn="section-4.3.1-1" indent="0">このプロトコルは、特定のコネクションが何度も繰り返し使用されることを制限しません。コネクションの新しいインスタンスを、そのコネクションの化身（incarnation）と呼びます。これにより生じる問題は、「TCPは、そのコネクションの以前の化身からの重複したパケットをどのように識別するのか？」というものです。この問題は、コネクションが短い間隔で次々にオープンとクローズを繰り返される場合や、コネクションが記憶の喪失を伴って切断され、その後再確立される場合に、有害な形で顕在化します。</t>
+          <t pn="section-4.3.1-2" indent="0">解決策[TOML74]の本質は、特定のシーケンス番号が決して「古い」オクテットを指すことがないように、初期シーケンス番号[ISN]を選ばなければならないということです。いったんコネクションが確立されれば、TCPが提供する順序付けのメカニズムが重複を取り除きます。</t>
+          <t pn="section-4.3.1-3" indent="0">関連付けを確立または初期化するためには、2つのTCPが互いの初期シーケンス番号を同期しなければなりません。したがって、この解決策には、初期シーケンス番号[ISN]を選ぶための適切なメカニズムと、ISNを交換するための少し込み入ったハンドシェイクが必要です。シーケンス番号はネットワーク内のグローバルなクロックに結び付けられておらず、TCPごとにISNを選ぶメカニズムが異なることがあるので、「スリーウェイハンドシェイク」が必要です。最初のSYNの受信者は、そのコネクションで使用された最後のシーケンス番号を覚えていない限り（それは常に可能なわけではありません）、そのパケットが古い遅延したパケットかどうかを知る方法がないので、送信者にこのSYNを検証するよう求めなければなりません。</t>
+          <t pn="section-4.3.1-4" indent="0">「スリーウェイハンドシェイク」と、「クロック駆動」の方式の利点については、[TOML74]で議論しています。この主題についてのさらなる情報と、クロック駆動の方式を実装するためのアルゴリズムは、[DALA74]にあります。</t>
+        </section>
+        <section anchor="establishing-a-connection" numbered="true" removeInRFC="false" toc="include" pn="section-4.3.2">
+          <name slugifiedName="name-establishing-a-connection">コネクションの確立</name>
+          <t pn="section-4.3.2-1" indent="0">「スリーウェイハンドシェイク」は、本質的には一方向的にコネクションを確立しようとするもの、つまり開始者と応答者がいるものです。しかし、TCPは、両方のTCPが同時にコネクションを確立しようとした場合でも、コネクションを確立できるべきです。同時の試みは、「Aloha」システムにおける「衝突」のように扱われ、これらの衝突は、一方向的なコネクション確立の試みへと解決されます。この方式を採用したのは、次の理由からです</t>
+          <ol type="(%i)" pn="section-4.3.2-2" spacing="normal" indent="adaptive" start="1">
+            <li pn="section-4.3.2-2.1">
+              <t pn="section-4.3.2-2.1.1" indent="0">コネクションには通常、受動的な端と能動的な端があるので、メカニズムはほとんどの場合できるだけ単純であるべきです。</t>
+            </li>
+            <li pn="section-4.3.2-2.2">
+              <t pn="section-4.3.2-2.2.1" indent="0">特殊な場合を考慮する必要がないので、実装が容易です。</t>
+            </li>
+          </ol>
+          <t pn="section-4.3.2-3" indent="0">以下の例は、TCP AとBの間のスリーウェイハンドシェイクがどのようなものかを示しています</t>
+          <artwork pn="section-4.3.2-4" name="" type="" align="left" alt="">
+A                                                 B
+
+--&gt; &lt;SEQ x&gt;&lt;SYN&gt;                                  --&gt;
+
+&lt;-- &lt;SEQ y&gt;&lt;SYN, ACK x+l&gt;                         &lt;--
+
+--&gt; &lt;SEQ x+1&gt;&lt;ACK y+l&gt;&lt;DATA BYTES&gt;                --&gt;
+</artwork>
+          <t pn="section-4.3.2-5" indent="0">「SYN」の受信者は、「SYN」に対するレスポンスとしての受信者の「SYN,ACK」に対して肯定的な「ACK」が返されたときに、その「SYN」が本物である（古い重複ではない）かどうかを判断できます。「SYN」の送信者は、「ACK」の部分が元の「SYN」で提案したシーケンス番号を参照している「SYN,ACK」を受信することで検証を得ます[しゃれのつもりです]。TCPが自身のSYNに対するレスポンスを待っている状態で、代わりにSYNを受け取った場合、TCPは常にこれを衝突とみなし、SYNを送信する前の状態に移ります。つまり、SYNを送信したことを忘れます。TCPは、到着したSYNに応答しなければならない場合を除き、しばらくしてから再びコネクションの確立を試みます。2つのTCPの待ち時間が同じであっても、ネットワーク伝送の遅延がさまざまに変動することで、通常は、次にSYNの送信を試みるサイクルでの衝突を避けるのに十分です。</t>
+          <t pn="section-4.3.2-6" indent="0">コネクションを確立するとき、TCPの状態は3つのビットで表されます――</t>
+          <artwork pn="section-4.3.2-7" name="" type="" align="left" alt="">
+S1 S2 R
+
+S1 = 1 -- SYN sent
+
+S2 = 1 -- My SYN verified
+
+R = 1 -- SYN received
+</artwork>
+          <t pn="section-4.3.2-8" indent="0">ここで、コネクションの確立を試みる例をいくつか示します。コネクションの状態は、変化が起きたときに示します。SYNとデータの両方を含むパケットでコネクションの同期が行われる場合は、あえて示しません。これは説明を簡単にするためですが、最初のパケットで到着するデータを扱うことができる実装を排除するものではありません（そのデータは、到着したSYNが検証されるまで、確認応答もユーザーへの配送もせずに一時的に保存しておかなければなりません）。</t>
+          <t pn="section-4.3.2-9" indent="0">「スリーウェイハンドシェイク」は、次のようになります――</t>
+          <artwork pn="section-4.3.2-10" name="" type="" align="left" alt="">
+        A                                            B
+------------                                      ------------
+S1 S2 R                                                S1 S2 R
+
+0  0 0                                                 0  0 0
+
+       --&gt; &lt;SEQ x&gt;&lt;SYN&gt;                           --&gt;
+
+1  0 0                                                 0  0 1
+
+       &lt;-- &lt;SEQ y&gt;&lt;SYN, ACK x+l&gt;                  &lt;--
+
+1  1 1                                                 1  0 1
+
+       --&gt; &lt;SEQ x+1&gt;&lt;ACK y+1&gt;(DATA OCTETS)        --&gt;
+
+1  1 1                                                 1  1 1
+</artwork>
+          <t pn="section-4.3.2-11" indent="0">遅延した重複が到着しない場合に、同時にコネクションの確立を試みるシナリオは次のとおりです――</t>
+          <artwork pn="section-4.3.2-12" name="" type="" align="left" alt="">
+              A                                     B
+      ------------                               ------------
+      S1 S2 R                                         S1 S2 R
+
+       0  0 0                                          0  0 0
+
+(M1)   1  0 0 --&gt; &lt;SEQ x&gt;&lt;SYN&gt;                    ...
+
+(M2)   0  0 0 &lt;-- &lt;SEQ y&gt;&lt;SYN)                    &lt;--  1  0 0
+
+(M1)              B returns no SYN sent           --&gt;  0  0 0
+
+(M1)   1  0 0 --&gt; &lt;SEQ z&gt;&lt;SYN&gt;      *             --&gt;  0  0 1
+
+(M3)   1  1 1 &lt;-- &lt;SEQ y+1&gt;&lt;SYN,ACK z+1&gt;          &lt;--  1  0 1
+
+(M4)   1  1 1 --&gt; &lt;SEQ z+1&gt;&lt;ACK y+1&gt;&lt;DATA&gt;        --&gt;  1  1 1
+</artwork>
+          <t pn="section-4.3.2-13" indent="0">注：「...」は、メッセージが到着せず、ネットワーク内で遅延していることを意味します。状態の変化は、場合に応じて、あるメッセージの到着時または出発時に起こります。SYN、INT、またはDSNビットを含むパケットは、暗黙的に「ダミー」のデータオクテットを含みます。これはユーザーに配送されることはありませんが、実際のデータが送信されなくても、パケットのシーケンス番号を1だけ増加させます。これにより、パケットで運ばれたかもしれないデータの受信を確認応答することなく、これらの制御を確認応答することができます。FINビットを含むパケットは、パケット内のデータの最後のオクテット（もしあれば）の後にダミーのオクテットを持ちます。</t>
+          <t pn="section-4.3.2-14" indent="0">* いったん状態000になると、送信者は再びコネクションの確立を試みるときに新しいISN zを選びます。</t>
+        </section>
+        <section anchor="half-open-connections" numbered="true" removeInRFC="false" toc="include" pn="section-4.3.3">
+          <name slugifiedName="name-half-open-connections">ハーフオープンコネクション</name>
+          <t pn="section-4.3.3-1" indent="0">確立されたコネクションは、一方のTCPが相手に知られずに自身の側でコネクションをクローズした場合、あるいは記憶の喪失をもたらしたクラッシュによってコネクションの両端の同期が失われた場合に、「ハーフオープン」コネクションであると言われます。このようなコネクションは、どちらかの方向にデータを送信しようとすると、自動的にリセットされます。しかし、ハーフオープンコネクションはまれなものと考えられており、回復の手順はやや込み入っています。</t>
+          <t pn="section-4.3.3-2" indent="0">コネクションの一方の端がもはや存在しない場合、もう一方のユーザーがそのコネクションでデータを送信しようとすると、送信者はイベントコード「外部のTCPにコネクションが存在しない（Connection does not exist at foreign TCP）」を受け取ることになります。このようなエラーメッセージは、何かがおかしいことをユーザープロセスに示すはずであり、ユーザープロセスはコネクションをCLOSEすることが期待されます。</t>
+          <t pn="section-4.3.3-3" indent="0">2つのユーザープロセスAとBが互いに通信しているときに、BのTCPの記憶の喪失を引き起こすクラッシュが起きたとします。BのTCPをサポートしているオペレーティングシステムによっては、何らかのエラー回復メカニズムが存在する可能性が高いです。TCPが再び起動すると、Bは最初から、あるいは回復点から再開する可能性が高いです。その結果、Bはおそらく、コネクションを再びOPENしようとするか、オープンしていると信じているコネクションでSENDしようとします。後者の場合、BはローカルのTCPからエラーメッセージ「コネクションがオープンしていない（connection not open）」を受け取ります。コネクションを確立しようとして、BのTCPはSYNを含むパケットを送信します。AのTCPは、コネクションはすでに確立されていると考えているので、エラー「受け入れられないSYN（またはSYN/ACK）が外部のTCPに到着した（unacceptable SYN (or SYN/ACK) arrived at foreign TCP）」で応答します。BのTCPは、これが自身がたった今送信したSYNを指していることを知っているので、コネクションをリセットし、ユーザープロセスにこのことを知らせるべきです。</t>
+          <t pn="section-4.3.3-4" indent="0">Bが受動的で、データを受信したいだけという場合もあります。この場合、BのTCPはコネクションが確立されていないと考えているので、AのデータはBに届きません。その結果、AのTCPはタイムアウトし、BのTCPにQRYを送信します。BのTCPは、コネクションが同期していないことを示すSTATUSを送信します。AのTCPは、これを暗黙のCLOSEが起きたかのように扱い、ユーザープロセスAにコネクションがクローズ中であることを伝えます。Aは、自身のTCPにCLOSEコマンドで応答することが期待されます。しかし、AのTCPはBのTCPにFINを送信しません。同期していないコネクションでは、どのみち受け入れられないからです。最終的に、Aがコネクションを再びオープンしようとするか、BがあきらめてCLOSEします。BがCLOSEした場合、BのTCPに関する限りコネクションは確立されていなかったので、BのTCPは単にコネクションを削除します。その結果、AのTCPにメッセージが送信されることはありません。</t>
+        </section>
+        <section anchor="resynchronizing-a-connection" numbered="true" removeInRFC="false" toc="include" pn="section-4.3.4">
+          <name slugifiedName="name-resynchronizing-a-connection">コネクションの再同期</name>
+          <t pn="section-4.3.4-1" indent="0">初期のテスト段階では再同期の必要性はまれなはずなので、再同期の詳細はまだ規定していません。</t>
+        </section>
+        <section anchor="closing-a-connection" numbered="true" removeInRFC="false" toc="include" pn="section-4.3.5">
+          <name slugifiedName="name-closing-a-connection">コネクションのクローズ</name>
+          <t pn="section-4.3.5-1" indent="0">本質的に3つの場合があります：</t>
+          <ol type="%c)" pn="section-4.3.5-2" spacing="normal" indent="adaptive" start="1">
+            <li pn="section-4.3.5-2.1">
+              <t pn="section-4.3.5-2.1.1" indent="0">ユーザーが、TCPにコネクションをCLOSEするよう伝えることで開始する</t>
+            </li>
+            <li pn="section-4.3.5-2.2">
+              <t pn="section-4.3.5-2.2.1" indent="0">リモートのTCPが、FIN制御信号を送信することで開始する</t>
+            </li>
+            <li pn="section-4.3.5-2.3">
+              <t pn="section-4.3.5-2.3.1" indent="0">両方のユーザーが同時にCLOSEする</t>
+            </li>
+          </ol>
+          <t pn="section-4.3.5-3" indent="0">コネクションのクローズを制御するために2つのビットが使用されます。これらはそれぞれ「FIN送信済み（FIN sent）」ビット[F]と「ユーザークローズ済み（USER Closed）」ビット[C]と呼ばれます。制御手順は、これら2つのビットを使って、コネクションが適切にクローズされることを保証します。</t>
+          <dl pn="section-4.3.5-4" newline="true" spacing="normal" indent="3">
+            <dt pn="section-4.3.5-4.1">場合1：ローカルのユーザーがクローズを開始する</dt>
+            <dd pn="section-4.3.5-4.2">
+              <t pn="section-4.3.5-4.2.1" indent="0">この場合、FビットとCビットはどちらも初期値はゼロですが、ユーザー呼び出し「CLOSE」を受け取るとただちにCビットがセットされます。TCPがFINを送出すると、Fビットがセットされます。保留中のRECEIVEはすべて終了させられ、ユーザーには、それらがデータなしで途中で終了させられたこと（「コネクションのクローズ中（connection closing）」）が伝えられます。同様に、保留中のSENDもすべて、同じレスポンス「コネクションのクローズ中（connection closing）」で終了させられます。</t>
+              <t pn="section-4.3.5-4.2.2" indent="0">FINを送信した結果として、いくつかのレスポンスが到着することがあります。一般に期待されるのは、対応するFINです。これを受信すると、TCBを削除できます（CAN BE ELIMINATED）。FINに対するレスポンスとして「外部のTCPにコネクションが存在しない（connection does not exist at foreign TCP）」というメッセージが来た場合も、同様にTCBを削除できます。レスポンスが来ない場合、または「外部のTCPに到達できない（Foreign TCP inaccessible）」が到着した場合、どう解決するかは決め手がありません。単にタイムアウトしてTCBを破棄することも考えられます。ローカルのユーザーはいずれにせよCLOSEしたいので、相手側に潜在的な「ハーフオープン」コネクションが残ることになりますが、おそらくこれで十分でしょう。ハーフオープンコネクションについては、セクション4.3.3で扱います。</t>
+              <t pn="section-4.3.5-4.2.3" indent="0">コネクションの状態ビットがセットされた（F=1、C=1）後に確認応答のFINが到着したら、TCBを削除できます。</t>
+            </dd>
+            <dt pn="section-4.3.5-4.3">場合2：TCPがネットワークからFINを受信する</dt>
+            <dd pn="section-4.3.5-4.4">
+              <t pn="section-4.3.5-4.4.1" indent="0">まず第一に、FINは、有効な受信ウィンドウ内にあるシーケンス番号を持たなければなりません。そうでなければ、FINは破棄され、ウィンドウの左端が確認応答として送信されます。FINを処理できる場合は、それを処理します（コネクションを停止せよという命令とみなされるので、順序どおりでないかもしれません）。保留中のすべてのRECEIVEとSENDに対しては、それらが相手側のクローズのリクエストによって終了させられたことを示して応答します（つまり「コネクションのクローズ中（connection closing）」）。ユーザーにも、コネクションがクローズされたことが、求められていないイベントまたは信号によって伝えられます（システムによっては、ユーザーがこの情報を得るためにSTATUSをリクエストしなければならないかもしれません）。最後に、TCPはレスポンスとしてFINを送信します。</t>
+              <t pn="section-4.3.5-4.4.2" indent="0">このように、FINが到着したためにFINを送り返すので、Fビットがセットされます。しかし、コネクションが相手側によってクローズされたという求められていない信号に対する確認として、ローカルのユーザーがCLOSEを行うまで、TCBは残ります。したがって、それが起きるまでCビットはセットされないままです。CビットとFビットが（F=1 C=0）から（F=1, C=1）になると、コネクションはクローズされ、TCBを削除できます。</t>
+            </dd>
+            <dt pn="section-4.3.5-4.5">場合3：両方のユーザーが同時にクローズする</dt>
+            <dd pn="section-4.3.5-4.6">
+              <t pn="section-4.3.5-4.6.1" indent="0">この場合、両方のコネクションが（F=1, C=1）の状態になります。FINが到着すると、コネクションは停止されます。一方のFINが到着しなかった場合、2つの選択肢があります。1つは、FINに対する確認応答を必須とすることで、その場合、失われたFINは再送されます。もう1つは、単にハーフオープンコネクションが残るのを許すことです（私たちはこちらの解決策を好みます）。そのコネクションは独立にタイムアウトし、しばらくすると消えます。コネクションを再確立しようとすると、「ハーフオープン」コネクションを保持しているTCPが「不適切なSYNを受信した（inappropriate SYN received）」というメッセージを送信するので、開始者はオープンしているコネクションの存在を発見します。このメッセージの受信者は、相手のTCPにコネクションをリセットするよう伝えることができます。SYNを受信したことは必ずしもハーフオープンコネクションの一応の証拠とはならないので、ハーフオープンコネクションの保持者がSYNを受信したときに自動的にリセットすることを許すことはできません。（そのSYNは遅延した重複かもしれません。）</t>
+            </dd>
+          </dl>
+        </section>
+        <section anchor="connection-state-and-its-relation-to-user-and-incoming-control-requests" numbered="true" removeInRFC="false" toc="include" pn="section-4.3.6">
+          <name slugifiedName="name-connection-state-and-its-relation-to-user-and-incoming-control-requests">コネクションの状態と、ユーザーおよび到着する制御リクエストとの関係</name>
+          <t pn="section-4.3.6-1" indent="0">TCPがユーザーからコマンドを受け取ったとき、あるいはネットワークから制御情報を受け取ったときにとる動作を形式化するために、コネクションはどの瞬間にも7つの状態のいずれかにあると定義します。これらはTCB主状態（TCB Major States）と呼ばれます。各主状態は、次のように、状態ビットの特定の設定または設定のグループに対する便宜的な名前にすぎません：</t>
+          <artwork pn="section-4.3.6-2" name="" type="" align="left" alt="">
+S1 S2  R  U  F  C   #   name
+
+ -  -  -  -  -  -   0   no TCB
+
+ 0  0  0 0/1 0  0   1   unsync
+
+ 1  0  0  0  0  0   2   SYN sent
+
+ 1  0  1 0/1 0  0   3   SYN received
+
+ 1  1  1  0  0  0   4   established
+
+ 1 0/1 1 0/1 1  1   5   FIN wait
+
+ 1  1  1  0  1  0   6   FIN received
+</artwork>
+          <t pn="section-4.3.6-3" indent="0">コネクションは、以下に示すように状態から状態へと遷移します。ある状態から別の状態への遷移は、次のように表します</t>
+          <artwork pn="section-4.3.6-4" name="" type="" align="left" alt="">
+[X, Y]&lt;cause&gt;&lt;action&gt;
+</artwork>
+          <t pn="section-4.3.6-5" indent="0">これは、&lt;cause&gt;によって状態Xから状態Yへの遷移があることを意味します。TCPがとる動作は&lt;action&gt;として指定します。この表記を使って重要な状態遷移を示しますが、多くの場合、いくつかの状況を考慮に入れるために、原因と動作のフィールドを簡略化しています。図1は、これらの遷移を従来の状態遷移図の形式で示しています。セクション4.4.6とセクション4.4.7で、すべてのユーザーコマンドと、ネットワークから到着する制御情報の効果を完全に規定します。</t>
+          <artwork pn="section-4.3.6-6" name="" type="" align="left" alt="">
+[0,l] &lt;OPEN&gt; &lt;create TCB&gt;
+
+[1,2] &lt;SEND,INTERRUPT, or collision timeout&gt; &lt;send SYN&gt;
+
+[1,3] &lt;SYN arrives&gt; &lt;send SYN,ACK&gt;
+
+[1,0] &lt;CLOSE&gt; &lt;remove TCB&gt;
+
+[2,1] &lt;SYN arrives (collision)&gt; &lt;set timeout, forget SYNs&gt;
+
+[2,0] &lt;CLOSE&gt; &lt;remove TCB&gt;
+
+[2,4] &lt;appropriate SYN,ACK arrives&gt; &lt;send ACK&gt;
+
+[3,4] &lt;appropriate ACK arrives&gt; &lt;none&gt;
+
+[3,1] &lt;error arrives or timeout&gt; &lt;(forget SYN)&gt;
+
+[3,5] &lt;CLOSE&gt; &lt;send FIN&gt;
+
+[4,5] &lt;CLOSE&gt; &lt;send FIN&gt;
+
+[4,6] &lt;appropriate FIN arrives&gt; &lt;send FIN, inform user&gt;
+
+[5,0] &lt;FIN or error arrives, or timeout&gt; &lt;remove TCB&gt;
+
+[6,0] &lt;CLOSE&gt; &lt;remove TCB&gt;
+</artwork>
+        </section>
+      </section>
+      <section anchor="structure-0f-the-tcp" numbered="true" removeInRFC="false" toc="include" pn="section-4.4">
+        <name slugifiedName="name-structure-0f-the-tcp">TCPの構造</name>
+        <section anchor="introduction-see-figure-2-1" numbered="true" removeInRFC="false" toc="include" pn="section-4.4.1">
+          <name slugifiedName="name-introduction-see-figure-2-1">はじめに[図2.1を参照]</name>
+          <t pn="section-4.4.1-1" indent="0">TCPには、多くの実装が考えられます。ここでは、TCPの設計を構成するさまざまなアルゴリズムを見るための、1つの概念的な枠組みを提示します。私たちの考え方では、TCPは2つの部分で書かれています。すなわち、割り込みまたは信号で駆動される部分（4つのプロセスで構成される）と、ユーザープロセスをTCPに接続する、サブルーチンまたはシステムコールの再入可能なライブラリーです。サブルーチンは、共有データ構造（TCB、共有バッファーキューなど）を通じて割り込み部分と通信します。4つのプロセスは、パケットスイッチにパケットを送信する出力パケットハンドラー（Output Packet Handler）、レターをインターネットパケットに整形するパケタイザー（Packetizer）、到着するパケットを処理する入力パケットハンドラー（Input Packet Handler）、そしてユーザーのためにレターを組み立てるリアセンブラー（Reassembler）です。</t>
+          <t pn="section-4.4.1-2" indent="0">最終的なボトルネックは、到着するパケットと出発するパケットが通らなければならないパイプです。これはホスト／パケットスイッチのインターフェイスです。割り込み駆動のTCPは、パケットを送受信するための限られたパケットバッファー資源を、すべてのTCBの間で共有します。バッファーの輻輳を制御するという観点からは、到着するパケットを出ていくパケットよりも高い優先度で扱う（TREAT INCOMING PACKETS WITH HIGHER PRIORITY THAN OUTGOING PACKETS）ほうがよいと思われます。つまり、内容をユーザーバッファーにコピーすることで解放できるパケットバッファーは、明らかに輻輳の軽減に役立ちます。パケタイザーも入力パケットハンドラーも、利用可能なパケットバッファー空間のすべてを占有することを許すべきではありません。同様の問題は、IMPにおける蓄積交換用と再組み立て用のバッファー空間の割り当てでも生じます。1つの方針は、どちらの競合者にも、たとえば空間の3分の2を超えて使わせないことです。バッファー割り当てのルーチンは、これらの制限を強制し、必要に応じてバッファーのリクエストを拒否できます。概念的には、スケジューラーは入力ルーチンと出力ルーチンに割り当てられた記憶域の量を監視し、バッファーの割り当てが制限を超えた場合にはどちらかを強制的にスリープさせることができます。</t>
+          <t pn="section-4.4.1-3" indent="0">例として、ユーザーがTCPのサービスルーチンに対してSEND呼び出しを実行したときに何が起きるかを考えてみましょう。レターを含むバッファーは、ユーザーのTCBに関連付けられたSENDバッファーキューに置かれます。「パケタイザー」プロセスが起こされ、すべてのTCBを見て回って「パケット化」の作業を探します。パケタイザーは、TCBのリストを巡回するポインターを保持しており、それによってTCBのキューから新しいバッファーを取り出し、出力バッファーへとパケット化することができます。パケタイザーは、どの単一のTCBからも、一度に1つを超えるレターを取り出しません。パケタイザーは、出力ハンドラーがパケット化の操作を待って遊んでしまうことがないように、出力パケットのキューが空にならないよう維持しようとします。しかし、到着するパケットは出発するパケットと競合するので、どちらの種類のパケットも共有パケットバッファー空間のすべてを占有しないように注意しなければなりません。同様に、TCBはすべて自身のコネクションにサービスするための空間を求めて競合するので、入力パケット空間も出力パケット空間も、どれか1つのTCBによって支配されるべきではありません。</t>
+          <t pn="section-4.4.1-4" indent="0">パケットが作成されると、それは発生元のTCBに関連付けられたFIFOのSENDパケットキューに置かれます。パケタイザーは出力ハンドラーを起こし、その後、スリープする前に、おそらくもう少しいくつかのバッファーをパケット化し続けます。出力ハンドラーは、「空腹の」パケットスイッチによって、またはパケタイザーによって起こされます。どちらの場合も、出力ハンドラーは巡回するTCBポインターを使って、次にサービスするTCBを選びます。送信パケットキューは、出力ハンドラーのための「作業キュー」として使用できます。パケットが送信された後、ただし通常はACKが返される前に、出力ハンドラーはそのパケットを、各TCBに関連付けられた再送キューに移します。</t>
+          <t pn="section-4.4.1-5" indent="0">再送タイムアウトは特定のパケットを参照することができ、再送リストからその特定のパケットを探すことができます。ACKを受信したら、再送のエントリーを再送キューから削除できます。送信パケットキューには、初めて送信されるのを待っているパケットだけが含まれます。INTERRUPTのリクエストは、送信パケットキューと再送パケットキューの両方のエントリーを削除することがあります。</t>
+          <t pn="section-4.4.1-6" indent="0">パケットが一度に複数のキューに入ることは決してないので、INT、FIN、またはRESETのコマンドが、リアセンブラー、パケタイザー、出力ハンドラーに入るためにすでに発行された信号を混乱させることがないという保証のもとで、受信、送信、再送のパケットキューからパケットを削除することは可能と思われます。</t>
+          <t pn="section-4.4.1-7" indent="0">しかし、INTERRUPT機能とCLOSE機能を扱うには、スケジューラーやさまざまなプロセスを混乱させないように、いくらかの注意が必要になることがあります。スケジューラーは、プロセスのステータス情報を維持しなければなりません。この情報には、現在サービスしているTCBが含まれます。ローカルのプロセスがINTERRUPTを発行すると、ローカルポートの参照に関連付けられたレターの出力キューを削除することになります。しかし、たとえばパケタイザーがその時点で同じキューに対して作業しているかもしれません。いつものように、TCBのキューポインターの同時の読み書きは、何らかのセマフォまたはロックアウトのメカニズムによって禁止しなければなりません。パケタイザーが次の送信バッファーキューにサービスしたいときは、そのキューへのほかのすべてのアクセスをロックアウトし、キューの先頭を取り出し（もちろん、パケット化のためのバッファーが十分にあると仮定して）、キューの先頭を進め、それからキューへのアクセスのロックを解除しなければなりません。</t>
+          <t pn="section-4.4.1-8" indent="0">パケタイザーが、CPTCB（現在のパケタイザーのTCBアドレス）と呼ばれるグローバルな場所にTCBポインターだけを保持し、送信バッファーキューを調べるTCBを見つけるのに常にCPTCB内のアドレスを使用するのであれば、出力バッファーキューを削除しても、パケタイザーに属する作業用記憶域を変更する必要はありません。さらに重要なことに、あるTCBをシステムから取り除くRESETまたはCLOSEの到着と処理は、パケタイザーがまだそのTCBに対して作業している間に削除が起きない限り、CPTCBポインターを更新することができます。</t>
+          <t pn="section-4.4.1-9" indent="0">到着するパケットは、入力パケットハンドラーによって調べられます。ここでパケットは有効なコネクションのソケットかどうかを確認され、確認応答が処理されます。その結果、必要に応じて、SENDパケットキューまたはRETRANSMITパケットキューからパケットが削除されることがあります。例として、特定のTCBで有効なFINリクエストを受信した場合を考えます。以前にFINを送信していなければ（つまりFビットがセットされていなければ）、SENDバッファーキューとSENDパケットキュー、さらにRETRANSMITキューを空にした後で、FINパケットが作成され送信されます。そうではなく、FビットとCビットが両方セットされていれば、すべてのキューが空にされ、TCBは空き記憶域に返されます。</t>
+          <t pn="section-4.4.1-10" indent="0">レターへと再組み立てしてユーザーに送るべきパケットは、入力パケットハンドラーによって、再組み立てプロセスが処理するために受信パケットキューに入れられます。リアセンブラーは自身のFIFOの作業キューを見て、各TCBの入力バッファーキューに並んでいるユーザーバッファーへパケットを移そうとします。パケットが順序どおりでなく到着した場合、そのパケットは正しい順序で処理するためにキューに入れることができます。パケットがユーザーバッファーに移されるたびに、出ていくパケットが正しいACK情報を運べるように、受信側のTCBのウィンドウの左端が右に移動されます。SENDバッファーキューが空であれば、リアセンブラーはACKを運ぶためのパケットを作成します。</t>
+          <t pn="section-4.4.1-11" indent="0">パケットがバッファーに移され、バッファーが埋まると、そのバッファーはRECEIVEバッファーキューから取り出され、ユーザーに渡されます。リアセンブラーは、受信パケットキューが空でなくRECEIVEバッファーキューが空である場合に、RECEIVEユーザー呼び出しによって起こされることもあります。起こされたリアセンブラーは、巡回するポインターを保持しながら各TCBに対して作業を行い、作業が見つからないまますべてのTCBを一巡したらスリープします。</t>
+        </section>
+        <section anchor="input-packet-handler-see-figure-2-2" numbered="true" removeInRFC="false" toc="include" pn="section-4.4.2">
+          <name slugifiedName="name-input-packet-handler-see-figure-2-2">入力パケットハンドラー[図2.2を参照]</name>
+          <t pn="section-4.4.2-1" indent="0">入力パケットハンドラーは、ネットワークからパケットが到着すると起こされます。まず、そのパケットが既存のTCB宛てであること（つまり、ローカルと外部のソケット番号が既存のTCBのものと一致すること）を検証します。これに失敗した場合、エラーメッセージが作成され、ダミーのTCBの送信パケットキューに入れられます。出力パケットハンドラーにも信号が送られます。一般に、ダミーのTCBから送信されるものはデフォルトの再送タイムアウトがゼロであり、再送されません。（ダミーのTCBという考え方を用いるのは、エラーやRESETを含むすべてのパケットを、その発生元がネットに接続するのではなく、出力パケットハンドラーが送信できるようにするためです。お気づきのとおり、これらのパケットはどのTCBにも属しません。）</t>
+          <t pn="section-4.4.2-2" indent="0">入力パケットハンドラーは、制御情報やエラー情報に注意し、適切に動作します。これについてはセクション4.4.7でより詳しく議論しますが、例を挙げると、到着したパケットが何らかの種類のRESETリクエスト（つまり、指定されたTCPからのすべてのコネクション、または特定のコネクション）であり、信用できるものであれば、入力パケットハンドラーは関連するTCBを片付け、送信パケットキューと受信パケットキューを空にし、リセットされた各TCB上の未処理のユーザーのSENDとRECEIVEに対するエラーの返却を準備します。TCBは未使用とマークされ、記憶域に返されます。RESETが未知のコネクションを参照している場合、それは無視されます。</t>
+          <t pn="section-4.4.2-3" indent="0">到着したパケットに含まれるACKは、送信ウィンドウの左端を更新し、確認応答されたパケットをTCBの再送パケットキューから削除するために使用されます。削除されるパケットがユーザーバッファーの終わりであった場合、そのバッファーをパケット化済みバッファーキューから取り出し、ユーザーに知らせなければなりません。パケタイザーにも信号が送られます。プロセスのスケジューリングの方式に応じて、信号を1つだけ送るか、パケットごとに1つずつ送ることになります。詳しい議論については、セクション4.4.7を参照してください。</t>
+          <t pn="section-4.4.2-4" indent="0">パケットのシーケンス番号、現在の受信ウィンドウサイズ、受信ウィンドウの左端によって、パケットがウィンドウ内にあるか外にあるかが決まります。</t>
+          <artwork pn="section-4.4.2-5" name="" type="" align="left" alt="">
+Let W = window size
+
+   S = size of sequence number space
+
+   L = left window edge
+
+   R = L+W-1 = right window edge
+
+   x = sequence number to be tested
+</artwork>
+          <t pn="section-4.4.2-6" indent="0">任意のシーケンス番号xについて、次が成り立つならば</t>
+          <artwork pn="section-4.4.2-7" name="" type="" align="left" alt="">
+(R-x) mod S &lt;= W
+</artwork>
+          <t pn="section-4.4.2-8" indent="0">xはウィンドウ内にあります。</t>
+          <t pn="section-4.4.2-9" indent="0">パケットは、その全体がウィンドウの外にある場合にのみ拒否すべきです。これは、xとして、まずパケットのシーケンス番号を、次にパケットのシーケンス番号とパケットのテキストの長さの和から1を引いたものを用いることで、簡単に検査できます。パケットがウィンドウの外にあり、送信を待っているパケットがない場合、入力パケットハンドラーはダミーのACKを作成し、それを出力のために送信パケットキューに入れ、出力パケットハンドラーに信号を送るべきです。正常に受信されたパケットは、適切な順序で受信パケットキューに置かれ、リアセンブラーに信号が送られます。</t>
+          <t pn="section-4.4.2-10" indent="0">関連するTCBが「確立（established）」状態にない場合、パケットのウィンドウ検査はできないので、ウィンドウ検査を行う前に、制御とTCBの状態を確認するよう注意しなければなりません。</t>
+        </section>
+        <section anchor="reassembler-see-figure-2-3" numbered="true" removeInRFC="false" toc="include" pn="section-4.4.3">
+          <name slugifiedName="name-reassembler-see-figure-2-3">リアセンブラー[図2.3を参照]</name>
+          <t pn="section-4.4.3-1" indent="0">リアセンブラープロセスは、入力パケットハンドラーとRECEIVEユーザー呼び出しの両方によって起動されます。リアセンブラーがスリープしている間に複数の信号が到着した場合、1つを除いてすべて破棄できます。これは、リアセンブラーが信号の発生元を知らないので重要です。これは、その後削除されたTCBでの作業による「宙ぶらりんの」信号がリアセンブラーを混乱させないようにするためです。各信号は単に、行うべき作業があるかもしれないことを意味します。信号が到着したときにリアセンブラーが起きている場合、リアセンブラーが終了しようとしてもスケジューラーがもう一度実行するように、リアセンブラーを「超覚醒（hyperawake）」状態にする必要があるかもしれません。</t>
+          <t pn="section-4.4.3-2" indent="0">リアセンブラーは起こされると、各TCBの受信パケットキューを見ます。そこにいくつかパケットがあれば、RECEIVEバッファーキューが空かどうかを調べます。空であれば、リアセンブラーはこのTCBをあきらめて次のTCBに進み、そうでなければ、最初のパケットがウィンドウの左端と一致する場合、そのパケットをユーザーのバッファーに移すことができます。リアセンブラーは、レターが完全に転送されるか、何かが原因で停止するまで、パケットをユーザーのバッファーに転送し続けます。バッファーが部分的に埋められた後で、受信パケットキューの中で順序の「穴」に出会うことがある点に注意してください。リアセンブラーは、「穴」が埋まったときに正しい位置からバッファーを埋め始められるように、進み具合を記録しておかなければなりません。同様に、バッファーが埋まったときにパケットが部分的にしか取り出されていないこともあるので、パケット内での進み具合も記録しておかなければなりません。</t>
+          <t pn="section-4.4.3-3" indent="0">レターがユーザーバッファーに正常に転送された場合、リアセンブラーはユーザーにレターが到着したことを通知し、それに関連付けられたバッファーをTCBのRECEIVEバッファーキューから取り出します。バッファーが埋まった場合は、ユーザーに通知され、前と同様にバッファーが取り出されます。セクション2.4で説明したように、イベントコードは、バッファーにレターの全部が含まれているか一部が含まれているかを示します。</t>
+          <t pn="section-4.4.3-4" indent="0">パケットがバッファーに配送されるたびに、どの場合でも、受信ウィンドウの左端が更新され、パケタイザーに信号が送られます。この更新では、特定の制御機能[SYN、INT、FIN、DSN]のために順序付けに含まれる余分なオクテットを考慮しなければなりません。送信パケットキューが空であれば、リアセンブラーはACKを運ぶためのパケットを作成し、それを送信パケットキューに置かなければなりません。</t>
+          <t pn="section-4.4.3-5" indent="0">すべてのTCBに平等にサービスを提供するために、リアセンブラーが1つのTCBに対して、ユーザーバッファー1つ分を超える時間作業することは決してない点に注意してください。</t>
+          <t pn="section-4.4.3-6" indent="0">リアセンブラーのスケジューリングは大きな問題ですが、おそらく完了するまで実行するので十分でしょう。そうでなければタイムスライスにすることもできます。後者の場合、リアセンブラーは中断したところから続行しますが、何らかの作業を生じさせる新しい信号が到着しているかもしれません。この作業は古い未完了の信号の一部として処理されるので、リアセンブラーが再び起きたときに無駄な処理が発生することがあります。これは、本質的に非同期なプロトコルを実装しようとする際の一般的な問題ですが、少なくとも有害な競合状態からは免れています。たとえば、新たに到着する信号が破棄されるように、リアセンブラーがスリープする直前に、自身を起こした信号を「削除」するようにしたとすると、新しい信号が決定的な時点に到着して認識されないことがあり、その結果、何らかの作業が保留されたままになり、デッドロックが生じるかもしれません[「超覚醒」状態についての前述のコメントを参照]。</t>
+        </section>
+        <section anchor="packetizer-see-figure-2-4" numbered="true" removeInRFC="false" toc="include" pn="section-4.4.4">
+          <name slugifiedName="name-packetizer-see-figure-2-4">パケタイザー[図2.4を参照]</name>
+          <t pn="section-4.4.4-1" indent="0">パケタイザープロセスは、入力パケットハンドラーとSENDユーザー呼び出しの両方から作業を受け取ります。SENDユーザー呼び出しからの信号は、何か新しく送信するものがあることを示し、入力パケットハンドラーからの信号は、配送されたパケットからより多くのTCPバッファーが利用可能になったかもしれないことを示します。後者の信号は、ある種のスケジューリング方式でのデッドロックを防ぐためのものです。信号については、セクション4.4.3で議論したのと同じ扱いを想定します。</t>
+          <t pn="section-4.4.4-2" indent="0">パケタイザーは起こされると、各TCBのSENDバッファーキューを見ます。パケット化を待っている新しいレターまたは部分的なレターがあれば、TCBのバッファーとウィンドウが許す限り、そのレターをパケット化しようとします。パケタイザーは、別のTCBにサービスする前に、1つのTCBについて1つを超えるレターをパケット化しません。パケタイザーは、作成したパケットごとに出力パケットハンドラーに信号を送ります（タイムスライス方式のスケジューリングでデッドロックを防ぐため）。「完了まで実行」の方式を使用する場合は、起こされてから最初にパケットを作成したときに、信号を1つだけ生成すれば十分です。パケット化が可能でなければ、パケタイザーは次のTCBに進みます。</t>
+          <t pn="section-4.4.4-3" indent="0">部分的なバッファーが転送された場合、パケタイザーはSENDバッファーキューに進み具合を記録しなければなりません。完全にパケット化されたバッファーは、最後のビットに対するACKを受信したときにそのバッファーをユーザーに返せるように、SENDバッファーキューから取り出され、パケット化済みバッファーキューに置かれます。</t>
+          <t pn="section-4.4.4-4" indent="0">パケタイザーがレターをパケット化するときは、それがそのコネクションで送信される最初のデータかどうかを確認しなければならず、そうである場合はSYNビットを含めなければなりません。実装によっては、SYNとともにデータを送信することを許さないものもあり、SYNとともに受信したデータを破棄するものもあります。</t>
+          <t pn="section-4.4.4-5" indent="0">パケタイザーは、どのTCBにもそれ以上作業が見つからなければスリープします。</t>
+        </section>
+        <section anchor="output-packet-handler-see-figure-2-5" numbered="true" removeInRFC="false" toc="include" pn="section-4.4.5">
+          <name slugifiedName="name-output-packet-handler-see-figure-2-5">出力パケットハンドラー[図2.5を参照]</name>
+          <t pn="section-4.4.5-1" indent="0">パケタイザー、入力パケットハンドラー、またはいくつかのユーザー呼び出しルーチンによって起動されると、出力パケットハンドラーはネット上にパケットを送信しようとします（何らかの別のネットワークインターフェイスプログラムを経由することもあります）。出力パケットハンドラーはTCBを順番に見て、送信パケットキューからいくつかのパケットを送信します。これらのパケットはキューから取り出され、再送すべき時刻とともに再送キューに置かれます。</t>
+          <t pn="section-4.4.5-2" indent="0">送信されるすべてのデータパケットは、ACKフィールドに最新の受信ウィンドウの左端を持ちます。エラーメッセージや制御メッセージは、ACKを持たない[ACKビットがオフ]か、ACKフィールドを受信したパケットのシーケンス番号を参照するように設定することがあります。</t>
+          <t pn="section-4.4.5-3" indent="0">再送プロセス（RETRANSMIT PROCESS）：</t>
+          <t pn="section-4.4.5-4" indent="0">このプロセスは、独立したプロセスとみなすことも、出力パケットハンドラーの一部とみなすこともできます。その実装はさまざまでありえます。一定の間隔で起こされることによって機能を実行することもできますし、再送キューに置かれた各パケットについて再送時刻が来たときに機能を実行することもできます。前者の場合、各TCBの再送キューを調べて、再送すべきものがあるかどうかを確認します。あれば、パケットが対応するTCBの送信パケットキューに置かれます。出力パケットハンドラーにも信号が送られます。</t>
+          <t pn="section-4.4.5-5" indent="0">別の「デーモン」プロセスが、各コネクションで送信されたがまだ確認応答されていない、すべてのユーザーの送信バッファーと再送可能な制御メッセージを監視します。これらのいずれかについてグローバルな再送タイムアウトを超えた場合、ユーザーに通知され、ユーザーはコネクションを継続するかクローズするかを選ぶことができます。コネクションの状態を確かめるために、QUERYパケットを送信することもあります[これにより、セクション4.3.3で説明したハーフオープンコネクションからの回復が容易になります]。</t>
+        </section>
+        <section anchor="user-call-processing" numbered="true" removeInRFC="false" toc="include" pn="section-4.4.6">
+          <name slugifiedName="name-user-call-processing">ユーザー呼び出しの処理</name>
+          <dl pn="section-4.4.6-1" newline="true" spacing="normal" indent="3">
+            <dt pn="section-4.4.6-1.1">OPEN[図3.1を参照]</dt>
+            <dd pn="section-4.4.6-1.2">
+              <ol type="%d." pn="section-4.4.6-1.2.1" spacing="normal" indent="adaptive" start="1">
+                <li pn="section-4.4.6-1.2.1.1">
+                  <t pn="section-4.4.6-1.2.1.1.1" indent="0">呼び出し元のプロセスが指定されたローカルソケットを所有していなければ、&lt;type 1&gt;&lt;ELP 1 "connection illegal for this process"&gt;で戻ります。</t>
+                </li>
+                <li pn="section-4.4.6-1.2.1.2">
+                  <t pn="section-4.4.6-1.2.1.2.1" indent="0">外部ソケットが指定されていなければ、新しいTCBを作成し、既存のTCBのリストに追加します。新しいローカルコネクション名を選び、&lt;type 1&gt;&lt;OLP 0 "success"&gt;とともにそれを返します。TCBのための空きがなければ、&lt;type 1&gt;&lt;ELT 4 "No room for TCB"&gt;で応答します。</t>
+                </li>
+                <li pn="section-4.4.6-1.2.1.3">
+                  <t pn="section-4.4.6-1.2.1.3.1" indent="0">外部ソケットが指定されていれば、同じ&lt;local socket, foreign socket&gt;の組を持つ（つまり同じコネクションの）既存のTCBがないことを検証し、あれば&lt;type 1&gt;&lt;ELP 6 "connection already open"&gt;を返します。TCBの空間がなければ（2）と同様に戻り、そうでなければTCBを作成してほかのTCBとリンクし、成功のイベントコードとともにローカルコネクション名を返します。</t>
+                </li>
+              </ol>
+              <t pn="section-4.4.6-1.2.2" indent="0">注：TCBを作成した場合は、必ずタイムアウトのパラメーターをTCBにコピーし、外部ソケットが指定されていれば「U」ビットを0に設定し、そうでなければUを1に設定してください（外部ソケットが未指定であることを示すため）。</t>
+            </dd>
+            <dt pn="section-4.4.6-1.3">SEND[図3.2を参照]</dt>
+            <dd pn="section-4.4.6-1.4">
+              <ol type="%d." pn="section-4.4.6-1.4.1" spacing="normal" indent="adaptive" start="1">
+                <li pn="section-4.4.6-1.4.1.1">
+                  <t pn="section-4.4.6-1.4.1.1.1" indent="0">指定されたローカルコネクション名を持つTCBを探します。見つからなければ、&lt;type 10&gt;&lt;ELP 3 "connection not open"&gt;を返します</t>
+                </li>
+                <li pn="section-4.4.6-1.4.1.2">
+                  <t pn="section-4.4.6-1.4.1.2.1" indent="0">TCBが見つかったら、外部ソケットの指定を確認します。設定されていなければ（つまりTCBでU = 1であれば）、&lt;type 10&gt;&lt;ELT 5 "foreign socket unspecified"&gt;を返します。コネクションが「クローズ中」の状態（つまり状態5または6）にあれば、&lt;type 3&gt;&lt;ELP 12 "connection closing"&gt;を返し、バッファーを処理しません。</t>
+                </li>
+                <li pn="section-4.4.6-1.4.1.3">
+                  <t pn="section-4.4.6-1.4.1.3.1" indent="0">バッファーを送信バッファーキューに置き、行うべき作業があることをパケタイザーに通知します。</t>
+                </li>
+              </ol>
+            </dd>
+            <dt pn="section-4.4.6-1.5">INTERRUPT[図3.3を参照]</dt>
+            <dd pn="section-4.4.6-1.6">
+              <ol type="%d." pn="section-4.4.6-1.6.1" spacing="normal" indent="adaptive" start="1">
+                <li pn="section-4.4.6-1.6.1.1">
+                  <t pn="section-4.4.6-1.6.1.1.1" indent="0">参照されたコネクションが存在することを検証し、必要に応じて、&lt;type 3&gt;&lt;ELP 3 "connection not open"&gt;または&lt;type 3&gt;&lt;ELT 5 "foreign socket unspecified"&gt;という形式のエラーメッセージを送出します。ローカルコネクションが、割り込みを行うプロセスからアクセスできないコネクションを参照している場合は、&lt;type 3&gt;&lt;ELP 1 "connection illegal for this process"&gt;を送信します。</t>
+                </li>
+                <li pn="section-4.4.6-1.6.1.2">
+                  <t pn="section-4.4.6-1.6.1.2.1" indent="0">コネクションが「クローズ中」の状態（つまり状態5または6）にあれば、&lt;type 3&gt;&lt;ELT 12 "connection closing"&gt;を返し、宛先にINTパケットを送信しません。</t>
+                </li>
+                <li pn="section-4.4.6-1.6.1.3">
+                  <t pn="section-4.4.6-1.6.1.3.1" indent="0">保留中のSENDバッファーはすべて&lt;type 10&gt;&lt;ELP 10 "buffer flushed due to interrupt"&gt;とともに返すべきです。INTパケットを作成して出力パケットキューに置き、出力パケットハンドラーに信号を送るべきです。</t>
+                </li>
+              </ol>
+            </dd>
+            <dt pn="section-4.4.6-1.7">RECEIVE[図3.4を参照]</dt>
+            <dd pn="section-4.4.6-1.8">
+              <ol type="%d." pn="section-4.4.6-1.8.1" spacing="normal" indent="adaptive" start="1">
+                <li pn="section-4.4.6-1.8.1.1">
+                  <t pn="section-4.4.6-1.8.1.1.1" indent="0">呼び出し元が参照されたローカルコネクション名にアクセスできなければ、&lt;type 20&gt;&lt;ELP 1 "connection illegal for this process"&gt;を返します。また、コネクションがオープンしていなければ、&lt;type 20&gt;&lt;ELP 3 "connection not open"&gt;を返します。コネクションがクローズ中の状態にある（たとえば、FINを受信したか、ユーザーのCLOSEを処理中である）場合は、&lt;type 20&gt;&lt;ELP 12 "connection closing"&gt;を返します。</t>
+                </li>
+                <li pn="section-4.4.6-1.8.1.2">
+                  <t pn="section-4.4.6-1.8.1.2.1" indent="0">そうでなければ、バッファーを受信バッファーキューに置き、バッファー空間が利用可能であることをリアセンブラーに通知します。</t>
+                </li>
+              </ol>
+            </dd>
+            <dt pn="section-4.4.6-1.9">CLOSE[図3.5を参照]</dt>
+            <dd pn="section-4.4.6-1.10">
+              <ol type="%d." pn="section-4.4.6-1.10.1" spacing="normal" indent="adaptive" start="1">
+                <li pn="section-4.4.6-1.10.1.1">
+                  <t pn="section-4.4.6-1.10.1.1.1" indent="0">呼び出し元がコネクションにアクセスできなければ、&lt;type 2&gt;&lt;ELP 1 "connection illegal for this process"&gt;を返します。そのようなコネクションがなければ、&lt;type 2&gt;&lt;ELP 3 "connection not open"&gt;で応答します。</t>
+                </li>
+                <li pn="section-4.4.6-1.10.1.2">
+                  <t pn="section-4.4.6-1.10.1.2.1" indent="0">Rビットが0であれば（つまり、コネクションが状態1または2にあれば）、単にTCBを削除します。</t>
+                </li>
+                <li pn="section-4.4.6-1.10.1.3">
+                  <t pn="section-4.4.6-1.10.1.3.1" indent="0">Rビットがセットされていて、Fビットもセットされていれば、TCBを削除します。</t>
+                </li>
+                <li pn="section-4.4.6-1.10.1.4">
+                  <t pn="section-4.4.6-1.10.1.4.1" indent="0">そうではなく、Rビットはセットされているが、Fが0である（つまり状態3または4である）場合は、すべてのバッファーを&lt;type x&gt;&lt;ELP 12 "connection closing"&gt;とともにユーザーに返し、このコネクションのすべての出力パケットキューと入力パケットキューを空にし、FINパケットを作成し、出力パケットハンドラーに信号を送ります。この動作を示すために、CビットとFビットをセットします。</t>
+                </li>
+              </ol>
+            </dd>
+            <dt pn="section-4.4.6-1.11">STATUS[図3.6を参照]</dt>
+            <dd pn="section-4.4.6-1.12">
+              <ol type="%d." pn="section-4.4.6-1.12.1" spacing="normal" indent="adaptive" start="1">
+                <li pn="section-4.4.6-1.12.1.1">
+                  <t pn="section-4.4.6-1.12.1.1.1" indent="0">呼び出し元がそのコネクションにアクセスすることが不正であれば、&lt;type 30&gt;&lt;ELP 1 "connection illegal for this process"&gt;を送信します。</t>
+                </li>
+                <li pn="section-4.4.6-1.12.1.2">
+                  <t pn="section-4.4.6-1.12.1.2.1" indent="0">コネクションが存在しなければ、&lt;type 30&gt;&lt;ELP 3 "connection not open"&gt;を返します。</t>
+                </li>
+                <li pn="section-4.4.6-1.12.1.3">
+                  <t pn="section-4.4.6-1.12.1.3.1" indent="0">そうでなければ、TCBからステータス情報を設定し、&lt;type 30&gt;&lt;O-T 0 "status data..."&gt;によってそれを返します。</t>
+                </li>
+              </ol>
+            </dd>
+          </dl>
+        </section>
+        <section anchor="network-control-processing" numbered="true" removeInRFC="false" toc="include" pn="section-4.4.7">
+          <name slugifiedName="name-network-control-processing">ネットワーク制御の処理</name>
+          <t pn="section-4.4.7-1" indent="0">入力パケットハンドラーは、ヘッダーを調べて、制御情報やエラーコードがあるかどうかを確認します。さまざまな特殊機能コードに対してとる動作は実装に依存することが多いので議論しませんが、コネクションの状態に影響するものについては説明します。IPCによる最初の選別[セクション4.4.2と図2.2を参照]の後、制御パケットとエラーパケットは図4.1～4.7に示すように処理されます。[ACKとデータの処理はIPC内で行われます。]</t>
+        </section>
+        <section anchor="tcp-error-handling" numbered="true" removeInRFC="false" toc="include" pn="section-4.4.8">
+          <name slugifiedName="name-tcp-error-handling">TCPのエラー処理</name>
+          <t pn="section-4.4.8-1" indent="0">エラーメッセージはCD=001を持ち、ユーザーデータを運びません。エラーに応じて、0個以上のオクテットのエラー情報がパケットのテキストフィールドで運ばれます。このデータの長さは、ゲートウェイでのフラグメント化のしきい値（おそらくデータとヘッダーで512ビット）を下回るように制限されていると明示的に想定します。エラーは一般に特定のコネクションを参照するので、ここでは送信元と宛先のソケット識別子が意味を持ちます。エラーパケットのACKフィールドには、エラーを引き起こしたパケットのシーケンス番号が含まれ、ACKビットはオフです。[RESETとSTATUSの特殊機能も、ACKフィールドを同じように使用することがあります。]これにより、エラーメッセージの受信者は、どのパケットがエラーを引き起こしたかを判断できます。エラーパケットは確認応答も再送もされません。</t>
+        </section>
+      </section>
+      <section anchor="buffer-and-window-allocation" numbered="true" removeInRFC="false" toc="include" pn="section-4.5">
+        <name slugifiedName="name-buffer-and-window-allocation">バッファーとウィンドウの割り当て</name>
+        <section anchor="introduction-4" numbered="true" removeInRFC="false" toc="include" pn="section-4.5.1">
+          <name slugifiedName="name-introduction-4">はじめに</name>
+          <t pn="section-4.5.1-1" indent="0">TCPは、2つの主な目的のために、コネクションでのバッファーとウィンドウの割り当てを管理します。すなわち、限られたTCPのバッファー空間をすべてのコネクションの間で公平に共有すること（多重化機能）と、受信者があふれてしまわないようにパケットの送信の試みを制限すること（フロー制御機能）です。ウィンドウのメカニズムの動作と利点についてさらに詳しくは、CEKA74を参照してください。</t>
+          <t pn="section-4.5.1-2" indent="0">優れた割り当て方式は、TCPの設計において最も難しい問題の1つであり、効率的で効果的なアルゴリズムを開発するには多くの実験を行わなければなりません。したがって、以下の提案は単なる初期の考えにすぎません。結果を比較し、よりよい方式を開発できることを期待して、さまざまな実装が推奨されます。</t>
+          <t pn="section-4.5.1-3" indent="0">後のセクションで議論する測定のいくつかは、割り当てメカニズムの性能についての情報を提供することを目的としています。これは、重要なパラメーターを決定し、代替の方式を評価するのに役立つはずです。</t>
+        </section>
+        <section anchor="the-send-side" numbered="true" removeInRFC="false" toc="include" pn="section-4.5.2">
+          <name slugifiedName="name-the-send-side">送信側</name>
+          <t pn="section-4.5.2-1" indent="0">ウィンドウは受信者によって決定されます。現在、送信者はSENDウィンドウのサイズを制御できず、ウィンドウの右端を超えて送信することは決してありません。送信者が、どれだけかを指定せずに、ウィンドウサイズを増やす（INCREASE）か減らす（DECREASE）よう受信者にリクエストできるように、特殊機能コードをさらに2つ規定する可能性もあります。もちろん、受信者はこのリクエストを満たす必要はありません。</t>
+          <t pn="section-4.5.2-2" indent="0">出ていくパケットのためのバッファーは、TCPのバッファープールから割り当てなければなりません。TCPはウィンドウ全体に相当するバッファーを割り当てたがらないかもしれないので、コネクションのバッファー空間はウィンドウが許すよりも小さいことがあります。受信者は、レターの各部分がユーザーのバッファーに置かれるにつれてそれをACKし、それによってウィンドウを進めてレターの残りのためのバッファーを解放するので、1つのレターに対してバッファー空間やウィンドウ空間が不十分であっても、デッドロックは起こりえません。</t>
+          <t pn="section-4.5.2-3" indent="0">ユーザーが送信した実際のレターからパケットを再構築することができるので、TCPが出ていくパケットを、それらに対する確認応答を受信するまでバッファーに保持しておくことは必須ではありません。</t>
+          <t pn="section-4.5.2-4" indent="0">しかし、再送と処理の効率という目的のためには、そうすることは非常に便利です。</t>
+        </section>
+        <section anchor="the-receive-side" numbered="true" removeInRFC="false" toc="include" pn="section-4.5.3">
+          <name slugifiedName="name-the-receive-side">受信側</name>
+          <t pn="section-4.5.3-1" indent="0">受信側では、バッファリングについて2つの要件があります：</t>
+          <dl pn="section-4.5.3-2" newline="true" spacing="normal" indent="3">
+            <dt pn="section-4.5.3-2.1">（1）速度の不一致：</dt>
+            <dd pn="section-4.5.3-2.2">
+              <t pn="section-4.5.3-2.2.1" indent="0">送信者がデータを生成する速度が、受信者がそれを消費する速度よりもはるかに速いか、はるかに遅い場合は、受信者をほぼ最大の動作速度に保つのに、バッファリングはほとんど必要ありません。単純な待ち行列の分析によれば、生成と消費（到着とサービス）の速度が同程度の大きさである場合は、確率的またはバースト的な到着の影響を減らし、受信者を忙しく保つために、より多くのバッファリングが必要になります。</t>
+            </dd>
+            <dt pn="section-4.5.3-2.3">（2）無秩序な到着：</dt>
+            <dd pn="section-4.5.3-2.4">
+              <t pn="section-4.5.3-2.4.1" indent="0">パケットが順序どおりでなく到着した場合、パケット（またはレター）が順序どおりに配送されるように、欠けているパケットが到着するまでそれらをバッファーに保持しなければなりません。私たちは、そうせざるをえない場合を除いて、それらを破棄するという考え方は支持しません。さもなければ、実効帯域幅が低くなることがあります。経路長、パケットサイズ、トラフィックの量、経路制御、タイムアウト、ウィンドウサイズ、その他の要因が、パケットの順序がどの程度狂うかに影響します。これは主要な調査領域になると予想されます。</t>
+            </dd>
+          </dl>
+          <t pn="section-4.5.3-3" indent="0">適切なウィンドウを選ぶための考慮事項は次のとおりです：</t>
+          <t pn="section-4.5.3-4" indent="0">受信者が送信者の再送タイムアウトを知っており、また受信者の受け入れ速度が「U」ビット／秒、ウィンドウサイズが「W」ビットであるとします。回線のエラーやほかのトラフィックを無視すると、送信者は、W/Kと最大回線速度の間の速度で送信します（送信者は、タイムアウト期間ごとにウィンドウ1つ分のデータを送信できます）。</t>
+          <t pn="section-4.5.3-5" indent="0">W/KがUより大きい場合、その差は再送であるに違いなく、これは望ましくないので、W'/KがほぼUに等しくなるように、ウィンドウをW'に減らすべきです。これは、伝送チャネルの帯域幅全体が使用されていないことを意味するかもしれませんが、それは受信者がデータを受け入れている最も速い速度であり、回線容量はほかのユーザーのために空いています。これは、送信者と受信者の速度がほぼ等しく、そのためにより多くのバッファリングが必要になる場合とまったく同じです。このように、回線の利用率と再送をバッファリングとトレードオフできることがわかります。</t>
+          <t pn="section-4.5.3-6" indent="0">受信者がデータを十分速く受け入れない（十分なRECEIVEを行わない）場合、受け入れられていないデータはACKされないので、送信者は再送を続けるかもしれません。この場合、受信者は、送信者を「絞り」、無駄な再送を抑制するために、ウィンドウサイズを減らすべきです。</t>
+          <dl pn="section-4.5.3-7" newline="true" spacing="normal" indent="3">
+            <dt pn="section-4.5.3-7.1">受信者のウィンドウ制御：</dt>
+            <dd pn="section-4.5.3-7.2">
+              <t pn="section-4.5.3-7.2.1" indent="0">受信側のユーザーがデータを受け入れていない場合、ウィンドウはゼロに減らすべきです。特に、あるコネクションのためのTCPの到着パケットバッファーがすべて受信したパケットで埋まっている場合は、ユーザーがいくつかのパケットを受け入れるまで再送を防ぐために、ウィンドウはゼロにならなければなりません。</t>
+              <t pn="section-4.5.3-7.2.2" indent="0">短期のフロー制御：</t>
+              <artwork pn="section-4.5.3-7.2.3" name="" type="" align="left" alt="">
+Let F = the number of user receive buffers filled
+
+   B = the total user receive buffers
+
+   W = the long-term or nominal window size
+
+   W' = the window size returned to the sender
+</artwork>
+              <t pn="section-4.5.3-7.2.4" indent="0">とすると、W'の値として次が考えられます</t>
+              <artwork pn="section-4.5.3-7.2.5" name="" type="" align="left" alt="">
+W' = W*[1-F/B]**a
+</artwork>
+              <t pn="section-4.5.3-7.2.6" indent="0">バッファーが尽きるにつれてウィンドウをより速く閉じるために、「a」の値は1より大きくすべきです。滑らかな制御を得るために、実際に使用するW'とFの値は、最近の値の平均であってもよいでしょう。W'は絶えず再計算される一方で、W'の上限を設定するWの値は、ほかの要因に応じてゆっくりとしか変化しないことに注意してください。</t>
+              <t pn="section-4.5.3-7.2.7" indent="0">遅延の大きいチャネルで良好なスループットを可能にするために、Wの値は大きくても構いません（シーケンス番号空間の半分まで）。いずれにせよ、送信者はW分のバッファー空間を割り当てる必要はありません。流量の要件に合わせたWの長期的な変動は、別の問題かもしれません</t>
+            </dd>
+          </dl>
+          <t pn="section-4.5.3-8" indent="0">このフロー制御の短期的なメカニズムでは、両端の2つのTCPにいくらかのバッファリングを（それらが望む量だけ）行わせ、残りはデータが作成される送信側のユーザープロセスで行わせます。したがって、バースト的なトラフィックを平滑化するためのバッファリングのコストは、一部はTCPが、一部は送信側のユーザーが負担します。そのコストを通信サブネットが負担することはまったくありません。</t>
+        </section>
+      </section>
+    </section>
+    <section anchor="network-measurement-plans-for-tcp" numbered="true" removeInRFC="false" toc="include" pn="section-5">
+      <name slugifiedName="name-network-measurement-plans-for-tcp">TCPのネットワーク測定計画</name>
+      <section anchor="userlevel-diagnostics" numbered="true" removeInRFC="false" toc="include" pn="section-5.1">
+        <name slugifiedName="name-userlevel-diagnostics">ユーザーレベルの診断</name>
+        <t pn="section-5.1-1" indent="0">私たちは、あるTCPを動かして、さまざまなコネクションでのオープン、クローズ、送信といういくつかの状態を巡回させるプログラムを考えています。このプログラムは統計を収集し、全般的にTCPの機能仕様からの逸脱を検出しようとします。明らかに、このプログラムのコピーは、テスト対象のローカルのサイトと、認定されたTCPを持つどこかのサイトの両方に必要になるでしょう。したがって、このユーザーレベルの診断プログラムの仕様も作成しなければならないでしょう。</t>
+        <t pn="section-5.1-2" indent="0">マスターがスレーブにテストで何がうまくいっていないかを伝えられるように、このすべてにはマスター側とスレーブ側が必要です。</t>
+      </section>
+      <section anchor="single-connection-measurements" numbered="true" removeInRFC="false" toc="include" pn="section-5.2">
+        <name slugifiedName="name-single-connection-measurements">単一コネクションの測定</name>
+        <t pn="section-5.2-1" indent="0">ラウンドトリップ遅延時間</t>
+        <t pn="section-5.2-2" indent="0">TCPがパケットを送信した瞬間から、TCPがACKを受信した時点までの時間。</t>
+        <t pn="section-5.2-3" indent="0">ユーザーがSENDを発行した瞬間から、ユーザーが成功のリターンコードを得た時点までの時間。</t>
+        <t pn="section-5.2-4" indent="0">注：ラウンドトリップ時間のある集合と別の集合を区別するために、パケットサイズを使用すべきです。</t>
+        <t pn="section-5.2-5" indent="0">ネットワークの宛先、現在の構成、トラフィックの負荷も、考慮に入れなければならない重要な問題かもしれません。</t>
+        <t pn="section-5.2-6" indent="0">宛先のTCPがACKをキューに溜めておき、しばらくしてから単一のACKを送信すると決めた場合はどうでしょうか？　これはラウンドトリップの統計にどのように影響するでしょうか？</t>
+        <t pn="section-5.2-7" indent="0">順序どおりでない到着と、それらすべてに対するまとめたACKについてはどうでしょうか？</t>
+        <t pn="section-5.2-8" indent="0">ラウンドトリップ時間のヒストグラムには再送の時間が含まれるので、収集したデータの分析と評価においてそれを考慮に入れなければなりません。</t>
+        <t pn="section-5.2-9" indent="0">パケットサイズの統計</t>
+        <t pn="section-5.2-10" indent="0">全二重のコネクションの両方向におけるパケット長のヒストグラム。</t>
+        <t pn="section-5.2-11" indent="0">両方向におけるレターのサイズのヒストグラム。</t>
+        <t pn="section-5.2-12" indent="0">無秩序な到着の尺度</t>
+        <t pn="section-5.2-13" indent="0">到着したパケットの最初のオクテットからウィンドウの左端までの距離。この尺度のヒストグラムは、パケットの到着の順序の乱れ具合を把握する手がかりになります。順序どおりに到着するパケットでは0になります。</t>
+        <t pn="section-5.2-14" indent="0">再送のヒストグラム</t>
+        <t pn="section-5.2-15" indent="0">実効スループット</t>
+        <t pn="section-5.2-16" indent="0">これは、ウィンドウの左端が進む実効的な速度です。測定を行う時間間隔は、測定実験のパラメーターです。間隔が短いほど、測定値はバースト的になると予想されます。</t>
+        <t pn="section-5.2-17" indent="0">2つのウィンドウについて、送受信されたACKによってウィンドウの左端が移動する速度を観測することで、1つのTCPから両方向の実効データスループットを測定することができます。</t>
+        <t pn="section-5.2-18" indent="0">スループットはバッファーの割り当てとウィンドウサイズに大きく依存するので、これらの値も記録しなければなりません。固定したファイルの送信に対してウィンドウを変化させることは、ウィンドウサイズに対するスループットの感度を発見するよい方法かもしれません。</t>
+        <t pn="section-5.2-19" indent="0">出力の測定</t>
+        <t pn="section-5.2-20" indent="0">スループットの測定はデータだけを対象としますが、再送を含みます。出力の速度は送信されたすべてのオクテットを含むべきであり、再送のオーバーヘッドの尺度になります。出力の速度には、データだけでなく、パケット形式のオーバーヘッドのオクテットも含まれます。</t>
+        <t pn="section-5.2-21" indent="0">利用率</t>
+        <t pn="section-5.2-22" indent="0">実効スループットを出力の速度で割ったものは、通信コネクションの利用率の尺度になります。</t>
+        <t pn="section-5.2-23" indent="0">ウィンドウとバッファーの割り当ての測定</t>
+        <t pn="section-5.2-24" indent="0">未処理のレターのヒストグラム。TCPがユーザーからSENDを受け取った瞬間、または受信側のユーザー宛てのレターが到着した瞬間に測定します。</t>
+        <t pn="section-5.2-25" indent="0">ネットへパケットが出発するときにSEND側で使用中のバッファー、ユーザーバッファーにパケットが配送されるときにRECEIVE側で使用中のバッファー。</t>
+      </section>
+      <section anchor="multiconnection-measurements" numbered="true" removeInRFC="false" toc="include" pn="section-5.3">
+        <name slugifiedName="name-multiconnection-measurements">複数コネクションの測定</name>
+        <t pn="section-5.3-1" indent="0">ローカルのTCPに送られたユーザーコマンドの統計</t>
+        <t pn="section-5.3-2" indent="0">返されたエラーコードまたは成功コードの統計[エラーまたは返却レスポンスの種類ごとのヒストグラム]</t>
+        <t pn="section-5.3-3" indent="0">制御ビットの使用の統計</t>
+        <t pn="section-5.3-4" indent="0">TCPが送出したすべてのパケットにわたる各制御ビットのカウンターと、受け入れたパケットについての別のカウンター</t>
+        <t pn="section-5.3-5" indent="0">データを運ぶパケットの数</t>
+        <t pn="section-5.3-6" indent="0">データを持たないACKパケットの数</t>
+        <t pn="section-5.3-7" indent="0">ネットから受信したエラーパケットとネットへ送出したエラーパケットの、エラーのタイプコード別の分布</t>
+      </section>
+      <section anchor="measurement-implementation-philosophy" numbered="true" removeInRFC="false" toc="include" pn="section-5.4">
+        <name slugifiedName="name-measurement-implementation-philosophy">測定の実装の考え方</name>
+        <t pn="section-5.4-1" indent="0">私たちは、測定のプロセスを、TCPの内部で行われるが外部から制御可能なものとみなしています。TCPが所有するウェルノウンソケットを使用して、収集する1つ以上の測定クラスを選択する制御を受け付けることができます。データは、現在ARPANETのIMPで使用されている方法で、後で処理するためにデータを吸収する指定された外部ソケットに定期的に送信されます。データの構文解析と分析の作業を容易にするために、各測定クラスは独自のデータパケット形式を持ちます。</t>
+        <t pn="section-5.4-2" indent="0">TCPの測定制御へのアクセスは、少数の指定されたサイト[たとえばNMC、SU-DSL、BBN]に制限します。これは、部分的に指定された外部ソケット上に待ち受け中の制御コネクションを設定することで、容易に実現できます。</t>
+      </section>
+    </section>
+    <section anchor="schedule-of-implementation" numbered="true" removeInRFC="false" toc="include" pn="section-6">
+      <name slugifiedName="name-schedule-of-implementation">実装のスケジュール</name>
+    </section>
+    <section anchor="references" numbered="true" removeInRFC="false" toc="include" pn="section-7">
+      <name slugifiedName="name-references">参考文献</name>
+      <dl pn="section-7-1" newline="true" spacing="normal" indent="3">
+        <dt pn="section-7-1.1">1. CEKA74</dt>
+        <dd pn="section-7-1.2">
+          <t pn="section-7-1.2.1" indent="0">V. Cerf and R. Kahn, "A Protocol For Packet Network Intercommunication," IEEE Transactions on Communication, vol. C-2O, No. 5. May 1974, pp. 637-648.</t>
+        </dd>
+        <dt pn="section-7-1.3">2. CERF74</dt>
+        <dd pn="section-7-1.4">
+          <t pn="section-7-1.4.1" indent="0">V. Cerf, "An Assessment of ARPANET Protocols," in Proceedings of the Jerusalem Conference on Information Technology, July l974 [RFC#635, INWG Note # ***].</t>
+        </dd>
+        <dt pn="section-7-1.5">3.CESU74</dt>
+        <dd pn="section-7-1.6">
+          <t pn="section-7-1.6.1" indent="0">V. Cerf and C. Sunshine, "Protocols and Gateways for the Interconnection of Packet Switching Networks," Proc. of the Subconference on Computer Nets, Seventh Hawaii International Conference on Systems Science, January 1974.</t>
+        </dd>
+        <dt pn="section-7-1.7">4. HEKA70</dt>
+        <dd pn="section-7-1.8">
+          <t pn="section-7-1.8.1" indent="0">F. Heart, R.E. Kahn, et al, "The Interface Message Processor for the ARPA Computer Network," AFIPS 1970 SJCC Proceedings, vol. 36, Atlantic City, AFIPS Press, New Jersey, pp. 551-567.</t>
+        </dd>
+        <dt pn="section-7-1.9">5. POUZ74</dt>
+        <dd pn="section-7-1.10">
+          <t pn="section-7-1.10.1" indent="0">L. Pouzin, "CIGALE, the packet switching machine of the CYCLADES computer network," Proceedings of the IFIP74 Congress, Stockholm, Sweden.</t>
+        </dd>
+        <dt pn="section-7-1.11">6. ROWE74</dt>
+        <dd pn="section-7-1.12">
+          <t pn="section-7-1.12.1" indent="0">L. Roberts and B. Wessler, "Computer Network Development to achieve resource sharing," AFIPS 1970, SJCC Proceedings, vol. 36, Atlantic City, AFIPS Press, New Jersey, pp. 543-549.</t>
+        </dd>
+        <dt pn="section-7-1.13">7. POUZ73</dt>
+        <dd pn="section-7-1.14">
+          <t pn="section-7-1.14.1" indent="0">L. Pouzin, "Presentation and major design aspects of the CYCLADES Computer Network," Data Networks: Analysis and Design, Third Data Communications Symposium, St. Petersburg, Florida, November 1973, pp. 80-87.</t>
+        </dd>
+        <dt pn="section-7-1.15">8. SCWI71</dt>
+        <dd pn="section-7-1.16">
+          <t pn="section-7-1.16.1" indent="0">R. Scantlebury and P.T. Wilkinson, "The Design of a Switching System to allow remote Access to Computer Services by other computers and Terminal Devices," Second Symposium on Problems in the Optimization of Data Communication Systems Proceedings, Palo Alto, California, 0ctober 1971, pp. 160-167.</t>
+        </dd>
+        <dt pn="section-7-1.17">9. POST72</dt>
+        <dd pn="section-7-1.18">
+          <t pn="section-7-1.18.1" indent="0">J. Postel, "Official Initial Connection Protocol," Current Network Protocols, Network Information Center, Stanford Research Institute, Menlo Park, California. January 1972 (NIC 7101).</t>
+        </dd>
+        <dt pn="section-7-1.19">10. CACR70</dt>
+        <dd pn="section-7-1.20">
+          <t pn="section-7-1.20.1" indent="0">C.S. Carr, S.D. Crocker, and V.G. Cerf, "Host-Host Communication Protocol in the ARPA Network," AFIPS Conference Proceedings, vol. 36, 1970 SJCC, AFIPS Press, Montvale, N.J.</t>
+        </dd>
+        <dt pn="section-7-1.21">11. ZIEL74</dt>
+        <dd pn="section-7-1.22">
+          <t pn="section-7-1.22.1" indent="0">H. Zimmerman and M. Elie, "Transport Protocol. Standard Host-Host Protocol for heterogeneous computer networks," INWG#61, April 1974.</t>
+        </dd>
+        <dt pn="section-7-1.23">12. CRHE72</dt>
+        <dd pn="section-7-1.24">
+          <t pn="section-7-1.24.1" indent="0">S. D. Crocker, J. F. Heafner, R. M. Metcalfe and J. B. Postel, "Function-oriented protocols for the ARPA Computer Network," AFIPS Conference Proceedings, vol. 41, 1972 FJCC, AFIPS Press, Montvale, N.J.</t>
+        </dd>
+        <dt pn="section-7-1.25">13. DALA74</dt>
+        <dd pn="section-7-1.26">
+          <t pn="section-7-1.26.1" indent="0">Y. Dalal, "More on selecting sequence numbers," INWG Protocol Note #4, October 1974.</t>
+        </dd>
+        <dt pn="section-7-1.27">14. SUNS74</dt>
+        <dd pn="section-7-1.28">
+          <t pn="section-7-1.28.1" indent="0">C. Sunshine, "Issues in communication protocol design -- formal correctness." INWG Protocol Note #5, October 1974</t>
+        </dd>
+        <dt pn="section-7-1.29">BELS74</dt>
+        <dd pn="section-7-1.30">
+          <t pn="section-7-1.30.1" indent="0">D. Belsnes, "Note on single message communication," INWG Protocol Note #3. September 1974.</t>
+        </dd>
+        <dt pn="section-7-1.31">16. TOML74</dt>
+        <dd pn="section-7-1.32">
+          <t pn="section-7-1.32.1" indent="0">R. Tomlinson, "Selecting sequence numbers," INWG Protocol Note #2, September 1974.</t>
+        </dd>
+        <dt pn="section-7-1.33">17. SCHA74</dt>
+        <dd pn="section-7-1.34">
+          <t pn="section-7-1.34.1" indent="0">R. Schantz, "Reconnection Protocol", private communication; available from Schantz at BBN.</t>
+        </dd>
+        <dt pn="section-7-1.35">18. POUZ74A</dt>
+        <dd pn="section-7-1.36">
+          <t pn="section-7-1.36.1" indent="0">L. Pouzin, "A proposal for interconnecting packet switching networks, INWG Note #60, March 1974 [also submitted to EUROCOMP 74].</t>
+        </dd>
+        <dt pn="section-7-1.37">19. DLMG74</dt>
+        <dd pn="section-7-1.38">
+          <t pn="section-7-1.38.1" indent="0">D. Lloyd, M. Galland, and P. T. Kirstein, "Aims and objectives of internetwork experiments," to be published as an INWG Experiments Note.</t>
+        </dd>
+        <dt pn="section-7-1.39">20. MCKE73</dt>
+        <dd pn="section-7-1.40">
+          <t pn="section-7-1.40.1" indent="0">A. McKenzie, "Host-Host Protocol for the ARPANET," NIC # 8246, Stanford Research Institute [also in ARPANET Protocols Notebook NIC 7104].</t>
+        </dd>
+        <dt pn="section-7-1.41">21. BELS74A</dt>
+        <dd pn="section-7-1.42">
+          <t pn="section-7-1.42.1" indent="0">D. Belsnes, "Flow control in packet switching networks," INWG Note #63, October 1974.</t>
+        </dd>
+      </dl>
+      <artwork pn="section-7-2" name="" type="" align="left" alt="">
+FIGURE 1: TCB Major States
+
+                              0-no TCB
+      \____________________________________________________________/
+                       OPEN    |    A   CLOSE           CLOSE    A
+                    ---------- |    | ----------      ---------- |
+                    set up TCB |    | remove TCB      remove TCB |
+                               |    |                            |
+                               |    |       collision retry,     |
+        SYN arrives          __V____|__       SEND, INTER        |
+       -------------        / S1=0     \    ----------------     |
+       send SYN, ACK       |  S2=0 F=0  |       send SYN         |
+     ______________________|  R=0  C=0  |_____________________   |
+    |                      |  U=0/1     |                     |  |
+    |                      |            |   SYN arrives       |  |
+    |      error,timeout   |   1-OPEN   |   -----------       |  |
+    |      -------------    \__________/    collision;        |  |
+    |        clear TCB         A    A       set timeout       |  |
+    |     _____________________|    |_____________________    |  |
+  __V____|__                                             _|___V__|_
+ / S1=1     \                                           / S1=1     \
+|  S2=0 F=0  |                                         |  S2=0 F=0  |
+|  R=1  C=0  |                       SYN, ACK arrives  |  R=0  C=0  |
+|  U=0/1     |  ACK arrives          ----------------  |  U=0       |
+|            |  -----------              send ACK      |            |
+| 3-SYN rcvd |_________________       _________________| 2-SYN sent |
+ \__________/                  |     |                  \__________/
+    |                        __V_____V__
+    |                       / S1=1      \
+    |  CLOSE               |  S2=1 F=0   |
+    | --------             |  R=1  C=0   |     FIN arrives
+    | send FIN             |  U=0        | -------------------
+    |                      |             | tell user, send FIN
+    |      ________________|4-established|______________________
+    |     |    CLOSE        \___________/                       |
+    |     |   -------                                           |
+  __V_____V_  send FIN                                   _______V__
+ / S1=1     \                                           / S1=1     \
+| S2=0/1 F=1 |     timeout or                          |  S2=1 F=1  |
+|  R=1   C=1 | FIN, error, arrives            CLOSE    |  R=1  C=0  |
+|  U=0/1     | -------------------          ---------- |  U=0       |
+|            |     remove TCB               remove TCB |            |
+| 5-FIN wait |_____________________       _____________| 6-FIN rcvd |
+ \__________/                      |     |              \__________/
+                                   |     |
+       ____________________________V_____V_______________________
+      /                                                          \
+                                  0-no TCB
+</artwork>
+      <artwork pn="section-7-3" name="" type="" align="left" alt="">
+FIGURE 2.1: Structure of the TCP
+
+
+
+
+      |       _____________            _______________       |
+      |      |             |          |               |      |
+      |      |             |          | INPUT PACKET  |&lt;----&gt;|
+      |      | REASSEMBLER |          |    HANDLER    |      |
+      |      |_____________|          |_______________|      |
+      |             |_______________          |              |
+      |                             |         |              |
+      |       _________             |         |              |
+      |      |         |          __V_________V____          |  NETWORK
+      |&lt;=====| SYSTEM  |         |                 |         |    or
+      |      |  CALLS  |&lt;========|       TCB's     |&lt;========|   some
+USERS |=====&gt;|   or    |         |        and      |         |  NETWORK
+      |      |  USER   |========&gt;|ASSOCIATED QUEUES|========&gt;| INTERFACE
+      |&lt;----&gt;|INTERFACE|         |_________________|         |  PROGRAM
+      |      |_________|            A         A              |
+      |                             |         |              |
+      |               ______________|         |              |
+      |       _______|_____            _______|_______       |
+      |      |             |          |               |      |
+      |      | PACKETIZER  |          | OUTPUT PACKET |      |
+      |      |             |          |    HANDLER    |&lt;----&gt;|
+      |      |_____________|          |_______________|      |
+      |                                                      |
+
+
+
+
+
+
+     =======&gt; Logical or physical flow of data (packets/letters)
+
+     -------&gt; "Interaction"
+
+     NOTE:    The signalling of processes by others is not shown
+</artwork>
+      <artwork pn="section-7-4" name="" type="" align="left" alt="">
+FIGURE 2.2a:                               ________
+Address Check                             / Begin  \
+                                          \________/
+                                               |
+                                              _V_
+                                           .'     '.
+                                         .' packet  '.
+                                       .'   foreign   '.
+                  ___________________.'  socket matches '.
+                 |                no  '.  a TCB local  .'
+                 |                      '.   socket  .'
+                 |                        '.   ?   .'
+                 |                          '.___.'
+                 |                             | yes
+                 |                            _V_
+                 |                         .'     '.
+                 |                       .' packet  '.           ___
+                 |                     .'local socket '.        /   \
+                 |                   .'  matches fully  '.____\| YES |
+                 |                    '. specified TCB .'     / \___/
+                 |                      '.fgn socket .'
+                 |                        '.   ?   .'
+                _V_                         '.___.'
+             .'     '.                         | no
+           .'   SYN,  '.                      _V_
+         .'FIN,INT,DSN, '.                 .'     '.
+  _____.'or text length&gt;0 './_____       .' matches '.
+ |  no  '.   or QUERY    .' \     |    .'partly spec. '.
+ |        '.           .'         |___.'  or unspec. TCB '.
+ |          '.   ?   .'            no  '.     foreign   .'
+ |            '.___.'                  '.   socket  .'
+ |               | yes                   '.   ?   .'
+ |     __________V_________                 '.___.'
+ |    |                    |                   | yes
+ |    |   Create error 7   |                  _V_
+ |    | packet. Signal OPH |               .'     '.
+ |    |____________________|             .' packet  '.
+ |               |               ______.' has SYN set '.
+ |           ____V____          |   no  '.           .'
+ |          |         |         |         '.   ?   .'
+ |_________\| discard |/________|          '.___.'
+           /|_________|\                      |
+                 |                           _V_
+                _V_                         /   \
+               /   \                       | YES |
+              | NO  |                       \___/
+               \___/
+</artwork>
+      <artwork pn="section-7-5" name="" type="" align="left" alt="">
+FIGURE 2.2b-1:                         _______
+Input Packet Handler                  / Begin \
+                                      \_______/
+                                          |
+ ________________________________________\|/_________________________
+|                              A         /|\                         |
+|                              |          |                          |
+|                              |         _V_                         |
+|                              |       .'   '.          _______      |
+|                              |     .' input '.       | go to |     |
+|                              |   .'  packet   '.____\| sleep |     |
+|                              |    '.available.'  no /|_______|     |
+|                              |      '.__?__.'                      |
+|                              |          | yes                      |
+|                              |         _V_                         |
+|                              |       .'   '.                       |
+|   .-&gt;SPECIAL FUNCT. Fig 4.7  |     .'address'.                     |
+|   | .-&gt;ERR Fig 4.5,4.6       |___.' check OK  '.                   |
+|   | | .-&gt;SYN Fig 4.1,4.2      no  '.    ?    .'                    |
+|   | | | .-&gt;INT Fig 4.3              '._____.'                      |
+|   | | | | .-&gt;FIN Fig 4.4                | yes              ________|_
+|   | | | | |                            _V_                | discard  |
+|  _|_|_|_|_|___________               .'   '.              |(or queue)|
+|  |                    |            .' error '.            |__________|
+|&lt;-| Control Processing |/_________.'or control '.                   A
+   |____________________|\     yes  '.    ?    .'                    |
+        |                             '._____.'                      |
+        | (INT with data)                 | no                       |
+        |                                 |                          |
+        V                                _V_                         |
+      to "X"                           .'   '.              .        |
+  in Fig 2.2b-2                      .'(estab)'.          .' '.      |
+                              _____.' R=S1=S2=1 '.-----&gt;.'seq.#'.---&gt;|
+                             | yes  '.    ?    .'  no    '.OK .'  no |
+                             |        '._____.'            '.'       |
+                             |                              | yes    |
+                             |    _______________           |        |
+                             |   | Set S2=1, U=0 |          V        |
+                             |   | Notify user   |         .'.       |
+                             |&lt;--| with event 2  |       .'ACK'.     |
+                             |   | if U was 1    |&lt;-----'.  OK .'---&gt;'
+                             |   |_______________|  yes   '. .'   no
+                             |                              '
+                             V
+                           to "Y"
+                       in Fig 2.2b-2
+</artwork>
+      <artwork pn="section-7-6" name="" type="" align="left" alt="">
+FIGURE 2.2b-2: Input Packet Handler (continued)
+
+                            "Y"
+                             |
+           .'.              _V_
+         .'txt'.          .'   '.        ______________________________
+       .'lgth&gt;0 '.      .'within '.     |Use ACK to advance send window|
+,&lt;----'. or DSN  .'&lt;---'. window  .'---&gt;|Release ACK'ed packets from   |
+|  no   '.  ?  .'   no   '.  ?  .'  yes |retransmit or send queues. If |
+|         '._.'            '._.'        |any packet had EB bit set     |
+|           | yes                       |remove buffer from Packetized |
+|   ________V____________________       |buffer queue and inform user  |
+|  |Create ACK packet. Put on    |      |(success). Signal Packetizer. |
+|&lt;-|Send packet queue. Signal OPH|      |______________________________|
+|  |_____________________________|                      |
+|                                                       |
+|          _____________________________________________|
+|         |
+|         |
+|         |                      "X"
+|         |                       |
+|        _V_                     _V_              _____________________
+|      .'   '.                 .'TCB'.           |Put packet on        |
+|    .' text  '.   yes       .'Receive'.   yes   |Receive packet queue |
+|  .' length&gt;0  '.--------&gt;.'  buffer   '.------&gt;|in the right order.  |
+|   '. or DSN  .'   A       '.available.'        |Signal Reassembler.  |
+|     '.  ?  .'     |         '.  ?  .'          |_____________________|
+|       '._.'       |           '._.'                           |
+|         | no      |             | no                          |
+|         |         |            _V_                            |
+|________\|         |          .'   '.                          |
+         /|         |        .' seq # '.         ________       |
+          |         |      .' of packet '.  yes |Discard |      |
+          |         |     '.  highest so .'----&gt;|packet  |-----&gt;|
+          |         |       '.   far   .'       |________|      |
+          |         |         '.  ?  .'                         |
+          |         |           '._.'                           |
+          |         |             | no                          |
+          |         |      _______V______________               |
+          |         |     |Discard packet with   |              |
+          |         |_____|highest seq. no from  |              |
+          |               |Receive packet queue. |              |
+          |               |______________________|              |
+          |                                                     |
+          |_____________________________________________________|
+                                  |
+                                  V
+                      to "Begin" in Fig 2.2b-1
+</artwork>
+      <artwork pn="section-7-7" name="" type="" align="left" alt="">
+FIGURE 2.3-1: Reassembler
+
+       _______
+      / Begin \
+      \_______/
+          |
+          |
+          |&lt;----------------------------------------------.
+          |                      _____                    | yes
+    ______V_____               .'     '.                 _|_
+   |Get ready   |            .' Receive '.   yes       .'any'.
+   |for next TCB|---------&gt;.'Packet Queue '.--------&gt;.' more  '.
+   |____________|     A     '.  empty ?  .'     A     '.work?.'
+                      |       '._______.'       |       '._.'
+                      |            | no         |         | no
+   "R"------&gt;---------'          __V__          |     ____V____
+                               .' is  '.        |    |  Go to  |
+                             .' packet  '.      |    |  Sleep  |
+  .--&lt;----------------------'.DSN with no.'     |    |_________|
+  |                     yes   '. data? .'       |
+  |                             '.___.'         |
+  |                                | no         |
+  |                              __V__          |
+  |                            .'     '.        |
+  |                          .' Receive '.  yes |
+  |                        .'Buffer Queue '.---&gt;|
+  |                         '.  empty ?  .'     |
+  |  ________________         '._______.'       |
+  | |Copy from packet|             | no         |&lt;-------------"S"
+  | |to buffer until |           __V__          |
+  | |one is exhausted|         .'First'.        |
+  | |Update receive  | yes   .' packet  '.   no |
+  | |window.         |&lt;----.'matches Recv '.---&gt;'
+  | |________________|      '.left window.'
+  |         |                 '. edge ?.'
+  |       __V__                 '.___.'
+  |     .'Send '.
+  |   .' Packet  '.   yes  _____________________________
+  | .' Queue empty '.----&gt;|Create ACK packet containing |
+  |  '.     ?     .'      |new window. Signal OPH.      |
+  |    '._______.'        |_____________________________|
+  |      no |                            |
+  |         |                            |
+  |         '---------------------------&gt;|
+  |                                      |
+  V                                      V
+to "T"                                 to "U"
+in Fig 2.3-2                        in Fig 2.3-2
+</artwork>
+      <artwork pn="section-7-8" name="" type="" align="left" alt="">
+FIGURE 2.3-2:  Reassembler (continued)
+
+
+
+
+     "T"                                "U"
+      |                                  |
+      |                                  |           _____________
+   ___V____           ___              __V__        |Mark progress|
+  |process |  yes   .'   '.    yes   .'whole'.  no  |in packet.   |
+  |  DSN   |&lt;-----.'  DSN  '.&lt;-----.' packet  '.---&gt;|Return buffer|---&gt;.
+  |________|       '. set?.'        '.copied?.'     |to user.     |    |
+      |              '._.'            '.___.'       |_____________|    |
+      |                | no                                            |
+      '---------------&gt;|                                               |
+                       |                                               |
+                     __V__              __________________________     |
+                   .' EOL '.  yes      |Return buffer to user.    |    |
+                  '.  set? .'---------&gt;|Return packet to free     |---&gt;|
+                    '.___.'            |storage. Signal Packetizer|    |
+                    no |               |__________________________|    |
+                       |                   A                           |
+                     __V__                 |                           |
+                   .' full'.               |                           |
+                  '. buffer.'--------------'                           |
+                    '.___.'   yes                                      |
+                       | no                                            |
+                       |                                               |
+    ___________________V__________________                             |
+   |Mark progress in buffer. Return packet|                            |
+   |to free storage. Signal Packetizer.   |                   ,--------'
+   |______________________________________|                   |
+                       |                                      |
+                       |                                      |
+                       V                                      V
+              to "R" in Fig 2.3-1                    to "S" in Fig 2.3-1
+</artwork>
+      <artwork pn="section-7-9" name="" type="" align="left" alt="">
+FIGURE 2.4: Packetizer
+
+    _______               ________________________
+   / Begin \____________\| Get ready for next TCB |/___________________
+   \_______/            /|________________________|\                   |
+                                      |                                |
+                                    __V__               _____          |
+                                  .'Send '.           .' any '.        |
+                            no  .' Buffer  '.  yes  .'  more   '.  yes |
+                 .-------------'.   Queue   .'----&gt;'.   work    .'-----'
+                 |               '.empty? .'   A     '.   ?   .'
+     ____________V____________     '.___.'     |       '.___.'
+    |Pick packet size depend- |                |          | no
+,--&gt;|ing on send buffer, TCB  |                |    ______V______
+|   |buffer space, window, etc|                |   | go to sleep |
+|   |_________________________|                |   |_____________|
+|                |                             |
+|              __V__                           |
+|            .'Send '.                         |
+|          .' window  '.  no                   |
+|         '.has room ? .'---------------------&gt;|
+|           '._______.'                        |
+|                | yes                         |
+|              __V__                           |
+|            .' TCB '.                         |
+|          .' buffer  '.   no                  |
+|        .'space avail- '.---------------------'
+|         '.  able ?   .'                   A
+|           '._______.'                     |
+|                | yes                      |
+|   _____________V____________     _________|_______     ____________
+|  |Copy from Send buffer to  |   |Move buffer from |   |Set EOL bit |
+|  |packet until packet full. |   |Send queue to    |&lt;--|in packet   |
+|  |Put packet on Send packet |   |packetized queue |   |header      |
+|  |queue. Signal OPH.        |   |_________________|   |____________|
+|  |__________________________|             A                  A
+|                |                          | no               |
+|              __V__                      __|__                |
+|            .'whole'.                  .' EOL '.              |
+|          .'  Send   '.  yes         .' set in  '.  yes       |
+|         '.  buffer   .'-----------&gt;'.   Send    .'-----------'
+|           '.copied?.'                '.buffer?.'
+|             '.___.'                    '.___.'
+|                | no
+|   _____________V__________
+|  |Note in TCB where in    |
+ --|Send buffer we stopped. |
+   |________________________|
+</artwork>
+      <artwork pn="section-7-10" name="" type="" align="left" alt="">
+FIGURE 2.5a:
+Output Packet Handler
+                                        _______
+                                       / Begin \
+                                       \_______/
+                                           |
+                                           |&lt;--------------------------.
+                               ____________V___________                |
+                              | Get ready for next TCB |               |
+                              |________________________|               |
+                                      |                                |
+,------------------------------------&gt;|                                |
+|                                   __V__               _____          |
+|               _____             .'Send '.           .' any '.        |
+|        yes  .' ACK '.     no  .' Buffer  '.  yes  .'  more   '.  yes |
+|      .-----'.bit set.'&lt;------'.   Queue   .'----&gt;'.   work    .'-----'
+|      |       '.___.'           '.empty? .'    A    '.   ?   .'
+|      |       no |________        '.___.'      |      '.___.'
+|      |                   |__________          |         | no
+|  ____V__________________            |         |         |
+| |Put latest receive left|   ________v______   |   ______V______
+| |window edge in ACK.    |-&gt;|Transmit packet|  |  | go to sleep |
+| |_______________________|  |_______________|  |  |_____________|
+|                                     |         |
+|     ________________              __V__       |
+|    |Return packet to|           .'pckt '.     |_________________
+|    |buffer pool as  |    no   .'seq # to '.                     |
+|    |it has been     |&lt;------.'rgt of Send  '.                   |
+|    |ACKed           |        '.left window.'                    |
+|    |________________|          '.  edge .'                      |
+|             |                    '.___.'                        |
+|             |                       | yes                       |
+|             |        _______________V________________           |
+|             |       |Move packet to retransmit queue;|          |
+|             |       |set new retrans. time for it.   |          |
+|             |       |________________________________|          |
+|             |                       |                           |
+|             '----------------------&gt;|                           |
+|                                   __V__                         |
+|                            no   .'Time '.   yes                 |
+ -------------------------------.'to switch'.---------------------'
+                                 '.TCB's? .'
+                                   '.___.'
+</artwork>
+      <artwork pn="section-7-11" name="" type="" align="left" alt="">
+FIGURE 2.5b:
+Retransmit Process
+
+                                _______
+                               / Begin \
+                               \_______/
+                                   |
+                                   |&lt;----------------------------------.
+                       ____________V___________                        |
+                      | Get ready for next TCB |                       |
+                      |________________________|                       |
+                                   |                                   |
+ .--------------------------------&gt;|                                   |
+ |                               __V__                                 |
+ |                             .' Any '.                _____          |
+ |                           .'packet's '.            .' any '.        |
+ |                         .'retrans. time'.  no    .'  more   '.  yes |
+ |                        '. has occurred  .'-----&gt;'.   work    .'-----'
+ |                          '.  for this .'          '.   ?   .'
+ |                            '. TCB ? .'              '.___.'
+ |                              '.___.'                   |
+ |                                 | yes                  | no
+ |                                 |                ______V______
+ |                         ________V________       | go to sleep |
+ |                        |Move packet to   |      |_____________|
+ '------------------------|Send Packet      |
+                          |queue. Signal OPH|
+                          |_________________|
+</artwork>
+      <artwork pn="section-7-12" name="" type="" align="left" alt="">
+FIGURE 3.1:
+OPEN
+                                 _______
+                                / Begin \
+                                \_______/
+                                    |
+                                  __V__
+                                .'User '.          _______
+                              .'permitted'.   no  |       |
+                            .'  access to  '.----&gt;|error 1|------------.
+                             '.this local .'      |_______|            |
+                               '.socket?.'                             |
+                                 '.___.'                               |
+                                    | yes                              |
+                                  __V__                                |
+                                .' fgn '.                              |
+                         yes  .' socket  '.  no                        |
+                       .-----'. specified .'----.                      |
+                       |       '.   ?   .'      |                      |
+                     __V__       '.___.'      __V__         _______    |
+   _______         .'conn-'.                .'space'.  no  |       |   |
+  |       |  yes .' ection  '.             '.for TCB.'----&gt;|error 4|--&gt;|
+,-|error 6|&lt;----'.  already  .'              '.___.'       |_______|   |
+| |_______|       '.exists?.'                   | yes                  |
+|                   '.___.'                     |                      |
+|                      | no                 ____V__________            |
+|   _______          __V__                 |Create TCB. Set|           |
+|  |       |   no  .'space'.               |S1=S2=R=F=C=1  |           |
+|&lt;-|error 4|&lt;-----'.for TCB.'              |Set U=1        |           |
+|  |_______|        '.___.'                |_______________|           |
+|                      | yes                       |                   |
+|                      |                           |                   |
+|             _________V__________                 |                   |
+|            |Create TCB. Set U=0 |                |                   |
+|            |Set S1=S2=R=F=C=1   |                |                   |
+|            |____________________|                |                   |
+|                      |                           |                   |
+|                      '-------------.-------------'                   |
+|                                    |                                 |
+|               _____________________V__________________               |
+|              |Return local connection name and Success|              |
+|              |________________________________________|              |
+|                                    |                                 |
+ -----------------------------------&gt;|&lt;--------------------------------'
+                                 ____V___
+                                / Return \
+                                \________/
+</artwork>
+      <artwork pn="section-7-13" name="" type="" align="left" alt="">
+FIGURE 3.2:
+SEND
+                   _______
+                  / Begin \
+                  \_______/
+                      |
+                    __V__
+                  .'conn-'.
+                .' ection  '.               _________
+              .'  legal for  '.  no        |         |
+             '. this process  .'----------&gt;| error 1 |-----------.
+               '.     ?     .'             |_________|           |
+                 '._______.'                                     |
+                      | yes                                      |
+                    __V__                                        |
+                  .'conn-'.                 _________            |
+                .' ection  '.   no         |         |           |
+              .'    open     '.-----------&gt;| error 3 |----------&gt;|
+               '.     ?     .'             |_________|           |
+                 '._______.'                                     |
+                      | yes                                      |
+                    __V__                                        |
+                  .' fgn '.                 _________            |
+                .' socket  '.  no          |         |           |
+               '. specified .'------------&gt;| error 5 |----------&gt;|
+                 '.(U=0)? .'               |_________|           |
+                   '.___.'                                       |
+                      | yes                                      |
+                    __V__                                        |
+                  .'conn-'.                 _________            |
+                .' ection  '.  yes         |         |           |
+               '. closing ? .'------------&gt;| error 12|----------&gt;|
+                 '.(F,C=1).'               |_________|           |
+                   '.___.'                                       |
+                      | no                                       |
+  ____________________V________________________________          |
+ |Put buffer on Send Buffer queue and signal Packetizer|         |
+ |_____________________________________________________|         |
+                      |                                          |
+                      |&lt;-----------------------------------------'
+                  ____V___
+                 / Return \
+                 \________/
+</artwork>
+      <artwork pn="section-7-14" name="" type="" align="left" alt="">
+FIGURE 3.3:
+INTERRUPT
+
+
+                   _______
+                  / Begin \
+                  \_______/
+                      |
+                      |
+                      V
+
+
+                Same as SEND
+
+
+                      |                                          |
+                      |                                          |
+  ____________________V_________________________                 |
+ |Return any pending Send buffers with code 10. |                |
+ |Create INT packet on outgoing packet queue.   |                |
+ |Signal Output Packet Handler.                 |                |
+ |______________________________________________|                |
+                      |                                          |
+                      |&lt;-----------------------------------------'
+                  ____V___
+                 / Return \
+                 \________/
+</artwork>
+      <artwork pn="section-7-15" name="" type="" align="left" alt="">
+FIGURE 3.4:
+RECEIVE
+                   _______
+                  / Begin \
+                  \_______/
+                      |
+                    __V__
+                  .'conn-'.
+                .' ection  '.               _________
+              .'  legal for  '.  no        |         |
+             '. this process  .'----------&gt;| error 1 |-----------.
+               '.     ?     .'             |_________|           |
+                 '._______.'                                     |
+                      | yes                                      |
+                     _V_                                         |
+                   .'   '.                                       |
+                 .'       '.                                     |
+               .'connection '.                                   |
+             .'     state     '.                                 |
+            :___________________:                   _________    |
+               |      |      |                     |         |   |
+           1-4 |  5,6 |    0 '--------------------&gt;| error 3 |--&gt;|
+               |      '---------------------.      |_________|   |
+     __________V__________                  |                    |
+    |Put buffer on Receive|                 |       _________    |
+    |Buffer queue. Signal |                 |      |         |   |
+    |Reassembler          |                 '-----&gt;| error 12|--&gt;|
+    |_____________________|                        |_________|   |
+               |                                                 |
+               |&lt;------------------------------------------------'
+           ____V___
+          / Return \
+          \________/
+</artwork>
+      <artwork pn="section-7-16" name="" type="" align="left" alt="">
+FIGURE 3.5:
+CLOSE
+                   _______
+                  / Begin \
+                  \_______/
+                      |
+                    __V__
+                  .'conn-'.
+                .' ection  '.               _________
+              .'  legal for  '.  no        |         |
+             '. this process  .'----------&gt;| error 1 |-----------.
+               '.     ?     .'             |_________|           |
+                 '._______.'                                     |
+                      | yes                                      |
+                     _V_                                         |
+                   .'   '.                                       |
+                 .'       '.                                     |
+               .'connection '.                                   |
+             .'     state     '.                                 |
+            :___________________:                   _________    |
+            5|   |3,4  |1,2,6  |0                  |         |   |
+             |   |     |       '------------------&gt;| error 3 |--&gt;|
+,------------'   |     '-------------------.       |_________|   |
+|  ______________V______________________   |                     |
+| |Return all buffers to user with error|  |     ___________     |
+| |12; clear all packet queues, create  |  |    |Remove TCB |    |
+| |FIN packet, signal Output Packet     |  '---&gt;|Return     |---&gt;|
+| |Handler, set C=F=1                   |       |Success    |    |
+| |_____________________________________|       |___________|    |
+|                      |                                         |
+ ---------------------&gt;|&lt;----------------------------------------'
+                   ____V___
+                  / Return \
+                  \________/
+</artwork>
+      <artwork pn="section-7-17" name="" type="" align="left" alt="">
+FIGURE 3.6:
+STATUS
+                   _______
+                  / Begin \
+                  \_______/
+                      |
+                    __V__
+                  .'conn-'.
+                .' ection  '.               _________
+              .'  legal for  '.  no        |         |
+             '. this process  .'----------&gt;| error 1 |-----------.
+               '.     ?     .'             |_________|           |
+                 '._______.'                                     |
+                      | yes                                      |
+                    __V__                   __________           |
+                  .'conn-'.                |Return    |          |
+                .' ection  '.  no          |state=0 or|          |
+               '.   open ?  .'------------&gt;|error 3   |---------&gt;|
+                 '._______.'               |__________|          |
+                      | yes                                      |
+           ___________V___________                               |
+          |Fill in reply from TCB.|                              |
+          |Return Success to user.|                              |
+          |_______________________|                              |
+                      |                                          |
+                      |&lt;-----------------------------------------'
+                  ____V___
+                 / Return \
+                 \________/
+</artwork>
+      <artwork pn="section-7-18" name="" type="" align="left" alt="">
+FIGURE 4.1:
+SYN (no ACK)
+                              _______
+                             / Begin \
+                             \_______/
+                                 |
+                                _V_
+                              .'   '.
+                            .'       '.
+                          .' S1, S2, R '.
+                        .'       ?       '.
+                       :___________________: 1,1,1        _________
+ __________             |     |     |     | (states 4-6) |         |
+|Treat as a|      1,0,1 |     |     |     '-------------&gt;| error 6 |--&gt;.
+|duplicate.|&lt;-----------'     |     |                    |_________|   |
+|Retransmit|                  |     | 1.0,0                            |
+|SYN, ACK  |            0,0,0 |     | (Syn sent)   ________________    |
+|__________|      (listening) |     '------------&gt;|Collision: Clear|   |
+     |                        |                   |S1, set timeout,|   |
+     |   _____________________V________________   |remove SYN from |--&gt;|
+     |  |Set R=S1=1. If U=1 set foreign socket |  |retransmit queue|   |
+     |  |in TCB to match packet local socket.  |  |________________|   |
+     |  |Send SYN, ACK. Signal OPH. Fill in TCB|                       |
+     |  |with send window, receive sequence #. |                       |
+     |  |______________________________________|                       |
+     |                        |                                        |
+     |                        |                                        |
+     '-----------------------&gt;|&lt;---------------------------------------'
+                           ___V__
+                          / Done \
+                          \______/
+</artwork>
+      <artwork pn="section-7-19" name="" type="" align="left" alt="">
+FIGURE 4.2:
+SYN,ACK
+
+                        _______
+                       / Begin \
+                       \_______/
+                           |
+                         __V__
+                       .'     '.
+                     .' State 2 '.  no
+                    '.S1=1;S2=R=0.'----------------.
+                      '.   ?   .'                  |
+                        '.___.'                    |
+                           | yes                   |
+                         __V__              _______V______
+                       .' ACK '.   no      |              |
+                     .' correct '.--------&gt;| send error 6 |
+                      '.   ?   .'          |______________|
+                        '.___.'                    |
+                           | yes                   |
+                  _________V_________              |
+                 |Set S2=R=1. Process|             |
+                 |ACK. Send ACK.     |             |
+                 |___________________|             |
+                           |                       |
+                           |&lt;----------------------'
+                        ___V__
+                       / Done \
+                       \______/
+</artwork>
+      <artwork pn="section-7-20" name="" type="" align="left" alt="">
+FIGURE 4.3:
+INT (from net)
+                   _______       ____________
+                  / Begin \____\|Process ACK |
+                  \_______/    /|(may set S2)|------.
+                                |____________|      |
+                                                    |
+                                                  __V__
+                        ____________            .' in  '.
+                       | Discard    |     no  .' state 4 '.
+              .&lt;-------| (or queue) |&lt;-------'. S1=S2=R=1 .'
+              |        |____________|          '. F=0 ? .'
+              |                                  '.___.'
+              |                                     | yes
+              |                                   __V__
+              |         ____________            .'     '.
+              |        | ACK and    |     no  .' within  '.
+              |&lt;-------| discard    |&lt;-------'.  window   .'
+              |        |____________|          '.   ?   .'
+              |                                  '.___.'
+              |                                     | yes
+              |         ____________________________V_______________
+              |        |Move Receive Left window edge to sequence   |
+              |        |number of INT. Return event 10 with any     |
+              |        |pending Receive buffers. Ruturn event 11 to |
+              |        |user. Send ACK for INT.                     |
+              |        |____________________________________________|
+              |                                     |
+              |                                   __V__
+              |                 see       yes   .'data '.
+              |              Figure&lt;----------.' in this '.
+              |                 2.2            '.packet?.'
+              |                                  '.___.'
+              |                                     | no
+              '------------------------------------&gt;|
+                                                 ___V__
+                                                / Done \
+                                                \______/
+</artwork>
+      <artwork pn="section-7-21" name="" type="" align="left" alt="">
+FIGURE 4.4:
+FIN
+                 _______       ____________
+                / Begin \____\|Process ACK |
+                \_______/    /|(may set S2)|------.
+                              |____________|      |
+                                                  |
+                                                __V__
+                                              .'     '.
+                                        no  .'S1=S2=R=1'.
+                            .--------------'.  (estab-  .'
+                            |                '.lished).'
+                            |                  '.___.'
+                            |                     | yes
+                            |                   __V__
+                      ______V_____            .'     '.
+                     |            |     no  .' within  '.
+   .-----------------| discard    |&lt;-------'.  window   .'
+   |                 |____________|          '.   ?   .'
+   |                                           '.___.'
+   |                                              | yes
+   |                                            __V__
+   |                             (state 4) 0  .'F bit'.  1 (state 5)
+   |                            .------------'. value .'------------.
+   |                            |              '.___.'              |
+   |   _________________________V________                           |
+   |  |Return all user buffers (event 12)|     _____________________V__
+   |  |Clear all packet queues. Send FIN |    |Return success to User's|
+   |  |packet. Set F=1. Inform user      |    |CLOSE.  Remove TCB.     |
+   |  |"connection closing" (event 12)   |    |________________________|
+   |  |__________________________________|                 |
+   |                  |                                    |
+   '-----------------&gt;|&lt;-----------------------------------'
+                   ___V__
+                  / Done \
+                  \______/
+</artwork>
+      <artwork pn="section-7-22" name="" type="" align="left" alt="">
+FIGURE 4.5:
+Error 6 (bad SYN)
+
+
+                _______
+               / Begin \
+               \_______/
+                   |
+                   |
+                 __V__
+               .'     '.
+             .'refers to'.
+           .'current pckt?'.                      _________
+         .'(ACK matches seq '.  no               |         |
+        '.  # of packet on   .'-----------------&gt;| discard |-----------.
+          '.retrans or send.'                    |_________|           |
+            '.  queues?) .'                                            |
+              '._______.'                                              |
+                   | yes                                               |
+                   |                                                   |
+                  _V_                                                  |
+                .'   '.   1 (state 3)                                  |
+              .' value '.--------------------------------.             |
+               '. of R.'  bad SYN,ACK                    |             |
+                 '._.'                                   |             |
+                   |                                     |             |
+                   | 0 (state 2)                         |             |
+                   | bad SYN                             |             |
+ __________________V__________________            _______V______       |
+|Other side is established. Send RESET|          |Clear S1, R   |      |
+|(put error packet's seq. # in ACK    |          |Remove SYN,ACK|      |
+|field. Return all user buffers with  |          |from retrans  |      |
+|code 14. Inform user with event 14   |          |queue.        |      |
+|_____________________________________|          |______________|      |
+                   |                                     |             |
+                   |                                     V             |
+                   |&lt;--------------------------------------------------'
+                ___V__
+               / Done \
+               \______/
+</artwork>
+      <artwork pn="section-7-23" name="" type="" align="left" alt="">
+FIGURE 4.6:
+Error 7,8
+
+
+                   _______
+                  / Begin \
+                  \_______/
+                      |
+                    __V__
+                  .'     '.
+                .'refers to'.                     _________
+              .'   current   '.  no              |         |
+             '. packet (check .'----------------&gt;| discard |-----------.
+               '.   ACK)?   .'         A         |_________|           |
+                 '._______.'           |                               |
+                      | yes            |                               |
+                     _V_               |                               |
+                   .'   '.             |                               |
+                 .'       '.           |                               |
+               .'connection '.         |                               |
+             .'     state     '.       |                               |
+            :___________________:      |                               |
+           4|   5|   3|   2|   6|      |                               |
+    .-------'    |    |    |    '------'                               |
+    |            |    |    '-----------------------------.             |
+    |            |    '-------------.                    |             |
+    |            |                  |                    |             |
+ ___V___     ____V_______     ______V_______     ________V_________    |
+|Pass to|   |Remove TCB. |   |Clear S1, R.  |   |Discard. SYN will |   |
+|user   |   |Return      |   |Remove SYN,ACK|   |be retrans to     |   |
+|_______|   |success to  |   |from transmit |   |avoid receiver    |   |
+    |       |user's CLOSE|   |queue (go to  |   |having to queue it|   |
+    |       |____________|   |state 1).     |   |__________________|   |
+    |            |           |______________|            |             |
+    |            V                  |                    V             |
+    '------------------------------&gt;|&lt;---------------------------------'
+                                 ___V__
+                                / Done \
+                                \______/
+</artwork>
+      <artwork pn="section-7-24" name="" type="" align="left" alt="">
+FIGURE 4.7:
+RESET
+                                _______
+                               / Begin \
+                               \_______/
+                                   |
+                                 __V__
+                           no  .'Reset'.  yes
+                 .------------'. All ? .'------------------.
+                 |              '.___.'                    |
+                 |                                _________V_________
+                 |                               |Clear all TCB's for|
+                 |                               |foreign TCP. Inform|
+                 |                               |users with event 14|
+                 |                               |___________________|
+               __V__                                       |
+             .' Is  '.             _________               |
+           .'  RESET  '.   no     |         |              |
+         .'believable ? '.-------&gt;| discard |-------------&gt;|
+          '.(check ACK .'         |_________|              |
+            '.field) .'                                    |
+              '.___.'                                      |
+                 | yes                                     |
+ ________________V________________                         |
+|Clear all queues for this TCB.   |                        |
+|Return event 14 for user buffers.|                        |
+|Inform User with event 14.       |                        |
+|_________________________________|                        |
+                 |                                         |
+                 |&lt;----------------------------------------'
+              ___V__
+             / Done \
+             \______/
+</artwork>
+      <t pn="section-7-25" indent="0">[このRFCは、GTE（旧BBN Corp.）の支援を受けて、Alex McKenzieによって機械可読形式にされ、オンラインRFCアーカイブに登録されました。2/2000]</t>
+    </section>
+  </middle>
+  <back>
+</back>
+</rfc>

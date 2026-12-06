@@ -1,0 +1,192 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" number="743" symRefs="true" tocDepth="3" tocInclude="true" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc743" rel="alternate"/>
+  <front>
+    <title>FTP extension: XRSQ/XRCP</title>
+    <seriesInfo name="RFC" value="743" stream="IETF"/>
+    <author fullname="K. Harrenstien" initials="K." surname="Harrenstien">
+      <organization showOnFrontPage="true">SRI-KL</organization>
+      <address/>
+    </author>
+    <date year="1977" month="December" day="30"/>
+    <abstract pn="section-abstract">
+      <t indent="0" pn="section-abstract-1">This RFC describes an extension to FTP which allows the user of an ITS FTP server (i.e. on MIT-(AI/ML/MC/DMS)) to mail the text of a message to several recipients simultaneously; such message transmission is far more efficient than the current practice of sending the text again and again for each additional recipient at a site.</t>
+      <t indent="0" pn="section-abstract-2">Within this extension, there are two basic ways of sending a single text to several recipients.  In one, all recipients are specified first, and then the text is sent; in the other, the order is reversed and the text is sent first, followed by the recipients.  Both schemes are necessary becaue neither by itself is optimal for all systems, as will be explained later.  To select a particular scheme, the XRSQ command is used; to specify recipients after a scheme is chosen, XRCP commands are given; and to furnish text, the usual MAIL or MLFL commands apply.</t>
+    </abstract>
+  </front>
+  <middle>
+    <section anchor="scheme-selection-xrsq" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-1">
+      <name slugifiedName="name-scheme-selection-xrsq">Scheme Selection: XRSQ</name>
+      <t indent="0" pn="section-unnumbered-1-1">XRSQ is the means by which a user program can test for implementation of XRSQ/XRCP, select a particular scheme, reset its state thereof, and even do some rudimentary negotiation.  Its format is like that of the TYPE command, as follows:</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-1-2"><![CDATA[
+XRSQ [<SP> <scheme>] <CRLF>
+]]></artwork>
+      <t indent="3" pn="section-unnumbered-1-3">&lt;scheme&gt; = a single character.  The following are defined:</t>
+      <dl newline="false" spacing="compact" indent="3" pn="section-unnumbered-1-4">
+        <dt pn="section-unnumbered-1-4.1">R</dt>
+        <dd pn="section-unnumbered-1-4.2">Recipients first.  If not implemented, T must be.</dd>
+        <dt pn="section-unnumbered-1-4.3">T</dt>
+        <dd pn="section-unnumbered-1-4.4">Text first.  If this is not implemented, R must be.</dd>
+        <dt pn="section-unnumbered-1-4.5">?</dt>
+        <dd pn="section-unnumbered-1-4.6">Request for preference.  Must always be implemented.</dd>
+      </dl>
+      <t indent="3" pn="section-unnumbered-1-5">No argument means a "selection" of none of the schemes (the default).</t>
+      <t indent="3" pn="section-unnumbered-1-6">Replies:</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-1-7"><![CDATA[
+200 OK, we'll use specified scheme.
+215 <scheme> This is the scheme I prefer.
+501 I understand XRSQ but can't use that scheme.
+5xx Command unrecognized or unimplemented.
+]]></artwork>
+      <t indent="3" pn="section-unnumbered-1-8">See Appendix A for more about the choice of reply codes.</t>
+      <t indent="0" pn="section-unnumbered-1-9">Three aspects of XRSQ need to be pointed out here.  The first is that an XRSQ with no argument must always return a 200 reply and restore the default state of having no scheme selected.  Any other reply implies that XRSQ and hence XRCP are not understood or cannot be performed correctly.</t>
+      <t indent="0" pn="section-unnumbered-1-10">The second is that the use of "?" as a &lt;scheme&gt; asks the FTP server to return a 215 reply in which the server specifies a "preferred" scheme.  The format of this reply is simple:</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-1-11"><![CDATA[
+215 <SP> <scheme> [<SP> <arbitrary text>] <CRLF>
+]]></artwork>
+      <t indent="3" pn="section-unnumbered-1-12">Any other reply (e.g. 4xx or 5xx) implies that XRSQ and XRCP are not implemented, because "?" must always be implemented if XRSQ is.</t>
+      <t indent="0" pn="section-unnumbered-1-13">The third important thing about XRSQ is that it always has the side effect of resetting all schemes to their initial state.  This reset must be done no matter what the reply will be - 200, 215, or 501.  The actions necessary for a reset will be explained when discussing how each scheme actually works.</t>
+    </section>
+    <section anchor="message-text-specification-mail-mlfl" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-2">
+      <name slugifiedName="name-message-text-specification-mail-mlfl">Message Text Specification: MAIL/MLFL</name>
+      <t indent="0" pn="section-unnumbered-2-1">Regardless of which scheme (if any) has been selected, a MAIL or MLFL with a non-null argument will behave exactly as before; this extension has no effect on them.  However, such normal MAIL/MLFL commands do have the same side effect as XRSQ; they "reset" the current scheme to its initial state.</t>
+      <t indent="0" pn="section-unnumbered-2-2">It is only when the argument is null (e.g. MAIL&lt;CRLF&gt; or MLFL&lt;CRLF&gt;) that the particular scheme being used is important, because rather than producing an error (as most servers currently do), the server will accept message text for this "null" specification; what it does with it depends on which scheme is in effect, and will be described in "Scheme Mechanics".</t>
+    </section>
+    <section anchor="recipient-specification-xrcp" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-3">
+      <name slugifiedName="name-recipient-specification-xrcp">Recipient specification: XRCP</name>
+      <t indent="0" pn="section-unnumbered-3-1">In order to specify recipient names and receive some acknowledgement (or refusal) for each name, the following new command is also defined:</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-3-2"><![CDATA[
+XRCP <SP> <Recipient name> <CRLF>
+]]></artwork>
+      <t indent="3" pn="section-unnumbered-3-3">Reply for no scheme:</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-3-4"><![CDATA[
+507 No scheme specified yet; use XRSQ.
+]]></artwork>
+      <t indent="3" pn="section-unnumbered-3-5">Replies for scheme T are identical to those for MAIL/MLFL.</t>
+      <t indent="3" pn="section-unnumbered-3-6">Replies for scheme R (recipients first):</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-3-7"><![CDATA[
+200 OK, name stored.
+440 Recipient table full, this name not stored.
+450 Recipient name rejected. (Permanent!)
+520 Recipient name rejected.
+4xx Temporary error, try this name again later.
+5xx Permanent error, report to sender.
+]]></artwork>
+      <t indent="3" pn="section-unnumbered-3-8">See Appendix A for more about the choice of reply codes.</t>
+      <t indent="0" pn="section-unnumbered-3-9">Note that use of this command is an error if no scheme has been selected yet; an XRSQ &lt;scheme&gt; must have been given if XRCP is to be used.</t>
+    </section>
+    <section anchor="scheme-mechanics-xrsq-r-recipients-first" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-4">
+      <name slugifiedName="name-scheme-mechanics-xrsq-r-recipients-first">Scheme mechanics: XRSQ R (Recipients first)</name>
+      <t indent="0" pn="section-unnumbered-4-1">In the recipients-first scheme, XRCP is used to specify names which the FTP server stores in a list or table.  Normally the reply for each XRCP will be either a 200 for acceptance, or a 4xx/5xx code for rejection; 450 and all 5xx codes are permanent rejections (e.g. user not known) which should be reported to the human sender, whereas 4xx codes in general connote some temporary error that may be rectified later.  None of the 4xx/5xx replies impinge on previous or succeeding XRCP commands, except for 440 which indicates that no further XRCP's will succeed unless a message is sent to the already stored recipients or a reset is done.</t>
+      <t indent="0" pn="section-unnumbered-4-2">Sending message text to stored recipients is done by giving a MAIL or MLFL command with no argument; that is, just MAIL&lt;CRLF&gt; or MLFL&lt;CRLF&gt;.  Transmission of the message text is exactly the same as for normal MAIL/MLFL; however, a positive acknowledgement at the end of transmission means that the message has been sent to ALL recipients that were remembered with XRCP, and a failure code means that it should be considered to have failed for ALL of these specified recipients.  This applies regardless of the actual error code; and whether the reply signifies success or failure, all stored recipient names are flushed and forgotten - in other words, things are reset to their initial state.  This purging of the recipient name list must also be done as the "reset" side effect of any use of XRSQ.</t>
+      <t indent="0" pn="section-unnumbered-4-3">A 440 reply to an XRCP can thus be handled by using a MAIL/MLFL to specify the message for currently stored recipients, and then sending more XRCP's and another MAIL/MLFL, as many times as necessary; for example, if a server only had room for 10 names this would result in a 50-recipient message being sent 5 times, to 10 different recipients each time.</t>
+      <t indent="0" pn="section-unnumbered-4-4">If a user attempts to specify message text (MAIL/MLFL with no argument) before any successful XRCP's have been given, this should be treated exactly as a "normal" MAIL/MLFL with a null recipient would be; most servers will return an error of some type, such as "450 Null recipient".</t>
+      <t indent="0" pn="section-unnumbered-4-5">See Appendix B for an example using XRSQ R.</t>
+    </section>
+    <section anchor="scheme-mechanics-xrsq-t-text-first" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-5">
+      <name slugifiedName="name-scheme-mechanics-xrsq-t-text-first">Scheme mechanics: XRSQ T (Text first)</name>
+      <t indent="0" pn="section-unnumbered-5-1">In the text-first scheme, MAIL/MLFL with no argument is used to specify message text, which the server stores away.  Succeeding XRCP's are then treated as if they were MAIL/MLFL commands, except that none of the text transfer manipulations are done; the stored message text is sent to the specified recipient, and a reply code is returned identical to that which an actual MAIL/MLFL would invoke. (Note ANY 2xx code indicates success.)</t>
+      <t indent="0" pn="section-unnumbered-5-2">The stored message text is not forgotten until the next MAIL/MLFL or XRSQ, which will either replace it with new text or flush it entirely.  Any use of XRSQ will reset this scheme by flushing stored text, as will any use of MAIL/MLFL with a non-null argument.</t>
+      <t indent="0" pn="section-unnumbered-5-3">If an XRCP is seen before any message text has been stored, the user in effect is trying to send a null message; some servers might allow this, others would return an error code.</t>
+      <t indent="0" pn="section-unnumbered-5-4">See Appendix C for an example using XRSQ T.</t>
+    </section>
+    <section anchor="why-two-schemes-anyway" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-6">
+      <name slugifiedName="name-why-two-schemes-anyway">Why two schemes anyway?</name>
+      <t indent="0" pn="section-unnumbered-6-1">Because neither by itself is optimal for all systems.  XRSQ R allows more of a "bulk" mailing, because everything is saved up and then mailed simultaneously; this is very useful for systems such as ITS where the FTP server does not itself write mail directly, but hands it on to a central mailer demon of great power; the more information (e.g. recipients) associated with a single "hand-off", the more efficiently mail can be delivered.</t>
+      <t indent="0" pn="section-unnumbered-6-2">By contrast, XRSQ T is geared to FTP servers which want to deliver mail directly, in one-by-one incremental fashion.  This way they can return an individual success/failure reply code for each recipient given which may depend on variable file system factors such as exceeding disk allocation, mailbox access conflicts, and so forth; if they tried to emulate XRSQ R's bulk mailing, they would have to ensure that a success reply to the MAIL/MLFL indeed meant that it had been delivered to ALL recipients specified - not just some.</t>
+    </section>
+    <section anchor="stray-notes" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-7">
+      <name slugifiedName="name-stray-notes">Stray notes:</name>
+      <ul spacing="normal" indent="3" pn="section-unnumbered-7-1">
+        <li pn="section-unnumbered-7-1.1">Because this is after all an extension of FTP protocol, one must be prepared to deal with sites which don't recognize either XRSQ or XRCP.  "XRSQ" and "XRSQ ?" are explicitly designed as tests to see whether either scheme is implemented; XRCP is not, and a failure return of the "unimplemented" variety could be confused with "No scheme selected yet", or even with "Recipient unknown".  Be safe, be sure, use XRSQ!</li>
+        <li pn="section-unnumbered-7-1.2">There is no way to indicate in a positive response to "XRSQ ?" that the preferred "scheme" for a server is that of the default state; i.e. none of the multi-recipient schemes.  The rationale is that in this case, it would be pointless to implement XRSQ/XRCP at all, and the response would therefore be negative.</li>
+        <li pn="section-unnumbered-7-1.3">One reason that the use of MAIL/MLFL is restricted to null arguments with this multi-recipient extension is the ambiguity that would result if a non-null argument were allowed; for example, if XRSQ R was in effect and some XRCP's had been given, and a MAIL FOO&lt;CRLF&gt; was done, there would be no way to distinguish a failure reply for mailbox "FOO" from a global failure for all recipients specified.  A similar situation exists for XRSQ T; it would not be clear whether the text was stored and the mailbox failed, or vice versa, or both.</li>
+        <li pn="section-unnumbered-7-1.4">"Resets" are done by all XRSQ's and "normal" MAIL/MLFL's to avoid confusion and overly complicated implementation.  The XRSQ command implies a change or uncertainty of status, and the latter commands would otherwise have to use some independent mechanisms to avoid clobbering the data bases (e.g. message text storage area) used by the T/R schemes.  However, once a scheme is selected, it remains "in effect" just as a "TYPE A" or "BYTE 8" remains selected.  The recommended way for doing a reset, without changing the current selection, is with "XRSQ ?".  Remember that "XRSQ" alone reverts to the no-scheme state.</li>
+        <li pn="section-unnumbered-7-1.5">It is permissible to intersperse other FTP commands among the XRSQ/XRCP/MAIL sequences.</li>
+      </ul>
+    </section>
+    <section anchor="appendix-a" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-8">
+      <name slugifiedName="name-appendix-a-on-ftp-reply-codes">Appendix A - On FTP reply codes</name>
+      <t indent="0" pn="section-unnumbered-8-1">The choice of appropriate reply codes for new or experimental commands is difficult because there have been three possible "official" sets of codes which one may draw on, and it is not clear which of them might be in use at any particular site; these are (1) Old FTP, (2) New FTP, (3) Revised New FTP.  In my choice of code assignments, I have for the most part ignored these and used RFC 691, "One More Try on the FTP", by Brian Harvey.  My motivation for this is the simple observation that I know of no site which implements "new FTP", and RFC 691 incorporates much of the "new FTP" reply code logic into the framework of "old FTP".  The only sharp conflict is treated by allowing 450 to have its "old" meaning, equivalent to 520 - permanent failure.  Note that when testing to see whether a site understands a FTP command, a reply of 5xx (specifically, 500) will generally indicate, for all sets of codes, that the command is unrecognized.</t>
+      <t indent="0" pn="section-unnumbered-8-2">By the way, I recommend RFC 691 as required reading for FTP implementors; maybe if enough people get together this mess can be straightened out.</t>
+    </section>
+    <section anchor="appendix-b" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-9">
+      <name slugifiedName="name-appendix-b-example-of-xrsq-r-recipients-first">Appendix B - Example of XRSQ R (Recipients first)</name>
+      <t indent="0" pn="section-unnumbered-9-1">This is an example of how XRSQ R is used; first the user must establish that the server in fact implements XRSQ:</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-9-2"><![CDATA[
+U: XRSQ
+S: 200 OK, no scheme selected.
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-9-3">An XRSQ with a null argument always returns a 200 if implemented, selecting the "scheme" of null, i.e. none of them.  If XRSQ were not implemented, a code of 4xx or 5xx would be returned.</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-9-4"><![CDATA[
+U: XRSQ R
+S: 200 OK, using that scheme
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-9-5">All's well; now the recipients can be specified.</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-9-6"><![CDATA[
+U: XRCP Foo
+S: 200 OK
+
+U: XRCP Raboof
+S: 520 Who's that?  No such user here.
+
+U: XRCP bar
+S: 200 OK
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-9-7">Well, two out of three ain't bad.  Note that the demise of "Raboof" has no effect on the storage of "Foo" or "bar".  Now to furnish the message text, by giving a MAIL or MLFL with no argument:</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-9-8"><![CDATA[
+U: MAIL
+S: 350 Type mail, ended by <CRLF>.<CRLF>
+U: Blah blah blah blah....etc etc etc
+U: .
+S: 256 Mail sent.
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-9-9">The text has now been sent to both "Foo" and "bar".</t>
+    </section>
+    <section anchor="appendix-c" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-10">
+      <name slugifiedName="name-appendix-c-example-of-xrsq-t-text-first">Appendix C - Example of XRSQ T (Text first)</name>
+      <t indent="0" pn="section-unnumbered-10-1">Using the same message as the previous example:</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-10-2"><![CDATA[
+U: XRSQ ?
+S: 215 T Text first, please.
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-10-3">XRSQ is indeed implemented, and the server says that it prefers "T", but that needn't stop the user from trying something else:</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-10-4"><![CDATA[
+U: XRSQ R
+S: 501 Sorry, I really can't do that.
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-10-5">Oh well.  It's possible that it could have understood "R" also, but in general it's best to use the "preferred" scheme, since the server knows which is most efficient for its particular site.  Anyway:</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-10-6"><![CDATA[
+U: XRSQ T
+S: 200 OK, using that scheme.
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-10-7">Scheme "T" is now selected, and the text must be sent:</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-10-8"><![CDATA[
+U: MAIL
+S: 350 Type mail, ended by <CRLF>.<CRLF>
+U: Blah blah blah blah....etc etc etc
+U: .
+S: 256 Mail stored.
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-10-9">Now recipients can be specified:</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-10-10"><![CDATA[
+U: XRCP Foo
+S: 256 Stored mail sent.
+
+U: XRCP Raboof
+S: 520 Who's that?  No such user here.
+
+U: XRCP bar
+S: 256 Stored mail sent.
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-10-11">Again, the text has now been sent to both "Foo" and "bar", and still remains stored.  A new message can be sent with another MAIL/XRCP... sequence, but the fastidious or paranoid could chose to do:</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-10-12"><![CDATA[
+U: XRSQ ?
+S: 215 T Text first, please.
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-10-13">Which resets things without altering the scheme in effect.</t>
+    </section>
+  </middle>
+  <back>
+  </back>
+</rfc>

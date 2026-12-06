@@ -1,0 +1,385 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" number="958" symRefs="true" tocDepth="3" tocInclude="true" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc958" rel="alternate"/>
+  <front>
+    <title>ネットワークタイムプロトコル（NTP）</title>
+    <seriesInfo name="RFC" value="958" stream="IETF"/>
+    <author fullname="D.L. Mills" initials="D.L." surname="Mills">
+      <organization showOnFrontPage="true">M/A-COM Linkabit</organization>
+      <address/>
+    </author>
+    <date year="1985" month="September"/>
+    <abstract pn="section-abstract">
+    </abstract>
+    <boilerplate>
+      <section anchor="status-of-memo" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.1">
+        <name slugifiedName="name-status-of-this-memo">このメモのステータス</name>
+        <t indent="0" pn="section-boilerplate.1.1">このRFCは、ARPAインターネットコミュニティーに向けてプロトコルを提案し、改善のための議論と提案を求めるものです。このメモの配布は無制限です。</t>
+      </section>
+    </boilerplate>
+  </front>
+  <middle>
+    <section anchor="introduction" numbered="true" removeInRFC="false" toc="include" pn="section-1">
+      <name slugifiedName="name-introduction">はじめに</name>
+      <t indent="0" pn="section-1-1">この文書では、ネットワークタイムプロトコル（NTP）について説明します。NTPは、分散したクライアントとサーバーの集合を使って、ネットワーククロックの集合を同期させるためのプロトコルです。NTPは、コネクションレスのトランスポートメカニズムを提供するユーザーデータグラムプロトコル（UDP）<xref target="ref-13" format="default" sectionFormat="of" derivedContent="13"/>の上に構築されています。NTPはタイムプロトコル<xref target="ref-7" format="default" sectionFormat="of" derivedContent="7"/>とICMPタイムスタンプメッセージ<xref target="ref-6" format="default" sectionFormat="of" derivedContent="6"/>から発展したもので、その両方を置き換えるのに適しています。</t>
+      <t indent="0" pn="section-1-2">NTPは、少なくとも今世紀の間は日付があいまいにならないようにしつつ、原理的にはナノ秒のオーダーの精度で時刻を同期させるためのプロトコルのメカニズムを提供します。このプロトコルには、ローカルクロックの精度と推定誤差、およびローカルクロックの同期先となり得る基準クロックの特性を指定するための規定が含まれています。ただし、プロトコル自体が規定するのはデータ表現とメッセージ形式だけであり、同期アルゴリズムやフィルタリングのメカニズムは規定しません。</t>
+      <t indent="0" pn="section-1-3">インターネットプロトコルスイートでは、イベントが発生した時刻を記録して伝送するためのほかのメカニズムも規定されています。デイタイムプロトコル<xref target="ref-8" format="default" sectionFormat="of" derivedContent="8"/>やIPタイムスタンプオプション<xref target="ref-9" format="default" sectionFormat="of" derivedContent="9"/>などです。NTPは、これらのメカニズムのどちらかに取って代わることを意図したものではありません。ネットワークの時刻同期に関する追加の情報は、この文書の末尾の参考文献にあります。以前の同期プロトコルは<xref target="ref-3" format="default" sectionFormat="of" derivedContent="3"/>で、同期アルゴリズムは<xref target="ref-2" format="default" sectionFormat="of" derivedContent="2"/>、<xref target="ref-5" format="default" sectionFormat="of" derivedContent="5"/>、<xref target="ref-10" format="default" sectionFormat="of" derivedContent="10"/>、<xref target="ref-12" format="default" sectionFormat="of" derivedContent="12"/>で議論されています。インターネットにおける往復遅延とクロックオフセットの測定の実験結果は<xref target="ref-4" format="default" sectionFormat="of" derivedContent="4"/>と<xref target="ref-11" format="default" sectionFormat="of" derivedContent="11"/>で議論されています。クロック同期の包括的な数学的取り扱いは<xref target="ref-1" format="default" sectionFormat="of" derivedContent="1"/>にあります。</t>
+    </section>
+    <section anchor="service-model" numbered="true" removeInRFC="false" toc="include" pn="section-2">
+      <name slugifiedName="name-service-model">サービスモデル</name>
+      <t indent="0" pn="section-2-1">このプロトコルが対象とするサービスの意図は、有線または無線によって国家標準に同期した少数のプライマリー基準クロックを、ゲートウェイのような中央でアクセス可能なリソースに接続することです。これらのゲートウェイは、互いの間でNTPを使って、プライマリークロックを相互にチェックし、機器や伝搬の障害による誤差を緩和します。セカンダリー基準クロックとして働くいくつかのローカルネットのホストは、これらのゲートウェイの1つ以上との間でNTPを実行します。プロトコルのオーバーヘッドを減らすため、これらのホストは残りのローカルネットのホストに時刻を再配布します。信頼性のために、選ばれたホストに、精度は劣るものの安価な電波時計を備えさせ、プライマリークロックやセカンダリークロック、あるいはそれらの間の通信経路の障害に備えるバックアップとして使うこともあるでしょう。</t>
+      <t indent="0" pn="section-2-2">通常の構成では、プライマリークロックとセカンダリークロックからなるサブネットワークは、より正確なクロックが上位に、より正確でないクロックが下位に位置する階層構造をとります。NTPは、精度または推定誤差に基づいてこの階層を構成するのに使える情報を提供し、さらにはサブネットワーク自体を構成するための初歩的なルーティングアルゴリズムとして役立つ情報も提供します。ただし、NTPプロトコルには、これを行うためのアルゴリズムの仕様は含まれておらず、それは今後の研究課題として残されています。</t>
+    </section>
+    <section anchor="protocol-overview" numbered="true" removeInRFC="false" toc="include" pn="section-3">
+      <name slugifiedName="name-protocol-overview">プロトコルの概要</name>
+      <t indent="0" pn="section-3-1">NTPには、ピアの発見、獲得、認証のための規定はありません。データの完全性は、IPとUDPのチェックサムによって提供されます。到達可能性、回線管理、重複検出、再送の機能は提供されておらず、必要でもありません。このサービスは、サーバーとクライアントが区別できず、それでいて少量の状態情報を保持する対称モードで動作することも、サーバーがクライアントのリクエストに含まれるもの以外にはクライアントの状態を保持する必要がない非対称モードで動作することもできます。さらに、必要なNTPメッセージ形式は1つだけであり、これは実装を単純にし、要求ありと要求なしのさまざまなポーリングのメカニズムで使用できます。</t>
+      <t indent="0" pn="section-3-2">おそらく最も一般的な（非対称）モードでは、クライアントは1つ以上のサーバーにNTPメッセージを送信し、受信した応答を順に処理します。サーバーは、アドレスとポートを入れ替え、メッセージ内の特定のフィールドを埋めるか上書きし、チェックサムを再計算して、ただちにメッセージを返します。NTPメッセージに含まれる情報により、クライアント／サーバーの各ピアは、ほかのピアの時刻管理の特性を、それらのクロックの期待される精度を含めて判断できます。この情報を使って、各ピアは、場合によっては複数あるほかのクロックの中から最良の時刻を選択し、ローカルクロックを更新し、その精度を推定できます。</t>
+      <t indent="0" pn="section-3-3">クロック同期は、その性質上、正確な時刻管理を維持するために長い期間と多数の比較を必要とすることを認識すべきです。ローカル時刻を1秒以内に維持するには、通常は数回の比較で十分であり、それは主にハードウェアの故障や同期の失敗から保護するためですが、ローカル時刻を数十ミリ秒以内に維持するには、数時間から数日の期間と、数十回から数百回の比較が必要です。幸い、比較の頻度はかなり小さくてもよく、ほとんどの場合、通常のネットワークの運用を妨げることはありません。</t>
+    </section>
+    <section anchor="state-variables-and-formats" numbered="true" removeInRFC="false" toc="include" pn="section-4">
+      <name slugifiedName="name-state-variables-and-formats">状態変数と形式</name>
+      <t indent="0" pn="section-4-1">NTPのタイムスタンプは、1900年1月1日0000 UTを基準とした秒単位の64ビットの固定小数点数として表されます。次の図に示すように、整数部は最初の32ビットに、小数部は最後の32ビットにあります。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-4-2"><![CDATA[
+ 0                   1                   2                   3
+ 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|                         Integer Part                          |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|                         Fraction Part                         |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+]]></artwork>
+      <t indent="0" pn="section-4-3">この形式は、多倍長演算やタイムプロトコルの表現（秒）への変換には便利ですが、ICMPタイムスタンプメッセージの表現（ミリ秒）への変換は複雑になります。小数部の最下位ビットは約0.2ナノ秒の間隔で増加するため、自走する1ミリ秒のクロックの誤差は、100万分の1のごく一部、つまり1年あたり1秒未満にすぎません。</t>
+      <t indent="0" pn="section-4-4">プロトコルが最初に起動したときのように、特定のタイムスタンプが利用できない場合があります。その場合、64ビットのフィールドはゼロに設定され、値が無効または未定義であることを示します。</t>
+      <t indent="0" pn="section-4-5">以下は、プロトコルで使用されるさまざまなデータ項目の説明です。パケット形式の詳細は付録に示します。</t>
+      <dl newline="true" spacing="normal" indent="3" pn="section-4-6">
+        <dt pn="section-4-6.1">Leap Indicator</dt>
+        <dd pn="section-4-6.2">
+          <t indent="0" pn="section-4-6.2.1">これは、国際的に協定された標準時刻の放送に挿入される、差し迫ったうるう秒を警告する2ビットのコードです。うるう秒は、地球の自転との一致を保つために、原子時計に基づく標準時刻にときおり加えられたり差し引かれたりします。必要な場合、補正は事前に通知され、通知された月の最終日の終わり（通常は6月か12月）に実行されます。補正が実行されると、翌日の最初の1分は59秒または61秒になります。</t>
+        </dd>
+        <dt pn="section-4-6.3">Status</dt>
+        <dd pn="section-4-6.4">
+          <t indent="0" pn="section-4-6.4.1">これは、ローカルクロックの状態を示す6ビットのコードです。値は、ローカルクロックが正しく動作しているか、いくつかあるエラー状態のどれかにあるかを示すように割り当てられています。</t>
+        </dd>
+        <dt pn="section-4-6.5">Reference Clock Type</dt>
+        <dd pn="section-4-6.6">
+          <t indent="0" pn="section-4-6.6.1">これは、ローカルクロックの設定に使われる基準クロックの種類を識別する8ビットのコードです。値は、プライマリークロック（標準時刻にローカルで同期しているもの）、セカンダリークロック（さまざまなネットワークプロトコルを介してリモートで同期しているもの）、さらには目視と腕時計（eyeball-and-wristwatch）に対して割り当てられています。</t>
+        </dd>
+        <dt pn="section-4-6.7">Precision</dt>
+        <dd pn="section-4-6.8">
+          <t indent="0" pn="section-4-6.8.1">これは、ローカルクロックの精度を、最も近い2のべき乗の秒で示す16ビットの符号付き整数です。たとえば、60 Hzの電源周波数のクロックには値-6が、1000 Hzの水晶クロックには値-10が割り当てられます。</t>
+        </dd>
+        <dt pn="section-4-6.9">Estimated Error</dt>
+        <dd pn="section-4-6.10">
+          <t indent="0" pn="section-4-6.10.1">これは、最後に設定された時点でのローカルクロックの推定誤差を示す32ビットの固定小数点数です。値は秒単位で、小数点はビット15と16の間にあり、送信者が、基準クロックの報告された誤差、ローカルクロックの精度とドリフト率、ローカルクロックが最後に設定された時刻に基づいて計算します。統計上の目的では、<xref target="ref-12" format="default" sectionFormat="of" derivedContent="12"/>で説明しているように、この量は推定または計算された標準偏差に等しいとみなせます。</t>
+        </dd>
+        <dt pn="section-4-6.11">Estimated Drift Rate</dt>
+        <dd pn="section-4-6.12">
+          <t indent="0" pn="section-4-6.12.1">これは、ローカルクロックの推定ドリフト率を示す32ビットの符号付き固定小数点数です。値は無次元で、小数点は最上位ビットの左にあります。ほとんどの目的では、この値はハードウェアの特性に基づいて推定できますが、<xref target="ref-12" format="default" sectionFormat="of" derivedContent="12"/>で説明しているように、かなり正確に計算することも可能です。</t>
+        </dd>
+        <dt pn="section-4-6.13">Reference Clock Identifier</dt>
+        <dd pn="section-4-6.14">
+          <t indent="0" pn="section-4-6.14.1">これは、特定の基準クロックを識別する32ビットのコードです。その値の解釈は、Reference Clock Typeの値に依存します。標準時刻にローカルで同期しているプライマリークロック（タイプ1）の場合、値はクロックを識別するASCII文字列です。NTPを介してインターネットホストにリモートで同期しているセカンダリークロック（タイプ2）の場合、値はそのホストの32ビットのインターネットアドレスです。それ以外の場合、値は未定義です。</t>
+        </dd>
+        <dt pn="section-4-6.15">Reference Timestamp</dt>
+        <dd pn="section-4-6.16">
+          <t indent="0" pn="section-4-6.16.1">これは、ローカルクロックの更新に最も最近使われたタイムスタンプ（おそらく基準クロックから得られたもの）として、サーバーまたはクライアントのホストが設定する64ビットのタイムスタンプです。ローカルクロックが一度も同期されていない場合、値はゼロです。</t>
+        </dd>
+        <dt pn="section-4-6.17">Originate Timestamp</dt>
+        <dd pn="section-4-6.18">
+          <t indent="0" pn="section-4-6.18.1">これは、クライアントホストが設定する64ビットのタイムスタンプで、リクエストがサービスホストに向けて出発したローカル時刻を指定します。これは常にゼロ以外の値を持ちます。</t>
+        </dd>
+        <dt pn="section-4-6.19">Receive Timestamp</dt>
+        <dd pn="section-4-6.20">
+          <t indent="0" pn="section-4-6.20.1">これは、サーバーホストが設定する64ビットのタイムスタンプで、リクエストがクライアントホストから到着したローカル時刻を指定します。クライアントからリクエストが一度も到着していない場合、値はゼロです。</t>
+        </dd>
+        <dt pn="section-4-6.21">Transmit Timestamp</dt>
+        <dd pn="section-4-6.22">
+          <t indent="0" pn="section-4-6.22.1">これは、サーバーホストが設定する64ビットのタイムスタンプで、応答がクライアントホストに向けて出発したローカル時刻を指定します。クライアントからリクエストが一度も到着していない場合、値はゼロです。</t>
+        </dd>
+      </dl>
+    </section>
+    <section anchor="protocol-operation" numbered="true" removeInRFC="false" toc="include" pn="section-5">
+      <name slugifiedName="name-protocol-operation">プロトコルの動作</name>
+      <t indent="0" pn="section-5-1">この文書の意図は、さまざまな同期アルゴリズムやフィルタリングのメカニズムに使用できるデータ表現とメッセージ形式の標準を規定することです。したがって、このセクションの情報は、簡潔な仕様ではなく、指針とみなすべきです。それでも、簡潔に規定された同期とフィルタリングのアルゴリズムを持つ、インターネットの標準の分散時刻管理プロトコルを、このセクションの情報から発展させられることが期待されます。</t>
+      <section anchor="protocol-modes" numbered="true" removeInRFC="false" toc="include" pn="section-5.1">
+        <name slugifiedName="name-protocol-modes">プロトコルのモード</name>
+        <t indent="0" pn="section-5.1-1">クライアントとサーバーの区別が意味を持つのは、リクエスト／レスポンスのやり取りにおける相互作用の仕方においてだけです。同じNTPメッセージ形式が各ピアで使われ、相手のピアに関する同じデータを含んでいます。非対称モードでは、クライアントは定期的にNTPメッセージをサーバーに送信し、サーバーはある間隔内に応答します。通常、サーバーは単にアドレスとポートを入れ替え、必要な情報を埋めて、メッセージをすぐに送り返します。したがって、非対称モードで動作するサーバーは、クライアントのリクエストの間に状態情報を保持する必要がありません。</t>
+        <t indent="0" pn="section-5.1-2">対称モードでは、クライアントとサーバーの区別はなくなります。各ピアは、アクティブなピアの数だけエントリーを持つテーブルを保持します。各エントリーには、ピアを一意に識別するコード（たとえばインターネットアドレス）が、状態情報、およびそのピアから最後に受信したOriginate TimestampとReceive Timestampの値のコピーとともに含まれます。ピアは、これらのタイムスタンプの最新のコピーを含むNTPメッセージを、これらの各ピアに定期的に送信します。NTPメッセージを送信する間隔は、送信側のピアだけが管理し、ほかのピアからのNTPメッセージの到着の影響を受けません。</t>
+        <t indent="0" pn="section-5.1-3">ピアがとるモードは、UDPのSource PortフィールドとDestination Portフィールドを調べることで判断できます（付録Aを参照）。これらのフィールドの両方にNTPのサービスポート番号123が含まれている場合、ピアは対称モードで動作しています。両者が異なり、Destination Portフィールドに123が含まれている場合、これはクライアントのリクエストであり、受信者は上で説明した方法で応答することが期待されます。両者が異なり、Source Portフィールドに123が含まれている場合、これは以前に送信されたクライアントのリクエストに対するサーバーの応答です。</t>
+      </section>
+      <section anchor="message-processing" numbered="true" removeInRFC="false" toc="include" pn="section-5.2">
+        <name slugifiedName="name-message-processing">メッセージの処理</name>
+        <t indent="0" pn="section-5.2-1">NTPで関心のある重要なイベントは、通常、NTPメッセージがクライアント／サーバーを出発する時刻と到着する時刻の付近で発生します。最高の精度を維持するには、これらのイベントに関連するタイムスタンプを、通信リンクに関連するハードウェアまたはソフトウェアのドライバーのできるだけ近くで計算すること、特に、リンクレベルで再送が使われる場合には、出発のタイムスタンプを再送ごとに計算し直すことが重要です。</t>
+        <t indent="0" pn="section-5.2-2">NTPメッセージは次のように構築されます（付録Bを参照）。送信元のピアは、UDPヘッダーと、NTPデータ部分のLI、Status、Reference Clock Type、Precisionのフィールドを構築します。次に、現在の同期元を決定し、TypeとReference Clock Identifierのフィールドを構築します。自身の時刻管理アルゴリズム（例については<xref target="ref-12" format="default" sectionFormat="of" derivedContent="12"/>を参照）から、Reference Timestamp、Estimated Error、Estimated Drift Rateのフィールドを決定します。それから、宛先のピアから受信した最新のメッセージから保存しておいたデータを、Receive TimestampとTransmit Timestampのフィールドにコピーし、最後にOriginate Timestampフィールドを計算します。</t>
+        <t indent="0" pn="section-5.2-3">宛先のピアは、送信元のピアに対する往復遅延とクロックオフセットを次のように計算します。t1、t2、t3をそれぞれOriginate Timestamp、Receive Timestamp、Transmit Timestampのフィールドの内容とし、t4をNTPメッセージを受信したローカル時刻とします。このとき、往復遅延dとクロックオフセットcは次のとおりです。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-5.2-4"><![CDATA[
+d = (t4 - t1) - (t3 - t2)  and  c = (t2 - t1 + t3 - t4)/2 .
+]]></artwork>
+        <t indent="0" pn="section-5.2-5">上記で暗黙のうちに仮定しているのは、片方向遅延が統計的に往復遅延の半分であり、クライアントとサーバーの両方のクロックの固有のドリフト率が小さく、互いに近い値であるということです。</t>
+      </section>
+      <section anchor="network-considerations" numbered="true" removeInRFC="false" toc="include" pn="section-5.3">
+        <name slugifiedName="name-network-considerations">ネットワークに関する考慮事項</name>
+        <t indent="0" pn="section-5.3-1">クライアント／サーバーのピアは、NTPメッセージの交換において、互いについて多くのことを知る機会があります。たとえば、それぞれのピアは、ほかのクロックの特性について知り、その中から最も正確なものを選んで基準クロックとして使用し、推定誤差とドリフト率を計算し、この情報を使ってクロックのサブネットワークの動的な振る舞いを管理できます。提案するメカニズムの概要は次のとおりです。</t>
+        <t indent="0" pn="section-5.3-2">各ピアのタイムスタンプのテーブルには、そのピアのローカルクロックの精度、および現在の推定遅延、オフセット、誤差、ドリフト率を示す状態変数が含まれます。これらの変数は、そのピアからNTPメッセージを受信するたびに更新され、その後、推定誤差は経過時間と推定ドリフト率に基づいて定期的に計算し直されます。</t>
+        <t indent="0" pn="section-5.3-3">対称モードを想定すると、各ピアに対して、その通常の同期元、精度、固有の正確さに応じたポーリング間隔が設定されます。これらは事前に決定することも、観測の結果として決定することもできるでしょう。得られた遅延とクロックオフセットのサンプルは、<xref target="ref-12" format="default" sectionFormat="of" derivedContent="12"/>で説明している最尤法の手法とアルゴリズムを使ってフィルタリングできます。</t>
+        <t indent="0" pn="section-5.3-4">ときどき、上記のように蓄積したオフセットのデータから、おそらく<xref target="ref-10" format="default" sectionFormat="of" derivedContent="10"/>と<xref target="ref-12" format="default" sectionFormat="of" derivedContent="12"/>で説明しているアルゴリズムを使って、ローカルクロックの補正が計算されます。補正の大きさに応じて、この補正により、ローカルクロックは補正後の時刻に向けてわずかに速くまたは遅く進むか、正しい時刻に瞬時に跳びます。ローカルクロックの実装モデルと同期アルゴリズムの議論については、<xref target="ref-5" format="default" sectionFormat="of" derivedContent="5"/>と<xref target="ref-11" format="default" sectionFormat="of" derivedContent="11"/>を参照してください。ここでは、すべてのネットワーククロックがこれらのアルゴリズムによって維持され、通常は手動での介入が不要であることを期待していることに注意してください。</t>
+        <t indent="0" pn="section-5.3-5">上記の操作の副産物として、ローカルクロックの誤差とドリフト率の推定値を計算できます。誤差の推定値の大きさは、選択した基準クロックの誤差の推定値の大きさより、少なくともローカルクロック固有の精度の分だけ常に大きくなければならないことに注意してください。推定誤差、遅延、精度、あるいはそれらの組み合わせを、すべてのピアに最も正確な時刻を提供し、障害時には代替の時刻源への自動フォールバックを提供するようにサブネットワークを構成するための、単純な最小ホップ型ルーティングアルゴリズムのメトリックとして使えることは、想像に難くありません。</t>
+        <t indent="0" pn="section-5.3-6">上記のシナリオには、さまざまなネットワーク構成を含めることができます。たとえば、ブロードキャスト機能をサポートするネットワークの場合、NTPメッセージを1つ以上のサーバーホストからブロードキャストし、同じケーブルを共有するクライアントホストがそれを受け取ることができます。この種の典型的なネットワークは伝搬遅延が非常に小さいため、往復遅延の計算を省略でき、クライアントはお返しにブロードキャストする必要がありません。このため、ピアごとのタイムスタンプを保存する必要がなくなり、Receive TimestampとTransmit Timestampのフィールドをゼロに設定でき、ローカルクロックのオフセットは単にOriginate Timestampと到着時のローカル時刻との差になります。ブロードキャスト機能を持つ長遅延の衛星ネットワークの場合、通常はチャネルのスケジューリングアルゴリズムから往復遅延の正確な測定値が得られるため、この場合もピアごとのタイムスタンプを避けられます。</t>
+      </section>
+      <section anchor="leap-seconds" numbered="true" removeInRFC="false" toc="include" pn="section-5.4">
+        <name slugifiedName="name-leap-seconds">うるう秒</name>
+        <t indent="0" pn="section-5.4-1">うるう秒の補正を行うための標準のメカニズムは、この仕様には含まれません。Leap Indicatorのビットは、プライマリー基準クロックで手動で設定され、その後、ネットワーク内のほかのすべてのクロックに徐々に伝わり、各クロックは指定された時刻に補正を実行してビットをリセットすることが想定されています。</t>
+      </section>
+    </section>
+  </middle>
+  <back>
+    <references anchor="references" pn="section-6">
+      <name slugifiedName="name-references">参考文献</name>
+      <reference anchor="ref-1" quoteTitle="true" derivedAnchor="1">
+        <front>
+          <title>Network Synchronization of Random Signals</title>
+          <author fullname="W.C. Lindsay" initials="W.C." surname="Lindsay"/>
+          <author fullname="A.V. Kantak" initials="A.V." surname="Kantak"/>
+          <date year="1980" month="August"/>
+        </front>
+        <refcontent>IEEE Trans.  Comm.  COM-28, 8, 1260-1266</refcontent>
+      </reference>
+      <reference anchor="ref-2" quoteTitle="true" derivedAnchor="2">
+        <front>
+          <title>Time Synchronization in DCNET Hosts</title>
+          <author fullname="D.L. Mills" initials="D.L." surname="Mills"/>
+          <date year="1981" month="February"/>
+        </front>
+        <refcontent>DARPA Internet Project Report IEN-173, COMSAT Laboratories</refcontent>
+      </reference>
+      <reference anchor="ref-3" quoteTitle="true" derivedAnchor="3">
+        <front>
+          <title>DCNET Internet Clock Service</title>
+          <author fullname="D.L. Mills" initials="D.L." surname="Mills"/>
+          <date year="1981" month="April"/>
+        </front>
+        <refcontent>DARPA Network Working Group Report RFC-778, COMSAT Laboratories</refcontent>
+      </reference>
+      <reference anchor="ref-4" quoteTitle="true" derivedAnchor="4">
+        <front>
+          <title>Internet Delay Experiments</title>
+          <author fullname="D.L. Mills" initials="D.L." surname="Mills"/>
+          <date year="1983" month="December"/>
+        </front>
+        <refcontent>DARPA Network Working Group Report RFC-889, M/A-COM Linkabit</refcontent>
+      </reference>
+      <reference anchor="ref-5" quoteTitle="true" derivedAnchor="5">
+        <front>
+          <title>DCN Local-Network Protocols</title>
+          <author fullname="D.L. Mills" initials="D.L." surname="Mills"/>
+          <date year="1983" month="December"/>
+        </front>
+        <refcontent>DARPA Network Working Group Report RFC-891, M/A-COM Linkabit</refcontent>
+      </reference>
+      <reference anchor="ref-6" quoteTitle="true" derivedAnchor="6">
+        <front>
+          <title>Internet Control Message Protocol</title>
+          <author fullname="J. Postel" initials="J." surname="Postel"/>
+          <date year="1981" month="September"/>
+        </front>
+        <refcontent>DARPA Network Working Group Report RFC-792, USC Information Sciences Institute</refcontent>
+      </reference>
+      <reference anchor="ref-7" quoteTitle="true" derivedAnchor="7">
+        <front>
+          <title>Time Protocol</title>
+          <author fullname="J. Postel" initials="J." surname="Postel"/>
+          <date year="1983" month="May"/>
+        </front>
+        <refcontent>DARPA Network Working Group Report RFC-868, USC Information Sciences Institute</refcontent>
+      </reference>
+      <reference anchor="ref-8" quoteTitle="true" derivedAnchor="8">
+        <front>
+          <title>Daytime Protocol</title>
+          <author fullname="J. Postel" initials="J." surname="Postel"/>
+          <date year="1983" month="May"/>
+        </front>
+        <refcontent>DARPA Network Working Group Report RFC-867, USC Information Sciences Institute</refcontent>
+      </reference>
+      <reference anchor="ref-9" quoteTitle="true" derivedAnchor="9">
+        <front>
+          <title>A Specification of the Internet Protocol (IP) Timestamp Option</title>
+          <author fullname="Z. Su" initials="Z." surname="Su"/>
+          <date year="1981" month="May"/>
+        </front>
+        <refcontent>DARPA Network Working Group Report RFC-781.  SRI International</refcontent>
+      </reference>
+      <reference anchor="ref-10" quoteTitle="true" derivedAnchor="10">
+        <front>
+          <title>Maintaining the Time in a Distributed System</title>
+          <author fullname="K. Marzullo" initials="K." surname="Marzullo"/>
+          <author fullname="S. Owicki" initials="S." surname="Owicki"/>
+          <date year="1985" month="July"/>
+        </front>
+        <refcontent>ACM Operating Systems Review 19, 3, 44-54</refcontent>
+      </reference>
+      <reference anchor="ref-11" quoteTitle="true" derivedAnchor="11">
+        <front>
+          <title>Experiments in Network Clock Synchronization</title>
+          <author fullname="D.L. Mills" initials="D.L." surname="Mills"/>
+          <date year="1985" month="August"/>
+        </front>
+        <refcontent>DARPA Network Working Group Report RFC-957, M/A-COM Linkabit</refcontent>
+      </reference>
+      <reference anchor="ref-12" quoteTitle="true" derivedAnchor="12">
+        <front>
+          <title>Algorithms for Synchronizing Network Clocks</title>
+          <author fullname="D.L. Mills" initials="D.L." surname="Mills"/>
+          <date year="1985" month="September"/>
+        </front>
+        <refcontent>DARPA Network Working Group Report RFC-956, M/A-COM Linkabit</refcontent>
+      </reference>
+      <reference anchor="ref-13" quoteTitle="true" derivedAnchor="13">
+        <front>
+          <title>User Datagram Protocol</title>
+          <author fullname="J. Postel" initials="J." surname="Postel"/>
+          <date year="1980" month="August"/>
+        </front>
+        <refcontent>DARPA Network Working Group Report RFC-768, USC Information Sciences Institute</refcontent>
+      </reference>
+    </references>
+    <section anchor="appendix-a" numbered="true" removeInRFC="false" toc="include" pn="section-appendix.a">
+      <name slugifiedName="name-udp-header-format">UDPヘッダーの形式</name>
+      <t indent="0" pn="section-appendix.a-1">NTPパケットは、UDPヘッダーとそれに続くNTPデータ部分で構成されます。UDPヘッダーの形式とそのフィールドの解釈は<xref target="ref-13" format="default" sectionFormat="of" derivedContent="13"/>で説明されており、NTPの仕様の一部ではありません。完全を期すために以下に示します。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-appendix.a-2"><![CDATA[
+ 0                   1                   2                   3
+ 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|          Source Port          |       Destination Port        |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|            Length             |           Checksum            |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+]]></artwork>
+      <dl newline="true" spacing="normal" indent="3" pn="section-appendix.a-3">
+        <dt pn="section-appendix.a-3.1">Source Port</dt>
+        <dd pn="section-appendix.a-3.2">
+          <t indent="0" pn="section-appendix.a-3.2.1">UDPの送信元ポート番号です。非対称モードでクライアントのリクエストの場合、このフィールドはクライアントホストによって割り当てられ、サーバーの応答の場合は、クライアントのリクエストのDestination Portフィールドからコピーされます。対称モードの場合、Source PortとDestination Portの両方のフィールドに、NTPのサービスポート番号123が割り当てられます。</t>
+        </dd>
+        <dt pn="section-appendix.a-3.3">Destination Port</dt>
+        <dd pn="section-appendix.a-3.4">
+          <t indent="0" pn="section-appendix.a-3.4.1">UDPの宛先ポート番号です。非対称モードでクライアントのリクエストの場合、このフィールドにはNTPのサービスポート番号123が割り当てられ、サーバーの応答の場合は、クライアントのリクエストのSource Portフィールドからコピーされます。対称モードの場合、Source PortとDestination Portの両方のフィールドに、NTPのサービスポート番号123が割り当てられます。</t>
+        </dd>
+        <dt pn="section-appendix.a-3.5">Length</dt>
+        <dd pn="section-appendix.a-3.6">
+          <t indent="0" pn="section-appendix.a-3.6.1">UDPヘッダーを含む、リクエストまたは応答のオクテット単位の長さです。</t>
+        </dd>
+        <dt pn="section-appendix.a-3.7">Checksum</dt>
+        <dd pn="section-appendix.a-3.8">
+          <t indent="0" pn="section-appendix.a-3.8.1">標準のUDPチェックサムです。</t>
+        </dd>
+      </dl>
+    </section>
+    <section anchor="appendix-b" numbered="true" removeInRFC="false" toc="include" pn="section-appendix.b">
+      <name slugifiedName="name-ntp-data-format">NTPデータの形式</name>
+      <t indent="0" pn="section-appendix.b-1">UDPヘッダーの直後に続くNTPデータ部分の形式を、そのフィールドの説明とともに以下に示します。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-appendix.b-2"><![CDATA[
+ 0                   1                   2                   3
+ 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|LI |   Status  |      Type     |           Precision           |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|                       Estimated Error                         |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|                     Estimated Drift Rate                      |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|                  Reference Clock Identifier                   |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|                                                               |
+|                 Reference Timestamp (64 bits)                 |
+|                                                               |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|                                                               |
+|                 Originate Timestamp (64 bits)                 |
+|                                                               |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|                                                               |
+|                  Receive Timestamp (64 bits)                  |
+|                                                               |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|                                                               |
+|                  Transmit Timestamp (64 bits)                 |
+|                                                               |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+]]></artwork>
+      <dl newline="true" spacing="normal" indent="3" pn="section-appendix.b-3">
+        <dt pn="section-appendix.b-3.1">Leap Indicator (LI)</dt>
+        <dd pn="section-appendix.b-3.2">
+          <t indent="0" pn="section-appendix.b-3.2.1">当月の最終日の終わりに挿入される、差し迫ったうるう秒を警告するコードです。ビットは次のようにコード化されます。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-appendix.b-3.2.2"><![CDATA[
+00      no warning
+01      +1 second (following minute has 61 seconds)
+10      -1 second (following minute has 59 seconds)
+11      reserved for future use
+]]></artwork>
+        </dd>
+        <dt pn="section-appendix.b-3.3">Status</dt>
+        <dd pn="section-appendix.b-3.4">
+          <t indent="0" pn="section-appendix.b-3.4.1">ローカルクロックの状態を示すコードです。値は次のように定義されています。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-appendix.b-3.4.2"><![CDATA[
+0       clock operating correctly
+1       carrier loss
+2       synch loss
+3       format error
+4       interface (Type 1) or link (Type 2) failure
+(additional codes reserved for future use)
+]]></artwork>
+        </dd>
+        <dt pn="section-appendix.b-3.5">Reference Clock Type (Type)</dt>
+        <dd pn="section-appendix.b-3.6">
+          <t indent="0" pn="section-appendix.b-3.6.1">基準クロックの種類を識別するコードです。値は次のように定義されています。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-appendix.b-3.6.2"><![CDATA[
+0       unspecified
+1       primary reference (e.g. radio clock)
+2       secondary reference using an Internet host via NTP
+3       secondary reference using some other host or protocol
+4       eyeball-and-wristwatch
+(additional codes reserved for future use)
+]]></artwork>
+        </dd>
+        <dt pn="section-appendix.b-3.7">Precision</dt>
+        <dd pn="section-appendix.b-3.8">
+          <t indent="0" pn="section-appendix.b-3.8.1">ローカルクロックの精度を、最も近い2のべき乗の秒で示す、+32から-32の範囲の符号付き整数です。</t>
+        </dd>
+        <dt pn="section-appendix.b-3.9">Estimated Error</dt>
+        <dd pn="section-appendix.b-3.10">
+          <t indent="0" pn="section-appendix.b-3.10.1">最後に設定された時点でのローカルクロックの推定誤差を示す固定小数点数です。単位は秒で、小数点はビット15と16の間にあります。</t>
+        </dd>
+        <dt pn="section-appendix.b-3.11">Estimated Drift Rate</dt>
+        <dd pn="section-appendix.b-3.12">
+          <t indent="0" pn="section-appendix.b-3.12.1">ローカルクロックの推定ドリフト率を示す符号付き固定小数点数です。単位は無次元で、小数点は最上位ビットの左にあります。</t>
+        </dd>
+        <dt pn="section-appendix.b-3.13">Reference Clock Identifier</dt>
+        <dd pn="section-appendix.b-3.14">
+          <t indent="0" pn="section-appendix.b-3.14.1">特定の基準クロックを識別するコードです。タイプ1（プライマリー基準）の場合、これはクロックを識別する、左詰めでゼロ埋めされたASCII文字列です。たとえば次のとおりです。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-appendix.b-3.14.2"><![CDATA[
+WWVB    WWVB radio clock (60 KHz)
+GOES    GOES satellite clock (468 HMz)
+WWV     WWV radio clock (2.5/5/10/15/20 MHz)
+(and others as necessary)
+]]></artwork>
+          <t indent="0" pn="section-appendix.b-3.14.3">タイプ2（セカンダリー基準）の場合、これは基準ホストの32ビットのインターネットアドレスです。それ以外の場合、このフィールドは将来の使用のために予約されており、ゼロに設定すべきです。</t>
+        </dd>
+        <dt pn="section-appendix.b-3.15">Reference Timestamp</dt>
+        <dd pn="section-appendix.b-3.16">
+          <t indent="0" pn="section-appendix.b-3.16.1">ローカルクロックが最後に設定または補正されたローカル時刻です。</t>
+        </dd>
+        <dt pn="section-appendix.b-3.17">Originate Timestamp</dt>
+        <dd pn="section-appendix.b-3.18">
+          <t indent="0" pn="section-appendix.b-3.18.1">リクエストがクライアントホストを出発してサービスホストに向かったローカル時刻です。</t>
+        </dd>
+        <dt pn="section-appendix.b-3.19">Receive Timestamp</dt>
+        <dd pn="section-appendix.b-3.20">
+          <t indent="0" pn="section-appendix.b-3.20.1">リクエストがサービスホストに到着したローカル時刻です。</t>
+        </dd>
+        <dt pn="section-appendix.b-3.21">Transmit Timestamp</dt>
+        <dd pn="section-appendix.b-3.22">
+          <t indent="0" pn="section-appendix.b-3.22.1">応答がサービスホストを出発してクライアントホストに向かったローカル時刻です。</t>
+        </dd>
+      </dl>
+    </section>
+  </back>
+</rfc>

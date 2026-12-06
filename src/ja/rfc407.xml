@@ -1,0 +1,587 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" number="407" obsoletes="360" symRefs="true" tocDepth="3" tocInclude="true" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc407" rel="alternate"/>
+  <front>
+    <title>リモートジョブエントリープロトコル</title>
+    <seriesInfo name="RFC" value="407" stream="IETF"/>
+    <author fullname="Robert Bressler" initials="R." surname="Bressler">
+      <organization showOnFrontPage="true">MIT-DMCG</organization>
+      <address/>
+    </author>
+    <author fullname="Richard Guida" initials="R." surname="Guida">
+      <organization showOnFrontPage="true">MIT-DMCG</organization>
+      <address/>
+    </author>
+    <author fullname="Alex McKenzie" initials="A." surname="McKenzie">
+      <organization showOnFrontPage="true">BBN-NET</organization>
+      <address/>
+    </author>
+    <date year="1972" month="October" day="16"/>
+  </front>
+  <middle>
+    <section anchor="introduction" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-1">
+      <name slugifiedName="name-introduction">はじめに</name>
+      <t indent="0" pn="section-unnumbered-1-1">リモートジョブエントリーとは、ある場所にいるユーザーが、別の場所でバッチ処理のジョブを実行させる仕組みです。このプロトコルは、そうしたユーザーがネットワークを介してリモートのバッチ処理サーバーと通信し、そのサーバーにジョブ入力ファイルを取得させ、ジョブを処理させ、ジョブの出力ファイルをリモートの場所に届けさせるための、ネットワーク標準の手順を規定します。このプロトコルは、ユーザーとサーバーのRJEプロセスとの間のすべての制御通信に、TELNETコネクション（ソケット1ではなく、特別な標準化されたロガーへのもの）を使います。そのうえでサーバーサイトは、ファイル転送プロトコルを使ってジョブ入力ファイルを取得し、出力ファイルを届けます。</t>
+      <t indent="0" pn="section-unnumbered-1-2">ユーザーには、直接ユーザー（人）とユーザープロセスの2種類があります。直接ユーザーは、TIPまたは任意のホストに接続された対話型端末から通信します。このユーザーは、指定したホストの特定のソケットで入力や出力を取得・送信させることも（TIPのカードリーダーやプリンターの場合など）、ファイル転送プロトコルを使ってファイルIDでファイルを転送させることもできます。もう一方の種類のユーザーは、あるリモートホストにあるRJEユーザープロセスで、別のホストのRJEサーバープロセスと通信します。この種類のユーザーは、最終的には人間のユーザーから指示を受けますが、それは規定されていない何らかの間接的な手段を通じてです。このプロトコルのコマンドと応答のストリームは、人間のユーザーとユーザープロセスのどちらもが容易に使用・解釈できるように設計されています。</t>
+      <t indent="0" pn="section-unnumbered-1-3">ユーザーサイトは、論理的なジョブごとにTELNET制御コネクションを確立してもよいし、制御コネクションを長期間開いたままにしてもかまいません。制御コネクションを開いたままにする場合は、複数のジョブファイルの取得を指示することも、あるいは任意で（入力ストリームから1つの論理的なジョブの終わりを判断でき、1つの入力ファイルから複数のジョブを作れるサーバーに対しては）1回の連続した取得を行うこともできます（TIPのカードリーダーからの場合など）。これにより、特定のサーバーへの「ホット」カードリーダーができ、TELNETコネクションは「ジョブモニター」として働きます。出力は常に、出力ソケットへのコネクション1つにつき1ジョブずつ転送されるので、この「ホット」リーダーからの出力は、準備ができたときに、あたかも「ホット」プリンターに出力されるかのように現れます。より複雑なホストでの別の可能性として、RJEユーザープロセスをカードリーダーに接続し、先頭の制御カードから指示を受け取って、適切なログオンと入力取得のコマンドを伴うRJE制御TELNETを適切なホストに開かせる方法もあります。このカードリーダーは、人間のユーザーからはネットワークの「ホット」カードリーダーのように見えます。このRJEユーザープロセスの詳細は、このプロトコルの範囲外です。</t>
+    </section>
+    <section anchor="general-specifications" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-2">
+      <name slugifiedName="name-general-specifications">一般仕様</name>
+      <dl newline="true" spacing="normal" indent="3" pn="section-unnumbered-2-1">
+        <dt pn="section-unnumbered-2-1.1">ユーザー（User）</dt>
+        <dd pn="section-unnumbered-2-1.2">実端末にいる人間のユーザー、またはジョブをリモートで投入させるコマンド制御ストリームを供給するプロセスを、ユーザー（User）と呼びます。プロセスであるユーザーが指示を受け取る手順は、このプロトコルの範囲外です。</dd>
+        <dt pn="section-unnumbered-2-1.3">ユーザーTELNET</dt>
+        <dd pn="section-unnumbered-2-1.4">ユーザーは、ユーザーのホストにあるユーザーTELNETプロセスを通じて、ネットワーク仮想端末のコードでネットワーク越しにコマンドを伝えます。このユーザーTELNETプロセスは、目的のRJEサーバーホストの標準の「RJEロガー」ソケット（ソケット5）へのICPによって活動を開始します。</dd>
+        <dt pn="section-unnumbered-2-1.5">RJEサーバーTELNET</dt>
+        <dd pn="section-unnumbered-2-1.6">RJEサーバープロセスは、サーバーホストにあるRJEサーバーTELNETプロセスを通じて、TELNETチャネルからコマンドストリームを受け取り、TELNETチャネルに応答ストリームを送ります。このプロセスは、「RJEロガー」ソケットでICPを待ち受けなければなりません（そして、適切なICPのソケットの切り替えを行わなければなりません）。</dd>
+        <dt pn="section-unnumbered-2-1.7">TELNETコネクション</dt>
+        <dd pn="section-unnumbered-2-1.8">RJEの仕組みのためのコマンドと応答のストリームは、特別なソケットへのTELNETのようなコネクションを経由し、その完全な仕様は現行のNWG TELNETプロトコルに従います。</dd>
+        <dt pn="section-unnumbered-2-1.9">RJEサーバー</dt>
+        <dd pn="section-unnumbered-2-1.10">RJEサーバープロセスは、リモートバッチジョブエントリーサービスを提供するホストに常駐します。このプロセスは、RJEサーバーTELNETから入力を受け取り、「ログオン」手順を通じてアクセスを制御し、入力ジョブファイルを取得し、バッチシステムで実行するためにジョブをキューに入れ、状態の問い合わせに応答し、ジョブの出力ファイルが利用可能になったらそれを送信します。</dd>
+        <dt pn="section-unnumbered-2-1.11">ユーザーFTP</dt>
+        <dd pn="section-unnumbered-2-1.12">すべての入力ファイルと出力ファイルは、RJEサーバープロセスの制御のもとで、そのイニシアチブによって転送されます。これらのファイルは、特定のホスト/ソケットへのコネクション要求（Request-for-connection）によって直接転送することも、ファイル転送プロトコルによって転送することもできます。後者の方法を使う場合、RJEサーバーはローカルのユーザーFTPプロセスを通じて転送を行わせます。このプロセスは、相手ホストの「FTPロガー」への能動的なコネクション要求によって活動を開始します。</dd>
+        <dt pn="section-unnumbered-2-1.13">サーバーFTP</dt>
+        <dd pn="section-unnumbered-2-1.14">（RJEサーバーから見て）リモートのホストにあるこのプロセスは、ユーザーFTPからのICPを待ち受け、その後ユーザーFTPからのコマンドに従って動作し、適切なファイル転送を行います。</dd>
+        <dt pn="section-unnumbered-2-1.15">FTP</dt>
+        <dd pn="section-unnumbered-2-1.16">RJEのファイルにファイル転送プロトコルを使う場合は、現行のNWG FTProtocolで完全に規定されているとおりの標準のFTPの仕組みを使います。</dd>
+        <dt pn="section-unnumbered-2-1.17">RJEコマンド言語</dt>
+        <dd pn="section-unnumbered-2-1.18">RJEシステムは、TELNETコネクションを介したユーザーからのコマンドストリームによって制御されます。コマンドストリームでは、ユーザーの身元（ログオン）、ジョブ入力ファイルの取得元、ジョブの出力ファイルの処置を指定し、ジョブの状態を問い合わせ、ジョブの状態や出力の処置を変更します。出力の処置に影響する追加のコマンドを、ジョブ入力ファイルに含めることもできます。このコマンド言語は、このプロトコルの後の節で明示的に規定します。</dd>
+        <dt pn="section-unnumbered-2-1.19">RJEコマンド応答</dt>
+        <dd pn="section-unnumbered-2-1.20">TELNETを介したユーザーからのすべてのコマンド入力に対して、RJEサーバーはTELNETコネクションを介してユーザーに応答メッセージを返す必要があります。ほかにも、特定の状況では応答メッセージが必要です。これらのメッセージは、人間のユーザーとユーザープロセスのどちらもが解釈しやすいように、標準化された方法で書式化されます。応答メッセージは、このプロトコルの後の節で規定します。</dd>
+      </dl>
+    </section>
+    <section anchor="rje-commands-over-telnet-connection" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-3">
+      <name slugifiedName="name-rje-commands-over-telnet-connection">TELNETコネクション上のRJEコマンド</name>
+      <section anchor="general-conventions" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-3.1">
+        <name slugifiedName="name-general-conventions">一般規約</name>
+        <ol spacing="normal" type="1" indent="adaptive" start="1" pn="section-unnumbered-3.1-1">
+          <li pn="section-unnumbered-3.1-1.1">各コマンドは、標準のTELNETの「crlf」で終わる1つの入力行に収めます。行の長さは、ユーザーが望む任意の長さでかまいません（明示的に言えば、物理的な端末の行幅には制限されません）。文字「cr」と「lf」は、「crlf」という明示的な順序の場合を除いてRJEサーバーに無視されるので、ローカルの端末制御のために必要に応じて使ってかまいません。</li>
+          <li pn="section-unnumbered-3.1-1.2">すべてのコマンドは、認識されるコマンド名で始まり、その後に、認識される構文要素の文字列と、自由形式の可変文字列（ユーザーID、ファイルIDなど）を含むことができます。認識される語は、英数字の文字列（英字と数字）または句読点からなります。認識される英数字の文字列要素どうし、および認識されない文字列との間は、少なくとも1つの空白、または構文上許された句読点で区切らなければなりません。それ以外の空白は、任意の構文要素の前後に、望みに応じて自由に使ってかまいません（ここでの「空白」はASCIIのSPACE（8進数040）を意味するものとします。形式的には &lt;blank&gt;::= &lt;blank&gt;&lt;ASCII SPACE&gt; | &lt;ASCII SPACE&gt; です。したがって、&lt;blank&gt;の代わりにSPACEの並びを使うこともできますが、構文上は2つ以上必要になることはありません）。OUTとCHANGEを除くすべてのコマンドで、コマンド名の後の「=」は省略可能です。</li>
+          <li pn="section-unnumbered-3.1-1.3">認識される英数字の文字列には、大文字と小文字を任意に混在させてかまわず、構文上は区別されません。認識されない文字列は、最終的にその文字列を使うホストが別の定めをしない限り、入力の大文字と小文字を完全に区別して、提示されたとおりにそのまま使われます。</li>
+          <li pn="section-unnumbered-3.1-1.4">認識されない文字列には、最終文字列と埋め込み文字列の2種類があります。最終文字列は、コマンドの最後の構文要素として現れ、入力ストリームの次の空白でない文字から始まり、「crlf」の前の最後の空白でない文字まで続くものとして解析されます。</li>
+        </ol>
+        <t indent="0" pn="section-unnumbered-3.1-2">埋め込み文字列には、OUT、CHANGE、ALTERの各コマンドの「job-id」と「job-file-id」があります。これらのフィールドは、サーバーホストだけが認識できればよく、サーバーホストは自分のジョブIDやファイル名をおそらく認識できるので、当面は区切りを付けないままにします。</t>
+      </section>
+      <section anchor="syntax" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-3.2">
+        <name slugifiedName="name-syntax">構文</name>
+        <t indent="0" pn="section-unnumbered-3.2-1">以下のコマンドの説明は、BNFの構文で示します。山かっこで囲まれた名前は非終端構文要素で、後続の構文の式で展開されます。各式は、::=の左側に定義される名前を、右側に縦線「|」で区切られた選択肢の定義の集合を持ちます。</t>
+      </section>
+      <section anchor="reinitialize" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-3.3">
+        <name slugifiedName="name-reinitialize">再初期化（REINITIALIZE）</name>
+        <artwork name="" type="" align="left" alt="" pn="section-unnumbered-3.3-1"><![CDATA[
+REINIT
+]]></artwork>
+        <t indent="0" pn="section-unnumbered-3.3-2">このコマンドは、ユーザーを、RJEサーバーへのコネクションに成功した直後で、まだTELNETコネクションを介してコマンドを何も送っていない状態と同じ状態にします。実際に行われる動作は、ABORTと、すべてのINPUT、OUTPUT、ID情報の消去です。当然ながら、ユーザーは、REINITコマンドより前に発生した使用料金に対しては引き続き責任を負います。TELNETコネクションは一切影響を受けません。</t>
+      </section>
+      <section anchor="user" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-3.4">
+        <name slugifiedName="name-user">USER</name>
+        <artwork name="" type="" align="left" alt="" pn="section-unnumbered-3.4-1"><![CDATA[
+User = <user-id>
+]]></artwork>
+        <t indent="0" pn="section-unnumbered-3.4-2">このコマンドは、新しいTELNETコネクションで最初のコマンドでなければなりません。そのため、このコマンドは「ログオン」の一連の手順を開始します。このコマンドに対する応答は次のいずれかです：</t>
+        <ol spacing="normal" type="1" indent="adaptive" start="1" pn="section-unnumbered-3.4-3">
+          <li pn="section-unnumbered-3.4-3.1">ユーザーコードの誤り。</li>
+          <li pn="section-unnumbered-3.4-3.2">パスワードを入力してください（ユーザーコードが正しい場合）。</li>
+          <li pn="section-unnumbered-3.4-3.3">ログオン成功、続行してください（パスワードを要求しない場合）。</li>
+        </ol>
+        <t indent="0" pn="section-unnumbered-3.4-4">ユーザーは、ユーザーを変更するために、いつでも別のUSERコマンドを送ることができます。その後の入力は、新しいユーザーに課金されます。サーバーは、現在の状態（たとえば入力ファイルの転送中）では処理できない場合、新しいuserコマンドに応じることを拒否してもかまいませんが、プロトコルとしては、それまでの活動を変更することなく、いつでもUSERコマンドを許可します。後続のUSERコマンド、またはそれに続くPASSコマンドが誤っていた場合は、エラー応答を返して無視し、元のユーザーがログインしたままにします。</t>
+        <t indent="0" pn="section-unnumbered-3.4-5">サーバーが指定した時間内に最初のUSER/PASSコマンドが完了しない場合、サーバーはTELNETコネクションを閉じてもかまいません。「ログオン」したユーザーのユーザーIDが、ファイル転送やジョブの実行に使われるものであることは要求も含意もされず、それはコマンドストリームの投入者を識別するだけです。ジョブや出力を変更するコマンドについて、ユーザーIDとジョブを実行するユーザーとを関連付ける規則は、各サーバーが独自に定めます。</t>
+        <t indent="0" pn="section-unnumbered-3.4-6">「ログオン」に成功すると、それまでの入力や出力のデフォルトのパラメーター（INIDなど）は常にクリアされます。</t>
+      </section>
+      <section anchor="pass" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-3.5">
+        <name slugifiedName="name-pass">PASS</name>
+        <artwork name="" type="" align="left" alt="" pn="section-unnumbered-3.5-1"><![CDATA[
+Pass = <password>
+]]></artwork>
+        <t indent="0" pn="section-unnumbered-3.5-2">このコマンドはUSERコマンドの直後に続き、「ログオン」手順を完了させます。サーバーによってはパスワードを必要とせず、USERコマンドの後にすでに「ログオン成功」を示していることがありますが、すべてのサーバーはPASSコマンドを許可し（場合によっては無視し）、ログオンが完了していれば「ログオン成功」で確認応答しなければなりません。</t>
+      </section>
+      <section anchor="bye" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-3.6">
+        <name slugifiedName="name-bye">BYE</name>
+        <artwork name="" type="" align="left" alt="" pn="section-unnumbered-3.6-1"><![CDATA[
+BYE
+]]></artwork>
+        <t indent="0" pn="section-unnumbered-3.6-2">このコマンドはUSERを終了させ、RJEサーバーにTELNETコネクションを閉じるよう要求します。入力の転送が進行中でなければ、TELNETコネクションはすぐに閉じてかまいません。入力が進行中であれば、コネクションは結果の応答のために開いたままにし、その後で閉じるべきです。その間は、新しいUSERコマンド（だけ）を受け付けます。</t>
+        <t indent="0" pn="section-unnumbered-3.6-3">TELNETコネクションが予期せず閉じられた場合、サーバーはABORTとBYEを実行したのと同じ動作をします。</t>
+      </section>
+      <section anchor="inid-inpass" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-3.7">
+        <name slugifiedName="name-inid-inpass">INID/INPASS</name>
+        <artwork name="" type="" align="left" alt="" pn="section-unnumbered-3.7-1"><![CDATA[
+INID = <user-id>
+INPASS = <password>
+]]></artwork>
+        <t indent="0" pn="section-unnumbered-3.7-2">指定されたユーザーIDとパスワードは、入力ファイルを取得するためのファイル転送要求で送られます。これらのパラメーターは、サーバーがそれ以外の目的で使うことはありません。このコマンドがない場合は、USER/PASSのパラメーターが使われます。</t>
+      </section>
+      <section anchor="inpath-input" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-3.8">
+        <name slugifiedName="name-inpath-input">INPATH/INPUT</name>
+        <artwork name="" type="" align="left" alt="" pn="section-unnumbered-3.8-1"><![CDATA[
+INPATH = <file-id>
+INPUT = <file-id>
+INPUT
+]]></artwork>
+        <t indent="0" pn="section-unnumbered-3.8-2">注：以下の構文は、出力にも使われます。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-unnumbered-3.8-3"><![CDATA[
+<file-id>::= <host-socket> | <host-file>
+<host-socket>::= <host>,<socket><attributes> |
+                 <socket><attributes>
+   no <host> part implies the User-site host
+<host>::= <integer>
+<socket>::= <integer>
+<integer>::= D<decimal-integer> | O<octal-integer> |
+             H<hexadecimal-integer>
+<host-file>::= <host><attributes>/<pathname>
+<attributes>::= <empty> | :<transmission><code>
+<transmission>::= <empty> | T | A | N
+      <empty> implies default which is N for Input files
+              and A for Output files
+      T       specifies TELNET-like coding with embedded
+              "crlf" for new-line, "ff" for new-page
+      N       specifies FTP blocked transfer with record
+              marks but without other carriage-control
+      A       specifies FTP blocked records with ASA
+              carriage-control
+              (column 1 of image is forms control)
+<code>::= <empty> | E
+      <empty> specifies NVT ASCII code
+      E specifies EBCDIC
+<pathname>::= <any string recognized by the FTP Server at
+              the site of the file>
+]]></artwork>
+        <t indent="0" pn="section-unnumbered-3.8-4">&lt;file-id&gt;の構文は、入力または出力について特定のファイルの取得元や送り先を指定するための、RJEの汎用の仕組みです。&lt;host-socket&gt;の形式を使った場合、RJEサーバーは指定された&lt;attributes&gt;を使って、指定されたソケットへの直接転送を行います。&lt;host-file&gt;の形式を使った場合、RJEサーバーはローカルのFTPユーザープロセスを呼び出して実際の転送を行わせます。このモードでのデータストリームは、TELNETのようなASCIIか、ブロック化されたレコード（ASAキャリッジ制御のために1桁目を使うことがある）のどちらかです。入力ではAモードも許されます（1桁目は削除されます）が、通常のモードはデフォルトのNです。出力では、各レコードの最初の文字でキャリッジ制御を指定し（「空白」= 1行送り、「1」= 改ページなど）、一方、省略可能なNモードはデータだけを転送します（カードパンチへの出力などの場合）。</t>
+        <t indent="0" pn="section-unnumbered-3.8-5">&lt;pathname&gt;は任意の認識されない文字列で、RJEサーバーが保存しておき、適切なファイルを取得または格納するためにFTPを介してFTPサーバーに送り返します。</t>
+        <t indent="0" pn="section-unnumbered-3.8-6">INPATHコマンドとINPUTコマンドは、&lt;file-id&gt;が指定されていればまずそれを格納し、その後INPUTコマンドが入力を開始します。INPATHという名前は、後の入力のためにファイルIDを指定するのに使うことができ、ファイルIDのないINPUTコマンドは、以前に指定されたファイルIDで入力を開始させます。それまでに&lt;file-id&gt;が指定されていない状態でのINPUT「crlf」コマンドは不正です。</t>
+      </section>
+      <section anchor="abort" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-3.9">
+        <name slugifiedName="name-abort">ABORT</name>
+        <artwork name="" type="" align="left" alt="" pn="section-unnumbered-3.9-1"><![CDATA[
+ABORT
+]]></artwork>
+        <t indent="0" pn="section-unnumbered-3.9-2">このコマンドは、進行中の入力の取得をすべて中断し、すでに受け取ったレコードを破棄して、取得用のコネクションを閉じます。注：パラメーター付きのABORTは、出力の伝送制御です（後述）。</t>
+      </section>
+      <section anchor="outuser-outpass" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-3.10">
+        <name slugifiedName="name-outuser-outpass">OUTUSER/OUTPASS</name>
+        <artwork name="" type="" align="left" alt="" pn="section-unnumbered-3.10-1"><![CDATA[
+OUTUSER = <user-id>
+OUTPASS = <password>
+]]></artwork>
+        <t indent="0" pn="section-unnumbered-3.10-2">指定されたユーザーIDとパスワードは、出力ファイルを送るためのファイル転送要求で送られます。これらのパラメーターは、サーバーがそれ以外の目的で使うことはありません。このコマンドがない場合は、USER/PASSのパラメーターが使われます。</t>
+      </section>
+      <section anchor="out" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-3.11">
+        <name slugifiedName="name-out">OUT</name>
+        <artwork name="" type="" align="left" alt="" pn="section-unnumbered-3.11-1"><![CDATA[
+OUT <out-file> = <disp>
+]]></artwork>
+        <artwork name="" type="" align="left" alt="" pn="section-unnumbered-3.11-2"><![CDATA[
+<out-file>::= <empty> | <job-file-id>
+      <empty> implies the primary print file of the job
+<job-file-id>::= <string representing a specific output file
+                 from the job as recognized by the Server>
+<disp>::= <empty><file-id> | (H) | (S)<file-id>|(D)
+      <empty> specifies Transmit then discard
+      (H) specifies Hold-only, do not transmit
+      (S) specifies Transmit and Save
+      (D) specifies discard without transmitting
+]]></artwork>
+        <t indent="0" pn="section-unnumbered-3.11-3">注：かっこは上記の要素の一部です。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-unnumbered-3.11-4"><![CDATA[
+<file-id>::= (same as for INPUT command)
+]]></artwork>
+        <t indent="0" pn="section-unnumbered-3.11-5">このコマンドは、ジョブが生成した出力ファイルの処置を指定します。指定されなかったファイルは、デフォルトで保留のみ（Hold-only）になります。OUTUSER、OUTPASS、OUTの各コマンドは、効果を持たせるにはINPUTコマンドより前に指定しなければなりません。これらのコマンドは、このRJE-TELNETコネクションを介してこのUSERが投入する後続のすべてのジョブに影響します。特定のジョブでは、入力ファイルの先頭にあるNET制御カードによって、これらのコマンドを上書きできます。</t>
+        <t indent="0" pn="section-unnumbered-3.11-6">このOUTコマンドまたはNET OUTカードで出力の処置が指定されると、その情報は出力の最終的な処置までジョブとともに保持され、CHANGEコマンドで変更できます。</t>
+        <t indent="0" pn="section-unnumbered-3.11-7">サーバーは、出力の送り先が「ビジー」である（つまり、サーバーFTPまたは指定されたソケットへのRFCが拒否される）ことや、出力を受け取るはずのホストが停止していることに気付くことがあります。そのような場合、サーバーは数分待ってから再び送信を試みるべきです。</t>
+      </section>
+      <section anchor="output-re-route" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-3.12">
+        <name slugifiedName="name-output-re-route">出力の経路変更</name>
+        <artwork name="" type="" align="left" alt="" pn="section-unnumbered-3.12-1"><![CDATA[
+CHANGE <job-id><blank><out-file> = <disp>
+]]></artwork>
+        <t indent="0" pn="section-unnumbered-3.12-2">このコマンドは、投入時にジョブとともに指定された出力の処置を変更します。&lt;job-id&gt;はRJEサーバーが認識できるものとし、RJEサーバーは、このUSERが指定されたジョブを変更する権限を持っているかどうかを検証してもかまいません。ジョブが特定された後のほかの情報は、元のOUTコマンドと同じ構文と意味を持ちます。CHANGEコマンドは、投入時に言及されなかったjob-file-idに対しても指定でき、その場合は元のOUTコマンドと同じ効果を持ちます。</t>
+      </section>
+      <section anchor="output-controls-during-transmission" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-3.13">
+        <name slugifiedName="name-output-controls-during-transmission">伝送中の出力制御</name>
+        <artwork name="" type="" align="left" alt="" pn="section-unnumbered-3.13-1"><![CDATA[
+<command><blank><count><blank><what>
+]]></artwork>
+        <artwork name="" type="" align="left" alt="" pn="section-unnumbered-3.13-2"><![CDATA[
+<command>::= RESTART | RECOVER | BACK | SKIP |
+ABORT | HOLD
+]]></artwork>
+        <t indent="0" pn="section-unnumbered-3.13-3">これらのコマンドは（それぞれ）次のことを指定します：</t>
+        <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-unnumbered-3.13-4">
+          <li pn="section-unnumbered-3.13-4.1">伝送を再開します（新しいRFCなど）</li>
+          <li pn="section-unnumbered-3.13-4.2">Recoverは、最後のFTPの再開マーカー応答（Restart-marker-reply）から伝送を再開します（FTPを参照）。</li>
+          <li pn="section-unnumbered-3.13-4.3">出力を「count」ブロックだけ戻します</li>
+          <li pn="section-unnumbered-3.13-4.4">出力を「count」ブロックだけ先に飛ばします</li>
+          <li pn="section-unnumbered-3.13-4.5">出力を中断し、破棄します</li>
+          <li pn="section-unnumbered-3.13-4.6">出力を中断しますが、保留します</li>
+        </ul>
+        <artwork name="" type="" align="left" alt="" pn="section-unnumbered-3.13-5"><![CDATA[
+<count>::= <empty> | <integer>
+   <empty> implies 1 where defined
+<what>::= @<file-id> | <job-id><job-file-id>
+<disp>::= (same as for OUT command)
+<file-id>::= (same as for INPUT command)
+<integer>::= (same as for INPUT command)
+<job-id>::= <server recognized job identifier which was supplied
+            at INP completion by the server>
+
+<job-file-id>::= <server recognized file identifier or if missing
+                 then the prime printer output of the specified
+                 job>
+]]></artwork>
+        <t indent="0" pn="section-unnumbered-3.13-6">この一連のコマンドは、進行中または最近中断された出力の伝送を変更します。出力の伝送が完了前に途切れた場合、RJEサーバーは、ファイルの&lt;disp&gt;が「送信して破棄」（Transmit-and-discard）であればファイル全体の再送を試み、&lt;disp&gt;が(S)「送信して保存」（transmit-and-Save）であれば、ユーザーによるさらなる制御のためにファイルを保留します。伝送中、「送信して保存」の保存の段階、または保留のみのファイルに対して、上記のコマンドを使って伝送を制御できます。&lt;what&gt;の@&lt;file-id&gt;の形式は、伝送が実際に進行中の場合にだけ許されます。</t>
+        <t indent="0" pn="section-unnumbered-3.13-7">ファイルの状態がコマンドと矛盾する場合、そのコマンドは不正であり、応答を返して無視されます。</t>
+      </section>
+      <section anchor="status" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-3.14">
+        <name slugifiedName="name-status">STATUS</name>
+        <artwork name="" type="" align="left" alt="" pn="section-unnumbered-3.14-1"><![CDATA[
+STATUS <job-id>
+STATUS <job-id><blank><job-file-id>
+]]></artwork>
+        <t indent="0" pn="section-unnumbered-3.14-2">これらのコマンドは、それぞれ、RJEサーバー、特定のジョブ、または出力ファイルや入力ファイルの伝送の状態を要求します。Status応答の情報の内容はサイトに依存します。</t>
+      </section>
+      <section anchor="cancel-alter" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-3.15">
+        <name slugifiedName="name-cancel-alter">CANCEL/ALTER</name>
+        <artwork name="" type="" align="left" alt="" pn="section-unnumbered-3.15-1"><![CDATA[
+CANCEL <job-id>
+ALTER <job-id><blank><site dependent options>
+]]></artwork>
+        <t indent="0" pn="section-unnumbered-3.15-2">これらのコマンドは、投入済みのジョブの進行を変更します。CANCELは、ジョブをただちに終了させ、出力をすべて破棄することを指定します。ALTERは、ジョブの優先度やプロセスの制限の変更、Cancelを伴わない終了（Teminate without Cancel）などの、システムに依存するオプションを提供します。</t>
+      </section>
+      <section anchor="op" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-3.16">
+        <name slugifiedName="name-op">OP</name>
+        <artwork name="" type="" align="left" alt="" pn="section-unnumbered-3.16-1"><![CDATA[
+OP (any string)
+]]></artwork>
+        <t indent="0" pn="section-unnumbered-3.16-2">指定された文字列は、後続のジョブがサーバーのバッチキューから開始されるときに、サーバーサイトのオペレーターに表示されます。このコマンドは通常、入力ファイル内にNET OP制御カードとして現れますが、TELNETのコマンドとすることもできます。すべてのジョブに対するコマンドとしては、OP「crlf」コマンド（テキストを指定しないもの）によって取り消されます。</t>
+      </section>
+    </section>
+    <section anchor="rje-control-cards-in-the-input-file" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-4">
+      <name slugifiedName="name-rje-control-cards-in-the-input-file">入力ファイル内のRJE制御カード</name>
+      <t indent="0" pn="section-unnumbered-4-1">一部のRJEコマンドは、入力ファイルの先頭にある制御カードで指定できます。これらの制御がある場合、それはRJE-TELNETコネクションを通じて与えられた同じコマンドより優先され、この特定のジョブにだけ影響します。これらのRJE制御カードは、すべてジョブの入力ファイルの最初のレコードとして現れなければなりません。いずれも、1桁目から3桁目に制御語NETを含みます。これらの制御の走査は、1〜3桁目にNETのない最初のカードに出会った時点で終了します。</t>
+      <t indent="0" pn="section-unnumbered-4-2">制御コマンドは個々のレコードに現れ、レコードの終わり（通常は80桁のカードイメージ）で終了します。次のレコードの1〜4桁目にNET+があれば、次のレコードへの継続が許されます。次のレコードの5桁目は、前のレコードの最後の文字の直後に続くものとなります。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-4-3"><![CDATA[
+NET OUTUSER = <user-id>
+NET OUTPASS = <password>
+NET OUT <out-file> = <disp>
+NET OP <any string>
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-4-4">詳細は対応するTELNETのコマンドを参照してください。NET OUTUSER制御とNET OUT制御で可能で、TELNETコネクションからはできないオプションの1つは、OUTごとに異なるOUTUSERを指定することです。TELNETは最初のOUTUSERだけを格納・提供しますが、制御カードでは各OUT制御に出会う前にOUTUSERを変更できるからです。</t>
+    </section>
+    <section anchor="rje-use-of-file-transfer-protocol" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-5">
+      <name slugifiedName="name-rje-use-of-file-transfer-protocol">RJEによるファイル転送プロトコルの使用</name>
+      <t indent="0" pn="section-unnumbered-5-1">TIP以外のファイルのほとんどは、FTPプロセスを通じてRJEサーバーとの間で転送されます。RJEサーバーは、目的の転送のホスト、ファイルのパス名、ユーザーID、パスワード、モードを指定して、ローカルのFTPユーザーを呼び出します。するとFTPユーザーは、指定されたホストにある相手方のFTPサーバーに接続し、転送経路を設定します。その後データは、サーバー内のRJE-FTPインターフェイスを通り、ネットワークを越えて相手のFTPサーバーとの間を流れ、さらに相手ホストのファイル格納領域にある指定されたファイルのパス名との間を流れます。出力ファイルの場合、相手ホストはファイルのパス名をプリンターへの指示として認識することもあれば、ファイルを単に格納することもあります。ユーザーRJEプロセスは、自分のサーバーFTPがプリンターへの経路として認識する出力の&lt;file-id&gt;を、デフォルトとして指定できます。</t>
+      <t indent="0" pn="section-unnumbered-5-2">RJEサーバーとユーザーFTPの間のインターフェイスの細部の多くはサイトに依存することになりますが、RJEサーバーが標準的な方法で使うFTPのオプションがいくつかあります：</t>
+      <ol spacing="normal" type="1" indent="adaptive" start="1" pn="section-unnumbered-5-3">
+        <li pn="section-unnumbered-5-3.1">転送するファイルごとに新しいFTPコネクションを開始します。コネクションは、RJEユーザーが指定したユーザーID（OUTUSERまたはINUSER）とパスワードで開かれます。</li>
+        <li pn="section-unnumbered-5-3.2">データのバイトサイズは8ビットです。</li>
+        <li pn="section-unnumbered-5-3.3">FTPのType、Structure、Modeの各パラメーターは、RJEの転送方向（I/O）と、ユーザーが指定した&lt;transmission&gt;オプションと&lt;code&gt;オプションによって決まります：</li>
+      </ol>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-5-4"><![CDATA[
+I/O   <TRANS>   <CODE>   FTP-TYPE   FTP-STRUCTURE   FTP-MODE
+ I*      N        -         A             R            B
+ I       N        E         E             R            B
+ I       T        -         A             F            S
+ I       T        E         E             F            S
+ I       A        -         P             R            B
+ I       A        E         F             R            B
+
+ O*      A        -         P             R            B
+ O       A        E         F             R            B
+ O       N        -         A             R            B
+ O       N        E         E             R            B
+ O       T        -         A             F            S
+ O       T        E         E             F            S
+
+         (*indicates default)
+]]></artwork>
+      <ol spacing="normal" type="1" indent="adaptive" start="4" pn="section-unnumbered-5-5">
+        <li pn="section-unnumbered-5-5.1">使用するサービスコマンドは、入力ではRetrieve、出力では（作成付きの）Appendです。FTPのパス名は、RJEユーザーが指定した&lt;pathname&gt;になります。</li>
+        <li pn="section-unnumbered-5-5.2">B形式での出力では、RJEサーバーサイトのユーザーFTPは、定期的な間隔で（たとえば100行ごとくらいに）再開マーカーを送り、最新の再開マーカー応答をファイルとともに記憶しておきます。ファイル転送が完了せず、&lt;disp&gt;が(S)の場合、ファイルはユーザーの介入を待つ間保留されます。ユーザーはその後、RECOVERコマンドを使って、最後に記憶された再開マーカー応答の位置からFTPを再開させることができます。</li>
+        <li pn="section-unnumbered-5-5.3">RJEのABORTコマンドとCANCELコマンドには、FTPのAbortコマンドを使います。</li>
+        <li pn="section-unnumbered-5-5.4">FTP-MODEがBと定義されている転送では、ユーザーFTPは任意でHモードの使用を試みてもかまいません。</li>
+      </ol>
+      <t indent="0" pn="section-unnumbered-5-6">RJEサーバーサイトが使うFTPコマンドの具体的な形式と、その使用順序は、このプロトコルでは規定しません。</t>
+      <t indent="0" pn="section-unnumbered-5-7">FTPで発生するエラーは、a）アクセスエラーまたは格納領域なしのエラー、b）コマンド形式のエラー、c）転送失敗のエラーの3つに分類されます。コマンドはRJEサーバープロセスが作成するので、エラーはプログラミングの問題であり、対処のために記録し、状況をできるだけ安全に処理すべきです。入力での伝送失敗やアクセス失敗は、実質的なABORTとユーザーへの通知を引き起こします。出力での伝送失敗は、&lt;disp&gt;に応じてRESTARTまたはSaveを引き起こします（OUTコマンドを参照）。出力でのアクセス失敗は、ユーザーにアクセスできないことがあるため問題です。ユーザーが問い合わせてくるかもしれないので、状態の応答をキューに入れておくべきです。また、&lt;disp&gt; = (S)のファイルは保留すべきであり、&lt;disp&gt; = &lt;empty&gt;の「送信して破棄」のファイルは一時的に保留し、引き取られなければ破棄すべきです。ここでの「一時的に」は少なくとも数日を意味するものとします。特に、ユーザーにとって大きな費用をかけて大量の出力を生成するジョブの場合、ユーザーには正当な出力を取得するあらゆる機会が与えられるべきだからです。ただし、サーバーは、保留された出力が占有するファイル格納領域についてユーザーに課金することを選んでもかまいません。</t>
+    </section>
+    <section anchor="replies-over-the-telnet-connection" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-6">
+      <name slugifiedName="name-replies-over-the-telnet-connection">TELNETコネクション上の応答</name>
+      <t indent="0" pn="section-unnumbered-6-1">TELNETのコマンドの入力を含め、RJEサーバーの各動作は、TELNETコネクションを介してユーザーに通知されます。これらのRJEサーバーの応答は、人間またはプロセスが解釈できるように書式化されます。応答は、先頭の3桁の数値コード、空白、メッセージのテキストによる説明からなります。数値コードは、将来の拡張に備えてグループごとに割り当てられており、RJE以外のプロトコル（FTPなど）もカバーできるようにしたいと考えています。数値コードは、プロセスが解釈しやすいように設計されています。コードの3桁は次のように解釈されます：</t>
+      <t indent="0" pn="section-unnumbered-6-2">1桁目は、示される応答の「種類」を指定します：</t>
+      <dl newline="true" spacing="normal" indent="3" pn="section-unnumbered-6-3">
+        <dt pn="section-unnumbered-6-3.1">000</dt>
+        <dd pn="section-unnumbered-6-3.2">これらの「応答」は純粋に情報提供のためのもので、サーバーのシステムの何らかの状態をユーザーに知らせるために、サーバーが自発的に発行します。</dd>
+        <dt pn="section-unnumbered-6-3.3">100</dt>
+        <dd pn="section-unnumbered-6-3.4">特定の状態の問い合わせに対する応答です。これらの応答は、情報としての役割と、状態の要求に対する確認応答としての役割の両方を果たします。</dd>
+        <dt pn="section-unnumbered-6-3.5">200</dt>
+        <dd pn="section-unnumbered-6-3.6">以前のコマンドや要求に対する肯定的な確認応答です。応答200は、ほかに何もコメントを必要としないコマンドに対する汎用的な「ok」です。そのほかの2xxの応答は、特定の成功した動作に対して規定されます。</dd>
+        <dt pn="section-unnumbered-6-3.7">300</dt>
+        <dd pn="section-unnumbered-6-3.8">これまでに与えられた情報が不完全です。大きな問題はありませんが、指定された入力では処理を進められません。</dd>
+        <dt pn="section-unnumbered-6-3.9">400</dt>
+        <dd pn="section-unnumbered-6-3.10">失敗の応答です。要求は正しく指定されましたが、正しく完了できませんでした。さらに試みるにはユーザーのコマンドが必要です。</dd>
+        <dt pn="section-unnumbered-6-3.11">500</dt>
+        <dd pn="section-unnumbered-6-3.12">誤ったコマンドまたは不正なコマンドです。コマンドまたはそのパラメーターが構文上無効または不完全だったか、コマンドが以前のコマンドと矛盾しています。当該のコマンドは完全に無視されました。</dd>
+        <dt pn="section-unnumbered-6-3.13">600-900</dt>
+        <dd pn="section-unnumbered-6-3.14">拡張のために予約</dd>
+      </dl>
+      <t indent="0" pn="section-unnumbered-6-4">2桁目は、応答が言及する一般的な主題を指定します：</t>
+      <dl newline="true" spacing="normal" indent="3" pn="section-unnumbered-6-5">
+        <dt pn="section-unnumbered-6-5.1">x00-x29</dt>
+        <dd pn="section-unnumbered-6-5.2">ほかの主題に割り当てられない汎用の応答です。</dd>
+        <dt pn="section-unnumbered-6-5.3">x30</dt>
+        <dd pn="section-unnumbered-6-5.4">一次アクセスです。これらの応答は、サーバーのサービス（RJE、FTPなど）への「ログオン」の試みに言及します。</dd>
+        <dt pn="section-unnumbered-6-5.5">x40</dt>
+        <dd pn="section-unnumbered-6-5.6">二次アクセスです。一次サーバーが、二次サービスにアクセスする能力についてコメントしています（RJEはリモートのFTPサービスにログオンしなければなりません）。</dd>
+        <dt pn="section-unnumbered-6-5.7">x50</dt>
+        <dd pn="section-unnumbered-6-5.8">FTPの結果です。</dd>
+        <dt pn="section-unnumbered-6-5.9">x60</dt>
+        <dd pn="section-unnumbered-6-5.10">RJEの結果です。</dd>
+        <dt pn="section-unnumbered-6-5.11">x70-x99</dt>
+        <dd pn="section-unnumbered-6-5.12">拡張のために予約されています。</dd>
+      </dl>
+      <t indent="0" pn="section-unnumbered-6-6">最後の桁は、特定のメッセージの種類を指定します。このコードは自動的なプロセスが解釈するように設計されているので、応答のすべての変種が一意の番号を持つ必要はなく、基本的な意味が一意の番号を持てば十分です。応答のテキストで、人間のユーザーに応答の具体的な理由を説明できます。</t>
+      <t indent="0" pn="section-unnumbered-6-7">サーバーからの各TELNET行（「crlf」で終わる）は、それだけで完全な応答メッセージであることを意図しています。応答のテキストを後続の行に続ける必要がある場合、それらの継続の応答には、3つの空白からなる特別な応答コードを付けます。</t>
+      <t indent="0" pn="section-unnumbered-6-8">RJEに関連して割り当てられた応答コードは次のとおりです：</t>
+      <dl newline="false" spacing="normal" indent="3" pn="section-unnumbered-6-9">
+        <dt pn="section-unnumbered-6-9.1">000</dt>
+        <dd pn="section-unnumbered-6-9.2">一般的な情報メッセージ（時刻など）</dd>
+        <dt pn="section-unnumbered-6-9.3">030</dt>
+        <dd pn="section-unnumbered-6-9.4">サーバーの利用可能性の情報</dd>
+        <dt pn="section-unnumbered-6-9.5">050</dt>
+        <dd pn="section-unnumbered-6-9.6">FTPの論評またはユーザー情報</dd>
+        <dt pn="section-unnumbered-6-9.7">060</dt>
+        <dd pn="section-unnumbered-6-9.8">RJEまたはバッチシステムの論評または情報</dd>
+        <dt pn="section-unnumbered-6-9.9">100</dt>
+        <dd pn="section-unnumbered-6-9.10">システム状態の応答</dd>
+        <dt pn="section-unnumbered-6-9.11">150</dt>
+        <dd pn="section-unnumbered-6-9.12">ファイル状態の応答</dd>
+        <dt pn="section-unnumbered-6-9.13">151</dt>
+        <dd pn="section-unnumbered-6-9.14">ディレクトリー一覧の応答</dd>
+        <dt pn="section-unnumbered-6-9.15">160</dt>
+        <dd pn="section-unnumbered-6-9.16">RJEシステムの全般的な状態の応答</dd>
+        <dt pn="section-unnumbered-6-9.17">161</dt>
+        <dd pn="section-unnumbered-6-9.18">RJEのジョブ状態の応答</dd>
+        <dt pn="section-unnumbered-6-9.19">200</dt>
+        <dd pn="section-unnumbered-6-9.20">最後のコマンドを正しく受信しました</dd>
+        <dt pn="section-unnumbered-6-9.21">201</dt>
+        <dd pn="section-unnumbered-6-9.22">要求どおり、ABORTが活動を終了させました</dd>
+        <dt pn="section-unnumbered-6-9.23">202</dt>
+        <dd pn="section-unnumbered-6-9.24">進行中の活動がないため、ABORT要求を無視しました</dd>
+        <dt pn="section-unnumbered-6-9.25">203</dt>
+        <dd pn="section-unnumbered-6-9.26">要求された伝送制御（Transmission Control）が有効になりました</dd>
+        <dt pn="section-unnumbered-6-9.27">204</dt>
+        <dd pn="section-unnumbered-6-9.28">要求どおり、REINITコマンドが実行されました</dd>
+        <dt pn="section-unnumbered-6-9.29">230</dt>
+        <dd pn="section-unnumbered-6-9.30">ログオンが完了しました</dd>
+        <dt pn="section-unnumbered-6-9.31">231</dt>
+        <dd pn="section-unnumbered-6-9.32">ログオフが完了しました。さようなら。</dd>
+        <dt pn="section-unnumbered-6-9.33">232</dt>
+        <dd pn="section-unnumbered-6-9.34">ログオフを受け付けました。転送が終わったら完了します</dd>
+        <dt pn="section-unnumbered-6-9.35">240</dt>
+        <dd pn="section-unnumbered-6-9.36">ファイル転送が開始しました</dd>
+        <dt pn="section-unnumbered-6-9.37">250</dt>
+        <dd pn="section-unnumbered-6-9.38">FTPのファイル転送が正常に開始しました</dd>
+        <dt pn="section-unnumbered-6-9.39">251</dt>
+        <dd pn="section-unnumbered-6-9.40">FTPの再開マーカー応答（Restart-marker-reply）<br/>テキストは：MARK yyyy = mmmm<br/>ここで、yyyyはデータストリームのマーカー値（あなたのもの）、mmmmは受信者の対応するマーク（私のもの）です</dd>
+        <dt pn="section-unnumbered-6-9.41">252</dt>
+        <dd pn="section-unnumbered-6-9.42">FTPの転送が正常に完了しました</dd>
+        <dt pn="section-unnumbered-6-9.43">253</dt>
+        <dd pn="section-unnumbered-6-9.44">名前の変更が完了しました</dd>
+        <dt pn="section-unnumbered-6-9.45">254</dt>
+        <dd pn="section-unnumbered-6-9.46">削除が完了しました</dd>
+        <dt pn="section-unnumbered-6-9.47">260</dt>
+        <dd pn="section-unnumbered-6-9.48">ジョブ&lt;job-id&gt;を処理のために受け付けました</dd>
+        <dt pn="section-unnumbered-6-9.49">261</dt>
+        <dd pn="section-unnumbered-6-9.50">ジョブ&lt;job-id&gt;が完了しました。出力の転送を待っています</dd>
+        <dt pn="section-unnumbered-6-9.51">262</dt>
+        <dd pn="section-unnumbered-6-9.52">要求どおり、ジョブ&lt;job-id&gt;を取り消しました</dd>
+        <dt pn="section-unnumbered-6-9.53">263</dt>
+        <dd pn="section-unnumbered-6-9.54">要求どおり、ジョブ&lt;job-id&gt;を状態&lt;status&gt;に変更しました</dd>
+        <dt pn="section-unnumbered-6-9.55">264</dt>
+        <dd pn="section-unnumbered-6-9.56">ジョブ&lt;job-id&gt;,&lt;job-file-id&gt;の伝送が進行中です</dd>
+        <dt pn="section-unnumbered-6-9.57">300</dt>
+        <dd pn="section-unnumbered-6-9.58">コネクションの挨拶メッセージです。入力を待っています</dd>
+        <dt pn="section-unnumbered-6-9.59">301</dt>
+        <dd pn="section-unnumbered-6-9.60">現在のコマンドが完了していません（「crlf」がない場合、適当な遅延の後に送られることがあります）</dd>
+        <dt pn="section-unnumbered-6-9.61">330</dt>
+        <dd pn="section-unnumbered-6-9.62">パスワードを入力してください（入力を隠すモードで送られることがあります）</dd>
+        <dt pn="section-unnumbered-6-9.63">360</dt>
+        <dd pn="section-unnumbered-6-9.64">INPUTの前にINPATHが一度も指定されていません</dd>
+        <dt pn="section-unnumbered-6-9.65">400</dt>
+        <dd pn="section-unnumbered-6-9.66">このサービスは実装されていません</dd>
+        <dt pn="section-unnumbered-6-9.67">401</dt>
+        <dd pn="section-unnumbered-6-9.68">このサービスは現在ログオンを受け付けていません。さようなら。</dd>
+        <dt pn="section-unnumbered-6-9.69">430</dt>
+        <dd pn="section-unnumbered-6-9.70">ログオンの時間または試行回数を超えました。さようなら。</dd>
+        <dt pn="section-unnumbered-6-9.71">431</dt>
+        <dd pn="section-unnumbered-6-9.72">ログオンに失敗しました。ユーザーやパスワードが無効です</dd>
+        <dt pn="section-unnumbered-6-9.73">432</dt>
+        <dd pn="section-unnumbered-6-9.74">ユーザーはこのサービスに対して有効ではありません</dd>
+        <dt pn="section-unnumbered-6-9.75">434</dt>
+        <dd pn="section-unnumbered-6-9.76">オペレーターの操作により強制的にログアウトされました。サイトに電話してください</dd>
+        <dt pn="section-unnumbered-6-9.77">435</dt>
+        <dd pn="section-unnumbered-6-9.78">システムの問題により強制的にログアウトされました</dd>
+        <dt pn="section-unnumbered-6-9.79">436</dt>
+        <dd pn="section-unnumbered-6-9.80">サービスを停止します。さようなら</dd>
+        <dt pn="section-unnumbered-6-9.81">440</dt>
+        <dd pn="section-unnumbered-6-9.82">RJEは入力の転送のためにリモートのFTPにログオンできませんでした</dd>
+        <dt pn="section-unnumbered-6-9.83">441</dt>
+        <dd pn="section-unnumbered-6-9.84">RJEはFTPを通じて指定された入力ファイルにアクセスできませんでした</dd>
+        <dt pn="section-unnumbered-6-9.85">442</dt>
+        <dd pn="section-unnumbered-6-9.86">RJEは&lt;host-socket&gt;の入力コネクションを確立できませんでした</dd>
+        <dt pn="section-unnumbered-6-9.87">443</dt>
+        <dd pn="section-unnumbered-6-9.88">RJEは出力の配送のためにリモートのFTPにログオンできませんでした</dd>
+        <dt pn="section-unnumbered-6-9.89">444</dt>
+        <dd pn="section-unnumbered-6-9.90">RJEは出力用に指定されたファイル領域にアクセスできませんでした</dd>
+        <dt pn="section-unnumbered-6-9.91">445</dt>
+        <dd pn="section-unnumbered-6-9.92">RJEは&lt;host-socket&gt;の出力コネクションを確立できませんでした</dd>
+        <dt pn="section-unnumbered-6-9.93">450</dt>
+        <dd pn="section-unnumbered-6-9.94">FTP：指定されたファイルは存在しません（またはアクセスが拒否されました）</dd>
+        <dt pn="section-unnumbered-6-9.95">451</dt>
+        <dd pn="section-unnumbered-6-9.96">FTP：指定されたファイル領域にあなた（YOU）はアクセスできません</dd>
+        <dt pn="section-unnumbered-6-9.97">452</dt>
+        <dd pn="section-unnumbered-6-9.98">FTP：転送が完了していません。データコネクションが閉じられました</dd>
+        <dt pn="section-unnumbered-6-9.99">453</dt>
+        <dd pn="section-unnumbered-6-9.100">FTP：転送が完了していません。格納領域が不足しています</dd>
+        <dt pn="section-unnumbered-6-9.101">460</dt>
+        <dd pn="section-unnumbered-6-9.102">ジョブの入力が完了していません。ABORTを実行しました</dd>
+        <dt pn="section-unnumbered-6-9.103">461</dt>
+        <dd pn="section-unnumbered-6-9.104">ジョブの形式が処理できるものではありません。取り消しました</dd>
+        <dt pn="section-unnumbered-6-9.105">462</dt>
+        <dd pn="section-unnumbered-6-9.106">以前に受け付けたジョブが不可解にも失われました</dd>
+        <dt pn="section-unnumbered-6-9.107">463</dt>
+        <dd pn="section-unnumbered-6-9.108">以前に受け付けたジョブが完了しませんでした</dd>
+        <dt pn="section-unnumbered-6-9.109">464</dt>
+        <dd pn="section-unnumbered-6-9.110">STATUS、CANCEL、ALTER、CHANGE、または伝送制御で参照されたジョブIDが不明です（またはアクセスが拒否されました）</dd>
+        <dt pn="section-unnumbered-6-9.111">465</dt>
+        <dd pn="section-unnumbered-6-9.112">要求された変更は、指定されたジョブに対しては許可されていません</dd>
+        <dt pn="section-unnumbered-6-9.113">466</dt>
+        <dd pn="section-unnumbered-6-9.114">&lt;job-id&gt;の配送できず引き取られなかった出力を破棄しました</dd>
+        <dt pn="section-unnumbered-6-9.115">467</dt>
+        <dd pn="section-unnumbered-6-9.116">要求されたREINITは実行されませんでした</dd>
+        <dt pn="section-unnumbered-6-9.117">500</dt>
+        <dd pn="section-unnumbered-6-9.118">最後のコマンド行をまったく認識できませんでした</dd>
+        <dt pn="section-unnumbered-6-9.119">501</dt>
+        <dd pn="section-unnumbered-6-9.120">最後のコマンドの構文が誤っています</dd>
+        <dt pn="section-unnumbered-6-9.121">502</dt>
+        <dd pn="section-unnumbered-6-9.122">最後のコマンドが不完全です。パラメーターがありません</dd>
+        <dt pn="section-unnumbered-6-9.123">503</dt>
+        <dd pn="section-unnumbered-6-9.124">最後のコマンドが無効です。パラメーターの組み合わせが不正です</dd>
+        <dt pn="section-unnumbered-6-9.125">504</dt>
+        <dd pn="section-unnumbered-6-9.126">最後のコマンドが無効です。現時点では実行できない動作です</dd>
+        <dt pn="section-unnumbered-6-9.127">505</dt>
+        <dd pn="section-unnumbered-6-9.128">最後のコマンドが以前のコマンドと不正に矛盾しています</dd>
+        <dt pn="section-unnumbered-6-9.129">506</dt>
+        <dd pn="section-unnumbered-6-9.130">要求された動作はこのサーバーでは実装されていません</dd>
+        <dt pn="section-unnumbered-6-9.131">507</dt>
+        <dd pn="section-unnumbered-6-9.132">ジョブ&lt;job-id&gt;の最後のコマンド行をまったく認識できませんでした</dd>
+        <dt pn="section-unnumbered-6-9.133">508</dt>
+        <dd pn="section-unnumbered-6-9.134">ジョブ&lt;job-id&gt;の最後のコマンドの構文が誤っています</dd>
+        <dt pn="section-unnumbered-6-9.135">509</dt>
+        <dd pn="section-unnumbered-6-9.136">ジョブ&lt;job-id&gt;の最後のコマンドが不完全です。パラメーターがありません</dd>
+        <dt pn="section-unnumbered-6-9.137">510</dt>
+        <dd pn="section-unnumbered-6-9.138">ジョブ&lt;job-id&gt;の最後のコマンドが無効です。パラメーターの組み合わせが不正です</dd>
+        <dt pn="section-unnumbered-6-9.139">511</dt>
+        <dd pn="section-unnumbered-6-9.140">ジョブ&lt;job-id&gt;の最後のコマンドが無効です。現時点では実行できない動作です</dd>
+        <dt pn="section-unnumbered-6-9.141">512</dt>
+        <dd pn="section-unnumbered-6-9.142">ジョブ&lt;job-id&gt;の最後のコマンドが以前のコマンドと不正に矛盾しています</dd>
+      </dl>
+    </section>
+    <section anchor="sequencing-of-commands-and-replies" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-7">
+      <name slugifiedName="name-sequencing-of-commands-and-replies">コマンドと応答の順序</name>
+      <t indent="0" pn="section-unnumbered-7-1">ユーザーとサーバーの間の通信は、交互に行う対話であることを意図しています。そのため、ユーザーがRJEコマンドを発行すると、サーバーはすぐに一次応答で応答します。ユーザーは、さらにコマンドを送る前に、この最初の成功または失敗の応答を待つべきです。</t>
+      <t indent="0" pn="section-unnumbered-7-2">2つ目の種類の応答は、サーバーがユーザーのコマンドとは非同期に送るものです。これらの応答は、INPUTコマンドによって行われたジョブの投入の進み具合を報告するもので、したがってそのコマンドに対する二次応答です。</t>
+      <t indent="0" pn="section-unnumbered-7-3">最後の分類のサーバーの「応答」は、厳密に情報提供のためのもので、いつ届いてもかまいません。これらの「応答」は、以下では自発的（spontaneous）なものとして示しています。</t>
+    </section>
+    <section anchor="command-reply-correspondence-table" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-8">
+      <name slugifiedName="name-command-reply-correspondence-table">コマンドと応答の対応表</name>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-8-1"><![CDATA[
+COMMAND                    SUCCESS          FAILURE
+
+REINIT                     204              467,500-505
+USER                       230,330          430-432,500-505
+PASS                       230              430-432,500-505
+BYE                        231,232          500-505
+INID                       200              500-505
+INPASS                     200              500-505
+INPATH                     200              500-505
+INPUT                      240              360,440-442,500-505
+   sec. input retrieval    260              460,461
+   sec. job execution      261              462,463
+   sec. output transmission -               443-445,466
+ABORT (input)              201,202          500-505
+OUTUSER                    200              500-505
+OUTPASS                    200              500-505
+OUT                        200              500-505
+CHANGE                     200              500-505
+RESTART/RECOVER/BACK
+ /SKIP/ABORT (output)/HOLD 203              464,500-506
+STATUS                     1xx,264          460-465,500-505
+CANCEL                     262              464,500-506
+ALTER                      263              464,465,500-506
+OP                         200              500-505
+Spontaneous                0xx,300,301      434-436
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-8-2">注：カードに現れるコマンドについては、別のエラーコードの集合（507〜512）を用意しています。これらのエラー応答は「非同期に」送られるため、ユーザーが現在のジョブの後に新しいジョブを投入している途中だと混乱を招くおそれがあるので、エラー応答は、どのジョブに誤ったカードがあるのかを特定しなければなりません。</t>
+      <section anchor="typical-rje-scenarios" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-8.1">
+        <name slugifiedName="name-typical-rje-scenarios">典型的なRJEのシナリオ</name>
+        <section anchor="tip-user-wanting-hot-card-reader-to-hostx" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-8.1.1">
+          <name slugifiedName="name-tip-user-wanting-hot-card-reader-to-hostx">HOSTXへの「ホット」カードリーダーを使いたいTIPユーザー</name>
+          <ol spacing="normal" type="1" indent="adaptive" start="1" pn="section-unnumbered-8.1.1-1">
+            <li pn="section-unnumbered-8.1.1-1.1">TIPユーザーが、HOSTXのソケット5へのTELNETコネクションを開きます</li>
+            <li pn="section-unnumbered-8.1.1-1.2">TELNETを介してRJEにコマンドを送ります</li>
+          </ol>
+          <artwork name="" type="" align="left" alt="" pn="section-unnumbered-8.1.1-2"><![CDATA[
+USER=myself
+PASS=dorwssap
+OUT=H70002
+INPUT=H50003
+]]></artwork>
+          <ol spacing="normal" type="1" indent="adaptive" start="3" pn="section-unnumbered-8.1.1-3">
+            <li pn="section-unnumbered-8.1.1-3.1">RJEサーバーは、TIPのデバイス5に接続して読み込みを始めます。ジョブの終わりのカードを認識すると、そのジョブは実行のためにキューに入れられます。カードリーダーへのコネクションは、別のジョブとしてさらに入力できるように開いたままです。</li>
+            <li pn="section-unnumbered-8.1.1-3.2">最初のジョブが終了します。RJEサーバーによってTIPのデバイス7へのコネクションが確立され、出力がNVTストリームとして送られます。</li>
+            <li pn="section-unnumbered-8.1.1-3.3">いつでも、手順3から別のデッキで続けられます。</li>
+          </ol>
+        </section>
+        <section anchor="tip-with-job-at-a-time-card-reader" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-8.1.2">
+          <name slugifiedName="name-tip-with-job-at-a-time-card-reader">1ジョブずつ読むカードリーダーを持つTIP</name>
+          <ol spacing="normal" type="1" indent="adaptive" start="1" pn="section-unnumbered-8.1.2-1">
+            <li pn="section-unnumbered-8.1.2-1.1">〜4）は同じですが、ユーザーはデッキの後でリーダーを閉じます</li>
+            <li pn="section-unnumbered-8.1.2-1.2">出力が終了し、プリンターのコネクションが閉じます。</li>
+            <li pn="section-unnumbered-8.1.2-1.3">手順3が終わった後ならいつでもINPUTを入力でき、別のジョブが3から始まる形で投入されます。</li>
+          </ol>
+        </section>
+        <section anchor="hosta-user-runs-job-at-hostc-input-from-hostb" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-8.1.3">
+          <name slugifiedName="name-hosta-user-runs-job-at-hostc-input-from-hostb">HOSTAのユーザーがHOSTBからの入力でHOSTCのジョブを実行する</name>
+          <ol spacing="normal" type="1" indent="adaptive" start="1" pn="section-unnumbered-8.1.3-1">
+            <li pn="section-unnumbered-8.1.3-1.1">ユーザーTELNETが、RJEのためにHOSTCのソケット5に接続します</li>
+          </ol>
+          <artwork name="" type="" align="left" alt="" pn="section-unnumbered-8.1.3-2"><![CDATA[
+USER=roundabout
+PASS=aaabbbc
+OUTUSER=roundab1
+OUT=:E/.sysprinter
+OUT puncher = (S)HOSTB:NE/my.savepunch
+INUSER=rounder
+INPASS=x.x.x
+INPUT=HOSTB:E/my.jobinput
+]]></artwork>
+          <ol spacing="normal" type="1" indent="adaptive" start="2" pn="section-unnumbered-8.1.3-3">
+            <li pn="section-unnumbered-8.1.3-3.1">RJEサーバーは、ユーザーID「rounder」とパスワード「x.x.x」を使って、「my.jobinput」という名前のファイルの入力をHOSTBからFTPで取得させます。</li>
+            <li pn="section-unnumbered-8.1.3-3.2">ジョブが終了します。RJEサーバーはFTPを使って2つのファイルを送ります。印刷出力は、ASAキャリッジ制御付きのEBCDICでHOSTAのファイル「.sysprinter」に送られ、一方「puncher」として知られるファイルは、キャリッジ制御なしのEBCDICでHOSTBのファイル「my.savepunch」に送られます。</li>
+            <li pn="section-unnumbered-8.1.3-3.3">出力が終わると、HOSTCのRJEサーバーは印刷ファイルを破棄しますが、「puncher」ファイルは保持します。</li>
+            <li pn="section-unnumbered-8.1.3-3.4">ジョブの投入後にサインアウトしていたユーザーは、出力を受け取り、HOSTBにある自分のファイル「my.savepunch」を確認しました。ユーザーは、HOSTCのRJEを再び呼び出して、HOSTCに保存されているコピーを削除します。</li>
+          </ol>
+          <artwork name="" type="" align="left" alt="" pn="section-unnumbered-8.1.3-4"><![CDATA[
+USER=roundabout
+PASS=aaabbbcc
+ABORT job 123 puncher
+       or
+CHANGE job 123 puncher = (D)
+]]></artwork>
+        </section>
+      </section>
+    </section>
+  </middle>
+  <back>
+  </back>
+</rfc>

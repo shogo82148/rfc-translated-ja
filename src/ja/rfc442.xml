@@ -1,0 +1,215 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" number="442" symRefs="true" tocDepth="3" tocInclude="true" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc442" rel="alternate"/>
+  <front>
+    <title>IMPSYSの現在のフロー制御方式</title>
+    <seriesInfo name="RFC" value="442" stream="IETF"/>
+    <author fullname="V. Cerf" initials="V." surname="Cerf">
+      <organization showOnFrontPage="true"/>
+      <address/>
+    </author>
+    <date year="1973" month="January" day="24"/>
+    <abstract pn="section-abstract">
+      <t indent="0" pn="section-abstract-1">BB&amp;Nの四半期報告書第13号は、IMPオペレーティングシステムにおける現在のフロー制御方式の一部を概説しています。1972年3月16日にBB&amp;Nで開かれた会議は、関心のあるネットワーク参加者のために、この新しい方式を説明することに充てられました。</t>
+      <t indent="0" pn="section-abstract-2">このノートは、フロー制御の仕組みについての私の理解を示すものです。その本質的な目標は、負荷が重いときの不要な再送をなくすこと、負荷が軽いときの再送タイムアウト期間をなくすこと、帯域幅を増やすこと、再組み立てのロックアップを防ぐこと、ホストからネットへのトラフィックを以前のリンクブロッキング方式よりも厳しく制御すること、そして我らと我らの子孫のために生命、自由、および幸福追求の権利を確保すること、…おっと。</t>
+    </abstract>
+    <boilerplate>
+    </boilerplate>
+  </front>
+  <middle>
+    <section anchor="source-imp-to-destination-imp-protocol" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-1">
+      <name slugifiedName="name-source-imp-to-destination-imp-protocol">送信元IMPと宛先IMPの間のプロトコル</name>
+      <t indent="0" pn="section-unnumbered-1-1">メッセージの長さ（つまり、単一パケットか複数パケットか）に応じて、2つの異なるプロトコルがあります。まず単一パケットの場合を示します。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-1-2"><![CDATA[
+          Source Imp                        Destination Imp
+          ----------                        ---------------
+
+case 1)   message (1) + implicit req (1)--->
+                                        <--- RFNM (arrived ok)
+          [discard copy of msg]
+
+case 2)   message (1) + implicit req (1)---> no room, don't respond
+                                        <--- All (1)  (room available)
+          message (1)                   --->
+          [discard copy of msg]         <--- RFNM (arrived ok)
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-1-3">1番目の場合では、単一パケットのメッセージが宛先IMPに送られます。このメッセージは、単一パケット用のバッファー空間の暗黙のリクエストとして働きます。ケース1のように空きがあれば、宛先IMPはRFNMで応答します。メッセージのコピーを保持していた送信元IMPは、そのコピーを削除して先に進みます。</t>
+      <t indent="0" pn="section-unnumbered-1-4">2番目の場合は、1パケットのメッセージを受け入れる空きがない宛先IMPに送信元IMPがメッセージを送ったときに起こることを示しています。単一パケットのメッセージの到着は、単一パケット用のバッファー空間のリクエストとなり、宛先IMPによって先着順のバッファー予約リクエストキューにそのように記録されます。空きができると、宛先IMPはリクエスト元の送信元IMPにALL（1）を送信します。送信元IMPは、今度は宛先で空間が予約されていることを知ったうえで、単一パケットのメッセージを再び送ることができます。</t>
+      <t indent="0" pn="section-unnumbered-1-5">複数パケットのメッセージでは、手順がいくらか異なります。メッセージがホストからIMPに入り、最大長の単一パケットに相当するビット数が到着した時点で「last bit」フラグが設定されていない場合、IMPは、宛先IMPで空間が予約されているかどうかを判断する間、ホスト→IMPの伝送回線を停止します。空間（8パケット分）が予約されていれば、ホスト→IMPの回線は再び開かれ、メッセージは通常どおり送出されます。空間が予約されていなければ、送信元IMPが宛先IMPに複数パケット用のバッファー記憶域をリクエストする間、ホスト→IMPの回線は閉じたままにされます。8個のバッファーが利用可能になると、宛先IMPはALL（8）で応答します。そして送信元IMPはメッセージを送信し、宛先IMPからRFNMとALL（8）の組み合わせを待ちます。宛先IMPは、必要であれば、次の複数パケットのメッセージ用にさらに8個のバッファーが利用可能になるまで、RFNMを遅らせます。</t>
+      <t indent="0" pn="section-unnumbered-1-6">この手順を以下に示します：</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-1-7"><![CDATA[
+            Source IMP                   Destination IMP
+            ----------                   ---------------
+
+H-> I line
+----------> First packet of multipacket
+            arrives. Halt H->I line and
+            send REQ (8)  -------------->
+            start 30 sec. Time-out
+
+            If time-out, resend
+            REQ (8) and restart -------->
+            time-out.
+                                <--------ALL (8) when available. Start
+                                         long term (2 min.) time-out.
+                                         On time-out, reset all
+                                         outstanding reservations.
+
+            Send the message:
+                        |   ----------->
+            Start 30 sec. time-out
+            for INComplete transmission.
+            If time-out, send INC?----->
+                                  <------On recept of message, send
+                                         RFNM + implicit ALL (8). On
+                                         receipt of INC? send RFNM +
+                                         ALL(8) if MSG(8) received,
+                                         or send INC! if MSG(8) not
+                                         received. Start 2 min. time-out
+                                         on ALL(8).
+
+            Queue ALL(8); start 125 ms.
+            time-out when it reaches
+            head of queue. If time-out
+            on ALL(8), send GVB(8)----->
+                                  <----- Ack.
+            else send next message ----->
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-1-8">このプロトコルの要点は、送信元IMPが、宛先IMPからRFNMと暗黙のALL(8)を受信した後、125ミリ秒以内に、複数パケットのメッセージの少なくとも最初のパケットの宛先IMPへの転送を開始しなければならないことです。送信元IMPはいくつかの割り当てレスポンスをキューに入れていることがあり、その場合これらのタイムアウトは次々に発生します（次の125ミリ秒のタイムアウトが始まる前に、1つがタイムアウトしなければなりません）。</t>
+      <t indent="0" pn="section-unnumbered-1-9">送信元IMPにはタイムアウトがあり、以前のメッセージに対して何のレスポンスも受信していない場合、送信元IMPは宛先IMPにINC?メッセージを送ります。</t>
+    </section>
+    <section anchor="buffer-allocation" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-2">
+      <name slugifiedName="name-buffer-allocation">バッファー割り当て</name>
+      <t indent="0" pn="section-unnumbered-2-1">蓄積交換と再組み立ての目的のために、合計40個のバッファーが利用可能です。再組み立てには最大32個、蓄積交換の用途には最大24〜25個を割り当てることができます。これにより、どちらの種類のトラフィックも、もう一方の種類を完全に締め出すことがなくなります。</t>
+    </section>
+    <section anchor="message-ordering-source-imp-to-destination-imp" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-3">
+      <name slugifiedName="name-message-ordering-source-imp-to-destination-imp">メッセージの順序付け（送信元IMPと宛先IMPの間）。</name>
+      <t indent="0" pn="section-unnumbered-3-1">輻輳制御の助けとして、IMPは、ほかの各IMPに対して最大4個の未処理の（RFNMを受け取っていない）メッセージを持つことができます。メッセージリーダーのリンク番号はIMPによって無視されます。その代わりに、IMPは、ほかの宛先に向けて出ていくメッセージに8ビットのメッセージ番号でマーキングします。加えて、ホストがメッセージを優先メッセージとしてマーキングした場合に備えて、2ビットの優先番号も使われます。ここでの重要な考え方は、IMPが、あるIMP上のすべてのホストを、あたかも単一のホストであるかのように扱うということです。各サイトの組の間では、それぞれの方向に、メッセージ番号と優先番号の単一の系列が使われます。</t>
+      <t indent="0" pn="section-unnumbered-3-2">受信側IMPは、最後に配送したメッセージのメッセージ番号と、最後に配送した優先メッセージの優先番号を記憶しています。受信側IMPはこの情報を使って、IMP-ホスト回線にメッセージを正しい順序で送り出します。サイトの組ごとに番号の系列は1つしかないので、あるサイトのあるホスト宛てのメッセージが、同じサイトの別のホスト宛てのメッセージの邪魔になることがあります。実際、あるメッセージmが、あるホストに送られる順番の次にあり、そのホストが受信を30秒遅らせると、別のホスト宛てのメッセージも同じだけ遅れることがあります。しかし、失われるのは最初のメッセージだけです。2番目のメッセージは、最初のメッセージが配送されるまで、宛先ホストに入り始めることさえできなかったからです。IMPを共有するホスト間の結合は以前よりも密になりますが、それほど密になるわけではありません。</t>
+      <t indent="0" pn="section-unnumbered-3-3">メッセージ番号と優先番号の使い方の例を以下に示します。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-3-4"><![CDATA[
+Order sent by           Order received by       Order received by
+Source IMP              Dest. IMP               HOST
+----------              ---------               ----
+
+11,12P(1),13P(2),14 --> 13P(2),12P(1),14,11 --> 12P(1),13P(2),11,14
+
+11,12P(1),13P(2),14 --> 13P(2),11,14,12P(1) --> 11,12P(1),13P(2),14
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-3-5">ここで、13P(2)は、メッセージ番号13、優先番号(2)を意味するものと解釈します。</t>
+      <t indent="0" pn="section-unnumbered-3-6">メッセージには優先と非優先の2つのクラスしかなく、優先番号は単に、同じサイトからの複数の未処理の優先送信を宛先で順序付けできるようにするだけであることに注意してください。</t>
+      <t indent="0" pn="section-unnumbered-3-7">ホストがリンク番号を使ってメッセージをプロセスに逆多重化するのであれば、短いメッセージに恣意的に優先権を割り当てるのは誤りでしょう。最後の短いメッセージが優先権を持つようにファイル転送が行われると、ファイルは送られた順序で受信側ホストに入らないかもしれません！</t>
+    </section>
+    <section anchor="ack-mechanism" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-4">
+      <name slugifiedName="name-ack-mechanism">ACKの仕組み</name>
+      <t indent="0" pn="section-unnumbered-4-1">IMPは、自身の物理チャネル（電話回線）を、あたかも単方向通信路の組であるかのように扱います。各IMPSYSは、全二重チャネルごとに送信モジュールと受信モジュールを持っています。各モジュールは「ODD/EVEN」ビットを持ち、これは回線上の最後のパケットの状態を追跡するために使われます。目的は、送信したパケットが相手側で受信されたことを示すパケット（つまり確認応答）を対応する受信モジュールが受信するまで、送信モジュールがチャネルを「ブロック」することです。</t>
+      <t indent="0" pn="section-unnumbered-4-2">現在のシステムでは、確認応答は独立したIMP-IMPパケットです。新しいシステムでは、確認応答は、全二重チャネルの逆方向の経路を反対向きに流れるパケット内の1ビットです。</t>
+      <t indent="0" pn="section-unnumbered-4-3">IMP間で送られるすべてのパケットは、以下に示すように、ACKビットとOEビットを持っています。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-4-4"><![CDATA[
+                         P                              A
+                          O                              C
+                           E                              K
+               +-------+-----+------------------------+-----+----------+
+typical packet |       |     |                        |     |          |
+               |       |     |                        |     |          |
+               +-------+-----+------------------------+-----+----------+
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-4-5">いくつか用語が必要です。パケットのOEビットをPOEとし、送信モジュールのOEビットと受信モジュールのOEビットをそれぞれSOE、ROEとします。2つのIMP、AとBについて、IMP AとIMP Bの2つの送信モジュールのOEビットをそれぞれSOE/AとSOE/Bとして区別します。</t>
+      <t indent="0" pn="section-unnumbered-4-6">動作の規則は次のとおりです：</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-4-7"><![CDATA[
+   Sender
+   ------
+   if ACK != SOE then do nothing
+   --
+   else SOE <- !SOE (i.e. flip SOE bit) and free channel.
+   ----
+
+   Receiver
+   --------
+   if POE = ROE then packet is a duplicate so throw it away.
+   --
+   else ROE <- !ROE
+   ----
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-4-8">送信モジュールがパケットを送るときは常に、そのパケットの2つのビットPOEとACKが次のように設定されます：</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-4-9"><![CDATA[
+                        POE <- SOE
+                        ACK <- ROE
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-4-10">この仕組みは、実際のパケットのヘッダーにACKビットを便乗（piggy-back）させることで、実際のトラフィックを使って確認応答プロトコルを実現するように設計されています。反対方向への送信を待っている実際のパケットがない場合は、ACKを運ぶ偽のパケットが組み立てられますが、このパケットは受信側によって確認応答されません。</t>
+      <t indent="0" pn="section-unnumbered-4-11">2つのIMPの間でのこの仕組みの動作例を示します。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-4-12"><![CDATA[
+                     IMP A                           IMP B
+                     -----                           -----
+                   ROE | SOE                       ROE | SOE
+                       |           POE   ACK           |
+                       |         +-----------+         |
+IMP A blocks send    1 | 0    (1)|  0      1 |->     1 | 0 IMP B NOPS,
+channel.               |         +-----------+         |   flips ROE
+                       |                               |
+                       |           POE   ACK           |
+                       |         +-----------+         |
+IMP A frees send     0 | 1     <-|  0      0 |(2)    0 | 0 IMP B blocks
+channel,               |         +-----------+         |   channel for
+Flips SOE              |                               |   new traffic
+                       |           POE   ACK           |
+IMP A blocks send      |         +-----------+  crashes|
+channel                |      (3)|  1      0 |->or gets|
+                       |         +-----------+  lost   |
+                       |                               |
+                       |           POE   ACK           |
+IMP A detects packet   |         +-----------+         |
+duplicate (POE=ROE)  0 | 1     <-|  0      0 |(2)    0 | 0 IMP B
+so does not change     |         +-----------+         |  retransmits no
+SOE bit.               |                               |  ACK received
+                       |           POE   ACK           |
+IMP A retransmits      |         +-----------+         |   IMP B flips
+packet 3               |      (3)|  1      0 |->     1 | 1 SOE, unblocks
+                       |         +-----------+         |   channel, and
+                       |                               |   flips ROE.
+                       |           POE   ACK           |
+IMP A flips ROE,       |         +-----------+         |
+      flips SOE      1 | 0     <-|  1      1 |(4)      |
+                       |         +-----------+         |
+                       |                               |
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-4-13">実際には、各送信・受信モジュールは8個のOEビットを持っているので、どちらの方向にも最大8個のパケットを未処理にしておくことができます。</t>
+    </section>
+    <section anchor="how-things-really-work" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-5">
+      <name slugifiedName="name-how-things-really-work">実際の動作の仕方</name>
+      <t indent="0" pn="section-unnumbered-5-1">実際には、単一の送信モジュールが、8個の疑似チャネルにパケットを送出しようとする役割を担っています。各チャネルは（OEビットに加えて）2ビットの状態を持っています。各チャネルはFREE（空き）かIN USE（使用中）のどちらかであり、IN USEの場合は、OLD（古い）パケットかNEW（新しい）パケットを送信しているかもしれません。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-5-2"><![CDATA[
+ start state                                      F = free
+        |                                         I = in use
+        V                                         X = don_t care
+       +-----+                 +------+           N = new packet
+       |  FX | --------------> | I, N |           O = old packet
+       +-----+                 +------+
+          ^                       |
+          |                       |
+          |                       |
+          |                       |
+   ACK    |                       |
+ received |                       |
+          |                       V
+          |                   +------+
+          +-------------------| I, O |---+
+                              +------+   |
+                                  ^      | re-transmissions
+                                  +------+
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-5-3">IMP間では、パケットは確認応答されるまで繰り返し送られます。ただし、何を送るかの選択は、次のように優先度で順序付けられます：</t>
+      <ol spacing="normal" type="%d." indent="adaptive" start="1" pn="section-unnumbered-5-4">
+        <li pn="section-unnumbered-5-4.1">優先パケット（ホストによってマーキングされたもの）</li>
+        <li pn="section-unnumbered-5-4.2">非優先パケット</li>
+        <li pn="section-unnumbered-5-4.3">確認応答されていないパケット（I,O状態のチャネル上のもの）</li>
+        <li pn="section-unnumbered-5-4.4">その他</li>
+      </ol>
+      <t indent="0" pn="section-unnumbered-5-5">タイプ（1）と（2）のトラフィックの重い負荷によって、再送がまったく起こらなくなるかもしれないことが指摘されました。W. Crowtherは、このバグはクラス（3）の古いパケットの再送を強制する125ミリ秒のタイムアウトによって修正されるだろうと答えました。</t>
+      <t indent="0" pn="section-unnumbered-5-6">各パケットは、POEとチャネルの対応を識別するための「疑似チャネル」番号と、（疑似チャネルに位置で対応付けられた）8個のACKビットを運ばなければならないことに注意してください。したがって、単一のパケットで一度に最大8個のパケットにACKを返すことができます。</t>
+      <t indent="0" pn="section-unnumbered-5-7">[このRFCは、Via GenieのHelene Morinによって機械可読形式にされ、オンラインRFCアーカイブに登録されました。12/99]</t>
+    </section>
+  </middle>
+  <back>
+  </back>
+</rfc>

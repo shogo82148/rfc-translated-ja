@@ -1,0 +1,2041 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" number="793" symRefs="true" tocDepth="3" tocInclude="true" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc793" rel="alternate"/>
+  <front>
+    <title>伝送制御プロトコル</title>
+    <seriesInfo name="RFC" value="793" stream="IETF"/>
+    <author fullname="Jon Postel" initials="J." surname="Postel" role="editor">
+      <organization showOnFrontPage="true">Information Sciences Institute</organization>
+      <address/>
+    </author>
+    <date year="1981" month="September"/>
+    <abstract pn="section-abstract">
+    </abstract>
+  </front>
+  <middle>
+    <section anchor="preface" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-1">
+      <name slugifiedName="name-preface">序文</name>
+      <t indent="0" pn="section-unnumbered-1-1">この文書は、国防総省（DoD）標準の伝送制御プロトコル（TCP）を記述します。この標準の基礎となったARPAのTCP仕様には、これまでに9つの版があり、本文はそれらから多くを引用しています。概念の面でも文章の面でも、この作業には多くの貢献者がいます。この版では、いくつかの詳細を明確にし、レター終端（end-of-letter）でのバッファーサイズの調整を取り除き、レターの機構をプッシュ機能として記述し直しています。</t>
+      <t indent="0" pn="section-unnumbered-1-2">Jon Postel</t>
+      <t indent="0" pn="section-unnumbered-1-3">編集者</t>
+    </section>
+    <section anchor="introduction" numbered="true" removeInRFC="false" toc="include" pn="section-1">
+      <name slugifiedName="name-introduction">はじめに</name>
+      <t indent="0" pn="section-1-1">伝送制御プロトコル（TCP）は、パケット交換コンピューター通信ネットワーク内のホスト間、およびそのようなネットワークを相互接続したシステム内のホスト間で、信頼性の高いホスト間プロトコルとして使用することを意図しています。</t>
+      <t indent="0" pn="section-1-2">この文書は、伝送制御プロトコルが実行すべき機能、それを実装するプログラム、およびそのサービスを必要とするプログラムやユーザーに対するインターフェイスを記述します。</t>
+      <section anchor="motivation" numbered="true" removeInRFC="false" toc="include" pn="section-1.1">
+        <name slugifiedName="name-motivation">動機</name>
+        <t indent="0" pn="section-1.1-1">コンピューター通信システムは、軍事、政府、民間の環境でますます重要な役割を果たしています。この文書は、主に軍事のコンピューター通信の要件、特に通信の信頼性が低い状況での堅牢性と、輻輳がある状況での可用性に注目していますが、これらの問題の多くは民間や政府の部門にも見られます。</t>
+        <t indent="0" pn="section-1.1-2">戦略的および戦術的なコンピューター通信ネットワークが開発され配備されるにつれて、それらを相互接続する手段を提供し、幅広いアプリケーションをサポートできる標準のプロセス間通信プロトコルを提供することが不可欠になっています。そのような標準の必要性を見越して、国防次官補代理（研究・技術担当）は、ここで記述する伝送制御プロトコル（TCP）を、国防総省全体のプロセス間通信プロトコル標準化の基礎とすることを宣言しました。</t>
+        <t indent="0" pn="section-1.1-3">TCPは、マルチネットワークアプリケーションをサポートするプロトコルの階層構造に収まるように設計された、コネクション指向でエンドツーエンドの信頼性のあるプロトコルです。TCPは、別個ではあるが相互接続されたコンピューター通信ネットワークに接続されたホストコンピューター内のプロセスの組の間で、信頼性のあるプロセス間通信を提供します。TCP層より下の通信プロトコルの信頼性については、ほとんど何も仮定していません。TCPは、下位レベルのプロトコルから単純で、潜在的に信頼性のないデータグラムサービスを得られることを前提としています。原理的には、TCPは、専用線による接続からパケット交換ネットワークや回線交換ネットワークまで、幅広い通信システムの上で動作できるはずです。</t>
+        <t indent="0" pn="section-1.1-4">TCPは、CerfとKahnが<xref target="ref-1" format="default" sectionFormat="of" derivedContent="1"/>で最初に記述した概念に基づいています。TCPは、基本的なインターネットプロトコル<xref target="ref-2" format="default" sectionFormat="of" derivedContent="2"/>のすぐ上に位置する階層化されたプロトコルアーキテクチャーに収まります。インターネットプロトコルは、インターネットデータグラムの「封筒」に入れられた可変長の情報のセグメントを、TCPが送受信する方法を提供します。インターネットデータグラムは、異なるネットワーク内の送信元と宛先のTCPを指定する手段を提供します。インターネットプロトコルは、複数のネットワークと相互接続するゲートウェイを通過して転送と配送を行うのに必要な、TCPセグメントのフラグメント化や再組み立ても扱います。インターネットプロトコルは、TCPセグメントの優先順位、セキュリティー区分、コンパートメントに関する情報も運ぶので、この情報を複数のネットワークをまたいでエンドツーエンドで伝達できます。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-1.1-5"><![CDATA[
+                           Protocol Layering
+
+                        +---------------------+
+                        |     higher-level    |
+                        +---------------------+
+                        |        TCP          |
+                        +---------------------+
+                        |  internet protocol  |
+                        +---------------------+
+                        |communication network|
+                        +---------------------+
+
+                                Figure 1
+]]></artwork>
+        <t indent="0" pn="section-1.1-6">この文書の大部分は、ホストコンピューター内で上位レベルのプロトコルと同居するTCP実装を前提として書かれています。コンピューターシステムによっては、TCPとインターネットプロトコルの層、およびネットワーク固有のソフトウェアを収容するフロントエンドコンピューターを経由してネットワークに接続されるものもあります。TCP仕様は上位レベルのプロトコルに対するインターフェイスを記述しますが、適切なホストとフロントエンドの間のプロトコルが実装されている限り、このインターフェイスはフロントエンドの場合でも実装可能だと思われます。</t>
+      </section>
+      <section anchor="scope" numbered="true" removeInRFC="false" toc="include" pn="section-1.2">
+        <name slugifiedName="name-scope">範囲</name>
+        <t indent="0" pn="section-1.2-1">TCPは、マルチネットワーク環境で信頼性のあるプロセス間の通信サービスを提供することを意図しています。TCPは、複数のネットワークで共通に使用されるホスト間プロトコルとなることを意図しています。</t>
+      </section>
+      <section anchor="about-this-document" numbered="true" removeInRFC="false" toc="include" pn="section-1.3">
+        <name slugifiedName="name-about-this-document">この文書について</name>
+        <t indent="0" pn="section-1.3-1">この文書は、上位レベルのプロトコルとのやり取りと、ほかのTCPとのやり取りの両方について、あらゆるTCP実装に求められる振る舞いの仕様を示します。このセクションの残りの部分では、プロトコルのインターフェイスと動作をごく簡単に概観します。セクション2では、TCPの設計の基本的な考え方をまとめます。セクション3では、さまざまなイベント（新しいセグメントの到着、ユーザーの呼び出し、エラーなど）が起きたときにTCPに求められる動作の詳細な記述と、TCPセグメントの形式の詳細の両方を示します。</t>
+      </section>
+      <section anchor="interfaces" numbered="true" removeInRFC="false" toc="include" pn="section-1.4">
+        <name slugifiedName="name-interfaces">インターフェイス</name>
+        <t indent="0" pn="section-1.4-1">TCPは、一方の側でユーザーまたはアプリケーションのプロセスとインターフェイスし、もう一方の側でインターネットプロトコルなどの下位レベルのプロトコルとインターフェイスします。</t>
+        <t indent="0" pn="section-1.4-2">アプリケーションプロセスとTCPの間のインターフェイスについては、かなり詳細に説明します。このインターフェイスは、オペレーティングシステムがファイルを操作するためにアプリケーションプロセスに提供する呼び出しとよく似た、一連の呼び出しで構成されます。たとえば、コネクションを開いたり閉じたりする呼び出しや、確立されたコネクション上でデータを送受信する呼び出しがあります。また、TCPはアプリケーションプログラムと非同期に通信できることが期待されます。TCPの実装者には、特定のオペレーティングシステム環境に適したインターフェイスを設計するかなりの自由が認められていますが、有効な実装であるためには、TCPとユーザーの間のインターフェイスに最低限の機能が求められます。</t>
+        <t indent="0" pn="section-1.4-3">TCPと下位レベルのプロトコルの間のインターフェイスは、2つのレベルが互いに非同期に情報を受け渡す仕組みがあることを前提とする以外は、基本的に規定しません。通常、このインターフェイスは下位レベルのプロトコルが規定することが期待されます。TCPは、相互接続されたネットワークという非常に一般的な環境で動作するように設計されています。この文書全体を通じて想定している下位レベルのプロトコルは、インターネットプロトコル<xref target="ref-2" format="default" sectionFormat="of" derivedContent="2"/>です。</t>
+      </section>
+      <section anchor="operation" numbered="true" removeInRFC="false" toc="include" pn="section-1.5">
+        <name slugifiedName="name-operation">動作</name>
+        <t indent="0" pn="section-1.5-1">上で述べたように、TCPの主な目的は、プロセスの組の間に、信頼性があり安全にできる論理的な回線、すなわちコネクションのサービスを提供することです。信頼性の低いインターネット通信システムの上でこのサービスを提供するには、次の分野の機能が必要です。</t>
+        <ul empty="true" spacing="normal" pn="section-1.5-2">
+          <li pn="section-1.5-2.1">
+            <ul spacing="compact" pn="section-1.5-2.1.1">
+              <li pn="section-1.5-2.1.1.1">基本的なデータ転送</li>
+              <li pn="section-1.5-2.1.1.2">信頼性</li>
+              <li pn="section-1.5-2.1.1.3">フロー制御</li>
+              <li pn="section-1.5-2.1.1.4">多重化</li>
+              <li pn="section-1.5-2.1.1.5">コネクション</li>
+              <li pn="section-1.5-2.1.1.6">優先順位とセキュリティー</li>
+            </ul>
+          </li>
+        </ul>
+        <t indent="0" pn="section-1.5-3">これらの各分野におけるTCPの基本的な動作を、以降の段落で説明します。</t>
+        <t indent="0" pn="section-1.5-4">基本的なデータ転送：</t>
+        <ul empty="true" spacing="normal" pn="section-1.5-5">
+          <li pn="section-1.5-5.1">
+            <t indent="0" pn="section-1.5-5.1.1">TCPは、いくつかのオクテットをセグメントにまとめてインターネットシステムを通じて送信することで、ユーザー間で各方向に連続したオクテットのストリームを転送できます。一般に、TCPは、データをいつまとめて転送するかを自身の都合で決めます。</t>
+            <t indent="0" pn="section-1.5-5.1.2">ユーザーは、TCPに渡したすべてのデータが送信されたことを確かめる必要がある場合があります。この目的のためにプッシュ機能が定義されています。TCPに渡したデータが実際に送信されることを保証するために、送信ユーザーは、そのデータを受信ユーザーまで押し出すべきであることを示します。プッシュによって、TCPはその時点までのデータを速やかに転送し、受信者に配送します。正確なプッシュの位置は受信ユーザーには見えないかもしれず、プッシュ機能はレコードの境界を示すマーカーを提供するものではありません。</t>
+          </li>
+        </ul>
+        <t indent="0" pn="section-1.5-6">信頼性：</t>
+        <ul empty="true" spacing="normal" pn="section-1.5-7">
+          <li pn="section-1.5-7.1">
+            <t indent="0" pn="section-1.5-7.1.1">TCPは、インターネット通信システムによって損傷したり、失われたり、重複したり、順序が狂って配送されたりしたデータから回復しなければなりません。これは、送信する各オクテットにシーケンス番号を割り当て、受信側のTCPに肯定確認応答（ACK）を求めることで実現します。タイムアウト間隔内にACKを受信しなければ、データを再送します。受信者では、順序が狂って受信されたかもしれないセグメントを正しく並べ、重複を取り除くためにシーケンス番号を使用します。損傷は、送信する各セグメントにチェックサムを付加し、受信者でそれを検査し、損傷したセグメントを破棄することで対処します。</t>
+            <t indent="0" pn="section-1.5-7.1.2">TCPが正しく機能し続け、インターネットシステムが完全に分断されない限り、伝送エラーがデータの正しい配送に影響することはありません。TCPはインターネット通信システムのエラーから回復します。</t>
+          </li>
+        </ul>
+        <t indent="0" pn="section-1.5-8">フロー制御：</t>
+        <ul empty="true" spacing="normal" pn="section-1.5-9">
+          <li pn="section-1.5-9.1">
+            <t indent="0" pn="section-1.5-9.1.1">TCPは、送信者が送るデータの量を受信者が制御する手段を提供します。これは、正常に受信した最後のセグメントより先の受け入れ可能なシーケンス番号の範囲を示す「ウィンドウ」を、すべてのACKとともに返すことで実現します。ウィンドウは、送信者がさらに許可を受け取るまでに送信してよいオクテット数を示します。</t>
+          </li>
+        </ul>
+        <t indent="0" pn="section-1.5-10">多重化：</t>
+        <ul empty="true" spacing="normal" pn="section-1.5-11">
+          <li pn="section-1.5-11.1">
+            <t indent="0" pn="section-1.5-11.1.1">1つのホスト内の多くのプロセスが同時にTCPの通信機能を使用できるように、TCPは各ホスト内に一連のアドレス、すなわちポートを提供します。これをインターネット通信層からのネットワークアドレスおよびホストアドレスと連結したものがソケットになります。ソケットの組によって、各コネクションが一意に識別されます。つまり、1つのソケットを同時に複数のコネクションで使用できます。</t>
+            <t indent="0" pn="section-1.5-11.1.2">ポートとプロセスの結び付けは、各ホストが独立して扱います。しかし、頻繁に使用されるプロセス（たとえば「ロガー」やタイムシェアリングサービス）を、一般に公開される固定のソケットに結び付けておくと便利なことがわかっています。そうすれば、これらのサービスには既知のアドレスを通じてアクセスできます。ほかのプロセスのポートアドレスを確立したり知ったりするには、より動的な仕組みが必要になるかもしれません。</t>
+          </li>
+        </ul>
+        <t indent="0" pn="section-1.5-12">コネクション：</t>
+        <ul empty="true" spacing="normal" pn="section-1.5-13">
+          <li pn="section-1.5-13.1">
+            <t indent="0" pn="section-1.5-13.1.1">上で述べた信頼性とフロー制御の仕組みでは、TCPがデータストリームごとに特定の状態情報を初期化し維持する必要があります。ソケット、シーケンス番号、ウィンドウサイズを含むこの情報の組み合わせを、コネクションと呼びます。各コネクションは、その両側を識別するソケットの組によって一意に指定されます。</t>
+            <t indent="0" pn="section-1.5-13.1.2">2つのプロセスが通信したい場合、それぞれのTCPはまずコネクションを確立しなければなりません（それぞれの側で状態情報を初期化します）。通信が完了したら、コネクションを終了する、すなわちクローズして、リソースをほかの用途のために解放します。</t>
+            <t indent="0" pn="section-1.5-13.1.3">コネクションは信頼性のないホストの間で、信頼性のないインターネット通信システムを介して確立しなければならないため、コネクションの誤った初期化を避けるために、クロックに基づくシーケンス番号を用いたハンドシェイクの仕組みを使用します。</t>
+          </li>
+        </ul>
+        <t indent="0" pn="section-1.5-14">優先順位とセキュリティー：</t>
+        <ul empty="true" spacing="normal" pn="section-1.5-15">
+          <li pn="section-1.5-15.1">
+            <t indent="0" pn="section-1.5-15.1.1">TCPのユーザーは、自身の通信のセキュリティーと優先順位を指定できます。これらの機能が必要ない場合に使用する既定値も用意されています。</t>
+          </li>
+        </ul>
+      </section>
+    </section>
+    <section anchor="philosophy" numbered="true" removeInRFC="false" toc="include" pn="section-2">
+      <name slugifiedName="name-philosophy">基本的な考え方</name>
+      <section anchor="elements-of-the-internetwork-system" numbered="true" removeInRFC="false" toc="include" pn="section-2.1">
+        <name slugifiedName="name-elements-of-the-internetwork-system">インターネットワークシステムの要素</name>
+        <t indent="0" pn="section-2.1-1">インターネットワーク環境は、ネットワークに接続されたホストで構成され、それらのネットワークはさらにゲートウェイを介して相互接続されています。ここでは、ネットワークはローカルネットワーク（たとえばETHERNET）でも大規模なネットワーク（たとえばARPANET）でもよいが、いずれの場合もパケット交換技術に基づいていると仮定します。メッセージを生成し消費する能動的な主体はプロセスです。ネットワーク、ゲートウェイ、ホストにおけるさまざまなレベルのプロトコルが、プロセスのポートの間の論理的なコネクション上で双方向のデータの流れを提供するプロセス間通信システムをサポートします。</t>
+        <t indent="0" pn="section-2.1-2">ここでパケットという用語は、ホストとそのネットワークの間の1回のトランザクションのデータを意味する総称として使用します。ネットワーク内で交換されるデータブロックの形式は、一般にここでは関心の対象としません。</t>
+        <t indent="0" pn="section-2.1-3">ホストはネットワークに接続されたコンピューターであり、通信ネットワークから見るとパケットの送信元および宛先です。プロセスは、ホストコンピューター内の能動的な要素とみなします（プロセスとは実行中のプログラムであるという、かなり一般的な定義に従います）。端末やファイルなどのI/O装置でさえ、プロセスを使って互いに通信するものとみなします。したがって、すべての通信はプロセス間通信とみなします。</t>
+        <t indent="0" pn="section-2.1-4">プロセスは、自身と別のプロセス（または複数のプロセス）の間の複数の通信ストリームを区別する必要があるかもしれないので、各プロセスは複数のポートを持つことができ、それを通じてほかのプロセスのポートと通信すると考えます。</t>
+      </section>
+      <section anchor="model-of-operation" numbered="true" removeInRFC="false" toc="include" pn="section-2.2">
+        <name slugifiedName="name-model-of-operation">動作のモデル</name>
+        <t indent="0" pn="section-2.2-1">プロセスは、TCPを呼び出し、データのバッファーを引数として渡すことでデータを送信します。TCPは、これらのバッファーのデータをセグメントにまとめ、インターネットモジュールを呼び出して各セグメントを宛先のTCPへ送信します。受信側のTCPは、セグメントのデータを受信ユーザーのバッファーに置き、受信ユーザーに通知します。TCPは、信頼性のある順序どおりのデータ伝送を保証するために使用する制御情報をセグメントに含めます。</t>
+        <t indent="0" pn="section-2.2-2">インターネット通信のモデルでは、各TCPにはローカルネットワークへのインターフェイスを提供するインターネットプロトコルモジュールが関連付けられています。このインターネットモジュールは、TCPセグメントをインターネットデータグラムに入れ、これらのデータグラムを宛先のインターネットモジュールまたは中間のゲートウェイへ転送します。ローカルネットワークを通じてデータグラムを送信するために、データグラムはローカルネットワークのパケットに埋め込まれます。</t>
+        <t indent="0" pn="section-2.2-3">パケット交換機は、ローカルパケットを宛先のインターネットモジュールへ配送するために、さらにパッケージ化、フラグメント化、その他の操作を行うかもしれません。</t>
+        <t indent="0" pn="section-2.2-4">ネットワーク間のゲートウェイでは、インターネットデータグラムはローカルパケットから「取り出され」、次にどのネットワークを通過すべきかを決定するために調べられます。その後、インターネットデータグラムは次のネットワークに適したローカルパケットに「包まれ」、次のゲートウェイまたは最終的な宛先へ転送されます。</t>
+        <t indent="0" pn="section-2.2-5">ゲートウェイは、次のネットワークを通じた送信に必要であれば、インターネットデータグラムをより小さいインターネットデータグラムのフラグメントに分割することが許されています。そのために、ゲートウェイは、それぞれがフラグメントを運ぶ一連のインターネットデータグラムを生成します。フラグメントは、後続のゲートウェイでさらに小さいフラグメントに分割されることもあります。インターネットデータグラムのフラグメントの形式は、宛先のインターネットモジュールがフラグメントを再組み立てしてインターネットデータグラムに戻せるように設計されています。</t>
+        <t indent="0" pn="section-2.2-6">宛先のインターネットモジュールは、（必要であればデータグラムを再組み立てした後に）データグラムからセグメントを取り出し、宛先のTCPに渡します。</t>
+        <t indent="0" pn="section-2.2-7">この単純な動作のモデルでは、多くの詳細を省略しています。重要な特徴の1つはサービスタイプです。これは、次のネットワークを通過する際に使用するサービスパラメーターを選択する指針となる情報を、ゲートウェイ（またはインターネットモジュール）に提供します。サービスタイプの情報には、データグラムの優先順位が含まれます。データグラムはセキュリティー情報を運ぶこともでき、それによって、マルチレベルセキュア環境で動作するホストやゲートウェイが、セキュリティー上の考慮からデータグラムを適切に分離できるようになります。</t>
+      </section>
+      <section anchor="the-host-environment" numbered="true" removeInRFC="false" toc="include" pn="section-2.3">
+        <name slugifiedName="name-the-host-environment">ホスト環境</name>
+        <t indent="0" pn="section-2.3-1">TCPは、オペレーティングシステム内のモジュールであると想定します。ユーザーは、ファイルシステムにアクセスするのとほぼ同じようにTCPにアクセスします。TCPは、たとえばデータ構造を管理するために、オペレーティングシステムのほかの機能を呼び出すことがあります。ネットワークへの実際のインターフェイスは、デバイスドライバーモジュールが制御すると想定します。TCPはネットワークのデバイスドライバーを直接呼び出すのではなく、インターネットデータグラムプロトコルモジュールを呼び出し、それがさらにデバイスドライバーを呼び出します。</t>
+        <t indent="0" pn="section-2.3-2">TCPの仕組みは、フロントエンドプロセッサーでTCPを実装することを妨げません。ただし、そのような実装では、ホストとフロントエンドの間のプロトコルが、この文書で記述する種類のTCPとユーザーの間のインターフェイスをサポートする機能を提供しなければなりません。</t>
+      </section>
+      <section anchor="interfaces-2" numbered="true" removeInRFC="false" toc="include" pn="section-2.4">
+        <name slugifiedName="name-interfaces-2">インターフェイス</name>
+        <t indent="0" pn="section-2.4-1">TCPとユーザーの間のインターフェイスは、コネクションをOPENまたはCLOSEする、データをSENDまたはRECEIVEする、あるいはコネクションについてのSTATUSを得るために、ユーザーがTCPに対して行う呼び出しを提供します。これらの呼び出しは、ユーザープログラムからオペレーティングシステムに対するほかの呼び出し、たとえばファイルを開く、ファイルから読み取る、ファイルを閉じる呼び出しと似ています。</t>
+        <t indent="0" pn="section-2.4-2">TCPとインターネットの間のインターフェイスは、インターネットシステム内のどこかのホストにあるTCPモジュール宛てのデータグラムを送受信する呼び出しを提供します。これらの呼び出しには、アドレス、サービスタイプ、優先順位、セキュリティー、その他の制御情報を渡すためのパラメーターがあります。</t>
+      </section>
+      <section anchor="relation-to-other-protocols" numbered="true" removeInRFC="false" toc="include" pn="section-2.5">
+        <name slugifiedName="name-relation-to-other-protocols">ほかのプロトコルとの関係</name>
+        <t indent="0" pn="section-2.5-1">次の図は、プロトコル階層におけるTCPの位置を示しています。</t>
+        <ul empty="true" spacing="normal" pn="section-2.5-2">
+          <li pn="section-2.5-2.1">
+            <artwork name="" type="" align="left" alt="" pn="section-2.5-2.1.1"><![CDATA[
+       +------+ +-----+ +-----+       +-----+
+       |Telnet| | FTP | |Voice|  ...  |     |  Application Level
+       +------+ +-----+ +-----+       +-----+
+             |   |         |             |
+            +-----+     +-----+       +-----+
+            | TCP |     | RTP |  ...  |     |  Host Level
+            +-----+     +-----+       +-----+
+               |           |             |
+            +-------------------------------+
+            |    Internet Protocol & ICMP   |  Gateway Level
+            +-------------------------------+
+                           |
+              +---------------------------+
+              |   Local Network Protocol  |    Network Level
+              +---------------------------+
+
+                         Protocol Relationships
+
+                               Figure 2.
+]]></artwork>
+          </li>
+        </ul>
+        <t indent="0" pn="section-2.5-3">TCPは上位レベルのプロトコルを効率よくサポートできることが期待されます。ARPANETのTelnetやAUTODIN IIのTHPのような上位レベルのプロトコルを、TCPと容易にインターフェイスできるはずです。</t>
+      </section>
+      <section anchor="reliable-communication" numbered="true" removeInRFC="false" toc="include" pn="section-2.6">
+        <name slugifiedName="name-reliable-communication">信頼性のある通信</name>
+        <t indent="0" pn="section-2.6-1">TCPコネクション上で送信されたデータのストリームは、宛先に確実に順序どおり配送されます。</t>
+        <t indent="0" pn="section-2.6-2">伝送は、シーケンス番号と確認応答を使用することで信頼性のあるものになります。概念的には、データの各オクテットにシーケンス番号が割り当てられます。セグメント内のデータの最初のオクテットのシーケンス番号はそのセグメントとともに送信され、セグメントシーケンス番号と呼ばれます。セグメントは確認応答番号も運びます。これは、逆方向の伝送で次に期待するデータオクテットのシーケンス番号です。TCPは、データを含むセグメントを送信するとき、そのコピーを再送キューに入れ、タイマーを開始します。そのデータに対する確認応答を受信したら、そのセグメントをキューから削除します。タイマーが切れる前に確認応答を受信しなければ、そのセグメントを再送します。</t>
+        <t indent="0" pn="section-2.6-3">TCPによる確認応答は、データがエンドユーザーに配送されたことを保証するものではなく、受信側のTCPがそれを行う責任を引き受けたことを保証するだけです。</t>
+        <t indent="0" pn="section-2.6-4">TCP間のデータの流れを制御するために、フロー制御の仕組みを使用します。受信側のTCPは、送信側のTCPに「ウィンドウ」を報告します。このウィンドウは、確認応答番号から始まり、受信側のTCPが現在受信する用意のあるオクテット数を指定します。</t>
+      </section>
+      <section anchor="connection-establishment-and-clearing" numbered="true" removeInRFC="false" toc="include" pn="section-2.7">
+        <name slugifiedName="name-connection-establishment-and-clearing">コネクションの確立と解放</name>
+        <t indent="0" pn="section-2.7-1">TCPが扱う可能性のある別々のデータストリームを識別するために、TCPはポート識別子を提供します。ポート識別子は各TCPが独立して選択するので、一意ではないかもしれません。各TCP内で一意なアドレスを提供するために、TCPを識別するインターネットアドレスをポート識別子と連結して、相互に接続されたすべてのネットワーク全体で一意となるソケットを作ります。</t>
+        <t indent="0" pn="section-2.7-2">コネクションは、両端のソケットの組によって完全に指定されます。ローカルソケットは、異なる外部ソケットへの多くのコネクションに参加できます。コネクションは両方向のデータを運ぶのに使用できます。つまり、コネクションは「全二重」です。</t>
+        <t indent="0" pn="section-2.7-3">TCPは、ポートとプロセスを自由な方法で関連付けてかまいません。ただし、どの実装でもいくつかの基本的な概念が必要です。TCPが何らかの手段で「適切な」プロセスとだけ関連付けるウェルノウンソケットがなければなりません。プロセスはポートを「所有」でき、所有するポートでのみコネクションを開始できることを想定しています。（所有を実装する手段はローカルな問題ですが、Request Portというユーザーコマンドや、ポートのグループを特定のプロセスに一意に割り当てる方法、たとえばポート名の上位ビットを特定のプロセスに関連付ける方法などを想定しています。）</t>
+        <t indent="0" pn="section-2.7-4">コネクションは、OPEN呼び出しにおいて、ローカルポートと外部ソケットの引数によって指定されます。その応答として、TCPは（短い）ローカルコネクション名を提供し、ユーザーは以降の呼び出しでそれを使ってそのコネクションを参照します。コネクションについては、記憶しておかなければならないことがいくつかあります。この情報を保存するために、伝送制御ブロック（TCB）と呼ばれるデータ構造があると考えます。実装方針の1つとして、ローカルコネクション名を、このコネクションのTCBへのポインターにすることが考えられます。OPEN呼び出しでは、コネクションの確立を能動的に進めるのか、受動的に待つのかも指定します。</t>
+        <t indent="0" pn="section-2.7-5">受動的なOPEN要求は、プロセスがコネクションの開始を試みるのではなく、到着するコネクション要求を受け付けることを望んでいることを意味します。受動的なOPENを要求するプロセスは、多くの場合、任意の呼び出し元からのコネクション要求を受け付けます。この場合、すべてゼロの外部ソケットを使って、指定されていないソケットを表します。指定されていない外部ソケットは、受動的なOPENでのみ許されます。</t>
+        <t indent="0" pn="section-2.7-6">未知のほかのプロセスにサービスを提供したいサービスプロセスは、指定されていない外部ソケットで受動的なOPEN要求を発行します。そうすれば、このローカルソケットへのコネクションを要求した任意のプロセスとコネクションを確立できます。このローカルソケットがこのサービスに関連付けられていることが知られていれば役立ちます。</t>
+        <t indent="0" pn="section-2.7-7">ウェルノウンソケットは、ソケットアドレスを標準のサービスとあらかじめ関連付けておくための便利な仕組みです。たとえば、「Telnet-Server」プロセスは特定のソケットに恒久的に割り当てられており、ほかのソケットは、ファイル転送、リモートジョブエントリー、テキストジェネレーター、エコー、シンクの各プロセス（最後の3つはテスト用）のために予約されています。新しく作られたサービスが提供される特定のソケットを返す「Look-Up」サービスにアクセスするために、ソケットアドレスを予約しておくこともできるでしょう。ウェルノウンソケットの概念はTCP仕様の一部ですが、サービスへのソケットの割り当てはこの仕様の範囲外です。（<xref target="ref-4" format="default" sectionFormat="of" derivedContent="4"/>を参照してください。）</t>
+        <t indent="0" pn="section-2.7-8">プロセスは、受動的なOPENを発行してほかのプロセスからの一致する能動的なOPENを待ち、コネクションが確立されたときにTCPから通知を受けることができます。互いに同時に能動的なOPENを発行した2つのプロセスは、正しく接続されます。この柔軟性は、構成要素が互いに非同期に動作する分散コンピューティングをサポートするうえで非常に重要です。</t>
+        <t indent="0" pn="section-2.7-9">ローカルの受動的なOPENと外部の能動的なOPENでソケットを照合するには、主に2つの場合があります。1つ目の場合では、ローカルの受動的なOPENは外部ソケットを完全に指定しています。この場合、照合は完全に一致しなければなりません。2つ目の場合では、ローカルの受動的なOPENは外部ソケットを指定していません。この場合、ローカルソケットが一致する限り、任意の外部ソケットを受け入れます。ほかに、部分的に制限された照合も考えられます。</t>
+        <t indent="0" pn="section-2.7-10">同じローカルソケットを持つ保留中の受動的なOPEN（TCBに記録されている）が複数ある場合、外部の能動的なOPENは、外部ソケットを指定していないTCBを選択する前に、その外部の能動的なOPENの外部ソケットを指定しているTCBがあれば、それと照合されます。</t>
+        <t indent="0" pn="section-2.7-11">コネクションを確立する手順では、同期（SYN）制御フラグを利用し、3つのメッセージの交換を伴います。この交換はスリーウェイハンドシェイク<xref target="ref-3" format="default" sectionFormat="of" derivedContent="3"/>と呼ばれています。</t>
+        <t indent="0" pn="section-2.7-12">コネクションは、SYNを含む到着セグメントと、ユーザーのOPENコマンドによって作られた待機中のTCBエントリーとが出会うことで開始されます。ローカルソケットと外部ソケットの照合によって、コネクションが開始されたかどうかが決まります。両方向でシーケンス番号が同期されると、コネクションは「確立」状態になります。</t>
+        <t indent="0" pn="section-2.7-13">コネクションの解放もセグメントの交換を伴います。この場合、セグメントはFIN制御フラグを運びます。</t>
+      </section>
+      <section anchor="data-communication" numbered="true" removeInRFC="false" toc="include" pn="section-2.8">
+        <name slugifiedName="name-data-communication">データ通信</name>
+        <t indent="0" pn="section-2.8-1">コネクション上を流れるデータは、オクテットのストリームと考えることができます。送信ユーザーは、各SEND呼び出しにおいて、その呼び出し（およびそれより前の呼び出し）のデータを受信ユーザーまで直ちに押し出すべきかどうかを、PUSHフラグを設定することで示します。</t>
+        <t indent="0" pn="section-2.8-2">送信側のTCPは、プッシュ機能が通知されるまでは、送信ユーザーからデータを集め、自身の都合でそのデータをセグメントにして送信することが許されます。プッシュ機能が通知されたら、未送信のデータをすべて送信しなければなりません。受信側のTCPは、PUSHフラグを見たら、データを受信プロセスに渡す前に送信側のTCPからのさらなるデータを待ってはなりません。</t>
+        <t indent="0" pn="section-2.8-3">プッシュ機能とセグメントの境界の間には、必然的な関係はありません。特定のセグメント内のデータは、1回のSEND呼び出しのデータの全部または一部であることもあれば、複数のSEND呼び出しのデータであることもあります。</t>
+        <t indent="0" pn="section-2.8-4">プッシュ機能とPUSHフラグの目的は、送信ユーザーから受信ユーザーまでデータを押し出すことです。これはレコードサービスを提供するものではありません。</t>
+        <t indent="0" pn="section-2.8-5">プッシュ機能と、TCPとユーザーの間のインターフェイスを横断するデータのバッファーの使用の間には、関連があります。受信ユーザーのバッファーに置かれたデータにPUSHフラグが関連付けられるたびに、バッファーが満たされていなくても、そのバッファーは処理のためにユーザーに返されます。PUSHを見る前にユーザーのバッファーを満たすデータが到着した場合、データはバッファーサイズの単位でユーザーに渡されます。</t>
+        <t indent="0" pn="section-2.8-6">TCPは、受信者が現在読み取っている位置よりもデータストリーム内の先のある地点に緊急データがあることを、データの受信者に伝える手段も提供します。TCPは、保留中の緊急データがあると通知されたときにユーザーが具体的に何をするかを定義しようとはしませんが、一般的な考え方としては、受信プロセスは緊急データを速やかに処理するための行動をとります。</t>
+      </section>
+      <section anchor="precedence-and-security" numbered="true" removeInRFC="false" toc="include" pn="section-2.9">
+        <name slugifiedName="name-precedence-and-security">優先順位とセキュリティー</name>
+        <t indent="0" pn="section-2.9-1">TCPは、インターネットプロトコルのサービスタイプフィールドとセキュリティーオプションを利用して、TCPのユーザーにコネクションごとの優先順位とセキュリティーを提供します。すべてのTCPモジュールがマルチレベルセキュア環境で機能するとは限りません。機密でない用途だけに限定されるものもあれば、1つのセキュリティーレベルとコンパートメントでしか動作しないものもあるでしょう。したがって、TCPの実装やユーザーへのサービスの中には、マルチレベルセキュアの場合の一部に限定されるものもあるでしょう。</t>
+        <t indent="0" pn="section-2.9-2">マルチレベルセキュア環境で動作するTCPモジュールは、送出するセグメントにセキュリティー、コンパートメント、優先順位を適切にマークしなければなりません。そのようなTCPモジュールは、ユーザーやTelnetやTHPなどの上位レベルのプロトコルに対して、コネクションの望ましいセキュリティーレベル、コンパートメント、優先順位を指定できるインターフェイスも提供しなければなりません。</t>
+      </section>
+      <section anchor="robustness-principle" numbered="true" removeInRFC="false" toc="include" pn="section-2.10">
+        <name slugifiedName="name-robustness-principle">堅牢性原則</name>
+        <t indent="0" pn="section-2.10-1">TCPの実装は、堅牢性に関する一般原則に従います。すなわち、自分が行うことには保守的に、他者から受け入れるものには寛容に、です。</t>
+      </section>
+    </section>
+    <section anchor="functional-specification" numbered="true" removeInRFC="false" toc="include" pn="section-3">
+      <name slugifiedName="name-functional-specification">機能仕様</name>
+      <section anchor="header-format" numbered="true" removeInRFC="false" toc="include" pn="section-3.1">
+        <name slugifiedName="name-header-format">ヘッダー形式</name>
+        <t indent="0" pn="section-3.1-1">TCPセグメントはインターネットデータグラムとして送信されます。インターネットプロトコルヘッダーは、送信元ホストアドレスと宛先ホストアドレスを含む、いくつかの情報フィールドを運びます<xref target="ref-2" format="default" sectionFormat="of" derivedContent="2"/>。TCPヘッダーはインターネットヘッダーの後に続き、TCPプロトコルに固有の情報を提供します。この分割により、TCP以外のホストレベルのプロトコルの存在が可能になります。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-3.1-2"><![CDATA[
+  TCP Header Format
+
+    0                   1                   2                   3
+    0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1
+   +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+   |          Source Port          |       Destination Port        |
+   +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+   |                        Sequence Number                        |
+   +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+   |                    Acknowledgment Number                      |
+   +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+   |  Data |           |U|A|P|R|S|F|                               |
+   | Offset| Reserved  |R|C|S|S|Y|I|            Window             |
+   |       |           |G|K|H|T|N|N|                               |
+   +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+   |           Checksum            |         Urgent Pointer        |
+   +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+   |                    Options                    |    Padding    |
+   +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+   |                             data                              |
+   +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+
+                            TCP Header Format
+
+          Note that one tick mark represents one bit position.
+
+                               Figure 3.
+]]></artwork>
+        <dl newline="true" spacing="normal" pn="section-3.1-3">
+          <dt pn="section-3.1-3.1">Source Port：16ビット</dt>
+          <dd pn="section-3.1-3.2">
+            <t indent="0" pn="section-3.1-3.2.1">送信元ポート番号です。</t>
+          </dd>
+          <dt pn="section-3.1-3.3">Destination Port：16ビット</dt>
+          <dd pn="section-3.1-3.4">
+            <t indent="0" pn="section-3.1-3.4.1">宛先ポート番号です。</t>
+          </dd>
+          <dt pn="section-3.1-3.5">Sequence Number：32ビット</dt>
+          <dd pn="section-3.1-3.6">
+            <t indent="0" pn="section-3.1-3.6.1">このセグメントの最初のデータオクテットのシーケンス番号です（SYNが存在する場合を除く）。SYNが存在する場合、シーケンス番号は初期シーケンス番号（ISN）であり、最初のデータオクテットはISN+1です。</t>
+          </dd>
+          <dt pn="section-3.1-3.7">Acknowledgment Number：32ビット</dt>
+          <dd pn="section-3.1-3.8">
+            <t indent="0" pn="section-3.1-3.8.1">ACK制御ビットが設定されている場合、このフィールドには、セグメントの送信者が次に受信することを期待しているシーケンス番号の値が含まれます。コネクションが確立されると、これは常に送信されます。</t>
+          </dd>
+          <dt pn="section-3.1-3.9">Data Offset：4ビット</dt>
+          <dd pn="section-3.1-3.10">
+            <t indent="0" pn="section-3.1-3.10.1">TCPヘッダー内の32ビットワードの数です。これはデータがどこから始まるかを示します。TCPヘッダー（オプションを含むものであっても）の長さは32ビットの整数倍です。</t>
+          </dd>
+          <dt pn="section-3.1-3.11">Reserved：6ビット</dt>
+          <dd pn="section-3.1-3.12">
+            <t indent="0" pn="section-3.1-3.12.1">将来の使用のために予約されています。ゼロでなければなりません。</t>
+          </dd>
+        </dl>
+        <t indent="0" pn="section-3.1-4">Control Bits：6ビット（左から右へ）：</t>
+        <ul empty="true" spacing="normal" pn="section-3.1-5">
+          <li pn="section-3.1-5.1">
+            <ul spacing="compact" pn="section-3.1-5.1.1">
+              <li pn="section-3.1-5.1.1.1">URG：緊急ポインターフィールドが有効</li>
+              <li pn="section-3.1-5.1.1.2">ACK：確認応答フィールドが有効</li>
+              <li pn="section-3.1-5.1.1.3">PSH：プッシュ機能</li>
+              <li pn="section-3.1-5.1.1.4">RST：コネクションをリセットする</li>
+              <li pn="section-3.1-5.1.1.5">SYN：シーケンス番号を同期する</li>
+              <li pn="section-3.1-5.1.1.6">FIN：送信者からのデータはこれ以上ない</li>
+            </ul>
+          </li>
+        </ul>
+        <dl newline="true" spacing="normal" pn="section-3.1-6">
+          <dt pn="section-3.1-6.1">Window：16ビット</dt>
+          <dd pn="section-3.1-6.2">
+            <t indent="0" pn="section-3.1-6.2.1">確認応答フィールドで示されるオクテットから始まる、このセグメントの送信者が受け入れる用意のあるデータオクテットの数です。</t>
+          </dd>
+          <dt pn="section-3.1-6.3">Checksum：16ビット</dt>
+          <dd pn="section-3.1-6.4">
+            <t indent="0" pn="section-3.1-6.4.1">チェックサムフィールドは、ヘッダーとテキストのすべての16ビットワードの1の補数和の、16ビットの1の補数です。チェックサムの対象となるヘッダーとテキストのオクテット数が奇数の場合、チェックサムの目的で、最後のオクテットの右側をゼロでパディングして16ビットワードにします。このパディングはセグメントの一部としては送信されません。チェックサムの計算中、チェックサムフィールド自体はゼロに置き換えられます。</t>
+            <t indent="0" pn="section-3.1-6.4.2">チェックサムは、概念的にTCPヘッダーの前に付加される96ビットの疑似ヘッダーも対象とします。この疑似ヘッダーには、送信元アドレス、宛先アドレス、プロトコル、TCP長が含まれます。これにより、TCPは誤った経路で配送されたセグメントから保護されます。この情報はインターネットプロトコルで運ばれ、TCPがIPに対して行う呼び出しの引数または結果として、TCPとネットワークの間のインターフェイスを越えて受け渡されます。</t>
+            <ul empty="true" spacing="normal" pn="section-3.1-6.4.3">
+              <li pn="section-3.1-6.4.3.1">
+                <artwork name="" type="" align="left" alt="" pn="section-3.1-6.4.3.1.1"><![CDATA[
+                     +--------+--------+--------+--------+
+                     |           Source Address          |
+                     +--------+--------+--------+--------+
+                     |         Destination Address       |
+                     +--------+--------+--------+--------+
+                     |  zero  |  PTCL  |    TCP Length   |
+                     +--------+--------+--------+--------+
+]]></artwork>
+                <t indent="0" pn="section-3.1-6.4.3.1.2">TCP長は、TCPヘッダー長とデータ長を合わせたオクテット数です（これは明示的に送信される量ではなく、計算によって求められます）。疑似ヘッダーの12オクテットは数えません。</t>
+              </li>
+            </ul>
+          </dd>
+          <dt pn="section-3.1-6.5">Urgent Pointer：16ビット</dt>
+          <dd pn="section-3.1-6.6">
+            <t indent="0" pn="section-3.1-6.6.1">このフィールドは、このセグメントのシーケンス番号からの正のオフセットとして、緊急ポインターの現在の値を伝えます。緊急ポインターは、緊急データの後に続くオクテットのシーケンス番号を指します。このフィールドは、URG制御ビットが設定されたセグメントでのみ解釈されます。</t>
+          </dd>
+          <dt pn="section-3.1-6.7">Options：可変長</dt>
+          <dd pn="section-3.1-6.8">
+            <t indent="0" pn="section-3.1-6.8.1">オプションはTCPヘッダーの末尾の領域を占めることができ、長さは8ビットの倍数です。すべてのオプションはチェックサムの対象に含まれます。オプションは任意のオクテット境界から始まってもかまいません。オプションの形式には2つの場合があります。</t>
+            <ul empty="true" spacing="normal" pn="section-3.1-6.8.2">
+              <li pn="section-3.1-6.8.2.1">
+                <t indent="0" pn="section-3.1-6.8.2.1.1">場合1：オプション種別（option-kind）の1オクテット。</t>
+                <t indent="0" pn="section-3.1-6.8.2.1.2">場合2：オプション種別の1オクテット、オプション長（option-length）の1オクテット、そして実際のオプションデータ（option-data）のオクテット。</t>
+              </li>
+            </ul>
+            <t indent="0" pn="section-3.1-6.8.3">オプション長は、オプション種別とオプション長の2オクテットと、オプションデータのオクテットを数えます。</t>
+            <t indent="0" pn="section-3.1-6.8.4">オプションのリストは、データオフセットフィールドが示唆する長さよりも短い場合があることに注意してください。End-of-Optionオプションより後ろのヘッダーの内容は、ヘッダーのパディング（つまりゼロ）でなければなりません。</t>
+            <t indent="0" pn="section-3.1-6.8.5">TCPはすべてのオプションを実装しなければなりません。</t>
+            <t indent="0" pn="section-3.1-6.8.6">現在定義されているオプションには、次のものがあります（種別は8進数で示します）。</t>
+            <ul empty="true" spacing="normal" pn="section-3.1-6.8.7">
+              <li pn="section-3.1-6.8.7.1">
+                <artwork name="" type="" align="left" alt="" pn="section-3.1-6.8.7.1.1"><![CDATA[
+      Kind     Length    Meaning
+      ----     ------    -------
+       0         -       End of option list.
+       1         -       No-Operation.
+       2         4       Maximum Segment Size.
+]]></artwork>
+              </li>
+            </ul>
+            <dl newline="true" spacing="normal" pn="section-3.1-6.8.8">
+              <dt pn="section-3.1-6.8.8.1">個別のオプションの定義</dt>
+              <dd pn="section-3.1-6.8.8.2">
+                <dl newline="true" spacing="normal" pn="section-3.1-6.8.8.2.1">
+                  <dt pn="section-3.1-6.8.8.2.1.1">End of Option List（オプションリストの終わり）</dt>
+                  <dd pn="section-3.1-6.8.8.2.1.2">
+                    <artwork name="" type="" align="left" alt="" pn="section-3.1-6.8.8.2.1.2.1"><![CDATA[
+        +--------+
+        |00000000|
+        +--------+
+         Kind=0
+]]></artwork>
+                    <t indent="0" pn="section-3.1-6.8.8.2.1.2.2">このオプションコードは、オプションリストの終わりを示します。これは、データオフセットフィールドによるTCPヘッダーの終わりと一致しない場合があります。これは各オプションの終わりではなく、すべてのオプションの終わりで使用され、オプションの終わりがそうしなければTCPヘッダーの終わりと一致しない場合にだけ使用すれば十分です。</t>
+                  </dd>
+                  <dt pn="section-3.1-6.8.8.2.1.3">No-Operation（何もしない）</dt>
+                  <dd pn="section-3.1-6.8.8.2.1.4">
+                    <artwork name="" type="" align="left" alt="" pn="section-3.1-6.8.8.2.1.4.1"><![CDATA[
+        +--------+
+        |00000001|
+        +--------+
+         Kind=1
+]]></artwork>
+                    <t indent="0" pn="section-3.1-6.8.8.2.1.4.2">このオプションコードはオプションの間で使用でき、たとえば、後続のオプションの先頭をワード境界にそろえるために使います。送信者がこのオプションを使用する保証はないため、受信者は、オプションがワード境界から始まっていなくても、オプションを処理する準備ができていなければなりません。</t>
+                  </dd>
+                  <dt pn="section-3.1-6.8.8.2.1.5">Maximum Segment Size（最大セグメントサイズ）</dt>
+                  <dd pn="section-3.1-6.8.8.2.1.6">
+                    <artwork name="" type="" align="left" alt="" pn="section-3.1-6.8.8.2.1.6.1"><![CDATA[
+        +--------+--------+---------+--------+
+        |00000010|00000100|   max seg size   |
+        +--------+--------+---------+--------+
+         Kind=2   Length=4
+]]></artwork>
+                    <dl newline="true" spacing="normal" pn="section-3.1-6.8.8.2.1.6.2">
+                      <dt pn="section-3.1-6.8.8.2.1.6.2.1">Maximum Segment Sizeオプションのデータ：16ビット</dt>
+                      <dd pn="section-3.1-6.8.8.2.1.6.2.2">
+                        <t indent="0" pn="section-3.1-6.8.8.2.1.6.2.2.1">このオプションが存在する場合、このセグメントを送信するTCPにおける最大受信セグメントサイズを伝えます。このフィールドは、最初のコネクション要求（つまりSYN制御ビットが設定されたセグメント）でのみ送信しなければなりません。このオプションが使用されない場合、任意のセグメントサイズが許されます。</t>
+                      </dd>
+                    </dl>
+                  </dd>
+                </dl>
+              </dd>
+            </dl>
+          </dd>
+          <dt pn="section-3.1-6.9">Padding：可変長</dt>
+          <dd pn="section-3.1-6.10">
+            <t indent="0" pn="section-3.1-6.10.1">TCPヘッダーのパディングは、TCPヘッダーが32ビット境界で終わり、データが32ビット境界から始まることを保証するために使用します。パディングはゼロで構成されます。</t>
+          </dd>
+        </dl>
+      </section>
+      <section anchor="terminology" numbered="true" removeInRFC="false" toc="include" pn="section-3.2">
+        <name slugifiedName="name-terminology">用語</name>
+        <t indent="0" pn="section-3.2-1">TCPの動作についてあまり詳しく議論する前に、いくつかの詳細な用語を導入する必要があります。TCPコネクションを維持するには、いくつかの変数を記憶しておく必要があります。これらの変数は、伝送制御ブロック（Transmission Control Block）、すなわちTCBと呼ばれるコネクションレコードに格納されると考えます。TCBに格納される変数には、ローカルとリモートのソケット番号、コネクションのセキュリティーと優先順位、ユーザーの送信バッファーと受信バッファーへのポインター、再送キューと現在のセグメントへのポインターがあります。さらに、送信シーケンス番号と受信シーケンス番号に関連するいくつかの変数もTCBに格納されます。</t>
+        <ul empty="true" spacing="normal" pn="section-3.2-2">
+          <li pn="section-3.2-2.1">
+            <dl newline="true" spacing="normal" pn="section-3.2-2.1.1">
+              <dt pn="section-3.2-2.1.1.1">送信シーケンス変数</dt>
+              <dd pn="section-3.2-2.1.1.2">
+                <artwork name="" type="" align="left" alt="" pn="section-3.2-2.1.1.2.1"><![CDATA[
+      SND.UNA - send unacknowledged
+      SND.NXT - send next
+      SND.WND - send window
+      SND.UP  - send urgent pointer
+      SND.WL1 - segment sequence number used for last window update
+      SND.WL2 - segment acknowledgment number used for last window
+                update
+      ISS     - initial send sequence number
+]]></artwork>
+              </dd>
+              <dt pn="section-3.2-2.1.1.3">受信シーケンス変数</dt>
+              <dd pn="section-3.2-2.1.1.4">
+                <artwork name="" type="" align="left" alt="" pn="section-3.2-2.1.1.4.1"><![CDATA[
+      RCV.NXT - receive next
+      RCV.WND - receive window
+      RCV.UP  - receive urgent pointer
+      IRS     - initial receive sequence number
+]]></artwork>
+              </dd>
+            </dl>
+          </li>
+        </ul>
+        <t indent="0" pn="section-3.2-3">次の図は、これらの変数のいくつかをシーケンス空間と関連付けるのに役立つかもしれません。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-3.2-4"><![CDATA[
+  Send Sequence Space
+
+                   1         2          3          4
+              ----------|----------|----------|----------
+                     SND.UNA    SND.NXT    SND.UNA
+                                          +SND.WND
+
+        1 - old sequence numbers which have been acknowledged
+        2 - sequence numbers of unacknowledged data
+        3 - sequence numbers allowed for new data transmission
+        4 - future sequence numbers which are not yet allowed
+
+                          Send Sequence Space
+
+                               Figure 4.
+]]></artwork>
+        <t indent="0" pn="section-3.2-5">送信ウィンドウは、図4で3とラベル付けされたシーケンス空間の部分です。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-3.2-6"><![CDATA[
+  Receive Sequence Space
+
+                       1          2          3
+                   ----------|----------|----------
+                          RCV.NXT    RCV.NXT
+                                    +RCV.WND
+
+        1 - old sequence numbers which have been acknowledged
+        2 - sequence numbers allowed for new reception
+        3 - future sequence numbers which are not yet allowed
+
+                         Receive Sequence Space
+
+                               Figure 5.
+]]></artwork>
+        <t indent="0" pn="section-3.2-7">受信ウィンドウは、図5で2とラベル付けされたシーケンス空間の部分です。</t>
+        <t indent="0" pn="section-3.2-8">議論の中で頻繁に使用される変数には、現在のセグメントのフィールドから値を取るものもあります。</t>
+        <ul empty="true" spacing="normal" pn="section-3.2-9">
+          <li pn="section-3.2-9.1">
+            <dl newline="true" spacing="normal" pn="section-3.2-9.1.1">
+              <dt pn="section-3.2-9.1.1.1">現在のセグメントの変数</dt>
+              <dd pn="section-3.2-9.1.1.2">
+                <artwork name="" type="" align="left" alt="" pn="section-3.2-9.1.1.2.1"><![CDATA[
+      SEG.SEQ - segment sequence number
+      SEG.ACK - segment acknowledgment number
+      SEG.LEN - segment length
+      SEG.WND - segment window
+      SEG.UP  - segment urgent pointer
+      SEG.PRC - segment precedence value
+]]></artwork>
+              </dd>
+            </dl>
+          </li>
+        </ul>
+        <t indent="0" pn="section-3.2-10">コネクションは、その存続期間中に一連の状態を遷移します。状態は、LISTEN、SYN-SENT、SYN-RECEIVED、ESTABLISHED、FIN-WAIT-1、FIN-WAIT-2、CLOSE-WAIT、CLOSING、LAST-ACK、TIME-WAIT、そして架空の状態であるCLOSEDです。CLOSEDが架空の状態であるのは、TCBが存在せず、したがってコネクションも存在しない状態を表すからです。各状態の意味を簡単に示すと次のとおりです。</t>
+        <ul empty="true" spacing="normal" pn="section-3.2-11">
+          <li pn="section-3.2-11.1">
+            <t indent="0" pn="section-3.2-11.1.1">LISTEN - 任意のリモートTCPとポートからのコネクション要求を待っている状態を表します。</t>
+            <t indent="0" pn="section-3.2-11.1.2">SYN-SENT - コネクション要求を送信した後、対応するコネクション要求を待っている状態を表します。</t>
+            <t indent="0" pn="section-3.2-11.1.3">SYN-RECEIVED - コネクション要求の受信と送信の両方をした後、コネクション要求の確認応答を待っている状態を表します。</t>
+            <t indent="0" pn="section-3.2-11.1.4">ESTABLISHED - オープンしているコネクションを表し、受信したデータをユーザーに配送できます。コネクションのデータ転送フェーズにおける通常の状態です。</t>
+            <t indent="0" pn="section-3.2-11.1.5">FIN-WAIT-1 - リモートTCPからのコネクション終了要求、または以前に送信したコネクション終了要求の確認応答を待っている状態を表します。</t>
+            <t indent="0" pn="section-3.2-11.1.6">FIN-WAIT-2 - リモートTCPからのコネクション終了要求を待っている状態を表します。</t>
+            <t indent="0" pn="section-3.2-11.1.7">CLOSE-WAIT - ローカルユーザーからのコネクション終了要求を待っている状態を表します。</t>
+            <t indent="0" pn="section-3.2-11.1.8">CLOSING - リモートTCPからのコネクション終了要求の確認応答を待っている状態を表します。</t>
+            <t indent="0" pn="section-3.2-11.1.9">LAST-ACK - 以前にリモートTCPに送信したコネクション終了要求（リモートTCPのコネクション終了要求に対する確認応答を含む）の確認応答を待っている状態を表します。</t>
+            <t indent="0" pn="section-3.2-11.1.10">TIME-WAIT - リモートTCPが自身のコネクション終了要求の確認応答を受信したことを確実にするのに十分な時間が経過するのを待っている状態を表します。</t>
+            <t indent="0" pn="section-3.2-11.1.11">CLOSED - コネクションの状態がまったくないことを表します。</t>
+          </li>
+        </ul>
+        <t indent="0" pn="section-3.2-12">TCPコネクションは、イベントに応じてある状態から別の状態に遷移します。イベントは、ユーザーの呼び出しであるOPEN、SEND、RECEIVE、CLOSE、ABORT、STATUSと、到着するセグメント（特にSYN、ACK、RST、FINフラグを含むもの）と、タイムアウトです。</t>
+        <t indent="0" pn="section-3.2-13">図6の状態遷移図は、状態の変化だけを、その原因となるイベントと結果として生じるアクションとともに示しており、エラー条件や状態の変化と関係しないアクションは扱っていません。後のセクションでは、イベントに対するTCPの反応について、より詳しく説明します。</t>
+        <t indent="0" pn="section-3.2-14">注意（NOTE BENE）：この図は要約にすぎず、仕様の全体として受け取ってはいけません。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-3.2-15"><![CDATA[
+                              +---------+ ---------\      active OPEN
+                              |  CLOSED |            \    -----------
+                              +---------+<---------\   \   create TCB
+                                |     ^              \   \  snd SYN
+                   passive OPEN |     |   CLOSE        \   \
+                   ------------ |     | ----------       \   \
+                    create TCB  |     | delete TCB         \   \
+                                V     |                      \   \
+                              +---------+            CLOSE    |    \
+                              |  LISTEN |          ---------- |     |
+                              +---------+          delete TCB |     |
+                   rcv SYN      |     |     SEND              |     |
+                  -----------   |     |    -------            |     V
+ +---------+      snd SYN,ACK  /       \   snd SYN          +---------+
+ |         |<-----------------           ------------------>|         |
+ |   SYN   |                    rcv SYN                     |   SYN   |
+ |   RCVD  |<-----------------------------------------------|   SENT  |
+ |         |                    snd ACK                     |         |
+ |         |------------------           -------------------|         |
+ +---------+   rcv ACK of SYN  \       /  rcv SYN,ACK       +---------+
+   |           --------------   |     |   -----------
+   |                  x         |     |     snd ACK
+   |                            V     V
+   |  CLOSE                   +---------+
+   | -------                  |  ESTAB  |
+   | snd FIN                  +---------+
+   |                   CLOSE    |     |    rcv FIN
+   V                  -------   |     |    -------
+ +---------+          snd FIN  /       \   snd ACK          +---------+
+ |  FIN    |<-----------------           ------------------>|  CLOSE  |
+ | WAIT-1  |------------------                              |   WAIT  |
+ +---------+          rcv FIN  \                            +---------+
+   | rcv ACK of FIN   -------   |                            CLOSE  |
+   | --------------   snd ACK   |                           ------- |
+   V        x                   V                           snd FIN V
+ +---------+                  +---------+                   +---------+
+ |FINWAIT-2|                  | CLOSING |                   | LAST-ACK|
+ +---------+                  +---------+                   +---------+
+   |                rcv ACK of FIN |                 rcv ACK of FIN |
+   |  rcv FIN       -------------- |    Timeout=2MSL -------------- |
+   |  -------              x       V    ------------        x       V
+    \ snd ACK                 +---------+delete TCB         +---------+
+     ------------------------>|TIME WAIT|------------------>| CLOSED  |
+                              +---------+                   +---------+
+
+                      TCP Connection State Diagram
+                               Figure 6.
+]]></artwork>
+      </section>
+      <section anchor="sequence-numbers" numbered="true" removeInRFC="false" toc="include" pn="section-3.3">
+        <name slugifiedName="name-sequence-numbers">シーケンス番号</name>
+        <t indent="0" pn="section-3.3-1">設計における基本的な考え方は、TCPコネクション上で送信されるデータのすべてのオクテットにシーケンス番号があるということです。すべてのオクテットに順序が付けられているため、そのそれぞれに確認応答できます。採用されている確認応答の仕組みは累積的であり、シーケンス番号Xの確認応答は、Xの手前までの（Xは含まない）すべてのオクテットが受信されたことを示します。この仕組みにより、再送が存在する場合でも重複を簡単に検出できます。セグメント内のオクテットの番号付けは、ヘッダーの直後にある最初のデータオクテットが最も小さい番号を持ち、後続のオクテットには連続した番号が付けられるというものです。</t>
+        <t indent="0" pn="section-3.3-2">実際のシーケンス番号空間は、非常に大きいとはいえ有限であることを覚えておくことが不可欠です。この空間の範囲は0から2**32 - 1までです。空間が有限であるため、シーケンス番号を扱うすべての算術演算は2**32を法として行わなければなりません。この符号なし算術演算は、シーケンス番号が2**32 - 1から再び0に循環するときにも、シーケンス番号の関係を保ちます。コンピューターの剰余算術にはいくつかの微妙な点があるため、そのような値の比較をプログラムする際には細心の注意を払うべきです。記号「=&lt;」は「以下」（2**32を法とする）を意味します。</t>
+        <t indent="0" pn="section-3.3-3">TCPが行わなければならないシーケンス番号の比較の典型的な種類には、次のものがあります。</t>
+        <ul empty="true" spacing="normal" pn="section-3.3-4">
+          <li pn="section-3.3-4.1">
+            <t indent="0" pn="section-3.3-4.1.1">(a) 確認応答が、送信済みでまだ確認応答されていないシーケンス番号を参照していることを判定する。</t>
+            <t indent="0" pn="section-3.3-4.1.2">(b) セグメントが占めるすべてのシーケンス番号が確認応答されたことを判定する（たとえば、そのセグメントを再送キューから削除するため）。</t>
+            <t indent="0" pn="section-3.3-4.1.3">(c) 到着したセグメントに、期待されるシーケンス番号が含まれていることを判定する（つまり、そのセグメントが受信ウィンドウと「重なっている」こと）。</t>
+          </li>
+        </ul>
+        <t indent="0" pn="section-3.3-5">データを送信すると、それに応じてTCPは確認応答を受信します。確認応答を処理するには、次の比較が必要です。</t>
+        <ul empty="true" spacing="normal" pn="section-3.3-6">
+          <li pn="section-3.3-6.1">
+            <t indent="0" pn="section-3.3-6.1.1">SND.UNA = 確認応答されていない最も古いシーケンス番号</t>
+            <t indent="0" pn="section-3.3-6.1.2">SND.NXT = 次に送信されるシーケンス番号</t>
+            <t indent="0" pn="section-3.3-6.1.3">SEG.ACK = 受信側TCPからの確認応答（受信側TCPが期待している次のシーケンス番号）</t>
+            <t indent="0" pn="section-3.3-6.1.4">SEG.SEQ = セグメントの最初のシーケンス番号</t>
+            <t indent="0" pn="section-3.3-6.1.5">SEG.LEN = セグメント内のデータが占めるオクテット数（SYNとFINを数える）</t>
+            <t indent="0" pn="section-3.3-6.1.6">SEG.SEQ+SEG.LEN-1 = セグメントの最後のシーケンス番号</t>
+          </li>
+        </ul>
+        <t indent="0" pn="section-3.3-7">新しい確認応答（「受け入れ可能なACK（acceptable ack）」と呼ばれます）とは、次の不等式が成り立つものです。</t>
+        <ul empty="true" spacing="normal" pn="section-3.3-8">
+          <li pn="section-3.3-8.1">
+            <artwork name="" type="" align="left" alt="" pn="section-3.3-8.1.1"><![CDATA[
+    SND.UNA < SEG.ACK =< SND.NXT
+]]></artwork>
+          </li>
+        </ul>
+        <t indent="0" pn="section-3.3-9">再送キュー上のセグメントは、そのシーケンス番号と長さの合計が、到着したセグメントの確認応答の値以下であれば、完全に確認応答されています。</t>
+        <t indent="0" pn="section-3.3-10">データを受信したときには、次の比較が必要です。</t>
+        <ul empty="true" spacing="normal" pn="section-3.3-11">
+          <li pn="section-3.3-11.1">
+            <t indent="0" pn="section-3.3-11.1.1">RCV.NXT = 到着するセグメントで期待される次のシーケンス番号で、受信ウィンドウの左端（下端）</t>
+            <t indent="0" pn="section-3.3-11.1.2">RCV.NXT+RCV.WND-1 = 到着するセグメントで期待される最後のシーケンス番号で、受信ウィンドウの右端（上端）</t>
+            <t indent="0" pn="section-3.3-11.1.3">SEG.SEQ = 到着したセグメントが占める最初のシーケンス番号</t>
+            <t indent="0" pn="section-3.3-11.1.4">SEG.SEQ+SEG.LEN-1 = 到着したセグメントが占める最後のシーケンス番号</t>
+          </li>
+        </ul>
+        <t indent="0" pn="section-3.3-12">セグメントは、次の場合に有効な受信シーケンス空間の一部を占めると判断されます。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-3.3-13"><![CDATA[
+    RCV.NXT =< SEG.SEQ < RCV.NXT+RCV.WND
+]]></artwork>
+        <dl newline="true" spacing="normal" pn="section-3.3-14">
+          <dt pn="section-3.3-14.1">または</dt>
+          <dd pn="section-3.3-14.2">
+            <artwork name="" type="" align="left" alt="" pn="section-3.3-14.2.1"><![CDATA[
+    RCV.NXT =< SEG.SEQ+SEG.LEN-1 < RCV.NXT+RCV.WND
+]]></artwork>
+          </dd>
+        </dl>
+        <t indent="0" pn="section-3.3-15">このテストの最初の部分は、セグメントの先頭がウィンドウ内に収まるかどうかを確認し、テストの2番目の部分は、セグメントの末尾がウィンドウ内に収まるかどうかを確認します。セグメントがテストのどちらかの部分に合格すれば、そのセグメントはウィンドウ内のデータを含んでいます。</t>
+        <t indent="0" pn="section-3.3-16">実際には、これよりも少し複雑です。ゼロウィンドウと長さゼロのセグメントがあるため、到着したセグメントの受け入れ可能性には4つの場合があります。</t>
+        <ul empty="true" spacing="normal" pn="section-3.3-17">
+          <li pn="section-3.3-17.1">
+            <artwork name="" type="" align="left" alt="" pn="section-3.3-17.1.1"><![CDATA[
+    Segment Receive  Test
+    Length  Window
+    ------- -------  -------------------------------------------
+
+       0       0     SEG.SEQ = RCV.NXT
+
+       0      >0     RCV.NXT =< SEG.SEQ < RCV.NXT+RCV.WND
+
+      >0       0     not acceptable
+
+      >0      >0     RCV.NXT =< SEG.SEQ < RCV.NXT+RCV.WND
+                  or RCV.NXT =< SEG.SEQ+SEG.LEN-1 < RCV.NXT+RCV.WND
+]]></artwork>
+          </li>
+        </ul>
+        <t indent="0" pn="section-3.3-18">受信ウィンドウがゼロのときは、ACKセグメントを除いてどのセグメントも受け入れられるべきではないことに注意してください。したがって、TCPは、受信ウィンドウをゼロに保ったまま、データを送信してACKを受信することが可能です。ただし、受信ウィンドウがゼロのときでも、TCPは到着するすべてのセグメントのRSTフィールドとURGフィールドを処理しなければなりません。</t>
+        <t indent="0" pn="section-3.3-19">私たちは、この番号付けの方式を利用して、特定の制御情報も保護しています。これは、いくつかの制御フラグを暗黙的にシーケンス空間に含めることで実現しており、それによって混乱なく再送や確認応答ができるようにしています（つまり、制御のただ1つのコピーだけが処理されます）。制御情報は、物理的にセグメントのデータ空間で運ばれるわけではありません。したがって、制御に暗黙的にシーケンス番号を割り当てる規則を採用しなければなりません。この保護を必要とする制御はSYNとFINだけであり、これらの制御はコネクションのオープン時とクローズ時にのみ使用されます。シーケンス番号の目的では、SYNはそれが現れるセグメントの実際の最初のデータオクテットの前に現れるとみなされ、FINはそれが現れるセグメントの実際の最後のデータオクテットの後に現れるとみなされます。セグメント長（SEG.LEN）には、データと、シーケンス空間を占める制御の両方が含まれます。SYNが存在する場合、SEG.SEQはSYNのシーケンス番号です。</t>
+        <section anchor="initial-sequence-number-selection" numbered="false" removeInRFC="false" toc="include" pn="section-3.3.1">
+          <name slugifiedName="name-initial-sequence-number-selection">初期シーケンス番号の選択</name>
+          <t indent="0" pn="section-3.3.1-1">このプロトコルは、特定のコネクションが何度も繰り返し使用されることに制限を設けていません。コネクションはソケットの組によって定義されます。コネクションの新しいインスタンスを、コネクションのインカーネーション（incarnation）と呼びます。ここから生じる問題は、「TCPは、コネクションの以前のインカーネーションからの重複したセグメントをどのように識別するのか」ということです。この問題は、コネクションが立て続けにオープンとクローズされる場合や、コネクションが記憶の喪失を伴って切断され、その後再確立される場合に顕在化します。</t>
+          <t indent="0" pn="section-3.3.1-2">混乱を避けるために、以前のインカーネーションからの同じシーケンス番号がまだネットワーク上に存在する可能性がある間は、コネクションのあるインカーネーションからのセグメントが使用されないようにしなければなりません。私たちは、TCPがクラッシュして、使用してきたシーケンス番号に関する知識をすべて失った場合でも、これを保証したいと考えています。新しいコネクションが作成されると、新しい32ビットのISNを選択する初期シーケンス番号（ISN）ジェネレーターが使用されます。このジェネレーターは（架空のものかもしれない）32ビットのクロックに結び付けられており、その下位ビットはおよそ4マイクロ秒ごとに増加します。したがって、ISNはおよそ4.55時間ごとに一巡します。セグメントがネットワーク内にとどまるのは最大セグメント存続時間（MSL）以下であり、MSLは4.55時間未満であると仮定しているので、ISNは一意であると合理的に仮定できます。</t>
+          <t indent="0" pn="section-3.3.1-3">各コネクションには、送信シーケンス番号と受信シーケンス番号があります。初期送信シーケンス番号（ISS）はデータを送信するTCPによって選択され、初期受信シーケンス番号（IRS）はコネクション確立の手順の中で知ることになります。</t>
+          <t indent="0" pn="section-3.3.1-4">コネクションが確立または初期化されるためには、2つのTCPが互いの初期シーケンス番号を同期しなければなりません。これは、「SYN」（synchronize、同期）と呼ばれる制御ビットと初期シーケンス番号を運ぶ、コネクション確立用のセグメントを交換することで行われます。略記として、SYNビットを運ぶセグメントは「SYN」とも呼ばれます。したがって、この解決策には、初期シーケンス番号を選ぶための適切な仕組みと、ISNを交換するための少し複雑なハンドシェイクが必要です。</t>
+          <t indent="0" pn="section-3.3.1-5">同期には、各側が自身の初期シーケンス番号を送信し、相手側から確認応答としてその確認を受け取ることが必要です。また、各側は相手側の初期シーケンス番号を受信し、確認の確認応答を送信しなければなりません。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-3.3.1-6"><![CDATA[
+    1) A --> B  SYN my sequence number is X
+    2) A <-- B  ACK your sequence number is X
+    3) A <-- B  SYN my sequence number is Y
+    4) A --> B  ACK your sequence number is Y
+]]></artwork>
+          <t indent="0" pn="section-3.3.1-7">ステップ2と3は1つのメッセージにまとめられるため、これはスリーウェイ（または3メッセージ）ハンドシェイクと呼ばれます。</t>
+          <t indent="0" pn="section-3.3.1-8">スリーウェイハンドシェイクが必要なのは、シーケンス番号がネットワーク内のグローバルなクロックに結び付けられておらず、TCPがISNを選ぶための仕組みがそれぞれ異なる可能性があるからです。最初のSYNの受信者は、そのコネクションで最後に使用されたシーケンス番号を覚えていない限り（それは常に可能とは限りません）、そのセグメントが古い遅延したものかどうかを知る方法がないため、送信者にこのSYNを検証するよう求めなければなりません。スリーウェイハンドシェイクと、クロック駆動の方式の利点については、<xref target="ref-3" format="default" sectionFormat="of" derivedContent="3"/>で議論されています。</t>
+        </section>
+        <section anchor="knowing-when-to-keep-quiet" numbered="false" removeInRFC="false" toc="include" pn="section-3.3.2">
+          <name slugifiedName="name-knowing-when-to-keep-quiet">沈黙すべきときを知る</name>
+          <t indent="0" pn="section-3.3.2-1">TCPが、ネットワーク内に残っている古いセグメントと重複する可能性のあるシーケンス番号を運ぶセグメントを作成しないことを確実にするために、TCPは、起動時、または使用中のシーケンス番号の記憶が失われたクラッシュからの回復時に、シーケンス番号を割り当てる前に最大セグメント存続時間（MSL）の間沈黙しなければなりません。この仕様では、MSLを2分とします。これは工学的な選択であり、経験からそうすることが望ましいと示されれば変更されるかもしれません。TCPが何らかの意味で再初期化されたが、使用中のシーケンス番号の記憶を保持している場合は、まったく待つ必要はないことに注意してください。最近使用したものより大きいシーケンス番号を使用することを確実にするだけでかまいません。</t>
+          <dl newline="true" spacing="normal" pn="section-3.3.2-2">
+            <dt pn="section-3.3.2-2.1">TCPの静穏時間の概念</dt>
+            <dd pn="section-3.3.2-2.2">
+              <t indent="0" pn="section-3.3.2-2.2.1">この仕様では、アクティブな（つまりクローズされていない）各コネクションで最後に送信したシーケンス番号の知識を保持せずに「クラッシュ」したホストは、そのホストが属するインターネットシステムで合意された最大セグメント存続時間（MSL）以上の間、TCPセグメントの送出を遅らせるものと定めます。以下の段落で、この仕様の説明を示します。TCP実装者は「静穏時間」の制限に違反してもかまいませんが、その場合、インターネットシステム内の一部の受信者によって、古いデータが新しいデータとして受け入れられたり、新しいデータが古い重複データとして拒否されたりするリスクを負うことになります。</t>
+              <t indent="0" pn="section-3.3.2-2.2.2">TCPは、送信元ホストでセグメントが形成されてネットワークの出力キューに入れられるたびに、シーケンス番号空間を消費します。TCPプロトコルにおける重複検出と順序付けのアルゴリズムは、セグメントデータとシーケンス空間が一意に結び付けられていることに依存しています。その前提は、それらのシーケンス番号に結び付けられたセグメントデータが受信者に配送されて確認応答され、セグメントのすべての重複したコピーがインターネットから「排出」されるまでは、シーケンス番号が2**32個の値すべてを一巡しないということです。このような前提がなければ、2つの異なるTCPセグメントに同じシーケンス番号や重なり合うシーケンス番号が割り当てられることも考えられ、受信者においてどのデータが新しくどのデータが古いのかについて混乱が生じます。各セグメントは、セグメント内のデータのオクテットの数と同じだけの連続したシーケンス番号に結び付けられることを覚えておいてください。</t>
+              <t indent="0" pn="section-3.3.2-2.2.3">通常の状況では、TCPは、最初の使用が確認応答される前にシーケンス番号を誤って再び使用することがないように、次に送出するシーケンス番号と、確認応答を待っている最も古いシーケンス番号を追跡しています。これだけでは古い重複データがネットワークから排出されることは保証されないため、さまよっている重複セグメントが到着時に問題を引き起こす確率を下げるために、シーケンス空間は非常に大きく作られています。2メガビット/秒では、2**32オクテットのシーケンス空間を使い切るのに4.5時間かかります。ネットワーク内の最大セグメント存続時間が数十秒を超えることはまずないため、データレートが数十メガビット/秒に上がったとしても、これは予見可能なネットワークに対して十分な保護とみなされています。100メガビット/秒では、一巡する時間は5.4分であり、少し短いかもしれませんが、まだ妥当な範囲内です。</t>
+              <t indent="0" pn="section-3.3.2-2.2.4">しかし、送信元のTCPが、あるコネクションで最後に使用したシーケンス番号の記憶をまったく持っていない場合、TCPにおける基本的な重複検出と順序付けのアルゴリズムは破られる可能性があります。たとえば、TCPがすべてのコネクションをシーケンス番号0で開始するとしたら、クラッシュして再起動したときに、TCPが（ハーフオープンコネクションの解決の後などに）以前のコネクションを再形成し、同じコネクションの以前のインカーネーションで送出されてまだネットワーク内にあるパケットと同一または重なり合うシーケンス番号を持つパケットを送出するかもしれません。特定のコネクションで使用されたシーケンス番号についての知識がない場合、TCP仕様では、以前のコネクションのインカーネーションからのセグメントがシステムから排出される時間を確保するために、送信元がそのコネクションでセグメントを送出する前にMSL秒間遅延することを推奨しています。</t>
+              <t indent="0" pn="section-3.3.2-2.2.5">時刻を記憶でき、それを使って初期シーケンス番号の値を選択したホストであっても、この問題を免れるわけではありません（つまり、新しいコネクションのインカーネーションごとに時刻を使って初期シーケンス番号を選択したとしても）。</t>
+              <t indent="0" pn="section-3.3.2-2.2.6">たとえば、シーケンス番号Sから始めてコネクションがオープンされたとします。このコネクションはあまり使われず、最終的に初期シーケンス番号関数（ISN(t)）が、このTCPが特定のコネクションで最後に送信したセグメントのシーケンス番号（S1とします）と等しい値をとったとします。ここで、この瞬間にホストがクラッシュして回復し、コネクションの新しいインカーネーションを確立したとします。選ばれる初期シーケンス番号はS1 = ISN(t)、つまりコネクションの古いインカーネーションで最後に使用されたシーケンス番号です。回復が十分に速く行われると、S1の近くのシーケンス番号を持つネットワーク内の古い重複セグメントが到着し、コネクションの新しいインカーネーションの受信者によって新しいパケットとして扱われるかもしれません。</t>
+              <t indent="0" pn="section-3.3.2-2.2.7">問題は、回復しているホストが、どれだけの時間クラッシュしていたのかを知らないかもしれず、以前のコネクションのインカーネーションからの古い重複セグメントがまだシステム内にあるかどうかも知らないことです。</t>
+              <t indent="0" pn="section-3.3.2-2.2.8">この問題に対処する1つの方法は、クラッシュから回復した後、1 MSLの間セグメントの送出を意図的に遅らせることです。これが「静穏時間（quite time）」の仕様です。待つことを避けたいと考えるホストは、特定の宛先で古いパケットと新しいパケットが混同されるリスクを受け入れて、「静穏時間（quite time）」を待たないことを選択してもかまいません。実装者は、クラッシュ後に待つかどうかをコネクションごとに選択できる能力をTCPユーザーに提供してもよいですし、すべてのコネクションに対して非公式に「静穏時間（quite time）」を実装してもかまいません。当然ながら、ユーザーが「待つ」ことを選択した場合でも、ホストが少なくともMSL秒間「稼働」していた後では、これは必要ありません。</t>
+              <t indent="0" pn="section-3.3.2-2.2.9">まとめると、送出されたすべてのセグメントはシーケンス空間内の1つ以上のシーケンス番号を占め、セグメントが占める番号はMSL秒が経過するまで「ビジー」つまり「使用中」です。クラッシュ時には、最後に送出したセグメントのオクテットによって時空間のブロックが占められています。新しいコネクションの開始が早すぎて、以前のコネクションのインカーネーションの最後のセグメントの時空間上の領域にあるシーケンス番号のいずれかを使用すると、受信者で混乱を引き起こしうるシーケンス番号の重複領域が生じる可能性があります。</t>
+            </dd>
+          </dl>
+        </section>
+      </section>
+      <section anchor="establishing-a-connection" numbered="true" removeInRFC="false" toc="include" pn="section-3.4">
+        <name slugifiedName="name-establishing-a-connection">コネクションの確立</name>
+        <t indent="0" pn="section-3.4-1">「スリーウェイハンドシェイク」は、コネクションを確立するために使用される手順です。この手順は、通常、一方のTCPによって開始され、もう一方のTCPによって応答されます。この手順は、2つのTCPが同時に手順を開始した場合にも機能します。同時の試みが発生すると、各TCPは、「SYN」を送信した後で、確認応答を運ばない「SYN」セグメントを受信します。もちろん、古い重複「SYN」セグメントの到着によって、受信者には同時のコネクション開始が進行中であるように見える可能性があります。「リセット」セグメントを適切に使用することで、これらの場合を区別できます。</t>
+        <t indent="0" pn="section-3.4-2">コネクション開始の例をいくつか示します。これらの例では、データを運ぶセグメントを使ったコネクションの同期は示していませんが、受信側TCPがデータが有効であることが明らかになるまでデータをユーザーに配送しない限り（つまり、コネクションがESTABLISHED状態に達するまで、データは受信者でバッファリングしておかなければなりません）、これはまったく正当です。スリーウェイハンドシェイクは、偽のコネクションの可能性を減らします。これは、この確認のための情報を提供するためのメモリーとメッセージの間のトレードオフを実装したものです。</t>
+        <t indent="0" pn="section-3.4-3">最も単純なスリーウェイハンドシェイクを下の図7に示します。図は次のように解釈してください。各行には参照のための番号が付けられています。右向きの矢印（--&gt;）は、TCP AからTCP BへのTCPセグメントの送出、またはAからBへのセグメントの到着を示します。左向きの矢印（&lt;--）はその逆を示します。省略記号（...）は、まだネットワーク内にある（遅延している）セグメントを示します。「XXX」は、失われたか拒否されたセグメントを示します。コメントは括弧内に示します。TCPの状態は、セグメント（その内容は各行の中央に示します）の送出または到着の「後」の状態を表します。セグメントの内容は、シーケンス番号、制御フラグ、ACKフィールドとともに省略形で示します。ウィンドウ、アドレス、長さ、テキストなどのその他のフィールドは、わかりやすさのために省略しています。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-3.4-4"><![CDATA[
+      TCP A                                                TCP B
+
+  1.  CLOSED                                               LISTEN
+
+  2.  SYN-SENT    --> <SEQ=100><CTL=SYN>               --> SYN-RECEIVED
+
+  3.  ESTABLISHED <-- <SEQ=300><ACK=101><CTL=SYN,ACK>  <-- SYN-RECEIVED
+
+  4.  ESTABLISHED --> <SEQ=101><ACK=301><CTL=ACK>       --> ESTABLISHED
+
+  5.  ESTABLISHED --> <SEQ=101><ACK=301><CTL=ACK><DATA> --> ESTABLISHED
+
+          Basic 3-Way Handshake for Connection Synchronization
+
+                                Figure 7.
+]]></artwork>
+        <t indent="0" pn="section-3.4-5">図7の2行目では、TCP Aが、シーケンス番号100から始まるシーケンス番号を使用することを示すSYNセグメントを送信することから始めます。3行目では、TCP BがSYNを送信し、TCP Aから受信したSYNに確認応答します。確認応答フィールドは、TCP Bが今シーケンス101を受け取ることを期待していることを示しており、シーケンス100を占めていたSYNに確認応答していることに注意してください。</t>
+        <t indent="0" pn="section-3.4-6">4行目では、TCP Aが、TCP BのSYNに対するACKを含む空のセグメントで応答し、5行目では、TCP Aがいくつかのデータを送信します。5行目のセグメントのシーケンス番号は4行目と同じであることに注意してください。ACKはシーケンス番号空間を占めないからです（もし占めるとしたら、ACKにACKすることになってしまいます！）。</t>
+        <t indent="0" pn="section-3.4-7">同時の開始は、図8に示すように、わずかに複雑になるだけです。各TCPは、CLOSEDからSYN-SENT、SYN-RECEIVED、ESTABLISHEDへと遷移します。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-3.4-8"><![CDATA[
+      TCP A                                            TCP B
+
+  1.  CLOSED                                           CLOSED
+
+  2.  SYN-SENT     --> <SEQ=100><CTL=SYN>              ...
+
+  3.  SYN-RECEIVED <-- <SEQ=300><CTL=SYN>              <-- SYN-SENT
+
+  4.               ... <SEQ=100><CTL=SYN>              --> SYN-RECEIVED
+
+  5.  SYN-RECEIVED --> <SEQ=100><ACK=301><CTL=SYN,ACK> ...
+
+  6.  ESTABLISHED  <-- <SEQ=300><ACK=101><CTL=SYN,ACK> <-- SYN-RECEIVED
+
+  7.               ... <SEQ=101><ACK=301><CTL=ACK>     --> ESTABLISHED
+
+                Simultaneous Connection Synchronization
+
+                               Figure 8.
+]]></artwork>
+        <t indent="0" pn="section-3.4-9">スリーウェイハンドシェイクの主な理由は、古い重複したコネクション開始が混乱を引き起こすのを防ぐことです。これに対処するため、リセットという特別な制御メッセージが考案されました。受信側TCPが同期していない状態（つまりSYN-SENT、SYN-RECEIVED）にある場合、受け入れ可能なリセットを受信するとLISTENに戻ります。TCPが同期した状態（ESTABLISHED、FIN-WAIT-1、FIN-WAIT-2、CLOSE-WAIT、CLOSING、LAST-ACK、TIME-WAIT）のいずれかにある場合、コネクションを中断してユーザーに通知します。後者の場合については、以下の「ハーフオープン」コネクションで議論します。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-3.4-10"><![CDATA[
+      TCP A                                                TCP B
+
+  1.  CLOSED                                               LISTEN
+
+  2.  SYN-SENT    --> <SEQ=100><CTL=SYN>               ...
+
+  3.  (duplicate) ... <SEQ=90><CTL=SYN>               --> SYN-RECEIVED
+
+  4.  SYN-SENT    <-- <SEQ=300><ACK=91><CTL=SYN,ACK>  <-- SYN-RECEIVED
+
+  5.  SYN-SENT    --> <SEQ=91><CTL=RST>               --> LISTEN
+
+  6.              ... <SEQ=100><CTL=SYN>               --> SYN-RECEIVED
+
+  7.  SYN-SENT    <-- <SEQ=400><ACK=101><CTL=SYN,ACK>  <-- SYN-RECEIVED
+
+  8.  ESTABLISHED --> <SEQ=101><ACK=401><CTL=ACK>      --> ESTABLISHED
+
+                    Recovery from Old Duplicate SYN
+
+                               Figure 9.
+]]></artwork>
+        <t indent="0" pn="section-3.4-11">古い重複セグメントからの回復の簡単な例として、図9を考えてみます。3行目で、古い重複SYNがTCP Bに到着します。TCP Bはこれが古い重複であることを判別できないため、通常どおり応答します（4行目）。TCP Aは、ACKフィールドが正しくないことを検出し、セグメントが信用されるようにSEQフィールドを選択したRST（リセット）を返します。TCP Bは、RSTを受信すると、LISTEN状態に戻ります。6行目で元のSYN（駄じゃれのつもりです）がようやく到着すると、同期は通常どおり進行します。6行目のSYNがRSTより前に到着していたら、両方向にRSTが送信される、より複雑なやり取りが発生していたかもしれません。</t>
+        <section anchor="half-open-connections-and-other-anomalies" numbered="false" removeInRFC="false" toc="include" pn="section-3.4.1">
+          <name slugifiedName="name-half-open-connections-and-other-anomalies">ハーフオープンコネクションとその他の異常</name>
+          <t indent="0" pn="section-3.4.1-1">確立されたコネクションは、一方のTCPが相手に知られずに自身の側でコネクションをクローズまたは中断した場合、あるいは記憶の喪失を伴うクラッシュによってコネクションの両端の同期が失われた場合に、「ハーフオープン」であると言われます。このようなコネクションは、どちらかの方向にデータを送信しようとすると、自動的にリセットされます。しかし、ハーフオープンコネクションはまれなものと考えられており、回復の手順はやや複雑です。</t>
+          <t indent="0" pn="section-3.4.1-2">サイトAでコネクションがもはや存在しない場合、サイトBのユーザーがそのコネクション上でデータを送信しようとすると、サイトBのTCPはリセット制御メッセージを受信することになります。このようなメッセージはサイトBのTCPに何かがおかしいことを示し、サイトBのTCPはコネクションを中断することが期待されます。</t>
+          <t indent="0" pn="section-3.4.1-3">2つのユーザープロセスAとBが互いに通信しているときに、クラッシュが発生し、AのTCPの記憶が失われたとします。AのTCPを支えるオペレーティングシステムによっては、何らかのエラー回復の仕組みが存在する可能性があります。TCPが再び稼働すると、Aは最初から、または回復ポイントから再び開始する可能性があります。その結果、Aはおそらくコネクションを再びOPENしようとするか、オープンしていると思っているコネクション上でSENDしようとします。後者の場合、Aはローカルの（Aの）TCPから「connection not open」というエラーメッセージを受け取ります。コネクションを確立しようとして、AのTCPはSYNを含むセグメントを送信します。このシナリオは、図10に示す例につながります。TCP Aがクラッシュした後、ユーザーはコネクションを再オープンしようとします。その間、TCP Bはコネクションがオープンしていると考えています。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-3.4.1-4"><![CDATA[
+      TCP A                                           TCP B
+
+  1.  (CRASH)                               (send 300,receive 100)
+
+  2.  CLOSED                                           ESTABLISHED
+
+  3.  SYN-SENT --> <SEQ=400><CTL=SYN>              --> (??)
+
+  4.  (!!)     <-- <SEQ=300><ACK=100><CTL=ACK>     <-- ESTABLISHED
+
+  5.  SYN-SENT --> <SEQ=100><CTL=RST>              --> (Abort!!)
+
+  6.  SYN-SENT                                         CLOSED
+
+  7.  SYN-SENT --> <SEQ=400><CTL=SYN>              -->
+
+                     Half-Open Connection Discovery
+
+                               Figure 10.
+]]></artwork>
+          <t indent="0" pn="section-3.4.1-5">3行目でSYNが到着すると、TCP Bは、同期した状態にあり、到着したセグメントがウィンドウの外にあるため、次に受け取ることを期待しているシーケンスを示す確認応答（ACK 100）で応答します。TCP Aは、このセグメントが自身の送信したものを何も確認応答していないことを確認し、同期していないため、ハーフオープンコネクションを検出したとしてリセット（RST）を送信します。TCP Bは5行目で中断します。TCP Aはコネクションの確立を試み続けます。これで問題は図7の基本的なスリーウェイハンドシェイクに帰着します。</t>
+          <t indent="0" pn="section-3.4.1-6">興味深い別の場合は、TCP Aがクラッシュし、TCP Bが同期していると思っているコネクション上でデータを送信しようとする場合に起こります。これを図11に示します。この場合、TCP BからTCP Aに到着したデータ（2行目）は、そのようなコネクションが存在しないため受け入れられず、TCP AはRSTを送信します。RSTは受け入れ可能であるため、TCP Bはそれを処理してコネクションを中断します。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-3.4.1-7"><![CDATA[
+        TCP A                                              TCP B
+
+  1.  (CRASH)                                   (send 300,receive 100)
+
+  2.  (??)    <-- <SEQ=300><ACK=100><DATA=10><CTL=ACK> <-- ESTABLISHED
+
+  3.          --> <SEQ=100><CTL=RST>                   --> (ABORT!!)
+
+           Active Side Causes Half-Open Connection Discovery
+
+                               Figure 11.
+]]></artwork>
+          <t indent="0" pn="section-3.4.1-8">図12では、SYNを待っている受動的なコネクションを持つ2つのTCP AとBがあります。TCP Bに到着した古い重複セグメント（2行目）によって、Bが動き出します。SYN-ACKが返され（3行目）、それによってTCP AはRSTを生成します（3行目のACKは受け入れ可能ではありません）。TCP Bはリセットを受け入れ、受動的なLISTEN状態に戻ります。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-3.4.1-9"><![CDATA[
+      TCP A                                         TCP B
+
+  1.  LISTEN                                        LISTEN
+
+  2.       ... <SEQ=Z><CTL=SYN>                -->  SYN-RECEIVED
+
+  3.  (??) <-- <SEQ=X><ACK=Z+1><CTL=SYN,ACK>   <--  SYN-RECEIVED
+
+  4.       --> <SEQ=Z+1><CTL=RST>              -->  (return to LISTEN!)
+
+  5.  LISTEN                                        LISTEN
+
+       Old Duplicate SYN Initiates a Reset on two Passive Sockets
+
+                               Figure 12.
+]]></artwork>
+          <t indent="0" pn="section-3.4.1-10">その他にもさまざまな場合がありえますが、それらはすべて、RSTの生成と処理に関する次の規則によって説明されます。</t>
+        </section>
+        <section anchor="reset-generation" numbered="false" removeInRFC="false" toc="include" pn="section-3.4.2">
+          <name slugifiedName="name-reset-generation">リセットの生成</name>
+          <t indent="0" pn="section-3.4.2-1">一般的な規則として、明らかに現在のコネクションを意図したものではないセグメントが到着した場合には、常にリセット（RST）を送信しなければなりません。そうであることが明らかでない場合には、リセットを送信してはいけません。</t>
+          <t indent="0" pn="section-3.4.2-2">状態には3つのグループがあります。</t>
+          <ul empty="true" spacing="normal" pn="section-3.4.2-3">
+            <li pn="section-3.4.2-3.1">
+              <t indent="0" pn="section-3.4.2-3.1.1">1. コネクションが存在しない（CLOSED）場合、別のリセットを除き、到着したあらゆるセグメントに対する応答としてリセットが送信されます。特に、存在しないコネクション宛てのSYNは、この方法で拒否されます。</t>
+              <t indent="0" pn="section-3.4.2-3.1.2">到着したセグメントにACKフィールドがある場合、リセットはそのセグメントのACKフィールドからシーケンス番号を取ります。そうでない場合、リセットのシーケンス番号はゼロで、ACKフィールドには到着したセグメントのシーケンス番号とセグメント長の合計が設定されます。コネクションはCLOSED状態のままです。</t>
+              <t indent="0" pn="section-3.4.2-3.1.3">2. コネクションが同期していない状態（LISTEN、SYN-SENT、SYN-RECEIVED）のいずれかにあり、到着したセグメントがまだ送信していないものを確認応答している（セグメントが受け入れ不可能なACKを運んでいる）場合、または到着したセグメントのセキュリティーレベルやコンパートメントが、そのコネクションに要求されたレベルとコンパートメントと正確に一致しない場合、リセットが送信されます。</t>
+              <t indent="0" pn="section-3.4.2-3.1.4">自身のSYNがまだ確認応答されておらず、到着したセグメントの優先順位レベルが要求した優先順位レベルより高い場合は、（ユーザーとシステムが許すなら）ローカルの優先順位レベルを上げるか、リセットを送信します。また、到着したセグメントの優先順位レベルが要求した優先順位レベルより低い場合は、優先順位が正確に一致したものとして処理を続けます（リモートTCPが優先順位レベルを上げてこちらに合わせることができなければ、それはリモートTCPが次に送信するセグメントで検出され、その時点でコネクションは終了されます）。自身のSYNが（おそらくはこの到着したセグメントで）確認応答されている場合、到着したセグメントの優先順位レベルはローカルの優先順位レベルと正確に一致しなければならず、一致しない場合はリセットを送信しなければなりません。</t>
+              <t indent="0" pn="section-3.4.2-3.1.5">到着したセグメントにACKフィールドがある場合、リセットはそのセグメントのACKフィールドからシーケンス番号を取ります。そうでない場合、リセットのシーケンス番号はゼロで、ACKフィールドには到着したセグメントのシーケンス番号とセグメント長の合計が設定されます。コネクションは同じ状態のままです。</t>
+              <t indent="0" pn="section-3.4.2-3.1.6">3. コネクションが同期した状態（ESTABLISHED、FIN-WAIT-1、FIN-WAIT-2、CLOSE-WAIT、CLOSING、LAST-ACK、TIME-WAIT）にある場合、受け入れ不可能なセグメント（ウィンドウ外のシーケンス番号、または受け入れ不可能な確認応答番号）に対しては、現在の送信シーケンス番号と、次に受信することを期待するシーケンス番号を示す確認応答とを含む、空の確認応答セグメントだけを返さなければならず、コネクションは同じ状態のままです。</t>
+              <t indent="0" pn="section-3.4.2-3.1.7">到着したセグメントのセキュリティーレベル、コンパートメント、または優先順位が、そのコネクションに要求されたレベル、コンパートメント、優先順位と正確に一致しない場合、リセットが送信され、コネクションはCLOSED状態に移ります。リセットは、到着したセグメントのACKフィールドからシーケンス番号を取ります。</t>
+            </li>
+          </ul>
+        </section>
+        <section anchor="reset-processing" numbered="false" removeInRFC="false" toc="include" pn="section-3.4.3">
+          <name slugifiedName="name-reset-processing">リセットの処理</name>
+          <t indent="0" pn="section-3.4.3-1">SYN-SENTを除くすべての状態において、すべてのリセット（RST）セグメントは、そのSEQフィールドを確認することで検証されます。リセットは、そのシーケンス番号がウィンドウ内にあれば有効です。SYN-SENT状態（最初のSYNへの応答としてRSTを受信した場合）では、ACKフィールドがSYNを確認応答していれば、RSTは受け入れ可能です。</t>
+          <t indent="0" pn="section-3.4.3-2">RSTの受信者は、まずそれを検証し、それから状態を変更します。受信者がLISTEN状態にあった場合は、それを無視します。受信者がSYN-RECEIVED状態にあり、以前にLISTEN状態にあった場合、受信者はLISTEN状態に戻ります。そうでない場合、受信者はコネクションを中断してCLOSED状態に移ります。受信者がそれ以外の状態にあった場合、コネクションを中断してユーザーに通知し、CLOSED状態に移ります。</t>
+        </section>
+      </section>
+      <section anchor="closing-a-connection" numbered="true" removeInRFC="false" toc="include" pn="section-3.5">
+        <name slugifiedName="name-closing-a-connection">コネクションのクローズ</name>
+        <t indent="0" pn="section-3.5-1">CLOSEは「送信するデータはもうない」ということを意味する操作です。全二重のコネクションをクローズするという概念は、もちろん、あいまいな解釈を受けがちです。コネクションの受信側をどのように扱うべきかが明らかでないかもしれないからです。私たちは、CLOSEを単方向の方式で扱うことにしました。CLOSEしたユーザーは、相手側もCLOSEしたことを知らされるまで、RECEIVEを続けてもかまいません。したがって、プログラムは、いくつかのSENDを開始した後にCLOSEを行い、相手側がCLOSEしたためにRECEIVEが失敗したことが通知されるまで、RECEIVEを続けることができます。TCPは、未処理のRECEIVEがない場合でも、相手側がクローズしたことをユーザーに通知するものと仮定しているので、ユーザーは自身の側を正常に終了できます。TCPは、コネクションがCLOSEされる前にSENDされたすべてのバッファーを確実に配送するため、相手からのデータを期待していないユーザーは、自身のすべてのデータが宛先のTCPで受信されたことを知るには、コネクションが正常にCLOSEされたことを知らされるのを待つだけでかまいません。ユーザーは、送信のためにクローズしたコネクションを、TCPがもうデータがないと言うまで読み続けなければなりません。</t>
+        <t indent="0" pn="section-3.5-2">基本的に3つの場合があります。</t>
+        <ul empty="true" spacing="normal" pn="section-3.5-3">
+          <li pn="section-3.5-3.1">
+            <t indent="0" pn="section-3.5-3.1.1">1) ユーザーがTCPにコネクションをCLOSEするよう指示することで開始する</t>
+            <t indent="0" pn="section-3.5-3.1.2">2) リモートのTCPがFIN制御信号を送信することで開始する</t>
+            <t indent="0" pn="section-3.5-3.1.3">3) 両方のユーザーが同時にCLOSEする</t>
+          </li>
+        </ul>
+        <dl newline="true" spacing="normal" pn="section-3.5-4">
+          <dt pn="section-3.5-4.1">場合1：ローカルユーザーがクローズを開始する</dt>
+          <dd pn="section-3.5-4.2">
+            <t indent="0" pn="section-3.5-4.2.1">この場合、FINセグメントを作成し、送出セグメントのキューに入れることができます。TCPはユーザーからのそれ以降のSENDを受け付けず、FIN-WAIT-1状態に入ります。この状態ではRECEIVEが許可されます。FINとそれに先行するすべてのセグメントは、確認応答されるまで再送されます。もう一方のTCPがFINに確認応答し、かつ自身のFINを送信したら、最初のTCPはこのFINにACKできます。FINを受信したTCPは、ACKはするものの、そのユーザーもコネクションをCLOSEするまで自身のFINは送信しないことに注意してください。</t>
+          </dd>
+          <dt pn="section-3.5-4.3">場合2：TCPがネットワークからFINを受信する</dt>
+          <dd pn="section-3.5-4.4">
+            <t indent="0" pn="section-3.5-4.4.1">要求していないFINがネットワークから到着した場合、受信側TCPはそれにACKし、コネクションがクローズしつつあることをユーザーに伝えることができます。ユーザーはCLOSEで応答し、それを受けてTCPは、残りのデータを送信した後で、もう一方のTCPにFINを送信できます。その後、TCPは自身のFINが確認応答されるまで待ち、確認応答されるとコネクションを削除します。ACKが来ない場合、ユーザータイムアウトの後でコネクションは中断され、ユーザーに通知されます。</t>
+          </dd>
+          <dt pn="section-3.5-4.5">場合3：両方のユーザーが同時にクローズする</dt>
+          <dd pn="section-3.5-4.6">
+            <t indent="0" pn="section-3.5-4.6.1">コネクションの両端のユーザーによる同時のCLOSEにより、FINセグメントが交換されます。FINに先行するすべてのセグメントが処理されて確認応答されると、各TCPは受信したFINにACKできます。両者は、これらのACKを受信すると、コネクションを削除します。</t>
+          </dd>
+        </dl>
+        <artwork name="" type="" align="left" alt="" pn="section-3.5-5"><![CDATA[
+      TCP A                                                TCP B
+
+  1.  ESTABLISHED                                          ESTABLISHED
+
+  2.  (Close)
+      FIN-WAIT-1  --> <SEQ=100><ACK=300><CTL=FIN,ACK>  --> CLOSE-WAIT
+
+  3.  FIN-WAIT-2  <-- <SEQ=300><ACK=101><CTL=ACK>      <-- CLOSE-WAIT
+
+  4.                                                       (Close)
+      TIME-WAIT   <-- <SEQ=300><ACK=101><CTL=FIN,ACK>  <-- LAST-ACK
+
+  5.  TIME-WAIT   --> <SEQ=101><ACK=301><CTL=ACK>      --> CLOSED
+
+  6.  (2 MSL)
+      CLOSED
+
+                         Normal Close Sequence
+
+                               Figure 13.
+]]></artwork>
+        <artwork name="" type="" align="left" alt="" pn="section-3.5-6"><![CDATA[
+      TCP A                                                TCP B
+
+  1.  ESTABLISHED                                          ESTABLISHED
+
+  2.  (Close)                                              (Close)
+      FIN-WAIT-1  --> <SEQ=100><ACK=300><CTL=FIN,ACK>  ... FIN-WAIT-1
+                  <-- <SEQ=300><ACK=100><CTL=FIN,ACK>  <--
+                  ... <SEQ=100><ACK=300><CTL=FIN,ACK>  -->
+
+  3.  CLOSING     --> <SEQ=101><ACK=301><CTL=ACK>      ... CLOSING
+                  <-- <SEQ=301><ACK=101><CTL=ACK>      <--
+                  ... <SEQ=101><ACK=301><CTL=ACK>      -->
+
+  4.  TIME-WAIT                                            TIME-WAIT
+      (2 MSL)                                              (2 MSL)
+      CLOSED                                               CLOSED
+
+                      Simultaneous Close Sequence
+
+                               Figure 14.
+]]></artwork>
+      </section>
+      <section anchor="precedence-and-security-2" numbered="true" removeInRFC="false" toc="include" pn="section-3.6">
+        <name slugifiedName="name-precedence-and-security-2">優先順位とセキュリティー</name>
+        <t indent="0" pn="section-3.6-1">コネクションは、まったく同じセキュリティーとコンパートメントの値で動作し、2つのポートが要求した優先順位レベルのうち高いほうで動作するポートの間でのみ許可されることを意図しています。</t>
+        <t indent="0" pn="section-3.6-2">TCPで使用する優先順位とセキュリティーのパラメーターは、インターネットプロトコル（IP）<xref target="ref-2" format="default" sectionFormat="of" derivedContent="2"/>で定義されているものとまったく同じです。このTCP仕様全体を通じて、「セキュリティー/コンパートメント」という用語は、セキュリティー、コンパートメント、ユーザーグループ、取り扱い制限を含む、IPで使用されるセキュリティーパラメーターを示すことを意図しています。</t>
+        <t indent="0" pn="section-3.6-3">セキュリティー/コンパートメントの値が一致しない、または優先順位の値が低いコネクションの試みは、リセットを送信することで拒否しなければなりません。優先順位が低すぎることによるコネクションの拒否は、SYNの確認応答を受信した後でのみ行われます。</t>
+        <t indent="0" pn="section-3.6-4">既定の優先順位の値でのみ動作するTCPモジュールであっても、到着するセグメントの優先順位を確認し、場合によってはそのコネクションで使用する優先順位レベルを上げなければならないことに注意してください。</t>
+        <t indent="0" pn="section-3.6-5">セキュリティーパラメーターは、セキュアでない環境でも使用されることがあります（その値は機密でないデータを示すことになります）。したがって、セキュアでない環境のホストは、セキュリティーパラメーターを送信する必要はありませんが、受信する準備はしておかなければなりません。</t>
+      </section>
+      <section anchor="data-communication-2" numbered="true" removeInRFC="false" toc="include" pn="section-3.7">
+        <name slugifiedName="name-data-communication-2">データ通信</name>
+        <t indent="0" pn="section-3.7-1">コネクションが確立されると、データはセグメントの交換によって通信されます。セグメントはエラー（チェックサムテストの失敗）やネットワークの輻輳によって失われる可能性があるため、TCPはすべてのセグメントの配送を確実にするために（タイムアウトの後の）再送を使用します。ネットワークやTCPの再送によって、重複したセグメントが到着することがあります。シーケンス番号に関するセクションで議論したように、TCPは、セグメントのシーケンス番号と確認応答番号に対して一定のテストを行い、それらが受け入れ可能かどうかを検証します。</t>
+        <t indent="0" pn="section-3.7-2">データの送信者は、次に使用するシーケンス番号を変数SND.NXTで追跡します。データの受信者は、次に期待するシーケンス番号を変数RCV.NXTで追跡します。データの送信者は、確認応答されていない最も古いシーケンス番号を変数SND.UNAで追跡します。データの流れが一時的にアイドルになり、送信したすべてのデータが確認応答されていれば、3つの変数は等しくなります。</t>
+        <t indent="0" pn="section-3.7-3">送信者がセグメントを作成して送信すると、送信者はSND.NXTを進めます。受信者がセグメントを受け入れると、RCV.NXTを進めて確認応答を送信します。データの送信者が確認応答を受信すると、SND.UNAを進めます。これらの変数の値の差の大きさは、通信の遅延の尺度になります。変数が進められる量は、セグメント内のデータの長さです。ESTABLISHED状態になると、すべてのセグメントが現在の確認応答情報を運ばなければならないことに注意してください。</t>
+        <t indent="0" pn="section-3.7-4">CLOSEユーザー呼び出しは、到着したセグメント内のFIN制御フラグと同様に、プッシュ機能を意味します。</t>
+        <section anchor="retransmission-timeout" numbered="false" removeInRFC="false" toc="include" pn="section-3.7.1">
+          <name slugifiedName="name-retransmission-timeout">再送タイムアウト</name>
+          <t indent="0" pn="section-3.7.1-1">インターネットワークシステムを構成するネットワークの多様性と、TCPコネクションの幅広い用途のため、再送タイムアウトは動的に決定しなければなりません。ここでは、再送タイムアウトを決定する手順の1つを例として示します。</t>
+          <ul empty="true" spacing="normal" pn="section-3.7.1-2">
+            <li pn="section-3.7.1-2.1">
+              <dl newline="true" spacing="normal" pn="section-3.7.1-2.1.1">
+                <dt pn="section-3.7.1-2.1.1.1">再送タイムアウトの手順の例</dt>
+                <dd pn="section-3.7.1-2.1.1.2">
+                  <t indent="0" pn="section-3.7.1-2.1.1.2.1">特定のシーケンス番号を持つデータオクテットを送信してから、そのシーケンス番号をカバーする確認応答を受信するまでの経過時間を測定します（送信したセグメントと受信したセグメントが一致している必要はありません）。この測定した経過時間が往復時間（Round Trip Time: RTT）です。次に、平滑化往復時間（Smoothed Round Trip Time: SRTT）を次のように計算します。</t>
+                  <ul empty="true" spacing="normal" pn="section-3.7.1-2.1.1.2.2">
+                    <li pn="section-3.7.1-2.1.1.2.2.1">
+                      <artwork name="" type="" align="left" alt="" pn="section-3.7.1-2.1.1.2.2.1.1"><![CDATA[
+        SRTT = ( ALPHA * SRTT ) + ((1-ALPHA) * RTT)
+]]></artwork>
+                    </li>
+                  </ul>
+                  <t indent="0" pn="section-3.7.1-2.1.1.2.3">そしてこれに基づいて、再送タイムアウト（RTO）を次のように計算します。</t>
+                  <ul empty="true" spacing="normal" pn="section-3.7.1-2.1.1.2.4">
+                    <li pn="section-3.7.1-2.1.1.2.4.1">
+                      <artwork name="" type="" align="left" alt="" pn="section-3.7.1-2.1.1.2.4.1.1"><![CDATA[
+        RTO = min[UBOUND,max[LBOUND,(BETA*SRTT)]]
+]]></artwork>
+                    </li>
+                  </ul>
+                  <t indent="0" pn="section-3.7.1-2.1.1.2.5">ここで、UBOUNDはタイムアウトの上限（たとえば1分）、LBOUNDはタイムアウトの下限（たとえば1秒）、ALPHAは平滑化係数（たとえば.8から.9）、BETAは遅延の分散係数（たとえば1.3から2.0）です。</t>
+                </dd>
+              </dl>
+            </li>
+          </ul>
+        </section>
+        <section anchor="the-communication-of-urgent-information" numbered="false" removeInRFC="false" toc="include" pn="section-3.7.2">
+          <name slugifiedName="name-the-communication-of-urgent-information">緊急情報の伝達</name>
+          <t indent="0" pn="section-3.7.2-1">TCPの緊急の仕組みの目的は、送信側ユーザーが受信側ユーザーに何らかの緊急データを受け入れるよう促せるようにすることと、現在知られているすべての緊急データをユーザーが受信したときに、受信側TCPが受信側ユーザーにそれを示せるようにすることです。</t>
+          <t indent="0" pn="section-3.7.2-2">この仕組みにより、データストリーム内のある地点を緊急情報の終わりとして指定できます。この地点が受信側TCPの受信シーケンス番号（RCV.NXT）より先にある場合は常に、そのTCPはユーザーに「緊急モード」に入るよう伝えなければなりません。受信シーケンス番号が緊急ポインターに追いついたら、TCPはユーザーに「通常モード」に入るよう伝えなければなりません。ユーザーが「緊急モード」にある間に緊急ポインターが更新された場合、その更新はユーザーからは見えません。</t>
+          <t indent="0" pn="section-3.7.2-3">この方法では、送信されるすべてのセグメントで運ばれる緊急フィールドを使用します。URG制御フラグは、緊急フィールドが意味を持ち、緊急ポインターを得るためにセグメントのシーケンス番号に加算しなければならないことを示します。このフラグがないことは、未処理の緊急データがないことを示します。</t>
+          <t indent="0" pn="section-3.7.2-4">緊急の指示を送信するには、ユーザーは少なくとも1つのデータオクテットも送信しなければなりません。送信側ユーザーがプッシュも指示すると、宛先のプロセスへの緊急情報の適時な配送が促進されます。</t>
+        </section>
+        <section anchor="managing-the-window" numbered="false" removeInRFC="false" toc="include" pn="section-3.7.3">
+          <name slugifiedName="name-managing-the-window">ウィンドウの管理</name>
+          <t indent="0" pn="section-3.7.3-1">各セグメントで送信されるウィンドウは、ウィンドウの送信者（データの受信者）が現在受け入れる用意のあるシーケンス番号の範囲を示します。これは、このコネクションで現在利用可能なデータバッファー領域に関連していることが前提とされています。</t>
+          <t indent="0" pn="section-3.7.3-2">大きなウィンドウを示すと、送信が促されます。受け入れられる以上のデータが到着すると、それは破棄されます。その結果、過度の再送が発生し、ネットワークとTCPの負荷を不必要に増やすことになります。小さなウィンドウを示すと、送信される新しいセグメントごとに往復の遅延が入るほどまでに、データの送信が制限されることがあります。</t>
+          <t indent="0" pn="section-3.7.3-3">提供されている仕組みでは、TCPが大きなウィンドウを広告した後で、それほど多くのデータを受け入れていないのに、はるかに小さなウィンドウを広告することができます。このいわゆる「ウィンドウの縮小（shrinking the window）」は強く推奨されません。堅牢性原則は、TCPは自らウィンドウを縮小しないが、ほかのTCPのそのような振る舞いには備えておく、ということを求めています。</t>
+          <t indent="0" pn="section-3.7.3-4">送信側TCPは、送信ウィンドウがゼロであっても、ユーザーから少なくとも1オクテットの新しいデータを受け入れて送信する準備ができていなければなりません。送信側TCPは、ウィンドウがゼロのときでも、受信側TCPに定期的に再送しなければなりません。ウィンドウがゼロのときの再送間隔としては2分を推奨します。この再送は、どちらかのTCPのウィンドウがゼロのときに、ウィンドウの再オープンが確実にもう一方に報告されることを保証するために不可欠です。</t>
+          <t indent="0" pn="section-3.7.3-5">受信側TCPのウィンドウがゼロのときにセグメントが到着した場合でも、受信側TCPは、次に期待するシーケンス番号と現在のウィンドウ（ゼロ）を示す確認応答を送信しなければなりません。</t>
+          <t indent="0" pn="section-3.7.3-6">送信側TCPは、送信するデータを現在のウィンドウに収まるセグメントにまとめ、再送キュー上のセグメントをまとめ直すこともあります。このようなまとめ直しは必須ではありませんが、役立つ場合があります。</t>
+          <t indent="0" pn="section-3.7.3-7">一方向のデータの流れしかないコネクションでは、ウィンドウの情報はすべて同じシーケンス番号を持つ確認応答セグメントで運ばれるため、それらが順序どおりに到着しなかった場合に並べ替える方法がありません。これは深刻な問題ではありませんが、ウィンドウの情報がときおり一時的にデータ受信者からの古い報告に基づいたものになることがあります。この問題を避けるための改良は、最も大きい確認応答番号を運ぶセグメント（つまり、以前に受信した最大の確認応答番号以上の確認応答番号を持つセグメント）からのウィンドウ情報に基づいて動作することです。</t>
+          <t indent="0" pn="section-3.7.3-8">ウィンドウ管理の手順は、通信性能に大きな影響を与えます。以下のコメントは、実装者への提案です。</t>
+          <ul empty="true" spacing="normal" pn="section-3.7.3-9">
+            <li pn="section-3.7.3-9.1">
+              <dl newline="true" spacing="normal" pn="section-3.7.3-9.1.1">
+                <dt pn="section-3.7.3-9.1.1.1">ウィンドウ管理に関する提案</dt>
+                <dd pn="section-3.7.3-9.1.1.2">
+                  <t indent="0" pn="section-3.7.3-9.1.1.2.1">非常に小さなウィンドウを割り当てると、少数の大きなセグメントを使ったほうがより良い性能が得られるのに、データが多数の小さなセグメントで送信されることになります。</t>
+                  <t indent="0" pn="section-3.7.3-9.1.1.2.2">小さなウィンドウを避けるための提案の1つは、追加の割り当てがそのコネクションで可能な最大の割り当ての少なくともXパーセント（Xは20から40くらい）になるまで、受信者がウィンドウの更新を遅らせることです。</t>
+                  <t indent="0" pn="section-3.7.3-9.1.1.2.3">もう1つの提案は、送信者が、ウィンドウが十分に大きくなるまで待ってからデータを送信することで、小さなセグメントの送信を避けることです。ユーザーがプッシュ機能を通知した場合は、たとえ小さなセグメントであってもデータを送信しなければなりません。</t>
+                  <t indent="0" pn="section-3.7.3-9.1.1.2.4">確認応答を遅らせるべきではないことに注意してください。遅らせると、不必要な再送が発生します。1つの戦略は、小さなセグメントが到着したときに（ウィンドウ情報を更新せずに）確認応答を送信し、その後ウィンドウが大きくなったときに新しいウィンドウ情報を含む別の確認応答を送信することです。</t>
+                  <t indent="0" pn="section-3.7.3-9.1.1.2.5">ゼロウィンドウをプローブするために送信されるセグメントによって、送信データがだんだん小さなセグメントに分割されはじめることもあります。ゼロウィンドウをプローブするために送信された1つのデータオクテットを含むセグメントが受け入れられると、それは新たに利用可能になったウィンドウの1オクテットを消費します。送信側TCPが、ウィンドウがゼロでないときに常に送れるだけ送るという単純な動作をすると、送信データは大きなセグメントと小さなセグメントが交互になるように分割されます。時間が経つにつれて、受信者がウィンドウの割り当てを利用可能にする際にときおり間が空くことで、大きなセグメントが小さなセグメントとそれほど大きくないセグメントの組に分割されていきます。そしてしばらくすると、データの送信はほとんどが小さなセグメントで行われるようになります。</t>
+                  <t indent="0" pn="section-3.7.3-9.1.1.2.6">ここでの提案は、ウィンドウを管理する仕組みは、最も単純な考え方の実装では多数の小さなウィンドウにつながる傾向があるため、TCPの実装は、小さなウィンドウの割り当てを積極的にまとめてより大きなウィンドウにしようとする必要がある、ということです。</t>
+                </dd>
+              </dl>
+            </li>
+          </ul>
+        </section>
+      </section>
+      <section anchor="interfaces-3" numbered="true" removeInRFC="false" toc="include" pn="section-3.8">
+        <name slugifiedName="name-interfaces-3">インターフェイス</name>
+        <t indent="0" pn="section-3.8-1">もちろん、関係するインターフェイスは2つあります。ユーザーとTCPの間のインターフェイスと、TCPと下位レベルの間のインターフェイスです。ユーザーとTCPの間のインターフェイスについてはかなり精巧なモデルがありますが、下位レベルのプロトコルモジュールへのインターフェイスは下位レベルのプロトコルの仕様で詳しく規定されるため、ここでは規定しません。下位レベルがIPである場合については、TCPが使用する可能性のあるパラメーターの値のいくつかについて述べます。</t>
+        <section anchor="user-tcp-interface" numbered="false" removeInRFC="false" toc="include" pn="section-3.8.1">
+          <name slugifiedName="name-user-tcp-interface">ユーザーとTCPの間のインターフェイス</name>
+          <t indent="0" pn="section-3.8.1-1">TCPに対するユーザーコマンドの以下の機能的な説明は、すべてのオペレーティングシステムがそれぞれ異なる機能を持つため、よく言っても架空のものです。したがって、読者には、TCPの実装によってユーザーインターフェイスが異なる可能性があることを警告しておかなければなりません。しかし、すべてのTCPの実装が同じプロトコル階層をサポートできることを保証するために、すべてのTCPは一定の最小限のサービスの集合を提供しなければなりません。このセクションでは、すべてのTCPの実装に要求される機能的なインターフェイスを規定します。</t>
+          <section anchor="tcp-user-commands" numbered="false" removeInRFC="false" toc="include" pn="section-3.8.1.1">
+            <name slugifiedName="name-tcp-user-commands">TCPのユーザーコマンド</name>
+            <t indent="0" pn="section-3.8.1.1-1">以下のセクションでは、ユーザーとTCPの間のインターフェイスを機能的に特徴付けます。使用する表記は、高水準言語のほとんどのプロシージャー呼び出しや関数呼び出しに似ていますが、この使用法はトラップ型のサービス呼び出し（たとえばSVC、UUO、EMT）を排除することを意図したものではありません。</t>
+            <t indent="0" pn="section-3.8.1.1-2">以下で説明するユーザーコマンドは、プロセス間通信をサポートするためにTCPが実行しなければならない基本的な機能を規定しています。個々の実装は、それぞれ独自の正確な形式を定義しなければならず、基本的な機能の組み合わせや部分集合を単一の呼び出しで提供してもかまいません。特に、一部の実装では、あるコネクションに対してユーザーが最初に発行したSENDまたはRECEIVEで、自動的にコネクションをOPENしたいと考えるかもしれません。</t>
+            <t indent="0" pn="section-3.8.1.1-3">プロセス間通信の機能を提供するにあたって、TCPはコマンドを受け付けるだけでなく、サービスを提供するプロセスに情報を返さなければなりません。後者は次のもので構成されます。</t>
+            <ul empty="true" spacing="normal" pn="section-3.8.1.1-4">
+              <li pn="section-3.8.1.1-4.1">
+                <t indent="0" pn="section-3.8.1.1-4.1.1">(a) コネクションに関する一般的な情報（たとえば、割り込み、リモートのクローズ、指定されていない外部ソケットのバインド）。</t>
+                <t indent="0" pn="section-3.8.1.1-4.1.2">(b) 特定のユーザーコマンドに対する、成功またはさまざまな種類の失敗を示す応答。</t>
+              </li>
+            </ul>
+            <dl newline="true" spacing="normal" pn="section-3.8.1.1-5">
+              <dt pn="section-3.8.1.1-5.1">Open</dt>
+              <dd pn="section-3.8.1.1-5.2">
+                <t indent="0" pn="section-3.8.1.1-5.2.1">形式：OPEN (local port, foreign socket, active/passive [, timeout] [, precedence] [, security/compartment] [, options]) -&gt; local connection name</t>
+                <t indent="0" pn="section-3.8.1.1-5.2.2">ローカルのTCPは、自身がサービスを提供するプロセスの識別情報を把握しており、指定されたコネクションを使用する権限がそのプロセスにあるかどうかを確認するものと仮定します。TCPの実装によって、送信元アドレスのためのローカルネットワークとTCPの識別子は、TCPまたは下位レベルのプロトコル（たとえばIP）のいずれかによって提供されます。これらの考慮は、どのTCPもほかのTCPになりすますことができないようにするなどといった、セキュリティーに関する懸念の結果です。同様に、どのプロセスも、TCPの共謀なしにほかのプロセスになりすますことはできません。</t>
+                <t indent="0" pn="section-3.8.1.1-5.2.3">active/passiveフラグがpassiveに設定されている場合、これは到着するコネクションをLISTENするための呼び出しです。受動的なオープンは、特定のコネクションを待つために完全に指定された外部ソケットを持つか、任意の呼び出しを待つために指定されていない外部ソケットを持つことができます。完全に指定された受動的な呼び出しは、その後でSENDを実行することによって能動的にすることができます。</t>
+                <t indent="0" pn="section-3.8.1.1-5.2.4">伝送制御ブロック（TCB）が作成され、OPENコマンドのパラメーターからのデータで部分的に埋められます。</t>
+                <t indent="0" pn="section-3.8.1.1-5.2.5">能動的なOPENコマンドでは、TCPは直ちにコネクションを同期する（つまり確立する）手順を開始します。</t>
+                <t indent="0" pn="section-3.8.1.1-5.2.6">タイムアウトが存在する場合、呼び出し元はTCPに渡されるすべてのデータに対してタイムアウトを設定できます。データがタイムアウト期間内に宛先に正常に配送されなかった場合、TCPはコネクションを中断します。現在のグローバルなデフォルトは5分です。</t>
+                <t indent="0" pn="section-3.8.1.1-5.2.7">TCPまたはオペレーティングシステムの何らかのコンポーネントは、指定された優先順位またはセキュリティー/コンパートメントでコネクションをオープンする権限がユーザーにあることを検証します。OPEN呼び出しに優先順位やセキュリティー/コンパートメントの指定がない場合は、デフォルト値を使用しなければならないことを示します。</t>
+                <t indent="0" pn="section-3.8.1.1-5.2.8">TCPは、セキュリティー/コンパートメントの情報が正確に同じであり、かつ優先順位がOPEN呼び出しで要求された優先順位以上である場合にのみ、到着した要求を一致するものとして受け入れます。</t>
+                <t indent="0" pn="section-3.8.1.1-5.2.9">コネクションの優先順位は、OPEN呼び出しで要求された値と到着した要求から受信した値のうち高いほうであり、コネクションの存続期間中はその値に固定されます。実装者は、この優先順位の交渉をユーザーが制御できるようにしたいと考えるかもしれません。たとえば、優先順位が正確に一致しなければならないことや、優先順位を上げようとする試みはすべてユーザーが承認することを、ユーザーが指定できるようにすることが考えられます。</t>
+                <t indent="0" pn="section-3.8.1.1-5.2.10">TCPはユーザーにローカルコネクション名を返します。ローカルコネクション名は、その後、&lt;local socket, foreign socket&gt;の組によって定義されるコネクションの略称として使用できます。</t>
+              </dd>
+              <dt pn="section-3.8.1.1-5.3">Send</dt>
+              <dd pn="section-3.8.1.1-5.4">
+                <t indent="0" pn="section-3.8.1.1-5.4.1">形式：SEND (local connection name, buffer address, byte count, PUSH flag, URGENT flag [,timeout])</t>
+                <t indent="0" pn="section-3.8.1.1-5.4.2">この呼び出しにより、指定されたユーザーバッファーに含まれるデータが、指定されたコネクション上で送信されます。コネクションがオープンされていない場合、SENDはエラーとみなされます。一部の実装では、ユーザーが先にSENDすることを許可するかもしれません。その場合は、自動的なOPENが行われます。呼び出し元のプロセスがこのコネクションを使用する権限を持っていない場合は、エラーが返されます。</t>
+                <t indent="0" pn="section-3.8.1.1-5.4.3">PUSHフラグが設定されている場合、データは受信者に迅速に送信されなければならず、バッファーから作成された最後のTCPセグメントにPUSHビットが設定されます。PUSHフラグが設定されていない場合、送信の効率のために、データは後続のSENDからのデータと結合されることがあります。</t>
+                <t indent="0" pn="section-3.8.1.1-5.4.4">URGENTフラグが設定されている場合、宛先のTCPに送信されるセグメントには緊急ポインターが設定されます。受信側TCPは、緊急ポインターより前のデータが受信側プロセスによってまだ消費されていないことを緊急ポインターが示している場合、受信側プロセスに緊急状態を通知します。緊急の目的は、受信者に緊急データを処理するよう促すことと、現在知られているすべての緊急データを受信したことを受信者に示すことです。送信側ユーザーのTCPが緊急を通知する回数は、受信側ユーザーが緊急データの存在を通知される回数と必ずしも等しくなるとは限りません。</t>
+                <t indent="0" pn="section-3.8.1.1-5.4.5">OPENで外部ソケットが指定されなかったが、コネクションが確立された場合（たとえば、ローカルソケット宛ての外部のセグメントが到着したことで、LISTENしていたコネクションが特定のものになった場合）、指定されたバッファーは暗黙の外部ソケットに送信されます。指定されていない外部ソケットでOPENを使用するユーザーは、外部ソケットのアドレスを明示的に知ることなくSENDを使用できます。</t>
+                <t indent="0" pn="section-3.8.1.1-5.4.6">しかし、外部ソケットが特定される前にSENDを試みると、エラーが返されます。ユーザーは、STATUS呼び出しを使用してコネクションの状態を判断できます。一部の実装では、TCPは、指定されていないソケットがバインドされたときにユーザーに通知するかもしれません。</t>
+                <t indent="0" pn="section-3.8.1.1-5.4.7">タイムアウトが指定された場合、このコネクションの現在のユーザータイムアウトは新しいものに変更されます。</t>
+                <t indent="0" pn="section-3.8.1.1-5.4.8">最も単純な実装では、SENDは、送信が完了するかタイムアウトを超えるまで、送信側プロセスに制御を返しません。しかし、この単純な方法はデッドロックに陥りやすく（たとえば、コネクションの両側が、RECEIVEを行う前にSENDを行おうとするかもしれません）、性能も悪いため、推奨されません。より洗練された実装では、プロセスがネットワークI/Oと並行して実行できるように、さらに複数のSENDが進行中であることを許可するために、すぐに戻ります。複数のSENDは先着順に処理されるため、TCPはすぐには処理できないものをキューに入れます。</t>
+                <t indent="0" pn="section-3.8.1.1-5.4.9">私たちは暗黙のうちに、SENDが後で、サービスを提供するTCPから何らかのSIGNALまたは疑似割り込みを引き起こすような、非同期のユーザーインターフェイスを想定してきました。代替案は、すぐに応答を返すことです。たとえば、送信したセグメントが遠方のTCPによって確認応答されていなくても、SENDがすぐにローカルの確認応答を返すかもしれません。最終的には成功すると楽観的に想定することもできます。もし間違っていたとしても、いずれにせよタイムアウトによってコネクションはクローズされます。この種の（同期的な）実装でも、いくつかの非同期の信号は残りますが、それらは特定のセグメントやバッファーではなく、コネクションそのものを扱うものになります。</t>
+                <t indent="0" pn="section-3.8.1.1-5.4.10">プロセスが異なるSENDに対するエラーまたは成功の指示を区別できるように、SENDリクエストに対するコード化された応答とともにバッファーアドレスを返すのが適切かもしれません。TCPからユーザーへの信号については以下で議論し、呼び出し元のプロセスに返すべき情報を示します。</t>
+              </dd>
+              <dt pn="section-3.8.1.1-5.5">Receive</dt>
+              <dd pn="section-3.8.1.1-5.6">
+                <t indent="0" pn="section-3.8.1.1-5.6.1">形式：RECEIVE (local connection name, buffer address, byte count) -&gt; byte count, urgent flag, push flag</t>
+                <t indent="0" pn="section-3.8.1.1-5.6.2">このコマンドは、指定されたコネクションに関連付けられた受信バッファーを割り当てます。このコマンドの前にOPENがない場合、または呼び出し元のプロセスがこのコネクションを使用する権限を持っていない場合は、エラーが返されます。</t>
+                <t indent="0" pn="section-3.8.1.1-5.6.3">最も単純な実装では、バッファーが満たされるか何らかのエラーが発生するまで、呼び出し元のプログラムに制御が戻りませんが、この方式はデッドロックに非常に陥りやすくなります。より洗練された実装では、複数のRECEIVEが同時に未処理であることを許可します。これらはセグメントが到着するにつれて満たされます。この戦略により、PUSHを検出したことやバッファーが満たされたことを呼び出し元のプログラムに通知するための、より精巧な（おそらく非同期の）方式と引き換えに、スループットを向上させることができます。</t>
+                <t indent="0" pn="section-3.8.1.1-5.6.4">PUSHが検出される前にバッファーを満たすのに十分なデータが到着した場合、RECEIVEへの応答でPUSHフラグは設定されません。バッファーは保持できる限りのデータで満たされます。バッファーが満たされる前にPUSHが検出された場合、バッファーは部分的に満たされた状態で返され、PUSHが示されます。</t>
+                <t indent="0" pn="section-3.8.1.1-5.6.5">緊急データがある場合、ユーザーは、それが到着するとすぐにTCPからユーザーへの信号によって通知されています。したがって、受信側ユーザーは「緊急モード」にあるはずです。URGENTフラグがオンの場合、さらに緊急データが残っています。URGENTフラグがオフの場合、このRECEIVE呼び出しはすべての緊急データを返しており、ユーザーはこれで「緊急モード」を抜けることができます。緊急ポインターの後に続くデータ（緊急でないデータ）は、ユーザーに対して境界が明確に示されない限り、先行する緊急データと同じバッファーでユーザーに配送することはできないことに注意してください。</t>
+                <t indent="0" pn="section-3.8.1.1-5.6.6">複数の未処理のRECEIVEを区別し、バッファーが完全には満たされていない場合に対処するために、戻りコードには、バッファーポインターと、受信したデータの実際の長さを示すバイト数の両方が付随します。</t>
+                <t indent="0" pn="section-3.8.1.1-5.6.7">RECEIVEの代替の実装では、TCPがバッファー記憶域を割り当てたり、TCPがユーザーとリングバッファーを共有したりするかもしれません。</t>
+              </dd>
+              <dt pn="section-3.8.1.1-5.7">Close</dt>
+              <dd pn="section-3.8.1.1-5.8">
+                <t indent="0" pn="section-3.8.1.1-5.8.1">形式：CLOSE (local connection name)</t>
+                <t indent="0" pn="section-3.8.1.1-5.8.2">このコマンドにより、指定されたコネクションがクローズされます。コネクションがオープンしていない場合、または呼び出し元のプロセスがこのコネクションを使用する権限を持っていない場合は、エラーが返されます。コネクションのクローズは、未処理のSENDがすべて処理されるまで、フロー制御が許す限り送信（および再送）されるという意味で、正常な操作となることを意図しています。したがって、いくつかのSEND呼び出しを行った後でCLOSEを行い、すべてのデータが宛先に送信されることを期待してもかまわないはずです。また、相手側が最後のデータを送信しようとしている可能性があるため、ユーザーはCLOSINGのコネクションでRECEIVEを続けるべきであることも明らかなはずです。したがって、CLOSEは「送信するものはもうない」ことを意味しますが、「これ以上受信しない」ことを意味するわけではありません。（ユーザーレベルのプロトコルが十分に考え抜かれていない場合）クローズする側がタイムアウトまでにすべてのデータを送り終えられないことが起こりえます。この場合、CLOSEはABORTに変わり、クローズするTCPはあきらめます。</t>
+                <t indent="0" pn="section-3.8.1.1-5.8.3">ユーザーは、いつでも自らの判断で、またはTCPからのさまざまな通知（たとえば、リモートのクローズが実行された、送信タイムアウトを超えた、宛先にアクセスできない）に応じて、コネクションをCLOSEできます。</t>
+                <t indent="0" pn="section-3.8.1.1-5.8.4">コネクションのクローズには外部のTCPとの通信が必要なため、コネクションはしばらくの間クローズ中の状態にとどまることがあります。TCPがCLOSEコマンドに応答する前にコネクションを再オープンしようとすると、エラー応答が返されます。</t>
+                <t indent="0" pn="section-3.8.1.1-5.8.5">クローズはプッシュ機能も意味します。</t>
+              </dd>
+              <dt pn="section-3.8.1.1-5.9">Status</dt>
+              <dd pn="section-3.8.1.1-5.10">
+                <t indent="0" pn="section-3.8.1.1-5.10.1">形式：STATUS (local connection name) -&gt; status data</t>
+                <t indent="0" pn="section-3.8.1.1-5.10.2">これは実装依存のユーザーコマンドであり、除外しても悪影響はありません。返される情報は、通常、コネクションに関連付けられたTCBから得られます。</t>
+                <t indent="0" pn="section-3.8.1.1-5.10.3">このコマンドは、次の情報を含むデータブロックを返します。</t>
+                <ul empty="true" spacing="normal" pn="section-3.8.1.1-5.10.4">
+                  <li pn="section-3.8.1.1-5.10.4.1">
+                    <ul spacing="compact" pn="section-3.8.1.1-5.10.4.1.1">
+                      <li pn="section-3.8.1.1-5.10.4.1.1.1">ローカルソケット</li>
+                      <li pn="section-3.8.1.1-5.10.4.1.1.2">外部ソケット</li>
+                      <li pn="section-3.8.1.1-5.10.4.1.1.3">ローカルコネクション名</li>
+                      <li pn="section-3.8.1.1-5.10.4.1.1.4">受信ウィンドウ</li>
+                      <li pn="section-3.8.1.1-5.10.4.1.1.5">送信ウィンドウ</li>
+                      <li pn="section-3.8.1.1-5.10.4.1.1.6">コネクションの状態</li>
+                      <li pn="section-3.8.1.1-5.10.4.1.1.7">確認応答を待っているバッファーの数</li>
+                      <li pn="section-3.8.1.1-5.10.4.1.1.8">受信を保留しているバッファーの数</li>
+                      <li pn="section-3.8.1.1-5.10.4.1.1.9">緊急状態</li>
+                      <li pn="section-3.8.1.1-5.10.4.1.1.10">優先順位</li>
+                      <li pn="section-3.8.1.1-5.10.4.1.1.11">セキュリティー/コンパートメント</li>
+                      <li pn="section-3.8.1.1-5.10.4.1.1.12">送信タイムアウト</li>
+                    </ul>
+                  </li>
+                </ul>
+                <t indent="0" pn="section-3.8.1.1-5.10.5">コネクションの状態や実装そのものによっては、これらの情報の一部が利用できなかったり、意味を持たなかったりする場合があります。呼び出し元のプロセスがこのコネクションを使用する権限を持っていない場合は、エラーが返されます。これにより、権限のないプロセスがコネクションに関する情報を得ることを防ぎます。</t>
+              </dd>
+              <dt pn="section-3.8.1.1-5.11">Abort</dt>
+              <dd pn="section-3.8.1.1-5.12">
+                <t indent="0" pn="section-3.8.1.1-5.12.1">形式：ABORT (local connection name)</t>
+                <t indent="0" pn="section-3.8.1.1-5.12.2">このコマンドにより、保留中のすべてのSENDとRECEIVEが中断され、TCBが削除され、特別なRESETメッセージがコネクションの相手側のTCPに送信されます。実装によっては、ユーザーは未処理の各SENDまたはRECEIVEについて中断の指示を受け取る場合もあれば、単にABORTの確認応答を受け取る場合もあります。</t>
+              </dd>
+            </dl>
+          </section>
+          <section anchor="tcp-to-user-messages" numbered="false" removeInRFC="false" toc="include" pn="section-3.8.1.2">
+            <name slugifiedName="name-tcp-to-user-messages">TCPからユーザーへのメッセージ</name>
+            <t indent="0" pn="section-3.8.1.2-1">オペレーティングシステムの環境は、TCPがユーザープログラムに非同期に通知する手段を提供するものと仮定します。TCPがユーザープログラムに通知するときには、一定の情報がユーザーに渡されます。仕様の中では、この情報はエラーメッセージであることが多いでしょう。それ以外の場合には、SENDやRECEIVE、その他のユーザー呼び出しの処理の完了に関する情報になります。</t>
+            <t indent="0" pn="section-3.8.1.2-2">次の情報が提供されます。</t>
+            <ul empty="true" spacing="normal" pn="section-3.8.1.2-3">
+              <li pn="section-3.8.1.2-3.1">
+                <artwork name="" type="" align="left" alt="" pn="section-3.8.1.2-3.1.1"><![CDATA[
+        Local Connection Name                    Always
+        Response String                          Always
+        Buffer Address                           Send & Receive
+        Byte count (counts bytes received)       Receive
+        Push flag                                Receive
+        Urgent flag                              Receive
+]]></artwork>
+              </li>
+            </ul>
+          </section>
+        </section>
+        <section anchor="tcp-lower-level-interface" numbered="false" removeInRFC="false" toc="include" pn="section-3.8.2">
+          <name slugifiedName="name-tcp-lower-level-interface">TCPと下位レベルの間のインターフェイス</name>
+          <t indent="0" pn="section-3.8.2-1">TCPは、実際にネットワーク上で情報を送受信するために、下位レベルのプロトコルモジュールを呼び出します。その1つの場合はARPAインターネットワークシステムのもので、そこでは下位レベルのモジュールはインターネットプロトコル（IP）<xref target="ref-2" format="default" sectionFormat="of" derivedContent="2"/>です。</t>
+          <t indent="0" pn="section-3.8.2-2">下位レベルのプロトコルがIPの場合、IPはサービスタイプと生存時間（time to live）の引数を提供します。TCPは、これらのパラメーターに次の設定を使用します。</t>
+          <ul empty="true" spacing="normal" pn="section-3.8.2-3">
+            <li pn="section-3.8.2-3.1">
+              <t indent="0" pn="section-3.8.2-3.1.1">Type of Service = Precedence: routine, Delay: normal, Throughput: normal, Reliability: normal; または00000000。</t>
+              <t indent="0" pn="section-3.8.2-3.1.2">Time to Live = 1分、または00111100。</t>
+              <ul empty="true" spacing="normal" pn="section-3.8.2-3.1.3">
+                <li pn="section-3.8.2-3.1.3.1">
+                  <t indent="0" pn="section-3.8.2-3.1.3.1.1">想定される最大セグメント存続時間は2分であることに注意してください。ここでは、インターネットシステムが1分以内に配送できないセグメントを破棄するよう明示的に求めています。</t>
+                </li>
+              </ul>
+            </li>
+          </ul>
+          <t indent="0" pn="section-3.8.2-4">下位レベルがIP（またはこの機能を提供する他のプロトコル）であり、ソースルーティングが使用される場合、インターフェイスは経路情報の受け渡しを可能にしなければなりません。これは、TCPのチェックサムで使用される送信元アドレスと宛先アドレスが、本来の送信元と最終的な宛先になるようにするために特に重要です。また、コネクションのリクエストに応答するために、戻りの経路を保持することも重要です。</t>
+          <t indent="0" pn="section-3.8.2-5">どの下位レベルのプロトコルも、IPと機能的に同等のサービスを提供するため、そしてTCPのチェックサムで使用するために、送信元アドレス、宛先アドレス、プロトコルのフィールドと、「TCP長」を決定する何らかの方法を提供しなければなりません。</t>
+        </section>
+      </section>
+      <section anchor="event-processing" numbered="true" removeInRFC="false" toc="include" pn="section-3.9">
+        <name slugifiedName="name-event-processing">イベント処理</name>
+        <t indent="0" pn="section-3.9-1">このセクションで示す処理は、可能な実装の1つの例です。他の実装では処理の順序が少し異なるかもしれませんが、このセクションのものとの違いは細部だけであるべきで、本質的に異なるべきではありません。</t>
+        <t indent="0" pn="section-3.9-2">TCPの活動は、イベントへの応答として特徴付けることができます。発生するイベントは、ユーザー呼び出し、到着するセグメント、タイムアウトの3つの分類に分けることができます。このセクションでは、各イベントに応じてTCPが行う処理について説明します。多くの場合、必要な処理はコネクションの状態に依存します。</t>
+        <ul empty="true" spacing="normal" pn="section-3.9-3">
+          <li pn="section-3.9-3.1">
+            <t indent="0" pn="section-3.9-3.1.1">発生するイベント：</t>
+            <ul empty="true" spacing="normal" pn="section-3.9-3.1.2">
+              <li pn="section-3.9-3.1.2.1">
+                <dl newline="true" spacing="normal" pn="section-3.9-3.1.2.1.1">
+                  <dt pn="section-3.9-3.1.2.1.1.1">ユーザー呼び出し</dt>
+                  <dd pn="section-3.9-3.1.2.1.1.2">
+                    <ul spacing="compact" pn="section-3.9-3.1.2.1.1.2.1">
+                      <li pn="section-3.9-3.1.2.1.1.2.1.1">OPEN</li>
+                      <li pn="section-3.9-3.1.2.1.1.2.1.2">SEND</li>
+                      <li pn="section-3.9-3.1.2.1.1.2.1.3">RECEIVE</li>
+                      <li pn="section-3.9-3.1.2.1.1.2.1.4">CLOSE</li>
+                      <li pn="section-3.9-3.1.2.1.1.2.1.5">ABORT</li>
+                      <li pn="section-3.9-3.1.2.1.1.2.1.6">STATUS</li>
+                    </ul>
+                  </dd>
+                  <dt pn="section-3.9-3.1.2.1.1.3">到着するセグメント</dt>
+                  <dd pn="section-3.9-3.1.2.1.1.4">
+                    <t indent="0" pn="section-3.9-3.1.2.1.1.4.1">SEGMENT ARRIVES</t>
+                  </dd>
+                  <dt pn="section-3.9-3.1.2.1.1.5">タイムアウト</dt>
+                  <dd pn="section-3.9-3.1.2.1.1.6">
+                    <ul spacing="compact" pn="section-3.9-3.1.2.1.1.6.1">
+                      <li pn="section-3.9-3.1.2.1.1.6.1.1">USER TIMEOUT</li>
+                      <li pn="section-3.9-3.1.2.1.1.6.1.2">RETRANSMISSION TIMEOUT</li>
+                      <li pn="section-3.9-3.1.2.1.1.6.1.3">TIME-WAIT TIMEOUT</li>
+                    </ul>
+                  </dd>
+                </dl>
+              </li>
+            </ul>
+          </li>
+        </ul>
+        <t indent="0" pn="section-3.9-4">TCPとユーザーの間のインターフェイスのモデルでは、ユーザーコマンドはすぐに戻り、場合によってはイベントまたは疑似割り込みによって遅延した応答を受け取ります。以下の説明において、「通知する（signal）」という用語は、遅延した応答を引き起こすことを意味します。</t>
+        <t indent="0" pn="section-3.9-5">エラー応答は文字列で与えられます。たとえば、存在しないコネクションを参照するユーザーコマンドは、「error: connection not open」を受け取ります。</t>
+        <t indent="0" pn="section-3.9-6">以下において、シーケンス番号、確認応答番号、ウィンドウなどに対するすべての算術演算は、シーケンス番号空間のサイズである2**32を法として行われることに注意してください。また、「=&lt;」は以下（2**32を法とする）を意味することにも注意してください。</t>
+        <t indent="0" pn="section-3.9-7">到着したセグメントの処理を考える自然な方法は、まずセグメントが適切なシーケンス番号であるか（つまり、その内容がシーケンス番号空間内の期待される「受信ウィンドウ」の範囲内にあるか）がテストされ、その後、一般にシーケンス番号の順にキューに入れられて処理されると想像することです。</t>
+        <t indent="0" pn="section-3.9-8">セグメントが、すでに受信した他のセグメントと重なっている場合は、新しいデータだけを含むようにセグメントを再構成し、ヘッダーフィールドを整合するように調整します。</t>
+        <t indent="0" pn="section-3.9-9">状態の変化について言及していない場合、TCPは同じ状態のままであることに注意してください。</t>
+        <section anchor="open-call" numbered="false" removeInRFC="false" toc="include" pn="section-3.9.1">
+          <name slugifiedName="name-open-call">OPEN呼び出し</name>
+          <dl newline="true" spacing="normal" pn="section-3.9.1-1">
+            <dt pn="section-3.9.1-1.1">CLOSED状態（つまりTCBが存在しない）</dt>
+            <dd pn="section-3.9.1-1.2">
+              <t indent="0" pn="section-3.9.1-1.2.1">コネクションの状態情報を保持するための新しい伝送制御ブロック（TCB）を作成します。ローカルソケット識別子、外部ソケット、優先順位、セキュリティー/コンパートメント、ユーザータイムアウトの情報を埋めます。受動的なOPENでは、外部ソケットの一部が指定されていない場合があり、それらは到着するSYNセグメントのパラメーターによって埋められることに注意してください。要求されたセキュリティーと優先順位がこのユーザーに許可されていることを検証し、許可されていなければ「error: precedence not allowed」または「error: security/compartment not allowed.」を返します。受動的であれば、LISTEN状態に入って戻ります。能動的で外部ソケットが指定されていなければ、「error: foreign socket unspecified」を返します。能動的で外部ソケットが指定されていれば、SYNセグメントを発行します。初期送信シーケンス番号（ISS）が選択されます。&lt;SEQ=ISS&gt;&lt;CTL=SYN&gt;の形式のSYNセグメントが送信されます。SND.UNAをISSに、SND.NXTをISS+1に設定し、SYN-SENT状態に入って戻ります。</t>
+              <t indent="0" pn="section-3.9.1-1.2.2">呼び出し元が指定されたローカルソケットへのアクセス権を持っていない場合は、「error: connection illegal for this process」を返します。新しいコネクションを作成する余地がない場合は、「error: insufficient resources」を返します。</t>
+            </dd>
+            <dt pn="section-3.9.1-1.3">LISTEN状態</dt>
+            <dd pn="section-3.9.1-1.4">
+              <t indent="0" pn="section-3.9.1-1.4.1">能動的で外部ソケットが指定されている場合は、コネクションを受動的から能動的に変更し、ISSを選択します。SYNセグメントを送信し、SND.UNAをISSに、SND.NXTをISS+1に設定します。SYN-SENT状態に入ります。SENDに関連付けられたデータは、SYNセグメントとともに送信してもよく、ESTABLISHED状態に入った後で送信するためにキューに入れてもかまいません。コマンドで緊急ビットが要求された場合、このコマンドの結果として送信されるデータセグメントとともにそれを送信しなければなりません。リクエストをキューに入れる余地がない場合は、「error: insufficient resources」で応答します。外部ソケットが指定されていなかった場合は、「error: foreign socket unspecified」を返します。</t>
+            </dd>
+            <dt pn="section-3.9.1-1.5">SYN-SENT状態<br/>SYN-RECEIVED状態<br/>ESTABLISHED状態<br/>FIN-WAIT-1状態<br/>FIN-WAIT-2状態<br/>CLOSE-WAIT状態<br/>CLOSING状態<br/>LAST-ACK状態<br/>TIME-WAIT状態</dt>
+            <dd pn="section-3.9.1-1.6">
+              <t indent="0" pn="section-3.9.1-1.6.1">「error: connection already exists」を返します。</t>
+            </dd>
+          </dl>
+        </section>
+        <section anchor="send-call" numbered="false" removeInRFC="false" toc="include" pn="section-3.9.2">
+          <name slugifiedName="name-send-call">SEND呼び出し</name>
+          <dl newline="true" spacing="normal" pn="section-3.9.2-1">
+            <dt pn="section-3.9.2-1.1">CLOSED状態（つまりTCBが存在しない）</dt>
+            <dd pn="section-3.9.2-1.2">
+              <t indent="0" pn="section-3.9.2-1.2.1">ユーザーがそのようなコネクションへのアクセス権を持っていない場合は、「error: connection illegal for this process」を返します。</t>
+              <t indent="0" pn="section-3.9.2-1.2.2">そうでない場合は、「error: connection does not exist」を返します。</t>
+            </dd>
+            <dt pn="section-3.9.2-1.3">LISTEN状態</dt>
+            <dd pn="section-3.9.2-1.4">
+              <t indent="0" pn="section-3.9.2-1.4.1">外部ソケットが指定されている場合は、コネクションを受動的から能動的に変更し、ISSを選択します。SYNセグメントを送信し、SND.UNAをISSに、SND.NXTをISS+1に設定します。SYN-SENT状態に入ります。SENDに関連付けられたデータは、SYNセグメントとともに送信してもよく、ESTABLISHED状態に入った後で送信するためにキューに入れてもかまいません。コマンドで緊急ビットが要求された場合、このコマンドの結果として送信されるデータセグメントとともにそれを送信しなければなりません。リクエストをキューに入れる余地がない場合は、「error: insufficient resources」で応答します。外部ソケットが指定されていなかった場合は、「error: foreign socket unspecified」を返します。</t>
+            </dd>
+            <dt pn="section-3.9.2-1.5">SYN-SENT状態<br/>SYN-RECEIVED状態</dt>
+            <dd pn="section-3.9.2-1.6">
+              <t indent="0" pn="section-3.9.2-1.6.1">ESTABLISHED状態に入った後で送信するために、データをキューに入れます。キューに入れる余地がない場合は、「error: insufficient resources」で応答します。</t>
+            </dd>
+            <dt pn="section-3.9.2-1.7">ESTABLISHED状態<br/>CLOSE-WAIT状態</dt>
+            <dd pn="section-3.9.2-1.8">
+              <t indent="0" pn="section-3.9.2-1.8.1">バッファーをセグメント化し、ピギーバックした確認応答（確認応答の値 = RCV.NXT）とともに送信します。このバッファーを記憶しておくための領域が不足している場合は、単に「error: insufficient resources」を返します。</t>
+              <t indent="0" pn="section-3.9.2-1.8.2">urgentフラグが設定されている場合は、SND.UP &lt;- SND.NXT-1とし、送出するセグメントに緊急ポインターを設定します。</t>
+            </dd>
+            <dt pn="section-3.9.2-1.9">FIN-WAIT-1状態<br/>FIN-WAIT-2状態<br/>CLOSING状態<br/>LAST-ACK状態<br/>TIME-WAIT状態</dt>
+            <dd pn="section-3.9.2-1.10">
+              <t indent="0" pn="section-3.9.2-1.10.1">「error: connection closing」を返し、リクエストを処理しません。</t>
+            </dd>
+          </dl>
+        </section>
+        <section anchor="receive-call" numbered="false" removeInRFC="false" toc="include" pn="section-3.9.3">
+          <name slugifiedName="name-receive-call">RECEIVE呼び出し</name>
+          <dl newline="true" spacing="normal" pn="section-3.9.3-1">
+            <dt pn="section-3.9.3-1.1">CLOSED状態（つまりTCBが存在しない）</dt>
+            <dd pn="section-3.9.3-1.2">
+              <t indent="0" pn="section-3.9.3-1.2.1">ユーザーがそのようなコネクションへのアクセス権を持っていない場合は、「error: connection illegal for this process」を返します。</t>
+              <t indent="0" pn="section-3.9.3-1.2.2">そうでない場合は、「error: connection does not exist」を返します。</t>
+            </dd>
+            <dt pn="section-3.9.3-1.3">LISTEN状態<br/>SYN-SENT状態<br/>SYN-RECEIVED状態</dt>
+            <dd pn="section-3.9.3-1.4">
+              <t indent="0" pn="section-3.9.3-1.4.1">ESTABLISHED状態に入った後で処理するためにキューに入れます。このリクエストをキューに入れる余地がない場合は、「error: insufficient resources」で応答します。</t>
+            </dd>
+            <dt pn="section-3.9.3-1.5">ESTABLISHED状態<br/>FIN-WAIT-1状態<br/>FIN-WAIT-2状態</dt>
+            <dd pn="section-3.9.3-1.6">
+              <t indent="0" pn="section-3.9.3-1.6.1">リクエストを満たすのに十分な到着セグメントがキューに入っていない場合は、リクエストをキューに入れます。RECEIVEを記憶しておくためのキューの領域がない場合は、「error: insufficient resources」で応答します。</t>
+              <t indent="0" pn="section-3.9.3-1.6.2">キューに入っている到着セグメントを受信バッファーに再構築し、ユーザーに返します。該当する場合は「プッシュを検出（push seen）」（PUSH）を示します。</t>
+              <t indent="0" pn="section-3.9.3-1.6.3">RCV.UPが現在ユーザーに渡されているデータより先にある場合は、緊急データの存在をユーザーに通知します。</t>
+              <t indent="0" pn="section-3.9.3-1.6.4">TCPがユーザーへのデータの配送の責任を引き受けたら、その事実を確認応答によって送信者に伝えなければなりません。そのような確認応答の作成については、以下の到着セグメントの処理の議論で説明します。</t>
+            </dd>
+            <dt pn="section-3.9.3-1.7">CLOSE-WAIT状態</dt>
+            <dd pn="section-3.9.3-1.8">
+              <t indent="0" pn="section-3.9.3-1.8.1">リモート側はすでにFINを送信しているため、RECEIVEは、すでに手元にあるがまだユーザーに配送されていないテキストによって満たされなければなりません。配送を待っているテキストがない場合、RECEIVEは「error: connection closing」の応答を受け取ります。そうでない場合は、残っているテキストをRECEIVEを満たすために使用できます。</t>
+            </dd>
+            <dt pn="section-3.9.3-1.9">CLOSING状態<br/>LAST-ACK状態<br/>TIME-WAIT状態</dt>
+            <dd pn="section-3.9.3-1.10">
+              <t indent="0" pn="section-3.9.3-1.10.1">「error: connection closing」を返します。</t>
+            </dd>
+          </dl>
+        </section>
+        <section anchor="close-call" numbered="false" removeInRFC="false" toc="include" pn="section-3.9.4">
+          <name slugifiedName="name-close-call">CLOSE呼び出し</name>
+          <dl newline="true" spacing="normal" pn="section-3.9.4-1">
+            <dt pn="section-3.9.4-1.1">CLOSED状態（つまりTCBが存在しない）</dt>
+            <dd pn="section-3.9.4-1.2">
+              <t indent="0" pn="section-3.9.4-1.2.1">ユーザーがそのようなコネクションへのアクセス権を持っていない場合は、「error: connection illegal for this process」を返します。</t>
+              <t indent="0" pn="section-3.9.4-1.2.2">そうでない場合は、「error: connection does not exist」を返します。</t>
+            </dd>
+            <dt pn="section-3.9.4-1.3">LISTEN状態</dt>
+            <dd pn="section-3.9.4-1.4">
+              <t indent="0" pn="section-3.9.4-1.4.1">未処理のRECEIVEには、「error: closing」の応答を返します。TCBを削除し、CLOSED状態に入って戻ります。</t>
+            </dd>
+            <dt pn="section-3.9.4-1.5">SYN-SENT状態</dt>
+            <dd pn="section-3.9.4-1.6">
+              <t indent="0" pn="section-3.9.4-1.6.1">TCBを削除し、キューに入っているSENDまたはRECEIVEに「error: closing」の応答を返します。</t>
+            </dd>
+            <dt pn="section-3.9.4-1.7">SYN-RECEIVED状態</dt>
+            <dd pn="section-3.9.4-1.8">
+              <t indent="0" pn="section-3.9.4-1.8.1">SENDが発行されておらず、送信を保留しているデータがない場合は、FINセグメントを作成して送信し、FIN-WAIT-1状態に入ります。そうでない場合は、ESTABLISHED状態に入った後で処理するためにキューに入れます。</t>
+            </dd>
+            <dt pn="section-3.9.4-1.9">ESTABLISHED状態</dt>
+            <dd pn="section-3.9.4-1.10">
+              <t indent="0" pn="section-3.9.4-1.10.1">先行するすべてのSENDがセグメント化されるまでこれをキューに入れ、その後FINセグメントを作成して送信します。いずれの場合も、FIN-WAIT-1状態に入ります。</t>
+            </dd>
+            <dt pn="section-3.9.4-1.11">FIN-WAIT-1状態<br/>FIN-WAIT-2状態</dt>
+            <dd pn="section-3.9.4-1.12">
+              <t indent="0" pn="section-3.9.4-1.12.1">厳密に言えば、これはエラーであり、「error: connection closing」の応答を受け取るべきです。2つ目のFINが送出されない限り（ただし、最初のFINは再送されてもかまいません）、「ok」の応答も受け入れられます。</t>
+            </dd>
+            <dt pn="section-3.9.4-1.13">CLOSE-WAIT状態</dt>
+            <dd pn="section-3.9.4-1.14">
+              <t indent="0" pn="section-3.9.4-1.14.1">先行するすべてのSENDがセグメント化されるまでこのリクエストをキューに入れ、その後FINセグメントを送信し、CLOSING状態に入ります。</t>
+            </dd>
+            <dt pn="section-3.9.4-1.15">CLOSING状態<br/>LAST-ACK状態<br/>TIME-WAIT状態</dt>
+            <dd pn="section-3.9.4-1.16">
+              <t indent="0" pn="section-3.9.4-1.16.1">「error: connection closing」で応答します。</t>
+            </dd>
+          </dl>
+        </section>
+        <section anchor="abort-call" numbered="false" removeInRFC="false" toc="include" pn="section-3.9.5">
+          <name slugifiedName="name-abort-call">ABORT呼び出し</name>
+          <dl newline="true" spacing="normal" pn="section-3.9.5-1">
+            <dt pn="section-3.9.5-1.1">CLOSED状態（つまりTCBが存在しない）</dt>
+            <dd pn="section-3.9.5-1.2">
+              <t indent="0" pn="section-3.9.5-1.2.1">ユーザーがそのようなコネクションへのアクセス権を持つべきでない場合は、「error: connection illegal for this process」を返します。</t>
+              <t indent="0" pn="section-3.9.5-1.2.2">そうでない場合は、「error: connection does not exist」を返します。</t>
+            </dd>
+            <dt pn="section-3.9.5-1.3">LISTEN状態</dt>
+            <dd pn="section-3.9.5-1.4">
+              <t indent="0" pn="section-3.9.5-1.4.1">未処理のRECEIVEには、「error: connection reset」の応答を返すべきです。TCBを削除し、CLOSED状態に入って戻ります。</t>
+            </dd>
+            <dt pn="section-3.9.5-1.5">SYN-SENT状態</dt>
+            <dd pn="section-3.9.5-1.6">
+              <t indent="0" pn="section-3.9.5-1.6.1">キューに入っているすべてのSENDとRECEIVEに「connection reset」の通知を与えるべきです。TCBを削除し、CLOSED状態に入って戻ります。</t>
+            </dd>
+            <dt pn="section-3.9.5-1.7">SYN-RECEIVED状態<br/>ESTABLISHED状態<br/>FIN-WAIT-1状態<br/>FIN-WAIT-2状態<br/>CLOSE-WAIT状態</dt>
+            <dd pn="section-3.9.5-1.8">
+              <t indent="0" pn="section-3.9.5-1.8.1">リセットセグメントを送信します。</t>
+              <ul empty="true" spacing="normal" pn="section-3.9.5-1.8.2">
+                <li pn="section-3.9.5-1.8.2.1">
+                  <artwork name="" type="" align="left" alt="" pn="section-3.9.5-1.8.2.1.1"><![CDATA[
+        <SEQ=SND.NXT><CTL=RST>
+]]></artwork>
+                </li>
+              </ul>
+              <t indent="0" pn="section-3.9.5-1.8.3">キューに入っているすべてのSENDとRECEIVEに「connection reset」の通知を与えるべきです。送信（上で作成したRSTを除く）または再送のためにキューに入っているすべてのセグメントは消去すべきです。TCBを削除し、CLOSED状態に入って戻ります。</t>
+            </dd>
+            <dt pn="section-3.9.5-1.9">CLOSING状態<br/>LAST-ACK状態<br/>TIME-WAIT状態</dt>
+            <dd pn="section-3.9.5-1.10">
+              <t indent="0" pn="section-3.9.5-1.10.1">「ok」で応答してTCBを削除し、CLOSED状態に入って戻ります。</t>
+            </dd>
+          </dl>
+        </section>
+        <section anchor="status-call" numbered="false" removeInRFC="false" toc="include" pn="section-3.9.6">
+          <name slugifiedName="name-status-call">STATUS呼び出し</name>
+          <dl newline="true" spacing="normal" pn="section-3.9.6-1">
+            <dt pn="section-3.9.6-1.1">CLOSED状態（つまりTCBが存在しない）</dt>
+            <dd pn="section-3.9.6-1.2">
+              <t indent="0" pn="section-3.9.6-1.2.1">ユーザーがそのようなコネクションへのアクセス権を持つべきでない場合は、「error: connection illegal for this process」を返します。</t>
+              <t indent="0" pn="section-3.9.6-1.2.2">そうでない場合は、「error: connection does not exist」を返します。</t>
+            </dd>
+            <dt pn="section-3.9.6-1.3">LISTEN状態</dt>
+            <dd pn="section-3.9.6-1.4">
+              <t indent="0" pn="section-3.9.6-1.4.1">「state = LISTEN」とTCBのポインターを返します。</t>
+            </dd>
+            <dt pn="section-3.9.6-1.5">SYN-SENT状態</dt>
+            <dd pn="section-3.9.6-1.6">
+              <t indent="0" pn="section-3.9.6-1.6.1">「state = SYN-SENT」とTCBのポインターを返します。</t>
+            </dd>
+            <dt pn="section-3.9.6-1.7">SYN-RECEIVED状態</dt>
+            <dd pn="section-3.9.6-1.8">
+              <t indent="0" pn="section-3.9.6-1.8.1">「state = SYN-RECEIVED」とTCBのポインターを返します。</t>
+            </dd>
+            <dt pn="section-3.9.6-1.9">ESTABLISHED状態</dt>
+            <dd pn="section-3.9.6-1.10">
+              <t indent="0" pn="section-3.9.6-1.10.1">「state = ESTABLISHED」とTCBのポインターを返します。</t>
+            </dd>
+            <dt pn="section-3.9.6-1.11">FIN-WAIT-1状態</dt>
+            <dd pn="section-3.9.6-1.12">
+              <t indent="0" pn="section-3.9.6-1.12.1">「state = FIN-WAIT-1」とTCBのポインターを返します。</t>
+            </dd>
+            <dt pn="section-3.9.6-1.13">FIN-WAIT-2状態</dt>
+            <dd pn="section-3.9.6-1.14">
+              <t indent="0" pn="section-3.9.6-1.14.1">「state = FIN-WAIT-2」とTCBのポインターを返します。</t>
+            </dd>
+            <dt pn="section-3.9.6-1.15">CLOSE-WAIT状態</dt>
+            <dd pn="section-3.9.6-1.16">
+              <t indent="0" pn="section-3.9.6-1.16.1">「state = CLOSE-WAIT」とTCBのポインターを返します。</t>
+            </dd>
+            <dt pn="section-3.9.6-1.17">CLOSING状態</dt>
+            <dd pn="section-3.9.6-1.18">
+              <t indent="0" pn="section-3.9.6-1.18.1">「state = CLOSING」とTCBのポインターを返します。</t>
+            </dd>
+            <dt pn="section-3.9.6-1.19">LAST-ACK状態</dt>
+            <dd pn="section-3.9.6-1.20">
+              <t indent="0" pn="section-3.9.6-1.20.1">「state = LAST-ACK」とTCBのポインターを返します。</t>
+            </dd>
+            <dt pn="section-3.9.6-1.21">TIME-WAIT状態</dt>
+            <dd pn="section-3.9.6-1.22">
+              <t indent="0" pn="section-3.9.6-1.22.1">「state = TIME-WAIT」とTCBのポインターを返します。</t>
+            </dd>
+          </dl>
+        </section>
+        <section anchor="segment-arrives" numbered="false" removeInRFC="false" toc="include" pn="section-3.9.7">
+          <name slugifiedName="name-segment-arrives">SEGMENT ARRIVES（セグメントの到着）</name>
+          <dl newline="true" spacing="normal" pn="section-3.9.7-1">
+            <dt pn="section-3.9.7-1.1">状態がCLOSED（つまりTCBが存在しない）の場合、</dt>
+            <dd pn="section-3.9.7-1.2">
+              <t indent="0" pn="section-3.9.7-1.2.1">到着したセグメント内のすべてのデータは破棄されます。RSTを含む到着したセグメントは破棄されます。RSTを含まない到着したセグメントに対しては、応答としてRSTが送信されます。確認応答とシーケンスのフィールドの値は、問題のセグメントを送信したTCPがリセットのシーケンスを受け入れられるように選択されます。</t>
+              <dl newline="true" spacing="normal" pn="section-3.9.7-1.2.2">
+                <dt pn="section-3.9.7-1.2.2.1">ACKビットがオフの場合、シーケンス番号ゼロが使用されます。</dt>
+                <dd pn="section-3.9.7-1.2.2.2">
+                  <artwork name="" type="" align="left" alt="" pn="section-3.9.7-1.2.2.2.1"><![CDATA[
+        <SEQ=0><ACK=SEG.SEQ+SEG.LEN><CTL=RST,ACK>
+]]></artwork>
+                </dd>
+                <dt pn="section-3.9.7-1.2.2.3">ACKビットがオンの場合、</dt>
+                <dd pn="section-3.9.7-1.2.2.4">
+                  <artwork name="" type="" align="left" alt="" pn="section-3.9.7-1.2.2.4.1"><![CDATA[
+        <SEQ=SEG.ACK><CTL=RST>
+]]></artwork>
+                </dd>
+              </dl>
+              <t indent="0" pn="section-3.9.7-1.2.3">戻ります。</t>
+            </dd>
+            <dt pn="section-3.9.7-1.3">状態がLISTENの場合、</dt>
+            <dd pn="section-3.9.7-1.4">
+              <dl newline="true" spacing="normal" pn="section-3.9.7-1.4.1">
+                <dt pn="section-3.9.7-1.4.1.1">第1に、RSTを確認します</dt>
+                <dd pn="section-3.9.7-1.4.1.2">
+                  <t indent="0" pn="section-3.9.7-1.4.1.2.1">到着したRSTは無視すべきです。戻ります。</t>
+                </dd>
+                <dt pn="section-3.9.7-1.4.1.3">第2に、ACKを確認します</dt>
+                <dd pn="section-3.9.7-1.4.1.4">
+                  <t indent="0" pn="section-3.9.7-1.4.1.4.1">まだLISTEN状態にあるコネクションに到着した確認応答は、どれも不正です。ACKを運ぶ到着したセグメントに対しては、受け入れ可能なリセットセグメントを作成すべきです。RSTは次のように形式化すべきです。</t>
+                  <ul empty="true" spacing="normal" pn="section-3.9.7-1.4.1.4.2">
+                    <li pn="section-3.9.7-1.4.1.4.2.1">
+                      <artwork name="" type="" align="left" alt="" pn="section-3.9.7-1.4.1.4.2.1.1"><![CDATA[
+          <SEQ=SEG.ACK><CTL=RST>
+]]></artwork>
+                    </li>
+                  </ul>
+                  <t indent="0" pn="section-3.9.7-1.4.1.4.3">戻ります。</t>
+                </dd>
+                <dt pn="section-3.9.7-1.4.1.5">第3に、SYNを確認します</dt>
+                <dd pn="section-3.9.7-1.4.1.6">
+                  <t indent="0" pn="section-3.9.7-1.4.1.6.1">SYNビットが設定されている場合は、セキュリティーを確認します。到着したセグメントのセキュリティー/コンパートメントがTCB内のセキュリティー/コンパートメントと正確に一致しない場合は、リセットを送信して戻ります。</t>
+                  <artwork name="" type="" align="left" alt="" pn="section-3.9.7-1.4.1.6.2"><![CDATA[
+          <SEQ=SEG.ACK><CTL=RST>
+]]></artwork>
+                  <t indent="0" pn="section-3.9.7-1.4.1.6.3">SEG.PRCがTCB.PRCより大きい場合は、ユーザーとシステムが許可すればTCB.PRC&lt;-SEG.PRCとし、許可されなければリセットを送信して戻ります。</t>
+                  <artwork name="" type="" align="left" alt="" pn="section-3.9.7-1.4.1.6.4"><![CDATA[
+          <SEQ=SEG.ACK><CTL=RST>
+]]></artwork>
+                  <t indent="0" pn="section-3.9.7-1.4.1.6.5">SEG.PRCがTCB.PRCより小さい場合は、処理を続けます。</t>
+                  <t indent="0" pn="section-3.9.7-1.4.1.6.6">RCV.NXTをSEG.SEQ+1に設定し、IRSをSEG.SEQに設定します。その他の制御やテキストは、後で処理するためにキューに入れるべきです。ISSを選択し、次の形式のSYNセグメントを送信すべきです。</t>
+                  <ul empty="true" spacing="normal" pn="section-3.9.7-1.4.1.6.7">
+                    <li pn="section-3.9.7-1.4.1.6.7.1">
+                      <artwork name="" type="" align="left" alt="" pn="section-3.9.7-1.4.1.6.7.1.1"><![CDATA[
+          <SEQ=ISS><ACK=RCV.NXT><CTL=SYN,ACK>
+]]></artwork>
+                    </li>
+                  </ul>
+                  <t indent="0" pn="section-3.9.7-1.4.1.6.8">SND.NXTをISS+1に、SND.UNAをISSに設定します。コネクションの状態はSYN-RECEIVEDに変更すべきです。（SYNと組み合わされた）その他の到着した制御やデータはSYN-RECEIVED状態で処理されますが、SYNとACKの処理は繰り返すべきではないことに注意してください。LISTENが完全に指定されていなかった（つまり、外部ソケットが完全に指定されていなかった）場合は、指定されていないフィールドをこの時点で埋めるべきです。</t>
+                </dd>
+                <dt pn="section-3.9.7-1.4.1.7">第4に、その他のテキストまたは制御</dt>
+                <dd pn="section-3.9.7-1.4.1.8">
+                  <t indent="0" pn="section-3.9.7-1.4.1.8.1">（SYNを含まない）その他の制御またはテキストを運ぶセグメントは、ACKを持っているはずなので、ACKの処理によって破棄されるはずです。到着したRSTセグメントは有効ではありえません。それは、このコネクションのインカーネーションが送信したものへの応答として送信されたはずがないからです。したがって、ここに到達することはまずありませんが、到達した場合は、セグメントを破棄して戻ります。</t>
+                </dd>
+              </dl>
+            </dd>
+            <dt pn="section-3.9.7-1.5">状態がSYN-SENTの場合、</dt>
+            <dd pn="section-3.9.7-1.6">
+              <dl newline="true" spacing="normal" pn="section-3.9.7-1.6.1">
+                <dt pn="section-3.9.7-1.6.1.1">第1に、ACKビットを確認します</dt>
+                <dd pn="section-3.9.7-1.6.1.2">
+                  <dl newline="true" spacing="normal" pn="section-3.9.7-1.6.1.2.1">
+                    <dt pn="section-3.9.7-1.6.1.2.1.1">ACKビットが設定されている場合、</dt>
+                    <dd pn="section-3.9.7-1.6.1.2.1.2">
+                      <t indent="0" pn="section-3.9.7-1.6.1.2.1.2.1">SEG.ACK =&lt; ISSまたはSEG.ACK &gt; SND.NXTであれば、リセットを送信し（ただし、RSTビットが設定されている場合は、セグメントを破棄して戻ります）</t>
+                      <artwork name="" type="" align="left" alt="" pn="section-3.9.7-1.6.1.2.1.2.2"><![CDATA[
+            <SEQ=SEG.ACK><CTL=RST>
+]]></artwork>
+                      <t indent="0" pn="section-3.9.7-1.6.1.2.1.2.3">セグメントを破棄します。戻ります。</t>
+                      <t indent="0" pn="section-3.9.7-1.6.1.2.1.2.4">SND.UNA =&lt; SEG.ACK =&lt; SND.NXTであれば、ACKは受け入れ可能です。</t>
+                    </dd>
+                  </dl>
+                </dd>
+                <dt pn="section-3.9.7-1.6.1.3">第2に、RSTビットを確認します</dt>
+                <dd pn="section-3.9.7-1.6.1.4">
+                  <dl newline="true" spacing="normal" pn="section-3.9.7-1.6.1.4.1">
+                    <dt pn="section-3.9.7-1.6.1.4.1.1">RSTビットが設定されている場合、</dt>
+                    <dd pn="section-3.9.7-1.6.1.4.1.2">
+                      <t indent="0" pn="section-3.9.7-1.6.1.4.1.2.1">ACKが受け入れ可能であった場合は、ユーザーに「error: connection reset」を通知し、セグメントを破棄し、CLOSED状態に入り、TCBを削除して戻ります。そうでない（ACKがない）場合は、セグメントを破棄して戻ります。</t>
+                    </dd>
+                  </dl>
+                </dd>
+                <dt pn="section-3.9.7-1.6.1.5">第3に、セキュリティーと優先順位を確認します</dt>
+                <dd pn="section-3.9.7-1.6.1.6">
+                  <t indent="0" pn="section-3.9.7-1.6.1.6.1">セグメント内のセキュリティー/コンパートメントがTCB内のセキュリティー/コンパートメントと正確に一致しない場合は、リセットを送信します。</t>
+                  <ul empty="true" spacing="normal" pn="section-3.9.7-1.6.1.6.2">
+                    <li pn="section-3.9.7-1.6.1.6.2.1">
+                      <dl newline="true" spacing="normal" pn="section-3.9.7-1.6.1.6.2.1.1">
+                        <dt pn="section-3.9.7-1.6.1.6.2.1.1.1">ACKがある場合、</dt>
+                        <dd pn="section-3.9.7-1.6.1.6.2.1.1.2">
+                          <artwork name="" type="" align="left" alt="" pn="section-3.9.7-1.6.1.6.2.1.1.2.1"><![CDATA[
+            <SEQ=SEG.ACK><CTL=RST>
+]]></artwork>
+                        </dd>
+                        <dt pn="section-3.9.7-1.6.1.6.2.1.1.3">そうでない場合、</dt>
+                        <dd pn="section-3.9.7-1.6.1.6.2.1.1.4">
+                          <artwork name="" type="" align="left" alt="" pn="section-3.9.7-1.6.1.6.2.1.1.4.1"><![CDATA[
+            <SEQ=0><ACK=SEG.SEQ+SEG.LEN><CTL=RST,ACK>
+]]></artwork>
+                        </dd>
+                      </dl>
+                    </li>
+                  </ul>
+                  <dl newline="true" spacing="normal" pn="section-3.9.7-1.6.1.6.3">
+                    <dt pn="section-3.9.7-1.6.1.6.3.1">ACKがある場合、</dt>
+                    <dd pn="section-3.9.7-1.6.1.6.3.2">
+                      <t indent="0" pn="section-3.9.7-1.6.1.6.3.2.1">セグメント内の優先順位はTCB内の優先順位と一致しなければならず、一致しない場合はリセットを送信します。</t>
+                    </dd>
+                  </dl>
+                  <artwork name="" type="" align="left" alt="" pn="section-3.9.7-1.6.1.6.4"><![CDATA[
+            <SEQ=SEG.ACK><CTL=RST>
+]]></artwork>
+                  <dl newline="true" spacing="normal" pn="section-3.9.7-1.6.1.6.5">
+                    <dt pn="section-3.9.7-1.6.1.6.5.1">ACKがない場合、</dt>
+                    <dd pn="section-3.9.7-1.6.1.6.5.2">
+                      <t indent="0" pn="section-3.9.7-1.6.1.6.5.2.1">セグメント内の優先順位がTCB内の優先順位より高い場合は、ユーザーとシステムが許可すれば、TCB内の優先順位をセグメントのものに上げます。優先順位を上げることが許可されない場合は、リセットを送信します。</t>
+                      <artwork name="" type="" align="left" alt="" pn="section-3.9.7-1.6.1.6.5.2.2"><![CDATA[
+            <SEQ=0><ACK=SEG.SEQ+SEG.LEN><CTL=RST,ACK>
+]]></artwork>
+                      <t indent="0" pn="section-3.9.7-1.6.1.6.5.2.3">セグメント内の優先順位がTCB内の優先順位より低い場合は、処理を続けます。</t>
+                    </dd>
+                  </dl>
+                  <t indent="0" pn="section-3.9.7-1.6.1.6.6">リセットを送信した場合は、セグメントを破棄して戻ります。</t>
+                </dd>
+                <dt pn="section-3.9.7-1.6.1.7">第4に、SYNビットを確認します</dt>
+                <dd pn="section-3.9.7-1.6.1.8">
+                  <t indent="0" pn="section-3.9.7-1.6.1.8.1">このステップに到達するのは、ACKが正常であるかACKがなく、かつセグメントにRSTが含まれていなかった場合だけであるべきです。</t>
+                  <t indent="0" pn="section-3.9.7-1.6.1.8.2">SYNビットがオンで、セキュリティー/コンパートメントと優先順位が受け入れ可能であれば、RCV.NXTをSEG.SEQ+1に設定し、IRSをSEG.SEQに設定します。SND.UNAは（ACKがあれば）SEG.ACKと等しくなるまで進めるべきであり、それによって確認応答された再送キュー上のセグメントは削除すべきです。</t>
+                  <t indent="0" pn="section-3.9.7-1.6.1.8.3">SND.UNA &gt; ISS（自分のSYNがACKされた）であれば、コネクションの状態をESTABLISHEDに変更し、ACKセグメントを作成して</t>
+                  <artwork name="" type="" align="left" alt="" pn="section-3.9.7-1.6.1.8.4"><![CDATA[
+          <SEQ=SND.NXT><ACK=RCV.NXT><CTL=ACK>
+]]></artwork>
+                  <t indent="0" pn="section-3.9.7-1.6.1.8.5">送信します。送信のためにキューに入っていたデータや制御を含めてもかまいません。セグメントに他の制御やテキストがある場合は、以下のURGビットを確認する第6ステップから処理を続けます。そうでない場合は戻ります。</t>
+                  <dl newline="true" spacing="normal" pn="section-3.9.7-1.6.1.8.6">
+                    <dt pn="section-3.9.7-1.6.1.8.6.1">そうでない場合は、SYN-RECEIVEDに入り、SYN,ACKセグメントを作成して</dt>
+                    <dd pn="section-3.9.7-1.6.1.8.6.2">
+                      <artwork name="" type="" align="left" alt="" pn="section-3.9.7-1.6.1.8.6.2.1"><![CDATA[
+          <SEQ=ISS><ACK=RCV.NXT><CTL=SYN,ACK>
+]]></artwork>
+                    </dd>
+                  </dl>
+                  <t indent="0" pn="section-3.9.7-1.6.1.8.7">送信します。セグメントに他の制御やテキストがある場合は、ESTABLISHED状態に達した後で処理するためにそれらをキューに入れ、戻ります。</t>
+                </dd>
+              </dl>
+              <t indent="0" pn="section-3.9.7-1.6.2">第5に、SYNビットとRSTビットのどちらも設定されていない場合は、セグメントを破棄して戻ります。</t>
+            </dd>
+          </dl>
+          <t indent="0" pn="section-3.9.7-2">それ以外の場合、</t>
+          <dl newline="true" spacing="normal" pn="section-3.9.7-3">
+            <dt pn="section-3.9.7-3.1">第1に、シーケンス番号を確認します</dt>
+            <dd pn="section-3.9.7-3.2">
+              <dl newline="true" spacing="normal" pn="section-3.9.7-3.2.1">
+                <dt pn="section-3.9.7-3.2.1.1">SYN-RECEIVED状態<br/>ESTABLISHED状態<br/>FIN-WAIT-1状態<br/>FIN-WAIT-2状態<br/>CLOSE-WAIT状態<br/>CLOSING状態<br/>LAST-ACK状態<br/>TIME-WAIT状態</dt>
+                <dd pn="section-3.9.7-3.2.1.2">
+                  <t indent="0" pn="section-3.9.7-3.2.1.2.1">セグメントは順番に処理されます。到着時の最初のテストは古い重複を破棄するために使用されますが、それ以降の処理はSEG.SEQの順に行われます。セグメントの内容が古いものと新しいものの境界にまたがっている場合は、新しい部分だけを処理すべきです。</t>
+                  <t indent="0" pn="section-3.9.7-3.2.1.2.2">到着したセグメントの受け入れ可能性のテストには、4つの場合があります。</t>
+                  <artwork name="" type="" align="left" alt="" pn="section-3.9.7-3.2.1.2.3"><![CDATA[
+        Segment Receive  Test
+        Length  Window
+        ------- -------  -------------------------------------------
+
+           0       0     SEG.SEQ = RCV.NXT
+
+           0      >0     RCV.NXT =< SEG.SEQ < RCV.NXT+RCV.WND
+
+          >0       0     not acceptable
+
+          >0      >0     RCV.NXT =< SEG.SEQ < RCV.NXT+RCV.WND
+                      or RCV.NXT =< SEG.SEQ+SEG.LEN-1 < RCV.NXT+RCV.WND
+]]></artwork>
+                  <t indent="0" pn="section-3.9.7-3.2.1.2.4">RCV.WNDがゼロの場合、どのセグメントも受け入れられませんが、有効なACK、URG、RSTを受け入れるための特別な配慮をすべきです。</t>
+                  <t indent="0" pn="section-3.9.7-3.2.1.2.5">到着したセグメントが受け入れ可能でない場合は、応答として確認応答を送信すべきです（ただし、RSTビットが設定されている場合は、セグメントを破棄して戻ります）。</t>
+                  <ul empty="true" spacing="normal" pn="section-3.9.7-3.2.1.2.6">
+                    <li pn="section-3.9.7-3.2.1.2.6.1">
+                      <artwork name="" type="" align="left" alt="" pn="section-3.9.7-3.2.1.2.6.1.1"><![CDATA[
+          <SEQ=SND.NXT><ACK=RCV.NXT><CTL=ACK>
+]]></artwork>
+                    </li>
+                  </ul>
+                  <t indent="0" pn="section-3.9.7-3.2.1.2.7">確認応答を送信した後、受け入れ不可能なセグメントを破棄して戻ります。</t>
+                  <t indent="0" pn="section-3.9.7-3.2.1.2.8">以下では、セグメントはRCV.NXTから始まり、ウィンドウを超えない理想化されたセグメントであると仮定します。実際のセグメントは、ウィンドウの外にある部分（SYNとFINを含む）を切り取り、その結果セグメントがRCV.NXTから始まる場合にのみ処理を続けることで、この仮定に合うように調整できます。開始シーケンス番号がより大きいセグメントは、後で処理するために保持してもかまいません。</t>
+                </dd>
+              </dl>
+            </dd>
+            <dt pn="section-3.9.7-3.3">第2に、RSTビットを確認します</dt>
+            <dd pn="section-3.9.7-3.4">
+              <dl newline="true" spacing="normal" pn="section-3.9.7-3.4.1">
+                <dt pn="section-3.9.7-3.4.1.1">SYN-RECEIVED状態</dt>
+                <dd pn="section-3.9.7-3.4.1.2">
+                  <dl newline="true" spacing="normal" pn="section-3.9.7-3.4.1.2.1">
+                    <dt pn="section-3.9.7-3.4.1.2.1.1">RSTビットが設定されている場合、</dt>
+                    <dd pn="section-3.9.7-3.4.1.2.1.2">
+                      <t indent="0" pn="section-3.9.7-3.4.1.2.1.2.1">このコネクションが受動的なOPENで開始された（つまりLISTEN状態から来た）場合は、このコネクションをLISTEN状態に戻して戻ります。ユーザーに通知する必要はありません。このコネクションが能動的なOPENで開始された（つまりSYN-SENT状態から来た）場合は、コネクションが拒否されたので、ユーザーに「connection refused」を通知します。いずれの場合も、再送キュー上のすべてのセグメントを削除すべきです。そして、能動的なOPENの場合は、CLOSED状態に入ってTCBを削除し、戻ります。</t>
+                    </dd>
+                  </dl>
+                </dd>
+                <dt pn="section-3.9.7-3.4.1.3">ESTABLISHED<br/>FIN-WAIT-1<br/>FIN-WAIT-2<br/>CLOSE-WAIT</dt>
+                <dd pn="section-3.9.7-3.4.1.4">
+                  <t indent="0" pn="section-3.9.7-3.4.1.4.1">RSTビットが設定されている場合は、未処理のRECEIVEとSENDは「reset」の応答を受け取るべきです。すべてのセグメントのキューは消去すべきです。ユーザーも、要求していない一般的な「connection reset」の通知を受け取るべきです。CLOSED状態に入り、TCBを削除して戻ります。</t>
+                </dd>
+                <dt pn="section-3.9.7-3.4.1.5">CLOSING状態<br/>LAST-ACK状態<br/>TIME-WAIT</dt>
+                <dd pn="section-3.9.7-3.4.1.6">
+                  <t indent="0" pn="section-3.9.7-3.4.1.6.1">RSTビットが設定されている場合は、CLOSED状態に入り、TCBを削除して戻ります。</t>
+                </dd>
+              </dl>
+            </dd>
+            <dt pn="section-3.9.7-3.5">第3に、セキュリティーと優先順位を確認します</dt>
+            <dd pn="section-3.9.7-3.6">
+              <dl newline="true" spacing="normal" pn="section-3.9.7-3.6.1">
+                <dt pn="section-3.9.7-3.6.1.1">SYN-RECEIVED</dt>
+                <dd pn="section-3.9.7-3.6.1.2">
+                  <t indent="0" pn="section-3.9.7-3.6.1.2.1">セグメント内のセキュリティー/コンパートメントと優先順位がTCB内のセキュリティー/コンパートメントと優先順位と正確に一致しない場合は、リセットを送信して戻ります。</t>
+                </dd>
+                <dt pn="section-3.9.7-3.6.1.3">ESTABLISHED状態</dt>
+                <dd pn="section-3.9.7-3.6.1.4">
+                  <t indent="0" pn="section-3.9.7-3.6.1.4.1">セグメント内のセキュリティー/コンパートメントと優先順位がTCB内のセキュリティー/コンパートメントと優先順位と正確に一致しない場合は、リセットを送信します。未処理のRECEIVEとSENDは「reset」の応答を受け取るべきです。すべてのセグメントのキューは消去すべきです。ユーザーも、要求していない一般的な「connection reset」の通知を受け取るべきです。CLOSED状態に入り、TCBを削除して戻ります。</t>
+                </dd>
+              </dl>
+              <t indent="0" pn="section-3.9.7-3.6.2">この確認がシーケンスの確認の後に置かれているのは、これらのポートの間の、セキュリティーや優先順位が異なる古いコネクションからのセグメントによって、現在のコネクションが中断されるのを防ぐためであることに注意してください。</t>
+            </dd>
+            <dt pn="section-3.9.7-3.7">第4に、SYNビットを確認します</dt>
+            <dd pn="section-3.9.7-3.8">
+              <dl newline="true" spacing="normal" pn="section-3.9.7-3.8.1">
+                <dt pn="section-3.9.7-3.8.1.1">SYN-RECEIVED<br/>ESTABLISHED状態<br/>FIN-WAIT状態-1<br/>FIN-WAIT状態-2<br/>CLOSE-WAIT状態<br/>CLOSING状態<br/>LAST-ACK状態<br/>TIME-WAIT状態</dt>
+                <dd pn="section-3.9.7-3.8.1.2">
+                  <t indent="0" pn="section-3.9.7-3.8.1.2.1">SYNがウィンドウ内にある場合はエラーなので、リセットを送信します。未処理のRECEIVEとSENDは「reset」の応答を受け取るべきであり、すべてのセグメントのキューは消去すべきであり、ユーザーも、要求していない一般的な「connection reset」の通知を受け取るべきです。CLOSED状態に入り、TCBを削除して戻ります。</t>
+                  <t indent="0" pn="section-3.9.7-3.8.1.2.2">SYNがウィンドウ内にない場合、このステップには到達せず、第1ステップ（シーケンス番号の確認）でACKが送信されているはずです。</t>
+                </dd>
+              </dl>
+            </dd>
+            <dt pn="section-3.9.7-3.9">第5に、ACKフィールドを確認します</dt>
+            <dd pn="section-3.9.7-3.10">
+              <t indent="0" pn="section-3.9.7-3.10.1">ACKビットがオフの場合は、セグメントを破棄して戻ります</t>
+              <dl newline="true" spacing="normal" pn="section-3.9.7-3.10.2">
+                <dt pn="section-3.9.7-3.10.2.1">ACKビットがオンの場合、</dt>
+                <dd pn="section-3.9.7-3.10.2.2">
+                  <dl newline="true" spacing="normal" pn="section-3.9.7-3.10.2.2.1">
+                    <dt pn="section-3.9.7-3.10.2.2.1.1">SYN-RECEIVED状態</dt>
+                    <dd pn="section-3.9.7-3.10.2.2.1.2">
+                      <t indent="0" pn="section-3.9.7-3.10.2.2.1.2.1">SND.UNA =&lt; SEG.ACK =&lt; SND.NXTであれば、ESTABLISHED状態に入り、処理を続けます。</t>
+                      <ul empty="true" spacing="normal" pn="section-3.9.7-3.10.2.2.1.2.2">
+                        <li pn="section-3.9.7-3.10.2.2.1.2.2.1">
+                          <t indent="0" pn="section-3.9.7-3.10.2.2.1.2.2.1.1">セグメントの確認応答が受け入れ可能でない場合は、リセットセグメントを作成して</t>
+                          <artwork name="" type="" align="left" alt="" pn="section-3.9.7-3.10.2.2.1.2.2.1.2"><![CDATA[
+              <SEQ=SEG.ACK><CTL=RST>
+]]></artwork>
+                          <t indent="0" pn="section-3.9.7-3.10.2.2.1.2.2.1.3">送信します。</t>
+                        </li>
+                      </ul>
+                    </dd>
+                    <dt pn="section-3.9.7-3.10.2.2.1.3">ESTABLISHED状態</dt>
+                    <dd pn="section-3.9.7-3.10.2.2.1.4">
+                      <t indent="0" pn="section-3.9.7-3.10.2.2.1.4.1">SND.UNA &lt; SEG.ACK =&lt; SND.NXTであれば、SND.UNA &lt;- SEG.ACKと設定します。それによって完全に確認応答された再送キュー上のセグメントは削除されます。ユーザーは、SENTされて完全に確認応答されたバッファーについて、肯定的な確認応答を受け取るべきです（つまり、SENDのバッファーは「ok」の応答とともに返されるべきです）。ACKが重複している（SEG.ACK &lt; SND.UNA）場合は、無視できます。ACKがまだ送信されていないものを確認応答している（SEG.ACK &gt; SND.NXT）場合は、ACKを送信し、セグメントを破棄して戻ります。</t>
+                      <t indent="0" pn="section-3.9.7-3.10.2.2.1.4.2">SND.UNA &lt; SEG.ACK =&lt; SND.NXTであれば、送信ウィンドウを更新すべきです。(SND.WL1 &lt; SEG.SEQ or (SND.WL1 = SEG.SEQ and SND.WL2 =&lt; SEG.ACK))であれば、SND.WND &lt;- SEG.WND、SND.WL1 &lt;- SEG.SEQ、SND.WL2 &lt;- SEG.ACKと設定します。</t>
+                      <t indent="0" pn="section-3.9.7-3.10.2.2.1.4.3">SND.WNDはSND.UNAからのオフセットであり、SND.WL1はSND.WNDの更新に使用された最後のセグメントのシーケンス番号を記録し、SND.WL2はSND.WNDの更新に使用された最後のセグメントの確認応答番号を記録することに注意してください。ここでの確認により、古いセグメントを使ってウィンドウを更新することを防ぎます。</t>
+                    </dd>
+                    <dt pn="section-3.9.7-3.10.2.2.1.5">FIN-WAIT-1状態</dt>
+                    <dd pn="section-3.9.7-3.10.2.2.1.6">
+                      <t indent="0" pn="section-3.9.7-3.10.2.2.1.6.1">ESTABLISHED状態の処理に加えて、自分のFINがこれで確認応答された場合は、FIN-WAIT-2に入り、その状態で処理を続けます。</t>
+                    </dd>
+                    <dt pn="section-3.9.7-3.10.2.2.1.7">FIN-WAIT-2状態</dt>
+                    <dd pn="section-3.9.7-3.10.2.2.1.8">
+                      <t indent="0" pn="section-3.9.7-3.10.2.2.1.8.1">ESTABLISHED状態の処理に加えて、再送キューが空であれば、ユーザーのCLOSEを確認応答（「ok」）できますが、TCBは削除しません。</t>
+                    </dd>
+                    <dt pn="section-3.9.7-3.10.2.2.1.9">CLOSE-WAIT状態</dt>
+                    <dd pn="section-3.9.7-3.10.2.2.1.10">
+                      <t indent="0" pn="section-3.9.7-3.10.2.2.1.10.1">ESTABLISHED状態と同じ処理を行います。</t>
+                    </dd>
+                    <dt pn="section-3.9.7-3.10.2.2.1.11">CLOSING状態</dt>
+                    <dd pn="section-3.9.7-3.10.2.2.1.12">
+                      <t indent="0" pn="section-3.9.7-3.10.2.2.1.12.1">ESTABLISHED状態の処理に加えて、ACKが自分のFINを確認応答している場合は、TIME-WAIT状態に入ります。そうでない場合は、セグメントを無視します。</t>
+                    </dd>
+                    <dt pn="section-3.9.7-3.10.2.2.1.13">LAST-ACK状態</dt>
+                    <dd pn="section-3.9.7-3.10.2.2.1.14">
+                      <t indent="0" pn="section-3.9.7-3.10.2.2.1.14.1">この状態で到着しうるのは、自分のFINの確認応答だけです。自分のFINがこれで確認応答された場合は、TCBを削除し、CLOSED状態に入って戻ります。</t>
+                    </dd>
+                    <dt pn="section-3.9.7-3.10.2.2.1.15">TIME-WAIT状態</dt>
+                    <dd pn="section-3.9.7-3.10.2.2.1.16">
+                      <t indent="0" pn="section-3.9.7-3.10.2.2.1.16.1">この状態で到着しうるのは、リモートのFINの再送だけです。それに確認応答し、2 MSLのタイムアウトを再開します。</t>
+                    </dd>
+                  </dl>
+                </dd>
+              </dl>
+            </dd>
+            <dt pn="section-3.9.7-3.11">第6に、URGビットを確認します</dt>
+            <dd pn="section-3.9.7-3.12">
+              <dl newline="true" spacing="normal" pn="section-3.9.7-3.12.1">
+                <dt pn="section-3.9.7-3.12.1.1">ESTABLISHED状態<br/>FIN-WAIT-1状態<br/>FIN-WAIT-2状態</dt>
+                <dd pn="section-3.9.7-3.12.1.2">
+                  <t indent="0" pn="section-3.9.7-3.12.1.2.1">URGビットが設定されている場合は、RCV.UP &lt;- max(RCV.UP,SEG.UP)とし、緊急ポインター（RCV.UP）が消費されたデータより先にあれば、リモート側に緊急データがあることをユーザーに通知します。この連続した緊急データの列について、ユーザーにすでに通知している（またはユーザーがまだ「緊急モード」にある）場合は、再びユーザーに通知しません。</t>
+                </dd>
+                <dt pn="section-3.9.7-3.12.1.3">CLOSE-WAIT状態<br/>CLOSING状態<br/>LAST-ACK状態<br/>TIME-WAIT</dt>
+                <dd pn="section-3.9.7-3.12.1.4">
+                  <t indent="0" pn="section-3.9.7-3.12.1.4.1">リモート側からFINを受信しているため、これは発生しないはずです。URGを無視します。</t>
+                </dd>
+              </dl>
+            </dd>
+            <dt pn="section-3.9.7-3.13">第7に、セグメントのテキストを処理します</dt>
+            <dd pn="section-3.9.7-3.14">
+              <dl newline="true" spacing="normal" pn="section-3.9.7-3.14.1">
+                <dt pn="section-3.9.7-3.14.1.1">ESTABLISHED状態<br/>FIN-WAIT-1状態<br/>FIN-WAIT-2状態</dt>
+                <dd pn="section-3.9.7-3.14.1.2">
+                  <t indent="0" pn="section-3.9.7-3.14.1.2.1">ESTABLISHED状態になると、セグメントのテキストをユーザーのRECEIVEバッファーに配送できるようになります。セグメントからのテキストは、バッファーがいっぱいになるか、セグメントが空になるまで、バッファーに移すことができます。セグメントが空になり、PUSHフラグを運んでいる場合は、バッファーが返されるときに、PUSHを受信したことがユーザーに通知されます。</t>
+                  <t indent="0" pn="section-3.9.7-3.14.1.2.2">TCPがユーザーへのデータの配送の責任を引き受けたら、データの受信を確認応答もしなければなりません。</t>
+                  <t indent="0" pn="section-3.9.7-3.14.1.2.3">TCPがデータの責任を引き受けたら、受け入れたデータの分だけRCV.NXTを進め、現在のバッファーの空き状況に応じて適切にRCV.WNDを調整します。RCV.NXTとRCV.WNDの合計を減らすべきではありません。</t>
+                  <t indent="0" pn="section-3.9.7-3.14.1.2.4">セクション3.7のウィンドウ管理に関する提案に注意してください。</t>
+                  <t indent="0" pn="section-3.9.7-3.14.1.2.5">次の形式の確認応答を送信します。</t>
+                  <ul empty="true" spacing="normal" pn="section-3.9.7-3.14.1.2.6">
+                    <li pn="section-3.9.7-3.14.1.2.6.1">
+                      <artwork name="" type="" align="left" alt="" pn="section-3.9.7-3.14.1.2.6.1.1"><![CDATA[
+          <SEQ=SND.NXT><ACK=RCV.NXT><CTL=ACK>
+]]></artwork>
+                    </li>
+                  </ul>
+                  <t indent="0" pn="section-3.9.7-3.14.1.2.7">この確認応答は、過度の遅延を招かずに可能であれば、送信中のセグメントにピギーバックすべきです。</t>
+                </dd>
+                <dt pn="section-3.9.7-3.14.1.3">CLOSE-WAIT状態<br/>CLOSING状態<br/>LAST-ACK状態<br/>TIME-WAIT状態</dt>
+                <dd pn="section-3.9.7-3.14.1.4">
+                  <t indent="0" pn="section-3.9.7-3.14.1.4.1">リモート側からFINを受信しているため、これは発生しないはずです。セグメントのテキストを無視します。</t>
+                </dd>
+              </dl>
+            </dd>
+            <dt pn="section-3.9.7-3.15">第8に、FINビットを確認します</dt>
+            <dd pn="section-3.9.7-3.16">
+              <t indent="0" pn="section-3.9.7-3.16.1">状態がCLOSED、LISTEN、SYN-SENTの場合は、SEG.SEQを検証できないため、FINを処理しません。セグメントを破棄して戻ります。</t>
+              <t indent="0" pn="section-3.9.7-3.16.2">FINビットが設定されている場合は、ユーザーに「connection closing」を通知し、保留中のRECEIVEを同じメッセージとともに返し、FINの分だけRCV.NXTを進め、FINに対する確認応答を送信します。FINは、まだユーザーに配送されていないセグメントのテキストに対してPUSHを意味することに注意してください。</t>
+              <ul empty="true" spacing="normal" pn="section-3.9.7-3.16.3">
+                <li pn="section-3.9.7-3.16.3.1">
+                  <dl newline="true" spacing="normal" pn="section-3.9.7-3.16.3.1.1">
+                    <dt pn="section-3.9.7-3.16.3.1.1.1">SYN-RECEIVED状態<br/>ESTABLISHED状態</dt>
+                    <dd pn="section-3.9.7-3.16.3.1.1.2">
+                      <t indent="0" pn="section-3.9.7-3.16.3.1.1.2.1">CLOSE-WAIT状態に入ります。</t>
+                    </dd>
+                    <dt pn="section-3.9.7-3.16.3.1.1.3">FIN-WAIT-1状態</dt>
+                    <dd pn="section-3.9.7-3.16.3.1.1.4">
+                      <t indent="0" pn="section-3.9.7-3.16.3.1.1.4.1">自分のFINが（おそらくこのセグメントで）ACKされている場合は、TIME-WAITに入り、TIME-WAITタイマーを開始し、他のタイマーを停止します。そうでない場合は、CLOSING状態に入ります。</t>
+                    </dd>
+                    <dt pn="section-3.9.7-3.16.3.1.1.5">FIN-WAIT-2状態</dt>
+                    <dd pn="section-3.9.7-3.16.3.1.1.6">
+                      <t indent="0" pn="section-3.9.7-3.16.3.1.1.6.1">TIME-WAIT状態に入ります。TIME-WAITタイマーを開始し、他のタイマーを停止します。</t>
+                    </dd>
+                    <dt pn="section-3.9.7-3.16.3.1.1.7">CLOSE-WAIT状態</dt>
+                    <dd pn="section-3.9.7-3.16.3.1.1.8">
+                      <t indent="0" pn="section-3.9.7-3.16.3.1.1.8.1">CLOSE-WAIT状態のままにとどまります。</t>
+                    </dd>
+                    <dt pn="section-3.9.7-3.16.3.1.1.9">CLOSING状態</dt>
+                    <dd pn="section-3.9.7-3.16.3.1.1.10">
+                      <t indent="0" pn="section-3.9.7-3.16.3.1.1.10.1">CLOSING状態のままにとどまります。</t>
+                    </dd>
+                    <dt pn="section-3.9.7-3.16.3.1.1.11">LAST-ACK状態</dt>
+                    <dd pn="section-3.9.7-3.16.3.1.1.12">
+                      <t indent="0" pn="section-3.9.7-3.16.3.1.1.12.1">LAST-ACK状態のままにとどまります。</t>
+                    </dd>
+                    <dt pn="section-3.9.7-3.16.3.1.1.13">TIME-WAIT状態</dt>
+                    <dd pn="section-3.9.7-3.16.3.1.1.14">
+                      <t indent="0" pn="section-3.9.7-3.16.3.1.1.14.1">TIME-WAIT状態のままにとどまります。2 MSLのTIME-WAITタイムアウトを再開します。</t>
+                    </dd>
+                  </dl>
+                </li>
+              </ul>
+            </dd>
+          </dl>
+          <t indent="0" pn="section-3.9.7-4">そして戻ります。</t>
+        </section>
+        <section anchor="user-timeout" numbered="false" removeInRFC="false" toc="include" pn="section-3.9.8">
+          <name slugifiedName="name-user-timeout">USER TIMEOUT（ユーザータイムアウト）</name>
+          <t indent="0" pn="section-3.9.8-1">どの状態であっても、ユーザータイムアウトが期限切れになった場合は、すべてのキューを消去し、全般的に、また未処理のすべての呼び出しについて、ユーザーに「error: connection aborted due to user timeout」を通知し、TCBを削除し、CLOSED状態に入って戻ります。</t>
+        </section>
+        <section anchor="retransmission-timeout-2" numbered="false" removeInRFC="false" toc="include" pn="section-3.9.9">
+          <name slugifiedName="name-retransmission-timeout-2">RETRANSMISSION TIMEOUT（再送タイムアウト）</name>
+          <t indent="0" pn="section-3.9.9-1">どの状態であっても、再送キュー内のセグメントの再送タイムアウトが期限切れになった場合は、再送キューの先頭にあるセグメントを再び送信し、再送タイマーを再初期化して戻ります。</t>
+        </section>
+        <section anchor="time-wait-timeout" numbered="false" removeInRFC="false" toc="include" pn="section-3.9.10">
+          <name slugifiedName="name-time-wait-timeout">TIME-WAIT TIMEOUT（TIME-WAITタイムアウト）</name>
+          <t indent="0" pn="section-3.9.10-1">コネクションでTIME-WAITタイムアウトが期限切れになった場合は、TCBを削除し、CLOSED状態に入って戻ります。</t>
+        </section>
+      </section>
+    </section>
+    <section anchor="glossary" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-2">
+      <name slugifiedName="name-glossary">用語集</name>
+      <dl newline="true" spacing="normal" pn="section-unnumbered-2-1">
+        <dt pn="section-unnumbered-2-1.1">1822</dt>
+        <dd pn="section-unnumbered-2-1.2">
+          <t indent="0" pn="section-unnumbered-2-1.2.1">BBN Report 1822「The Specification of the Interconnection of a Host and an IMP」。ホストとARPANETの間のインターフェイスの仕様です。</t>
+        </dd>
+        <dt pn="section-unnumbered-2-1.3">ACK</dt>
+        <dd pn="section-unnumbered-2-1.4">
+          <t indent="0" pn="section-unnumbered-2-1.4.1">シーケンス空間を占めない制御ビット（acknowledge、確認応答）です。このセグメントの確認応答フィールドが、このセグメントの送信者が次に受信することを期待しているシーケンス番号を指定しており、それによってそれ以前のすべてのシーケンス番号の受信を確認応答していることを示します。</t>
+        </dd>
+        <dt pn="section-unnumbered-2-1.5">ARPANETメッセージ（ARPANET message）</dt>
+        <dd pn="section-unnumbered-2-1.6">
+          <t indent="0" pn="section-unnumbered-2-1.6.1">ARPANETにおけるホストとIMPの間の伝送の単位。最大サイズは約1012オクテット（8096ビット）です。</t>
+        </dd>
+        <dt pn="section-unnumbered-2-1.7">ARPANETパケット（ARPANET packet）</dt>
+        <dd pn="section-unnumbered-2-1.8">
+          <t indent="0" pn="section-unnumbered-2-1.8.1">ARPANETの内部でIMPの間で使用される伝送の単位。最大サイズは約126オクテット（1008ビット）です。</t>
+        </dd>
+        <dt pn="section-unnumbered-2-1.9">コネクション（connection）</dt>
+        <dd pn="section-unnumbered-2-1.10">
+          <t indent="0" pn="section-unnumbered-2-1.10.1">ソケットの組によって識別される論理的な通信路。</t>
+        </dd>
+        <dt pn="section-unnumbered-2-1.11">データグラム（datagram）</dt>
+        <dd pn="section-unnumbered-2-1.12">
+          <t indent="0" pn="section-unnumbered-2-1.12.1">パケット交換のコンピューター通信ネットワークで送信されるメッセージ。</t>
+        </dd>
+        <dt pn="section-unnumbered-2-1.13">Destination Address</dt>
+        <dd pn="section-unnumbered-2-1.14">
+          <t indent="0" pn="section-unnumbered-2-1.14.1">宛先アドレス。通常はネットワークとホストの識別子です。</t>
+        </dd>
+        <dt pn="section-unnumbered-2-1.15">FIN</dt>
+        <dd pn="section-unnumbered-2-1.16">
+          <t indent="0" pn="section-unnumbered-2-1.16.1">1つのシーケンス番号を占める制御ビット（finis、終わり）です。送信者がシーケンス空間を占めるデータや制御をこれ以上送信しないことを示します。</t>
+        </dd>
+        <dt pn="section-unnumbered-2-1.17">フラグメント（fragment）</dt>
+        <dd pn="section-unnumbered-2-1.18">
+          <t indent="0" pn="section-unnumbered-2-1.18.1">データの論理的な単位の一部分。特に、インターネットフラグメントはインターネットデータグラムの一部分です。</t>
+        </dd>
+        <dt pn="section-unnumbered-2-1.19">FTP</dt>
+        <dd pn="section-unnumbered-2-1.20">
+          <t indent="0" pn="section-unnumbered-2-1.20.1">ファイル転送プロトコル。</t>
+        </dd>
+        <dt pn="section-unnumbered-2-1.21">ヘッダー（header）</dt>
+        <dd pn="section-unnumbered-2-1.22">
+          <t indent="0" pn="section-unnumbered-2-1.22.1">メッセージ、セグメント、フラグメント、パケット、またはデータのブロックの先頭にある制御情報。</t>
+        </dd>
+        <dt pn="section-unnumbered-2-1.23">ホスト（host）</dt>
+        <dd pn="section-unnumbered-2-1.24">
+          <t indent="0" pn="section-unnumbered-2-1.24.1">コンピューター。特に、通信ネットワークの観点から見たメッセージの送信元または宛先。</t>
+        </dd>
+        <dt pn="section-unnumbered-2-1.25">Identification</dt>
+        <dd pn="section-unnumbered-2-1.26">
+          <t indent="0" pn="section-unnumbered-2-1.26.1">インターネットプロトコルのフィールドです。送信者によって割り当てられるこの識別値は、データグラムのフラグメントを組み立てるのに役立ちます。</t>
+        </dd>
+        <dt pn="section-unnumbered-2-1.27">IMP</dt>
+        <dd pn="section-unnumbered-2-1.28">
+          <t indent="0" pn="section-unnumbered-2-1.28.1">インターフェイスメッセージプロセッサー（Interface Message Processor）。ARPANETのパケット交換機です。</t>
+        </dd>
+        <dt pn="section-unnumbered-2-1.29">インターネットアドレス（internet address）</dt>
+        <dd pn="section-unnumbered-2-1.30">
+          <t indent="0" pn="section-unnumbered-2-1.30.1">ホストレベルに固有の送信元アドレスまたは宛先アドレス。</t>
+        </dd>
+        <dt pn="section-unnumbered-2-1.31">インターネットデータグラム（internet datagram）</dt>
+        <dd pn="section-unnumbered-2-1.32">
+          <t indent="0" pn="section-unnumbered-2-1.32.1">インターネットモジュールと上位レベルのプロトコルの間で、インターネットヘッダーとともに交換されるデータの単位。</t>
+        </dd>
+        <dt pn="section-unnumbered-2-1.33">インターネットフラグメント（internet fragment）</dt>
+        <dd pn="section-unnumbered-2-1.34">
+          <t indent="0" pn="section-unnumbered-2-1.34.1">インターネットヘッダーを伴う、インターネットデータグラムのデータの一部分。</t>
+        </dd>
+        <dt pn="section-unnumbered-2-1.35">IP</dt>
+        <dd pn="section-unnumbered-2-1.36">
+          <t indent="0" pn="section-unnumbered-2-1.36.1">インターネットプロトコル。</t>
+        </dd>
+        <dt pn="section-unnumbered-2-1.37">IRS</dt>
+        <dd pn="section-unnumbered-2-1.38">
+          <t indent="0" pn="section-unnumbered-2-1.38.1">初期受信シーケンス番号（Initial Receive Sequence number）。コネクション上で送信者が使用する最初のシーケンス番号です。</t>
+        </dd>
+        <dt pn="section-unnumbered-2-1.39">ISN</dt>
+        <dd pn="section-unnumbered-2-1.40">
+          <t indent="0" pn="section-unnumbered-2-1.40.1">初期シーケンス番号（Initial Sequence Number）。コネクション上で使用される最初のシーケンス番号（ISSまたはIRSのいずれか）です。クロックに基づく手順で選択されます。</t>
+        </dd>
+        <dt pn="section-unnumbered-2-1.41">ISS</dt>
+        <dd pn="section-unnumbered-2-1.42">
+          <t indent="0" pn="section-unnumbered-2-1.42.1">初期送信シーケンス番号（Initial Send Sequence number）。コネクション上で送信者が使用する最初のシーケンス番号です。</t>
+        </dd>
+        <dt pn="section-unnumbered-2-1.43">リーダー（leader）</dt>
+        <dd pn="section-unnumbered-2-1.44">
+          <t indent="0" pn="section-unnumbered-2-1.44.1">メッセージまたはデータのブロックの先頭にある制御情報。特にARPANETでは、ホストとIMPの間のインターフェイスにおけるARPANETメッセージの制御情報です。</t>
+        </dd>
+        <dt pn="section-unnumbered-2-1.45">左シーケンス（left sequence）</dt>
+        <dd pn="section-unnumbered-2-1.46">
+          <t indent="0" pn="section-unnumbered-2-1.46.1">データを受信するTCPによって次に確認応答されるシーケンス番号（または、現在確認応答されていない最も小さいシーケンス番号）であり、送信ウィンドウの左端と呼ばれることもあります。</t>
+        </dd>
+        <dt pn="section-unnumbered-2-1.47">ローカルパケット（local packet）</dt>
+        <dd pn="section-unnumbered-2-1.48">
+          <t indent="0" pn="section-unnumbered-2-1.48.1">ローカルネットワーク内での伝送の単位。</t>
+        </dd>
+        <dt pn="section-unnumbered-2-1.49">モジュール（module）</dt>
+        <dd pn="section-unnumbered-2-1.50">
+          <t indent="0" pn="section-unnumbered-2-1.50.1">プロトコルやその他の手順の、通常はソフトウェアによる実装。</t>
+        </dd>
+        <dt pn="section-unnumbered-2-1.51">MSL</dt>
+        <dd pn="section-unnumbered-2-1.52">
+          <t indent="0" pn="section-unnumbered-2-1.52.1">最大セグメント存続時間（Maximum Segment Lifetime）。TCPセグメントがインターネットワークシステム内に存在できる時間です。任意に2分と定義されています。</t>
+        </dd>
+        <dt pn="section-unnumbered-2-1.53">オクテット（octet）</dt>
+        <dd pn="section-unnumbered-2-1.54">
+          <t indent="0" pn="section-unnumbered-2-1.54.1">8ビットのバイト。</t>
+        </dd>
+        <dt pn="section-unnumbered-2-1.55">Options</dt>
+        <dd pn="section-unnumbered-2-1.56">
+          <t indent="0" pn="section-unnumbered-2-1.56.1">Optionフィールドには複数のオプションが含まれることがあり、各オプションは複数オクテットの長さであることがあります。オプションは主にテストの状況で、たとえばタイムスタンプを運ぶために使用されます。インターネットプロトコルとTCPのどちらにもオプションのフィールドがあります。</t>
+        </dd>
+        <dt pn="section-unnumbered-2-1.57">パケット（packet）</dt>
+        <dd pn="section-unnumbered-2-1.58">
+          <t indent="0" pn="section-unnumbered-2-1.58.1">ヘッダーを伴うデータのまとまりで、論理的に完結している場合もそうでない場合もあります。多くの場合、データの論理的なまとまりというよりは物理的なまとまりです。</t>
+        </dd>
+        <dt pn="section-unnumbered-2-1.59">ポート（port）</dt>
+        <dd pn="section-unnumbered-2-1.60">
+          <t indent="0" pn="section-unnumbered-2-1.60.1">ソケットのうち、プロセスのどの論理的な入力チャネルまたは出力チャネルがデータに関連付けられているかを指定する部分。</t>
+        </dd>
+        <dt pn="section-unnumbered-2-1.61">プロセス（process）</dt>
+        <dd pn="section-unnumbered-2-1.62">
+          <t indent="0" pn="section-unnumbered-2-1.62.1">実行中のプログラム。TCPやその他のホスト間プロトコルの観点から見た、データの送信元または宛先。</t>
+        </dd>
+        <dt pn="section-unnumbered-2-1.63">PUSH</dt>
+        <dd pn="section-unnumbered-2-1.64">
+          <t indent="0" pn="section-unnumbered-2-1.64.1">シーケンス空間を占めない制御ビットです。このセグメントに、受信側ユーザーまで押し出さなければならないデータが含まれていることを示します。</t>
+        </dd>
+        <dt pn="section-unnumbered-2-1.65">RCV.NXT</dt>
+        <dd pn="section-unnumbered-2-1.66">
+          <t indent="0" pn="section-unnumbered-2-1.66.1">次の受信シーケンス番号（receive next sequence number）</t>
+        </dd>
+        <dt pn="section-unnumbered-2-1.67">RCV.UP</dt>
+        <dd pn="section-unnumbered-2-1.68">
+          <t indent="0" pn="section-unnumbered-2-1.68.1">受信緊急ポインター（receive urgent pointer）</t>
+        </dd>
+        <dt pn="section-unnumbered-2-1.69">RCV.WND</dt>
+        <dd pn="section-unnumbered-2-1.70">
+          <t indent="0" pn="section-unnumbered-2-1.70.1">受信ウィンドウ（receive window）</t>
+        </dd>
+        <dt pn="section-unnumbered-2-1.71">次の受信シーケンス番号（receive next sequence number）</dt>
+        <dd pn="section-unnumbered-2-1.72">
+          <t indent="0" pn="section-unnumbered-2-1.72.1">これは、ローカルのTCPが次に受信することを期待しているシーケンス番号です。</t>
+        </dd>
+        <dt pn="section-unnumbered-2-1.73">受信ウィンドウ（receive window）</dt>
+        <dd pn="section-unnumbered-2-1.74">
+          <t indent="0" pn="section-unnumbered-2-1.74.1">これは、ローカルの（受信側の）TCPが受信する用意のあるシーケンス番号を表します。したがって、ローカルのTCPは、RCV.NXTからRCV.NXT + RCV.WND - 1までの範囲に重なるセグメントが、受け入れ可能なデータや制御を運んでいるとみなします。この範囲の完全に外にあるシーケンス番号を含むセグメントは、重複とみなされて破棄されます。</t>
+        </dd>
+        <dt pn="section-unnumbered-2-1.75">RST</dt>
+        <dd pn="section-unnumbered-2-1.76">
+          <t indent="0" pn="section-unnumbered-2-1.76.1">シーケンス空間を占めない制御ビット（reset、リセット）です。受信者が、それ以上のやり取りなしにコネクションを削除すべきであることを示します。受信者は、到着したセグメントのシーケンス番号と確認応答のフィールドに基づいて、リセットコマンドに従うべきか無視すべきかを判断できます。RSTを含むセグメントを受信したことで、応答としてRSTが生じることは決してありません。</t>
+        </dd>
+        <dt pn="section-unnumbered-2-1.77">RTP</dt>
+        <dd pn="section-unnumbered-2-1.78">
+          <t indent="0" pn="section-unnumbered-2-1.78.1">Real Time Protocol：時間が重要な情報を通信するためのホスト間プロトコルです。</t>
+        </dd>
+        <dt pn="section-unnumbered-2-1.79">SEG.ACK</dt>
+        <dd pn="section-unnumbered-2-1.80">
+          <t indent="0" pn="section-unnumbered-2-1.80.1">セグメントの確認応答（segment acknowledgment）</t>
+        </dd>
+        <dt pn="section-unnumbered-2-1.81">SEG.LEN</dt>
+        <dd pn="section-unnumbered-2-1.82">
+          <t indent="0" pn="section-unnumbered-2-1.82.1">セグメント長（segment length）</t>
+        </dd>
+        <dt pn="section-unnumbered-2-1.83">SEG.PRC</dt>
+        <dd pn="section-unnumbered-2-1.84">
+          <t indent="0" pn="section-unnumbered-2-1.84.1">セグメントの優先順位の値（segment precedence value）</t>
+        </dd>
+        <dt pn="section-unnumbered-2-1.85">SEG.SEQ</dt>
+        <dd pn="section-unnumbered-2-1.86">
+          <t indent="0" pn="section-unnumbered-2-1.86.1">セグメントのシーケンス（segment sequence）</t>
+        </dd>
+        <dt pn="section-unnumbered-2-1.87">SEG.UP</dt>
+        <dd pn="section-unnumbered-2-1.88">
+          <t indent="0" pn="section-unnumbered-2-1.88.1">セグメントの緊急ポインターフィールド（segment urgent pointer field）</t>
+        </dd>
+        <dt pn="section-unnumbered-2-1.89">SEG.WND</dt>
+        <dd pn="section-unnumbered-2-1.90">
+          <t indent="0" pn="section-unnumbered-2-1.90.1">セグメントのウィンドウフィールド（segment window field）</t>
+        </dd>
+        <dt pn="section-unnumbered-2-1.91">セグメント（segment）</dt>
+        <dd pn="section-unnumbered-2-1.92">
+          <t indent="0" pn="section-unnumbered-2-1.92.1">データの論理的な単位。特に、TCPセグメントは、TCPモジュールの組の間で転送されるデータの単位です。</t>
+        </dd>
+        <dt pn="section-unnumbered-2-1.93">セグメントの確認応答（segment acknowledgment）</dt>
+        <dd pn="section-unnumbered-2-1.94">
+          <t indent="0" pn="section-unnumbered-2-1.94.1">到着したセグメントの確認応答フィールドにあるシーケンス番号。</t>
+        </dd>
+        <dt pn="section-unnumbered-2-1.95">セグメント長（segment length）</dt>
+        <dd pn="section-unnumbered-2-1.96">
+          <t indent="0" pn="section-unnumbered-2-1.96.1">セグメントが占めるシーケンス番号空間の量で、シーケンス空間を占める制御を含みます。</t>
+        </dd>
+        <dt pn="section-unnumbered-2-1.97">セグメントのシーケンス（segment sequence）</dt>
+        <dd pn="section-unnumbered-2-1.98">
+          <t indent="0" pn="section-unnumbered-2-1.98.1">到着したセグメントのシーケンスフィールドにある番号。</t>
+        </dd>
+        <dt pn="section-unnumbered-2-1.99">送信シーケンス（send sequence）</dt>
+        <dd pn="section-unnumbered-2-1.100">
+          <t indent="0" pn="section-unnumbered-2-1.100.1">これは、ローカルの（送信側の）TCPがコネクション上で次に使用するシーケンス番号です。最初は初期シーケンス番号曲線（ISN）から選択され、送信されたデータのオクテットまたは順序付けられた制御ごとに増加します。</t>
+        </dd>
+        <dt pn="section-unnumbered-2-1.101">送信ウィンドウ（send window）</dt>
+        <dd pn="section-unnumbered-2-1.102">
+          <t indent="0" pn="section-unnumbered-2-1.102.1">これは、リモートの（受信側の）TCPが受信する用意のあるシーケンス番号を表します。これは、リモートの（データを受信する）TCPからのセグメントで指定されたウィンドウフィールドの値です。TCPが送出できる新しいシーケンス番号の範囲は、SND.NXTからSND.UNA + SND.WND - 1までの間です（もちろん、SND.UNAからSND.NXTまでの間のシーケンス番号の再送は想定されています）。</t>
+        </dd>
+        <dt pn="section-unnumbered-2-1.103">SND.NXT</dt>
+        <dd pn="section-unnumbered-2-1.104">
+          <t indent="0" pn="section-unnumbered-2-1.104.1">送信シーケンス（send sequence）</t>
+        </dd>
+        <dt pn="section-unnumbered-2-1.105">SND.UNA</dt>
+        <dd pn="section-unnumbered-2-1.106">
+          <t indent="0" pn="section-unnumbered-2-1.106.1">左シーケンス（left sequence）</t>
+        </dd>
+        <dt pn="section-unnumbered-2-1.107">SND.UP</dt>
+        <dd pn="section-unnumbered-2-1.108">
+          <t indent="0" pn="section-unnumbered-2-1.108.1">送信緊急ポインター（send urgent pointer）</t>
+        </dd>
+        <dt pn="section-unnumbered-2-1.109">SND.WL1</dt>
+        <dd pn="section-unnumbered-2-1.110">
+          <t indent="0" pn="section-unnumbered-2-1.110.1">最後のウィンドウ更新時のセグメントのシーケンス番号</t>
+        </dd>
+        <dt pn="section-unnumbered-2-1.111">SND.WL2</dt>
+        <dd pn="section-unnumbered-2-1.112">
+          <t indent="0" pn="section-unnumbered-2-1.112.1">最後のウィンドウ更新時のセグメントの確認応答番号</t>
+        </dd>
+        <dt pn="section-unnumbered-2-1.113">SND.WND</dt>
+        <dd pn="section-unnumbered-2-1.114">
+          <t indent="0" pn="section-unnumbered-2-1.114.1">送信ウィンドウ（send window）</t>
+        </dd>
+        <dt pn="section-unnumbered-2-1.115">ソケット（socket）</dt>
+        <dd pn="section-unnumbered-2-1.116">
+          <t indent="0" pn="section-unnumbered-2-1.116.1">特にポート識別子を含むアドレス。つまり、インターネットアドレスとTCPポートを連結したものです。</t>
+        </dd>
+        <dt pn="section-unnumbered-2-1.117">Source Address</dt>
+        <dd pn="section-unnumbered-2-1.118">
+          <t indent="0" pn="section-unnumbered-2-1.118.1">送信元アドレス。通常はネットワークとホストの識別子です。</t>
+        </dd>
+        <dt pn="section-unnumbered-2-1.119">SYN</dt>
+        <dd pn="section-unnumbered-2-1.120">
+          <t indent="0" pn="section-unnumbered-2-1.120.1">到着したセグメント内の制御ビットで、1つのシーケンス番号を占めます。コネクションの開始時に、シーケンス番号付けがどこから始まるかを示すために使用されます。</t>
+        </dd>
+        <dt pn="section-unnumbered-2-1.121">TCB</dt>
+        <dd pn="section-unnumbered-2-1.122">
+          <t indent="0" pn="section-unnumbered-2-1.122.1">伝送制御ブロック（Transmission control block）。コネクションの状態を記録するデータ構造です。</t>
+        </dd>
+        <dt pn="section-unnumbered-2-1.123">TCB.PRC</dt>
+        <dd pn="section-unnumbered-2-1.124">
+          <t indent="0" pn="section-unnumbered-2-1.124.1">コネクションの優先順位。</t>
+        </dd>
+        <dt pn="section-unnumbered-2-1.125">TCP</dt>
+        <dd pn="section-unnumbered-2-1.126">
+          <t indent="0" pn="section-unnumbered-2-1.126.1">伝送制御プロトコル（Transmission Control Protocol）：インターネットワーク環境における信頼性のある通信のためのホスト間プロトコルです。</t>
+        </dd>
+        <dt pn="section-unnumbered-2-1.127">TOS</dt>
+        <dd pn="section-unnumbered-2-1.128">
+          <t indent="0" pn="section-unnumbered-2-1.128.1">サービスタイプ（Type of Service）。インターネットプロトコルのフィールドです。</t>
+        </dd>
+        <dt pn="section-unnumbered-2-1.129">Type of Service</dt>
+        <dd pn="section-unnumbered-2-1.130">
+          <t indent="0" pn="section-unnumbered-2-1.130.1">このインターネットフラグメントのサービスタイプを示す、インターネットプロトコルのフィールド。</t>
+        </dd>
+        <dt pn="section-unnumbered-2-1.131">URG</dt>
+        <dd pn="section-unnumbered-2-1.132">
+          <t indent="0" pn="section-unnumbered-2-1.132.1">シーケンス空間を占めない制御ビット（urgent、緊急）です。緊急ポインターで示される値より小さいシーケンス番号を持つ、消費されるべきデータがある限り、受信側ユーザーに緊急処理を行うよう通知すべきであることを示すために使用されます。</t>
+        </dd>
+        <dt pn="section-unnumbered-2-1.133">緊急ポインター（urgent pointer）</dt>
+        <dd pn="section-unnumbered-2-1.134">
+          <t indent="0" pn="section-unnumbered-2-1.134.1">URGビットがオンのときにのみ意味を持つ制御フィールドです。このフィールドは、送信側ユーザーの緊急呼び出しに関連付けられたデータオクテットを示す、緊急ポインターの値を伝えます。</t>
+        </dd>
+      </dl>
+    </section>
+  </middle>
+  <back>
+    <references anchor="references" pn="section-unnumbered-3">
+      <name slugifiedName="name-references">参考文献</name>
+      <reference anchor="ref-1" quoteTitle="true" derivedAnchor="1">
+        <front>
+          <title>A Protocol for Packet Network Intercommunication</title>
+          <author fullname="V. Cerf" initials="V." surname="Cerf"/>
+          <author fullname="R. Kahn" initials="R." surname="Kahn"/>
+          <date year="1974" month="May"/>
+        </front>
+        <refcontent>IEEE Transactions on Communications, Vol. COM-22, No. 5, pp 637-648</refcontent>
+      </reference>
+      <reference anchor="ref-2" quoteTitle="true" derivedAnchor="2">
+        <front>
+          <title>Internet Protocol - DARPA Internet Program Protocol Specification</title>
+          <author fullname="J. Postel" initials="J." surname="Postel" role="editor">
+            <organization>USC/Information Sciences Institute</organization>
+          </author>
+          <date year="1981" month="September"/>
+        </front>
+        <seriesInfo name="RFC" value="791"/>
+      </reference>
+      <reference anchor="ref-3" quoteTitle="true" derivedAnchor="3">
+        <front>
+          <title>Connection Management in Transport Protocols</title>
+          <author fullname="Y. Dalal" initials="Y." surname="Dalal"/>
+          <author fullname="C. Sunshine" initials="C." surname="Sunshine"/>
+          <date year="1978" month="December"/>
+        </front>
+        <refcontent>Computer Networks, Vol. 2, No. 6, pp. 454-473</refcontent>
+      </reference>
+      <reference anchor="ref-4" quoteTitle="true" derivedAnchor="4">
+        <front>
+          <title>Assigned Numbers</title>
+          <author fullname="J. Postel" initials="J." surname="Postel">
+            <organization>USC/Information Sciences Institute</organization>
+          </author>
+          <date year="1981" month="September"/>
+        </front>
+        <seriesInfo name="RFC" value="790"/>
+      </reference>
+    </references>
+  </back>
+</rfc>

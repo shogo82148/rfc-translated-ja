@@ -1,0 +1,278 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" number="643" symRefs="true" tocDepth="3" tocInclude="true" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc643" rel="alternate"/>
+  <front>
+    <title>ネットワークデバッグプロトコル</title>
+    <seriesInfo name="RFC" value="643" stream="IETF"/>
+    <author fullname="Eric Mader" initials="E." surname="Mader">
+      <address/>
+    </author>
+    <date year="1974" month="July"/>
+    <abstract pn="section-abstract">
+      <t indent="0" pn="section-abstract-1">この文書は、PDP-11のネットワークブートストラップサービスとネットワーク越しのデバッガーの実装で使うために提案するプロトコルを説明します。このプロトコルは、ブレークポイントの設置と除去やシングルステップ実行のような「より低いレベルの」デバッグ作業の一部を実行できるオペレーティングシステムの下で動作するプロセスをデバッグするために設計されています。そのような機能が存在しない場合（たとえばスタンドアロンのプログラム）には、プロトコルのサブセットを使えます。</t>
+      <t indent="0" pn="section-abstract-2">このプロトコルはレベル2のプロトコルであり、ARPANETのホスト間プロトコルを迂回します。（これはTENEXでは、IMPとの間でメッセージを直接送受信できる特別な特権システムコールを使って実装されています。）メッセージは、PDP-11とリモートのデバッガーとの間で1つのリンク（現在は8進数の377）上で送られます。リモートのデバッガーからPDP-11への各メッセージは、PDP-11に何らかの処理を行うよう求めるリクエストであり、PDP-11からリモートのデバッガーへの各メッセージは、そのリクエストへの応答か、プロセスの実行が停止した（つまり、トラップした、ブレークポイントに達した、など）ことの通知のいずれかです。メッセージの正確な形式は、後の図1に示します。</t>
+      <t indent="0" pn="section-abstract-3">各コマンドは、8ビットのオペコード、8ビットのプロセスID、2つの16ビットの引数、および省略可能な8ビットのバイトの列で構成されます。PDP-11からのオペコードフィールドは、リクエストが正常に完了したことを示す場合はリモートホストが送ったものと同じにし、リクエストを完了できなかったことを示す場合はリモートホストが設定したものに200のビットをセットしたものにすべきです。100のビットがセットされたPDP-11からのオペコードは、リモートホストからのリクエスト以外の理由でプロセスが停止したことの非同期の通知です。（後述の非同期応答の説明を参照してください。）PDP-11からのオペコードで100と200の両方のビットがセットされたものは無意味です。したがって、PDP-11が送る8ビットのオペコードフィールドは、CAN'Tフラグ、非同期STOPフラグ、6ビットのオペコードと考えることができます。</t>
+      <t indent="0" pn="section-abstract-4">以下の説明では、コマンドを次のように示します。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-abstract-5"><![CDATA[
+   NAME (Process-ID, Argument 1, Argument 2, BYTE STRING)
+]]></artwork>
+      <t indent="0" pn="section-abstract-6">ただし、フィールドは使われる分だけ示します。</t>
+    </abstract>
+  </front>
+  <middle>
+    <section anchor="op-code-0-nop" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-1">
+      <name slugifiedName="name-op-code-0-nop">オペコード0 - NOP</name>
+      <t indent="0" pn="section-unnumbered-1-1">このコマンドは、PDP-11が動作しているかどうかを判断するために使うことを意図しています。PDP-11で実行中のどのプロセスにも影響を与えません。レスポンスはNOPです。</t>
+    </section>
+    <section anchor="op-code-1-debug-process" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-2">
+      <name slugifiedName="name-op-code-1-debug-process">オペコード1 - DEBUG (Process)</name>
+      <t indent="0" pn="section-unnumbered-2-1">このコマンドは、指定したプロセスをデバッグする権限を求めます。PDP-11は次のように応答すべきです。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-2-2"><![CDATA[
+                     DEBUGGING (process)
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-2-3">（オペコード1）。これは、ほかのどのリモートホストも現在そのプロセスをデバッグしていない場合です。または、</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-2-4"><![CDATA[
+                    CAN'T DEBUG (process)
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-2-5">（オペコード201）。これは、別のリモートホストがそのプロセスをデバッグする許可を与えられている場合、またはそのプロセスが存在しない場合です。</t>
+    </section>
+    <section anchor="op-code-2-end-debug-process" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-3">
+      <name slugifiedName="name-op-code-2-end-debug-process">オペコード2 - END DEBUG (Process)</name>
+      <t indent="0" pn="section-unnumbered-3-1">このコマンドは、プロセスをデバッグする権限を放棄します。PDP-11は次のように応答すべきです。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-3-2"><![CDATA[
+                     END DEBUG (Process)
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-3-3">（オペコード2）。ただし、リモートホストがそのプロセスをデバッグしていない場合は例外で、その場合は次のように応答すべきです。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-3-4"><![CDATA[
+                  CAN'T END DEBUG (Process)
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-3-5">（オペコード202）で応答すべきです。END DEBUGを行ったときにプロセスが実行中でなければ、その効果は次と同じになるべきです。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-3-6"><![CDATA[
+                      RESUME (PROCESS)
+                    END DEBUG (PROCESS)
+]]></artwork>
+    </section>
+    <section anchor="op-code-3-stop-process" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-4">
+      <name slugifiedName="name-op-code-3-stop-process">オペコード3 - STOP (Process)</name>
+      <t indent="0" pn="section-unnumbered-4-1">このコマンドは、指定したプロセスの実行を停止するようPDP-11に求めます。PDP-11は次のように応答すべきです。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-4-2"><![CDATA[
+                      STOPPED (process)
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-4-3">（オペコード3）。ただし、そのプロセスがリモートホストによってデバッグされていない場合は例外です。その場合は次のように応答すべきです。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-4-4"><![CDATA[
+                    CAN'T STOP (process)
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-4-5">（オペコード203）。</t>
+    </section>
+    <section anchor="op-code-4-deposit-process-address-count-byte-string" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-5">
+      <name slugifiedName="name-op-code-4-deposit-process-address-count-byte-string">オペコード4 - DEPOSIT (Process, Address, Count, Byte String)</name>
+      <t indent="0" pn="section-unnumbered-5-1">これは、Byte String内のCountバイトを、指定したプロセスのアドレス空間のAddressから始まる位置に書き込むようPDP-11に指示します。PDP-11は次のように応答すべきです。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-5-2"><![CDATA[
+             DEPOSITED (Process, Address, Count)
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-5-3">（成功した場合）。または、</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-5-4"><![CDATA[
+           CAN'T DEPOSIT (Process, Address, Count)
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-5-5">（書き込みが成功しなかった場合、またはリモートホストがそのプロセスをデバッグしていない場合）。</t>
+    </section>
+    <section anchor="op-code-5-resume-process" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-6">
+      <name slugifiedName="name-op-code-5-resume-process">オペコード5 - RESUME (Process)</name>
+      <t indent="0" pn="section-unnumbered-6-1">これは、指定したプロセスの実行を再開させるようPDP-11に指示します。PDP-11は次のように応答すべきです。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-6-2"><![CDATA[
+                     RESUMED (Process)
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-6-3">（プロセスを開始する前に。プロセスがすぐにトラップした場合に備えるためです）。または、</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-6-4"><![CDATA[
+                   CAN'T RESUME (Process)
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-6-5">（そのプロセスが停止していなかった場合、またはリモートホストがそのプロセスをデバッグしていない場合）。</t>
+    </section>
+    <section anchor="op-code-6-examine-process-address-count" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-7">
+      <name slugifiedName="name-op-code-6-examine-process-address-count">オペコード6 - EXAMINE (Process, Address, Count)</name>
+      <t indent="0" pn="section-unnumbered-7-1">これは、指定したプロセスのアドレス空間のAddressから始まるCountバイトを返すようPDP-11に指示します。PDP-11は次のように応答すべきです。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-7-2"><![CDATA[
+       CONTENTS (Process, Address, Count, Byte String)
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-7-3">（そのバイトを提供できる場合）。または、</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-7-4"><![CDATA[
+           CAN'T EXAMINE (Process, Address, Count)
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-7-5">（そのバイトの一部がアドレス空間に存在しない場合、またはリモートホストがそのプロセスをデバッグしていない場合）。</t>
+    </section>
+    <section anchor="op-code-7-deposit-state-vector-process-index-byte-count-byte-string" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-8">
+      <name slugifiedName="name-op-code-7-deposit-state-vector-process-index-byte-count-byte-string">オペコード7 - DEPOSIT STATE VECTOR (Process, Index, Byte Count, Byte String)</name>
+      <t indent="0" pn="section-unnumbered-8-1">これは、Byte String内のByte Countバイトを、指定したプロセスの状態ベクトルのIndexバイト目から始まる位置に書き込むようPDP-11に指示します。状態ベクトルの形式については図2を参照してください。PDP-11は次のように応答すべきです。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-8-2"><![CDATA[
+     DEPOSITED STATE VECTOR (Process, Index, Byte Count)
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-8-3">ただし、バイトがすべては状態ベクトルに収まらない場合、またはリモートホストがそのプロセスをデバッグしていない場合は例外です。その場合の応答は次のようになるべきです。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-8-4"><![CDATA[
+  CAN'T DEPOSIT STATE VECTOR (Process, Index, Byte Count)
+]]></artwork>
+    </section>
+    <section anchor="op-code-10-break-process-address-proceed-count" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-9">
+      <name slugifiedName="name-op-code-10-break-process-address-proceed-count">オペコード10 - BREAK (Process, Address, Proceed Count)</name>
+      <t indent="0" pn="section-unnumbered-9-1">これは、指定したプロセスのアドレス空間のAddressに、続行カウントをProceed Countとしてブレークポイントを置くようPDP-11に指示します。続行カウントは、別のカウントで別のBREAKを発行することで変更できます。PDP-11は次のように応答すべきです。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-9-2"><![CDATA[
+           BROKE (Process, Address, Proceed Count)
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-9-3">（ブレークポイントを設置できた場合）。そして、</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-9-4"><![CDATA[
+        CAN'T BREAK (Proceed, Address, Proceed Count)
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-9-5">（そのプロセスのブレークポイントテーブルがいっぱいであるため、またはリモートホストがそのプロセスをデバッグしていないために、ブレークポイントを設置できなかった場合）。PDP-11は、ブレークポイントがどこにあるか、それらの位置の元の内容などを記録しておかなければならないことに注意してください。</t>
+    </section>
+    <section anchor="op-code-11-unbreak-process-address" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-10">
+      <name slugifiedName="name-op-code-11-unbreak-process-address">オペコード11 - UNBREAK (Process, Address)</name>
+      <t indent="0" pn="section-unnumbered-10-1">これは、プロセスのアドレス空間のAddressからブレークポイントを取り除き、それに関連するすべての記憶領域を解放するようPDP-11に指示します。PDP-11は次のように応答すべきです。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-10-2"><![CDATA[
+                 UNBROKE (Process, Address)
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-10-3">（ブレークポイントを取り除いたとき）。または、</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-10-4"><![CDATA[
+              CAN'T UNBREAK (Process, Address)
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-10-5">（そのプロセスがAddressにブレークポイントを持っていない場合、またはリモートホストがそのプロセスをデバッグしていない場合）。</t>
+    </section>
+    <section anchor="op-code-12-single-step-process" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-11">
+      <name slugifiedName="name-op-code-12-single-step-process">オペコード12 - SINGLE STEP (Process)</name>
+      <t indent="0" pn="section-unnumbered-11-1">これは、トレーストラップ機能を使って、指定したプロセスに命令を1つ実行させるようPDP-11に指示します。PDP-11は次のように応答すべきです。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-11-2"><![CDATA[
+                  SINGLE STEPPING (Process)
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-11-3">（プロセスを開始する前に）。または、</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-11-4"><![CDATA[
+                 CAN'T SINGLE STEP (Process)
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-11-5">（そのプロセスがすでに実行中である場合、またはリモートホストがそのプロセスをデバッグしていない場合）。</t>
+    </section>
+    <section anchor="op-code-13-proceed-bpt-process" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-12">
+      <name slugifiedName="name-op-code-13-proceed-bpt-process">オペコード13 - PROCEED BPT (Process)</name>
+      <t indent="0" pn="section-unnumbered-12-1">これは、ブレークポイントトラップ（BPT、後述）からプロセスを続行させるようPDP-11に指示します。PDP-11は次のように応答すべきです。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-12-2"><![CDATA[
+                  PROCEEDING BPT (Process)
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-12-3">（プロセスを続行させる前に）。または、</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-12-4"><![CDATA[
+                 CAN'T PROCEED BPT (Process)
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-12-5">（そのプロセスがブレークポイントで停止していない場合、またはリモートホストがそのプロセスをデバッグしていない場合）。</t>
+    </section>
+    <section anchor="op-code-14-create-process" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-13">
+      <name slugifiedName="name-op-code-14-create-process">オペコード14 - CREATE PROCESS</name>
+      <t indent="0" pn="section-unnumbered-13-1">これは、プロセスを（システムがそのような機能をサポートしていれば、独自の仮想アドレス空間とともに）作成するようPDP-11に指示します。PDP-11は次のように応答すべきです。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-13-2"><![CDATA[
+                  CREATED PROCESS (Process)
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-13-3">（プロセスを作成できた場合。processにはプロセスIDが入ります）。プロセスの作成に失敗した場合や、システムがプロセスを作成できない場合、PDP-11は次のように応答すべきです。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-13-4"><![CDATA[
+                    CAN'T CREATE PROCESS.
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-13-5">リモートホストは、プロセスを作成したら、そのプロセスをデバッグしている状態になります。つまり、</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-13-6"><![CDATA[
+                       DEBUG (process)
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-13-7">を行う必要はありません。</t>
+    </section>
+    <section anchor="op-code-15-destroy-process-process" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-14">
+      <name slugifiedName="name-op-code-15-destroy-process-process">オペコード15 - DESTROY PROCESS (Process)</name>
+      <t indent="0" pn="section-unnumbered-14-1">これは、指定したプロセスを破棄するようPDP-11に指示します。プロセスが破棄された後は、当然ながらリモートホストはそのプロセスをデバッグできないので、次を行う必要はありません。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-14-2"><![CDATA[
+                    END DEBUG (Process).
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-14-3">PDP-11は次のように応答すべきです。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-14-4"><![CDATA[
+                 DESTROYED PROCESS (Process)
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-14-5">（プロセスが破棄された場合）。システムがマルチプロセス構造をサポートしていない場合、またはリモートホストがそのプロセスをデバッグしていない場合、PDP-11は次のように応答すべきです。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-14-6"><![CDATA[
+              CAN'T DESTROY PROCESS (Process).
+]]></artwork>
+    </section>
+    <section anchor="asynchronous-stop-replies" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-15">
+      <name slugifiedName="name-asynchronous-stop-replies">非同期の停止応答</name>
+      <t indent="0" pn="section-unnumbered-15-1">これらの応答（オペコードは8進数で100から177の間）は、デバッグ中のプロセスが</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-15-2"><![CDATA[
+                       STOP (Process)
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-15-3">コマンドへの応答以外の何らかの理由で実行を停止したときにはいつでも、PDP-11から送られます。これらの各応答には、そのプロセスの状態ベクトル全体が含まれます。</t>
+      <section anchor="op-code-100-trap-process-reason-0-state-vector" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-15.1">
+        <name slugifiedName="name-op-code-100-trap-process-reason-0-state-vector">オペコード100 - TRAP (Process, Reason, 0, STATE VECTOR)</name>
+        <t indent="0" pn="section-unnumbered-15.1-1">これは、プロセスが「トラップした」、つまり異常終了したことをリモートホストに通知します。理由（Reason）はシステムのエラーコードです。スタンドアロンの場合はトラップベクターのアドレスであることもあります。</t>
+      </section>
+      <section anchor="op-code-101-halt-process-0-0-state-vector" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-15.2">
+        <name slugifiedName="name-op-code-101-halt-process-0-0-state-vector">オペコード101 - HALT (Process, 0,0, STATE VECTOR)</name>
+        <t indent="0" pn="section-unnumbered-15.2-1">これは、指定したプロセスが正常に終了したことをリモートホストに通知します。</t>
+      </section>
+      <section anchor="op-code-102-bpt-process-0-0-state-vector" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-15.3">
+        <name slugifiedName="name-op-code-102-bpt-process-0-0-state-vector">オペコード102 - BPT (Process, 0, 0, STATE VECTOR)</name>
+        <t indent="0" pn="section-unnumbered-15.3-1">これは、指定したプロセスがブレークポイントトラップに達したことをリモートホストに通知します。</t>
+      </section>
+      <section anchor="op-code-103-ttrap-process-0-0-state-vector" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-15.4">
+        <name slugifiedName="name-op-code-103-ttrap-process-0-0-state-vector">オペコード103 - TTRAP (Process, 0, 0, STATE VECTOR)</name>
+        <t indent="0" pn="section-unnumbered-15.4-1">これは、指定したプロセスがトレーストラップに達したこと、つまり</t>
+        <artwork name="" type="" align="left" alt="" pn="section-unnumbered-15.4-2"><![CDATA[
+                    SINGLE STEP (Process)
+]]></artwork>
+        <t indent="0" pn="section-unnumbered-15.4-3">コマンドに応じて命令を1つ実行し終えたことをリモートホストに通知します。</t>
+      </section>
+    </section>
+    <section anchor="figure-1" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-16">
+      <name slugifiedName="name-figure-1">図1</name>
+      <t indent="0" pn="section-unnumbered-16-1">ネットワークデバッガーのメッセージの形式</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-16-2"><![CDATA[
+                    ----------------
+                   | TYPE | HOST    |
+                    ----------------
+                   | LINK | STYPE   |
+                    ----------------
+                   | CMD  |  PID    |
+                    ----------------
+                   |    ARG1        |
+                    ----------------
+                   |    ARG2        |
+                    ----------------
+]]></artwork>
+      <dl newline="false" spacing="normal" indent="11" pn="section-unnumbered-16-3">
+        <dt pn="section-unnumbered-16-3.1">TYPE --</dt>
+        <dd pn="section-unnumbered-16-3.2">HOST-IMP/IMP-HOSTのメッセージタイプ。常にゼロであるべきです。</dd>
+        <dt pn="section-unnumbered-16-3.3">HOST --</dt>
+        <dd pn="section-unnumbered-16-3.4">送信元ホストのID。</dd>
+        <dt pn="section-unnumbered-16-3.5">LINK --</dt>
+        <dd pn="section-unnumbered-16-3.6">デバッガーのリンク。</dd>
+        <dt pn="section-unnumbered-16-3.7">STYPE --</dt>
+        <dd pn="section-unnumbered-16-3.8">メッセージのサブタイプ。常にゼロです。</dd>
+        <dt pn="section-unnumbered-16-3.9">CMD --</dt>
+        <dd pn="section-unnumbered-16-3.10">デバッガーのコマンドのオペコード。非同期応答の場合は100を加え、「can't」応答の場合は200を加えます。</dd>
+        <dt pn="section-unnumbered-16-3.11">PID --</dt>
+        <dd pn="section-unnumbered-16-3.12">デバッグ対象のプロセスのプロセスID。</dd>
+        <dt pn="section-unnumbered-16-3.13">ARG1 --</dt>
+        <dd pn="section-unnumbered-16-3.14">コマンドの1番目の引数。</dd>
+        <dt pn="section-unnumbered-16-3.15">ARG2 --</dt>
+        <dd pn="section-unnumbered-16-3.16">コマンドの2番目の引数。</dd>
+      </dl>
+    </section>
+    <section anchor="figure-2" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-17">
+      <name slugifiedName="name-figure-2">図2</name>
+      <t indent="0" pn="section-unnumbered-17-1">状態ベクトルの形式</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-17-2"><![CDATA[
+                      ------------
+                     |    R0      |
+                      ------------
+                     |    R1      |
+                      ------------
+                     |    R2      |
+                      ------------
+                     |   ...      |
+                      ------------
+                     |    PC      |
+                      ------------
+                     |    PS      |
+                      ------------
+]]></artwork>
+    </section>
+  </middle>
+  <back>
+  </back>
+</rfc>

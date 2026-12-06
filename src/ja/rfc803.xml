@@ -1,0 +1,387 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" number="803" symRefs="true" tocDepth="3" tocInclude="true" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc803" rel="alternate"/>
+  <front>
+    <title>Dacom 450/500ファクシミリデータのトランスコーディング</title>
+    <seriesInfo name="RFC" value="803" stream="IETF"/>
+    <author fullname="A. Agarwal" initials="A." surname="Agarwal">
+      <address/>
+    </author>
+    <author fullname="M. J. O'Connor" initials="M. J." surname="O'Connor">
+      <address/>
+    </author>
+    <author fullname="D. L. Mills" initials="D. L." surname="Mills">
+      <address/>
+    </author>
+    <date year="1981" month="November" day="2"/>
+    <abstract pn="section-abstract">
+    </abstract>
+  </front>
+  <middle>
+    <section anchor="introduction" numbered="true" removeInRFC="false" toc="include" pn="section-1">
+      <name slugifiedName="name-introduction">はじめに</name>
+      <t indent="0" pn="section-1-1">DARPAインターネットプログラムを支援する取り組みの一環として、Dacom 450および500型のComputerfaxファクシミリ装置用に、ファクシミリデータを符号化および復号するソフトウェアモジュールを構築しました。これらのモジュールの目的は、ファクシミリ画像の編集、伝送、保管を行うプログラムにおいて、これらの装置が使うデータ表現とビットマップ表現やランレングス表現とを相互に変換することです。これらのモジュールはPDP-11のMACRO-11アセンブリー言語で書かれており、とりわけRT-11オペレーティングシステムや、DCNETのBOSまたはVOSオペレーティングシステム向けのプログラムに組み込むことができます。</t>
+      <t indent="0" pn="section-1-2">この報告の第1部では、Dacom 450のデータ圧縮アルゴリズムを詳しく説明します。これは以前のメモ[2]の更新と訂正です。続いて、符号化と復号のアルゴリズムを、それを支えるプログラムやファイル形式とともに説明します。参考文献[3]は、復号アルゴリズムの別の実装を説明しています。この取り組みを支援してくださったRapicomのE. A. Poe氏に深く感謝します。</t>
+      <t indent="0" pn="section-1-3">この報告の第2部では、米国郵政公社といくつかの外国の主管庁が開発中のINTELPOST電子メールネットワークで使われているDacom 500のデータ圧縮アルゴリズムを簡単に説明します。これらの装置は、[5]で説明されているCCITT T.4勧告草案に準拠しています。それを支えるプログラムとファイル形式も説明します。</t>
+    </section>
+    <section anchor="dacom-450-data-compression-principles" numbered="true" removeInRFC="false" toc="include" pn="section-2">
+      <name slugifiedName="name-dacom-450-data-compression-principles">Dacom 450のデータ圧縮の原理</name>
+      <t indent="0" pn="section-2-1">Dacom 450の符号化アルゴリズムは、装置が走査した線を処理して、Weber[1]が説明している2次元ランレングス符号を生成します。ただし、この論文には多くの誤りと欠落があり、その多くはかなりの分析と実験を経てはじめて発見されました[2,3]。この装置は、高解像度（detail）モードでは、l726×約2200ペルの座標空間で動作します。通常（quality）モードでは垂直解像度が半分になり、約1100本の線が伝送されます。一方、高速（express）モードでは約733本の線が伝送されます（抜けた線は、再生時に直前の線を複製して埋めます）。</t>
+      <t indent="0" pn="section-2-2">データは、2次元ランレングス符号を使って一度に2行ずつ符号化されます。各行の組は左から右へ走査され、線の組そのものは文書の上から下へと処理されます。図1は、ペルの表し方を示しています。</t>
+      <figure align="left" suppress-title="false" pn="figure-1">
+        <name slugifiedName="name-data-representation">データの表現</name>
+        <artwork name="" type="" align="left" alt="" pn="section-2-3.1"><![CDATA[
+                    |          |          |
+                ----+----------+----------+----
+                ... |  x(1,j)  | x(1,j+1) | ...
+                ----+----------+----------+----
+                ... |  x(2,j)  | x(2,j+1) | ...
+                ----+----------+----------+----
+                    |          |          |
+                      Direction of scan ->
+]]></artwork>
+      </figure>
+      <t indent="0" pn="section-2-4">各jについて、ベクトル(x(1,j),x(2,j))はj番目の列の内容を表します。ここで、x(i,j)は0（白）または1（黒）の値をとります。これらの値の範囲にわたる4通りのベクトルのそれぞれを状態（Dacomはこれを「モード」と呼びます）と呼び、これらの状態間の遷移の連続は、その線の組の画像の内容によって決まります。線の組の走査は次々と続き、データ自体には特別な行末符号はありません。この後の議論と公表されたデータとの比較のために、次の規則を使います（注: ペルは上から下へ読みます）。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-2-5"><![CDATA[
+                Pels    Vector  State
+                ---------------------
+                W-W     (0,0)   0
+                B-W     (1,0)   1
+                W-B     (0,1)   2
+                B-B     (1,1)   3
+]]></artwork>
+      <t indent="0" pn="section-2-6">列を走査しながら伝送データを生成するためにDacomが使うアルゴリズムは、図2に示す非決定性有限状態オートマトン（nfsa）として記述できます。概念上、nfsaはページの先頭で指定された状態から開始し、j番目の列を走査した直後の時点ではj番目の状態にあります。次に(j + 1)番目の列を走査し、図に示すビット列を出力しながらその状態に入ります。</t>
+      <t indent="0" pn="section-2-7">W-W（0）とB-B（3）に対応する状態では、特別なランレングス符号化技法が使われます。これら2つの状態のそれぞれには2つの状態変数が関連付けられており、1つはランレングスカウンターとして使われる変数、もう1つはこのカウンターのフィールド長（ビット数）です。これら2つの状態のいずれかに入るたびに、カウンターは0に初期化され、同じ状態の列が1つ増えるごとにカウントアップします。ランの終わりに、このカウンターの値が、必要に応じて指定されたフィールド長になるよう上位に0を補って伝送されます。ただし、nをフィールド長として、カウンターが2**n - 1に等しくなった場合は、n個の1のビットの列が出力され、カウンターは0に再初期化されてフィールド長はn + 1になります。したがって、n = 3の場合、ランレングス3は{010}として、ランレングス7は{110}として伝送されますが、ランレングス8は{111}に続いて{0000}という2つのワードとして伝送されます。フィールド長の変数はW-WとB-Bの両方の状態について別々に保持され、これらの状態のいずれかに再び入るたびに以前の値が使われます。</t>
+      <figure align="left" suppress-title="false" pn="figure-2">
+        <name slugifiedName="name-nfsa-model-of-encoding">符号化のNFSAモデル</name>
+        <artwork name="" type="" align="left" alt="" pn="section-2-8.1"><![CDATA[
+                                 0100
+           .--------------------->----------------------------------.
+           |                                                        |
+           |   .-----------------<------------------------------.   |
+           |   |                1                               |   |
+           |   V                                                |   |
+     .--------------.                     .---------------.     |   |
+     |              |                     |               |     |   |
+     |              |        010          |               |     |   |
+  .->|      1       |-------------------->|       2       |->.  |   |
+  |  |              |                     |               |  |  |   |
+ 0|  |     B-W      |        101          |      W-B      |  |1 |   |
+  \<-|              |<--------------------|               |<-'  |   |
+     |              |                     |               |     |   |
+     |              |               .---->|               |     |   |
+     \--------------'               |     \---------------'     |   |
+         |   A                      |      |     |   A          |   |
+         |   |     .--------->------'      |     |   |          |   |
+         |   |     |         1             |     |   |          |   |
+         |   |     |                       |     |   |          A   V
+         |   |     |                       |     |   |          |   |
+     0111|   |1    |                       | 1000|   |1         |   |
+         |   |     |                       |     |   |          |   |
+         |   |     |                       |     |   |          |   |
+         |   |     |                       |     |   |          |   |
+         |   |     |          1011         |     |   |          |   |
+         |   |     |    .-------<----------'     |   |          |   |
+         V   |     |    |                        V   |          |   |
+     .--------------.   |                 .---------------.     |   |
+     |              |<--'                 |               |     |   |
+     |              |        0            |               |     |   |
+     |      3       |<--------------------|       0       |-----'   |
+     |              |                     |               |         |
+     |     B-B      |                     |      W-W      |         |
+     |              |-------------------->|               |<--------'
+     |              |        0            |               |
+     |              |                     |               |
+     \--------------'                     \---------------'
+         |    A                                 |    A
+         |    |                                 |    |
+         \----'                                 \----'
+          run                                    run
+]]></artwork>
+      </figure>
+      <t indent="0" pn="section-2-9">フィールド長の値は7を超えないよう制約されているため、n = 7でl27を超えるランは、最後を除くl27のランごとに1のビットからなる別個の7ビットのワードとして符号化されます。最後のワードには必ず少なくとも1つの0のビットが含まれます。フィールド長nは、次の状況では1減らされます。すなわち、現在のランが1つのnビットのフィールドとして符号化されていて、かつ、nが4から7の範囲では上位2ビットが0、nが3では上位1ビットが0である場合です。フィールド長を2ビット未満に減らすことはできません。</t>
+      <t indent="0" pn="section-2-10">符号化アルゴリズムは、両方のフィールド長を7に設定した状態0から開始します。</t>
+      <section anchor="dacom-450-decoding-algorithm" numbered="true" removeInRFC="false" toc="include" pn="section-2.1">
+        <name slugifiedName="name-dacom-450-decoding-algorithm">Dacom 450の復号アルゴリズム</name>
+        <t indent="0" pn="section-2.1-1">速度と単純さの理由から、Dacom 450の復号アルゴリズムは決定性有限状態オートマトン（dfsa）に基づいてモデル化するのが望ましいです。単純な形式的手順を使って、図3のdfsaを構築できます。この機械は、いずれにしても特別に扱わなければならないW-W（0）とB-B（3）の状態を除いて、ビットごとに1回の状態遷移を行います。状態には、0から3の番号の状態が図2の状態に対応するようにラベルを付けてあります。</t>
+        <t indent="0" pn="section-2.1-2">復号された出力記号、この場合は各状態に対応する列は、状態そのものによって表されます。状態B-W（1）またはW-B（2）に入ると、ランレングスカウンターが1に初期化されます。同じ状態に戻るループをたどるたびにこのカウンターが増加し、ほかの状態に出るときには、このカウンターの値が生成すべき列の数を表します。状態W-W（0）またはB-B（3）に入ると、ランレングスカウンターは0に初期化され、関連付けられたフィールド長の状態変数nが確定します。続くnビットがすべて1であるごとに、カウンターは2**n - 1だけ増やされ、続いてn自体が1増やされます（ただし7を超えることはありません）。次のnビットがすべて1ではない場合は、カウンターはそのnビットのフィールドが表す値に1を加えた分だけ増やされます。最後に、いずれかの状態に入った時点で次のnビットがすべて1ではない場合、前の節で述べた規則に従ってnが1減らされます。</t>
+        <figure align="left" suppress-title="false" pn="figure-3">
+          <name slugifiedName="name-dfsa-model-of-encoding">符号化のDFSAモデル</name>
+          <artwork name="" type="" align="left" alt="" pn="section-2.1-3.1"><![CDATA[
+        .-----------.                     .-----------.
+  .-----|           |                     |           |-----.
+  |     |     9     |                     |     6     |     |
+  |   .-|           |<--.             .-->|           |-.   |
+  |   | \-----------'    \           /    \-----------' |   |
+ 1|  0|                   \         /                   |1  |0
+  |   |    .->Error        \       /        Error<-.    |   |
+  |   |   0|                \     /                |1   |   |
+  |   | .-----------.        \   /        .-----------. |   |
+  | 1 | |           |         \ /         |           | | 0 |
+  | .---|     7     |          \          |    10     |---. |
+  | | | |           |         / \         |           | | | |
+  | | | \-----------'        /   \        \-----------' | | |
+  | | |       A             /     \             A       | | |
+  | | |       |            /       \            |       | | |
+  | | |      1|           /         \           |0      | | |
+  | | | .-----------.  0 /           \ 1  .-----------. | | |
+  | | | |           |---'             \---|           | | | |
+  | | | |     5     |                     |     8     | | | |
+  | | | |           |                     |           | | | |
+  | | | \-----------'                     \-----------' | | |
+  | | |       A                                 A       | | |
+  | | |       |                                 |       | | |
+  | | |      1|                                 |0      | | |
+  | | | .-----------.                     .-----------. | | |
+  | | ->|           |                     |           |<- | |
+  | |   |     1     |                     |     2     |   | |
+  | |   |    B-W    |<-----.       .----->|    W-B    |   | |
+  | |   \-----------'      |       |      \-----------'   | |
+  | |      |     A         |       |         A     |      | |
+  | |      |     |         |0     1|         |     |      | |
+  | |      \-----'         |       |         \-----'      | |
+  | |         0          .-----------.          0         | |
+  | |                    |           |                    | |
+  | |                    |     4     |                    | |
+  | |        RUN         |           |         RUN        | |
+  | |      .-----.       \-----------'       .-----.      | |
+  | |      |     |         A       A         |     |      | |
+  | |      |     V         |       |         V     |      | |
+  | |   .-----------.   1  |       |  1   .-----------.   | |
+  | \-->|           |------'   0   \------|           |<--' |
+  |     |     3     |<--------------------|     0     |     |
+  \---->|    B-B    |-------------------->|    W-W    |<----'
+        \-----------'          0          \-----------'
+]]></artwork>
+        </figure>
+      </section>
+      <section anchor="formatting-considerations" numbered="true" removeInRFC="false" toc="include" pn="section-2.2">
+        <name slugifiedName="name-formatting-considerations">フォーマットに関する考慮事項</name>
+        <t indent="0" pn="section-2.2-1">データは、Dacom 450による伝送のために585ビットのフレームに符号化されます。フレームは、24ビットの同期符号、37ビットのリーダー、512ビットの情報領域、l2ビットのチェックサムで構成されます。フレームにはリーダーの形式で区別される2種類があり、1つはセットアップすなわち初期化用、もう1つはデータそのもの用です。シリアルなバイナリー画像データは、後続のデータフレームのデータ領域に置かれます。</t>
+        <t indent="0" pn="section-2.2-2">各フレームのヘッダーを図4に示します。さまざまなフィールドは、図の後の表1で定義します。</t>
+        <figure align="left" suppress-title="false" pn="figure-4">
+          <name slugifiedName="name-frame-format">フレームの形式</name>
+          <artwork name="" type="" align="left" alt="" pn="section-2.2-3.1"><![CDATA[
+   +-----------+--------+-------------------+----------+
+   | Sync Code | Leader |        Data       | CRC Code |
+   +-----------+--------+-------------------+----------+
+        24    /    37    \       512             12
+     .-------'            \----------------------.
+    /                                             \
+   +-------+-------+-------+-------+-------+-------+
+   | Flags | Count | X Pos | Black | White | State |
+   +-------+-------+-------+-------+-------+-------+
+   |   7    \ 10      12       3       3       2
+   |         \--------------------------.
+   |                                     \
+   +-----+-----+------+-----+-------+-----+
+   | Seq | RUN | COFB | RPT | Spare | SUB |
+   +-----+-----+------+-----+-------+-----+
+      2     1     1      1      1      1
+]]></artwork>
+        </figure>
+        <t indent="0" pn="section-2.2-4">表1. ヘッダーフィールドの定義</t>
+        <artwork name="" type="" align="left" alt="" pn="section-2.2-5"><![CDATA[
+Field   Width   Function                Setup   Data
+       (bits)                           Block   Block
+-----------------------------------------------------
+
+Sync Code  24   Synchronization         30474730 (octal)
+
+Seq         2   Sequence number         00      00,01,10,11
+
+RUN         1   Initialize-start        0       1
+
+COFB        1   Unknown                 0       0
+
+RPT         1   Unknown                 1       0
+
+Spare       1   Unknown                 0       0
+
+SUB         1   Indicates setup frame   1       0
+
+Count      10   Number of bits in data  All 1's
+                field (0 - 512)
+
+X Pos      12   Current position on     All 1's
+                scan line (0 - 1725)
+
+Black       3   Current black field     All 1's
+                length (2 - 7)
+
+White       3   Current white field     All 1's
+                length (2 - 7)
+
+State       2   Current state (0 - 3)   All 1's
+
+Data      512   Data (0 - 512 bits)
+
+CRC Code   12   CRC checksum. Uses polynomial
+                x**12 + x**8 + x**7  + x**5 + x**3 + 1
+]]></artwork>
+        <t indent="0" pn="section-2.2-6">セットアップフレームのデータフィールドには追加の情報があります。さまざまなフィールドとその機能を表2で説明します。</t>
+        <t indent="0" pn="section-2.2-7">表2. セットアップフレームのフィールドの定義</t>
+        <artwork name="" type="" align="left" alt="" pn="section-2.2-8"><![CDATA[
+Field       Width       Function
+--------------------------------
+
+Start bit       1       Always zero
+
+Speed bit       1       Set if express mode
+
+Detail bit      1       Set if detail mode (speed and detail
+                        bits both zero for quality mode)
+
+14 inch         1       Set if 14-inch paper
+
+5 inch          1       Set if 5-inch inch paper (14-inch
+                        and 5-inch inch paper bits both zero
+                        for 11-inch paper)
+
+Paper present   1       Set if paper present in scanner
+
+Spare           5       Can have any value
+
+Multi-page      1       Set if multi-page mode
+
+               20       All 0's
+
+              480       Alternate 1's and 0's
+]]></artwork>
+        <t indent="0" pn="section-2.2-9">末尾のセットアップフレームと先頭のセットアップフレームの違いは、システムが単一ページモードと複数ページモードのどちらで動作しているかと、スキャナーに用紙があるかどうかを示すビットだけです。</t>
+        <t indent="0" pn="section-2.2-10">nビットの数値フィールドはすべて（Seqを除いて）、Dacom 450装置によって最下位ビット（LSB）から先に伝送されます（つまり、Count、X Pos、Black、White、State、CRC、およびデータフィールド内のランレングスのワード）。そのほかのフィールドはすべて、最も左のビットから先に伝送されます。</t>
+        <t indent="0" pn="section-2.2-11">データフレームのヘッダーについては、考慮すべき重要な点がいくつかあります。ヘッダーには、データフレームが失われたり損なわれたりした場合に正しい復号を再確立できるだけの、復号アルゴリズムの状態に関する情報が含まれています。復号アルゴリズムは、新しいデータフレームの復号を始めるたびに、自身の状態変数をヘッダー内の値にリセットします。復号アルゴリズムを構築する際に直面した最も難しい問題の1つは、アルゴリズムがフレームの境界を越えて進むときに、ヘッダーの情報に対してアルゴリズムを正しく同期させることでした。同期を維持するためには、アルゴリズムの動作が前の節で説明したものに正確に従わなければなりません。</t>
+        <t indent="0" pn="section-2.2-12">すべてのデータフレームが自己同期的でなければならないというこの要件から、符号化アルゴリズムにはいくつかの微妙な点が生じます。それらはごく自然に思えますが、当初はあまり明らかではありませんでした。</t>
+        <ol spacing="normal" type="%d." indent="adaptive" start="1" pn="section-2.2-13">
+          <li pn="section-2.2-13.1">図2の状態遷移図の弧にラベルとして付いている遷移ビットは、フレームをまたいで分割されません。同様に、個々のランレングスのワードもフレームをまたいで分割されません。</li>
+          <li pn="section-2.2-13.2">フレームが遷移で終わる場合、次のフレームのヘッダーには遷移先の状態が含まれます。</li>
+          <li pn="section-2.2-13.3">フレームが状態0または3から出る遷移で終わる場合、遷移ビット（0または1）は（次のフレームの先頭ではなく）現在のフレームの末尾に挿入されます。</li>
+          <li pn="section-2.2-13.4">ヘッダー内の黒と白のランのフィールド長には、前のフレームの末尾で生じた可能性のある変更が含まれます。</li>
+          <li pn="section-2.2-13.5">フレームが白または黒のランで始まる場合、ヘッダーにはそうでないことを示す情報がないため、このランは（フィールド長を減らす目的では）新しいランの始まりであるかのように扱われます。</li>
+        </ol>
+        <t indent="0" pn="section-2.2-14">復号アルゴリズムは、伝送開始時の一連のセットアップフレームの後に受信した最初のデータフレームで初期化されます。最初のデータフレームのカウントは0で、フレーム内にデータビットがないことを示します。2番目のデータフレームから実際の文書が始まりますが、そのX位置は意味を持たないようです。代わりに、この時点での初期X位置は右マージンの1ペル左（-l mod l726）であると仮定します。これらの仮定のもとで、以降のアルゴリズムのX位置とフレームヘッダーのX位置は一致します。</t>
+      </section>
+      <section anchor="the-decoding-program" numbered="true" removeInRFC="false" toc="include" pn="section-2.3">
+        <name slugifiedName="name-the-decoding-program">復号プログラム</name>
+        <t indent="0" pn="section-2.3-1">上で説明した復号アルゴリズムは、RT-11オペレーティングシステム向けにPDP-11のMACRO-11アセンブリー言語で実装されています。このプログラムには、フレームを選択的にダンプしたり、アルゴリズムの動作をトレースしたりするための豊富な機能があります。このプログラムは、装置が生成した生データを含むファイルを対象に動作するよう設計されており、事前にデータを再フォーマットしておく必要はありません。ただし、インターネットプログラムで使う標準として採用された、いわゆるUCL形式[4]のファイルでも動作します。Dacom 450用の既存のDCNETのサポートソフトウェアはUCL形式を使い、通常は装置とファイルの間でデータを直接コピーするように動作し、復号の処理は後で行います。ただし、処理速度の制限を除けば、入力データを装置から直接復号できない本質的な理由はありません。</t>
+        <t indent="0" pn="section-2.3-2">動作時、プログラムは入力データを1ビットずつ走査して同期パターンを探します。処理されるデータはすべて、インターフェイスの本来の規則とは反転していることに注意してください。同期パターンが見つかると、ヘッダー部分とデータ部分が取り出され、さまざまな状態変数が検査され、必要に応じてリセットされます。チェックサムの検証は、多項式1 + x**3 + x**5 + x**7 + x**8 + x**12に従って行われます。セットアップフレームの場合は、データ領域からフォーマット（detail、quality、express）、ページの長さ（14、8-l/2、5-l/4）、複数ページの標識が取り出されます。最後に、指定されたオプションの制御のもとで、フレームのヘッダー部分とデータ部分が適切な見出しとともに印字されます。</t>
+        <t indent="0" pn="section-2.3-3">復号アルゴリズム自体は、データフレームごとに呼び出されます。このアルゴリズムは、ビットマップやそのほかのデータ表現を形成するのに使えるランレングスの組の列からなる出力を生成します。オプションで、アルゴリズムが行った操作の印字トレースを生成できます。</t>
+      </section>
+      <section anchor="the-encoding-program" numbered="true" removeInRFC="false" toc="include" pn="section-2.4">
+        <name slugifiedName="name-the-encoding-program">符号化プログラム</name>
+        <t indent="0" pn="section-2.4-1">符号化アルゴリズムは、RT-11オペレーティングシステム向けにPDP-11のMACRO-11アセンブリー言語で実装されています。このプログラムは、16ビットのランレングス形式またはビットマップ形式のファクシミリデータを受け付けます。入力データは通常ファイルにあり、ほかの表現（たとえばT.4形式）をランレングス形式やビットマップ形式に変換して得たものかもしれません。このプログラムは、Dacom 450形式で圧縮され、対応するヘッダーとチェックサムの情報とともに585ビットのフレームに詰め込まれたデータからなる出力を生成します。</t>
+        <t indent="0" pn="section-2.4-2">符号化プログラムは、データをフレームをまたいでどう分割するかと、各フレームに何ビットのデータを挿入するかについて注意する必要があります。セクション2.2で述べた規則は、1つ目の問題の解決に役立ちます。2つ目の問題は、あまりよく理解されていません。この問題が生じるのは、印字機構は一定の速度でデータビットを必要とする一方で、回線速度で伝送される連続するフレームには異なる量の復号された情報が含まれうるため、極端な場合にはバッファーオーバーランにつながるからです。</t>
+        <t indent="0" pn="section-2.4-3">速度の不一致を補償するには、スキャナー自体とよく似た結果を生む簡単な経験則の組に従ってフレームのデータ部分のサイズを制御すれば十分であることがわかっています。この規則によれば、フレームが「満杯」となるのは、フレームに500ビットを超えるデータが含まれるとき、またはデータが4800*Xペル（すなわち列）を超える情報を表すときです。</t>
+        <t indent="0" pn="section-2.4-4">ここで</t>
+        <ul spacing="normal" bare="false" empty="false" indent="3" pn="section-2.4-5">
+          <li pn="section-2.4-5.1">伝送速度2.4 kbsではX = 2、</li>
+          <li pn="section-2.4-5.2">伝送速度4.8 kbsではX = 1、</li>
+          <li pn="section-2.4-5.3">伝送速度9.6 kbsではX = 1/2です。</li>
+        </ul>
+      </section>
+      <section anchor="dacom-450-file-formats" numbered="true" removeInRFC="false" toc="include" pn="section-2.5">
+        <name slugifiedName="name-dacom-450-file-formats">Dacom 450のファイル形式</name>
+        <t indent="0" pn="section-2.5-1">Dacom 450のファクシミリデータは、通常、いわゆるUCL形式[4]のRT-11ファイルとして保存されます。この形式では、585ビットの各フレームが76バイトのレコードに格納されます。最初のバイトはレコードの長さを指定し、2番目はコマンドを指定し、残りの72バイトには元のDacom 450フレームの585ビットが末尾を0で埋めて格納されます。コマンドバイトは次のように符号化されます。</t>
+        <ol spacing="normal" type="%c." indent="adaptive" start="1" pn="section-2.5-2">
+          <li pn="section-2.5-2.1">56（8進数で70）: データフィールドにはセットアップフレーム（ファイルの最初のレコード）が含まれます。長さバイトは76（8進数で114）です。</li>
+          <li pn="section-2.5-2.2">57（8進数で71）: データフィールドにはデータフレーム（最後のレコードを除く、ファイル内の残りのレコード）が含まれます。長さバイトは76（8進数で114）です。</li>
+          <li pn="section-2.5-2.3">58（8進数で72）: ファイルの終わり（ファイルの最後のフレーム）。データフィールドはなく、長さバイトは2です。</li>
+        </ol>
+      </section>
+      <section anchor="run-length-and-bit-map-file-formats" numbered="true" removeInRFC="false" toc="include" pn="section-2.6">
+        <name slugifiedName="name-run-length-and-bit-map-file-formats">ランレングスとビットマップのファイル形式</name>
+        <t indent="0" pn="section-2.6-1">復号プログラムは、出力として16ビットのランレングスのワードを生成します。各ランは16ビットのワードで符号化され、白は正の値、黒は負の2の補数の値で表されます。各線は0のワードで終わり、末尾の白のランがある場合は省略されます。すべて白の線は、長さ1の1つのランに0のワードが続くものとして符号化されます。ファイルは長さ0の線、つまり1つの0のワードで終わります。</t>
+        <t indent="0" pn="section-2.6-2">ビットマップファイルは、4バイトのヘッダーとそれに続くデータで構成されます。ヘッダーは2つの2バイトの量で構成され、1つ目は1本の線のペル数、2つ目はページ内の線の数を表します。データの各走査線は整数個のバイトで表され、線の最後のバイトは必要に応じて0で埋められます。</t>
+      </section>
+    </section>
+    <section anchor="dacom-500-data-compression-principles" numbered="true" removeInRFC="false" toc="include" pn="section-3">
+      <name slugifiedName="name-dacom-500-data-compression-principles">Dacom 500のデータ圧縮の原理</name>
+      <t indent="0" pn="section-3-1">Dacom 500装置はDacom 450装置の高速版であり、T.4圧縮アルゴリズムを使って50 Kbps程度の範囲で動作します。このアルゴリズムは[5]で説明されており、Dacom 450で使われ前の節で説明した2次元のものではなく、1次元のものです。このアルゴリズムはよく知られており、国際標準の主題でもあるため、ここではこれ以上議論しません。</t>
+      <section anchor="dacom-500-decoding-algorithm" numbered="true" removeInRFC="false" toc="include" pn="section-3.1">
+        <name slugifiedName="name-dacom-500-decoding-algorithm">Dacom 500の復号アルゴリズム</name>
+        <t indent="0" pn="section-3.1-1">復号プログラムは、DCNETおよびRT-11オペレーティングシステム向けにPDP-11のMACRO-11アセンブリー言語で実装されています。このプログラムは、T.4アルゴリズムで符号化されたファクシミリデータを含むファイルを対象に動作し、ビットマップ形式のファイルを生成します。</t>
+        <t indent="0" pn="section-3.1-2">復号プログラムは、入力データを1ビットずつ走査し、有効なランレングス符号を形成するビット列を認識します（[5]の表を参照してください）。ハフマン符号の表は、終端ノードにランレングスの値（たとえば1、2、64、1728など）を持ち、各枝に0または1のラベルが付いた二分木として表現できます。そうすると、任意のランレングスの符号は、根からその長さを表す終端ノードまでの経路上の枝のラベルの列になります。</t>
+        <t indent="0" pn="section-3.1-3">黒と白のランレングス符号の表は、復号プログラム内で別々の二分木として格納されています。復号アルゴリズムは、まずアキュムレーターを0に初期化します。次に、対応する木の根から始め、入力からビットを1つずつ消費しながら木をたどります。終端ノードに到達すると、そのノードに格納されている値がアキュムレーターに加算されます。メイクアップノードに到達した場合は、そのノードの値がアキュムレーターに加算され、終端の値を得るために同じ木で探索が再開されます。そうでない場合は、アキュムレーターが現在のランレングスを表し、もう一方の木で探索が再開されます。</t>
+      </section>
+      <section anchor="dacom-500-encoding-program" numbered="true" removeInRFC="false" toc="include" pn="section-3.2">
+        <name slugifiedName="name-dacom-500-encoding-program">Dacom 500の符号化プログラム</name>
+        <t indent="0" pn="section-3.2-1">符号化プログラムも、DCNETおよびRT-11オペレーティングシステム向けにPDP-11のMACRO-11アセンブリー言語で実装されています。このプログラムはビットマップ入力を走査し、黒または白のペルの各ランを、ハフマン符号の単純な表引きで符号化します。このプログラムは、ビットマップ形式のファクシミリデータを含むファイルを対象に動作し、T.4形式のファイルを生成します。T.4仕様[5]では、走査線あたり4.3ミリ秒の最小伝送時間が求められており、これは50 Kbpsでは242ビットに相当します（DATAビットと必要なFILLビットとEOLビットの合計が最低242ビット）。</t>
+      </section>
+      <section anchor="dacom-500-file-formats" numbered="true" removeInRFC="false" toc="include" pn="section-3.3">
+        <name slugifiedName="name-dacom-500-file-formats">Dacom 500のファイル形式</name>
+        <t indent="0" pn="section-3.3-1">ファイルは複数の512バイトのブロックで構成され、その最初のブロックがヘッダーです。ヘッダーには2バイトのエントリーのリストが含まれ、最初のエントリーにはページ数が、残りのエントリーには各ページの長さ（ブロック数）が順に含まれます。ファイルの残りのブロックには、各ページのデータがT.4形式で含まれます。各ページのデータの前にはページセットアップコマンドが、後にはページエンドオブレコードコマンドが、Dacom 500が伝送するとおりに置かれます。どちらのコマンドも、12ビットのT.4のEOL符号（000000000001）を6回繰り返し、その後に特別な4ビットの符号語を同じく6回繰り返す形式です。特別な符号語は、以下で定義するビットB1からB4で構成されます。</t>
+        <dl newline="true" spacing="normal" indent="3" pn="section-3.3-2">
+          <dt pn="section-3.3-2.1">B1:</dt>
+          <dd pn="section-3.3-2.2">
+            <t indent="0" pn="section-3.3-2.2.1">垂直解像度</t>
+            <t indent="0" pn="section-3.3-2.2.2">0 = 1ミリメートルあたり7.7本</t>
+            <t indent="0" pn="section-3.3-2.2.3">1 = 将来のオプション、未実装</t>
+          </dd>
+          <dt pn="section-3.3-2.3">B2:</dt>
+          <dd pn="section-3.3-2.4">
+            <t indent="0" pn="section-3.3-2.4.1">出力用紙の長さ</t>
+            <t indent="0" pn="section-3.3-2.4.2">0 = 短い長さ（レターサイズ）</t>
+            <t indent="0" pn="section-3.3-2.4.3">1 = 長い長さ（リーガルサイズ）</t>
+          </dd>
+          <dt pn="section-3.3-2.5">B3:</dt>
+          <dd pn="section-3.3-2.6">
+            <t indent="0" pn="section-3.3-2.6.1">スキャナー内の文書</t>
+            <t indent="0" pn="section-3.3-2.6.2">0 = 文書なし（ページの終わり）</t>
+            <t indent="0" pn="section-3.3-2.6.3">1 = 文書あり（ページの始まり）</t>
+          </dd>
+          <dt pn="section-3.3-2.7">B4:</dt>
+          <dd pn="section-3.3-2.8">B1からB4に対する奇数パリティー</dd>
+        </dl>
+      </section>
+      <section anchor="comparison-of-facsimile-formats-and-transcoding-speeds" numbered="true" removeInRFC="false" toc="include" pn="section-3.4">
+        <name slugifiedName="name-comparison-of-facsimile-formats-and-transcoding-speeds">ファクシミリ形式とトランスコーディング速度の比較</name>
+        <t indent="0" pn="section-3.4-1">現在、私たちのシステムでは、ファクシミリデータの保存に4種類のファイル形式を使っています。Dacom 450、Dacom 500（T.4）、16ビットのランレングス、ビットマップです。比較のために、これらの形式での典型的なファイルのサイズ（メガビット）を以下に示します。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-3.4-2"><![CDATA[
+        File    Dacom   Dacom   16-bit
+                450     500     run-length
+        ----------------------------------
+
+        PNGUIN  0.22    0.5     0.27
+        INTELP  0.62    0.77    3.3
+        PANDA   1.02    2.03    6.41
+]]></artwork>
+        <t indent="0" pn="section-3.4-3">PNGUINというファイルは踊るペンギンのブロック図で、「小さい」ファイルの代表です。INTELPというファイルはテキストとグラフィックスを含むINTELPOSTの合成テスト画像で、「中くらいの」ファイルの代表です。最後に、PANDAというファイルはジャイアントパンダの網点の新聞写真で、「巨大な」ファイルの代表です（このファイルはDacom 450のqualityモードで記録されたため、detailモードの場合の約半分のサイズです）。これらの画像のビットマップファイルのサイズは、いずれも3.8メガビットです。</t>
+        <t indent="0" pn="section-3.4-4">図5は、INTELPOSTテストページのファイルサイズ（512バイトのブロック数）とトランスコーディング時間（秒）を示しています。ファイルサイズは箱に、トランスコーディング時間は矢印に示しています。時間はすべてLSI-11/23プロセッサーで計測しました。</t>
+        <figure align="left" suppress-title="false" pn="figure-5">
+          <name slugifiedName="name-file-sizes-and-transcoding-times">ファイルサイズとトランスコーディング時間</name>
+          <artwork name="" type="" align="left" alt="" pn="section-3.4-5.1"><![CDATA[
+             193                      925
+        +-----------+     95     +-----------+
+        |           |----------->|           |
+        |    T.4    |            |  Bit-map  |
+        |           |<-----------|           |
+        +-----------+    165     +-----------+
+                                     A   |
+                          60         |   |
+              .----------------------'   |110
+              |                          |
+              |                          V
+        +-----------+     89     +-----------+
+        |           |----------->|           |
+        |Run-length |            | Dacom 450 |
+        |           |<-----------|           |
+        +-----------+    153     +-----------+
+             413                      155
+]]></artwork>
+        </figure>
+      </section>
+    </section>
+    <section anchor="references" numbered="true" removeInRFC="false" toc="include" pn="section-4">
+      <name slugifiedName="name-references">参考文献</name>
+      <ol spacing="normal" type="%d." indent="adaptive" start="1" pn="section-4-1">
+        <li pn="section-4-1.1">Weber, D.R. An adaptive run-length encoding algorithm. ICC-75, IEEE, San Francisco, California, June 1975.</li>
+        <li pn="section-4-1.2">Palmer, L.C. Final Report, COMSAT Participation in the DARPA Packet Satellite Internetworking and Speech Applications Program. COMSAT Laboratories, July 1980.</li>
+        <li pn="section-4-1.3">Katz, A. Decoding Facsimile Data from the Rapicom 450. DARPA Network Working Group Report RFC-798, USC/Information Sciences Institute, September 1981.</li>
+        <li pn="section-4-1.4">Postel, J. Rapicom 450 Facsimile File Formats. DARPA Network Working Group Report RFC-769, USC/Information Sciences Institute, September 1980.</li>
+        <li pn="section-4-1.5">Draft Recommendation T.4 - Standardization of Group 3 Facsimile for Document Transmission. CCITT Study Group XIV Contribution #25-E, December 1977. (Also in RFC-804).</li>
+      </ol>
+    </section>
+  </middle>
+  <back>
+  </back>
+</rfc>

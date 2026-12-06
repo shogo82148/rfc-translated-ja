@@ -1,0 +1,118 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" number="689" symRefs="true" tocDepth="3" tocInclude="true" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc689" rel="alternate"/>
+  <front>
+    <title>コネクションのためのTENEX NCP有限状態機械</title>
+    <seriesInfo name="RFC" value="689" stream="IETF"/>
+    <date year="1975" month="May"/>
+    <abstract pn="section-abstract">
+      <t indent="0" pn="section-abstract-1">TENEXメモ番号155</t>
+      <t indent="0" pn="section-abstract-2">添付の図は、ARPANETのホスト間プロトコルを実装するためにTENEXバージョン1.33で使われている有限状態機械を説明するものです。このメモは、有限状態機械に関して、1971年8月27日のTENEXメモ番号113を更新します。そのメモのほかの部分は、JSYSマニュアルやその他の文書に取り込まれています。</t>
+      <t indent="0" pn="section-abstract-3">有限状態機械（FSM）の構成要素は、状態（State）、イベント（Event）、アクション（Action）です。これらを以下に挙げます。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-abstract-4"><![CDATA[
+States Events Actions
+
+01 CLZD 00 RRFC 00 ANOP
+02 PNDO 01 CLSR 01 AFNY
+03 LSNG 02 CLSS 02 ACLS
+04 RFCR 03 CLZR 03 ARFC
+05 CLW1 04 CLZS 04 AOPB
+06 RFCS 05 ACPT 05 AOPL
+07 OPND 06 CONN 06 ACLL
+10 CLSW 07 LISN 07 ACLO
+11 DATW 10 RRFN 10 AEOR
+12 RFN1 11 TIME 11 AEOS
+13 CLZW 12 RRFB 12 AES1
+16 FREE 13 AABT
+14 ACKA
+]]></artwork>
+      <t indent="0" pn="section-abstract-5">「クローズ」のイベントとアクションには2種類あることに注意してください。JSYSレベルでのクローズ（CLOSF）と、ホスト間プロトコルのレベルでのクローズ（CLS）です。上の一覧の名前は、ホスト間のCLSに関係するものであれば「CLS」を含み、CLOSFに関係するものであればCLZを含みます。</t>
+      <t indent="0" pn="section-abstract-6">以下では、各状態を、コネクションがその状態にある間に起こりうるイベントと、状態が進むときに行われるアクションとともに、簡単に説明します。</t>
+      <t indent="0" pn="section-abstract-7">全体についてのいくつかの注意：状態遷移図では、アクションは「/''」の後に示されています。アクションが示されていない遷移はすべて、ヌルアクションである「ANOP」を生成します。アクション「AFNY」は、「おかしな」イベント（つまり、この状態では予期されないもの。おそらくバグ）が起きたことを意味します。このアクションの結果、IMPBUGのエラー出力が行われます。状態遷移図に示されていないイベントはすべて、状態をそれ自身に戻るループにし、AFNYを生成させます。これらは図には明示されていません。もう1つの「おかしな」イベントは、状態がRFCRでないときにユーザープログラムが「受け入れ」のMTOPRを実行することです。しかし、誤ったユーザープログラムはこれを行うことがあり、その結果としてIMPBUGを生成すべきではないので、ほとんどの状態では、ACPTイベントの結果としてアクションなし（つまり「ANOP」）で自分自身に戻るループを示しています。イベント「TIME」（「HUNG」とも呼ばれます）は、単に、ソケットの状態が指定された時間にわたって変化しておらず、先に進めるよう促す必要があるかもしれないことを意味します。この時間は現在2分です。ただし、エラー状態にあるコネクションについては、コネクションを片付けるためにFSMをより速く進めます。</t>
+    </abstract>
+  </front>
+  <middle>
+    <section anchor="state-16-free-free-connection" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-1">
+      <name slugifiedName="name-state-16-free-free-connection">状態16 - FREE - 空きコネクション</name>
+      <t indent="0" pn="section-unnumbered-1-1">この状態のコネクションは、一度も存在したことがないか、ほぼ完全に削除されています。この状態では、プログラムのCLOSF（イベントCLZRまたはCLZS）か、誤った受け入れ（Accept）を除いて、イベントは予期されません。受け入れが行われると、エラーステータスのビットがセットされます（AABT - アクション：中止）。コネクションは、ソケットの作成によってFREE状態を離れます。これは、ユーザーのOPENFか、到着したRFCの結果として起こりえます。これにより、コネクションはCLZD状態に移ります。</t>
+    </section>
+    <section anchor="state-01-clzd-closed" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-2">
+      <name slugifiedName="name-state-01-clzd-closed">状態01 - CLZD - クローズ</name>
+      <t indent="0" pn="section-unnumbered-2-1">この状態はごく一時的なものです。ソケットを作成させるイベントは、ただちにさらなる状態の変化も引き起こし、PNDG（イベントがRFCの受信だった場合）、LSNG（イベントがリッスンのJSYS、つまり拡張子がヌルのOPENFだった場合）、RFCS（イベントが外部ソケットを指定したOPENFだった場合）のいずれかに移ります。最後の場合には、外部ソケットにRFCが送られます（ARFC）。</t>
+    </section>
+    <section anchor="state-02-pndg-pending" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-3">
+      <name slugifiedName="name-state-02-pndg-pending">状態02 - PNDG - 保留</name>
+      <t indent="0" pn="section-unnumbered-3-1">この状態では、RFCを受信していますが、それに関心があることを示したローカルのプログラムはありません。ここで起こりうるイベントは次のとおりです。</t>
+      <dl newline="false" spacing="normal" indent="3" pn="section-unnumbered-3-2">
+        <dt pn="section-unnumbered-3-2.1">LISN</dt>
+        <dd pn="section-unnumbered-3-2.2">プログラムがそのソケットでリッスンすることを決めます。RFCはすでに到着しているので、FSMは、LISNとRRFCが逆の順序で起きた場合と同じ場所、つまりRFCRに進みます。</dd>
+        <dt pn="section-unnumbered-3-2.3">CONN</dt>
+        <dd pn="section-unnumbered-3-2.4">プログラムが外部ソケットに接続することを決めます。これはFSMをOPNDに進め、AOPBアクション（リンクをオープンし、対応するRFCを送る）を引き起こします。</dd>
+        <dt pn="section-unnumbered-3-2.5">TIME</dt>
+        <dd pn="section-unnumbered-3-2.6">（要求されずに届いた）RFCが、それに対処してくれるローカルのプログラムもないまま2分間放置されています。したがって、テーブルを片付けるために、それを拒否し（ACLS - クローズを送る）、対応するCLSを待つために次の状態はCLSWになります。</dd>
+        <dt pn="section-unnumbered-3-2.7">CLSRまたはCLSS</dt>
+        <dd pn="section-unnumbered-3-2.8">RFCを送ってきたサイトが気を変えてCLSを送ってきたので、こちらは対応するCLSを送り、ソケットをFREE状態に戻します。</dd>
+      </dl>
+    </section>
+    <section anchor="state-10-clsw-wait-for-cls" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-4">
+      <name slugifiedName="name-state-10-clsw-wait-for-cls">状態10 - CLSW - CLSを待つ</name>
+      <t indent="0" pn="section-unnumbered-4-1">この状態には、コネクション上で必要な動作が遠端からのCLSの受信のほかにはもうないときに入ります。CLSはすでに遠端に送られています。場合によっては、ファイルシステムのCLOSFがまだ行われていないので、イベントCLZRとCLZSはCLSWへのループを引き起こします。予期されるイベントは、コネクションの遠端からのCLSの受信であるCLSRまたはCLSSであり、これらはコネクションを状態FREEに進めます。また、CLSがないまま2分が経過した場合は、必要なCLSのレスポンスが外部サイトによって失われたとみなされるので、TIMEは同じアクションを引き起こします。</t>
+    </section>
+    <section anchor="state-03-lsng-listening-for-rfc" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-5">
+      <name slugifiedName="name-state-03-lsng-listening-for-rfc">状態03 - LSNG - RFCをリッスン中</name>
+      <t indent="0" pn="section-unnumbered-5-1">この状態では、ネットワークの活動は何も起きていません。しかし、ローカルのプログラムは、何らかの接続の試みを待っています。この状態はタイムアウトしません（イベントTIMEはLSNGへのループになります）。プログラムはリッスンをやめることを決める場合があり（たとえば、単にTENEXからログアウトするかもしれません）、そのためイベントCLZRとCLZSはコネクションを状態FREEに移します。望ましいイベントは、このソケットに対するRFCの受信です。CLZD以外の状態にあるソケットに対するRFCが到着すると、そのバイトサイズがユーザープログラムが宣言したものと一致するかどうかがチェックされます。その後、バイトサイズが一致すればイベントRRFCに、一致しなければRRFBになります。RRFBは、LSNGのソケットを状態CLSWに移し、CLSを送らせて、コネクションを拒否します。通常の場合、イベントRRFCはコネクションを状態RFCRに進めます。</t>
+    </section>
+    <section anchor="state-06-rfcs-an-rfc-has-been-sent" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-6">
+      <name slugifiedName="name-state-06-rfcs-an-rfc-has-been-sent">状態06 - RFCS - RFCを送信済み。</name>
+      <t indent="0" pn="section-unnumbered-6-1">この状態には、プログラムが接続（Connect、特定の外部ソケットを指定したOPENF）を行ったときに入ります。RFCは送信済みで、対応するRFCを待っています。外部サイトがCLSを送ってコネクションのリクエストを拒否した場合、イベントCLSRとCLSSにより対応するCLSが送られ（ACLS）、ソケットはFREE状態に進められます。ユーザープログラムがコネクションの受け入れを待つのをあきらめた場合（イベントCLZSまたはCLZR）、タイムアウトが起きた場合（TIME）、またはRFCが到着したもののバイトサイズが間違っている場合（RRFB）、ソケットはCLSWに進められ、CLSが送られます（ACLS）。コネクションが適切に受け入れられた場合（イベントRRFC）、リンクテーブルがオープンされ（AOPL）、コネクションの状態はOPNDになります。</t>
+    </section>
+    <section anchor="state-04-rfcr-an-rfc-has-been-received" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-7">
+      <name slugifiedName="name-state-04-rfcr-an-rfc-has-been-received">状態04 - RFCR - RFCを受信済み。</name>
+      <t indent="0" pn="section-unnumbered-7-1">この状態には、ユーザーがリッスン（Listen）を行い、（バイトサイズが一致する）RFCを受信したときに到達します。この状態とPNDG状態が、受信したRFCのキューイングの仕組みを構成しています。PNDG状態でキューに入っているRFCは、リッスンしていないソケットに対するもの（同じソケット番号を持つ別のコネクションがリッスンしていたかもしれませんが、これは単に最初のものではないということです）なので、2分後にタイムアウトします。一方RFCRでは、プログラムがリッスンを行っています。したがって、受け入れを行えるようにタイムアウトは抑止されます（イベントTIMEはRFCRへのループになります）。</t>
+      <t indent="0" pn="section-unnumbered-7-2">外部サイトが受け入れを待ちくたびれると、CLSを送ってくる場合があり（イベントCLSRまたはCLSS）、その場合は対応するCLSが送られ（ACLS）、ソケットは状態FREEに移ります。</t>
+      <t indent="0" pn="section-unnumbered-7-3">また、この状態にある間に、プログラムは外部ホストとソケットを調べて、CLOSFを行う（イベントCLZRとCLZS）ことでコネクションを拒否すると決める場合があります。これによりCLSが送られ（アクションACLS）、ソケットは対応するCLSを待つためにCLSWに進みます。</t>
+      <t indent="0" pn="section-unnumbered-7-4">プログラムがコネクションのリクエストを気に入った場合、MTOPRのJSYS（イベントACPT）でそれを受け入れ、アクションAOPB（対応するRFCを送り、リンクテーブルをオープンする）を引き起こし、ソケットは状態OPNDに進みます。</t>
+    </section>
+    <section anchor="state-07-opnd-opened" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-8">
+      <name slugifiedName="name-state-07-opnd-opened">状態07 - OPND - オープン済み。</name>
+      <t indent="0" pn="section-unnumbered-8-1">これは、データを転送できる状態です。双方のRFCが送られています。割り当てとRFNMの活動はこの状態遷移図では考慮されていませんが、一方の端か他方の端がコネクションをクローズしようとするまで、その活動はコードの別のレベルで進行します。例外はイベントTIMEです。ソケットで2分間活動がないと、アクションACKA（割り当てのチェック）が起こります。このアクションは、外部ホストがホスト間プロトコルのその拡張を理解することがわかっている場合に、割り当ての再同期を起こさせます。</t>
+      <t indent="0" pn="section-unnumbered-8-2">残りのイベントと状態はすべて、OPND状態からコネクションを適切にクローズして空きにすることに関係しています。これは複雑になります。最初のイベントには4つあります。ローカルで行われるクローズと、コネクションのリモート端からのクローズで、そのそれぞれが送信コネクションの場合と受信コネクションの場合があります。これらがCLZR、CLZS、CLSR、CLSSです。</t>
+      <dl newline="false" spacing="normal" indent="3" pn="section-unnumbered-8-3">
+        <dt pn="section-unnumbered-8-3.1">CLZR</dt>
+        <dd pn="section-unnumbered-8-3.2">ローカルのプログラムが、受信していたコネクションをクローズします。CLSが送られ（ACLS）、状態はCLW1に進められます。CLW1はCLSWと似ていますが、CLSが返ってきたときにリンクテーブルをクローズしなければならない点が異なります。</dd>
+        <dt pn="section-unnumbered-8-3.3">CLZS</dt>
+        <dd pn="section-unnumbered-8-3.4">ローカルのプログラムが、送信していたコネクションをクローズします。状態はDATWに進められ、アクションAEOSが実行されます。AEOS（送信終了のアクション）は完了フラグをセットし、下位レベルのルーチンはこれを使って、最後のデータが送信されRFNMによって確認応答されたときにFSMに合図します。</dd>
+        <dt pn="section-unnumbered-8-3.5">CLSR</dt>
+        <dd pn="section-unnumbered-8-3.6">受信コネクション上でCLSを受信します。これは通常の「ファイルの終わり」の場合です。アクションAEOR（受信終了）が起こり、状態はCLZWに移ります。AEORはAEOSと同じフラグをセットさせ、さらに（このコネクションがNVTにつながっている場合は）NVTのDETACHを実行させます。</dd>
+        <dt pn="section-unnumbered-8-3.7">CLSS</dt>
+        <dd pn="section-unnumbered-8-3.8">送信コネクション上で、われわれ（送信側）がそれをクローズする前にCLSを受信します。アクションAESlが起こります。これは、送出待ちでキューに入っているメッセージが破棄されることを除いてAEOSと同じです。状態は最後のRFNMを待つためにRFN2に移ります。</dd>
+      </dl>
+    </section>
+    <section anchor="state-05-clw1-close-wait-sub-1" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-9">
+      <name slugifiedName="name-state-05-clw1-close-wait-sub-1">状態05 - CLW1 - クローズ待ちその1。</name>
+      <t indent="0" pn="section-unnumbered-9-1">この状態は、リンクテーブルのエントリーを片付ける作業が残っていることを除けば、CLSWと同じです。CLSが送られており、対応するCLSを待っています。それが到着するか、2分が経過すると、状態はFREEに進められ、アクションACLL（リンクのクローズ）が実行されます。</t>
+    </section>
+    <section anchor="state-11-datw-final-data-wait" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-10">
+      <name slugifiedName="name-state-11-datw-final-data-wait">状態11 - DATW - 最後のデータ待ち。</name>
+      <t indent="0" pn="section-unnumbered-10-1">この状態は、オープンしているコネクション上での通常のデータ待ちではありません。これは、ローカルでクローズされたものの、まだすべてのデータが遠端に受け入れられていない送信コネクション上で、最後のデータを送信している間だけのものです。</t>
+      <t indent="0" pn="section-unnumbered-10-2">RRFN - 最後のRFNMを受信 - が望ましいイベントです。これが起きたときには、すべてのデータが送信されているので、CLSを送り（ACLS）、対応するCLSを待つために状態CLW1に移ります。</t>
+      <t indent="0" pn="section-unnumbered-10-3">TIMEも起こる場合があります。その場合、最後のRFNMを見たふりをして、RRFNと同じように動作します。このタイムアウトは、RFNMがIMPまたはサブネットによって失われたため、あるいは外部ホストが応答しないために起こりえます。後者は、CLOSFを行った時点で送るべきデータの量がその時点で利用可能な割り当てを超えている場合に起こりえます。外部ホストが割り当てを送ってこない場合や、こちらと見解が異なり割り当てが未処理だと考えている場合には、タイムアウトによってソケットが解放されます。</t>
+      <t indent="0" pn="section-unnumbered-10-4">CLSSが起こる場合があります。その場合、遠端はすべてのデータを受け入れてはいませんが、コネクションを中止したがっています。これはOPND状態から起きた場合とほぼ同じように、つまりAES1アクションとして扱われますが、ローカルのCLOSFがすでに行われているという事実を区別するために、異なる次の状態であるRFN1に移らなければなりません。</t>
+    </section>
+    <section anchor="state-14-rfn2-final-rfnm-wait-sub-2" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-11">
+      <name slugifiedName="name-state-14-rfn2-final-rfnm-wait-sub-2">状態14 - RFN2 - 最後のRFNM待ちその2。</name>
+      <t indent="0" pn="section-unnumbered-11-1">この状態は、こちらが順調にデータを送っているときに予期しないクローズが到着したことを意味します。ここでは、未処理のデータメッセージに対する最後のRFNMを待ちます。これが起きるか、未処理のメッセージがなかった場合、状態はCLZWに移ります。ACLOが実行され、（OPNDの間に到着した予期しないCLSに対応する）CLSを送り、リンクをクローズします。2分が経過しても最後のRFNMが到着しない場合も、応答しない外部ホストやIMP／サブネットの障害によってハングするのを防ぐために、単にCLZWに移り、やはりACLOを実行します。これは上記の状態DATWからのタイムアウトと同様です。</t>
+      <t indent="0" pn="section-unnumbered-11-2">RFNMを待っている間に、ローカルのプログラムがコネクションをCLOSFしようとする場合があります（CLZR、CLZS）。その場合、状態RFN1に移り、引き続き最後のRFNMを待ちます。</t>
+    </section>
+    <section anchor="state-12-rfn1-final-rfnm-wait-sub-1" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-12">
+      <name slugifiedName="name-state-12-rfn1-final-rfnm-wait-sub-1">状態12 - RFN1 - 最後のRFNM待ちその1。</name>
+      <t indent="0" pn="section-unnumbered-12-1">この状態では、最後のRFNMを除けばすべて終わっています。それが到着するか（RRFN）、2分が経過すると（TIME）、リンクテーブルをクローズし、外部サイトにCLSを送ります（ACLO）。CLSはすでに受信しているので、コネクションはこれでなくなり、FREEに進めます。</t>
+    </section>
+    <section anchor="state-13-clzw-wait-for-program-to-close-file" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-13">
+      <name slugifiedName="name-state-13-clzw-wait-for-program-to-close-file">状態13 - CLZW - プログラムがファイルをクローズするのを待つ。</name>
+      <t indent="0" pn="section-unnumbered-13-1">これは、受信中にファイルの終わりに達した後、CLOSF（CLZR）が起きる前の通常の状態です。また、受信者（外部ホスト）によって中止された（CLS）送信コネクションで、送信したすべてのメッセージがRFNMを受けたものの、ローカルのCLOSF（CLZS）がまだ行われていない場合の状態でもあります。ローカルのプログラムがCLOSFを行うのを待ちます。それが行われたら、受信コネクションであればリンクテーブルをクローズし、いずれの場合もコネクションをFREE状態に進めます。</t>
+    </section>
+  </middle>
+  <back>
+  </back>
+</rfc>

@@ -1,0 +1,192 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" number="743" symRefs="true" tocDepth="3" tocInclude="true" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc743" rel="alternate"/>
+  <front>
+    <title>FTPの拡張：XRSQ/XRCP</title>
+    <seriesInfo name="RFC" value="743" stream="IETF"/>
+    <author fullname="K. Harrenstien" initials="K." surname="Harrenstien">
+      <organization showOnFrontPage="true">SRI-KL</organization>
+      <address/>
+    </author>
+    <date year="1977" month="December" day="30"/>
+    <abstract pn="section-abstract">
+      <t indent="0" pn="section-abstract-1">このRFCは、ITSのFTPサーバー（つまりMIT-(AI/ML/MC/DMS)上のもの）のユーザーが、メッセージのテキストを複数の受信者に同時にメールで送れるようにするFTPの拡張について説明します。このようなメッセージの送信は、サイトの受信者が1人増えるごとにテキストを何度も送る現在のやり方よりもはるかに効率的です。</t>
+      <t indent="0" pn="section-abstract-2">この拡張では、1つのテキストを複数の受信者に送る基本的な方法が2つあります。一方では、まずすべての受信者を指定してから、テキストを送ります。もう一方では順序が逆で、まずテキストを送り、その後に受信者を指定します。後で説明するように、どちらの方式もそれだけではすべてのシステムにとって最適ではないため、両方が必要です。特定の方式を選択するにはXRSQコマンドを使い、方式を選んだ後に受信者を指定するにはXRCPコマンドを発行し、テキストを渡すには通常のMAILコマンドまたはMLFLコマンドを使います。</t>
+    </abstract>
+  </front>
+  <middle>
+    <section anchor="scheme-selection-xrsq" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-1">
+      <name slugifiedName="name-scheme-selection-xrsq">方式の選択：XRSQ</name>
+      <t indent="0" pn="section-unnumbered-1-1">XRSQは、ユーザープログラムがXRSQ/XRCPの実装の有無を調べ、特定の方式を選択し、その状態をリセットし、さらに初歩的なネゴシエーションを行うための手段です。その形式はTYPEコマンドの形式に似ており、次のとおりです。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-1-2"><![CDATA[
+XRSQ [<SP> <scheme>] <CRLF>
+]]></artwork>
+      <t indent="3" pn="section-unnumbered-1-3">&lt;scheme&gt;は1文字です。次のものが定義されています。</t>
+      <dl newline="false" spacing="compact" indent="3" pn="section-unnumbered-1-4">
+        <dt pn="section-unnumbered-1-4.1">R</dt>
+        <dd pn="section-unnumbered-1-4.2">受信者が先。これが実装されていない場合は、Tが実装されていなければなりません。</dd>
+        <dt pn="section-unnumbered-1-4.3">T</dt>
+        <dd pn="section-unnumbered-1-4.4">テキストが先。これが実装されていない場合は、Rが実装されていなければなりません。</dd>
+        <dt pn="section-unnumbered-1-4.5">?</dt>
+        <dd pn="section-unnumbered-1-4.6">希望の問い合わせ。これは常に実装されていなければなりません。</dd>
+      </dl>
+      <t indent="3" pn="section-unnumbered-1-5">引数がないことは、どの方式も「選択」しないこと（デフォルト）を意味します。</t>
+      <t indent="3" pn="section-unnumbered-1-6">応答：</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-1-7"><![CDATA[
+200 OK, we'll use specified scheme.
+215 <scheme> This is the scheme I prefer.
+501 I understand XRSQ but can't use that scheme.
+5xx Command unrecognized or unimplemented.
+]]></artwork>
+      <t indent="3" pn="section-unnumbered-1-8">応答コードの選び方について詳しくは、付録Aを参照してください。</t>
+      <t indent="0" pn="section-unnumbered-1-9">ここで、XRSQの3つの側面を指摘しておく必要があります。1つ目は、引数のないXRSQは常に200応答を返し、方式が何も選択されていないデフォルトの状態に戻さなければならないことです。それ以外の応答は、XRSQ、ひいてはXRCPが理解されないか、正しく実行できないことを意味します。</t>
+      <t indent="0" pn="section-unnumbered-1-10">2つ目は、&lt;scheme&gt;として「?」を使うと、FTPサーバーに対して、サーバーが「希望する」方式を指定した215応答を返すよう求めることになる点です。この応答の形式は単純です。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-1-11"><![CDATA[
+215 <SP> <scheme> [<SP> <arbitrary text>] <CRLF>
+]]></artwork>
+      <t indent="3" pn="section-unnumbered-1-12">XRSQが実装されているなら「?」も常に実装されていなければならないので、それ以外の応答（たとえば4xxや5xx）は、XRSQとXRCPが実装されていないことを意味します。</t>
+      <t indent="0" pn="section-unnumbered-1-13">XRSQに関する3つ目の重要な点は、すべての方式を初期状態にリセットするという副作用が常にあることです。このリセットは、応答が何であれ（200、215、501のどれであっても）行わなければなりません。リセットに必要な動作は、各方式が実際にどう動作するかを議論するときに説明します。</t>
+    </section>
+    <section anchor="message-text-specification-mail-mlfl" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-2">
+      <name slugifiedName="name-message-text-specification-mail-mlfl">メッセージのテキストの指定：MAIL/MLFL</name>
+      <t indent="0" pn="section-unnumbered-2-1">どの方式が選択されているか（あるいは選択されていないか）にかかわらず、空でない引数を持つMAILまたはMLFLは以前とまったく同じように動作します。この拡張はそれらに影響しません。ただし、このような通常のMAIL/MLFLコマンドには、XRSQと同じ副作用があります。つまり、現在の方式を初期状態に「リセット」します。</t>
+      <t indent="0" pn="section-unnumbered-2-2">使用している特定の方式が重要になるのは、引数が空の場合（たとえばMAIL&lt;CRLF&gt;やMLFL&lt;CRLF&gt;）だけです。サーバーは、（現在ほとんどのサーバーがしているように）エラーを返すのではなく、この「空の」指定に対してメッセージのテキストを受け付けるからです。それをどう扱うかは有効になっている方式によって決まり、「方式の仕組み」で説明します。</t>
+    </section>
+    <section anchor="recipient-specification-xrcp" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-3">
+      <name slugifiedName="name-recipient-specification-xrcp">受信者の指定：XRCP</name>
+      <t indent="0" pn="section-unnumbered-3-1">受信者の名前を指定し、名前ごとに何らかの確認応答（または拒否）を受け取るために、次の新しいコマンドも定義します。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-3-2"><![CDATA[
+XRCP <SP> <Recipient name> <CRLF>
+]]></artwork>
+      <t indent="3" pn="section-unnumbered-3-3">方式がない場合の応答：</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-3-4"><![CDATA[
+507 No scheme specified yet; use XRSQ.
+]]></artwork>
+      <t indent="3" pn="section-unnumbered-3-5">方式Tの場合の応答は、MAIL/MLFLの場合と同じです。</t>
+      <t indent="3" pn="section-unnumbered-3-6">方式R（受信者が先）の場合の応答：</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-3-7"><![CDATA[
+200 OK, name stored.
+440 Recipient table full, this name not stored.
+450 Recipient name rejected. (Permanent!)
+520 Recipient name rejected.
+4xx Temporary error, try this name again later.
+5xx Permanent error, report to sender.
+]]></artwork>
+      <t indent="3" pn="section-unnumbered-3-8">応答コードの選び方について詳しくは、付録Aを参照してください。</t>
+      <t indent="0" pn="section-unnumbered-3-9">まだ方式が選択されていない場合、このコマンドを使うことはエラーになる点に注意してください。XRCPを使うのであれば、事前にXRSQ &lt;scheme&gt;を発行していなければなりません。</t>
+    </section>
+    <section anchor="scheme-mechanics-xrsq-r-recipients-first" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-4">
+      <name slugifiedName="name-scheme-mechanics-xrsq-r-recipients-first">方式の仕組み：XRSQ R（受信者が先）</name>
+      <t indent="0" pn="section-unnumbered-4-1">受信者を先にする方式では、FTPサーバーがリストまたはテーブルに格納する名前を指定するためにXRCPを使います。通常、各XRCPへの応答は、受け付けを表す200か、4xx/5xxの拒否コードのどちらかになります。450とすべての5xxのコードは永続的な拒否（たとえば、ユーザーが不明）であり、人間の送信者に報告すべきです。一方、4xxのコードは一般に、後で是正できるかもしれない一時的なエラーを意味します。4xx/5xxの応答はどれも、前後のXRCPコマンドに影響しません。ただし440は例外で、すでに格納されている受信者にメッセージを送るか、リセットを行わない限り、以降のXRCPは成功しないことを示します。</t>
+      <t indent="0" pn="section-unnumbered-4-2">格納された受信者へのメッセージのテキストの送信は、引数のないMAILコマンドまたはMLFLコマンド、つまり単にMAIL&lt;CRLF&gt;またはMLFL&lt;CRLF&gt;を発行することで行います。メッセージのテキストの送信は、通常のMAIL/MLFLとまったく同じです。ただし、送信の最後の肯定的な確認応答は、XRCPで記憶されたすべての受信者にメッセージが送られたことを意味し、失敗コードは、指定されたこれらの受信者のすべてについて失敗したとみなすべきことを意味します。これは実際のエラーコードにかかわらず当てはまります。また、応答が成功と失敗のどちらを意味するかにかかわらず、格納されたすべての受信者名は消去されて忘れられます。言い換えると、初期状態にリセットされます。この受信者名のリストの消去は、XRSQを使ったときの「リセット」の副作用としても行わなければなりません。</t>
+      <t indent="0" pn="section-unnumbered-4-3">したがって、XRCPへの440応答は、MAIL/MLFLを使って現在格納されている受信者に向けたメッセージを指定し、その後さらにXRCPと別のMAIL/MLFLを送ることを、必要なだけ繰り返すことで対処できます。たとえば、サーバーに10人分の名前の空きしかない場合、50人の受信者宛てのメッセージは、毎回異なる10人の受信者に向けて5回送られることになります。</t>
+      <t indent="0" pn="section-unnumbered-4-4">成功したXRCPが1つも発行される前にユーザーがメッセージのテキストを指定しようとした場合（引数のないMAIL/MLFL）、これは受信者が空の「通常の」MAIL/MLFLとまったく同じように扱うべきです。ほとんどのサーバーは、「450 Null recipient」のような何らかの種類のエラーを返すでしょう。</t>
+      <t indent="0" pn="section-unnumbered-4-5">XRSQ Rを使った例については、付録Bを参照してください。</t>
+    </section>
+    <section anchor="scheme-mechanics-xrsq-t-text-first" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-5">
+      <name slugifiedName="name-scheme-mechanics-xrsq-t-text-first">方式の仕組み：XRSQ T（テキストが先）</name>
+      <t indent="0" pn="section-unnumbered-5-1">テキストを先にする方式では、引数のないMAIL/MLFLを使ってメッセージのテキストを指定し、サーバーはそれを保存しておきます。後続のXRCPは、テキスト転送の操作がまったく行われないことを除いて、MAIL/MLFLコマンドであるかのように扱われます。格納されたメッセージのテキストが指定された受信者に送られ、実際のMAIL/MLFLが引き起こすものと同じ応答コードが返されます。（どの2xxコードも成功を示すことに注意してください。）</t>
+      <t indent="0" pn="section-unnumbered-5-2">格納されたメッセージのテキストは、次のMAIL/MLFLまたはXRSQまで忘れられません。次のMAIL/MLFLまたはXRSQは、それを新しいテキストで置き換えるか、完全に消去します。XRSQを使うと、格納されたテキストが消去されてこの方式がリセットされます。空でない引数を持つMAIL/MLFLを使った場合も同様です。</t>
+      <t indent="0" pn="section-unnumbered-5-3">メッセージのテキストが格納される前にXRCPを受け取った場合、ユーザーは事実上空のメッセージを送ろうとしていることになります。サーバーによってはこれを許可し、別のサーバーはエラーコードを返すでしょう。</t>
+      <t indent="0" pn="section-unnumbered-5-4">XRSQ Tを使った例については、付録Cを参照してください。</t>
+    </section>
+    <section anchor="why-two-schemes-anyway" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-6">
+      <name slugifiedName="name-why-two-schemes-anyway">そもそもなぜ2つの方式があるのか</name>
+      <t indent="0" pn="section-unnumbered-6-1">どちらもそれだけではすべてのシステムにとって最適ではないからです。XRSQ Rでは、すべてを蓄えてから同時に送るので、より「一括」したメール送信が可能になります。これは、ITSのように、FTPサーバーが自分でメールを直接書き込まず、強力な中央のメーラーデーモンに渡すシステムにとってきわめて有用です。1回の「引き渡し」に関連付けられる情報（たとえば受信者）が多いほど、メールをより効率的に配送できます。</t>
+      <t indent="0" pn="section-unnumbered-6-2">対照的に、XRSQ Tは、メールを1件ずつ逐次的に直接配送したいFTPサーバー向けのものです。この方式では、FTPサーバーは指定された受信者ごとに個別の成功/失敗の応答コードを返せます。このコードは、ディスクの割り当ての超過、メールボックスへのアクセスの競合など、変動するファイルシステムの要因に左右されることがあります。こうしたサーバーがXRSQ Rの一括メール送信を模倣しようとすると、MAIL/MLFLへの成功応答が、指定された受信者の一部だけでなく、本当にすべてに配送されたことを意味するように保証しなければならなくなるでしょう。</t>
+    </section>
+    <section anchor="stray-notes" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-7">
+      <name slugifiedName="name-stray-notes">雑記：</name>
+      <ul spacing="normal" indent="3" pn="section-unnumbered-7-1">
+        <li pn="section-unnumbered-7-1.1">結局のところ、これはFTPプロトコルの拡張なので、XRSQもXRCPも認識しないサイトに対処できるよう準備しておかなければなりません。「XRSQ」と「XRSQ ?」は、どちらかの方式が実装されているかどうかを調べるテストとして明示的に設計されています。XRCPはテストとして設計されておらず、「未実装」の種類の失敗の戻り値は、「No scheme selected yet」や、さらには「Recipient unknown」と混同されるおそれがあります。安全かつ確実に行うために、XRSQを使ってください！</li>
+        <li pn="section-unnumbered-7-1.2">「XRSQ ?」への肯定的なレスポンスで、サーバーにとって希望する「方式」がデフォルトの状態、つまり複数受信者の方式のどれでもないことを示す方法はありません。その理由は、その場合はXRSQ/XRCPをそもそも実装する意味がなく、したがってレスポンスは否定的になるだろうからです。</li>
+        <li pn="section-unnumbered-7-1.3">この複数受信者の拡張において、MAIL/MLFLの使用が空の引数に制限されている理由の1つは、空でない引数を許すと曖昧さが生じることです。たとえば、XRSQ Rが有効でいくつかのXRCPが発行された状態で、MAIL FOO&lt;CRLF&gt;が行われると、メールボックス「FOO」に対する失敗の応答と、指定されたすべての受信者に対する全体的な失敗とを区別する方法がなくなります。XRSQ Tにも同様の状況があり、テキストが格納されてメールボックスが失敗したのか、その逆なのか、両方なのかがはっきりしなくなります。</li>
+        <li pn="section-unnumbered-7-1.4">混乱と過度に複雑な実装を避けるために、すべてのXRSQと「通常の」MAIL/MLFLで「リセット」が行われます。XRSQコマンドは状態の変更または不確定を意味し、後者のコマンドは、そうしなければ、T/R方式が使うデータベース（たとえば、メッセージのテキストの格納領域）を壊さないように、何らかの独立した仕組みを使わなければならなくなるでしょう。ただし、いったん方式が選択されると、「TYPE A」や「BYTE 8」が選択されたままになるのと同じように、その方式は「有効」なままになります。現在の選択を変えずにリセットを行うための推奨の方法は「XRSQ ?」です。「XRSQ」だけだと方式がない状態に戻ることを忘れないでください。</li>
+        <li pn="section-unnumbered-7-1.5">XRSQ/XRCP/MAILの並びの間に他のFTPコマンドを挟むことは許されます。</li>
+      </ul>
+    </section>
+    <section anchor="appendix-a" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-8">
+      <name slugifiedName="name-appendix-a-on-ftp-reply-codes">付録A - FTPの応答コードについて</name>
+      <t indent="0" pn="section-unnumbered-8-1">新しいコマンドや実験的なコマンドに適切な応答コードを選ぶのは困難です。拠り所にできる「公式」のコードのセットが3つ存在してきたうちのどれが特定のサイトで使われているかがはっきりしないからです。その3つとは、(1) 旧FTP、(2) 新FTP、(3) 改訂新FTPです。私はコードの割り当てを選ぶにあたって、ほとんどの部分でこれらを無視し、Brian HarveyによるRFC 691「One More Try on the FTP」を使いました。そうした動機は単純で、「新FTP」を実装しているサイトを私は1つも知らず、RFC 691は「新FTP」の応答コードの論理の多くを「旧FTP」の枠組みに取り入れているからです。唯一はっきりと食い違う点は、450に「旧」の意味、つまり520と同等の永続的な失敗の意味を持たせることで対処しています。サイトがあるFTPコマンドを理解するかどうかを調べるときには、どのコードのセットでも一般に、5xx（具体的には500）の応答はそのコマンドが認識されないことを示す点に注意してください。</t>
+      <t indent="0" pn="section-unnumbered-8-2">ところで、私はFTPの実装者にRFC 691を必読文献として勧めます。十分な数の人が集まれば、この混乱を整理できるかもしれません。</t>
+    </section>
+    <section anchor="appendix-b" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-9">
+      <name slugifiedName="name-appendix-b-example-of-xrsq-r-recipients-first">付録B - XRSQ R（受信者が先）の例</name>
+      <t indent="0" pn="section-unnumbered-9-1">これはXRSQ Rの使い方の例です。まずユーザーは、サーバーが実際にXRSQを実装していることを確認しなければなりません。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-9-2"><![CDATA[
+U: XRSQ
+S: 200 OK, no scheme selected.
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-9-3">引数が空のXRSQは、実装されていれば常に200を返し、空の「方式」、つまりどの方式でもないものを選択します。XRSQが実装されていなければ、4xxまたは5xxのコードが返されるでしょう。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-9-4"><![CDATA[
+U: XRSQ R
+S: 200 OK, using that scheme
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-9-5">問題ありません。これで受信者を指定できます。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-9-6"><![CDATA[
+U: XRCP Foo
+S: 200 OK
+
+U: XRCP Raboof
+S: 520 Who's that?  No such user here.
+
+U: XRCP bar
+S: 200 OK
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-9-7">まあ、3つのうち2つなら悪くありません。「Raboof」の失敗は、「Foo」と「bar」の格納に影響しないことに注意してください。ここで、引数のないMAILまたはMLFLを発行して、メッセージのテキストを渡します。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-9-8"><![CDATA[
+U: MAIL
+S: 350 Type mail, ended by <CRLF>.<CRLF>
+U: Blah blah blah blah....etc etc etc
+U: .
+S: 256 Mail sent.
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-9-9">これで、テキストは「Foo」と「bar」の両方に送られました。</t>
+    </section>
+    <section anchor="appendix-c" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-10">
+      <name slugifiedName="name-appendix-c-example-of-xrsq-t-text-first">付録C - XRSQ T（テキストが先）の例</name>
+      <t indent="0" pn="section-unnumbered-10-1">前の例と同じメッセージを使います。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-10-2"><![CDATA[
+U: XRSQ ?
+S: 215 T Text first, please.
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-10-3">XRSQは確かに実装されており、サーバーは「T」を希望すると言っていますが、だからといってユーザーが別の方式を試してはいけないわけではありません。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-10-4"><![CDATA[
+U: XRSQ R
+S: 501 Sorry, I really can't do that.
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-10-5">仕方ありません。サーバーが「R」も理解できた可能性はありますが、一般には「希望された」方式を使うのが最善です。サーバーは、自身の特定のサイトにとってどれが最も効率的かを知っているからです。ともかく、次のようにします。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-10-6"><![CDATA[
+U: XRSQ T
+S: 200 OK, using that scheme.
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-10-7">これで方式「T」が選択されたので、テキストを送らなければなりません。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-10-8"><![CDATA[
+U: MAIL
+S: 350 Type mail, ended by <CRLF>.<CRLF>
+U: Blah blah blah blah....etc etc etc
+U: .
+S: 256 Mail stored.
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-10-9">これで受信者を指定できます。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-10-10"><![CDATA[
+U: XRCP Foo
+S: 256 Stored mail sent.
+
+U: XRCP Raboof
+S: 520 Who's that?  No such user here.
+
+U: XRCP bar
+S: 256 Stored mail sent.
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-10-11">ここでも、テキストは「Foo」と「bar」の両方に送られ、まだ格納されたままです。別のMAIL/XRCP...の並びで新しいメッセージを送ることもできますが、几帳面な人や心配性の人は、次のようにすることを選んでもかまいません。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-10-12"><![CDATA[
+U: XRSQ ?
+S: 215 T Text first, please.
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-10-13">これで、有効な方式を変えずに状態がリセットされます。</t>
+    </section>
+  </middle>
+  <back>
+  </back>
+</rfc>

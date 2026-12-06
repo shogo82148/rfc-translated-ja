@@ -1,0 +1,479 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" number="477" symRefs="true" tocDepth="3" tocInclude="true" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc477" rel="alternate"/>
+  <front>
+    <title>UCSBのリモートジョブサービス</title>
+    <seriesInfo name="RFC" value="477" stream="IETF"/>
+    <author fullname="M. Krilanovich" initials="M." surname="Krilanovich">
+      <organization showOnFrontPage="true">UCSB</organization>
+      <address/>
+    </author>
+    <date year="1973" month="May" day="23"/>
+    <abstract pn="section-abstract">
+    </abstract>
+  </front>
+  <middle>
+    <section anchor="introduction" numbered="false" removeInRFC="false" toc="include" pn="section-1">
+      <name slugifiedName="name-introduction">はじめに</name>
+      <t indent="0" pn="section-1-1">このRFCは、UCSBのRJSを簡単に説明したRFC #436の続編となる文書です。この文書は、公式のRJEプロトコル（RFC #407）の要点を改めて述べ、UCSBでのその実装を詳しく記述します。</t>
+      <t indent="0" pn="section-1-2">ここで説明するプログラムは、UCSBのソケット5で利用でき、公式のプロトコルのサブセットをサポートしています。具体的には、入力ファイル中のRJE制御カードは検査されず、入力ファイルでジョブをまとめて投入することはできず、出力ファイルの処置としては破棄と送信して破棄だけが実装されており、FTPのブロックモードでの出力では再開マーカーは送られず、またいくつかのコマンドは実装されていません。ほかにも、RJSが理想的とはいえないことがわかっている点があります。たとえば、出力の宛先ホストが停止しているなど、ジョブの処理中に何らかのエラーが検出されると、そのジョブは放棄され、それ以降の出力はすべて削除されます。RJSの書き直しが近いうちに（約6か月後に）予定されており、その際にこれらの欠点の多くは修正される予定です。（さらなる改良のための提案は大歓迎です。提案は、JournalでMCK宛てに、UCSB Computer Centerの著者宛てに郵便で、または電話（(805) 961-3454）でお寄せください。）</t>
+      <t indent="0" pn="section-1-3">上で述べたプロトコルからの逸脱に加えて、ユーザーの利便性を高めるためにいくつかの変更を加えています。具体的には、TENEXやその他のアカウント番号を必要とするシステムのユーザーに対応するためにINACCT、OUTACCT、ACCTコマンドを追加し、OUTの同義語としてOUTPATHを、INIDの同義語としてINUSERを追加し、またBYEコマンドではABORTが起こらないようにしています。また、公式のプロトコルはプログラムによる利用に大きく偏っていて、そのため人間のユーザーにはかなり扱いにくいという事実を踏まえて、省略可能な別のコマンド構文を用意しています。この別の構文は「ローカル構文」と呼び、人間のユーザーにとってできるだけ「自然」になるようにしました。ローカル構文は、標準の構文では利用できないいくつかの機能も提供します。</t>
+    </section>
+    <section anchor="service-provided" numbered="false" removeInRFC="false" toc="include" pn="section-2">
+      <name slugifiedName="name-service-provided">提供するサービス</name>
+      <t indent="0" pn="section-2-1">UCSB Computer Centerは、IBM 360/75を運用しており、OS MVTリリース21.0とHASPを動かしています。UCSBのすべてのバッチジョブはHASPを通じてシステムに入るので、RJSはユーザーとHASPの間のインターフェイスとして働きます。RJSの機能は、カードリーダー、カードパンチ、ラインプリンター、オペレーターコンソールからなるHASPの仮想RJE端末をユーザーに提供し、そのうち最初の3つを、ユーザーが発行するコマンドに応じてユーザーのために管理することです。RJSは特定のユーザーとそのユーザーが所有するHASPのRJE端末との対応を維持しているので、ユーザーは、自分のRJE端末を通じて自分が投入したジョブの状態を変更するコマンドを発行できます。これは、ユーザーがいったんRJSからログアウトして、場合によっては別のサイトから再びログインした後でも行えます。</t>
+      <t indent="0" pn="section-2-2">RJSを使うときの一連の出来事は次のとおりです。まず、ユーザーは、ユーザー名、パスワード、アカウント番号を指定してログインします。このアカウント情報は、以降のRJSの利用をどのように課金するかを示すだけでなく、特定のRJE端末の所有者を識別します。つまり、ユーザー名とHASPの仮想RJE端末の対応は一意であり、ある時点で特定のユーザー名でログインできるのは1人だけです。</t>
+      <t indent="0" pn="section-2-3">現在のところ、RJS内での課金は実装されていないので、ログインのアカウント番号はまったく任意であり、ユーザー名とパスワードも比較的任意です。あるユーザー名を初めて使うときは、どのようなパスワードを選んでもかまいません。それ以降は、そのユーザー名がRJSに知られている限り、同じパスワードを使わなければなりません。ユーザー名は、そのユーザーがログインしている間はRJSに知られたままであり、ログインしていないときも、RJSに知られているジョブを少なくとも1つ所有している限りはRJSに知られたままです。そうでなければ、そのユーザー名は破棄されます。</t>
+      <t indent="0" pn="section-2-4">ユーザーはログインした後、入力ファイルと出力ファイルの情報を指定し、入力の取り出しを開始するよう要求します。その後は、望みに応じてログアウトしてもしなくてもかまいません。具体的には、ソースファイルの取り出し中にログインしたままでいる必要はありません。ジョブは、処理のどの段階でも異常終了する可能性があり、正常であれば出力の最後の部分を格納した後に終了します。いずれの場合も、ジョブの最終的な処置の状況は、ユーザーがログインしていればすぐにユーザーに表示され、完了後しばらくの間保存され、ユーザーが次にログインしたときに要求すれば利用できます。この状態情報は少なくとも一定の期間（現在は2日間）保持されますが、そのための記憶領域が十分にある限り、もっと長く保持されます。</t>
+    </section>
+    <section anchor="rjs-commands-general-information" numbered="false" removeInRFC="false" toc="include" pn="section-3">
+      <name slugifiedName="name-rjs-commands-general-information">RJSコマンド - 一般的な情報</name>
+      <t indent="0" pn="section-3-1">ジョブのパラメーターの指定を簡単にするため、RJSはこれらのパラメーター用のアキュムレーターの集合を維持しています。各アキュムレーターは最初は空で、さまざまなコマンドで内容を設定したり参照したりできます。ユーザーごとに維持されるパラメーターのアキュムレーターは次のとおりです（ユーザー名、パスワード、アカウントをまとめてアカウントパラメーターと呼びます）。ログインのアカウントパラメーター（LOGINコマンド、またはUSER、PASS、ACCTコマンドのいずれかで指定されたもの）、ソースのパス名、印刷のパス名、パンチのパス名、ソースのアカウントパラメーター、印刷のアカウントパラメーター、パンチのアカウントパラメーターです。さらに、各ジョブには、ソース、印刷、パンチのパス名と、ソース、印刷、パンチのアカウントパラメーターというパラメーターが関連付けられています。</t>
+      <t indent="0" pn="section-3-2">TELNETコネクションが最初に開かれると、RJSはユーザーに「300 UCSB RJS (VER.  &lt;date&gt;) TTY &lt;integer&gt;.」という形式の開始メッセージを送ります。ここで、&lt;date&gt;はRJSの現在のバージョンを識別し、&lt;integer&gt;はユーザーの端末を識別します。つまり、各TELNETコネクションには一意なTTY番号が割り当てられます。</t>
+      <t indent="0" pn="section-3-3">ジョブを実行する過程で、ジョブの状態を示すいくつかの自発的なメッセージがユーザーに表示されることがあります。それは、入力のコネクションが確立されたときに表示される「240 INPUT RETRIEVAL FOR JOB &lt;jobid&gt; HAS BEGUN.」、ジョブの印刷出力の最初の部分をHASPから受け取ったときに表示される「261 JOB &lt;jobid&gt; HAS COMPLETED EXECUTION.」、RJSが知らないジョブの印刷出力またはパンチ出力をユーザーの回線でHASPから受け取った場合に表示される「466 PRINTED [or PUNCHED] OUTPUT FROM UNKNOWN JOB (HASP JOB NUMBER &lt;integer&gt;) IS BEING DISCARDED.」、そしてICP/RFCの失敗、無効なジョブカード、空のソースデッキ、パス名の欠落、データ転送のネットワークエラーなどのエラーを説明するメッセージです（考えられる応答IDの一覧は付録Bを参照してください）。さらに、ローカル構文を使っている間は、ユーザーは自分の仮想オペレーターコンソールでHASPからのメッセージを受け取ることがあります。その中には、ユーザーが発行したHASPコマンドに対する応答もあれば、自発的なメッセージもあります。ただし、いずれもほかのRJSコマンドの入力とは非同期です。</t>
+      <t indent="0" pn="section-3-4">両方の構文に共通するいくつかの一般的な規則があります。それは次のとおりです。</t>
+      <ol spacing="normal" type="1" indent="adaptive" start="1" pn="section-3-5">
+        <li pn="section-3-5.1" derivedCounter="1.">文字の組CR-LFは、コマンドを終わらせるコマンド受理として使います。これら2つの文字がそれ以外の場所に現れた場合は無視されるので、ローカルのキャリッジ制御のために自由に使えます。</li>
+        <li pn="section-3-5.2" derivedCounter="2.">構文単位の前後には（最初と最後の構文単位も含めて）、空白をいくつ置いてもかまいません。</li>
+        <li pn="section-3-5.3" derivedCounter="3.">英字の大文字と小文字は、&lt;filename&gt;の中を除いて、どこでも同じものとして扱います。</li>
+        <li pn="section-3-5.4" derivedCounter="4.">有効になっていない構文に切り替えるたびに、現在のTELNETのモード（全二重か半二重か、文字単位か行単位か）が保存され、元の構文に再び入ったときに復元されます。</li>
+      </ol>
+      <t indent="0" pn="section-3-6">以下の構文の説明では、次の表記を使います。</t>
+      <dl newline="false" spacing="normal" indent="3" pn="section-3-7">
+        <dt pn="section-3-7.1">'text'</dt>
+        <dd pn="section-3-7.2">リテラルのテキストを表します（引用符はテキストに含まれません）</dd>
+        <dt pn="section-3-7.3">&lt;unit&gt;</dt>
+        <dd pn="section-3-7.4">構文単位の名前を表します</dd>
+        <dt pn="section-3-7.5">&lt;a&gt;_&lt;b&gt;</dt>
+        <dd pn="section-3-7.6">構文単位&lt;a&gt;または&lt;b&gt;の選択を表します</dd>
+        <dt pn="section-3-7.7">[&lt;a&gt;]</dt>
+        <dd pn="section-3-7.8">省略可能な構文単位を表します</dd>
+        <dt pn="section-3-7.9">(&lt;a&gt;&lt;b&gt;&lt;c&gt;)</dt>
+        <dd pn="section-3-7.10">全体として1つに扱われる構文単位のグループを表します</dd>
+        <dt pn="section-3-7.11">=</dt>
+        <dd pn="section-3-7.12">左辺の構文単位を右辺の記述で定義します</dd>
+      </dl>
+      <t indent="0" pn="section-3-8">ここで、次の一般的な構文の定義を定めます。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-3-9"><![CDATA[
+      <CA>                = command accept
+
+      <user name >        = a string of 1 to 8 alphameric characters
+
+      <password>          = a string of 1 to 8 alphameric characters
+
+      <account>           = a string of 1 to 6 alphameric characters
+
+      <jobid>             = a string of 1 to 8 alphameric characters,
+                            the first of which is alphabetic.
+]]></artwork>
+    </section>
+    <section anchor="description-of-rjs-commands-standard-syntax" numbered="false" removeInRFC="false" toc="include" pn="section-4">
+      <name slugifiedName="name-description-of-rjs-commands-standard-syntax">RJSコマンドの説明、標準構文</name>
+      <t indent="0" pn="section-4-1">以下は、標準構文でサポートされているコマンドの一覧です。特に指定がない場合、コマンドの応答は「200 OK」です。ユーザーがログインしていなければならないと記されている場合、ユーザーがログインしていなければ「504 LOGIN PLEASE.」という応答が表示されます。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-4-2"><![CDATA[
+   'USER' ['='] <user name> <CA>
+]]></artwork>
+      <t indent="0" pn="section-4-3">アカウントの目的でユーザーのユーザー名を指定し、ログインを開始し、ソース、印刷、パンチのユーザー名のアキュムレーターを&lt;user name&gt;に初期化します。ログインを完了するには、このコマンドの後に、成功するPASSコマンドが続かなければなりません。ユーザーがログインする前に許されるほかのコマンドはBYEだけです。構文的に正しいUSERコマンドに対する応答は、常に「330 ENTER PASSWORD」です。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-4-4"><![CDATA[
+   'PASS' ['='] (password> <CA>
+]]></artwork>
+      <t indent="0" pn="section-4-5">ユーザーのアカウントにアクセスするためのユーザーのパスワードを指定し、それ以前のUSERコマンドで開始されたログインを完了し、ソース、印刷、パンチのパスワードのアキュムレーターを&lt;password&gt;に初期化します。PASSコマンドが成功したときの応答は「230 USER &lt;user name&gt; OWNS REMOTE TERMINAL &lt;integer&gt;.」です。ここで、&lt;integer&gt;は、ユーザーが所有するHASPの仮想RJE端末の番号です。次のエラー応答が考えられます。ユーザーに割り当てられる空きのHASP端末がない（現在は最大10台です）場合、または別のユーザーをサポートするのに利用できるその他の資源が不足している場合は「431 NEW USERS ARE NOT BEING ACCEPTED AT THIS TIME.」、指定された&lt;password&gt;が、それ以前に指定された&lt;user name&gt;に割り当てられたものでない場合は「431 INCORRECT PASSWORD.」、そして「431 ANOTHER USER IS LOGGED IN AS &lt;user name&gt;.」です。ある時点で特定の&lt;user name&gt;でログインできるのは1人のユーザーだけです。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-4-6"><![CDATA[
+   'ACCT' ['='] <account> <CA>
+]]></artwork>
+      <t indent="0" pn="section-4-7">ユーザーのRJSの利用を課金するUCSB Computer Centerのアカウント番号を指定し、ソース、印刷、パンチのアカウントのアキュムレーターを&lt;account&gt;に初期化します。構文的に正しいACCTコマンドに対する応答は「200 OK」です。</t>
+      <t indent="0" pn="section-4-8">前に述べたとおり、RJSの課金はまだ実装されていないので、ACCTコマンドは省略可能です。ただし、ユーザーとユーザープロセスの作成者には、いずれはこのコマンドが必須となること、そしてその時点では、PASSコマンドが応答ID 330を返し、ACCTコマンドが上でPASSの下に挙げた応答を返すようになることを警告しておきます。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-4-9"><![CDATA[
+   'BYE' <CA>
+]]></artwork>
+      <t indent="0" pn="section-4-10">ファイル転送が進行中かどうかにかかわらず、ユーザーをログアウトさせ、ユーザーへのTELNETコネクションを閉じます。ファイル転送が進行中であれば、それは変わらずに続きます。BYEコマンドに対する応答は常に「231 LOGOUT COMPLETED; TRANSFERS (IF ANY) CONTINUE.」で、その後に「TTY &lt;integer&gt; IS DISCONNECTED.」という継続行が続きます。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-4-11"><![CDATA[
+   'STATUS' <CA>
+]]></artwork>
+      <t indent="0" pn="section-4-12">現在RJSに知られているユーザーのユーザー名を一覧表示します。応答は「100 NO USERS ARE KNOWN TO RJS」か「100 THE FOLLOWING USERS ARE KNOWN TO RJS:」のいずれかで、後者の場合は1行以上が続きます。各行は4つの空白からなる継続の応答IDで始まり、リモート端末の番号、その端末を所有するユーザーのユーザー名、そのユーザーが最後にログインしたサイトの名前を示します。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-4-13"><![CDATA[
+   'SYNTAX' <CA>
+]]></artwork>
+      <t indent="0" pn="section-4-14">現在のコマンド構文をローカル構文にします。ローカル構文で最後に有効だったTELNETのモード（全二重か半二重か、文字単位か行単位か）が再び有効になります。RJSは、ローカル構文のプロンプト文字（現在は番号記号「#」）で応答します。</t>
+      <t indent="0" pn="section-4-15">残りのコマンドでは、ユーザーがログインしている必要があります。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-4-16"><![CDATA[
+   'REINIT' <CA>
+]]></artwork>
+      <t indent="0" pn="section-4-17">ソース、印刷、パンチのアカウントパラメーター、ソース、印刷、パンチのパス名、ログインのアカウントパラメーターの各アキュムレーターを空に戻します。REINITコマンドに対する応答は常に「204 OK」です。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-4-18"><![CDATA[
+   ('INUSER' _ 'INID') ['='] <user name> <CA>
+]]></artwork>
+      <t indent="0" pn="section-4-19">ソースのユーザー名のアキュムレーターを&lt;user name&gt;に設定します。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-4-20"><![CDATA[
+   'INPASS'  ['='] <password> <CA>
+]]></artwork>
+      <t indent="0" pn="section-4-21">ソースのパスワードのアキュムレーターを&lt;password&gt;に設定します。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-4-22"><![CDATA[
+   'INACCT'  ['='] <account> <CA>
+]]></artwork>
+      <t indent="0" pn="section-4-23">ソースのアカウントのアキュムレーターを&lt;account&gt;に設定します。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-4-24"><![CDATA[
+   'OUTUSER' ['='] <user name> <CA>
+]]></artwork>
+      <t indent="0" pn="section-4-25">印刷とパンチのユーザー名のアキュムレーターを&lt;user name&gt;に設定します。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-4-26"><![CDATA[
+   'OUTPASS' ['='] <password> <CA>
+]]></artwork>
+      <t indent="0" pn="section-4-27">印刷とパンチのパスワードのアキュムレーターを&lt;password&gt;に設定します。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-4-28"><![CDATA[
+   'OUTACCT' <account> <CA>
+]]></artwork>
+      <t indent="0" pn="section-4-29">印刷とパンチのアカウントのアキュムレーターを&lt;account&gt;に設定します。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-4-30"><![CDATA[
+   'INPATH' ['='] <pathname> <CA>
+   <pathname> = <file> _ <socket>
+   <socket> = [<host addr> ','] <socket number> <attributes>
+   <file> = <host addr> <attributes> '/' <filename>
+   <host addr> = <integer>
+   <socket number> = <integer>
+   <integer> = <decimal integer> _ ('D' <decimal integer>) _
+   ('H' <hexadecimal integer>) _ ('X' <hexadecimal integer>) _
+   ('O' <octal integer>)
+   <attributes> = ':T' _ ':A' _ ':N' _ ':' _ <null> _ ':E' _
+   ':TE' _ ':AE' _ ':NE'
+   <filename> = 1 to 16 ASCII characters, excluding CR and LF
+   (codes 0 through 127, excluding 10 and 13)
+]]></artwork>
+      <t indent="0" pn="section-4-31">ソースのパス名のアキュムレーターを&lt;pathname&gt;に設定します。&lt;pathname&gt;は、ファイルの取得元または送り先を指定する手段で、その意味は次のとおりです。</t>
+      <ol spacing="normal" type="1" indent="adaptive" start="1" pn="section-4-32">
+        <li pn="section-4-32.1" derivedCounter="1.">&lt;socket&gt;を指定すると、RJSが指定されたソケットへの単方向のコネクションを確立する（RJSがCONNECTを発行し、ユーザーがLISTENを発行する）ことを示します。その後、データはこのコネクションで転送され、CLOSEがファイルの終わりを知らせます。</li>
+        <li pn="section-4-32.2" derivedCounter="2.">&lt;socket&gt;の中の&lt;host addr&gt;が省略された場合は、TELNETのユーザーがいるホストとみなされます。</li>
+        <li pn="section-4-32.3" derivedCounter="3.">&lt;file&gt;を指定すると、RJSが指定されたホストの標準のFTPサーバーソケット（現在はソケット3）に接続し、ファイル転送プロトコルに従ってデータを転送することを示します。ここでいう&lt;file name&gt;は、FTPの仕様書であるRFC #354で使われている&lt;pathname&gt;という用語に相当します。</li>
+        <li pn="section-4-32.4" derivedCounter="4.">
+          <t indent="0" pn="section-4-32.4.1">使用するキャリッジ制御の種類とデータコードは、&lt;attributes&gt;によって決まります。このパラメーターの意味は次のとおりです。</t>
+          <dl newline="false" spacing="normal" indent="3" pn="section-4-32.4.2">
+            <dt pn="section-4-32.4.2.1">':T'</dt>
+            <dd pn="section-4-32.4.2.2">ASCIIコード、TELNETのキャリッジ制御</dd>
+            <dt pn="section-4-32.4.2.3">':A'</dt>
+            <dd pn="section-4-32.4.2.4">ASCIIコード、ASAのキャリッジ制御</dd>
+            <dt pn="section-4-32.4.2.5">':N'</dt>
+            <dd pn="section-4-32.4.2.6">ASCIIコード、キャリッジ制御なし</dd>
+            <dt pn="section-4-32.4.2.7">':'</dt>
+            <dd pn="section-4-32.4.2.8">入力では':N'、出力では':A'と同じ</dd>
+            <dt pn="section-4-32.4.2.9">&lt;null&gt;</dt>
+            <dd pn="section-4-32.4.2.10">入力では':N'、出力では':A'と同じ</dd>
+            <dt pn="section-4-32.4.2.11">':E'</dt>
+            <dd pn="section-4-32.4.2.12">入力では':NE'、出力では':AE'と同じ</dd>
+            <dt pn="section-4-32.4.2.13">':TE'</dt>
+            <dd pn="section-4-32.4.2.14">EBCDICコード、TELNETのキャリッジ制御</dd>
+            <dt pn="section-4-32.4.2.15">':AE'</dt>
+            <dd pn="section-4-32.4.2.16">EBCDICコード、ASAのキャリッジ制御</dd>
+            <dt pn="section-4-32.4.2.17">':NE'</dt>
+            <dd pn="section-4-32.4.2.18">EBCDICコード、キャリッジ制御なし</dd>
+          </dl>
+          <t indent="0" pn="section-4-32.4.3">転送モードの詳しい説明は、後述の「RJS File Transfer」にあります。</t>
+        </li>
+      </ol>
+      <artwork name="" type="" align="left" alt="" pn="section-4-33"><![CDATA[
+   ('OUTPATH' _ 'OUT') <output file> '=' <disp> <CA>
+   <output file> = 'A' _ 'B' _ <null>
+   <disp> = <pathname> _ '(H)' _ ('(S)' (pathname>) _ '(D)'
+]]></artwork>
+      <t indent="0" pn="section-4-34">&lt;output file&gt;が'A'か&lt;null&gt;の場合は印刷のパス名のアキュムレーターに、&lt;output file&gt;が'B'の場合はパンチのパス名のアキュムレーターに&lt;disp&gt;を格納します。&lt;disp&gt;の選択肢の意味は次のとおりです。</t>
+      <dl newline="false" spacing="normal" indent="3" pn="section-4-35">
+        <dt pn="section-4-35.1">&lt;pathname&gt;</dt>
+        <dd pn="section-4-35.2">送信して破棄 - ファイルを送信してから削除します</dd>
+        <dt pn="section-4-35.3">'(H)'</dt>
+        <dd pn="section-4-35.4">保留のみ - ファイルを送信せず、ユーザーの介入のために保留します</dd>
+        <dt pn="section-4-35.5">'(S)' &lt;pathname&gt;</dt>
+        <dd pn="section-4-35.6">保存 - ファイルを送信してから、ユーザーの介入のために保留します</dd>
+        <dt pn="section-4-35.7">'(D)'</dt>
+        <dd pn="section-4-35.8">破棄 - ファイルが作られるとすぐに削除します</dd>
+      </dl>
+      <artwork name="" type="" align="left" alt="" pn="section-4-36"><![CDATA[
+   'INPUT' <CA>
+]]></artwork>
+      <t indent="0" pn="section-4-37">ジョブを作成し、ソース、印刷、パンチのアカウントパラメーターとパス名のアキュムレーターの内容をジョブとともに格納し、ソースファイルの転送を待っている、ユーザーが所有するジョブの、RJS内のキューにそのジョブを入れます。そのジョブがこのキューの先頭または唯一のジョブになると、そのソースファイルの取り出しが開始されます。ジョブにはジョブ識別子（'jobid'）が割り当てられ、ユーザーに表示されます。ソースと印刷のパス名のアキュムレーターの内容は、INPUTコマンドより前にINPATHコマンドとOUTPATHコマンドで設定されていなければなりません。成功すると「260 ASSIGNED JOBID IS &lt;jobid&gt;.」というメッセージが表示されます。ここで&lt;jobid&gt;は、以降のRJSコマンドでこの特定のジョブを識別するのに使えるものです。ユーザーがすでに最大数（現在は5）のジョブを所有していることがわかった場合は、ユーザーのジョブのうち処理を完了した最も古いものを見つけることで、要求を満たそうと試みます。それができた場合、古いジョブは削除され、コマンドに対する応答は「260 JOB &lt;old jobid&gt; IS BEING DISCARDED TO MAKE ROOM FOR THE NEW JOB.」となり、その後に「ASSIGNED JOB ID IS &lt;new jobid&gt;.」という継続行が続きます。次のエラー応答が考えられます。「360 SOURCE PATHNAME HAS NOT BEEN SPECIFIED.」、「505 PRINT PATHNAME HAS NOT BEEN SPECIFIED.」、「504 NEW JOBS ARE NOT BEING ACCEPTED AT THIS TIME.」、「504 USER &lt;user name&gt; ALREADY OWNS THE MAXIMUM NUMBER OF JOBS.」です。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-4-38"><![CDATA[
+   'CHANGE' <jobid> <output file> '=' <disp> <CA>
+]]></artwork>
+      <t indent="0" pn="section-4-39">該当するファイル転送がまだ始まっていなければ、&lt;output file&gt;が'A'か&lt;null&gt;の場合はジョブ&lt;jobid&gt;の印刷のパス名として、&lt;output file&gt;が'B'の場合はパンチのパス名として、&lt;disp&gt;を格納します。次のエラー応答が考えられます。「464 JOB &lt;jobid&gt; NOT FOUND.」、&lt;output file&gt;が'A'の場合は「504 JOB &lt;jobid&gt; IS ALREADY BEING, OR HAS BEEN, PRINTED.」、&lt;output file&gt;が'B'の場合は「504 JOB &lt;jobid&gt; IS ALREADY BEING OR HAS BEEN, PUNCHED.」、そして「464 USER &lt;user name&gt; DOES NOT OWN JOB &lt;jobid&gt;.」です。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-4-40"><![CDATA[
+   'STATUS' <jobid> <CA>
+]]></artwork>
+      <t indent="0" pn="section-4-41">RJSに&lt;jobid&gt;として知られているジョブの状態を表示させます。この表示には、ジョブがRJSの処理のどの段階にあるか（'BEING READ'、'IN EXECUTION'、'BEING PRINTED'、'BEING PUNCHED'、'HAS COMPLETED'）、そのジョブに対して指定されたファイル（ソース、印刷、パンチ）のパス名の情報（アカウントパラメーター、ホスト名、ソケット番号、属性、処置、ファイル名）、そしてジョブがRJSの処理のいずれかの段階で失敗した場合は、その失敗の説明が含まれます。考えられる応答は、「464 JOB &lt;jobid&gt; NOT FOUND.」と、応答コード161の行の後にジョブの状態を説明する0行以上の継続行が続くものです。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-4-42"><![CDATA[
+   'CANCEL' <jobid> <CA>
+]]></artwork>
+      <t indent="0" pn="section-4-43">RJSに&lt;jobid&gt;として知られているジョブの処理を直ちに終了させ、その記録をすべて削除させます。FTPのデータコネクションやコマンドコネクションが保留中または確立済みであれば、それらは閉じられます。ジョブが実行中であれば、実行を終了させるためにOSのCANCELコマンドが発行されます。ジョブからの出力はすべて失われ、その後にジョブ&lt;jobid&gt;の状態を要求すると、ジョブが見つからないという診断が返されます。成功時の応答は「262 JOB &lt;jobid&gt; DELETED.」と「262 JOB &lt;jobid&gt; WILL BE DELETED AS SOON AS POSSIBLE.」で、考えられる失敗時の応答は「464 JOB NOT FOUND.」と「464 USER &lt;user name&gt; DOES NOT OWN JOB &lt;jobid&gt;.」です。</t>
+      <t indent="0" pn="section-4-44">次の標準RJSコマンドはまだ実装されておらず、「506 COMMAND NOT IMPLEMENTED.」という応答を引き起こします。ABORT、ALTER、BACK、HOLD、OP、RECOVER、RESTART、SKIPです。</t>
+    </section>
+    <section anchor="rjs-commands-local-syntax-conventions" numbered="false" removeInRFC="false" toc="include" pn="section-5">
+      <name slugifiedName="name-rjs-commands-local-syntax-conventions">RJSコマンド - ローカル構文の規則</name>
+      <t indent="0" pn="section-5-1">上で述べた一般的な規則に加えて、ローカル構文では次の規則が成り立ちます。</t>
+      <ol spacing="normal" type="1" indent="adaptive" start="1" pn="section-5-2">
+        <li pn="section-5-2.1" derivedCounter="1.">下に述べる特定の状況を除いて、コマンド受理にピリオドを使えます。</li>
+        <li pn="section-5-2.2" derivedCounter="2.">
+          <t indent="0" pn="section-5-2.2.1">次の制御文字は、示した機能を持ちます。</t>
+          <dl newline="false" spacing="normal" indent="3" pn="section-5-2.2.2">
+            <dt pn="section-5-2.2.2.1">SOH (control A)</dt>
+            <dd pn="section-5-2.2.2.2">最後の文字を削除</dd>
+            <dt pn="section-5-2.2.2.3">DEL</dt>
+            <dd pn="section-5-2.2.2.4">最後の文字を削除</dd>
+            <dt pn="section-5-2.2.2.5">SYN (control V)</dt>
+            <dd pn="section-5-2.2.2.6">最後の単語を削除</dd>
+            <dt pn="section-5-2.2.2.7">CAN (control X)</dt>
+            <dd pn="section-5-2.2.2.8">行全体を削除</dd>
+            <dt pn="section-5-2.2.2.9">EOT (control D)</dt>
+            <dd pn="section-5-2.2.2.10">現在の単語を表示</dd>
+            <dt pn="section-5-2.2.2.11">ACK (control F)</dt>
+            <dd pn="section-5-2.2.2.12">行全体を表示</dd>
+            <dt pn="section-5-2.2.2.13">'?'</dt>
+            <dd pn="section-5-2.2.2.14">受け付けられる入力の形式を表示</dd>
+            <dt pn="section-5-2.2.2.15">ESC</dt>
+            <dd pn="section-5-2.2.2.16">現在の単語を強制的に認識させる</dd>
+            <dt pn="section-5-2.2.2.17">空白</dt>
+            <dd pn="section-5-2.2.2.18">現在の単語を強制的に認識させる</dd>
+          </dl>
+        </li>
+        <li pn="section-5-2.3" derivedCounter="3.">TELNETの制御文字'you-echo'と'I-echo'は、期待どおりの結果をもたらします。'You-echo'には、ユーザーがまだ文字単位のモードになっていなければ、文字単位のモードに切り替える効果もあります。</li>
+      </ol>
+    </section>
+    <section anchor="description-of-rjs-commands-local-syntax" numbered="false" removeInRFC="false" toc="include" pn="section-6">
+      <name slugifiedName="name-description-of-rjs-commands-local-syntax">RJSコマンドの説明、ローカル構文</name>
+      <t indent="0" pn="section-6-1">以下は、ローカル構文でサポートされているコマンドの一覧です。成功時の応答が示されていない場合、RJSはCR-LFの後にプロンプト文字を続けて応答します。ユーザーがログインしていなければならない、またはログインしていてはならないと記されている場合、ユーザーが適切な状態になければ、それぞれ「LOGIN PLEASE.」または「LOGGED IN.」が表示されます。標準構文のコマンドの下に挙げた応答に言及している場合、ローカル構文では応答IDは表示されないことに注意してください。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-6-2"><![CDATA[
+   'FULLDUPLEX' <CA>
+]]></artwork>
+      <t indent="0" pn="section-6-3">ユーザーを全二重かつ文字単位のモードに設定します。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-6-4"><![CDATA[
+   'HALFDUPLEX' <CA>
+]]></artwork>
+      <t indent="0" pn="section-6-5">ユーザーを半二重のモードに設定します。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-6-6"><![CDATA[
+   'LINE<-AT<-A<-TIME' <CA>
+]]></artwork>
+      <t indent="0" pn="section-6-7">ユーザーを半二重かつ行単位のモードに設定します。前に説明した制御文字は引き続き有効ですが、RJSは、現在のコマンド行が空のとき以外は、TELNETコネクションで何も出力を送りません。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-6-8"><![CDATA[
+   'LOGIN' <user name> <password> <account> <CA>
+]]></artwork>
+      <t indent="0" pn="section-6-9">ユーザーのRJSの利用を課金するUCSB Computer Centerのユーザー名とアカウントを指定し、ユーザーをログインさせ、ソース、印刷、パンチのアカウントパラメーターのアキュムレーターを&lt;user name&gt;、&lt;password&gt;、&lt;account&gt;に設定します。このコマンドは、ユーザーがログインしていない場合にだけ有効で、標準構文の'PASS'コマンドと同じ応答を返します。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-6-10"><![CDATA[
+   'DISCONNECT' <CA>
+]]></artwork>
+      <t indent="0" pn="section-6-11">TELNETコネクションを閉じます。ユーザーがログインしていれば、まずログアウトさせます。TELNETコネクションが予期せず閉じられたときに実際に行われる動作は、DISCONNECTのものです。DISCONNECTコマンドに対する応答は「TTY &lt;integer&gt; IS DISCONNECTED.」です。</t>
+      <t indent="0" pn="section-6-12">残りのコマンドでは、ユーザーがログインしている必要があります。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-6-13"><![CDATA[
+   'LOG0UT' <CA>
+]]></artwork>
+      <t indent="0" pn="section-6-14">ユーザーをログアウトさせ、TELNETコネクションでの以降の活動に対する、それまで有効だったアカウントパラメーターへの課金を終了し、REINITIALIZEコマンドと実質的に同じ動作を行います。LOGOUTはTELNETコネクションを閉じず、ユーザーが所有するジョブの進行中のファイル転送にも影響しません。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-6-15"><![CDATA[
+   'REINITIALIZE' <CA>
+]]></artwork>
+      <t indent="0" pn="section-6-16">次のアキュムレーターを空に戻します。ソース、印刷、パンチのアカウントパラメーター、ソース、印刷、パンチのパス名、そしてログインのアカウントパラメーターです。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-6-17"><![CDATA[
+   'ACCOUNTING' <account parms> <CA>
+   <account parms> = '(' <u> ',' <p> ',' <a> ')'
+   <u> = <user name> _ <null>
+   <p> = <password> _ <null>
+   <a> = <account> _ <null>
+]]></artwork>
+      <t indent="0" pn="section-6-18">ソース、印刷、パンチのアカウントパラメーターを&lt;account parms&gt;に設定します。&lt;u&gt;、&lt;p&gt;、&lt;a&gt;のいずれかに&lt;null&gt;を指定すると、対応するログインのアキュムレーターの内容を使うことを示します。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-6-19"><![CDATA[
+   'SOURCE' <account parms> <CA>
+]]></artwork>
+      <t indent="0" pn="section-6-20">ソースのアカウントパラメーターのアキュムレーターを&lt;account parms&gt;に設定します。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-6-21"><![CDATA[
+   'PRINT' <account parms> <CA>
+]]></artwork>
+      <t indent="0" pn="section-6-22">印刷のアカウントパラメーターのアキュムレーターを&lt;account parms&gt;に設定します。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-6-23"><![CDATA[
+   'PUNCH' <account parms> <CA>
+]]></artwork>
+      <t indent="0" pn="section-6-24">パンチのアカウントパラメーターのアキュムレーターを&lt;account parms&gt;に設定します。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-6-25"><![CDATA[
+   'SOURCE' <jobid> (<account parms> _ <null>) <pathname> <CA>
+]]></artwork>
+      <t indent="0" pn="section-6-26">ジョブ&lt;jobid&gt;のソースのパス名を&lt;pathname&gt;に設定し、ソースのアカウントパラメーターを、&lt;account parms&gt;が指定されていればそれに、そうでなければソースのアカウントパラメーターのアキュムレーターの内容に設定します。ジョブ&lt;jobid&gt;がすでに存在し、そのソースのパス名がまだ指定されていなければ、新しいパス名が格納されます。すでに指定されていれば、ソースファイルの取り出しがすでに始まっていない限り、パス名は変更されます。ジョブがまだ存在しなければ、新しいジョブが作成され、パス名が格納されます。制約として、ある&lt;jobid&gt;のジョブが処理を完了している場合、その&lt;jobid&gt;を新しいジョブに使うには、先にそのジョブをDELETEしなければなりません。また、ユーザーが変更できるのは自分が所有するジョブだけであり、一定の決まった数（現在は5）を超えるジョブを所有することはできません。ユーザーがすでに最大数のジョブを所有している場合は、標準構文のINPUTについて説明したように、新しいジョブのための場所を空けるために古いジョブを削除しようと試みます。SOURCEコマンドでは、次のエラー応答が考えられます。「NEW JOBS ARE NOT BEING ACCEPTED AT THIS TIME.」、「USER &lt;user name&gt; ALREADY OWNS THE MAXIMUM NUMBER OF JOBS.」、「USER &lt;user name&gt; DOES NOT OWN JOB &lt;jobid&gt;.」、「JOB &lt;jobid&gt; HAS ALREADY COMPLETED.」、「JOB &lt;jobid&gt; IS ALREADY BEING, OR HAS BEEN, READ.」です。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-6-27"><![CDATA[
+   'PRINT <jobid> (<account parms> _ <null>) <disp> <CA>
+]]></artwork>
+      <t indent="0" pn="section-6-28">ジョブ&lt;jobid&gt;の印刷のパス名を&lt;disp&gt;に設定し、印刷のアカウントパラメーターを、&lt;account parms&gt;が指定されていればそれに、そうでなければ印刷のアカウントパラメーターのアキュムレーターの内容に設定します。PRINTコマンドは、SOURCEの下で説明したように、新しいジョブを作成するか既存のジョブを変更します。また、'READ'を'PRINTED'に置き換えるという当然の置き換えをすれば、SOURCEコマンドについて挙げたのと同じ制約とエラーメッセージを持ちます。PRINTコマンドは、印刷ファイルの転送が始まる前にだけ有効です。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-6-29"><![CDATA[
+   'PUNCH' <jobid> (<account parms> _ <null>) <disp> <CA>
+]]></artwork>
+      <t indent="0" pn="section-6-30">ジョブ&lt;jobid&gt;のパンチのパス名を&lt;disp&gt;に設定し、パンチのアカウントパラメーターを、&lt;account parms&gt;が指定されていればそれに、そうでなければパンチのアカウントパラメーターのアキュムレーターの内容に設定します。PUNCHコマンドは、SOURCEコマンドやPRINTコマンドと同じように、新しいジョブを作成するか既存のジョブを変更します。また、'READ'を'PUNCHED'に置き換えれば、SOURCEコマンドについて挙げたのと同じ制約とエラーメッセージを持ちます。PUNCHコマンドは、パンチファイルの転送が始まる前にだけ有効です。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-6-31"><![CDATA[
+   'DELETE' <jobid> <CA>
+]]></artwork>
+      <t indent="0" pn="section-6-32">機能は標準構文のCANCELコマンドと同じです。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-6-33"><![CDATA[
+   'INPUT' <jobid> <CA>
+]]></artwork>
+      <t indent="0" pn="section-6-34">&lt;jobid&gt;で識別されるジョブを、ソースファイルの転送を待っている、ユーザーが所有するジョブの、RJS内のキューに入れます。そのジョブがこのキューの先頭または唯一のジョブになると、ソースファイルの取り出しが開始されます。INPUTコマンドが成功すると、「JOB &lt;jobid&gt; ACCEPTED FOR PROCESSING.」というメッセージが表示されます。次のエラーメッセージが考えられます。「JOB &lt;jobid&gt; NOT FOUND.」、「USER &lt;user name&gt; DOES NOT OWN JOB &lt;jobid&gt;.」、「JOB &lt;jobid&gt; HAS ALREADY COMPLETED.」、「SOURCE PATHNAME HAS NOT BEEN SPECIFIED.」、「PRINT PATHNAME HAS NOT BEEN SPECIFIED.」です。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-6-35"><![CDATA[
+   'JOBSTAT' <jobid> <CA>
+]]></artwork>
+      <t indent="0" pn="section-6-36">機能と応答は、標準構文の'STATUS' &lt;jobid&gt;コマンドと同じです。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-6-37"><![CDATA[
+   'JOBLIST' <CA>
+]]></artwork>
+      <t indent="0" pn="section-6-38">ユーザーが所有するジョブのjobidを一覧表示します。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-6-39"><![CDATA[
+   $ <text> <CA>
+   <text> = a string of any characters including '?' and '.'.
+]]></artwork>
+      <t indent="0" pn="section-6-40">&lt;CA&gt;はピリオドではなくCR-LFでなければならないことに注意してください。</t>
+      <t indent="0" pn="section-6-41">&lt;text&gt;を、ユーザーの仮想オペレーターコンソールでHASPのオペレーターコマンドとして発行します。HASPコマンドとコマンドの応答の説明については、付録Aを参照してください。</t>
+    </section>
+    <section anchor="rjs-file-transfer" numbered="false" removeInRFC="false" toc="include" pn="section-7">
+      <name slugifiedName="name-rjs-file-transfer">RJSのファイル転送</name>
+      <t indent="0" pn="section-7-1">前に定義した&lt;pathname&gt;は、ユーザーが自分のソースファイル、印刷ファイル、パンチファイルの場所と属性を指定する手段です。ファイルの場所を決める方法についてはすでに説明しました。この節では、ユーザーがデータの属性に対して持つ制御について説明します。</t>
+      <t indent="0" pn="section-7-2">パラメーター&lt;attributes&gt;は、キャリッジ制御の種類と転送のモードを指定します。単方向のコネクションで転送する場合、このパラメーターは次の意味を持ちます。</t>
+      <t indent="3" pn="section-7-3">':T'または':TE' - TELNETのようなキャリッジ制御。データは、キャリッジ制御のバイトが埋め込まれた文字のストリームです。改ページはフォームフィード（ASCIIまたはEBCDICの10進数12）で、改行はキャリッジリターン - ラインフィード（ASCIIでは13-10、EBCDICでは13-27）で示します。複数行の改行（「ダブルスペース」や「トリプルスペース」）は、CR-LFを複数回置くことで示します。</t>
+      <t indent="3" pn="section-7-4">':A'または':AE' - ASAのキャリッジ制御。データは固定長のレコード（入力では81文字、出力では133文字）の並びで、各レコードの最初の文字はASAのキャリッジ制御文字です。考えられるキャリッジ制御文字は次のとおりです。'+' - 印字前に改行しない（重ね打ち）、' ' - 1行改行する（シングルスペース）、'0' - 2行改行する（ダブルスペース）、'-' - 3行改行する（トリプルスペース）、'1' - 改ページ。入力に現れたキャリッジ制御文字はどのようなものでも無視されます。</t>
+      <t indent="3" pn="section-7-5">':N'または':NE' - キャリッジ制御なし。データは固定長のレコード（入力では80文字、出力では132文字）の並びです。出力で生成されたキャリッジ制御は、送信前にすべて破棄されます。</t>
+      <t indent="0" pn="section-7-6">FTPによってファイル転送を行う場合、&lt;attributes&gt;パラメーターの解釈は少し異なります。この場合の意味は次のとおりです。</t>
+      <t indent="3" pn="section-7-7">':T'または':TE' - TELNETのようなキャリッジ制御。データは単方向のコネクションの場合と同じ形式で、ストリームモード、ファイル構造、ASCII（'A'）またはEBCDIC（'E'）のタイプで転送されます。</t>
+      <t indent="3" pn="section-7-8">':A'または':AE' - ASAのキャリッジ制御。データは、ブロックモード、レコード構造、ASCII印刷（'P'）またはEBCDIC印刷（'F'）のタイプで転送されます。すべてのレコードの最初の文字は、上で説明したASAのキャリッジ制御文字です。</t>
+      <t indent="3" pn="section-7-9">':N'または':NE' - キャリッジ制御なし。データは、ブロックモード、レコード構造、ASCII（'A'）またはEBCDIC（'E'）のタイプで転送されます。単方向のコネクションの場合と同様に、キャリッジ制御の情報はありません。</t>
+      <t indent="0" pn="section-7-10">FTPによるファイル転送を行うために、RJSは次のFTPコマンドを（示した順序で）発行します。USER（アクセスのユーザー名が指定されている場合）、PASS（パスワードが指定されている場合）、ACCT（アカウントが指定されている場合）、BYTE（バイトサイズ8を指定）、ALLO（ファイルを出力する場合）、TYPE、STRU、MODE、SOCK、そしてAPPEまたはRETRです。</t>
+    </section>
+    <section anchor="appendix-a-the-hasp-spooling-system" numbered="false" removeInRFC="false" toc="include" pn="section-8">
+      <name slugifiedName="name-appendix-a-the-hasp-spooling-system">付録A: HASPスプーリングシステム</name>
+      <t indent="0" pn="section-8-1">HASPは、バッチジョブの処理を助けるためにIBM OS/360と組み合わせて使われる、スプーリング・キューイング・スケジューリングのシステムです。HASPの主な目的は、入出力の待ち時間を最小にし、短いジョブを長いジョブよりも優先して処理対象に選ぶ優先度スケジューリングの方式を提供することで、スループットを高めることです。</t>
+      <t indent="0" pn="section-8-2">HASPの中には、処理のいくつかの段階、つまり機能があります。どの時点でも、あるジョブは、処理のいずれかの段階にある（この場合、ジョブはアクティブであるといいます）か、いずれかの機能による処理を待っている（この場合、ジョブはその機能のためにキューに入っているといいます）かのどちらかです。ある機能で処理されるジョブは、その機能を待っているジョブのキューから、優先度の高い順に選ばれます。ジョブの優先度は、推定CPU時間と出力の量によって決まります。その結果、小さいジョブが大きいジョブよりも優先して処理対象に選ばれ、したがってシステム内で過ごす時間が短くなります。</t>
+      <t indent="0" pn="section-8-3">HASPのリモートユーザーには、仮想オペレーターコンソールが提供されます。リモートユーザーは、このコンソールでHASPのオペレーターコマンドを入力して、システム全般についての情報を表示したり、自分の端末と自分のジョブを制御したりできます。HASPは、ユーザーのコマンドへの応答として、またユーザーに関係する状況が発生したときにそれを知らせるために、ユーザーのコンソールにメッセージを送ります。HASPコマンドの一般的な形式は次のとおりです。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-8-4"><![CDATA[
+   $ <verb> <operand1>,<operand2>,...,<operandn>
+]]></artwork>
+      <t indent="0" pn="section-8-5">ここで</t>
+      <dl newline="false" spacing="normal" indent="3" pn="section-8-6">
+        <dt pn="section-8-6.1">&lt;verb&gt;</dt>
+        <dd pn="section-8-6.2">= 実行する一般的な機能を識別する1文字の動詞</dd>
+        <dt pn="section-8-6.3">&lt;operand&gt;</dt>
+        <dd pn="section-8-6.4">= 表示する対象、または操作の対象となるものの識別子</dd>
+      </dl>
+      <t indent="0" pn="section-8-7">コマンドによって、オペランドは0個以上存在でき、複数使う場合はオペランドをコンマで区切ります。一般に、英字は大文字でも小文字でも入力でき、対になったアポストロフィーの外側のテキストでは、任意の位置に空白を挿入できます。テキストの文字としてのアポストロフィーは、2つ重ねて書かなければなりません。</t>
+      <t indent="0" pn="section-8-8">すべてのHASPコマンドは、1つ以上の応答を引き起こします。多くの場合、"OK"という応答は、コマンドを確認し、要求された動作が行われた、または開始されたことを示すのに使われます。後者の場合、要求が完了したときに情報メッセージが発行されます。</t>
+      <t indent="0" pn="section-8-9">HASPコンソールのメッセージは、すべて'S HH.MM.SS'または'S*HH.MM.SS'というテキストで始まります。ここで、HH.MM.SSは時、分、秒で表した24時間制の時刻です。</t>
+      <t indent="0" pn="section-8-10">多くのコマンドは、応答としてジョブの状態情報を表示します。この標準の応答の形式は次のとおりです。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-8-11"><![CDATA[
+   jobs queued for processing:
+   JOB jjj jobname AW EXEC  class PRIO prio HOLD
+                      PRINT rem             PURGE
+                      PUNCH rem             *DUP*
+                      PURGE
+
+   jobs being processed:
+   JOB jjj jobname EXECUTING class PRIO prio HOLD
+                   ON DEVICE dev             PURGE
+                   IS PURGING
+]]></artwork>
+      <t indent="0" pn="section-8-12">ここで</t>
+      <dl newline="false" spacing="normal" indent="3" pn="section-8-13">
+        <dt pn="section-8-13.1">jjj</dt>
+        <dd pn="section-8-13.2">= HASPが割り当てたジョブ番号</dd>
+        <dt pn="section-8-13.3">jobname</dt>
+        <dd pn="section-8-13.4">= OSのジョブ名</dd>
+        <dt pn="section-8-13.5">AW</dt>
+        <dd pn="section-8-13.6">= 'AWAITING'</dd>
+        <dt pn="section-8-13.7">class</dt>
+        <dd pn="section-8-13.8">= ジョブのジョブクラス</dd>
+        <dt pn="section-8-13.9">prio</dt>
+        <dd pn="section-8-13.10">= ジョブのHASP内部の優先度</dd>
+        <dt pn="section-8-13.11">rem</dt>
+        <dd pn="section-8-13.12">= ジョブが印刷またはパンチのためにキューに入れられているリモート端末の端末番号</dd>
+        <dt pn="section-8-13.13">dev</dt>
+        <dd pn="section-8-13.14">= デバイス名</dd>
+        <dt pn="section-8-13.15">HOLD</dt>
+        <dd pn="section-8-13.16">= ジョブが保留状態にあること、または現在の機能の完了時に保留状態になることを示します</dd>
+        <dt pn="section-8-13.17">PURGE</dt>
+        <dd pn="section-8-13.18">= 現在の機能の完了時にジョブがパージされることを示します</dd>
+        <dt pn="section-8-13.19">*DUP*</dt>
+        <dd pn="section-8-13.20">= 同じジョブ名を持つ別のジョブが完了するまで、ジョブが実行を開始できないことを示します</dd>
+      </dl>
+      <t indent="0" pn="section-8-14">以下は、リモートユーザーが発行できるHASPのオペレーターコマンドの簡単な説明です（より完全な説明についてはNIC #16306を参照してください）。</t>
+      <dl newline="false" spacing="normal" indent="3" pn="section-8-15">
+        <dt pn="section-8-15.1">SDA</dt>
+        <dd pn="section-8-15.2">すべてのアクティブなジョブの状態情報を表示します</dd>
+        <dt pn="section-8-15.3">SDF [,rem]</dt>
+        <dd pn="section-8-15.4">特殊用紙のためにキューに入っているジョブの数を表示します</dd>
+        <dt pn="section-8-15.5">SDN [,queue]</dt>
+        <dd pn="section-8-15.6">キューに入っているすべてのジョブの状態情報を表示します</dd>
+        <dt pn="section-8-15.7">SDQ</dt>
+        <dd pn="section-8-15.8">キューに入っているジョブの数を表示します</dd>
+        <dt pn="section-8-15.9">SCJ jjj</dt>
+        <dd pn="section-8-15.10">ジョブを直ちに削除します</dd>
+        <dt pn="section-8-15.11">SKJ jjj</dt>
+        <dd pn="section-8-15.12">OSのCANCELを発行し、ジョブを直ちに削除します</dd>
+        <dt pn="section-8-15.13">SPJ jjj</dt>
+        <dd pn="section-8-15.14">現在の機能の後でジョブを削除します</dd>
+        <dt pn="section-8-15.15">SDJ jjj</dt>
+        <dd pn="section-8-15.16">ジョブの状態情報を表示します</dd>
+        <dt pn="section-8-15.17">SD'jobname</dt>
+        <dd pn="section-8-15.18">ジョブの状態情報を表示します</dd>
+        <dt pn="section-8-15.19">SB device,pages</dt>
+        <dd pn="section-8-15.20">デバイスをバックスペースします</dd>
+        <dt pn="section-8-15.21">SC device</dt>
+        <dd pn="section-8-15.22">デバイスの現在の機能を削除します</dd>
+        <dt pn="section-8-15.23">SF device,pages</dt>
+        <dd pn="section-8-15.24">デバイスを順方向にスペースします</dd>
+        <dt pn="section-8-15.25">SDP device</dt>
+        <dd pn="section-8-15.26">デバイス上のジョブのジョブ番号を表示します</dd>
+        <dt pn="section-8-15.27">SDI</dt>
+        <dd pn="section-8-15.28">イニシエーターの状態とクラスを表示します</dd>
+        <dt pn="section-8-15.29">SDLINE rem</dt>
+        <dd pn="section-8-15.30">リモート端末の状態を表示します</dd>
+        <dt pn="section-8-15.31">SDRM rem</dt>
+        <dd pn="section-8-15.32">リモート端末の状態を表示します</dd>
+        <dt pn="section-8-15.33">SDU</dt>
+        <dd pn="section-8-15.34">ローカルのユニットレコードデバイスの状態を表示します</dd>
+        <dt pn="section-8-15.35">SDM rem,'message'</dt>
+        <dd pn="section-8-15.36">リモートコンソールにメッセージを表示します</dd>
+      </dl>
+    </section>
+    <section anchor="appendix-b-rjs-reply-id-s" numbered="false" removeInRFC="false" toc="include" pn="section-9">
+      <name slugifiedName="name-appendix-b-rjs-reply-id-s">付録B: RJSの応答ID</name>
+      <t indent="0" pn="section-9-1">以下は、示したコマンドに応答してRJSが生成する応答の応答IDの一覧です。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-9-2"><![CDATA[
+   command             success reply           failure replies
+
+   USER                     330                     501
+
+   PASS                     230                     501,431,505
+
+   ACCT                     200                     501
+
+   BYE                      231                     501
+
+   REINIT                   2O4                     5O1,5O4
+
+   INUSER/INID              200                     501,504
+
+   INPASS                   200                     501,504
+
+   INACCT                   200                     501,504
+
+   OUTUSER                  200                     501,504
+
+   OUTPASS                  200                     501,504
+
+   OUTACCT                  200                     501,504
+
+   INPATH                   200                     501,504
+
+   OUTPATH/OUT              200                     501,504
+
+   INPUT                    260                     501,360,504,505
+
+   CHANGE                   200                     501,464,504
+
+   STATUS (no operand)      100                     501
+
+   STATUS (with operand)    161                     501,464,504
+
+   CANCEL                   262                     501,464,504
+]]></artwork>
+      <t indent="0" pn="section-9-3">考えられる自発的な応答IDは、300、440、441、442、461、466です。</t>
+      <t indent="0" pn="section-9-4">[このRFCは、Mikan Mirkoによって機械可読形式にされ、オンラインRFCアーカイブに登録されました。]</t>
+    </section>
+  </middle>
+  <back>
+  </back>
+</rfc>

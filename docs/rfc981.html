@@ -1,0 +1,1535 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="initial-scale=1.0">
+<title>RFC 981: 実験的な複数経路ルーティングアルゴリズム（日本語訳）</title>
+<link rel="stylesheet" href="xml2rfc-ja.css">
+</head>
+<body>
+<nav id="site-nav"><a href="index.html">RFC日本語訳の一覧</a></nav><div id="external-metadata"><dl id="external-updates">
+<dt>ステータス:</dt>
+<dd>UNKNOWN</dd>
+<dt>発行日:</dt>
+<dd><time datetime="1986-03">1986年3月</time></dd>
+<dt>原文:</dt>
+<dd><a href="https://www.rfc-editor.org/rfc/rfc981.html">RFC 981</a></dd>
+<dt>その他の情報:</dt>
+<dd>
+<a href="https://datatracker.ietf.org/doc/rfc981">Datatracker</a>|<a href="https://www.rfc-editor.org/info/rfc981">Info page</a>
+</dd>
+</dl></div>
+<div class="row">
+<div lang="en" class="col">
+<span></span><h1 id="rfcnum-en">RFC 981</h1>
+<h1 id="title-en">An Experimental Multiple-Path Routing Algorithm</h1>
+</div>
+<div lang="ja" class="col">
+<span></span><h1 id="rfcnum-ja">RFC 981</h1>
+<h1 id="title-ja">実験的な複数経路ルーティングアルゴリズム</h1>
+</div>
+</div>
+<div class="row">
+<div lang="en" class="col"><h2>Abstract</h2></div>
+<div lang="ja" class="col"><h2>概要</h2></div>
+</div>
+<section><div class="row">
+<div lang="en" class="col"><p id="section-abstract-1-en">This document introduces wiretap algorithms, which are a class of
+routing algorithms that compute quasi-optimum routes for stations
+sharing a broadcast channel, but with some stations hidden from
+others. The wiretapper observes the paths (source routes) used by
+other stations sending traffic on the channel and, using a heuristic
+set of factors and weights, constructs speculative paths for its own
+traffic.  A prototype algorithm, called here the Wiretap Algorithm,
+has been designed for the AX.25 packet-radio channel.  Its design is
+similar in many respects to the shortest-path-first (spf) algorithm
+used in the ARPANET and elsewhere, and is in fact a variation in the
+class of algorithms, including the Viterbi Algorithm, that construct
+optimum paths on a graph according to a distance computed as a
+weighted sum of factors assigned to the nodes and edges.</p></div>
+<div lang="ja" class="col"><p id="section-abstract-1-ja">この文書では、ワイヤタップアルゴリズム（wiretap algorithm）を紹介します。これは、ブロードキャストチャネルを共有し、ただし一部のステーションがほかのステーションから隠れているようなステーションのために、準最適な経路を計算するルーティングアルゴリズムの一種です。ワイヤタッパー（wiretapper）は、チャネル上でトラフィックを送信するほかのステーションが使っているパス（ソースルート）を観測し、要因と重みからなるヒューリスティックな集合を使って、自身のトラフィックのための推測的なパスを構築します。ここでワイヤタップアルゴリズムと呼ぶプロトタイプのアルゴリズムは、AX.25パケット無線チャネル向けに設計されました。その設計は、ARPANETなどで使われている最短パス優先（spf）アルゴリズムと多くの点で似ており、実際には、ノードとエッジに割り当てられた要因の重み付き和として計算される距離に従ってグラフ上の最適なパスを構築する、ビタビアルゴリズムを含むアルゴリズムの一種の変形です。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-abstract-2-en">The Wiretap Algorithm differs from conventional algorithms in that it
+computes not only the primary route (a minimum-distance path), but
+also additional paths ordered by distance, which serve as alternate
+routes should the primary route fail.  This feature is also useful
+for the discovery of new paths not previously observed on the
+channel.</p></div>
+<div lang="ja" class="col"><p id="section-abstract-2-ja">ワイヤタップアルゴリズムが従来のアルゴリズムと異なるのは、主経路（最小距離のパス）だけでなく、距離順に並べた追加のパスも計算する点です。追加のパスは、主経路が失敗した場合の代替経路として役立ちます。この機能は、これまでチャネル上で観測されていなかった新しいパスの発見にも役立ちます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-abstract-3-en">Since the amateur AX.25 packet-radio channel is very active in the
+Washington, DC, area and carries a good deal of traffic under
+punishing conditions, it was considered a sufficiently heroic
+environment for a convincing demonstration of the prototype
+algorithm.  It was implemented as part of an IP/TCP driver for the
+LSI-11 processor running the "fuzzball" operating system.  The driver
+is connected via serial line to a 6809-based TAPR-1 processor running
+the WA8DED firmware, which controls the radio equipmnet in both
+virtual-circuit and datagram modes. The prototype implementation
+provides primary and alternate routes, can route around congested
+areas and can change routes during a connection. This document
+describes the design, implementation and initial testing of the
+algorithm.</p></div>
+<div lang="ja" class="col"><p id="section-abstract-3-ja">アマチュアのAX.25パケット無線チャネルはワシントンDC地域で非常に活発であり、過酷な条件の下で大量のトラフィックを運んでいるため、プロトタイプのアルゴリズムを説得力のある形で実証するのに十分に過酷な環境だと考えられました。このアルゴリズムは、「fuzzball」オペレーティングシステムを実行するLSI-11プロセッサー用のIP/TCPドライバーの一部として実装されました。このドライバーは、シリアル回線を介して、WA8DEDファームウェアを実行する6809ベースのTAPR-1プロセッサーに接続されています。このファームウェアは、仮想回線モードとデータグラムモードの両方で無線機器を制御します。プロトタイプの実装は、主経路と代替経路を提供し、輻輳した地域を迂回してルーティングでき、コネクションの途中で経路を変更できます。この文書では、このアルゴリズムの設計、実装、初期テストについて説明します。</p></div>
+</div></section><section><span id="section-boilerplate.1"></span><span id="status-of-memo-en"></span><span id="status-of-memo-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-status-of-this-memo-en" lang="en">
+<span id="section-boilerplate.1-en"></span><a href="#name-status-of-this-memo-en" class="section-name selfRef">Status of This Memo</a>
+        </h2></div>
+<div lang="ja" class="col"><h2 id="name-status-of-this-memo-ja" lang="ja">
+<span id="section-boilerplate.1-ja"></span><a href="#name-status-of-this-memo-ja" class="section-name selfRef">このメモのステータス</a>
+        </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-boilerplate.1.1-en">This RFC describes an experimental, multiple-path routing algorithm
+designed for a packet-radio broadcast channel and discusses the
+design and testing of a prototype implementation.  It is presented as
+an example of a class of routing algorithms and data-base management
+techniques that may find wider application in the Internet community.
+Of particular interest may be the mechanisms to compute, select and
+rank a potentially large number of speculative routes with respect to
+the limited cumputational resources available.  Discussion and
+suggestions for improvements are welcomed.  Distribution of this memo
+is unlimited.</p></div>
+<div lang="ja" class="col"><p id="section-boilerplate.1.1-ja">このRFCでは、パケット無線のブロードキャストチャネル向けに設計された、実験的な複数経路ルーティングアルゴリズムについて説明し、プロトタイプの実装の設計とテストについて論じます。これは、インターネットコミュニティーでより広く応用されるかもしれない、ルーティングアルゴリズムとデータベース管理技法の一種の例として提示するものです。特に興味深いのは、利用可能な限られた計算資源に照らして、潜在的に多数の推測的な経路を計算し、選択し、順位付けする仕組みかもしれません。議論と改善の提案を歓迎します。このメモの配布に制限はありません。</p></div>
+</div></section><section><span id="section-1"></span><span id="introduction-en"></span><span id="introduction-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-introduction-en" lang="en">
+<a id="section-1-en" href="#section-1-en" class="section-number selfRef">1.</a> <a href="#name-introduction-en" class="section-name selfRef">Introduction</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-introduction-ja" lang="ja">
+<a id="section-1-ja" href="#section-1-ja" class="section-number selfRef">1.</a> <a href="#name-introduction-ja" class="section-name selfRef">はじめに</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-1-1-en">This document describes the design, implementation and initial
+testing of the Wiretap Algorithm, a dynamic routing algorithm for the
+AX.25 packet-radio channel <span>[<a href="#ref-4-en">4</a>]</span>.  The AX.25 channel operates in CSMA
+contention mode at VHF frequencies using AFSK/FM modulation at 1200
+bps. The AX.25 protocol itself is similar to X.25 link-layer protocol
+LAPB, but with an extended frame header consisting of a string of
+radio callsigns representing a path, usually selected by the
+operator, between two end stations, possibly via one or more
+intermediate packet repeaters or digipeaters.  Most stations can
+operate simultaneously as intermediate systems digipeaters) and as
+end systems with respect to the ISO model.</p></div>
+<div lang="ja" class="col"><p id="section-1-1-ja">この文書では、AX.25パケット無線チャネル<span>[<a href="#ref-4-ja">4</a>]</span>のための動的ルーティングアルゴリズムであるワイヤタップアルゴリズムの設計、実装、初期テストについて説明します。AX.25チャネルは、VHF周波数で、1200bpsのAFSK/FM変調を使い、CSMA競合モードで動作します。AX.25プロトコル自体はX.25のリンク層プロトコルLAPBに似ていますが、拡張されたフレームヘッダーを持ちます。このヘッダーは、2つのエンドステーションの間の、場合によっては1つ以上の中間のパケットリピーターすなわちデジピーター（digipeater）を経由するパスを表す無線コールサインの列からなり、パスは通常オペレーターが選択します。ほとんどのステーションは、ISOモデルにおける中間システム（デジピーター）としても、エンドシステムとしても、同時に動作できます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-1-2-en">Wiretap uses passive monitoring of frames transmitted on the channel
+in order to build a dynamic data base which can be used to determine
+optimum routes.  The algorithm operates in real time and generates a
+set of paths ordered by increasing total distance, as determined by a
+shortest-path-first procedure similar to that used now in the ARPANET
+and planned for use in the new Internet gateway system <span>[<a href="#ref-2-en">2</a>]</span>.  The
+implementation provides optimum routes (with respect to the factors
+and weights selected) at initial-connection time for virtual
+circuits, as well as for each datagram transmission.  This document
+is an initial status report and overview of the prototype
+implementation for the LSI-11 processor running the "fuzzball"
+operating system.</p></div>
+<div lang="ja" class="col"><p id="section-1-2-ja">ワイヤタップは、最適な経路を決定するために使える動的なデータベースを構築するために、チャネル上で送信されるフレームの受動的な監視を使います。このアルゴリズムはリアルタイムで動作し、総距離の昇順に並べたパスの集合を生成します。総距離は、現在ARPANETで使われ、新しいインターネットゲートウェイシステムでの使用が計画されているもの<span>[<a href="#ref-2-ja">2</a>]</span>に似た、最短パス優先の手順によって決定します。この実装は、仮想回線の初期コネクション時と、各データグラムの送信時に、（選択した要因と重みに関して）最適な経路を提供します。この文書は、「fuzzball」オペレーティングシステムを実行するLSI-11プロセッサー向けのプロトタイプ実装の、初期の状況報告と概要です。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-1-3-en">The principal advantage in the use of routing algorithms like Wiretap
+is that digipeater paths can be avoided when direct paths are
+available, with digipeaters used only when necessary and also to
+discover hidden stations.  In the present exploratory stage of
+evolution, the scope of Wiretap has been intentionally restricted to
+passive monitoring.  In a later stage the scope may be extended to
+include the use of active probes to discover hidden stations and the
+use of clustering techniques to manage the distribution of large
+quantities of routing information.</p></div>
+<div lang="ja" class="col"><p id="section-1-3-ja">ワイヤタップのようなルーティングアルゴリズムを使う主な利点は、直接のパスが利用できるときにはデジピーターのパスを避け、デジピーターは必要なときと、隠れステーションを発見するときにだけ使えることです。現在の探索的な発展段階では、ワイヤタップの範囲は意図的に受動的な監視に限定しています。後の段階では、隠れステーションを発見するための能動的なプローブの使用や、大量のルーティング情報の配布を管理するためのクラスタリング技法の使用を含むよう、範囲を広げるかもしれません。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-1-4-en">The AX.25 channel interface is the 6809-based TAPR-1 processor
+running the WA8DED firmware (version 1.0) and connected to the LSI-11
+by a 4800-bps serial line.  The WA8DED firmware produces as an option
+a monitor report for each received frame of a selected type,
+including U, I and S frames.  Wiretap processes each of these to
+extract routing information and (optionally) saves them in the system
+log file. Following is a typical report:</p></div>
+<div lang="ja" class="col"><p id="section-1-4-ja">AX.25チャネルのインターフェイスは、WA8DEDファームウェア（バージョン1.0）を実行し、4800bpsのシリアル回線でLSI-11に接続された、6809ベースのTAPR-1プロセッサーです。WA8DEDファームウェアは、オプションとして、U、I、Sフレームを含む、選択した種類の受信フレームごとにモニターレポートを生成します。ワイヤタップは、これらのそれぞれを処理してルーティング情報を抽出し、（オプションで）システムのログファイルに保存します。典型的なレポートを次に示します。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><div lang="" id="section-1-5-en"><pre tabindex="0" role="region" aria-label="Figure">
+fm KS3Q to W4CQI via WB4JFI-5* WB4APR-6 ctl I11 pid F0
+</pre></div></div>
+<div lang="ja" class="col"><div lang="" id="section-1-5-ja"><pre tabindex="0" role="region" aria-label="図">
+fm KS3Q to W4CQI via WB4JFI-5* WB4APR-6 ctl I11 pid F0
+</pre></div></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-1-6-en">The originating station is KS3Q and the destination is W4CQI.  The
+frame has been digipeated first by WB4JFI-5 and then WB4APR-6, is an
+I frame (sequence numbers follow the I indicator) and has protocol
+identifier F0 (hex).  The asterisk "*" indicates the report was
+received from that station.  If no asterisk appears, the report was
+received from the originator.</p></div>
+<div lang="ja" class="col"><p id="section-1-6-ja">発信ステーションはKS3Qで、宛先はW4CQIです。このフレームは、まずWB4JFI-5によって、次にWB4APR-6によってデジピートされており、Iフレームであり（シーケンス番号がIの表示に続きます）、プロトコル識別子F0（16進）を持ちます。アスタリスク「*」は、そのステーションからレポートを受信したことを示します。アスタリスクがない場合は、発信元からレポートを受信しています。</p></div>
+</div></section><section><span id="section-2"></span><span id="design-principles-en"></span><span id="design-principles-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-design-principles-en" lang="en">
+<a id="section-2-en" href="#section-2-en" class="section-number selfRef">2.</a> <a href="#name-design-principles-en" class="section-name selfRef">Design Principles</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-design-principles-ja" lang="ja">
+<a id="section-2-ja" href="#section-2-ja" class="section-number selfRef">2.</a> <a href="#name-design-principles-ja" class="section-name selfRef">設計原理</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-2-1-en">A path is a concatenation of directed links originating at one
+station, extending through one or more digipeaters and terminating at
+another station.  Each link is characterized by a set of factors such
+as cost, delay or throughput that can be computed or estimated.
+Wiretap computes several intrinsic factors for each link and updates
+the routing data base, consisting of node and link tables.  The
+weighted sum of these factors for each link is the distance of that
+link, while the sum of the distances for each link in the path is the
+distance of that path.</p></div>
+<div lang="ja" class="col"><p id="section-2-1-ja">パスとは、あるステーションを起点とし、1つ以上のデジピーターを経由して、別のステーションで終わる、有向リンクの連結です。各リンクは、計算または推定できる、コスト、遅延、スループットなどの要因の集合によって特徴付けられます。ワイヤタップは、各リンクについていくつかの固有の要因を計算し、ノードテーブルとリンクテーブルからなるルーティングデータベースを更新します。各リンクについてのこれらの要因の重み付き和がそのリンクの距離であり、パス内の各リンクの距離の和がそのパスの距離です。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-2-2-en">It is the intent of the Wiretap design that the distance of a link
+reflect the a-priori probability that a packet will successfully
+negotiate that link relative to the other choices possible at the
+sending node.  Thus, the probability of a non-looping path is the
+product of the probabilities of its links.  Following the technique
+of Viterbi <span>[<a href="#ref-1-en">1</a>]</span>, it is convenient to represent distance as a
+logarithmic transformation of probability, which then becomes a
+metric.  However, in the following the underlying probabilities are
+not considered directly, since the distances are estimated on a
+heuristic basis.</p></div>
+<div lang="ja" class="col"><p id="section-2-2-ja">ワイヤタップの設計の意図は、リンクの距離が、送信ノードで可能なほかの選択肢と比べて、パケットがそのリンクを首尾よく通過する事前確率を反映することです。したがって、ループしないパスの確率は、そのリンクの確率の積になります。ビタビの技法<span>[<a href="#ref-1-ja">1</a>]</span>に従い、距離を確率の対数変換として表すと都合がよく、そうすると距離は計量（metric）になります。ただし、以下では、距離はヒューリスティックに基づいて推定するため、もとになる確率を直接は考慮しません。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-2-3-en">Wiretap incorporates an algorithm which constructs a set of paths,
+ordered by distance, between given end stations according to the
+factors and weights contained in the routing data base.  Such paths
+can be considered optimum routes between these stations with respect
+to the given assignment of factors and weights.  In the prototype
+implementation one of the end stations must be the Wiretap station
+itself;  however, in principle, the Wiretap station can generate
+routes for other stations subject to the applicability of the
+information in its data base.</p></div>
+<div lang="ja" class="col"><p id="section-2-3-ja">ワイヤタップには、ルーティングデータベースに含まれる要因と重みに従って、与えられたエンドステーション間の、距離順に並べたパスの集合を構築するアルゴリズムが組み込まれています。そのようなパスは、要因と重みの与えられた割り当てに関して、それらのステーション間の最適な経路と考えることができます。プロトタイプの実装では、エンドステーションの一方はワイヤタップステーション自身でなければなりません。ただし、原理的には、ワイヤタップステーションは、自身のデータベース内の情報が適用できる限り、ほかのステーションのための経路を生成できます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-2-4-en">Note that Wiretap in effect constructs minimum-distance paths in the
+direction from the destination station to the Wiretap station and,
+based on that information, then computes the optimum reciprocal
+routes from the Wiretap station to the destination station.  The
+expectation is that the destination station also runs its own routing
+algorithm, which then computes its own optimum reciprocal routes
+(i.e.  the optimum direct routes from the Wiretap station).  However,
+the routing data bases at the two stations may diverge due to
+congestion or hidden stations, so that the computed routes may not
+coincide.</p></div>
+<div lang="ja" class="col"><p id="section-2-4-ja">ワイヤタップは事実上、宛先ステーションからワイヤタップステーションへの方向に最小距離のパスを構築し、その情報に基づいて、ワイヤタップステーションから宛先ステーションへの最適な逆方向の経路を計算することに注意してください。宛先ステーションも独自のルーティングアルゴリズムを実行し、それが独自の最適な逆方向の経路（すなわち、ワイヤタップステーションからの最適な順方向の経路）を計算することが期待されます。ただし、2つのステーションのルーティングデータベースは、輻輳や隠れステーションのために食い違うことがあり、そのため計算された経路が一致しないことがあります。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-2-5-en">In principle, Wiretap-computed routes can be fine-tuned using
+information provided not only by its directly communicating stations
+but others that may hear them as well.  The most interesting scenario
+would be for all stations to exchange Wiretap information using a
+suitable distributed protocol, but this is at the moment beyond the
+scope of the prototype implementation.  Nevertheless, suboptimum but
+useful paths can be obtained in the traditional and simple way with
+one station using a Wiretap-computed route and the other its
+reciprocal, as determined from the received frame header.  Thus,
+Wiretap is compatible with existing channel procedures and protocols.</p></div>
+<div lang="ja" class="col"><p id="section-2-5-ja">原理的には、ワイヤタップが計算した経路は、直接通信しているステーションだけでなく、それらを聞くことのできるほかのステーションが提供する情報も使って微調整できます。最も興味深いシナリオは、すべてのステーションが適切な分散プロトコルを使ってワイヤタップの情報を交換することですが、これは現時点ではプロトタイプ実装の範囲を超えています。それでも、一方のステーションがワイヤタップの計算した経路を使い、もう一方が受信したフレームヘッダーから決定したその逆の経路を使うという、従来どおりの単純な方法で、準最適ではあるが有用なパスを得られます。したがって、ワイヤタップは既存のチャネルの手順やプロトコルと互換性があります。</p></div>
+</div></section><section><span id="section-3"></span><span id="implementation-overview-en"></span><span id="implementation-overview-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-implementation-overview-en" lang="en">
+<a id="section-3-en" href="#section-3-en" class="section-number selfRef">3.</a> <a href="#name-implementation-overview-en" class="section-name selfRef">Implementation Overview</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-implementation-overview-ja" lang="ja">
+<a id="section-3-ja" href="#section-3-ja" class="section-number selfRef">3.</a> <a href="#name-implementation-overview-ja" class="section-name selfRef">実装の概要</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3-1-en">The prototype Wiretap implementation for the LSI-11 includes two
+routines, the wiretap routine, which extracts information from
+received monitor headers and builds the routing data base, and the
+routing routine, which calculates paths using the information in the
+data base. The data base consists of three tables, the channel table,
+node table and link table.  The channel table includes an entry for
+each channel (virtual circuit) supported by the TAPR-1 processor
+running the WA8DED firmware, five in the present configuration.  The
+structure and use of this table are only incidental to the algorithm
+and will not be discussed further.</p></div>
+<div lang="ja" class="col"><p id="section-3-1-ja">LSI-11向けのプロトタイプのワイヤタップ実装には、2つのルーチンがあります。受信したモニターヘッダーから情報を抽出してルーティングデータベースを構築するワイヤタップルーチンと、データベース内の情報を使ってパスを計算するルーティングルーチンです。データベースは、チャネルテーブル、ノードテーブル、リンクテーブルの3つのテーブルからなります。チャネルテーブルには、WA8DEDファームウェアを実行するTAPR-1プロセッサーがサポートするチャネル（仮想回線）ごとのエントリーがあり、現在の構成では5つです。このテーブルの構造と使い方はアルゴリズムにとって付随的なものにすぎないので、これ以上は論じません。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3-2-en">The node table includes an entry for each distinct callsign (which
+may be a collective or beacon identifier) heard on the channel,
+together with node-related routing information, the latest computed
+route and other miscellaneous information.  The table is indexed by
+node ID (NID), which is used in the computed route and in other
+tables instead of the awkward callsign string.  The link table
+contains an entry for each distinct (unordered) node pair observed in
+a monitor header.  Each entry includes the from-NID and to-NID of the
+first instance found, together with link-related routing information
+and other miscellaneous information.  Both tables are dynamically
+managed using a cache algorithm based on a weighted
+least-recently-used replacement mechanism described later.</p></div>
+<div lang="ja" class="col"><p id="section-3-2-ja">ノードテーブルには、チャネル上で聞こえた個々のコールサイン（集合的な識別子やビーコンの識別子のこともあります）ごとのエントリーがあり、ノードに関連するルーティング情報、最後に計算された経路、その他の雑多な情報を含みます。このテーブルはノードID（NID）でインデックス付けされ、NIDは、計算された経路やほかのテーブルで、扱いにくいコールサイン文字列の代わりに使われます。リンクテーブルには、モニターヘッダー内で観測された個々の（順序なしの）ノードの組ごとのエントリーがあります。各エントリーには、最初に見つかったインスタンスのfrom-NIDとto-NIDが、リンクに関連するルーティング情報とその他の雑多な情報とともに含まれます。どちらのテーブルも、後で説明する、重み付きのLRU（least-recently-used）置換の仕組みに基づくキャッシュアルゴリズムを使って動的に管理されます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3-3-en">The example discussed in Appendix A includes candidate node and link
+tables for illustration.  These tables were constructed in real time
+by the prototype implementation from off-the-air monitor headers
+collected over a typical 24-hour period.  Each node table entry
+requires 26 bytes and each link table entry four bytes.  The maximum
+size of the node table is presently 75 entries, while that of the
+link table is 150 entries.  Once the cache algorithm has stabilized
+for a day or two, it is normal to have about 60 entries in the node
+table and 100 entries in the link table.</p></div>
+<div lang="ja" class="col"><p id="section-3-3-ja">付録Aで論じる例には、説明のための候補のノードテーブルとリンクテーブルが含まれています。これらのテーブルは、典型的な24時間の間に放送から収集したモニターヘッダーをもとに、プロトタイプ実装がリアルタイムで構築したものです。ノードテーブルの各エントリーは26バイト、リンクテーブルの各エントリーは4バイトを必要とします。ノードテーブルの最大サイズは現在75エントリー、リンクテーブルの最大サイズは150エントリーです。キャッシュアルゴリズムが1、2日で安定すると、ノードテーブルに約60エントリー、リンクテーブルに約100エントリーがあるのが普通です。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3-4-en">The node table and link table together contain all the information
+necessary to construct a network graph, as well as calculate paths on
+that graph between any two end stations, not just those involving the
+Wiretap station.  Note, however, that the Wiretap station does not in
+general hear all other stations on the channel, so may choose
+suboptimum routes.  However, in the Washington, DC, area most
+stations use one of several digipeaters, which are in general heard
+reliably by other stations in the area.  Thus, a Wiretap station can
+eventually capture routes to almost all other stations using the
+above tables and the routing algorithm described later.</p></div>
+<div lang="ja" class="col"><p id="section-3-4-ja">ノードテーブルとリンクテーブルを合わせると、ネットワークグラフを構築するのに必要なすべての情報が含まれ、さらに、ワイヤタップステーションが関わるものだけでなく、任意の2つのエンドステーション間のパスをそのグラフ上で計算するのに必要なすべての情報も含まれます。ただし、ワイヤタップステーションは一般にチャネル上のほかのすべてのステーションを聞けるわけではないので、準最適な経路を選ぶことがあることに注意してください。しかし、ワシントンDC地域では、ほとんどのステーションがいくつかのデジピーターのいずれかを使っており、それらのデジピーターは一般にその地域のほかのステーションから確実に聞こえます。したがって、ワイヤタップステーションは、上記のテーブルと後で説明するルーティングアルゴリズムを使って、最終的にはほかのほぼすべてのステーションへの経路を把握できます。</p></div>
+</div></section><section><span id="section-4"></span><span id="the-wiretap-routine-en"></span><span id="the-wiretap-routine-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-the-wiretap-routine-en" lang="en">
+<a id="section-4-en" href="#section-4-en" class="section-number selfRef">4.</a> <a href="#name-the-wiretap-routine-en" class="section-name selfRef">The Wiretap Routine</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-the-wiretap-routine-ja" lang="ja">
+<a id="section-4-ja" href="#section-4-ja" class="section-number selfRef">4.</a> <a href="#name-the-wiretap-routine-ja" class="section-name selfRef">ワイヤタップルーチン</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4-1-en">The wiretap routine is called to process each monitor header.  It
+extracts each callsign from the header in turn and searches the node
+table for corresponding NID, making a new entry and NID if not
+already there.  The result is a string of NIDs, starting at the
+originating station, extending through a maximum of eight digipeaters
+and ending at the destination station.  For each pair of NIDs along
+this string the link table is searched for either the direct link, as
+indicated in the string, or its reciprocal;  that is, the direction
+towards the originator.</p></div>
+<div lang="ja" class="col"><p id="section-4-1-ja">ワイヤタップルーチンは、各モニターヘッダーを処理するために呼び出されます。このルーチンは、ヘッダーから各コールサインを順に抽出し、対応するNIDをノードテーブルから検索し、まだなければ新しいエントリーとNIDを作ります。その結果は、発信ステーションから始まり、最大8つのデジピーターを経由して、宛先ステーションで終わるNIDの列になります。この列に沿ったNIDの各組について、列に示されたとおりの順方向のリンク、またはその逆方向のリンク、すなわち発信元へ向かう方向のリンクをリンクテーブルから検索します。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4-2-en">The operations that occur at this point can be illustrated by the
+following diagram, which represents a monitor header with apparent
+path from station 4 to station 6 via digipeaters 7, 2 and 9 in
+sequence.  It happens the header was heard by the Wiretap station (0)
+from station 2.</p></div>
+<div lang="ja" class="col"><p id="section-4-2-ja">この時点で行われる処理は、次の図で説明できます。この図は、ステーション4からデジピーター7、2、9を順に経由してステーション6へ向かう見かけ上のパスを持つモニターヘッダーを表しています。このヘッダーは、たまたまワイヤタップステーション（0）がステーション2から聞いたものです。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><div lang="" id="section-4-3-en"><pre tabindex="0" role="region" aria-label="Figure">
+     (4)     (7)     (2)     (9)     (6)
+orig o------&gt;o&lt;=====&gt;o------&gt;o------&gt;o dest
+                     |
+                     |
+                     V
+                    (0)
+                  wiretap
+</pre></div></div>
+<div lang="ja" class="col"><div lang="" id="section-4-3-ja"><pre tabindex="0" role="region" aria-label="図">
+     (4)     (7)     (2)     (9)     (6)
+orig o------&gt;o&lt;=====&gt;o------&gt;o------&gt;o dest
+                     |
+                     |
+                     V
+                    (0)
+                  wiretap
+</pre></div></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4-4-en">Presumably, the fact that the header was heard from station 2
+indicates the path from station 4 to station 2 and then to station 0
+is viable, so that each link along this path can be marked "heard" in
+that direction.  However, the viability of the path from station 2 to
+station 6 can only be presumed, unless additional evidence is
+available.  If in fact the header is from an AX.25 I or S frame (but
+not a U frame), an AX.25 virtual circuit has apparently been
+previously established between the end stations and the presumption
+is strengthened.  In this case each link from 4 to 6 is marked
+"synchronized" (but not the link from 2 to 0).</p></div>
+<div lang="ja" class="col"><p id="section-4-4-ja">おそらく、ヘッダーがステーション2から聞こえたという事実は、ステーション4からステーション2へ、そしてステーション0へのパスが実行可能であることを示しているので、このパスに沿った各リンクをその方向について「heard」とマークできます。しかし、ステーション2からステーション6へのパスの実行可能性は、追加の証拠がない限り、推定することしかできません。実際にヘッダーがAX.25のIフレームまたはSフレーム（ただしUフレームではない）からのものであれば、エンドステーション間にAX.25仮想回線が以前に確立されていたと見られ、推定は強まります。この場合、4から6までの各リンクを「synchronized」とマークします（ただし2から0へのリンクはマークしません）。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4-5-en">Not all stations can both originate frames and digipeat them. Station
+4 is observed to originate and station 7 to digipeat, but station 9
+is only a presumptive digipeater and no evidence is available that
+the remaining stations can originate frames.  Thus, the link from
+station 4 to station 7 is marked "source" and from station 7 to
+station 2 is marked "digipeated."</p></div>
+<div lang="ja" class="col"><p id="section-4-5-ja">すべてのステーションがフレームの発信とデジピートの両方をできるわけではありません。ステーション4は発信し、ステーション7はデジピートすることが観測されていますが、ステーション9は推定上のデジピーターにすぎず、残りのステーションがフレームを発信できるという証拠はありません。したがって、ステーション4からステーション7へのリンクは「source」とマークし、ステーション7からステーション2へのリンクは「digipeated」とマークします。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4-6-en">Depending on the presence of congestion and hidden stations, it may
+happen that the reciprocal path in the direction from station 6 to
+station 4 has quite different link characteristics;  therefore, a
+link can be recognized as heard in each direction independently.  In
+the above diagram the link between 2 and 7 has been heard in both
+directions and is marked "reciprocal".  However, there is only one
+synchronized mark, which can be set in either direction.  If a
+particular link is not marked either heard or synchronized, any
+presumption on its viability to carry traffic is highly speculative
+(the traffic is probably a beacon or "CQ").  If later marked
+synchronized the presumption is strengthened and if later marked
+heard in the reciprocal direction the presumption is confirmed.</p></div>
+<div lang="ja" class="col"><p id="section-4-6-ja">輻輳や隠れステーションの存在によっては、ステーション6からステーション4への方向の逆向きのパスがまったく異なるリンク特性を持つことがあります。そのため、リンクは方向ごとに独立して聞こえたと認識できます。上の図では、2と7の間のリンクは両方向で聞こえており、「reciprocal」とマークされます。ただし、synchronizedのマークは1つしかなく、どちらの方向でも設定できます。あるリンクがheardにもsynchronizedにもマークされていない場合、トラフィックを運ぶ実行可能性についての推定はきわめて推測的です（そのトラフィックはおそらくビーコンか「CQ」です）。後でsynchronizedとマークされれば推定は強まり、後で逆方向にheardとマークされれば推定は確認されます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4-7-en">Experience shows that a successful routing algorithm for any
+packet-radio channel must have provisions for congestion avoidance.
+There are two straightforward ways to cope with this.  The first is a
+static measure of node congestion based on the number of links in the
+network graph incident at each node.  This number is computed by the
+wiretap routine and stored in the node table as it adds entries to
+the link table.</p></div>
+<div lang="ja" class="col"><p id="section-4-7-ja">経験によれば、どのようなパケット無線チャネルでも、ルーティングアルゴリズムが成功するには、輻輳回避のための備えが必要です。これに対処する素直な方法が2つあります。1つ目は、ネットワークグラフ内で各ノードに接続しているリンクの数に基づく、ノードの輻輳の静的な尺度です。この数は、ワイヤタップルーチンがリンクテーブルにエントリーを追加する際に計算し、ノードテーブルに格納します。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4-8-en">The second, not yet implemented, is a dynamic measure of node
+congestion which tallies the number of link references during the
+most recent time interval (of specified length).  The current plan
+was suggested by the reachability mechanism used in the ARPANET and
+the Exterior Gateway Protocol <span>[<a href="#ref-3-en">3</a>]</span>.  An eight-bit shift register for
+each node is shifted in the direction from high-order to low-order
+bits, with zero-bits preceeding the high-order bit, at the rate of
+one shift every ten seconds.  If during the preceeding ten-second
+period a header with a path involving that node is found, the
+high-order bit of the register is set to one.  When a path is
+calculated the number of one-bits in the register is totalled and
+used as a measure of dynamic node congestion. Thus, the time interval
+specified is 80 seconds, which is believed appropriate for the AX.25
+channel dynamics.</p></div>
+<div lang="ja" class="col"><p id="section-4-8-ja">2つ目はまだ実装されていませんが、（指定した長さの）直近の時間間隔の間のリンク参照の数を集計する、ノードの輻輳の動的な尺度です。現在の計画は、ARPANETとExterior Gateway Protocol<span>[<a href="#ref-3-ja">3</a>]</span>で使われている到達可能性の仕組みから示唆を得たものです。各ノードの8ビットのシフトレジスターを、上位ビットから下位ビットへの方向に、上位ビットの前に0ビットを入れながら、10秒ごとに1回の割合でシフトします。直前の10秒間に、そのノードが関わるパスを持つヘッダーが見つかった場合、レジスターの最上位ビットを1にセットします。パスを計算するときに、レジスター内の1のビットの数を合計し、ノードの動的な輻輳の尺度として使います。したがって、指定する時間間隔は80秒であり、これはAX.25チャネルの動特性に適切だと考えられます。</p></div>
+</div></section><section><span id="section-5"></span><span id="factor-computations-and-weights-en"></span><span id="factor-computations-and-weights-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-factor-computations-and-weights-en" lang="en">
+<a id="section-5-en" href="#section-5-en" class="section-number selfRef">5.</a> <a href="#name-factor-computations-and-weights-en" class="section-name selfRef">Factor Computations and Weights</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-factor-computations-and-weights-ja" lang="ja">
+<a id="section-5-ja" href="#section-5-ja" class="section-number selfRef">5.</a> <a href="#name-factor-computations-and-weights-ja" class="section-name selfRef">要因の計算と重み</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5-1-en">The data items produced by the wiretap routine are processed to
+produce a set of factors that can be used by the routing routine to
+develop optimum routes.  In order to insure a stable and reliable
+convergence as the routing algorithm constructs and discards
+candidate paths leading to these routes, the factor computations
+should have the following properties:</p></div>
+<div lang="ja" class="col"><p id="section-5-1-ja">ワイヤタップルーチンが生成したデータ項目を処理して、ルーティングルーチンが最適な経路を作り出すのに使える要因の集合を生成します。ルーティングアルゴリズムがそれらの経路につながる候補のパスを構築したり破棄したりする際に、安定した信頼できる収束を確保するため、要因の計算は次の性質を持つべきです。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><ol style="padding-left: 2em" id="section-5-2-en">
+<li id="section-5-2.1-en">All factors should be positive, monotone functions which increase
+in value as system performance degrades from optimum.</li>
+        <li id="section-5-2.2-en">The criteria used to estimate link factors should be symmetric;
+that is, their values should not depend on the particular
+direction the link is used.</li>
+        <li id="section-5-2.3-en">The criteria used to estimate node factors should not depend on
+the particular links that traffic enters or leaves the node.</li>
+      </ol></div>
+<div lang="ja" class="col"><ol style="padding-left: 2em" id="section-5-2-ja">
+<li id="section-5-2.1-ja">すべての要因は、システムの性能が最適から劣化するにつれて値が増加する、正の単調関数であるべきです。</li>
+        <li id="section-5-2.2-ja">リンクの要因を推定するのに使う基準は対称であるべきです。すなわち、その値は、リンクを使う特定の方向に依存すべきではありません。</li>
+        <li id="section-5-2.3-ja">ノードの要因を推定するのに使う基準は、トラフィックがノードに入る、またはノードから出る特定のリンクに依存すべきではありません。</li>
+      </ol></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5-3-en">Each factor is associated with a weight assignment which reflects the
+contribution of the factor in the distance calculation, with larger
+weights indicating greater importance.  For comparison with other
+common routing algorithms, as well as for effective control of the
+computational resources required, it may be desirable to impose
+additional restrictions on these computations, which may be a topic
+for further study.  Obviously, the success of this routing algorithm
+depends on cleverly (i.e.  experimentally) determined factor
+computations and weight assignments.</p></div>
+<div lang="ja" class="col"><p id="section-5-3-ja">各要因には、距離の計算におけるその要因の寄与を反映する重みの割り当てが関連付けられており、重みが大きいほど重要度が高いことを示します。ほかの一般的なルーティングアルゴリズムとの比較のため、また必要な計算資源を効果的に制御するために、これらの計算に追加の制約を課すことが望ましいかもしれませんが、これは今後の研究課題かもしれません。言うまでもなく、このルーティングアルゴリズムの成否は、巧みに（すなわち実験的に）決定された要因の計算と重みの割り当てにかかっています。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5-4-en">The particular choices used in the prototype implementation should be
+considered educated first guesses that might be changed, perhaps in
+dramatic ways, in later implementations.  Nevertheless, the operation
+of the algorithm in finding optimum routes over all choices in factor
+computations and weights is unchanged.  Recall that the wiretap
+routine generates data items for each node and link heard and saves
+them in the node and link tables.  These items are processed by the
+routing routine to generate the factors shown below in Table 1 and
+Table 2.</p></div>
+<div lang="ja" class="col"><p id="section-5-4-ja">プロトタイプ実装で使われている特定の選択は、知識に基づく最初の推測と考えるべきであり、後の実装で、場合によっては劇的な形で変更されるかもしれません。それでも、要因の計算と重みのあらゆる選択にわたって最適な経路を見つけるアルゴリズムの動作は変わりません。ワイヤタップルーチンは、聞こえた各ノードと各リンクについてデータ項目を生成し、それらをノードテーブルとリンクテーブルに保存することを思い出してください。これらの項目をルーティングルーチンが処理して、以下の表1と表2に示す要因を生成します。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><div lang="" id="section-5-5-en"><pre tabindex="0" role="region" aria-label="Figure">
+Factor  Weight  Name            How Determined
+---------------------------------------------------------------
+f0      30      hop             1 for each link
+f1      50      unverified      1 if not heard either direction
+f2      5       non-reciprocal  1 if not heard both directions
+f3      5       unsynchronized  1 if no I or S frame heard
+</pre></div></div>
+<div lang="ja" class="col"><div lang="" id="section-5-5-ja"><pre tabindex="0" role="region" aria-label="図">
+Factor  Weight  Name            How Determined
+---------------------------------------------------------------
+f0      30      hop             1 for each link
+f1      50      unverified      1 if not heard either direction
+f2      5       non-reciprocal  1 if not heard both directions
+f3      5       unsynchronized  1 if no I or S frame heard
+</pre></div></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5-6-en">Table 1. Link Factors</p></div>
+<div lang="ja" class="col"><p id="section-5-6-ja">表1. リンクの要因</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><div lang="" id="section-5-7-en"><pre tabindex="0" role="region" aria-label="Figure">
+Factor  Weight  Name            How Determined
+---------------------------------------------------------------
+f4      5       complexity      1 for each incident link
+f5      20      digipeated      1 if station does not digipeat
+f6      -       congestion      (see text)
+</pre></div></div>
+<div lang="ja" class="col"><div lang="" id="section-5-7-ja"><pre tabindex="0" role="region" aria-label="図">
+Factor  Weight  Name            How Determined
+---------------------------------------------------------------
+f4      5       complexity      1 for each incident link
+f5      20      digipeated      1 if station does not digipeat
+f6      -       congestion      (see text)
+</pre></div></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5-8-en">Table 2. Node Factors</p></div>
+<div lang="ja" class="col"><p id="section-5-8-ja">表2. ノードの要因</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5-9-en">With regard to link factors, the "hop" factor is assigned as one for
+each link and represents the bias found in other routing algorithms
+of this type.  The intent is that the routing mechanism degenerate to
+minimum-hop in the absence of any other information.  The
+"unverified" factor is assigned as one if the heard bit is not set
+(not heard in either direction), while the "non-reciprocal" factor is
+assigned as one if the reciprocal bit is not set (not heard in both
+directions).  The "unsynchronized" factor is assigned as one if the
+synchronized bit is not set (no I or S frames observed in either
+direction).</p></div>
+<div lang="ja" class="col"><p id="section-5-9-ja">リンクの要因に関しては、「hop」要因は各リンクについて1として割り当てられ、この種のほかのルーティングアルゴリズムに見られるバイアスを表します。その意図は、ほかの情報がない場合には、ルーティングの仕組みが最小ホップに退化することです。「unverified」要因は、heardビットがセットされていない（どちらの方向でも聞こえていない）場合に1として割り当てられ、「non-reciprocal」要因は、reciprocalビットがセットされていない（両方向では聞こえていない）場合に1として割り当てられます。「unsynchronized」要因は、synchronizedビットがセットされていない（どちらの方向でもIフレームやSフレームが観測されていない）場合に1として割り当てられます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5-10-en">With regard to node factors, the "complexity" factor is computed as
+the number of links incident at the node, while the "congestion"
+factor is to be computed as the number of intervals in the eight
+ten-second intervals preceding the time of observation in which a
+frame was transmitted to or through the node.  The "digipeated"
+factor is assigned as one if the node is only a source (i.e.  no
+digipeated frames have been heard from it).  For the purposes of
+path-distance calculations, the node factors are taken as zero for
+the endpoint nodes, since their contribution to any path would be the
+same.</p></div>
+<div lang="ja" class="col"><p id="section-5-10-ja">ノードの要因に関しては、「complexity」要因はそのノードに接続しているリンクの数として計算され、「congestion」要因は、観測時刻に先立つ8つの10秒間隔のうち、そのノードへの、またはそのノードを経由するフレームが送信された間隔の数として計算する予定です。「digipeated」要因は、そのノードが送信元でしかない（すなわち、そのノードからデジピートされたフレームが聞こえたことがない）場合に1として割り当てられます。パスの距離の計算においては、端点のノードのノード要因は0とします。どのパスに対しても、その寄与は同じになるからです。</p></div>
+</div></section><section><span id="section-6"></span><span id="the-routing-routine-en"></span><span id="the-routing-routine-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-the-routing-routine-en" lang="en">
+<a id="section-6-en" href="#section-6-en" class="section-number selfRef">6.</a> <a href="#name-the-routing-routine-en" class="section-name selfRef">The Routing Routine</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-the-routing-routine-ja" lang="ja">
+<a id="section-6-ja" href="#section-6-ja" class="section-number selfRef">6.</a> <a href="#name-the-routing-routine-ja" class="section-name selfRef">ルーティングルーチン</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-6-1-en">The dynamic data base built by the wiretap routine is used by the
+routing routine to compute routes as required.  Ordinarily, this
+needs to be done only when the first frame to a new destination is
+sent and at intervals thereafter, with the intervals perhaps
+modulated by retry count together with congestion thresholds, etc.
+The technique used is a variation of the Viterbi Algorithm <span>[<a href="#ref-1-en">1</a>]</span>, which
+is similar to the the shortest-path-first algorithm used in the
+ARPANET and elsewhere <span>[<a href="#ref-2-en">2</a>]</span>.  It operates by constructing a set of
+candidate paths on the network graph from the destination to the
+source in increasing number of hops. Construction continues until all
+the complete paths satisfying a specified condition are found,
+following which one with minimum distance is selected as the primary
+route and the others ranked as alternate routes.</p></div>
+<div lang="ja" class="col"><p id="section-6-1-ja">ワイヤタップルーチンが構築した動的なデータベースは、必要に応じて経路を計算するためにルーティングルーチンが使います。通常、これは新しい宛先への最初のフレームを送信するときと、その後一定の間隔で行うだけでよく、その間隔は、再試行の回数や輻輳のしきい値などによって調整してもよいでしょう。使用する技法はビタビアルゴリズム<span>[<a href="#ref-1-ja">1</a>]</span>の変形であり、ARPANETなど<span>[<a href="#ref-2-ja">2</a>]</span>で使われている最短パス優先アルゴリズムに似ています。このアルゴリズムは、ネットワークグラフ上で宛先から送信元へ向かって、ホップ数の昇順に候補のパスの集合を構築することによって動作します。構築は、指定した条件を満たす完全なパスがすべて見つかるまで続き、その後、距離が最小のものを主経路として選択し、ほかのものを代替経路として順位付けします。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-6-2-en">There are a number of algorithms to determine the mimimum-distance
+path on a graph between two nodes with given metric.  The prototype
+implementation operates using a dynamic path list of entries derived
+from the link table.  Each list entry includes (a) the NID of the
+current node, (b) a pointer to the preceding node on the path and (c)
+the hop count and (d) distance from the node to the final destination
+node of the path:</p></div>
+<div lang="ja" class="col"><p id="section-6-2-ja">与えられた計量を持つグラフ上で、2つのノード間の最小距離のパスを決定するアルゴリズムは数多くあります。プロトタイプ実装は、リンクテーブルから導出したエントリーからなる動的なパスリストを使って動作します。リストの各エントリーには、(a) 現在のノードのNID、(b) パス上の先行ノードへのポインター、(c) ホップ数、(d) そのノードからパスの最終的な宛先ノードまでの距離が含まれます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><div lang="" id="section-6-3-en"><pre tabindex="0" role="region" aria-label="Figure">
+[ NID, pointer, hop, distance ] .
+</pre></div></div>
+<div lang="ja" class="col"><div lang="" id="section-6-3-ja"><pre tabindex="0" role="region" aria-label="図">
+[ NID, pointer, hop, distance ] .
+</pre></div></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-6-4-en">The algorithm starts with the list containing only the entry [
+dest-NID, 0, 0, 0 ], where dest-NID is the final destination NID, and
+then scans the list starting at this entry.  For each such entry it
+scans the link table for all links with either to-NID or from-NID
+matching NID and for each one found inserts a new entry:</p></div>
+<div lang="ja" class="col"><p id="section-6-4-ja">アルゴリズムは、エントリー[ dest-NID, 0, 0, 0 ]だけを含むリストから始めます。ここでdest-NIDは最終的な宛先のNIDです。そして、このエントリーから始めてリストを走査します。そのような各エントリーについて、to-NIDまたはfrom-NIDのどちらかがNIDと一致するすべてのリンクをリンクテーブルから走査し、見つかったリンクごとに新しいエントリーを挿入します。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><div lang="" id="section-6-5-en"><pre tabindex="0" role="region" aria-label="Figure">
+[ new-NID, new-pointer, hop + 1, distance + weight ] ,
+</pre></div></div>
+<div lang="ja" class="col"><div lang="" id="section-6-5-ja"><pre tabindex="0" role="region" aria-label="図">
+[ new-NID, new-pointer, hop + 1, distance + weight ] ,
+</pre></div></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-6-6-en">where the new-NID is the to-NID of the link if its from-NID matches
+the old NID and the from-NID of the link otherwise.  The new-pointer
+is set at the address of the old entry and the weight is computed
+from the factors and weights as described previously.  The algorithm
+coontinues to select succeeding entries and scan the link table until
+no further entries remain to be processed, the allocated list area is
+full or the maximum hop count or distance are exceeded, as explained
+below.</p></div>
+<div lang="ja" class="col"><p id="section-6-6-ja">ここでnew-NIDは、リンクのfrom-NIDが古いNIDと一致する場合はリンクのto-NIDであり、そうでない場合はリンクのfrom-NIDです。new-pointerは古いエントリーのアドレスに設定され、weightは前述のとおり要因と重みから計算されます。アルゴリズムは、後で説明するように、処理すべきエントリーがなくなるか、割り当てられたリスト領域がいっぱいになるか、最大ホップ数または最大距離を超えるまで、後続のエントリーの選択とリンクテーブルの走査を続けます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-6-7-en">Note that in the Viterbi Algorithm, which operates in a similar
+manner, when paths merge at a single node, all except one of the
+minimum-distance paths (called survivors) are abandonded.  If only
+one of the minimum-distance paths is required, Wiretap does the same;
+however, in the more general case where alternate paths are required,
+all non-looping paths are potential survivors.  In order to prevent a
+size explosion in the list, as well as to suppress loops, new list
+entries with new-NID matching the NID of an existing entry on the
+path to the final destination NID are suppressed and paths with hop
+counts exceeding (currently) eight or distances exceeding 255 are
+abandoned.</p></div>
+<div lang="ja" class="col"><p id="section-6-7-ja">同様の方法で動作するビタビアルゴリズムでは、パスが1つのノードで合流するとき、最小距離のパス（生き残り（survivor）と呼びます）のうち1つを除くすべてが放棄されることに注意してください。最小距離のパスが1つだけ必要な場合は、ワイヤタップも同じことを行います。しかし、代替パスが必要な、より一般的な場合には、ループしないパスはすべて生き残りの候補になります。リストのサイズの爆発を防ぎ、ループを抑止するために、最終的な宛先NIDへのパス上にある既存のエントリーのNIDとnew-NIDが一致する新しいリストエントリーは抑止し、ホップ数が（現在）8を超えるパスや距離が255を超えるパスは放棄します。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-6-8-en">If the Wiretap station NID is found in the from-NID of an entry
+inserted in the list, a complete path has been found.  The algorithm
+remembers the minimum distance and minimum hop count of the complete
+paths found as it proceeds.  When only one of the minimum-distance
+paths (primary route) is required, then for any list entry where the
+distance exceeds the minimum distance or the hop count exceeds the
+maximum hop count (plus one), the path is abandoned and no further
+processing done for it.  When alternate routes are required the
+hop-count test is used, but the minimum-distance test is not.</p></div>
+<div lang="ja" class="col"><p id="section-6-8-ja">リストに挿入されたエントリーのfrom-NIDにワイヤタップステーションのNIDが見つかれば、完全なパスが見つかったことになります。アルゴリズムは、処理を進めながら、見つかった完全なパスの最小距離と最小ホップ数を記憶します。最小距離のパス（主経路）が1つだけ必要な場合は、距離が最小距離を超えるか、ホップ数が最大ホップ数（に1を加えたもの）を超えるリストエントリーについて、そのパスを放棄し、それ以上の処理を行いません。代替経路が必要な場合は、ホップ数のテストは使いますが、最小距離のテストは使いません。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-6-9-en">The above pruning mechanisms are designed so that the the algorithm
+always finds all complete paths with the minimum hop count and the
+minimum hop count (plus one), which are designated the alternate
+routes. The assignment of factor computations and weights is intended
+to favor minimum-hop paths under most conditions, but to allow the
+path length to grow by no more than one additional hop under
+conditions of extreme congestion.  Thus, the minimum-distance path
+(primary route) must be found among the alternate paths, usually, but
+not always, one of the minimum-hop paths.</p></div>
+<div lang="ja" class="col"><p id="section-6-9-ja">上記の枝刈りの仕組みは、アルゴリズムが、最小ホップ数と最小ホップ数（に1を加えたもの）を持つ完全なパスをすべて常に見つけるように設計されており、これらを代替経路とします。要因の計算と重みの割り当ては、ほとんどの条件下で最小ホップのパスを優先しつつ、極端な輻輳の条件下では、パスの長さが追加の1ホップまで伸びることを許すよう意図しています。したがって、最小距離のパス（主経路）は、代替パスの中に見つかるはずであり、常にではありませんが、通常は最小ホップのパスの1つです。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-6-10-en">At the completion of processing the complete paths are ranked first
+by distance, then by the order of the final entry in the list, which
+is in hop-count order by construction, to establish a well-defined
+ordering.  The first of these paths represents the primary route,
+while the remaining represent alternatives should all lower-ranked
+routes fail.</p></div>
+<div lang="ja" class="col"><p id="section-6-10-ja">処理が完了すると、明確な順序を確立するために、完全なパスを、まず距離によって、次にリスト内の最後のエントリーの順序によって順位付けします。リスト内の順序は、構築の仕方からホップ数の順になっています。これらのパスの最初のものが主経路を表し、残りは、より低い順位の経路がすべて失敗した場合の代替を表します。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-6-11-en">Some idea of the time and space complexity of the routing routine can
+be determined from the observation that the computations for all
+primary and secondary routes of the example in Appendix A with 58
+nodes and 98 links requires a average of about 30 list entries, but
+occasionally overflows the maximum size, currently 100 entries.  Each
+step requires a scan of all the links and a search (for loops) along
+the maximum path length, which in principle can add most of the links
+to the list for each new hop.  Obviously, the resources required can
+escalate dramatically, unless effective pruning techniques such as
+the above are used.</p></div>
+<div lang="ja" class="col"><p id="section-6-11-ja">ルーティングルーチンの時間計算量と空間計算量については、58のノードと98のリンクを持つ付録Aの例のすべての主経路と二次経路の計算に、平均で約30のリストエントリーが必要であるが、ときおり最大サイズ（現在100エントリー）をあふれる、という観察からある程度の見当がつきます。各ステップでは、すべてのリンクの走査と、最大のパス長に沿った（ループの）探索が必要であり、原理的には、新しいホップごとにリンクのほとんどをリストに追加しうるものです。言うまでもなく、上記のような効果的な枝刈りの技法を使わなければ、必要な資源は劇的に増大しかねません。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-6-12-en">The prototype implementation requires 316 milliseconds on an
+LSI-11/73 to calculate the 58 primary routes to all 58 nodes for an
+average of about 5.4 milliseconds per route.  The implementation
+requires 1416 milliseconds to calculate the 201 combined primary and
+alternate routes to all 58 nodes for an average of about 3.4
+milliseconds per route.</p></div>
+<div lang="ja" class="col"><p id="section-6-12-ja">プロトタイプ実装は、LSI-11/73上で、58のノードすべてへの58の主経路を計算するのに316ミリ秒を要し、経路あたり平均約5.4ミリ秒です。58のノードすべてへの主経路と代替経路を合わせた201の経路を計算するのには1416ミリ秒を要し、経路あたり平均約3.4ミリ秒です。</p></div>
+</div></section><section><span id="section-7"></span><span id="data-base-housekeeping-en"></span><span id="data-base-housekeeping-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-data-base-housekeeping-en" lang="en">
+<a id="section-7-en" href="#section-7-en" class="section-number selfRef">7.</a> <a href="#name-data-base-housekeeping-en" class="section-name selfRef">Data Base Housekeeping</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-data-base-housekeeping-ja" lang="ja">
+<a id="section-7-ja" href="#section-7-ja" class="section-number selfRef">7.</a> <a href="#name-data-base-housekeeping-ja" class="section-name selfRef">データベースの維持管理</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-7-1-en">In normal operation Wiretap tends to pick up a good deal of errors
+and random junk, since it can happen that a station may call any
+other station using ad-hoc heuristics and often counterproductive
+strategies. The result is that Wiretap may add speculative and
+erroneous links to the data base.  In practice, this happens
+reasonably often as operators manually try various paths to stations
+that may be shut down, busy or blocked by congestion.  Nevertheless,
+since Wiretap operates entirely by passive monitoring, speculative
+links may represent the principal means for discovery of new paths.</p></div>
+<div lang="ja" class="col"><p id="section-7-1-ja">通常の運用では、ワイヤタップはかなりの量の誤りやランダムながらくたを拾いがちです。あるステーションが、場当たり的なヒューリスティックや、しばしば逆効果となる戦略を使って、ほかの任意のステーションを呼び出すことがあるからです。その結果、ワイヤタップは推測的なリンクや誤ったリンクをデータベースに追加することがあります。実際には、停止中、使用中、または輻輳でふさがっているかもしれないステーションへ、オペレーターが手作業でさまざまなパスを試すので、これはかなり頻繁に起こります。それでも、ワイヤタップは完全に受動的な監視によって動作するので、推測的なリンクが新しいパスを発見する主な手段になることもあります。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-7-2-en">The number of nodes and links, speculative or not, can grow without
+limit as the Wiretap station continues to monitor the channel.  As
+the size of the node table or link table approaches the maximum, a
+garbage-collection procedure is automatically invoked.  The procedure
+used in the prototype implementation was suggested by virtual-memory
+storage-management techniques in which the oldest unreferenced page
+is replaced when a new page frame is required.  Every link table
+entry includes an age field, which is incremented once each minute if
+its value is less than 60, once each hour otherwise and reset to zero
+when the link is found in a monitor header.  When new space is
+required in the link table, the link with the largest product of age
+and distance, as determined by the factor computations and weights,
+is removed first.</p></div>
+<div lang="ja" class="col"><p id="section-7-2-ja">ワイヤタップステーションがチャネルを監視し続けるにつれて、推測的かどうかにかかわらず、ノードとリンクの数は際限なく増えることがあります。ノードテーブルまたはリンクテーブルのサイズが最大に近づくと、ガベージコレクションの手順が自動的に起動されます。プロトタイプ実装で使われている手順は、新しいページフレームが必要になったときに、参照されていない最も古いページを置換する、仮想記憶の記憶管理技法から示唆を得たものです。リンクテーブルのすべてのエントリーにはエージ（age）フィールドがあり、その値が60未満であれば1分ごとに1回、そうでなければ1時間ごとに1回インクリメントされ、そのリンクがモニターヘッダー内に見つかると0にリセットされます。リンクテーブルに新しい領域が必要になると、エージと、要因の計算と重みによって決まる距離との積が最も大きいリンクから先に削除されます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-7-3-en">Every node table entry includes the congestion factor mentioned
+above, which is a count of the number of links (plus one) incident at
+that node.  As links are removed from the link table, these counts
+are decremented.  If the count for some node decrements to one, that
+node is removed.  Thus, if new space is required in the node table,
+links are removed as described above until the required space is
+reclaimed.</p></div>
+<div lang="ja" class="col"><p id="section-7-3-ja">ノードテーブルのすべてのエントリーには、前述の輻輳要因が含まれており、これはそのノードに接続しているリンクの数（に1を加えたもの）のカウントです。リンクテーブルからリンクが削除されるにつれて、これらのカウントはデクリメントされます。あるノードのカウントが1までデクリメントされると、そのノードは削除されます。したがって、ノードテーブルに新しい領域が必要な場合は、必要な領域が回収されるまで、上記のとおりにリンクを削除します。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-7-4-en">In addition to the above, and in order to avoid capture of the tables
+by occasional speculative spasms on one hand and stagnation due to
+excessively stale information on the other, if the age counter
+exceeds a predetermined threshold, currently fifteen minutes for a
+speculative link and 24 hours for other links, the link is removed
+from the data base regardless of distance.  It is expected that these
+procedures will be improved as experience with the implementation
+matures.</p></div>
+<div lang="ja" class="col"><p id="section-7-4-ja">上記に加え、一方では時折の推測的な発作によってテーブルが占有されるのを、他方では過度に古い情報による停滞を避けるために、エージカウンターがあらかじめ決めたしきい値（現在、推測的なリンクについては15分、その他のリンクについては24時間）を超えた場合、そのリンクは距離にかかわらずデータベースから削除されます。これらの手順は、実装の経験が蓄積されるにつれて改善されることが期待されます。</p></div>
+</div></section><section><span id="section-8"></span><span id="summary-and-directions-for-further-development-en"></span><span id="summary-and-directions-for-further-development-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-summary-and-directions-for-further-development-en" lang="en">
+<a id="section-8-en" href="#section-8-en" class="section-number selfRef">8.</a> <a href="#name-summary-and-directions-for-further-development-en" class="section-name selfRef">Summary and Directions for Further Development</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-summary-and-directions-for-further-development-ja" lang="ja">
+<a id="section-8-ja" href="#section-8-ja" class="section-number selfRef">8.</a> <a href="#name-summary-and-directions-for-further-development-ja" class="section-name selfRef">まとめと今後の開発の方向</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-8-1-en">Wiretap represents an initial experiment and evaluation of the
+effectiveness of passive monitoring in the management of the AX.25
+packet-radio channel.  While the results of initial experiments have
+been encouraging, considerable work needs to be done in the
+optimization effectively, some experience needs to be gained in the
+day-to-day operation of the prototype system during which various
+combinations of weight assignments can be tried.</p></div>
+<div lang="ja" class="col"><p id="section-8-1-ja">ワイヤタップは、AX.25パケット無線チャネルの管理における受動的な監視の有効性についての、最初の実験と評価にあたります。初期の実験の結果は有望でしたが、最適化に関してかなりの作業が必要であり、効果的に、さまざまな重みの割り当ての組み合わせを試すことができるプロトタイプシステムの日々の運用で、ある程度の経験を積む必要があります。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-8-2-en">The prototype implementation has been in use for about four months at
+this writing;  however, a number of lessons were quickly learned. The
+implementation includes a finite-state automaton to manage initial
+connection requests, including the capability to retry SABM frames
+along alternate routes computed by Wiretap.  A simple but effective
+heuristic is used to generate speculative paths by artificially
+adding links between the destination station and the Wiretap station
+together with all other stations in the node table identified as
+digipeaters.  The algorithm then operates as described above to
+generate the primary and alternate routes.  An example of this
+technique is given in the Appendix.</p></div>
+<div lang="ja" class="col"><p id="section-8-2-ja">この執筆時点で、プロトタイプ実装は約4か月間使われてきましたが、多くの教訓がすぐに得られました。この実装には、初期コネクションのリクエストを管理するための有限状態オートマトンが含まれており、ワイヤタップが計算した代替経路に沿ってSABMフレームを再試行する機能も含まれています。宛先ステーションとワイヤタップステーションの間、および、ノードテーブル内でデジピーターと識別されたほかのすべてのステーションと宛先ステーションの間に、人為的にリンクを追加することによって推測的なパスを生成するために、単純だが効果的なヒューリスティックが使われています。その後、アルゴリズムは上記のとおりに動作して、主経路と代替経路を生成します。この技法の例を付録に示します。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-8-3-en">This technique works very well, at least in the initial-connection
+phase of virtual-circuit mode, although it requires significant
+computational resources, due to the large number of possible paths
+ranging from reasonable to outrageous.  In the case of datagram mode
+only the primary route is computed.  The heuristic path-abandonment
+strategy outlined above is a critical performance determinant in this
+area.</p></div>
+<div lang="ja" class="col"><p id="section-8-3-ja">この技法は、少なくとも仮想回線モードの初期コネクションの段階ではとてもうまく機能しますが、妥当なものからとんでもないものまで、可能なパスの数が多いため、かなりの計算資源を必要とします。データグラムモードの場合は、主経路だけを計算します。上で概説したヒューリスティックなパス放棄の戦略が、この領域での性能を決める重要な要素です。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-8-4-en">While there is a mechanism for the TAPR-1 processor to notify the
+prototype implementation that a lower-level AX.25 virtual circuit has
+failed, so that an alternate path can be tried, there is no intrinsic
+mechanism to signal the failure of an upper-level TCP connection,
+which uses IP datagrams wrapped in AX.25 I frames (connection mode)
+or UI frames (connectionless mode).  This is a generic problem with
+any end-system protocol where the peers are located physically
+distant from the link-level entities.  Experience indicates the value
+of providing a two-way conduit to share control information between
+protocol layers may be seriously underestimated.</p></div>
+<div lang="ja" class="col"><p id="section-8-4-ja">下位レベルのAX.25仮想回線が失敗したことをTAPR-1プロセッサーがプロトタイプ実装に通知し、代替パスを試せるようにする仕組みはありますが、上位レベルのTCPコネクションの失敗を通知する本来的な仕組みはありません。TCPコネクションは、AX.25のIフレーム（コネクションモード）またはUIフレーム（コネクションレスモード）に包まれたIPデータグラムを使います。これは、ピアがリンクレベルのエンティティーから物理的に離れた場所にある、あらゆるエンドシステムプロトコルに共通の問題です。経験からは、プロトコル層の間で制御情報を共有する双方向の経路を提供することの価値は、大きく過小評価されているかもしれないことがわかります。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-8-5-en">The prototype implementation manages processor and storage demands in
+relatively simple ways, which can result in considerable
+inefficiencies.  It is apparent that in any widely distributed
+version of Wiretap these demands will have to be carefully managed.
+As suggested above, effective provisions to purge old information,
+especially speculative links, are vital, as well as provisions to
+control the intervals between route computations, for instance as a
+function of link state and traffic mode.</p></div>
+<div lang="ja" class="col"><p id="section-8-5-ja">プロトタイプ実装は、プロセッサーと記憶域の需要を比較的単純な方法で管理しており、そのためにかなりの非効率が生じることがあります。ワイヤタップの広く分散したどのような版においても、これらの需要を注意深く管理しなければならないことは明らかです。上で示唆したように、古い情報、特に推測的なリンクを一掃する効果的な備えは不可欠であり、たとえばリンクの状態とトラフィックのモードの関数として、経路計算の間隔を制御する備えも不可欠です。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-8-6-en">The next step in the evolution towards a fully distributed routing
+algorithm is the introduction of active probing techniques.  This
+should considerably improve the capability to discover new paths, as
+well as to fine-tune existing ones.  It should be possible to
+implement an active probing mechanism while maintaining compatibility
+with the passive-only Wiretap, as well as maintaining compatibilty
+with other stations using no routing algorithms at all.  It does seem
+that judicious use of beacons to discover and renew paths in the
+absence of traffic will be required, as well as some kind of
+echo/reply mechanism similar to the ICMP Echo/Reply support required
+of Internet hosts.</p></div>
+<div lang="ja" class="col"><p id="section-8-6-ja">完全に分散したルーティングアルゴリズムへ向けた発展の次のステップは、能動的なプロービングの技法の導入です。これにより、新しいパスを発見する能力と、既存のパスを微調整する能力がかなり向上するはずです。受動的なだけのワイヤタップとの互換性を保ちつつ、またルーティングアルゴリズムをまったく使わないほかのステーションとの互換性も保ちつつ、能動的なプロービングの仕組みを実装できるはずです。トラフィックがないときにパスを発見して更新するためのビーコンの賢明な使用が必要になり、インターネットホストに要求されているICMP Echo/Replyのサポートに似た、何らかのエコー/応答の仕組みも必要になると思われます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-8-7-en">In order to take advantage of the flexibility provided by routing
+algorithms like Wiretap, it will be necessary to revise the AX.25
+specification to include "loose" source routing in addition to the
+present "strict" source routing.  Strict source routing requires
+every forwarding stage (callsign) to be explicitly declared, while
+loose source routing would allow some or all stages to be left to the
+discretion of the local routing agent or digipeater.  One suggestion
+would be to devise a special collective indicator or callsign that
+could signal a Wiretap digipeater to insert the computed route string
+following its callsign in the AX.25 frame header.</p></div>
+<div lang="ja" class="col"><p id="section-8-7-ja">ワイヤタップのようなルーティングアルゴリズムが提供する柔軟性を活用するには、AX.25の仕様を改訂して、現在の「strict」ソースルーティングに加えて「loose」ソースルーティングを含めることが必要になるでしょう。strictソースルーティングでは、すべての転送段（コールサイン）を明示的に宣言する必要がありますが、looseソースルーティングでは、一部またはすべての段を、ローカルのルーティングエージェントやデジピーターの裁量に任せることができます。1つの提案は、ワイヤタップのデジピーターに対して、AX.25のフレームヘッダー内の自身のコールサインの後に計算された経路の文字列を挿入するよう合図できる、特別な集合的な表示またはコールサインを考案することです。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-8-8-en">A particularly difficult area for any routing algorithm is in its
+detection and reponse to congestion.  Some hints on how the existing
+Wiretap mechanism can be improved are indicated in this document.
+Additional work, especially with respect to the hidden-station
+problem, is necessary.  Perhaps the most useful feature of all would
+be a link-quality indication derived from the radio, modem or
+frame-level procedures (checksum failures).  Conceivably, this
+information could be included in beacon messages broadcast
+occasionally by the digipeaters.</p></div>
+<div lang="ja" class="col"><p id="section-8-8-ja">どのようなルーティングアルゴリズムにとっても特に難しい領域は、輻輳の検出と輻輳への対応です。既存のワイヤタップの仕組みをどのように改善できるかについてのいくつかのヒントを、この文書で示しました。特に隠れステーションの問題に関して、さらなる作業が必要です。おそらく何よりも有用な機能は、無線機、モデム、またはフレームレベルの手順（チェックサムの失敗）から導出されるリンク品質の表示でしょう。この情報を、デジピーターがときおりブロードキャストするビーコンメッセージに含めることも考えられます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-8-9-en">It is quite likely that the most effective application of routing
+algorithms in general will be at the local-area digipeater sites.
+One reason for this is that these stations may have off-channel
+trunking facilities that connect different areas and may exchange
+wide-area routing information via these facilities.  The routing
+information collected by the local-area Wiretap stations could then
+be exchanged directly with the wide-area sites.</p></div>
+<div lang="ja" class="col"><p id="section-8-9-ja">一般に、ルーティングアルゴリズムが最も効果的に応用されるのは、ローカルエリアのデジピーターのサイトである可能性がかなり高いです。その理由の1つは、これらのステーションは、異なる地域を接続するチャネル外の中継設備を持っていることがあり、それらの設備を介して広域のルーティング情報を交換できるかもしれないことです。そうすれば、ローカルエリアのワイヤタップステーションが収集したルーティング情報を、広域のサイトと直接交換できます。</p></div>
+</div></section><div class="row">
+<div lang="en" class="col"><section id="references-en"><h2 id="name-references-en" lang="en">
+<span id="section-9-en"></span><a href="#name-references-en" class="section-name selfRef">References</a>
+      </h2>
+<dl class="references">
+<dt id="ref-1-en">[1]</dt>
+<dd class="break">
+<span class="refAuthor">Forney, G.D.</span>, <span></span><span class="refTitle">"The Viterbi Algorithm"</span>, <span class="refContent">Proc IEEE 61, 3, 268-278</span>, <time datetime="1973-03" class="refDate">March 1973</time>
+</dd>
+<dt id="ref-2-en">[2]</dt>
+<dd class="break">
+<span class="refAuthor">McQuillan, J.</span>, <span class="refAuthor">Richer, I.</span>, and <span class="refAuthor">E. Rosen</span>, <span></span><span class="refTitle">"An overview of the new routing algorithm for the ARPANET"</span>, <span class="refContent">Proc.  ACM/IEEE Sixth Data Comm. Symp.</span>, <time datetime="1979-11" class="refDate">November 1979</time>
+</dd>
+<dt id="ref-3-en">[3]</dt>
+<dd class="break">
+<span class="refAuthor">Mills, D.L.</span>, <span></span><span class="refTitle">"Exterior Gateway Protocol Formal Specification"</span>, <span class="refContent">DARPA Network Working Group Report RFC-904, M/A-COM Linkabit</span>, <time datetime="1984-04" class="refDate">April 1984</time>
+</dd>
+<dt id="ref-4-en">[4]</dt>
+<dd class="break">
+<span class="refAuthor">Fox, T.L., Ed.</span>, <span></span><span class="refTitle">"AX.25 amateur packet-radio link-layer protocol, Version 2.0"</span>, <span class="refContent">American Radio Relay League</span>, <time datetime="1984-10" class="refDate">October 1984</time>
+</dd>
+</dl></section></div>
+<div lang="ja" class="col"><section id="references-ja"><h2 id="name-references-ja" lang="ja">
+<span id="section-9-ja"></span><a href="#name-references-ja" class="section-name selfRef">参考文献</a>
+      </h2>
+<dl class="references">
+<dt id="ref-1-ja">[1]</dt>
+<dd class="break">
+<span class="refAuthor">Forney, G.D.</span>, <span></span><span class="refTitle">"The Viterbi Algorithm"</span>, <span class="refContent">Proc IEEE 61, 3, 268-278</span>, <time datetime="1973-03" class="refDate">March 1973</time>
+</dd>
+<dt id="ref-2-ja">[2]</dt>
+<dd class="break">
+<span class="refAuthor">McQuillan, J.</span>, <span class="refAuthor">Richer, I.</span>, and <span class="refAuthor">E. Rosen</span>, <span></span><span class="refTitle">"An overview of the new routing algorithm for the ARPANET"</span>, <span class="refContent">Proc.  ACM/IEEE Sixth Data Comm. Symp.</span>, <time datetime="1979-11" class="refDate">November 1979</time>
+</dd>
+<dt id="ref-3-ja">[3]</dt>
+<dd class="break">
+<span class="refAuthor">Mills, D.L.</span>, <span></span><span class="refTitle">"Exterior Gateway Protocol Formal Specification"</span>, <span class="refContent">DARPA Network Working Group Report RFC-904, M/A-COM Linkabit</span>, <time datetime="1984-04" class="refDate">April 1984</time>
+</dd>
+<dt id="ref-4-ja">[4]</dt>
+<dd class="break">
+<span class="refAuthor">Fox, T.L., Ed.</span>, <span></span><span class="refTitle">"AX.25 amateur packet-radio link-layer protocol, Version 2.0"</span>, <span class="refContent">American Radio Relay League</span>, <time datetime="1984-10" class="refDate">October 1984</time>
+</dd>
+</dl></section></div>
+</div>
+<section><span id="appendix-A"></span><span id="appendix-a-en"></span><span id="appendix-a-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-an-example-en" lang="en">
+<span id="section-appendix.a-en"></span><a id="appendix-A-en" href="#appendix-A-en" class="section-number selfRef">Appendix A.</a> <a href="#name-an-example-en" class="section-name selfRef">An Example</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-an-example-ja" lang="ja">
+<span id="section-appendix.a-ja"></span><a id="appendix-A-ja" href="#appendix-A-ja" class="section-number selfRef">付録A.</a> <a href="#name-an-example-ja" class="section-name selfRef">例</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-appendix.a-1-en">An example will illustrate how Wiretap constructs primary and
+alternate routes given candidate node and link tables.  The candidate
+tables resulted from a scenario monitoring normal traffic on the
+145.01-MHz AX.25 packet-radio channel in the Washington, DC, area
+during a typical 24-hour period.  The node and link tables
+illustrated below give an idea of what the constructed data base
+looks like, as well as provide the basis for the example.</p></div>
+<div lang="ja" class="col"><p id="section-appendix.a-1-ja">例を使って、候補のノードテーブルとリンクテーブルが与えられたときに、ワイヤタップがどのように主経路と代替経路を構築するかを説明します。候補のテーブルは、典型的な24時間の間に、ワシントンDC地域の145.01MHzのAX.25パケット無線チャネル上の通常のトラフィックを監視したシナリオから得られたものです。以下に示すノードテーブルとリンクテーブルは、構築されたデータベースがどのようなものかを示すとともに、例の基礎となります。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-appendix.a-2-en">Figure 1 illustrates a candidate node table showing the node ID
+(NID), callsign and related information for each station.  The Route
+field contains the primary route (minimum-distance path), as a string
+of NIDs from the origination station (NID = 0) to the destination
+station shown, with the exception of the endpoint NIDs.  The absence
+of a route string indicates the station is directly reachable without
+the assistance of a digipeater.  Note that the originating station is
+always the first entry in the node table, in this case W3HCF, and is
+initialized with defaults before the algorithm is started.</p></div>
+<div lang="ja" class="col"><p id="section-appendix.a-2-ja">図1は、各ステーションについて、ノードID（NID）、コールサイン、関連する情報を示す候補のノードテーブルを表しています。Routeフィールドには、主経路（最小距離のパス）が、発信ステーション（NID = 0）から示された宛先ステーションまでのNIDの列として、端点のNIDを除いて含まれています。経路の文字列がない場合は、そのステーションがデジピーターの助けなしに直接到達可能であることを示します。発信ステーション（この場合はW3HCF）は常にノードテーブルの最初のエントリーであり、アルゴリズムを開始する前にデフォルト値で初期化されることに注意してください。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><div lang="" id="section-appendix.a-3-en"><pre tabindex="0" role="region" aria-label="Figure">
+NID Callsign    Flags   Links   Last Rec    Wgt   Route
+-------------------------------------------------------
+0    W3HCF      005     26      15:00:19    255
+1    WB4APR-5   017     18      16:10:38    30
+2    DPTRID     000     3       00:00:00    210   1
+3    W9BVD      005     3       23:24:33    40
+4    W3IWI      015     5       16:15:30    35
+5    WB4JFI-5   017     34      16:15:30    35
+6    W3TMZ      015     2       01:00:49    150   1
+7    WB4APR-6   017     14      14:56:06    35
+8    WB4FQR-4   017     4       06:35:15    40
+9    WD9ARW     015     3       14:56:04    115   11
+
+10   WA4TSC     015     3       15:08:53    115   11
+11   WA4TSC-1   017     9       15:49:15    35
+12   KJ3E       015     4       15:57:26    155   1
+13   WB2RVX     017     3       09:19:46    135   7
+14   AK3P       015     2       12:57:53    185   7 15
+15   AK3P-5     016     4       12:57:53    135   7
+16   KC2TN      017     3       04:01:17    135   7
+17   WA4ZAJ     015     2       21:41:24    240   5
+18   KB3DE      015     3       23:38:16    35
+19   K4CG       015     3       13:29:14    35
+
+20   WB2MNF     015     2       04:01:17    180   7 16
+21   K4NGC      015     3       14:57:44    90    8
+22   K3SLV      005     2       03:40:01    160   1
+23   KA4USE-1   017     6       14:57:44    35
+24   K4AF       005     3       12:46:38    40
+25   WB4UNB     015     2       06:45:09    240   5
+26   PK64       005     3       02:50:54    40
+27   N4JOG-2    015     3       13:24:53    35
+28   KX3C       015     4       02:57:29    35
+29   W3CSG      015     4       06:10:17    115   11
+
+30   WD4SKQ     015     3       16:00:33    35
+31   WA7DPK     015     3       01:28:11    35
+32   N4JGQ      015     3       22:57:50    35
+33   K3AEE      005     3       03:52:43    40
+34   WB3ANQ     015     3       04:01:27    140   7
+35   K2VPR      015     2       12:07:51    240   5
+36   G4MZF      015     3       01:38:30    35
+37   KA3ERW     015     2       03:11:17    155   1
+38   WB3ILO     015     2       02:10:34    140   7
+39   KB3FN-5    016     4       06:10:17    110   11
+
+40   KS3Q       015     5       15:54:57    35
+41   WA3WUL     015     2       03:36:18    135   7
+42   N3EGE      015     3       15:58:01    160   1
+43   N4JMQ      015     2       08:02:58    185   7 13
+44   K3JYD-5    016     5       15:58:01    155   1
+45   KA4TMB     015     3       16:15:23    115   11
+46   KC3Y       015     2       04:14:36    155   1
+47   W4CTT      005     2       12:21:33    245   5
+
+52   K3JYD      015     2       02:16:52    155   1
+54   WA5WTF     015     2       02:01:20    240   5
+55   KA4USE     005     3       23:56:02    105   23
+56   N3BRQ      005     2       02:00:36    40
+57   KC4B       015     2       22:10:37    240   5
+58   WA5ZAI     005     2       12:44:03    40
+59   K4UW       005     2       02:36:05    40
+60   K3RH       015     2       01:20:47    135   7
+61   N4KRR      015     3       10:56:50    35
+62   K4XY       015     2       04:53:16    240   5
+64   WA6YBT     015     2       05:13:07    190   7 15
+</pre></div></div>
+<div lang="ja" class="col"><div lang="" id="section-appendix.a-3-ja"><pre tabindex="0" role="region" aria-label="図">
+NID Callsign    Flags   Links   Last Rec    Wgt   Route
+-------------------------------------------------------
+0    W3HCF      005     26      15:00:19    255
+1    WB4APR-5   017     18      16:10:38    30
+2    DPTRID     000     3       00:00:00    210   1
+3    W9BVD      005     3       23:24:33    40
+4    W3IWI      015     5       16:15:30    35
+5    WB4JFI-5   017     34      16:15:30    35
+6    W3TMZ      015     2       01:00:49    150   1
+7    WB4APR-6   017     14      14:56:06    35
+8    WB4FQR-4   017     4       06:35:15    40
+9    WD9ARW     015     3       14:56:04    115   11
+
+10   WA4TSC     015     3       15:08:53    115   11
+11   WA4TSC-1   017     9       15:49:15    35
+12   KJ3E       015     4       15:57:26    155   1
+13   WB2RVX     017     3       09:19:46    135   7
+14   AK3P       015     2       12:57:53    185   7 15
+15   AK3P-5     016     4       12:57:53    135   7
+16   KC2TN      017     3       04:01:17    135   7
+17   WA4ZAJ     015     2       21:41:24    240   5
+18   KB3DE      015     3       23:38:16    35
+19   K4CG       015     3       13:29:14    35
+
+20   WB2MNF     015     2       04:01:17    180   7 16
+21   K4NGC      015     3       14:57:44    90    8
+22   K3SLV      005     2       03:40:01    160   1
+23   KA4USE-1   017     6       14:57:44    35
+24   K4AF       005     3       12:46:38    40
+25   WB4UNB     015     2       06:45:09    240   5
+26   PK64       005     3       02:50:54    40
+27   N4JOG-2    015     3       13:24:53    35
+28   KX3C       015     4       02:57:29    35
+29   W3CSG      015     4       06:10:17    115   11
+
+30   WD4SKQ     015     3       16:00:33    35
+31   WA7DPK     015     3       01:28:11    35
+32   N4JGQ      015     3       22:57:50    35
+33   K3AEE      005     3       03:52:43    40
+34   WB3ANQ     015     3       04:01:27    140   7
+35   K2VPR      015     2       12:07:51    240   5
+36   G4MZF      015     3       01:38:30    35
+37   KA3ERW     015     2       03:11:17    155   1
+38   WB3ILO     015     2       02:10:34    140   7
+39   KB3FN-5    016     4       06:10:17    110   11
+
+40   KS3Q       015     5       15:54:57    35
+41   WA3WUL     015     2       03:36:18    135   7
+42   N3EGE      015     3       15:58:01    160   1
+43   N4JMQ      015     2       08:02:58    185   7 13
+44   K3JYD-5    016     5       15:58:01    155   1
+45   KA4TMB     015     3       16:15:23    115   11
+46   KC3Y       015     2       04:14:36    155   1
+47   W4CTT      005     2       12:21:33    245   5
+
+52   K3JYD      015     2       02:16:52    155   1
+54   WA5WTF     015     2       02:01:20    240   5
+55   KA4USE     005     3       23:56:02    105   23
+56   N3BRQ      005     2       02:00:36    40
+57   KC4B       015     2       22:10:37    240   5
+58   WA5ZAI     005     2       12:44:03    40
+59   K4UW       005     2       02:36:05    40
+60   K3RH       015     2       01:20:47    135   7
+61   N4KRR      015     3       10:56:50    35
+62   K4XY       015     2       04:53:16    240   5
+64   WA6YBT     015     2       05:13:07    190   7 15
+</pre></div></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-appendix.a-4-en">Figure 1. Candidate Node Table</p></div>
+<div lang="ja" class="col"><p id="section-appendix.a-4-ja">図1. 候補のノードテーブル</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-appendix.a-5-en">In the above table the Dist field shows the total distance of the
+primary route, the Links field shows the complexity factor, which is
+the number of links incident at that node (plus one), and the Last
+Rec field shows the time (UT) the station was last heard, directly or
+indirectly. The Flags field shows, among other things, which stations
+have originated frames and which have digipeated them.  The bits in
+this field, which is in octal format, are interpeted as follows (bit
+0 is the rightmost bit):</p></div>
+<div lang="ja" class="col"><p id="section-appendix.a-5-ja">上の表で、Distフィールドは主経路の総距離を示し、Linksフィールドは複雑さ（complexity）の要因、すなわちそのノードに接続しているリンクの数（に1を加えたもの）を示し、Last Recフィールドは、直接または間接に、そのステーションが最後に聞こえた時刻（UT）を示します。Flagsフィールドは、特に、どのステーションがフレームを発信し、どのステーションがフレームをデジピートしたかを示します。このフィールドは8進形式であり、そのビットは次のように解釈されます（ビット0は最も右のビットです）。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><div lang="" id="section-appendix.a-6-en"><pre tabindex="0" role="region" aria-label="Figure">
+Bit     Function
+--------------------
+0       originating station
+1       digipeater station
+2       station heard (Last Rec column)
+3       station synchronized connection
+</pre></div></div>
+<div lang="ja" class="col"><div lang="" id="section-appendix.a-6-ja"><pre tabindex="0" role="region" aria-label="図">
+Bit     Function
+--------------------
+0       originating station
+1       digipeater station
+2       station heard (Last Rec column)
+3       station synchronized connection
+</pre></div></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-appendix.a-7-en">Among the 58 stations shown in Figure 1 are eleven digipeaters, all
+but three of which also originate traffic.  All but twelve stations
+have either originated or digipeated a synchronized connection and
+only one "station" DPTRID, actually a beacon, has not been heard to
+either originate or digipeat traffic.</p></div>
+<div lang="ja" class="col"><p id="section-appendix.a-7-ja">図1に示す58のステーションの中には11のデジピーターがあり、そのうち3つを除くすべてがトラフィックの発信も行っています。12のステーションを除くすべてが、同期したコネクションを発信またはデジピートしており、実際にはビーコンである1つの「ステーション」DPTRIDだけが、トラフィックを発信もデジピートもしたことが聞こえていません。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-appendix.a-8-en">Figure 2 illustrates a candidate node table of 98 links showing the
+from-NID, to-NID, Flags and Age information for each link as
+collected. The bits in the Flags field, which is in octal format, are
+interpeted as follows (bit 0 is the rightmost bit):</p></div>
+<div lang="ja" class="col"><p id="section-appendix.a-8-ja">図2は、収集された各リンクについて、from-NID、to-NID、Flags、Ageの情報を示す、98のリンクからなる候補のノードテーブルを表しています。Flagsフィールドは8進形式であり、そのビットは次のように解釈されます（ビット0は最も右のビットです）。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><div lang="" id="section-appendix.a-9-en"><pre tabindex="0" role="region" aria-label="Figure">
+Bit     Function
+-------------------
+0       source
+1       digipeated
+2       heard
+3       synchronized
+4       reciprocal
+</pre></div></div>
+<div lang="ja" class="col"><div lang="" id="section-appendix.a-9-ja"><pre tabindex="0" role="region" aria-label="図">
+Bit     Function
+-------------------
+0       source
+1       digipeated
+2       heard
+3       synchronized
+4       reciprocal
+</pre></div></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><div lang="" id="section-appendix.a-10-en"><pre tabindex="0" role="region" aria-label="Figure">
+From    To      Flags   Age            From    To      Flags   Age
+---------------------------            ---------------------------
+5       0       017     0               1       0       037     5
+4       0       015     0               5       4       035     0
+4       1       015     28              7       0       017     60
+9       5       015     60              1       5       006     56
+4       7       015     60              11      0       017     24
+7       15      036     62              7       13      037     60
+12      1       015     71              15      14      035     62
+7       16      037     70              12      5       015     71
+19      0       015     61              16      20      035     70
+5       11      036     60              23      0       017     60
+5       24      035     73              30      0       015     71
+29      11      015     69              5       29      035     73
+8       21      035     67              8       5       017     67
+31      0       015     72              31      5       015     72
+32      0       015     74              32      5       015     69
+40      5       015     17              40      0       015     19
+34      7       015     70              35      5       015     62
+1       40      035     74              38      7       015     71
+5       36      035     72              45      5       015     0
+36      0       015     72              5       30      035     14
+37      1       015     70              44      5       016     14
+12      44      015     17              46      1       015     69
+34      1       015     72              44      1       016     70
+5       23      036     60              9       11      015     79
+10      11      015     60              1       6       035     72
+27      5       015     61              11      1       006     83
+45      11      015     76              52      1       015     71
+
+5       2       000     14              8       0       005     76
+57      5       015     75              17      5       015     75
+3       0       005     74              3       5       005     74
+26      5       005     71              26      0       005     74
+18      5       015     74              18      0       015     74
+55      5       005     73              24      0       005     62
+61      0       015     63              55      23      005     73
+54      5       015     71              61      5       015     63
+59      0       005     71              56      0       005     71
+5       7       006     71              7       60      035     72
+28      0       015     71              62      5       015     69
+1       7       036     70              28      5       015     71
+7       41      035     70              28      1       015     71
+58      0       005     62              1       22      005     70
+33      7       005     70              33      0       005     70
+64      15      015     69              25      5       015     67
+39      10      035     68              11      39      036     68
+43      13      015     65              29      39      015     68
+40      7       015     62              47      5       005     62
+19      23      015     61              27      0       015     61
+42      1       005     23              23      21      035     60
+1       2       000     5               42      44      015     14
+</pre></div></div>
+<div lang="ja" class="col"><div lang="" id="section-appendix.a-10-ja"><pre tabindex="0" role="region" aria-label="図">
+From    To      Flags   Age            From    To      Flags   Age
+---------------------------            ---------------------------
+5       0       017     0               1       0       037     5
+4       0       015     0               5       4       035     0
+4       1       015     28              7       0       017     60
+9       5       015     60              1       5       006     56
+4       7       015     60              11      0       017     24
+7       15      036     62              7       13      037     60
+12      1       015     71              15      14      035     62
+7       16      037     70              12      5       015     71
+19      0       015     61              16      20      035     70
+5       11      036     60              23      0       017     60
+5       24      035     73              30      0       015     71
+29      11      015     69              5       29      035     73
+8       21      035     67              8       5       017     67
+31      0       015     72              31      5       015     72
+32      0       015     74              32      5       015     69
+40      5       015     17              40      0       015     19
+34      7       015     70              35      5       015     62
+1       40      035     74              38      7       015     71
+5       36      035     72              45      5       015     0
+36      0       015     72              5       30      035     14
+37      1       015     70              44      5       016     14
+12      44      015     17              46      1       015     69
+34      1       015     72              44      1       016     70
+5       23      036     60              9       11      015     79
+10      11      015     60              1       6       035     72
+27      5       015     61              11      1       006     83
+45      11      015     76              52      1       015     71
+
+5       2       000     14              8       0       005     76
+57      5       015     75              17      5       015     75
+3       0       005     74              3       5       005     74
+26      5       005     71              26      0       005     74
+18      5       015     74              18      0       015     74
+55      5       005     73              24      0       005     62
+61      0       015     63              55      23      005     73
+54      5       015     71              61      5       015     63
+59      0       005     71              56      0       005     71
+5       7       006     71              7       60      035     72
+28      0       015     71              62      5       015     69
+1       7       036     70              28      5       015     71
+7       41      035     70              28      1       015     71
+58      0       005     62              1       22      005     70
+33      7       005     70              33      0       005     70
+64      15      015     69              25      5       015     67
+39      10      035     68              11      39      036     68
+43      13      015     65              29      39      015     68
+40      7       015     62              47      5       005     62
+19      23      015     61              27      0       015     61
+42      1       005     23              23      21      035     60
+1       2       000     5               42      44      015     14
+</pre></div></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-appendix.a-11-en">Figure 2. Candidate Link Table</p></div>
+<div lang="ja" class="col"><p id="section-appendix.a-11-ja">図2. 候補のリンクテーブル</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-appendix.a-12-en">The following tables illustrate the operation of the routing
+algorithm in several typical scenarios.  Each line in the table
+represents the step where an entry is extracted from the path list
+and new entries are determined.  The "Step" column indexes each step,
+while the "To" column indicates the NID of the station at that step.
+The "Ptr" column is the index of the preceeding step along the path
+to the destination, while the "Hop" and "Dist" columns represent the
+total hop count and computed distance along that path.</p></div>
+<div lang="ja" class="col"><p id="section-appendix.a-12-ja">以下の表は、いくつかの典型的なシナリオにおけるルーティングアルゴリズムの動作を示しています。表の各行は、パスリストからエントリーを取り出し、新しいエントリーを決定するステップを表します。「Step」列は各ステップのインデックスであり、「To」列はそのステップでのステーションのNIDを示します。「Ptr」列は、宛先へのパスに沿った先行するステップのインデックスであり、「Hop」列と「Dist」列は、そのパスに沿った総ホップ数と計算された距離を表します。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-appendix.a-13-en">Following is a fairly typical example where the destination station
+is not directly reachable, but several multiple-hop paths exist via
+various digipeaters.  The algorithm finds four digipeaters:  1, 5, 11
+and 39, all but the last of which are directly reachable from the
+originating station, to generate two routes of two hops and two of
+three hops, as shown below.  Note that only the steps leading to
+complete paths are shown.</p></div>
+<div lang="ja" class="col"><p id="section-appendix.a-13-ja">次に示すのは、宛先ステーションには直接到達できないが、さまざまなデジピーターを経由する複数ホップのパスがいくつか存在する、ごく典型的な例です。アルゴリズムは4つのデジピーター、1、5、11、39を見つけます。最後のもの以外はすべて発信ステーションから直接到達可能であり、以下に示すように、2ホップの経路を2つと、3ホップの経路を2つ生成します。完全なパスにつながるステップだけを示していることに注意してください。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><div lang="" id="section-appendix.a-14-en"><pre tabindex="0" role="region" aria-label="Figure">
+Destination: 29  Station: W3CSG
+Step    NID     Ptr     Hop     Dist    Comments
+-------------------------------------------------------------
+0       29      0       0       0
+1       5       0       1       30
+2       11      0       1       35
+3       39      0       1       35
+4       0       1       2       235     Complete path: 0 5 29
+35      0       2       2       115     Complete path: 0 11 29
+37      9       2       2       115
+38      10      2       2       115
+39      1       2       2       120
+40      45      2       2       115
+41      39      2       2       110
+42      11      3       2       85
+43      10      3       2       85
+46      0       39      3       240     Complete path: 0 1 11 29
+63      0       42      3       165     Complete path: 0 11 39 29
+</pre></div></div>
+<div lang="ja" class="col"><div lang="" id="section-appendix.a-14-ja"><pre tabindex="0" role="region" aria-label="図">
+Destination: 29  Station: W3CSG
+Step    NID     Ptr     Hop     Dist    Comments
+-------------------------------------------------------------
+0       29      0       0       0
+1       5       0       1       30
+2       11      0       1       35
+3       39      0       1       35
+4       0       1       2       235     Complete path: 0 5 29
+35      0       2       2       115     Complete path: 0 11 29
+37      9       2       2       115
+38      10      2       2       115
+39      1       2       2       120
+40      45      2       2       115
+41      39      2       2       110
+42      11      3       2       85
+43      10      3       2       85
+46      0       39      3       240     Complete path: 0 1 11 29
+63      0       42      3       165     Complete path: 0 11 39 29
+</pre></div></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-appendix.a-15-en">The algorithm ranks these routes first by distance and then by order
+in the list, so that the two-hop route at N = 35 would be chosen
+first, followed by the three-hop route at N = 63, the two-hop route
+at N = 4 and, finally the three-hop route at N = 46.  The reason why
+the second choice is a three-hop route and the third a two-hop route
+is because of the extreme congestion at the digipeater station 5,
+which has 34 incident links.</p></div>
+<div lang="ja" class="col"><p id="section-appendix.a-15-ja">アルゴリズムはこれらの経路を、まず距離によって、次にリスト内の順序によって順位付けします。そのため、N = 35の2ホップの経路が最初に選ばれ、次にN = 63の3ホップの経路、N = 4の2ホップの経路、そして最後にN = 46の3ホップの経路が続きます。2番目の選択肢が3ホップの経路で、3番目が2ホップの経路になる理由は、34の接続リンクを持つデジピーターステーション5の極端な輻輳のためです。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-appendix.a-16-en">Following is an example showing how the path-pruning mechanisms
+operate to limit the scope of exploration to those paths most likely
+to lead to useful routes.  The algorithm finds one two-hop route and
+four three-hop routes.  In this example the complete list is shown,
+including all the steps which are abandond for the reasons given.</p></div>
+<div lang="ja" class="col"><p id="section-appendix.a-16-ja">次に示すのは、パスの枝刈りの仕組みが、有用な経路につながる可能性が最も高いパスに探索の範囲を限定するようにどのように動作するかを示す例です。アルゴリズムは、2ホップの経路を1つと、3ホップの経路を4つ見つけます。この例では、示した理由で放棄されるすべてのステップを含めて、完全なリストを示しています。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><div lang="" id="section-appendix.a-17-en"><pre tabindex="0" role="region" aria-label="Figure">
+Destination: 13  Station: WB2RVX
+Step    NID     Ptr     Hop     Dist    Comments
+-------------------------------------------------------------
+0       13      0       0       0
+1       7       0       1       30
+2       43      0       1       35      No path
+3       0       1       2       135     Complete path: 0 7 13
+4       4       1       2       135
+5       15      1       2       130
+6       16      1       2       130
+7       34      1       2       135
+8       38      1       2       135     No path
+9       60      1       2       130     No path
+
+10      5       1       2       140     Max distance 310
+11      1       1       2       130
+12      41      1       2       130     No path
+13      33      1       2       140
+14      40      1       2       135
+15      5       4       3       210     Max distance 380
+16      0       4       3       215     Complete path: 0 4 7 13
+17      1       4       3       215     Max distance 305
+18      14      5       3       180     Max hops 4
+19      64      5       3       185     Max hops 4
+
+20      20      6       3       175     Max hops 4
+21      1       7       3       205     Max distance 295
+22      0       11      3       250     Complete path: 0 1 7 13
+23      4       11      3       255     Max distance 300
+24      12      11      3       255     Max distance 295
+25      40      11      3       250     Max distance 295
+26      37      11      3       255     Max distance 285
+27      46      11      3       255     Max distance 285
+28      44      11      3       255     Max distance 280
+29      34      11      3       255     Max distance 290
+
+30      6       11      3       250     Max distance 280
+31      52      11      3       255     Max distance 285
+32      28      11      3       255     Max distance 295
+33      0       13      3       215     Complete path: 0 33 7 13
+34      0       14      3       215     Complete path: 0 40 7 13
+35      5       14      3       215     Max distance 385
+36      1       14      3       210     Max distance 300
+</pre></div></div>
+<div lang="ja" class="col"><div lang="" id="section-appendix.a-17-ja"><pre tabindex="0" role="region" aria-label="図">
+Destination: 13  Station: WB2RVX
+Step    NID     Ptr     Hop     Dist    Comments
+-------------------------------------------------------------
+0       13      0       0       0
+1       7       0       1       30
+2       43      0       1       35      No path
+3       0       1       2       135     Complete path: 0 7 13
+4       4       1       2       135
+5       15      1       2       130
+6       16      1       2       130
+7       34      1       2       135
+8       38      1       2       135     No path
+9       60      1       2       130     No path
+
+10      5       1       2       140     Max distance 310
+11      1       1       2       130
+12      41      1       2       130     No path
+13      33      1       2       140
+14      40      1       2       135
+15      5       4       3       210     Max distance 380
+16      0       4       3       215     Complete path: 0 4 7 13
+17      1       4       3       215     Max distance 305
+18      14      5       3       180     Max hops 4
+19      64      5       3       185     Max hops 4
+
+20      20      6       3       175     Max hops 4
+21      1       7       3       205     Max distance 295
+22      0       11      3       250     Complete path: 0 1 7 13
+23      4       11      3       255     Max distance 300
+24      12      11      3       255     Max distance 295
+25      40      11      3       250     Max distance 295
+26      37      11      3       255     Max distance 285
+27      46      11      3       255     Max distance 285
+28      44      11      3       255     Max distance 280
+29      34      11      3       255     Max distance 290
+
+30      6       11      3       250     Max distance 280
+31      52      11      3       255     Max distance 285
+32      28      11      3       255     Max distance 295
+33      0       13      3       215     Complete path: 0 33 7 13
+34      0       14      3       215     Complete path: 0 40 7 13
+35      5       14      3       215     Max distance 385
+36      1       14      3       210     Max distance 300
+</pre></div></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-appendix.a-18-en">The steps labelled "No path" are abandonded because no links could be
+found satisfying the constraints:  (a) to-NID or from-NID matching
+the NID of the step, (b) loop-free or (c) total path distance less
+than 256.  The steps labelled "Max distance" are abandonded because
+the total distance, computed as the sum of the Dist value plus the
+weighted node factors, would exceed 256 as shown.  The steps labelled
+"Max hops" are abandonded because the total hop count would exceed
+the minimum hop count (plus one) as shown.</p></div>
+<div lang="ja" class="col"><p id="section-appendix.a-18-ja">「No path」とラベル付けされたステップは、(a) to-NIDまたはfrom-NIDがそのステップのNIDと一致する、(b) ループがない、(c) パスの総距離が256未満である、という制約を満たすリンクが見つからなかったために放棄されたものです。「Max distance」とラベル付けされたステップは、Distの値に重み付きのノード要因を加えた和として計算される総距離が、示したとおり256を超えるために放棄されたものです。「Max hops」とラベル付けされたステップは、総ホップ数が、示したとおり最小ホップ数（に1を加えたもの）を超えるために放棄されたものです。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-appendix.a-19-en">Although this example shows the computations for all alternate
+routes, if only the primary route is required all steps with total
+distance greater than the minimum-distance (135) can be abandonded.
+In this particular case path exploration terminates after only 14
+steps.</p></div>
+<div lang="ja" class="col"><p id="section-appendix.a-19-ja">この例ではすべての代替経路の計算を示していますが、主経路だけが必要な場合は、総距離が最小距離（135）より大きいステップはすべて放棄できます。この特定の場合では、パスの探索はわずか14ステップで終了します。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-appendix.a-20-en">The following example shows a typical scenario involving a previously
+unknown station;  that is, one not already in the data base. Although
+not strictly part of the algorithm itself, the strategy in the
+present system is to generate speculative paths consisting of an
+imputed direct link between the originating station and the
+destination station, together with imputed direct links between each
+digipeater in the data base and the destination station.  The new
+links created will time out according to the cache-management
+mechanism in about fifteen minutes.</p></div>
+<div lang="ja" class="col"><p id="section-appendix.a-20-ja">次の例は、以前は知られていなかったステーション、すなわちまだデータベースにないステーションが関わる典型的なシナリオを示しています。厳密にはアルゴリズム自体の一部ではありませんが、現在のシステムでの戦略は、発信ステーションと宛先ステーションの間の想定上の直接リンクと、データベース内の各デジピーターと宛先ステーションの間の想定上の直接リンクからなる、推測的なパスを生成することです。作成された新しいリンクは、キャッシュ管理の仕組みに従って約15分でタイムアウトします。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-appendix.a-21-en">In the following example the destination station is 74, which results
+in the following additions to the link table:</p></div>
+<div lang="ja" class="col"><p id="section-appendix.a-21-ja">次の例では宛先ステーションは74であり、その結果、リンクテーブルに次のものが追加されます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><div lang="" id="section-appendix.a-22-en"><pre tabindex="0" role="region" aria-label="Figure">
+fm-NID  To-NID  Flags   Node Type
+----------------------------------
+0       74      000     Originator
+1       74      000     Digipeater
+5       74      000     Digipeater
+7       74      000     Digipeater
+8       74      000     Digipeater
+11      74      000     Digipeater
+13      74      000     Digipeater
+15      74      000     Digipeater
+16      74      000     Digipeater
+23      74      000     Digipeater
+39      74      000     Digipeater
+44      74      000     Digipeater
+</pre></div></div>
+<div lang="ja" class="col"><div lang="" id="section-appendix.a-22-ja"><pre tabindex="0" role="region" aria-label="図">
+fm-NID  To-NID  Flags   Node Type
+----------------------------------
+0       74      000     Originator
+1       74      000     Digipeater
+5       74      000     Digipeater
+7       74      000     Digipeater
+8       74      000     Digipeater
+11      74      000     Digipeater
+13      74      000     Digipeater
+15      74      000     Digipeater
+16      74      000     Digipeater
+23      74      000     Digipeater
+39      74      000     Digipeater
+44      74      000     Digipeater
+</pre></div></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-appendix.a-23-en">There are eleven digipeaters involved, not all of which may be used.
+The resulting primary route and five alternate routes are shown
+below.  Note that only five of the eleven digipeaters are used.  The
+remainder were either too far away or too heavily congested.  Note
+that only the list entries leading to complete paths are shown.</p></div>
+<div lang="ja" class="col"><p id="section-appendix.a-23-ja">11のデジピーターが関わっていますが、そのすべてが使われるとは限りません。結果として得られる主経路と5つの代替経路を以下に示します。11のデジピーターのうち5つだけが使われていることに注意してください。残りは、遠すぎるか、輻輳がひどすぎるかのどちらかでした。完全なパスにつながるリストエントリーだけを示していることに注意してください。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><div lang="" id="section-appendix.a-24-en"><pre tabindex="0" role="region" aria-label="Figure">
+Destination: 74  Station: CQ
+Step    NID     Ptr     Hop     Dist    Comments
+-------------------------------------------------------------
+0       74      0       0       0
+1       0       0       1       90      Complete path: 0 74
+2       1       0       1       90
+4       7       0       1       90
+5       8       0       1       90
+6       11      0       1       90
+7       13      0       1       90
+8       15      0       1       90
+9       16      0       1       90
+10      23      0       1       90
+11      39      0       1       90
+12      44      0       1       90
+13      0       2       2       210     Complete path: 0 1 74
+29      0       4       2       195     Complete path: 0 7 74
+44      0       5       2       150     Complete path: 0 8 74
+45      0       6       2       170     Complete path: 0 11 74
+60      0       10      2       155     Complete path: 0 23 74
+</pre></div></div>
+<div lang="ja" class="col"><div lang="" id="section-appendix.a-24-ja"><pre tabindex="0" role="region" aria-label="図">
+Destination: 74  Station: CQ
+Step    NID     Ptr     Hop     Dist    Comments
+-------------------------------------------------------------
+0       74      0       0       0
+1       0       0       1       90      Complete path: 0 74
+2       1       0       1       90
+4       7       0       1       90
+5       8       0       1       90
+6       11      0       1       90
+7       13      0       1       90
+8       15      0       1       90
+9       16      0       1       90
+10      23      0       1       90
+11      39      0       1       90
+12      44      0       1       90
+13      0       2       2       210     Complete path: 0 1 74
+29      0       4       2       195     Complete path: 0 7 74
+44      0       5       2       150     Complete path: 0 8 74
+45      0       6       2       170     Complete path: 0 11 74
+60      0       10      2       155     Complete path: 0 23 74
+</pre></div></div>
+</div></section>
+</body>
+</html>

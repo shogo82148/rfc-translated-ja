@@ -1,0 +1,465 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" number="827" symRefs="true" tocDepth="3" tocInclude="true" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc827" rel="alternate"/>
+  <front>
+    <title>Exterior Gateway Protocol（EGP）</title>
+    <seriesInfo name="RFC" value="827" stream="IETF"/>
+    <author fullname="Eric C. Rosen" initials="E. C." surname="Rosen">
+      <organization showOnFrontPage="true">Bolt Beranek and Newman Inc.</organization>
+      <address/>
+    </author>
+    <date year="1982" month="October"/>
+    <abstract pn="section-abstract">
+      <t indent="0" pn="section-abstract-1">ゲートウェイどうしが互いを信頼しなくてもよいような、ゲートウェイ間の手順の標準を確立することが提案されています。この文書は、その標準の草案（DRAFT）です。ぜひご意見をお寄せください。</t>
+    </abstract>
+  </front>
+  <middle>
+    <section anchor="introduction" numbered="true" removeInRFC="false" toc="include" pn="section-1">
+      <name slugifiedName="name-introduction">はじめに</name>
+      <t indent="0" pn="section-1-1">DARPA Catenetは、ますます多くのネットワーク上のますます多くのホストが参加する、継続的に拡大するシステムになると予想されています。当然、これにはますます多くのゲートウェイが必要になります。これまで、こうした拡大は比較的無秩序な形で行われてきました。既存のゲートウェイとはまったく異なるソフトウェアを含むことも多い新しいゲートウェイが追加され、すぐにGGPプロトコルを介して共通のルーティングアルゴリズムに参加し始めていました。しかし、インターネットがますます大きくなるにつれて、この単純な拡大方法はますます実行しにくくなります。これにはいくつかの理由があります:</t>
+      <ul spacing="normal" bare="false" empty="false" indent="3" pn="section-1-2">
+        <li pn="section-1-2.1">ルーティングアルゴリズムのオーバーヘッドが過大になる。</li>
+        <li pn="section-1-2.2">まったく異なるゲートウェイが単一の共通ルーティングアルゴリズムに次々と参加すると、インターネットを統合された通信システムとみなすことができなくなるため、保守と障害箇所の特定がほぼ不可能になる。</li>
+        <li pn="section-1-2.3">提案される変更はどれも、あまりにも多くの異なる場所で、あまりにも多くの異なる人々によって行われなければならないため、ゲートウェイのソフトウェアとアルゴリズム、特にルーティングアルゴリズムが、硬直的で融通の利かないものになる。</li>
+      </ul>
+      <t indent="0" pn="section-1-3">将来、インターネットは、個別のドメイン、すなわち「自律システム（autonomous system）」の集合へと発展すると予想されています。各自律システムは、比較的均質な1つ以上のゲートウェイの集合から成ります。これらのゲートウェイが互いの間で使用するプロトコル、特にルーティングアルゴリズムは、内部の事柄となり、その特定のドメインまたはシステムの外部のゲートウェイで実装する必要はまったくありません。</t>
+      <t indent="0" pn="section-1-4">最も単純な場合、自律システムは、たとえばローカルネットワークをARPANETに接続する単一のゲートウェイだけで構成されることもあります。このようなゲートウェイは「スタブゲートウェイ（stub gateway）」と呼ばれることがあります。その唯一の目的はローカルネットワークをインターネットの残りの部分に接続することであり、その特定のローカルネットワークを発信元とも宛先ともしないトラフィックの処理に使うことは意図されていないからです。近い将来、私たちはインターネットを自律システムの集合とみなし始めることになります。その1つはARPANETとSATNET上のDARPAゲートウェイから成り、それ以外はローカルネットワークへのスタブゲートウェイから成ります。前者のシステムは、ここでは「コア（core）」システムと呼びますが、後者のシステムによって転送システム、すなわち「長距離（long-haul）」システムとして使われます。</t>
+      <t indent="0" pn="section-1-5">しかし最終的には、インターネットは多数の対等な自律システムから構成されるようになるかもしれません。そのどれもが、（後で説明する一定の制限のもとで）任意のシステムを発信元とし任意のシステムを宛先とするトラフィックの転送媒体として使われる可能性があります。このようなより複雑な構成が実現すると、どれか1つの自律システムを「コア」システムとみなすのは不適切になります。しかし、具体性のため、またExterior Gateway Protocolの初期の実装は「スタブゲートウェイ」をARPANETとSATNET上のDARPAゲートウェイに接続する場合に焦点を当てると予想されるため、例や議論ではしばしば「コア」ゲートウェイという用語を使います。</t>
+      <t indent="0" pn="section-1-6">Exterior Gateway Protocol（EGP）の目的は、1つ以上の自律システムを、ある自律システムを発信元とし、さらに別の自律システムを宛先とするトラフィックの転送媒体として使えるようにしつつ、エンドユーザーにはすべての自律システムを合成したものを、フラットで一様なアドレス空間を持つ単一のインターネットとして見せることです。データグラムがインターネットを通る経路や、データグラムが通過する自律システムの数は、エンドユーザーに対して透過的であるものとします（もちろん、エンドユーザーがIPの「ソースルート」オプションを使う場合を除きます）。</t>
+      <t indent="0" pn="section-1-7">Exterior Gateway Protocolを記述するにあたり、私たちは、特定の自律システムの設計者と実装者に、特にタイマーの値に関して、意図的に大きな裁量を残しました。そうしたのは、ゲートウェイの実装やインターネット環境が異なれば要件や目標もまったく異なることがあり、単一の厳密な実装仕様をすべてに適用することはできないと予想されるためです。しかし、これは、仕様に適合する実装なら「どれでも」うまく動作するという意味ではありませんし、私たちが裁量を残した部分が性能にとって重要でないという意味でもありません。たとえば、あるタイムアウト値がここで規定されていないからといって、どんな値を割り当ててもすべてがうまく動作するという意味ではありません。</t>
+      <t indent="0" pn="section-1-8">自律システムには（現在ネットワーク番号やプロトコル番号が割り当てられているのとほぼ同じ方法で）16ビットの識別番号が割り当てられ、すべてのEGPメッセージのヘッダーには、この番号のための1ワードが含まれます。ゼロはどの自律システムにも割り当てられません。代わりに、このフィールドにゼロがあることは、番号が存在しないことを示します。</t>
+      <t indent="0" pn="section-1-9">あるゲートウェイが別のゲートウェイの「近隣（NEIGHBOR）」であるという概念を導入する必要があります。最も単純で最も一般的な場合には、2つのゲートウェイがそれぞれインターフェイスを持つネットワークが存在すれば、その2つのゲートウェイを「近隣」と呼びます。しかし、次の2つの場合を扱えるように、「近隣」についてもう少し一般的な概念が必要になります:</t>
+      <ol spacing="normal" type="%c)" indent="adaptive" start="1" pn="section-1-10">
+        <li pn="section-1-10.1" derivedCounter="a)">2つのゲートウェイが、（通常の意味での）ネットワークではなく、単純な配線、HDLC回線、またはそれに類する「直接接続」の手段によって直接接続されている場合に、それらを近隣とみなせる。</li>
+        <li pn="section-1-10.2" derivedCounter="b)">2つのゲートウェイが、それらにとって透過的な「インターネット」によって接続されている場合に、それらを近隣とみなせる。つまり、2つのゲートウェイがインターネットによって接続されていても、そのゲートウェイが自身のパケット転送アルゴリズムにおいてそのインターネットの内部構造に関する知識をまったく利用しない限り、それらは近隣であると言えるようにしたいのです。</li>
+      </ol>
+      <t indent="0" pn="section-1-11">これらすべての場合を扱うために、2つのゲートウェイが、内部構造がそれらにとって透過的であるような何らかの通信媒体によって接続されている場合に、それらを「近隣（NEIGHBORS）」と呼ぶことにします。（この近隣の概念についてのより一般的な議論はIEN 184を参照してください。）</t>
+      <t indent="0" pn="section-1-12">2つの近隣が同じ自律システムの一部である場合、それらを「内部近隣（INTERIOR NEIGHBORS）」と呼びます。2つの近隣が同じ自律システムの一部でない場合、それらを「外部近隣（EXTERIOR NEIGHBORS）」と呼びます。あるシステムが別のシステムを転送媒体として使うためには、互いに外部近隣であるゲートウェイどうしが、相手を経由してどのネットワークに到達できるかを知ることができなければなりません。Exterior Gateway Protocolは、この情報を外部近隣間で受け渡すことを可能にします。これはポーリングプロトコルなので、各ゲートウェイがネットワーク到達可能性情報を送受信する頻度を制御でき、各システムが自身のオーバーヘッドを制御できるようにもなります。また、各システムが、他のシステムの障害によって動作を妨げられることのない独立したルーティングアルゴリズムを持てるようにもなります。</t>
+      <t indent="0" pn="section-1-13">そのシステム内のゲートウェイ間でルーティングを行う必要がある自律システムはすべて、独自のルーティングアルゴリズムを実装しなければならないことを、明確に理解しなければなりません。（単一のスタブゲートウェイから成る単純な自律システムには、一般にルーティングアルゴリズムは必要ありません。）Exterior Gateway Protocolはルーティングアルゴリズムでは「ありません」。これは、どのようなルーティングアルゴリズムでも必要になりそうな情報を外部近隣どうしが交換できるようにしますが、ゲートウェイがこの情報をどう扱うべきかは規定「しません」。ある自律システムの内部ルーティングアルゴリズムの「ルーティング更新」は、形式がExterior Gateway Protocolのメッセージと似ていることもあれば、似ていないこともあります。DARPAの「コア」システムのゲートウェイは、当初はルーティングアルゴリズムとしてGGPプロトコル（従来のGateway-Gateway protocol）を使用しますが、これは変更されることがあります。他の自律システムのゲートウェイは、独自のInterior Gateway Protocol（IGP）を使用でき、それは他のどの自律システムのIGPと似ていることも、似ていないこともあります。もちろんGGPを使用してもかまいませんが、他の自律システムのゲートウェイとGGPメッセージを交換することは許されません。</t>
+      <t indent="0" pn="section-1-14">また、Exterior Gateway Protocolは、完全に一般的なエリアルーティングアルゴリズムや階層的ルーティングアルゴリズムへの入力として使えるような情報を提供することを意図したもの「ではない」ことも、明確に理解しなければなりません。これは、閉路のない木構造で接続された自律システムの集合を対象としています。トポロジーに閉路が存在する場合に、ルーティングループを防ぐのに十分な情報を受け渡すことはできません。</t>
+      <t indent="0" pn="section-1-15">Exterior Gateway Protocolには3つの部分があります: (a) 近隣獲得プロトコル（Neighbor Acquisition Protocol）、(b) 近隣到達可能性プロトコル（Neighbor Reachability Protocol）、(c) ネットワーク到達可能性の判定（Network Reachability determination）。EGPが定義するすべてのメッセージは、単一の「ホップ」だけを移動することを意図していることに注意してください。つまり、これらのメッセージはあるゲートウェイを発信元とし、間にあるゲートウェイを介さずに近隣のゲートウェイへ送られます。したがって、生存時間（time-to-live）フィールドはごく小さな値に設定すべきです。自身のメッセージストリーム中に自分宛てでないEGPメッセージを見つけたゲートウェイは、それを破棄してもかまいません。</t>
+    </section>
+    <section anchor="neighbor-acquisition" numbered="true" removeInRFC="false" toc="include" pn="section-2">
+      <name slugifiedName="name-neighbor-acquisition">近隣獲得</name>
+      <t indent="0" pn="section-2-1">外部ゲートウェイから経路情報を得られるようにするには、その前に、そのゲートウェイを直接の近隣として獲得する必要があります。（直接の近隣と間接の近隣の区別は後の節で行います。）2つのゲートウェイが直接の近隣になるためには、それらが上で定義した意味での近隣であり、かつ「近隣獲得プロトコル（NEIGHBOR ACQUISITION PROTOCOL）」を実行しなければなりません。これは単なる標準的な3ウェイハンドシェイクです。</t>
+      <t indent="0" pn="section-2-2">別のゲートウェイとの近隣獲得を開始したいゲートウェイは、そのゲートウェイにNeighbor Acquisition Requestを送信します。このメッセージは、Neighbor Acquisition Replyを受信するまで（妥当な頻度で、たとえば30秒程度に1回）繰り返し送信すべきです。Requestには識別番号が含まれ、これがReplyにコピーされるので、RequestとReplyを対応付けることができます。</t>
+      <t indent="0" pn="section-2-3">Neighbor Acquisition Requestを受信したゲートウェイは、そのRequestの送信元の直接の近隣になりたいかどうかを判断しなければなりません。なりたくない場合は、任意で、Neighbor Acquisition Refusalメッセージで応答してもかまいません。その際、拒否の理由を指定することもできます。そうでない場合は、Neighbor Acquisition Replyメッセージを送信すべきです。また、まだ送信していなければ、Neighbor Acquisition Requestメッセージも送信しなければなりません。</t>
+      <t indent="0" pn="section-2-4">2つのゲートウェイは、それぞれが相手にNeighbor Acquisition Messageを送信し、相手から対応するNeighbor Acquisition Replyを受信した時点で、直接の近隣になります。</t>
+      <t indent="0" pn="section-2-5">対応するものがないReplyやRefusalは、妥当な時間が経過した後に破棄すべきです。ただし、そのような対応するもののないメッセージに関する情報は、診断に役立つことがあります。</t>
+      <t indent="0" pn="section-2-6">すでに直接の近隣であるゲートウェイからのNeighbor Acquisition Messageには、ReplyとNeighbor Acquisition Messageで応答すべきです。</t>
+      <t indent="0" pn="section-2-7">近隣になる見込みのあるゲートウェイからNeighbor Acquisition Replyを受信したものの、その相手からNeighbor Acquisition Messageを受信しないまま一定の時間が経過した場合、近隣獲得プロトコルは未完了とみなされます。その場合は、Neighbor Ceaseメッセージ（後述）を送信すべきです。一方のゲートウェイがまだ他方を近隣として獲得したい場合は、プロトコルを最初からやり直さなければなりません。</t>
+      <t indent="0" pn="section-2-8">ゲートウェイが特定の外部ゲートウェイの近隣であることをやめたい場合は、Neighbor Ceaseメッセージを送信します。Neighbor Ceaseメッセージを受信したゲートウェイは、常にNeighbor Cease Acknowledgmentで応答すべきです。また、そのメッセージの送信者をいかなる形でも近隣として扱うのをやめるべきです。直接の近隣の間ではかなりの量のプロトコルが実行されるので（後述）、あるゲートウェイが他のゲートウェイの直接の近隣である必要がなくなった場合は、その事実をNeighbor Cease Messageで示すのが「礼儀」です。Neighbor Cease Messageは、それに対する確認応答を受信するまで（一定の回数まで）再送すべきです。</t>
+      <t indent="0" pn="section-2-9">Neighbor Ceaseメッセージを受信したら、近隣到達可能性プロトコル（後述）の実行をやめるべきです。</t>
+      <t indent="0" pn="section-2-10">あるゲートウェイが別のゲートウェイの近隣になりたいと最初に判断する方法は規定していないことに注意してください。これは決して自明な問題ではありませんが、External Gateway Protocolの一部ではありません。</t>
+    </section>
+    <section anchor="neighbor-reachability-protocol" numbered="true" removeInRFC="false" toc="include" pn="section-3">
+      <name slugifiedName="name-neighbor-reachability-protocol">近隣到達可能性プロトコル</name>
+      <t indent="0" pn="section-3-1">ゲートウェイにとって、近隣の到達可能性に関するリアルタイムの情報を保持しておくことは重要です。特定の近隣に到達できないと判断したゲートウェイは、そのゲートウェイへのトラフィックの転送をやめるべきです。その判断を行うために、「近隣到達可能性（NEIGHBOR REACHABILITY）」プロトコルが必要になります。EGPプロトコルは、この目的のために2種類のメッセージ、すなわち「Hello」メッセージと「I Heard You」メッセージを提供します。</t>
+      <t indent="0" pn="section-3-2">直接の近隣から「Hello」メッセージを受信したら、その近隣に「I Heard You」を「直ちに」返さなければなりません。「Hello」を受信してから「I Heard You」を返すまでの遅延は、決して数秒を超えるべきではありません。</t>
+      <t indent="0" pn="section-3-3">現時点では、到達可能性の判定アルゴリズムは、個々のゲートウェイの設計者に委ねられています。私たちは次のようなアルゴリズムを念頭に置いています:</t>
+      <t indent="0" pn="section-3-4">到達可能な近隣は、自分が直近n個の「Hello」を送信した間に、返ってきた「I Heard You」がk個未満であった場合に、到達不能と宣言するものとします。到達不能な近隣は、自分が直近m個の「Hello」を送信した間に、少なくともj個の「I Heard You」が返ってきた場合に、到達可能と宣言するものとします。</t>
+      <t indent="0" pn="section-3-5">しかし、「Hello」を送信する頻度や、パラメーターk、n、j、mの値をここで規定することはできません。最良の結果を得るには、これらは近隣の特性と、近隣どうしが共有するネットワークの特性に依存します。このことは、適切なパラメーターを、近隣どうしである2つのゲートウェイの設計者と実装者が共同で決定する必要があるかもしれないことを意味します。近隣と接続しているネットワークの特性を考慮せずに単独でアルゴリズムとパラメーターを選んでも、最適な到達可能性の判定は期待できないでしょう。</t>
+      <t indent="0" pn="section-3-6">「Hello」メッセージと「I Heard You」メッセージには状態（status）フィールドがあり、送信側のゲートウェイはこれを使って、受信側のゲートウェイが到達可能だと考えているかどうかを示します。この情報は診断に役立つことがあります。また、これにより、一方のゲートウェイの到達可能性の判定を他方に依存させることもできます。つまり、実際に「Hello」メッセージを送信する必要があるのは一方のゲートウェイだけで、他方はその「Hello」の状態フィールドに基づいて相手をアップまたはダウンと宣言できます。すなわち、「受動的（passive）」なゲートウェイ（「I Heard You」だけを送信する）は、「能動的（active）」なゲートウェイ（「Hello」だけを送信する）からの「Hello」が、能動的なゲートウェイが受動的なゲートウェイを到達可能と宣言したことを示しているときに、能動的なゲートウェイを到達可能と宣言します。もちろん、これは、どちらの近隣が能動的な側になるかについて事前の合意がある場合にしか機能しません。（この「事前の合意」に達する方法は、Exterior Gateway Protocolの一部ではありません。）</t>
+      <t indent="0" pn="section-3-7">直接の近隣であるゲートウェイは、それを接続しているネットワークが、到達不能であると推測できるような下位レベルのプロトコル情報を提供する場合にも、到達不能と宣言すべきです。したがって、たとえば、ゲートウェイがARPANETから、直接の近隣がダウンしていることを示す1822 Destination Deadメッセージを受信した場合、その近隣を到達不能と宣言すべきです。その近隣は、必要な数のHello/I-Heard-Youパケットが交換されるまで、再び到達可能と宣言すべきではありません。</t>
+      <t indent="0" pn="section-3-8">到達不能になった直接の近隣は、それによって直接の近隣でなくなるわけではありません。その近隣は、近隣獲得プロトコルを再び実行しなくても、再び到達可能と宣言できます。ただし、その近隣が非常に長い時間、たとえば1時間にわたって到達不能のままである場合、ゲートウェイはそれを近隣として扱うのをやめるべきです。つまり、それに対してHelloメッセージを送信するのをやめるべきです。そうなると、それが再び直接の近隣になるには、近隣獲得プロトコルを繰り返す必要があります。</t>
+      <t indent="0" pn="section-3-9">ゲートウェイGからゲートウェイG'への「Hello」メッセージと「I Heard You」メッセージは、GがG'から最も最近受信したNRポーリングメッセージ（後述）の識別番号も運びます。</t>
+      <t indent="0" pn="section-3-10">ゲートウェイGからゲートウェイG'への「Hello」メッセージと「I Heard You」メッセージは、GがG'からのNRメッセージのポーリング（後述）を受け入れる最小の間隔（分単位）も運びます。</t>
+      <t indent="0" pn="section-3-11">直接の近隣以外の送信元からの「Hello」メッセージは、単に無視すべきです。ただし、そのようなメッセージの存在をログに記録すると、有用な診断情報が得られるかもしれません。</t>
+      <t indent="0" pn="section-3-12">ダウンしようとしているゲートウェイ、または特定の近隣と接続しているネットワークへのインターフェイスがダウンしようとしているゲートウェイは、自分に到達できなくなるすべての直接の近隣に、Gateway Going Downメッセージを送信すべきです。そのメッセージは、Gateway Going Down Acknowledgmentを受信するまで（一定の回数まで）再送すべきです。これにより近隣は停止を事前に知ることができ、既存のトラフィックへの影響を最小限に抑えるように備えることができます。</t>
+    </section>
+    <section anchor="network-reachability-nr-message" numbered="true" removeInRFC="false" toc="include" pn="section-4">
+      <name slugifiedName="name-network-reachability-nr-message">ネットワーク到達可能性（NR）メッセージ</name>
+      <t indent="0" pn="section-4-1">用語: ゲートウェイGがネットワークNへのインターフェイスを持っているとします。次の条件が成り立つとき、かつそのときに限り、GはネットワークNに関してネットワークMへの「適切なファーストホップ（APPROPRIATE FIRST HOP）」であると言います（ここでMとNは別個のネットワークです）:</t>
+      <blockquote pn="section-4-2">
+        <t indent="0" pn="section-4-2.1">ネットワークMを宛先とし、ゲートウェイGにそのネットワークNのインターフェイスを通じて到着したトラフィックは、ネットワークNへのインターフェイスを持つ他のゲートウェイを含まない経路で、GによってMへ転送される。</t>
+      </blockquote>
+      <t indent="0" pn="section-4-3">要するに、GがネットワークNに関してネットワークMの適切なファーストホップであるのは、ネットワークMを宛先とするトラフィックをルーティングするための、より良いゲートウェイがネットワークN上に存在しない場合です。最適なルーティングのためには、ネットワークN内のネットワークMを宛先とするトラフィックは、常に適切なファーストホップであるゲートウェイに転送されるべきです。</t>
+      <t indent="0" pn="section-4-4">（ネットワークN上で近隣である）外部近隣GとG'が、互いをリモートネットワークへのトラフィックを転送するパケット交換機として使えるようにするには、それぞれが、相手が適切なファーストホップであるネットワークの一覧を知る必要があります。Exterior Gateway Protocolは、この情報を受け渡すために、Network Reachability Message（NRメッセージ）と呼ばれるメッセージを定義しています。</t>
+      <t indent="0" pn="section-4-5">GをネットワークN上のゲートウェイとします。このとき、GがネットワークNについて送信するNRメッセージには、次の情報が含まれていなければなりません:</t>
+      <blockquote pn="section-4-6">
+        <t indent="0" pn="section-4-6.1">ネットワークNに関してGが適切なファーストホップであるすべてのネットワークの一覧。</t>
+      </blockquote>
+      <t indent="0" pn="section-4-7">G'が外部近隣Gからこの情報を得られれば、その一覧にないネットワークを宛先とするトラフィックはGに転送すべきでないことがわかります。（ただし、その一覧にあるネットワーク宛てのトラフィックはすべてGを経由して転送すべきだと単純に結論づけることはできません。G'には、ネットワークNへの適切なファーストホップである他の近隣もいるかもしれないからです。たとえば、GとG''がそれぞれG'の近隣であり、あるネットワークMから「等距離」にあるかもしれません。その場合は、どちらも適切なファーストホップになりえます。）</t>
+      <t indent="0" pn="section-4-8">NRメッセージには、一覧の各ネットワークについて、Gからそのネットワークまでの「距離」（その定義がゲートウェイGの属する自律システムの設計者に委ねられている何らかのメトリックによるもの）を指定するバイトも含まれます。この情報は、ゲートウェイG'の内部ルーティングアルゴリズムや診断に役立つかもしれません（役立たないかもしれません）。</t>
+      <t indent="0" pn="section-4-9">距離の最大値（255.）は、そのネットワークが到達不能（UNREACHABLE）であることを意味するものとします。それ以外の値はすべて、そのネットワークが到達可能であることを意味するものとします。</t>
+      <t indent="0" pn="section-4-10">あるゲートウェイGからのNRメッセージが、Gからの前回のNRメッセージで言及されていたネットワークNに言及していない場合、NはGから依然として到達可能であるとみなすものとします。しかし、Gからの2つの連続するNRメッセージでNに言及されていない場合は、NはもはやGから到達可能ではないことを意味するものとします。この手順は、もはや到達できないが明示的に到達不能と宣言されることのないネットワークが、タイムアウトして到達可能なネットワークの一覧から削除されるようにするために必要です。</t>
+      <t indent="0" pn="section-4-11">GとG'がネットワークN上の外部近隣である場合に、GがネットワークN上のずっと多くのゲートウェイ近隣を知っており、それらの他の近隣がどのネットワークの適切なファーストホップであるかを知っている、ということはよくあるでしょう。G'はこれらの他の近隣をすべて知っているとは限らないので、Gからこの情報を得られると便利であり、多くの場合より効率的です。そのため、EGPのNRメッセージには、Gが次の情報を指定できるフィールドも含まれています:</t>
+      <ol spacing="normal" type="%c)" indent="adaptive" start="1" pn="section-4-12">
+        <li pn="section-4-12.1" derivedCounter="a)">（ネットワークN上の）Gの近隣（内部と外部の両方）のうち、Gが到達可能であると確実に判断したものすべての一覧。ゲートウェイは、Gがそのゲートウェイとの間で近隣到達可能性プロトコルを実際に実行している場合にのみ、この一覧に含めるべきです。</li>
+        <li pn="section-4-12.2" derivedCounter="b)">それらの各近隣について、その近隣が（ネットワークNに関して）適切なファーストホップであるネットワークの一覧。</li>
+        <li pn="section-4-12.3" derivedCounter="c)">そのような各＜近隣、ネットワーク＞の組について、その近隣からそのネットワークまでの「距離」。</li>
+      </ol>
+      <t indent="0" pn="section-4-13">このように、NRメッセージは、すでに知っている近隣が同じネットワーク上に追加の近隣を持っているかどうかを調べることで、ゲートウェイが新しい近隣を「発見」できるようにする手段を提供します。この情報により、後で定義する「間接近隣（INDIRECT NEIGHBOR）」戦略を実装することも可能になります。</t>
+      <t indent="0" pn="section-4-14">NRメッセージのより正確な記述は次のとおりです。</t>
+      <t indent="0" pn="section-4-15">メッセージのデータ部は、主にデータのブロックで構成されます。各ブロックの先頭にはゲートウェイのアドレスがあり、それはメッセージを送信するゲートウェイのアドレスか、そのゲートウェイの近隣の1つのアドレスです。各ゲートウェイアドレスの後には、そのゲートウェイが適切なファーストホップであるネットワークの一覧と、そのゲートウェイから各ネットワークまでの距離が続きます。</t>
+      <t indent="0" pn="section-4-16">データブロックの一覧の前には、次のものがあります:</t>
+      <ol spacing="normal" type="%c)" indent="adaptive" start="1" pn="section-4-17">
+        <li pn="section-4-17.1" derivedCounter="a)">このメッセージが対象とするネットワークのアドレス。GとG'がネットワークN上の近隣である場合、GからG'へ送られるNRメッセージでは、これはネットワークNのアドレスです。便宜上、このアドレスには4バイトが割り当てられています。末尾の1、2、または3バイトはゼロにすべきです。</li>
+        <li pn="section-4-17.2" derivedCounter="b)">このメッセージにデータブロックが含まれる、Gの内部近隣の数（1バイト）。慣例として、この数にはG自身のデータブロックを含めます。G自身のデータブロックは最初に現れるべきです。</li>
+        <li pn="section-4-17.3" derivedCounter="c)">このメッセージにデータブロックが含まれる、Gの外部近隣の数（1バイト）。</li>
+      </ol>
+      <t indent="0" pn="section-4-18">その後にデータブロック自体が続きます。最初にG自身のブロック、次にGのすべての内部近隣のブロック（あれば）、その次に外部近隣のブロックです。言及されるすべてのゲートウェイは同じネットワーク上にあり、そのネットワークのアドレスはすでに与えられているので、領域を節約するために、ゲートウェイのアドレスはネットワークアドレス部分（1、2、または3バイト）を省いた形で与えられます。</t>
+      <t indent="0" pn="section-4-19">各ブロックには、そのゲートウェイが適切なファーストホップであるネットワークの数を表す1バイトのカウントが含まれます。ネットワークの一覧では、各ネットワークアドレスは、それがクラスA、クラスB、クラスCのどのネットワークであるかに応じて、1、2、または3バイトです。末尾のバイトは使いません。</t>
+      <t indent="0" pn="section-4-20">NRメッセージをフラグメント化する必要が生じることもあります。NRメッセージには、このフラグメントの番号を示すバイト（フラグメントには0から番号が付けられます）と、最後のフラグメントの番号（フラグメントの数ではありません）を含むバイトがあります。フラグメント化を使わない場合、これらのバイトはどちらもゼロでなければなりません。各フラグメントは、完全に自己完結したNRメッセージでなければなりません。つまり、各フラグメントは内部近隣と外部近隣の数で始まり、整数個のゲートウェイデータブロックを持ちます。各フラグメント内のデータブロックの数は、そのフラグメントの先頭にある近隣の数と一致しなければなりません。ただし、送信側のゲートウェイを記述するデータブロックで始めるべきなのは、最初のフラグメントだけです。</t>
+      <t indent="0" pn="section-4-21">この方式により、各フラグメントを独立して処理でき、複雑な再組み立ての仕組みは必要ありません。また、すべてのフラグメントを受信していないメッセージを処理することもできます。ある程度の時間が経過し、ポーリングを何回か再送した後でも、すべてのフラグメントを受信していない場合は、存在するフラグメントを、それが完全なNRメッセージを構成しているかのように処理するものとします。（これは、欠落したフラグメントでのみ言及されているネットワークは、そのゲートウェイからの前回のNRメッセージで持っていた「距離」の値を保持することを意味します。ただし、そのゲートウェイからの次のNRメッセージで特定のネットワークについて新しい値を受信しなかった場合、そのネットワークは到達不能と宣言されます。）</t>
+    </section>
+    <section anchor="polling-for-nr-messages" numbered="true" removeInRFC="false" toc="include" pn="section-5">
+      <name slugifiedName="name-polling-for-nr-messages">NRメッセージのポーリング</name>
+      <t indent="0" pn="section-5-1">直接の近隣からのNR Pollへの応答としての場合を除き、どのゲートウェイも他のゲートウェイにNRメッセージを送信することは要求されません。しかし、ゲートウェイは、直接の近隣からのNR Pollには、その近隣がダウンしていると考えている場合でも、数秒以内に応答することが要求されます（2段落後で述べる条件付き）。</t>
+      <t indent="0" pn="section-5-2">この目的のために、EGP NR Pollメッセージが定義されています。どのゲートウェイも、1分に1回より頻繁に他のゲートウェイにNRメッセージをポーリングしてはなりません。1分あたり1回を超えるポーリングを受信したゲートウェイは、超過したポーリングを単に無視してもよいし、エラーメッセージを返してもかまいません。ゲートウェイGがゲートウェイG'に送信するHelloメッセージとI Heard Youメッセージは、GがG'からのポーリング間隔として受け入れる最小の間隔を示します。つまり、G'は、その間隔より短い間隔で到着するGからのポーリングに応答することを保証しません。</t>
+      <t indent="0" pn="section-5-3">ポーリングは、近隣到達可能性プロトコルによって到達可能と宣言された直接の近隣にのみ送信しなければなりません。</t>
+      <t indent="0" pn="section-5-4">NR Pollメッセージには、ポーリングする側のゲートウェイが選んだ識別番号が含まれます。ポーリングされた側のゲートウェイは、ポーリングに応答して送信するNRメッセージでこの番号を返し、ポーリングする側のゲートウェイが受信したNRメッセージをポーリングと対応付けられるようにします。まだネットワーク内を漂っているかもしれない古いNRメッセージを検出できるよう、十分に「一意」な識別番号を選ぶのは、ポーリングする側のゲートウェイの責任です。ポーリングは比較的まれなので、これが大きな問題になるとは予想されません。とはいえ、識別番号の選択を助けるために、HelloメッセージとI Heard Youメッセージは、それらの送信先の近隣から最後に受信したNRポーリングの識別番号を運びます。</t>
+      <t indent="0" pn="section-5-5">一般に、ポーリングは、NRメッセージを受信するまで（再送の間に妥当な間隔を置いて）何回か再送すべきです。最大回数の再送の後でもNRメッセージを受信しなかった場合、ポーリングする側のゲートウェイは、ポーリングされた側のゲートウェイがどのネットワークに対しても適切なファーストホップではないとみなすべきです。ポーリングと再送のアルゴリズムの最適なパラメーターは、2つの近隣とそれらを接続するネットワークの特性に依存します。</t>
+      <t indent="0" pn="section-5-6">最大回数の再送の後に、NRメッセージの一部のフラグメントしか受信していない場合は、存在するフラグメントをNRメッセージ全体を構成するものとして扱うものとします。</t>
+      <t indent="0" pn="section-5-7">識別番号が最も最近送信したポーリングの識別番号と一致しないNRメッセージを受信した場合は、無視するものとします。同じ近隣に対して未完了のポーリングを複数持つための規定はありません。</t>
+    </section>
+    <section anchor="sending-nr-messages" numbered="true" removeInRFC="false" toc="include" pn="section-6">
+      <name slugifiedName="name-sending-nr-messages">NRメッセージの送信</name>
+      <t indent="0" pn="section-6-1">一般に、NRメッセージはポーリングへの応答としてのみ送信されます。ただし、外部近隣からの連続する2回のポーリングの間に、ゲートウェイはその近隣に非要請（unsolicited）のNRメッセージをただ1つだけ送信してもかまいません。これにより、前回のポーリング以降の間隔に起きたかもしれないネットワーク到達可能性の変化を、限られた範囲ですばやく通知できます。超過した非要請NRメッセージは無視されるか、エラーメッセージが返されることがあります。</t>
+      <t indent="0" pn="section-6-2">NRメッセージは、ポーリングの受信後数秒以内に送信すべきです。NRポーリングに適時に応答しないと、ポーリングする側のゲートウェイが、ポーリングされた側のゲートウェイはどのネットワークへの適切なファーストホップでもないと判断する結果になることがあります。</t>
+      <t indent="0" pn="section-6-3">ポーリングへの応答として送信されるNRメッセージは、その「識別番号（identification number）」フィールドにポーリングメッセージの識別番号を運びます。非要請NRメッセージは、最後に受信したポーリングの識別番号を運び、「非要請（unsolicited）」ビットが設定されています。（これにより、ポーリング期間ごとに非要請NRメッセージは1つしか許されないことに注意してください。）</t>
+      <t indent="0" pn="section-6-4">非要請NRメッセージの送信を容易にするために、NRポーリングメッセージには、ポーリング間隔を分単位で示すバイトがあります。</t>
+      <t indent="0" pn="section-6-5">近隣でないゲートウェイからのポーリング、到達可能と宣言されていない近隣からのポーリング、またはIP送信元ネットワークフィールドが不正なポーリングには、適切な「理由（reason）」フィールドを持つEGPエラーメッセージで応答すべきです。GがIP送信元ネットワークNを指定してG'にNRポーリングを送信し、G'がネットワークNへのインターフェイス上でGの近隣でない（またはG'がネットワークNへのインターフェイスを持たない）場合、その送信元ネットワークフィールドは「不正」であるとみなされます。</t>
+      <t indent="0" pn="section-6-6">重複したポーリング（同じ識別番号を持つ連続したポーリング）には、同じNRメッセージの複製で応答すべきです。そのメッセージがフラグメント化されている場合は、毎回同じフラグメントを送信するものとします。単一の近隣からの未完了のポーリングを複数扱うための規定はないことに注意してください。重複したポーリングへの応答として同じフラグメントを送信しない場合、おそらく誤った再組み立てが行われることに注意してください。ただし、フラグメント化を使っていない場合は、重複したポーリングに異なる（おそらくより新しい）NRメッセージで応答しても害はないはずです。</t>
+    </section>
+    <section anchor="indirect-neighbors" numbered="true" removeInRFC="false" toc="include" pn="section-7">
+      <name slugifiedName="name-indirect-neighbors">間接近隣</name>
+      <t indent="0" pn="section-7-1">外部ゲートウェイの「直接の近隣」になるには、3つの段階が必要です: (a) 近隣獲得、(b) 近隣到達可能性プロトコルの実行、(c) NRメッセージを得るための近隣の定期的なポーリング。しかし、ゲートウェイGがG'からNRメッセージを受信し、その中でG'が、他の近隣G1、...、Gnの存在を示しているとします。それぞれは、G'自身は適切なファーストホップではない、ある一連のネットワークへの適切なファーストホップです。この場合、Gは、それらのネットワーク宛てのトラフィックを、まずG'に送ることなく、G1、...、Gnのうち適切なものに直接転送できるようにすべきです。この場合、GはG1、...、Gnの「間接近隣（INDIRECT NEIGHBOR）」とみなせます。Gはトラフィックの転送という目的においてはこれらの他のゲートウェイの近隣ですが、それらとの間で近隣獲得、近隣到達可能性、NRメッセージの交換を行わないからです。近隣とネットワークの到達可能性情報はG'を経由して間接的に得られるので、「間接近隣」という名前になっています。GはG'を「経由した（VIA）」G1、...、Gnの間接近隣である、と言います。</t>
+      <t indent="0" pn="section-7-2">GがG''を経由したG'の間接近隣であり、その後GがG''から、G'に言及していないNRメッセージを受信した場合、GはG'が到達不能になったものとして扱うべきです。</t>
+    </section>
+    <section anchor="how-to-be-a-stub-gateway" numbered="true" removeInRFC="false" toc="include" pn="section-8">
+      <name slugifiedName="name-how-to-be-a-stub-gateway">スタブゲートウェイになるには</name>
+      <t indent="0" pn="section-8-1">EGPの最も一般的な用途は、おそらく、スタブゲートウェイがDARPAコアゲートウェイの1つと通信できるようにし、スタブ経由でしかアクセスできないネットワークと、コアゲートウェイのシステム経由でしかアクセスできないネットワークとの間でデータを流せるようにすることでしょう。前に述べたように、スタブゲートウェイは、内部近隣を持たない、1つのゲートウェイから成るインターネットシステムとみなすことができます。スタブゲートウェイは、おそらく、1つまたは複数のローカルネットワークを、コアゲートウェイが存在する長距離転送ネットワーク（ARPANETやSATNETなど）に接続するために使われます。この場合、スタブは、スタブ経由でしか到達できないネットワーク宛てのトラフィック以外のトラフィックを、コアゲートウェイから転送されることを望まないでしょう。一般に、スタブは、他の方法では到達できないネットワークとの間でトラフィックを受け渡せるようにするために必要なもの以外のサービスを、インターネット転送システムのために提供することは望まないでしょう。</t>
+      <t indent="0" pn="section-8-2">スタブには、共通のネットワークを持つ少数（2つか3つまで）のコアゲートウェイのアドレスをテーブルに設定しておくべきです。これらのゲートウェイとの近隣獲得を開始するのはスタブの責任です。スタブとコアゲートウェイが直接の近隣になると、コアゲートウェイはHelloメッセージの送信を開始します。直接の近隣であるコアゲートウェイをスタブが到達可能と宣言したら、スタブは、1分に1回を超えない頻度で（またはコアゲートウェイからのHelloメッセージで指定されたとおりに）それらのゲートウェイにNRメッセージをポーリングすべきです。コアゲートウェイも、スタブにNRメッセージをポーリングします。</t>
+      <t indent="0" pn="section-8-3">スタブが送信するNRメッセージは、許される最も単純なものにすべきです。つまり、データブロックを1つだけ持ち、その先頭は（近隣のコアゲートウェイと共有するネットワーク上の）自身のアドレスであり、自身が適切なファーストホップであるネットワークだけを列挙すべきです。一般に、これらは、他の方法では到達できないネットワークだけになります。</t>
+      <t indent="0" pn="section-8-4">コアゲートウェイは、共通のネットワーク上の他のすべてのゲートウェイに関する情報を含む完全なNRメッセージを送信します。それには、コアゲートウェイ（内部近隣として列挙するものとします）と、その他のゲートウェイ（外部近隣として列挙するものとし、スタブ自身を含むこともあります）の両方が含まれます。この情報により、スタブはこれらの他のすべてのゲートウェイの間接近隣になることができます。つまり、スタブは、必要に応じてこれらの他のゲートウェイにトラフィックを直接転送するものとしますが、それらと直接の近隣にはならないものとします。</t>
+      <t indent="0" pn="section-8-5">コアゲートウェイは、ネットワークにコアシステムから出ることなく（つまり、コアゲートウェイ以外のゲートウェイを通過することなく）到達できる場合は128未満の距離を報告し、そうでない場合は128以上の距離を報告します。</t>
+      <t indent="0" pn="section-8-6">スタブは、（直接または間接に）近隣であるコアゲートウェイに対して、NRメッセージで示されているとおりそのゲートウェイが適切なファーストホップではないトラフィックを、決して転送すべきではありません。もちろん、これはソースルートオプションを使っているデータグラムには適用されません。そのようなデータグラムは、適切なファーストホップでないゲートウェイへの転送が必要になる場合でも、常にソースルートオプションフィールドで示されるとおりに転送すべきです。</t>
+      <t indent="0" pn="section-8-7">スタブの直接の近隣がすべて障害を起こした場合、少なくとも1つの新しい直接の近隣を獲得するのはスタブの責任です。スタブは、間接近隣としていたコアゲートウェイの1つを選び、それとの間で近隣獲得プロトコルを実行することでこれを行えます。（どの時点においても、任意のスタブゲートウェイと直接の近隣になることに同意するコアゲートウェイは、1つしかない可能性があります。）</t>
+      <t indent="0" pn="section-8-8">スタブゲートウェイがコアゲートウェイからのHelloメッセージに適時に応答しない場合、スタブゲートウェイは到達不能と宣言されることがあります。NRポーリングメッセージに適時に応答しない場合、そのネットワークは到達不能と宣言されることがあります。どちらの場合も、コアゲートウェイはそれらのネットワーク宛てのトラフィックを破棄し、送信元ホストにICMPの「destination network unreachable」を返すことがあります。</t>
+      <t indent="0" pn="section-8-9">スタブゲートウェイは、EGPプロトコルだけでなく、ICMPプロトコルも完全に実行することが期待されます。特に、ICMPエコー要求に応答しなければならず、必要に応じてICMP destination deadメッセージを送信しなければなりません。また、必要に応じてICMP Redirectメッセージを送信することも要求されます。</t>
+    </section>
+    <section anchor="limitations" numbered="true" removeInRFC="false" toc="include" pn="section-9">
+      <name slugifiedName="name-limitations">制限事項</name>
+      <t indent="0" pn="section-9-1">Exterior Gateway Protocolはそれ自体ではネットワークルーティングアルゴリズムを構成しないことを、明確に理解しなければなりません。さらに、一般的なエリアルーティングアルゴリズムを実装するのに必要なすべての情報を提供するわけでもありません。自律システムの集合のトポロジーが木構造でない（つまり閉路を持つ）場合、Exterior Gateway Protocolはループを防ぐのに十分なトポロジー情報を提供しません。</t>
+      <t indent="0" pn="section-9-2">ゲートウェイが、実際には到達することさえできないネットワークへの適切なファーストホップであると主張する誤った情報を含むNRメッセージを送信した場合、そのネットワーク宛てのトラフィックは決して配送されないかもしれません。実装者はこのことを心に留めておかなければなりません。</t>
+    </section>
+    <section anchor="neighbor-acquisition-message" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-1">
+      <name slugifiedName="name-neighbor-acquisition-message">Neighbor Acquisitionメッセージ</name>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-1-1"><![CDATA[
+ 0                   1                   2                   3
+ 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+! EGP Version # !     Type      !     Code      !    Info       !
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+!        Checksum               !       Autonomous System #     !
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+!       Identification #        !
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+]]></artwork>
+      <dl newline="true" spacing="normal" indent="3" pn="section-unnumbered-1-2">
+        <dt pn="section-unnumbered-1-2.1">説明:</dt>
+        <dd pn="section-unnumbered-1-2.2">Neighbor Acquisitionメッセージは、内部ゲートウェイと外部ゲートウェイが互いの近隣になるために使われます。</dd>
+        <dt pn="section-unnumbered-1-2.3">EGP Version #</dt>
+        <dd pn="section-unnumbered-1-2.4">1</dd>
+        <dt pn="section-unnumbered-1-2.5">Type</dt>
+        <dd pn="section-unnumbered-1-2.6">3</dd>
+        <dt pn="section-unnumbered-1-2.7">Code</dt>
+        <dd pn="section-unnumbered-1-2.8">
+          <dl newline="false" spacing="compact" indent="3" pn="section-unnumbered-1-2.8.1">
+            <dt pn="section-unnumbered-1-2.8.1.1">Code = 0</dt>
+            <dd pn="section-unnumbered-1-2.8.1.2">Neighbor Acquisition Request</dd>
+            <dt pn="section-unnumbered-1-2.8.1.3">Code = 1</dt>
+            <dd pn="section-unnumbered-1-2.8.1.4">Neighbor Acquisition Reply</dd>
+            <dt pn="section-unnumbered-1-2.8.1.5">Code = 2</dt>
+            <dd pn="section-unnumbered-1-2.8.1.6">Neighbor Acquisition Refusal（Infoフィールドを参照）</dd>
+            <dt pn="section-unnumbered-1-2.8.1.7">Code = 3</dt>
+            <dd pn="section-unnumbered-1-2.8.1.8">Neighbor Cease Message（Infoフィールドを参照）</dd>
+            <dt pn="section-unnumbered-1-2.8.1.9">Code = 4</dt>
+            <dd pn="section-unnumbered-1-2.8.1.10">Neighbor Cease Acknowledgment</dd>
+          </dl>
+        </dd>
+        <dt pn="section-unnumbered-1-2.9">Checksum</dt>
+        <dd pn="section-unnumbered-1-2.10">EGPチェックサムは、EGPバージョン番号フィールドから始まるEGPメッセージの1の補数和の16ビットの1の補数です。チェックサムを計算する際、チェックサムフィールドはゼロにすべきです。</dd>
+        <dt pn="section-unnumbered-1-2.11">Autonomous System #</dt>
+        <dd pn="section-unnumbered-1-2.12">この16ビットの番号は、このメッセージの送信元であるゲートウェイを含む自律システムを識別します。</dd>
+        <dt pn="section-unnumbered-1-2.13">Info</dt>
+        <dd pn="section-unnumbered-1-2.14">
+          <t indent="0" pn="section-unnumbered-1-2.14.1">Refusalメッセージの場合は、拒否の理由を示します:</t>
+          <dl newline="false" spacing="compact" indent="3" pn="section-unnumbered-1-2.14.2">
+            <dt pn="section-unnumbered-1-2.14.2.1">0</dt>
+            <dd pn="section-unnumbered-1-2.14.2.2">未指定</dd>
+            <dt pn="section-unnumbered-1-2.14.2.3">1</dt>
+            <dd pn="section-unnumbered-1-2.14.2.4">テーブル領域の不足</dd>
+            <dt pn="section-unnumbered-1-2.14.2.5">2</dt>
+            <dd pn="section-unnumbered-1-2.14.2.6">管理上の禁止</dd>
+          </dl>
+          <t indent="0" pn="section-unnumbered-1-2.14.3">Ceaseメッセージの場合は、近隣であることをやめる理由を示します:</t>
+          <dl newline="false" spacing="compact" indent="3" pn="section-unnumbered-1-2.14.4">
+            <dt pn="section-unnumbered-1-2.14.4.1">0</dt>
+            <dd pn="section-unnumbered-1-2.14.4.2">未指定</dd>
+            <dt pn="section-unnumbered-1-2.14.4.3">1</dt>
+            <dd pn="section-unnumbered-1-2.14.4.4">ダウンする</dd>
+            <dt pn="section-unnumbered-1-2.14.4.5">2</dt>
+            <dd pn="section-unnumbered-1-2.14.4.6">もはや必要ない</dd>
+          </dl>
+          <t indent="0" pn="section-unnumbered-1-2.14.5">それ以外の場合、このフィールドはゼロでなければなりません。</t>
+        </dd>
+        <dt pn="section-unnumbered-1-2.15">Identification Number</dt>
+        <dd pn="section-unnumbered-1-2.16">RequestとReplyの対応付けを助けるための識別番号。</dd>
+      </dl>
+    </section>
+    <section anchor="neighbor-hello-i-heard-you-message" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-2">
+      <name slugifiedName="name-neighbor-hello-i-heard-you-message">Neighbor Hello/I Heard Youメッセージ</name>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-2-1"><![CDATA[
+ 0                   1                   2                   3
+ 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+! EGP Version # !    Type       !     Code      !    Status     !
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+!    Checksum                   !    Autonomous System #        !
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+!      Sequence #               !Min Poll Intvl !    Zero       !
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+!      Last Poll Id #           !
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+]]></artwork>
+      <dl newline="true" spacing="normal" indent="3" pn="section-unnumbered-2-2">
+        <dt pn="section-unnumbered-2-2.1">説明:</dt>
+        <dd pn="section-unnumbered-2-2.2">外部近隣は、近隣との接続性を判断するために、EGP Neighbor HelloメッセージとI Heard Youメッセージを使います。ゲートウェイは、近隣からEGP Neighbor Helloメッセージを受信したら、EGP I Heard Youメッセージで応答すべきです。</dd>
+        <dt pn="section-unnumbered-2-2.3">EGP Version #</dt>
+        <dd pn="section-unnumbered-2-2.4">1</dd>
+        <dt pn="section-unnumbered-2-2.5">Type</dt>
+        <dd pn="section-unnumbered-2-2.6">5</dd>
+        <dt pn="section-unnumbered-2-2.7">Code</dt>
+        <dd pn="section-unnumbered-2-2.8">
+          <dl newline="false" spacing="compact" indent="3" pn="section-unnumbered-2-2.8.1">
+            <dt pn="section-unnumbered-2-2.8.1.1">Code = 0</dt>
+            <dd pn="section-unnumbered-2-2.8.1.2">Helloの場合</dd>
+            <dt pn="section-unnumbered-2-2.8.1.3">Code = 1</dt>
+            <dd pn="section-unnumbered-2-2.8.1.4">I Heard youの場合</dd>
+          </dl>
+        </dd>
+        <dt pn="section-unnumbered-2-2.9">Checksum</dt>
+        <dd pn="section-unnumbered-2-2.10">EGPチェックサムは、EGPバージョン番号フィールドから始まるEGPメッセージの1の補数和の16ビットの1の補数です。チェックサムを計算する際、チェックサムフィールドはゼロにすべきです。</dd>
+        <dt pn="section-unnumbered-2-2.11">Autonomous System #</dt>
+        <dd pn="section-unnumbered-2-2.12">この16ビットの番号は、このメッセージの送信元であるゲートウェイを含む自律システムを識別します。</dd>
+        <dt pn="section-unnumbered-2-2.13">Sequence Number</dt>
+        <dd pn="section-unnumbered-2-2.14">RequestとReplyの対応付けを助けるためのシーケンス番号。</dd>
+        <dt pn="section-unnumbered-2-2.15">Status</dt>
+        <dd pn="section-unnumbered-2-2.16">
+          <dl newline="false" spacing="compact" indent="3" pn="section-unnumbered-2-2.16.1">
+            <dt pn="section-unnumbered-2-2.16.1.1">0</dt>
+            <dd pn="section-unnumbered-2-2.16.1.2">状態は示されていない</dd>
+            <dt pn="section-unnumbered-2-2.16.1.3">1</dt>
+            <dd pn="section-unnumbered-2-2.16.1.4">あなたは私から到達可能に見える</dd>
+            <dt pn="section-unnumbered-2-2.16.1.5">2</dt>
+            <dd pn="section-unnumbered-2-2.16.1.6">近隣到達可能性プロトコルにより、あなたは私から到達不能に見える</dd>
+            <dt pn="section-unnumbered-2-2.16.1.7">3</dt>
+            <dd pn="section-unnumbered-2-2.16.1.8">ネットワーク到達可能性情報（ARPANETからの1822「destination dead」メッセージなど）により、あなたは私から到達不能に見える</dd>
+            <dt pn="section-unnumbered-2-2.16.1.9">4</dt>
+            <dd pn="section-unnumbered-2-2.16.1.10">私のネットワークインターフェイスの問題により、あなたは私から到達不能に見える</dd>
+          </dl>
+        </dd>
+        <dt pn="section-unnumbered-2-2.17">Last Poll Id Number</dt>
+        <dd pn="section-unnumbered-2-2.18">このメッセージの送信先の近隣から最も最近受信したNRポーリングメッセージの識別番号。</dd>
+        <dt pn="section-unnumbered-2-2.19">Minimum Polling Interval</dt>
+        <dd pn="section-unnumbered-2-2.20">このゲートウェイに対して、この分数に1回より頻繁にNRメッセージをポーリングすべきではありません。</dd>
+      </dl>
+    </section>
+    <section anchor="nr-poll-message" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-3">
+      <name slugifiedName="name-nr-poll-message">NR Pollメッセージ</name>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-3-1"><![CDATA[
+ 0                   1                   2                   3
+ 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+! EGP Version # !    Type       !     Code      !    Unused     !
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+!    Checksum                   !       Autonomous System #     !
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+!             IP Source Network                 !  Interval     !
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+!    Identification #           !
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+]]></artwork>
+      <dl newline="true" spacing="normal" indent="3" pn="section-unnumbered-3-2">
+        <dt pn="section-unnumbered-3-2.1">説明:</dt>
+        <dd pn="section-unnumbered-3-2.2">外部ゲートウェイからNRメッセージを受け取りたいゲートウェイは、NR Pollメッセージを送信します。NRメッセージで言及される各ゲートウェイは、IP送信元ネットワークフィールドにあるネットワーク上にインターフェイスを持ちます。</dd>
+        <dt pn="section-unnumbered-3-2.3">EGP Version #</dt>
+        <dd pn="section-unnumbered-3-2.4">1</dd>
+        <dt pn="section-unnumbered-3-2.5">Type</dt>
+        <dd pn="section-unnumbered-3-2.6">2</dd>
+        <dt pn="section-unnumbered-3-2.7">Code</dt>
+        <dd pn="section-unnumbered-3-2.8">0</dd>
+        <dt pn="section-unnumbered-3-2.9">Checksum</dt>
+        <dd pn="section-unnumbered-3-2.10">EGPチェックサムは、EGPバージョン番号フィールドから始まるEGPメッセージの1の補数和の16ビットの1の補数です。チェックサムを計算する際、チェックサムフィールドはゼロにすべきです。</dd>
+        <dt pn="section-unnumbered-3-2.11">Autonomous System #</dt>
+        <dd pn="section-unnumbered-3-2.12">この16ビットの番号は、このメッセージの送信元であるゲートウェイを含む自律システムを識別します。</dd>
+        <dt pn="section-unnumbered-3-2.13">Identification Number</dt>
+        <dd pn="section-unnumbered-3-2.14">RequestとReplyの対応付けを助けるための識別番号。</dd>
+        <dt pn="section-unnumbered-3-2.15">IP Source Network</dt>
+        <dd pn="section-unnumbered-3-2.16">NRメッセージで言及される各ゲートウェイは、IP送信元ネットワークフィールドにあるネットワーク上にインターフェイスを持ちます。IP送信元ネットワークは、クラスAネットワークでは1バイトのネットワーク番号に続く2バイトのゼロ、クラスBネットワークでは2バイトのネットワーク番号に続く1バイトのゼロ、クラスCネットワークでは3バイトのネットワーク番号として符号化されます。</dd>
+        <dt pn="section-unnumbered-3-2.17">Interval</dt>
+        <dd pn="section-unnumbered-3-2.18">分単位のポーリング間隔。</dd>
+      </dl>
+    </section>
+    <section anchor="network-reachability-message" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-4">
+      <name slugifiedName="name-network-reachability-message">Network Reachabilityメッセージ</name>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-4-1"><![CDATA[
+ 0                   1                   2                   3
+ 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+! EGP Version # !     Type      !   Code        !U! Zeroes      !
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+!    Checksum                   !       Autonomous System #     !
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+!  Fragment #   !# of last frg. !       Identification #        !
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+!                      IP Source Network                        !
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+! # of Int Gwys ! # of Ext Gwys !
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+!  # of Nets    !                                 ; # of nets for
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+   Gateway 1
+! Gateway 1 IP address (without network #)      ! ; 1, 2 or 3 bytes
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+!   net 1,1     !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!! ; 1, 2 or 3 bytes
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+! distance      !
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+!   net 1,2     !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!! ; 1, 2 or 3 bytes
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+! distance      !
++-+-+-+-+-+-+-+-+
+             .
+             .
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+!   net 1,m     !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!  ; m nets reachable
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+  ; via Gateway 1
+             .
+             .
++-+-+-+-+-+-+-+-+
+!  # of nets    !       ;number of nets for Gateway n
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+!             Gateway  n IP address (without network #)         !
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+!   net n,1     !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!  ; 1, 2 or 3 bytes
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+! distance      !
++-+-+-+-+-+-+-+-+
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+!   net n,2     !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!  ; 1, 2 or 3 bytes
++-+-+-+-+-+-+-+-++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+! distance      !    .
++-+-+-+-+-+-+-+-+    .
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+!   net n,m     !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!  ; m nets reachable
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+  ; via Gateway n
+! distance      !
++-+-+-+-+-+-+-+-+
+]]></artwork>
+      <dl newline="true" spacing="normal" indent="3" pn="section-unnumbered-4-2">
+        <dt pn="section-unnumbered-4-2.1">説明:</dt>
+        <dd pn="section-unnumbered-4-2.2">Network Reachabilityメッセージ（NR）は、外部ゲートウェイを経由してどのネットワークに到達できるかを調べるために使われます。NRメッセージは、NR Pollメッセージへの応答として送信されます。</dd>
+        <dt pn="section-unnumbered-4-2.3">EGP Version #</dt>
+        <dd pn="section-unnumbered-4-2.4">1</dd>
+        <dt pn="section-unnumbered-4-2.5">Type</dt>
+        <dd pn="section-unnumbered-4-2.6">1</dd>
+        <dt pn="section-unnumbered-4-2.7">Code</dt>
+        <dd pn="section-unnumbered-4-2.8">0</dd>
+        <dt pn="section-unnumbered-4-2.9">Checksum</dt>
+        <dd pn="section-unnumbered-4-2.10">EGPチェックサムは、EGPバージョン番号フィールドから始まるEGPメッセージの1の補数和の16ビットの1の補数です。チェックサムを計算する際、チェックサムフィールドはゼロにすべきです。</dd>
+        <dt pn="section-unnumbered-4-2.11">Autonomous System #</dt>
+        <dd pn="section-unnumbered-4-2.12">この16ビットの番号は、このメッセージの送信元であるゲートウェイを含む自律システムを識別します。</dd>
+        <dt pn="section-unnumbered-4-2.13">U (Unsolicited) bit</dt>
+        <dd pn="section-unnumbered-4-2.14">NRメッセージが非要請で送信される場合に、このビットが設定されます。</dd>
+        <dt pn="section-unnumbered-4-2.15">Identification Number</dt>
+        <dd pn="section-unnumbered-4-2.16">このNRメッセージの送信先の近隣から最後に受信したNRポーリングメッセージの識別番号。この番号は、ポーリングと応答の対応付けを助けるために使われます。</dd>
+        <dt pn="section-unnumbered-4-2.17">Fragment Number</dt>
+        <dd pn="section-unnumbered-4-2.18">これがNRメッセージの何番目のフラグメントであるか。フラグメント化を使わない場合はゼロ。</dd>
+        <dt pn="section-unnumbered-4-2.19">Number of Last Fragment</dt>
+        <dd pn="section-unnumbered-4-2.20">NRメッセージの最後のフラグメントの番号。フラグメント化を使わない場合はゼロ。</dd>
+        <dt pn="section-unnumbered-4-2.21">IP Source Network</dt>
+        <dd pn="section-unnumbered-4-2.22">NRメッセージで言及される各ゲートウェイは、IP送信元ネットワークフィールドにあるネットワーク上にインターフェイスを持ちます。</dd>
+        <dt pn="section-unnumbered-4-2.23"># of Interior Gateways</dt>
+        <dd pn="section-unnumbered-4-2.24">このメッセージで言及される内部ゲートウェイの数。</dd>
+        <dt pn="section-unnumbered-4-2.25"># of Exterior Gateways</dt>
+        <dd pn="section-unnumbered-4-2.26">このメッセージで言及される外部ゲートウェイの数。</dd>
+        <dt pn="section-unnumbered-4-2.27"># of Networks</dt>
+        <dd pn="section-unnumbered-4-2.28">直後にIPアドレスが続くゲートウェイが適切なファーストホップであるネットワークの数。</dd>
+        <dt pn="section-unnumbered-4-2.29">Gateway IP address</dt>
+        <dd pn="section-unnumbered-4-2.30">1、2、または3バイトのゲートウェイIPアドレス（ネットワーク番号なし）。</dd>
+        <dt pn="section-unnumbered-4-2.31">Network address</dt>
+        <dd pn="section-unnumbered-4-2.32">直前のゲートウェイを経由して到達できるネットワークの、1、2、または3バイトのネットワークアドレス。</dd>
+        <dt pn="section-unnumbered-4-2.33">Distance</dt>
+        <dd pn="section-unnumbered-4-2.34">ホップ数で表した1バイトの距離。</dd>
+      </dl>
+    </section>
+    <section anchor="egp-error-message" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-5">
+      <name slugifiedName="name-egp-error-message">EGPエラーメッセージ</name>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-5-1"><![CDATA[
+ 0                   1                   2                   3
+ 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+! EGP Version # !    Type       !     Code      !    Unused     !
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+!    Checksum                   !       Autonomous System #     !
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+! Error Type    !  Error Code   !    Id. # of Erroneous Msg.    !
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+!       Sequence #              !
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+]]></artwork>
+      <dl newline="true" spacing="normal" indent="3" pn="section-unnumbered-5-2">
+        <dt pn="section-unnumbered-5-2.1">説明:</dt>
+        <dd pn="section-unnumbered-5-2.2">EGP Error Messageは、チェックサムが不正であるか、いずれかのフィールドに誤った値を持つEGPメッセージへの応答として送信されます。</dd>
+        <dt pn="section-unnumbered-5-2.3">EGP Version #</dt>
+        <dd pn="section-unnumbered-5-2.4">1</dd>
+        <dt pn="section-unnumbered-5-2.5">Type</dt>
+        <dd pn="section-unnumbered-5-2.6">8</dd>
+        <dt pn="section-unnumbered-5-2.7">Code</dt>
+        <dd pn="section-unnumbered-5-2.8">0</dd>
+        <dt pn="section-unnumbered-5-2.9">Checksum</dt>
+        <dd pn="section-unnumbered-5-2.10">EGPチェックサムは、EGPバージョン番号フィールドから始まるEGPメッセージの1の補数和の16ビットの1の補数です。チェックサムを計算する際、チェックサムフィールドはゼロにすべきです。</dd>
+        <dt pn="section-unnumbered-5-2.11">Autonomous System #</dt>
+        <dd pn="section-unnumbered-5-2.12">この16ビットの番号は、このメッセージの送信元であるゲートウェイを含む自律システムを識別します。</dd>
+        <dt pn="section-unnumbered-5-2.13">Sequence Number</dt>
+        <dd pn="section-unnumbered-5-2.14">エラーメッセージを送信するゲートウェイが割り当てるシーケンス番号。</dd>
+        <dt pn="section-unnumbered-5-2.15">Error Type</dt>
+        <dd pn="section-unnumbered-5-2.16">誤りのあったEGPメッセージのType。</dd>
+        <dt pn="section-unnumbered-5-2.17">Error Code</dt>
+        <dd pn="section-unnumbered-5-2.18">誤りのあったEGPメッセージのCode。</dd>
+        <dt pn="section-unnumbered-5-2.19">Identification number of erroneous message</dt>
+        <dd pn="section-unnumbered-5-2.20">誤りのあったEGPメッセージのSequence number。</dd>
+        <dt pn="section-unnumbered-5-2.21">Reason</dt>
+        <dd pn="section-unnumbered-5-2.22">
+          <t indent="0" pn="section-unnumbered-5-2.22.1">EGPメッセージに誤りがあった理由。次の理由が定義されています:</t>
+          <dl newline="false" spacing="compact" indent="3" pn="section-unnumbered-5-2.22.2">
+            <dt pn="section-unnumbered-5-2.22.2.1">0</dt>
+            <dd pn="section-unnumbered-5-2.22.2.2">未指定</dd>
+            <dt pn="section-unnumbered-5-2.22.2.3">1</dt>
+            <dd pn="section-unnumbered-5-2.22.2.4">EGPチェックサムが不正</dd>
+            <dt pn="section-unnumbered-5-2.22.2.5">2</dt>
+            <dd pn="section-unnumbered-5-2.22.2.6">NR PollまたはResponseのIP Source addressが不正</dd>
+            <dt pn="section-unnumbered-5-2.22.2.7">3</dt>
+            <dd pn="section-unnumbered-5-2.22.2.8">未定義のEGPのTypeまたはCode</dd>
+            <dt pn="section-unnumbered-5-2.22.2.9">4</dt>
+            <dd pn="section-unnumbered-5-2.22.2.10">近隣でないゲートウェイからポーリングを受信した</dd>
+            <dt pn="section-unnumbered-5-2.22.2.11">5</dt>
+            <dd pn="section-unnumbered-5-2.22.2.12">超過した非要請NRメッセージを受信した</dd>
+            <dt pn="section-unnumbered-5-2.22.2.13">6</dt>
+            <dd pn="section-unnumbered-5-2.22.2.14">超過したポーリングを受信した</dd>
+            <dt pn="section-unnumbered-5-2.22.2.15">7</dt>
+            <dd pn="section-unnumbered-5-2.22.2.16">受信したNRメッセージのカウントに誤りがある</dd>
+            <dt pn="section-unnumbered-5-2.22.2.17">8</dt>
+            <dd pn="section-unnumbered-5-2.22.2.18">NRポーリングに対する応答を受信しなかった</dd>
+            <dt pn="section-unnumbered-5-2.22.2.19">9</dt>
+            <dd pn="section-unnumbered-5-2.22.2.20">NRメッセージのフラグメントの一部を受信しなかった</dd>
+          </dl>
+        </dd>
+      </dl>
+    </section>
+  </middle>
+  <back>
+  </back>
+</rfc>

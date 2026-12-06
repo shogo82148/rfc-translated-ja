@@ -1,0 +1,391 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" number="426" symRefs="true" tocDepth="3" tocInclude="true" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc426" rel="alternate"/>
+  <front>
+    <title>再接続プロトコル</title>
+    <seriesInfo name="RFC" value="426" stream="IETF"/>
+    <author fullname="Bob Thomas" initials="B." surname="Thomas">
+      <organization showOnFrontPage="true">BBN-TENEX</organization>
+      <address/>
+    </author>
+    <date year="1973" month="January" day="23"/>
+    <abstract pn="section-abstract">
+      <t indent="0" pn="section-abstract-1">通信パスの一方または両方の端を、あるホストから別のホストに移すことが望ましい状況があります。このノートでは、再接続できると便利ないくつかの状況を説明し、再接続を実現する仕組みを示し、その仕組みをホスト間プロトコルやTELNETプロトコルにどのように追加できるかを概説し、プロトコル階層の中でその仕組みを置くべき場所を推奨します。</t>
+    </abstract>
+  </front>
+  <middle>
+    <section anchor="some-examples" numbered="true" removeInRFC="false" toc="include" pn="section-1">
+      <name slugifiedName="name-some-examples">いくつかの例：</name>
+      <ol type="A." spacing="normal" indent="adaptive" start="1" pn="section-1-1">
+        <li pn="section-1-1.1">
+          <t indent="0" pn="section-1-1.1.1">TIPのユーザーが、ネットワークのステータス情報を得たり、メッセージを送ったり、ほかのユーザーとリンクしたりするために使えるエグゼクティブプログラムの場合を考えてみます。TIPの資源は限られているので、エグゼクティブプログラムはおそらくTIP自体では動作せず、自分の資源の一部をTIPと共有してもよいと考える1つ以上のより大きなホストで動作するでしょう（図1を参照）。</t>
+          <t indent="0" pn="section-1-1.1.2">TIPのユーザーは、「@ EXEC」のようなコマンドを入力してエグゼクティブにアクセスできます。するとTIPは、Host1のエグゼクティブのポートに対してICPを行います。最新のネットワークニュースを入手し、場合によってはいくつかメッセージを送った後、ユーザーはHost2（一般にはHost1とは別のホスト）にログインして何か作業をする準備ができます。その時点で、ユーザーは、Host2を使う準備ができたことをエグゼクティブプログラムに伝え、エグゼクティブに自分をHost2へ引き渡してもらいたいと考えます。そのために、エグゼクティブプログラムはまずHost2とやりとりして、TIPからの呼び出しを待つよう伝え、次にTIPにHost2へ再接続するよう指示します。ユーザーがHost2からログオフすると、ほかの場所でさらに作業をする準備として、Host1のエグゼクティブに戻されることもできます。再接続の動作はTIPのユーザーには見えません。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-1-1.1.3"><![CDATA[
+                       Reconnection
+ ______               |              ______
+|      |              |             |      |
+| EXEC |<-------------+------------>| USER |
+|______|              |  /          |______|
+  Host1               V /              TIP
+        ______         /
+       |      |<------/
+       |______|
+        Host2
+                      Figure 1
+]]></artwork>
+        </li>
+        <li pn="section-1-1.2">
+          <t indent="0" pn="section-1-1.2.1">ユーザーが同じ名前とパスワード（とおそらくアカウント）を使って、ネットワーク上のどのサーバーにもログインできるシナリオを想像してみてください。セキュリティーと経済性の理由から、すべての名前とパスワードをすべてのサイトに保存しておくことは望ましくありません。自分の名前やパスワードをローカルに持っていないホストを使いたいユーザーは、そのホストに接続し、通常どおりログインしようとします（図2を参照）。ホストは、そのユーザーを知らないことに気づくと、ユーザーが本人の主張するとおりの人物かどうかを判定できるネットワーク認証サービスに、ユーザーを引き渡します。ユーザーが認証テストに合格すれば、ユーザーはホストに戻され、ホストはユーザーにサービスを提供できます。ホストと認証者の間でユーザーを行ったり来たりさせることが、ユーザーには見えないようにするという考え方です。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-1-1.2.2"><![CDATA[
+(a)   ______      for authentication     ______
+     |      |            |              |      |
+     |      |<-----------+------------->| User |
+     |______|            | /            |______|
+       Host              |/
+                         X
+                        /|
+          _______      / |
+         |       |    /  v
+         |       |<---
+         |_______|
+       Authenticator
+
+(b)
+      ______                             ______
+     |      |                           |      |
+     |      |<--\             ^     /-->| User |
+     |______|    \            |    /    |______|
+       Host       \           |   /
+                  ------------+--/
+                              | /
+                              |/
+                              |
+                             /|
+                            / |
+                           /  | authentication
+          _______         /   | complete
+         |       |       /
+         |       |<------
+         |_______|
+       Authenticator
+
+                        Figure 2
+]]></artwork>
+          <t indent="0" pn="section-1-1.2.3">ユーザーがホストを信用しておらず、ホストが自分を認証者に引き渡さずにパスワードを読み取るのではないかと心配する場合は、認証サービスに直接接続することもできます。認証の後、認証者がユーザーをホストに引き渡すことができます。</t>
+        </li>
+        <li pn="section-1-1.3">
+          <t indent="0" pn="section-1-1.3.1">McROSS航空交通シミュレーションシステム（1972年のSJCCの論文を参照）は、すでに再接続をサポートしています。このシステムでは、部分をコンピューターからコンピューターへ移せるようにすることで、進行中のシミュレーションが自身を再構成できます。たとえば、北東部の航空交通のシミュレーションでは、ニューヨーク航路空域をシミュレートするプログラムの断片を、Host2からHost5に移すことができます（図3を参照）。再構成の過程の一部として、ニューヨークターミナル空域のシミュレーターとボストン航路空域のシミュレーターは、Host2にあるニューヨーク航路のシミュレーターとのコネクションを切断し、Host5にあるそれに再接続します。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-1-1.3.2"><![CDATA[
+NY Terminal     NY Enroute    Boston Enroute  Boston Terminal
+  _____            _____            _____         _____
+ |     |      /   |     |   \      |     |       |     |
+ |Host1|<----/--->|Host2|<---\---->|Host3|<----->|Host4|
+ |_____|  \ /     |_____|     \ /  |_____|       |_____|
+           X        move       X
+          / \        |        / \
+          |  \       V       /  |
+          V   \    _____    /   V
+   reconnect   \  |     |  /   reconnect
+                ->|Host5|<-
+                  |_____|
+                 NY Enroute
+
+                          Figure 3
+]]></artwork>
+        </li>
+      </ol>
+    </section>
+    <section anchor="a-reconnection-mechanism" numbered="true" removeInRFC="false" toc="include" pn="section-2">
+      <name slugifiedName="name-a-reconnection-mechanism">再接続の仕組み</name>
+      <t indent="0" pn="section-2-1">ここで提案する仕組みは、既存のホスト間プロトコルにも、TELNETプロトコルにも追加できます。まず仕組みを説明し、次にそれぞれのプロトコルへの適用について論じます。</t>
+      <t indent="0" pn="section-2-2">再接続の仕組みには次の4つのコマンドがあります。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-2-3"><![CDATA[
+Reconnect Request: RRQ <path>
+Reconnect OK:      ROK <path>
+Reconnect No:      RNO <path>
+Reconnect Do:      RDO <path> <new destination>
+]]></artwork>
+      <t indent="0" pn="section-2-4">ここで、&lt;path&gt;は&lt;new destination&gt;に向け直される通信パスです。</t>
+      <t indent="0" pn="section-2-5">H1が、通信パスA-Cの自分の側の端を、自分からH3のポートDに移したいとします（図4を参照）。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-2-6"><![CDATA[
+  (a) situation                 (b) desired situation
+
+  H2          H3                  H2           H3
+ ___         ___                 ___          ___
+|   |       |   |               |   |        |   |
+|  C|<-+    |D  |               |  C|<------>|D  |
+|___|  |    |___|               |___|        |___|
+       |
+       |
+       |   ___                             ___
+       |  |   |                           |   |
+       +->|A  |                           |A  |
+          |___|                           |___|
+            H1                              H1
+
+                       Figure 4
+]]></artwork>
+      <t indent="0" pn="section-2-7">再接続は次の段階を踏んで進みます。</t>
+      <ol type="a." spacing="normal" indent="adaptive" start="1" pn="section-2-8">
+        <li pn="section-2-8.1">
+          <t indent="0" pn="section-2-8.1.1">H1は、H2にRRQを送って再接続を手配します。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-2-8.1.2"><![CDATA[
+H1->H2:   RRQ (path A-C)
+]]></artwork>
+        </li>
+        <li pn="section-2-8.2">
+          <t indent="0" pn="section-2-8.2.1">H2は再接続に同意し、ROKで確認応答します。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-2-8.2.2"><![CDATA[
+H2->H1:   ROK (path C-A)
+]]></artwork>
+        </li>
+        <li pn="section-2-8.3">
+          <t indent="0" pn="section-2-8.3.1">H1は、H2が再接続に同意したことを確認し、H2に再接続を実行するよう指示します。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-2-8.3.2"><![CDATA[
+H1->H2:   RDO (path A-C) (Host H3, Port D)
+]]></artwork>
+        </li>
+        <li pn="section-2-8.4">H1はパスA-Cを切断します。
+H2はパスC-Aを切断し、パスC-Dを開始します。</li>
+      </ol>
+      <t indent="0" pn="section-2-9">再接続が成功するためには、当然ながら、H1がH3の協力を手配しておかなければなりません。H1がこれを行う方法の1つは、パスB-Dを確立し、H2とのやりとりと並行して、H3との再接続プロトコルのやりとりを進めることです（図5を参照）。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-2-10"><![CDATA[
+H1->H3:  RRQ (path B-D)
+H3->H1:  ROK (path D-B)
+H1->H3:  RDO (path B-D) (Host H2, Port C)
+]]></artwork>
+      <artwork name="" type="" align="left" alt="" pn="section-2-11"><![CDATA[
+      H2                                   H3
+    ______                               ______
+   |      |                             |      |
+   |   C  |                             |  D   |
+    ---\--                               -/----
+        \       /-->          <--\       /
+          \- -/--- --- --- --- --- \---/
+           \ /                      \ /
+            X                        X
+           / \                      / \
+          /   \                    /   \
+reconnection   \                  /   reconnection
+                \    ________    /
+                 ---|A      B|---
+                    |        |
+                    |________|
+                        H1
+
+                      Figure 5
+]]></artwork>
+      <t indent="0" pn="section-2-12">どちらの当事者も、RNOコマンドを使って再接続を拒否または中止できます。H2はH1のRRQにRNOで応答できます。H1は、ROKに対してRDOではなくRNOで応答することで、再接続を中止できます。</t>
+      <t indent="0" pn="section-2-13">転送中のメッセージが再接続の間に失われないようにするのは簡単です。H1がROKメッセージを受信したことは、H2からそれ以上メッセージが来ないことを意味するものとみなします。同様に、H2がH1からRDOを受信したことは、H1からそれ以上メッセージが来ないことを意味するものとみなします。</t>
+      <t indent="0" pn="section-2-14">再接続の仕組みの仕様を完成させるために、2つの「隣接する」エンティティーが再接続を開始する状況を考えます。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-2-15"><![CDATA[
+   (a) situation               (b) desired situation
+
+  H1            H4                H1            H4
+ ____          ____              ____          ____
+|    |        |    |            |    |        |    |
+|   C|        |E   |            |   C|--------|E   |
+|____|        |____|            |____|        |____|
+
+  H2            H3                H2            H3
+ ____          ____              ____          ____
+|    |        |    |            |    |        |    |
+|   B|--------|D   |            |   B|        |D   |
+|____|        |____|            |____|        |____|
+]]></artwork>
+      <t indent="0" pn="section-2-16">H2とH3が「同時に」再接続を手配しようとします。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-2-17"><![CDATA[
+H2->H3:  RRQ (path B-D)
+H3->H2:  RRQ (path D-B)
+]]></artwork>
+      <t indent="0" pn="section-2-18">したがって、H2は、H3へのRRQに対する応答として、ROKやRNOではなく、H3からのRRQを受け取ります。この「競合」状態は、再接続を並列ではなく順番に進めることで解決できます。まず一方のエンティティー（たとえばH2）が再接続を行い、次にもう一方（H3）が再接続を行います。どちらが先に進むかを決めるのに使える手段はいくつかあります。おそらく最も簡単なのは、ソケットとサイトアドレスに基づいて決めることです。32ビットのソケット番号と8ビットのサイトアドレスを連結して作った40ビットの数が最も大きいエンティティーが先に進みます。この仕組みを使うと、規則は次のようになります。</t>
+      <t indent="0" pn="section-2-19">H2が、自分のRRQに対する応答としてH3からRRQを受け取った場合：
+（NH2、NH3を、H2とH3に対応する40ビットの数とします）</t>
+      <ol type="a." spacing="normal" indent="adaptive" start="1" pn="section-2-20">
+        <li pn="section-2-20.1">NH2&gt;NH3であれば、H2とH3の両方が、H3のRRQを、H2のRRQに対する応答のROKと解釈します。</li>
+        <li pn="section-2-20.2">NH2&lt;NH3であれば、両方が、H3のRRQを、H2のRRQに対する応答のRNOと解釈します。これは、拒否を「無視」して再試行することに意味がある唯一の場合でしょう。もちろん、その場合は最初の再接続が完了するまで待ってから再試行します。</li>
+      </ol>
+      <t indent="0" pn="section-2-21">順序がいったん決まれば、再接続は競合がなかったかのように進みます。</t>
+      <t indent="0" pn="section-2-22">次の図は、Pが開始する再接続について、正当なプロトコルのコマンドとレスポンスのやりとりの順序を示しています。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-2-23"><![CDATA[
+                     ___                 ___
+                    | P |---------------| Q |
+                    |___|               |___|
+ ____________________
+| P --> Q ||  R R Q  |
+|_________||_________|
+               |
+     +---------+
+     |
+ ____V_______________________________________
+|         ||         |             |         |
+| Q --> P ||  R O K  |  R N O  ----|  R R Q  |
+|         ||         |         | E |         |
+|_________||_________|_________|___|_________|
+                |                       |
+   +------------+                       v
+   |                      Yes   +----------+   No
+   |   +------------------------| NP > NQ? |------+
+   |   |                        +----------+      |
+ __v___v_______________________________           |
+|         ||             |             |          |
+| P --> Q ||  R D O  ----|  R N O  ----|          |
+|         ||         | E |         | E |          |
+|_________||_________|___|_________|___|          |
+                                                  |
+     +--------------------------------------------+
+     |
+ ____v_________________________________
+|         ||             |             |
+| Q --> P ||  R D O  ----|  R N O  ----|
+|         ||         | E |         | E |
+|_________||_________|___|_________|___|
+]]></artwork>
+      <t indent="0" pn="section-2-24">NPとNQはPとQの40ビットの数です。Eは順序の終わりを示します。</t>
+    </section>
+    <section anchor="adding-the-reconnection-mechanism-to-host-host-protocol" numbered="true" removeInRFC="false" toc="include" pn="section-3">
+      <name slugifiedName="name-adding-the-reconnection-mechanism-to-host-host-protocol">ホスト間プロトコルへの再接続の仕組みの追加</name>
+      <t indent="0" pn="section-3-1">4つの再接続コマンドは、次のように直接ホスト間プロトコルに含めることができます。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-3-2"><![CDATA[
+RRQ <my socket> <your socket>
+ROK <my socket> <your socket>
+RNO <my socket> <your socket>
+RDO <my socket> <your socket> <new host> <new socket>
+]]></artwork>
+      <t indent="0" pn="section-3-3">送信コネクションに対するROKコマンドとRDOコマンドは、そのコネクション上に転送中のメッセージがなくなるまで送るべきではありません。RDOコマンドはCLSとして解釈されます。</t>
+      <t indent="0" pn="section-3-4">次の再接続は、</t>
+      <artwork name="" type="" align="left" alt="" pn="section-3-5"><![CDATA[
+  H2           H3                    H2           H3
+ ___          ___                   ___          ___
+|   |        |   |                 |  C|--------|D  |
+|_C_|        |_D_|                 |___|        |___|
+  |            |
+  |            |        ===>
+  |    ____    |                          ____
+   ---|A  B|---                          |    |
+      |____|                             |____|
+        H1                                 H1
+]]></artwork>
+      <t indent="0" pn="section-3-6">次のようにして実現できます。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-3-7"><![CDATA[
+H1->H2:  RRQ A C
+H1->H3:  RRQ B D
+H2->H1:  ROK C A
+H3->H1:  ROK D B
+H1->H2:  RDO A C H3 D
+H1->H3:  RDO B D H2 C
+H2->H1:  CLS C A
+H3->H1:  CLS D B
+H2->H3:  STR C D size
+H3->H2:  RTS D C link
+]]></artwork>
+      <t indent="0" pn="section-3-8">H2からのSTRが、H1からのRDOより先にH3に届く可能性があることに注意してください。H3は、H1からRDOまたはRNOを受け取るまで、そのようなRFCをキューに入れておけるよう準備しておかなければなりません。言い換えると、ローカルのソケットに対するROKを送信すると、そのソケットは「open」状態から「reconnect pending」状態に移り、「対応する」RDOまたはRNOを受信するまで、後続のRFCをキューに入れる意思があることを示します。</t>
+    </section>
+    <section anchor="reconnection-in-telnet-protocol" numbered="true" removeInRFC="false" toc="include" pn="section-4">
+      <name slugifiedName="name-reconnection-in-telnet-protocol">TELNETプロトコルでの再接続</name>
+      <t indent="0" pn="section-4-1">ホスト間プロトコルが再接続を直接サポートするかどうかとは無関係に、TELNETプロトコルに次の5つのコマンドを追加することで、再接続の仕組みをTELNETに含めることができます。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-4-2"><![CDATA[
+RRQ
+ROK
+RNO
+RDO <host> <socket>
+RWT <host> <socket>
+]]></artwork>
+      <t indent="0" pn="section-4-3">ここで、RRQ、ROK、RNO、RDO、RWTは、128から255の範囲で適切に選んだ文字です。最初の3つのコマンドは、それを受信したコネクションを指すので、パラメーターを必要としません。RDOとRWTでは、&lt;host&gt;は8ビット（= TELNETの1文字）のホストアドレスで、&lt;socket&gt;は指定したホストのTELNETの受信ソケットを指定する32ビット（= TELNETの4文字）の数です。</t>
+      <t indent="0" pn="section-4-4">保留中の再接続は、RDOとRWTのどちらでも開始できます。どちらに対しても、まず送信者とのTELNETコネクションを切断し、次に指定されたホストとソケットへのTELNETコネクションを開き直すことで応答します。RDOの場合は2つのRFCを送ることで、RWTの場合は2つのRFCを待つことで、コネクションを開き直します。</t>
+      <t indent="0" pn="section-4-5">RWTコマンドは、上で論じたSTRとCLS（RDO）の間の競合のような競合を避けるために導入するものです。ホスト間プロトコルでは、ROKの送信時にコネクションを「reconnect pending」状態にすることで競合を避けています。TELNETでは、再接続の開始者がRWTとRDOを適切に使い分けることで競合を避けられます。たとえば、次の再接続は、</t>
+      <artwork name="" type="" align="left" alt="" pn="section-4-6"><![CDATA[
+  H2                           H3          H2           H3
++---+                        +---+       +---+   M    +---+
+|   |----+             +---->|   |       |   |------->|   |
+| Y | N  |             |  Q  | Z |   ==> | Y |   N    | Z |
+|   |<-+ |      H1     | +---|   |       |   |<-------|   |
++---+  | | M  +---+  P | |   +---+       +---+        +---+
+       | +--->|   |----+ |
+       |      | X |      |                        H1
+       +------|   |<-----+                      +---+
+              +---+                             |   |
+                H1                              | X |
+                                                |   |
+                                                +---+
+]]></artwork>
+      <t indent="0" pn="section-4-7">次のようにして実現できます。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-4-8"><![CDATA[
+X->Y:  RRQ
+X->Z:  RRQ
+Y->X:  ROK
+Z->X:  ROK
+X->Y:  RWT  H3 P
+X closes connections to Y
+Y closes connections to X
+Y waits for STR and RTS from H3
+X->Z: RDO H2 N
+X closes connections to Z
+Z closes connections to X
+Z sends STR and RTS to H2 which Y answers with
+  matching RTS and STR to complete reconnection
+]]></artwork>
+      <t indent="0" pn="section-4-9">TELNETの再接続の仕組みは、RFC #435でCosellとWaldenが提案したコマンド形式にうまく収めることができます。TELNETに次の3つの新しいコマンドを追加することを考えます。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-4-10"><![CDATA[
+Prepare for Reconnect:                 RCP
+Begin Reconnect by sending RFC's:      RCS
+Begin Reconnect by waiting for RFC's:  RCW
+]]></artwork>
+      <t indent="0" pn="section-4-11">これら3つのコマンドと、RFC #435のDO、DON'T、WILL、WON'Tの各コマンドを使うと、先に提案したコマンドは次のようになります。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-4-12"><![CDATA[
+RRQ => DO RCP
+ROK => WILL RCP
+RNO => WON'T RCP  ;for responses to DO RCP
+       DON'T RCP  ;for responses to WILL RCP
+                  ;i.e. used to cancel an RCP.
+RDO <host> <socket> => DO RCS <host> <socket>
+RWT <host> <socket> => DO RCW <host> <socket>
+]]></artwork>
+      <t indent="0" pn="section-4-13">RFC #435が述べているように、この構造のよいところは、再接続を実装しないことにしたホストはRCPが何を意味するかさえ知る必要がないことです。そのホストがDO RCPに応答してしなければならないのは、WON'T RCPを送信することだけです。</t>
+    </section>
+    <section anchor="recommendation" numbered="true" removeInRFC="false" toc="include" pn="section-5">
+      <name slugifiedName="name-recommendation">推奨</name>
+      <t indent="0" pn="section-5-1">私は、再接続は基本的な概念であり、プロトコル階層の中でそれを置くべき場所は、すべての上位レベルのプロトコルから利用できるホスト間のレベルだと考えます。難点は、そこに置くと、当然ながらNCPの書き直しが必要になることです。NCPを変更することへの抵抗感から、おそらくこの提案への関心は失われてしまうでしょう。</t>
+      <t indent="0" pn="section-5-2">したがって、実際的な理由から、再接続の仕組みを、RFC #435の考え方に沿った「オプション」としてTELNETに含めることを推奨します。これは、セクション4で説明したように、TELNETプロトコルにRCP、RCS、RCWの各コマンドを追加することで実現できます。これらの新しいコマンドを扱うようにユーザーTELNETプログラムとサーバーTELNETプログラムを変更するのは簡単なはずです。再接続オプションがTELNETプロトコルの一部になれば、TENEXのホストはそれをサポートします。さらに、TIPの担当者（WaldenとCosell）は、再接続の仕組みを気に入っており、それがTELNETプロトコルの一部として受け入れられれば、原則としてTIPに実装することに同意すると言っています。</t>
+      <t indent="0" pn="section-5-3">再接続をホスト間のレベルではなくTELNETのレベルに追加するのは、確かに妥協です。しかし、それによって、セクション1の例AとBで説明したような種類の動作が可能になります。</t>
+    </section>
+    <section anchor="additional-remarks" numbered="true" removeInRFC="false" toc="include" pn="section-6">
+      <name slugifiedName="name-additional-remarks">補足</name>
+      <ol type="A." spacing="normal" indent="adaptive" start="1" pn="section-6-1">
+        <li pn="section-6-1.1">
+          <t indent="0" pn="section-6-1.1.1">再接続は新しい概念ではありません。ホスト間プロトコルの初期の提案（RFC #36）には、再接続をサポートする機能が含まれていました。RFC #36の再接続の仕組みは、エンティティーがコネクションによって「数珠つなぎ」になった構成を想定しています。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-6-1.1.2"><![CDATA[
+    __      __      __      __      __
+___|  |____|  |____|  |____|  |____|  |___
+   |__|    |__|    |__|    |__|    |__|
+]]></artwork>
+          <t indent="0" pn="section-6-1.1.3">そして、1つ以上のエンティティーがその鎖から抜け出す方法を規定しています。上で示したように（図5）、このノートで提案する仕組みは、その種の再接続をサポートします。</t>
+        </li>
+        <li pn="section-6-1.2">実際には、隣接するエンティティーが同時に再接続を開始することは比較的まれだと予想されます。</li>
+        <li pn="section-6-1.3">鎖の中で隣接するエンティティーによる同時の再接続の試みを扱うためにRFC #36が採った方法は、再接続を、注意深く調整された単一の全体的な再接続として実行することです。私は、上で提案したように、局所的に調整された再接続を順に行うほうが望ましいと考えます。N個の隣接するエンティティーが同時に再接続を試みる場合、RFC #36で概説されている単一の全体的に調整された再接続では、~N^2個の制御メッセージが必要になるのに対し、局所的に調整された再接続を順に行う方法では~N個で済みます。</li>
+        <li pn="section-6-1.4">
+          <t indent="0" pn="section-6-1.4.1">セキュリティーについて一言述べておきます。特定の再接続リクエストを受け入れるか拒否するかの判断は、そのコネクションを使っているエンティティー（端末の前にいる人やプロセス）の責任であることは明らかなはずです。多くの場合、エンティティーはその責任を自身のNCPやTELNETに委ねることを選ぶでしょう（たとえば、セクション1の例A）。しかし、ホストが再接続の仕組みに対して提供するインターフェイスには、リモートから開始された再接続リクエストへの応答をローカルのエンティティーが制御する手段を含めるべきです。たとえば、ユーザーTELNETは、リモートから開始された再接続に関して、いくつかの動作モードをサポートするかもしれません。</t>
+          <ol type="1." spacing="normal" indent="adaptive" start="1" pn="section-6-1.4.2">
+            <li pn="section-6-1.4.2.1">透過：要求されたすべての再接続を、ユーザーに見えない方法で実行します。</li>
+            <li pn="section-6-1.4.2.2">可視：要求されたすべての再接続を実行し、再接続が起こるたびにユーザーに通知します。</li>
+            <li pn="section-6-1.4.2.3">確認：各再接続リクエストをユーザーに通知し、ユーザーはそれを受け入れるか拒否できます。</li>
+            <li pn="section-6-1.4.2.4">拒否：要求されたすべての再接続を拒否します。</li>
+          </ol>
+        </li>
+        <li pn="section-6-1.5">
+          <t indent="0" pn="section-6-1.5.1">RFC #333でBressler、Murphy、Waldenが提案したメッセージ交換プロトコル（MSP）の中では、再接続はほとんど自明な形で実現できます（MSPの中では、おそらく「再接続」は正しい用語ではありません）。たとえば、そのMSPで次の規約（RFC #333の用語で表現）を使えば、再接続をサポートできます。</t>
+          <ol type="1." spacing="normal" indent="adaptive" start="1" pn="section-6-1.5.2">
+            <li pn="section-6-1.5.2.1">再接続が進行中でない限り、ランデブーは送信側のサイトで行います。</li>
+            <li pn="section-6-1.5.2.2">通信パスの受信側の端は、ランデブーサイトとポートの名前を新しい受信者に渡すことで移せます。</li>
+            <li pn="section-6-1.5.2.3">送信元サイトがランデブーサイトと異なるOUTメッセージを受信したことは、送信側の端が移されつつあることを知らせます。後続のINメッセージには、その送信元サイトをランデブーサイトとして使うべきです。</li>
+            <li pn="section-6-1.5.2.4">通信パスの送信側の端は、ポートの名前を新しい送信者に渡すことで移せます。移動を完了するために、新しい送信者は、最初のOUTメッセージには以前の送信者のサイトをランデブーサイトとして使い、後続のOUTメッセージには自分自身のサイトをランデブーサイトとして使います。</li>
+          </ol>
+          <t indent="0" pn="section-6-1.5.3">この手順は単純で魅力的に見えますが、MSPが既存のホスト間プロトコルの置き換えや代替として実装されたとしても、実際にこれが使われるかどうかは疑わしいと思います。その理由は、ポートをホストからホストへ渡せるようにすると、割り当てを管理するためにホスト間の協力が必要になり、ポート名の割り当てが（不必要に）複雑になるからです（たとえば、ホストがローカルのプロセスで使うポート名を安全に割り当てるには、そのポートがローカルで使われていないことだけでなく、ネットワーク上のどのプロセスもそれを使っていないことも確認しなければなりません）。ホスト間でのポートの受け渡しをサポートするのに必要なホスト間の協力は、実際にはおそらく確実には実現できません。したがって、RFC #333で説明されている種類のポートの受け渡しは、ホスト間プロトコルのレベルではサポートすべきではありません。このため、私は、MSPの中では、「再接続」はこのノートで提案したような仕組みで扱うのが最善だと考えます。</t>
+        </li>
+      </ol>
+      <t indent="0" pn="section-6-2">[このRFCは、Anthony Anderbergによって機械可読形式にされ、オンラインRFCアーカイブに登録されました。4/99]</t>
+    </section>
+  </middle>
+  <back>
+  </back>
+</rfc>

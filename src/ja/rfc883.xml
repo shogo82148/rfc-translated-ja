@@ -1,0 +1,1663 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" number="883" symRefs="true" tocDepth="3" tocInclude="true" xml:lang="ja">
+<link href="https://dx.doi.org/10.17487/rfc883" rel="alternate"/>
+  <front>
+    <title>ドメイン名：実装と仕様</title>
+    <seriesInfo name="RFC" value="883" stream="IETF"/>
+    <author fullname="P. Mockapetris" initials="P." surname="Mockapetris">
+      <organization showOnFrontPage="true">ISI</organization>
+      <address/>
+    </author>
+    <date year="1983" month="November"/>
+    <abstract pn="section-abstract">
+      <t indent="0" pn="section-abstract-1">このメモは、ドメインのネームサーバーとリゾルバーの実装について議論し、トランザクションの形式を規定し、既存のメールシステムやその他のネットワークソフトウェアの文脈でのドメイン名の使用について議論します。</t>
+      <t indent="0" pn="section-abstract-2">このメモは、ドメイン名の基本原理とその使用方法について議論しているRFC 882「ドメイン名 - 概念と機能」に、読者が精通していることを前提としています。</t>
+      <t indent="0" pn="section-abstract-3">このメモで使用するアルゴリズムと内部データ構造は、要件ではなく提案として示すものです。実装者は、同じ外部的な振る舞いが実現される限り、自分自身の構造を自由に設計できます。</t>
+      <t indent="0" pn="section-abstract-4">*****  警告  *****</t>
+      <t indent="0" pn="section-abstract-5">このRFCには、暫定的なものであり、説明のためだけに含まれている形式の仕様が含まれています。この情報を実際の実装に使用しようとしないでください。</t>
+    </abstract>
+  </front>
+  <middle>
+    <section anchor="introduction" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-1">
+      <name slugifiedName="name-introduction">はじめに</name>
+      <section anchor="overview" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-1.1">
+        <name slugifiedName="name-overview">概要</name>
+        <t indent="0" pn="section-unnumbered-1.1-1">ドメイン名の目的は、異なるホスト、ネットワーク、プロトコルファミリー、インターネット、管理組織で使用可能になるような方法でリソースに名前を付けるための仕組みを提供することです。</t>
+        <t indent="0" pn="section-unnumbered-1.1-2">ユーザーの視点からは、ドメイン名は、リゾルバーと呼ばれるローカルのエージェントに渡す引数として役立ちます。リゾルバーは、そのドメイン名に関連付けられた情報を取得します。したがって、ユーザーは、特定のドメイン名に関連付けられたホストアドレスやメールの情報を求めることができます。ユーザーが特定のタイプの情報をリクエストできるように、適切なクエリータイプがドメイン名とともにリゾルバーに渡されます。ユーザーにとって、ドメインツリーは単一の情報空間です。</t>
+        <t indent="0" pn="section-unnumbered-1.1-3">リゾルバーの視点からは、ドメイン空間を構成するデータベースは、さまざまなネームサーバーに分散しています。ドメイン空間の異なる部分は異なるネームサーバーに格納されますが、特定のデータ項目は通常、2つ以上のネームサーバーに冗長に格納されます。リゾルバーは、少なくとも1つのネームサーバーについての知識から出発します。リゾルバーは、ユーザーのクエリーを処理するときに、既知のネームサーバーにその情報を尋ねます。その見返りとして、リゾルバーは望む情報か、別のネームサーバーへの委任応答のいずれかを受け取ります。これらの委任応答を使って、リゾルバーは他のネームサーバーの識別情報と内容を知ります。リゾルバーは、ドメイン空間の分散に対処し、他のサーバーにある冗長なデータベースに問い合わせることでネームサーバーの障害の影響に対処する責任を負います。</t>
+        <t indent="0" pn="section-unnumbered-1.1-4">ネームサーバーは2種類のデータを管理します。1つ目の種類のデータは、ゾーンと呼ばれる集合に保持されます。各ゾーンは、ドメイン空間の特定のサブツリーについての完全なデータベースです。このデータは権威を持つ（authoritative）と言います。ネームサーバーは、自分のゾーンが最新であることを定期的に確認し、そうでなければ、ローカルまたは別のネームサーバーに格納されているマスターファイルから、更新されたゾーンの新しいコピーを入手します。2つ目の種類のデータは、ローカルのリゾルバーが取得したキャッシュデータです。このデータは不完全なことがありますが、ローカルでないデータに繰り返しアクセスする場合に取得処理の性能を向上させます。キャッシュデータは、最終的にタイムアウトの仕組みによって破棄されます。</t>
+        <t indent="0" pn="section-unnumbered-1.1-5">この機能構造により、ユーザーインターフェイス、障害からの回復、分散の問題はリゾルバーに、データベースの更新とリフレッシュの問題はネームサーバーに切り分けられます。</t>
+      </section>
+      <section anchor="implementation-components" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-1.2">
+        <name slugifiedName="name-implementation-components">実装の構成要素</name>
+        <t indent="0" pn="section-unnumbered-1.2-1">ホストは、ドメインシステムから情報を取得するプログラムを実行するか、他のホストからのクエリーに答えるネームサーバーを実行するか、または両方の機能をさまざまに組み合わせて実行するかによって、さまざまな方法でドメインネームシステムに参加できます。最も単純で、おそらく最も典型的な構成を次に示します。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-unnumbered-1.2-2"><![CDATA[
+                   Local Host                        |  Foreign
+                                                     |
+      +---------+               +----------+         |  +--------+
+      |         | user queries  |          |queries  |  |        |
+      |  User   |-------------->|          |---------|->|Foreign |
+      | Program |               | Resolver |         |  |  Name  |
+      |         |<--------------|          |<--------|--| Server |
+      |         | user responses|          |responses|  |        |
+      +---------+               +----------+         |  +--------+
+                                  |     A            |
+                  cache additions |     | references |
+                                  V     |            |
+                                +----------+         |
+                                | database |         |
+                                +----------+         |
+]]></artwork>
+        <t indent="0" pn="section-unnumbered-1.2-3">ユーザープログラムは、リゾルバーを通じてドメイン名空間とやり取りします。ユーザークエリーとユーザーレスポンスの形式は、ホストとそのオペレーティングシステムに固有です。ユーザークエリーは通常オペレーティングシステムの呼び出しになり、リゾルバーとそのデータベースはホストのオペレーティングシステムの一部になるでしょう。能力の低いホストは、リゾルバーを、そのサービスを必要とするすべてのプログラムにリンクされるサブルーチンとして実装することを選ぶかもしれません。</t>
+        <t indent="0" pn="section-unnumbered-1.2-4">リゾルバーは、外部のネームサーバーへのクエリーを通じて取得した情報でユーザークエリーに答え、ローカルのデータベース内のドメイン情報をキャッシュしたり参照したりすることもあります。</t>
+        <t indent="0" pn="section-unnumbered-1.2-5">特定のユーザークエリーに答えるために、リゾルバーは複数の異なる外部のネームサーバーに何回かクエリーを行わなければならないことがあり、したがってユーザークエリーの解決には何回かのネットワークアクセスと任意の長さの時間がかかることがあることに注意してください。外部のネームサーバーへのクエリーとそれに対応するレスポンスは、このメモで説明する標準形式を持ち、データグラムであってもかまいません。</t>
+        <t indent="0" pn="section-unnumbered-1.2-6">ネームサーバーは、その能力に応じて、専用マシン上の独立したプログラムにも、大規模なタイムシェアリングホスト上の1つまたは複数のプロセスにもなりえます。単純な構成は次のようになるでしょう。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-unnumbered-1.2-7"><![CDATA[
+                   Local Host                        |  Foreign
+                                                     |
+        +---------+                                  |
+       /         /|                                  |
+      +---------+ |             +----------+         |  +--------+
+      |         | |             |          |responses|  |        |
+      |         | |             |   Name   |---------|->|Foreign |
+      |  Master |-------------->|  Server  |         |  |Resolver|
+      |  files  | |             |          |<--------|--|        |
+      |         |/              |          | queries |  +--------+
+      +---------+               +----------+         |
+]]></artwork>
+        <t indent="0" pn="section-unnumbered-1.2-8">ここでは、ネームサーバーは、ローカルのファイルシステムからマスターファイルを読み込むことで1つ以上のゾーンについての情報を取得し、外部のリゾルバーから届くそれらのゾーンについてのクエリーに答えます。</t>
+        <t indent="0" pn="section-unnumbered-1.2-9">より高度なネームサーバーは、ローカルのマスターファイルだけでなく、外部のネームサーバーからもゾーンを取得するかもしれません。この構成を次に示します。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-unnumbered-1.2-10"><![CDATA[
+                   Local Host                        |  Foreign
+                                                     |
+        +---------+                                  |
+       /         /|                                  |
+      +---------+ |             +----------+         |  +--------+
+      |         | |             |          |responses|  |        |
+      |         | |             |   Name   |---------|->|Foreign |
+      |  Master |-------------->|  Server  |         |  |Resolver|
+      |  files  | |             |          |<--------|--|        |
+      |         |/              |          | queries |  +--------+
+      +---------+               +----------+         |
+                                  A     |maintenance |  +--------+
+                                  |     \------------|->|        |
+                                  |      queries     |  |Foreign |
+                                  |                  |  |  Name  |
+                                  \------------------|--| Server |
+                               maintenance responses |  +--------+
+]]></artwork>
+        <t indent="0" pn="section-unnumbered-1.2-11">この構成では、ネームサーバーは、ゾーンのコピーを取得したり、既存のコピーが変更されていないことを確認したりするために、外部のネームサーバーへの仮想回線を定期的に確立します。これらの保守活動のために送信されるメッセージは、クエリーやレスポンスと同じ形式に従いますが、メッセージの順序はいくぶん異なります。</t>
+        <t indent="0" pn="section-unnumbered-1.2-12">ドメインネームシステムのすべての側面をサポートするホストでの情報の流れを次に示します。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-unnumbered-1.2-13"><![CDATA[
+                   Local Host                        |  Foreign
+                                                     |
+      +---------+               +----------+         |  +--------+
+      |         | user queries  |          |queries  |  |        |
+      |  User   |-------------->|          |---------|->|Foreign |
+      | Program |               | Resolver |         |  |  Name  |
+      |         |<--------------|          |<--------|--| Server |
+      |         | user responses|          |responses|  |        |
+      +---------+               +----------+         |  +--------+
+                                  |     A            |
+                  cache additions |     | references |
+                                  V     |            |
+                                +----------+         |
+                                |  Shared  |         |
+                                | database |         |
+                                +----------+         |
+                                  A     |            |
+        +---------+     refreshes |     | references |
+       /         /|               |     V            |
+      +---------+ |             +----------+         |  +--------+
+      |         | |             |          |responses|  |        |
+      |         | |             |   Name   |---------|->|Foreign |
+      |  Master |-------------->|  Server  |         |  |Resolver|
+      |  files  | |             |          |<--------|--|        |
+      |         |/              |          | queries |  +--------+
+      +---------+               +----------+         |
+                                  A     |maintenance |  +--------+
+                                  |     \------------|->|        |
+                                  |      queries     |  |Foreign |
+                                  |                  |  |  Name  |
+                                  \------------------|--| Server |
+                               maintenance responses |  +--------+
+]]></artwork>
+        <t indent="0" pn="section-unnumbered-1.2-14">共有データベースは、ローカルのネームサーバーとリゾルバーのためのドメイン空間のデータを保持します。共有データベースの内容は通常、ネームサーバーの定期的なリフレッシュ操作によって維持される権威データと、以前のリゾルバーのリクエストによるキャッシュデータが混在したものになります。ドメインデータの構造と、ネームサーバーとリゾルバーの間の同期の必要性から、このデータベースの一般的な特徴が導かれますが、実際の形式はローカルの実装者に任されます。このメモでは、複数のツリーからなる形式を提案します。</t>
+        <t indent="0" pn="section-unnumbered-1.2-15">このメモでは、実装の議論を次の節に分けます。</t>
+        <t indent="0" pn="section-unnumbered-1.2-16">ネームサーバーのトランザクション（NAME SERVER TRANSACTIONS）。ネームサーバーへのクエリーとそれに対応するレスポンスの形式について議論します。</t>
+        <t indent="0" pn="section-unnumbered-1.2-17">ネームサーバーの保守（NAME SERVER MAINTENANCE）。ネームサーバーに存在するデータを維持するための戦略、アルゴリズム、形式について議論します。これらのサービスは、他のホストに由来するゾーンのローカルコピーを定期的にリフレッシュします。</t>
+        <t indent="0" pn="section-unnumbered-1.2-18">リゾルバーのアルゴリズム（RESOLVER ALGORITHMS）。リゾルバーの内部構造について議論します。この節では、同じホスト上のネームサーバーとリゾルバーの間でのデータベースの共有についても議論します。</t>
+        <t indent="0" pn="section-unnumbered-1.2-19">メールのためのドメインのサポート（DOMAIN SUPPORT FOR MAIL）。メール転送をサポートするためのドメインシステムの使用について議論します。</t>
+      </section>
+      <section anchor="conventions" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-1.3">
+        <name slugifiedName="name-conventions">規約</name>
+        <t indent="0" pn="section-unnumbered-1.3-1">ドメインシステムには、低レベルではあるものの基本的な問題を扱う規約がいくつかあります。実装者は「自分自身のシステム内では（WITHIN HIS OWN SYSTEM）」これらの規約に反してもかまいませんが、他のホストから観察される「すべての（ALL）」振る舞いにおいてこれらの規約を守らなければなりません。</t>
+        <t indent="0" pn="section-unnumbered-1.3-2">********** データの送信順序 **********</t>
+        <t indent="0" pn="section-unnumbered-1.3-3">この文書で説明するヘッダーとデータの送信順序は、オクテットのレベルまで定められています。図がオクテットのグループを示しているときは常に、それらのオクテットの送信順序は、英語で読む通常の順序です。たとえば、次の図では、オクテットは番号の順に送信されます。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-unnumbered-1.3-4"><![CDATA[
+                    0                   1
+                    0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5
+                   +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+                   |       1       |       2       |
+                   +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+                   |       3       |       4       |
+                   +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+                   |       5       |       6       |
+                   +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+]]></artwork>
+        <t indent="0" pn="section-unnumbered-1.3-5">バイトの送信順序</t>
+        <t indent="0" pn="section-unnumbered-1.3-6">オクテットが数量を表すときは常に、図の最も左のビットが上位ビット、つまり最上位ビットです。つまり、0とラベル付けされたビットが最上位ビットです。たとえば、次の図は値170（10進数）を表します。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-unnumbered-1.3-7"><![CDATA[
+                            0 1 2 3 4 5 6 7
+                           +-+-+-+-+-+-+-+-+
+                           |1 0 1 0 1 0 1 0|
+                           +-+-+-+-+-+-+-+-+
+]]></artwork>
+        <t indent="0" pn="section-unnumbered-1.3-8">ビットの重み</t>
+        <t indent="0" pn="section-unnumbered-1.3-9">同様に、複数オクテットのフィールドが数量を表すときは常に、フィールド全体の最も左のビットが最上位ビットです。複数オクテットの数量を送信するときは、最上位オクテットが最初に送信されます。</t>
+        <t indent="0" pn="section-unnumbered-1.3-10">********** 大文字と小文字 **********</t>
+        <t indent="0" pn="section-unnumbered-1.3-11">文字列（例: ラベル、ドメイン名など）の間の比較はすべて、大文字と小文字を区別せずに行われます。</t>
+        <t indent="0" pn="section-unnumbered-1.3-12">データがドメインシステムに入るとき、可能な限り、元の大文字と小文字は保持されるべきです。特定の状況では、これができません。たとえば、2つのドメイン名x.yとX.Yがドメインデータベースに入力された場合、これらは同じ名前と解釈され、したがって単一の表現を持つことがあります。基本的な規則は、データがデータベース内の構造を定義するために使用され、かつ大文字と小文字を区別せずに比較したときに2つの名前が同一である場合にだけ、大文字と小文字の区別を捨ててよいというものです。</t>
+        <t indent="0" pn="section-unnumbered-1.3-13">大文字と小文字を区別するデータが失われることは最小限にしなければなりません。したがって、x.yとX.Yのデータはどちらもx.yの下に格納されてかまいませんが、a.xとB.Xのデータはa.xとB.xとして格納でき、A.x、A.X、b.x、b.Xとしては格納できません。一般に、これにより、ドメイン名の最初の構成要素が大文字と小文字の情報を失うことが防がれます。</t>
+        <t indent="0" pn="section-unnumbered-1.3-14">ドメインデータベースにデータを入力するシステム管理者は、自分のシステムが大文字と小文字を区別する場合、ドメインシステムに提供するデータを大文字と小文字が一貫した方法で表すよう注意すべきです。ドメインシステムのデータ配布システムは、一貫した表現が保持されることを保証します。</t>
+      </section>
+      <section anchor="design-philosophy" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-1.4">
+        <name slugifiedName="name-design-philosophy">設計思想</name>
+        <t indent="0" pn="section-unnumbered-1.4-1">このメモで示す設計は、いくつかの既存のネットワークに適した基盤を提供しようとするものです。同じくらい重要な目標は、初期のクライアントにおけるサービスの発展に合わせて調整でき、新しいネットワークも受け入れられる枠組みの中でこれらのサービスを提供することです。</t>
+        <t indent="0" pn="section-unnumbered-1.4-2">これらの発展の行方を予測することは不可能なので、ドメインシステムは、拡張可能な枠組みという形で発展に備えようとしています。この節では、すぐに発展が見られると予想される分野を説明します。</t>
+        <section anchor="defining-the-database" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-1.4.1">
+          <name slugifiedName="name-defining-the-database">データベースの定義</name>
+          <t indent="0" pn="section-unnumbered-1.4.1-1">このメモでは、データベースを分割する方法と、ホスト名、ホストアドレス、ゲートウェイの情報、メールのサポートのためのデータを定義します。このシステムでの経験が、将来の追加のための指針を与えるでしょう。</t>
+          <t indent="0" pn="section-unnumbered-1.4.1-2">現在のシステムでは多くの新しいRRタイプ、クラスなどが可能ですが、網羅的な情報の集合を扱うことよりも、基本的なサービスを稼働させることのほうが重要だと考えています。そのため、データタイプを不可欠だと考えたものに限定しました。また、既存のタイプとクラスの数に依存する実装は避けるよう設計者に注意を促します。この分野での拡張性は非常に重要です。</t>
+          <t indent="0" pn="section-unnumbered-1.4.1-3">ドメインシステムはデータベースを分割するための技法を提供しますが、別々のドメインを秩序立てて接続することを管理するためのポリシーと、特定のドメインを構成するデータを構築するためのガイドラインも、システムの成功にとって同じくらい重要になるでしょう。残念ながら、この問題に適切に取り組むには、その前にプロトタイプシステムでの経験が必要になると考えています。したがって、このメモではこれらの問題を最小限にしか議論していませんが、これは開発にとって決定的に重要な分野です。</t>
+        </section>
+        <section anchor="tying-together-internets" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-1.4.2">
+          <name slugifiedName="name-tying-together-internets">インターネットの結合</name>
+          <t indent="0" pn="section-unnumbered-1.4.2-1">ドメインシステムのクライアントになるネットワーク、プロトコル、アプリケーションの種類を特徴づけることは非常に難しいですが、これらのアプリケーションの一部がネットワークとプロトコルの境界を越えることは明らかです。少なくとも、メールはそのようなサービスです。</t>
+          <t indent="0" pn="section-unnumbered-1.4.2-2">そのような2つのシステムを統合しようとする試みは、2つの大きな問題に対処しなければなりません。</t>
+          <ol spacing="normal" type="1" indent="adaptive" start="1" pn="section-unnumbered-1.4.2-3">
+            <li pn="section-unnumbered-1.4.2-3.1">環境に依存するデータの形式の違い。たとえば、ネットワークアドレスの形式はさまざまであり、一貫した規約を強制できると期待するのは無理があります。</li>
+            <li pn="section-unnumbered-1.4.2-3.2">接続性のために中継者が必要になることがある。たとえば、共通のプロトコルを持たないホストの間でメールが送られることはよくあります。</li>
+          </ol>
+          <t indent="0" pn="section-unnumbered-1.4.2-4">ドメインシステムは、これらが非常に難しい問題であることを認めており、そのCLASSの仕組みを通じて両方の問題に対処しようとしています。</t>
+          <ol spacing="normal" type="1" indent="adaptive" start="1" pn="section-unnumbered-1.4.2-5">
+            <li pn="section-unnumbered-1.4.2-5.1">RR内のCLASSフィールドにより、ドメインシステム内のすべてのプログラムが使用中の形式を識別できるように、データにタグを付けられます。</li>
+            <li pn="section-unnumbered-1.4.2-5.2">CLASSフィールドにより、リクエスト元は、自分が理解できるデータの形式を識別できます。</li>
+            <li pn="section-unnumbered-1.4.2-5.3">CLASSフィールドは、リクエストされたデータの探索を誘導します。</li>
+          </ol>
+          <t indent="0" pn="section-unnumbered-1.4.2-6">最後の点は、私たちの手法の中心です。クエリーがプロトコルの境界を越えるときには、必要な変換を何でも行えるエージェントを通るよう誘導されなければなりません。たとえば、メーラーが、互換性のあるプロトコルを持たないドメインシステムの部分にあるメールボックスの所在地を特定したい場合、クエリーは、自分自身で境界を越えられるネームサーバーか、違いを橋渡しできる連鎖の1つのリンクを形成するネームサーバーへと誘導されなければなりません。</t>
+          <t indent="0" pn="section-unnumbered-1.4.2-7">クエリーとレスポンスの転送だけが問題なのであれば、この種の問題はネームサーバー自体で対処できるでしょう。しかし、ドメインサービスを使用するアプリケーションにも同様の問題があります。たとえば、メールはメールゲートウェイを通して送る必要があることがあり、また、ある環境の特性のために、すべての環境のネームサーバー間で頻繁に接続することができないことがあります。</t>
+          <t indent="0" pn="section-unnumbered-1.4.2-8">これらの問題から、接続性はさまざまな手段によって実現されることになると考えられます。</t>
+          <t indent="0" pn="section-unnumbered-1.4.2-9">異なるプロトコル間の中継として動作する変換ネームサーバー。</t>
+          <t indent="0" pn="section-unnumbered-1.4.2-10">アプリケーションレベルのトランザクションを変換する変換アプリケーションサーバー。</t>
+          <t indent="0" pn="section-unnumbered-1.4.2-11">リクエスト元のクラスに依存する方法で、アプリケーションレベルのフォワーダーを通してトラフィックを経路制御するデフォルトのデータベースエントリー。</t>
+          <t indent="0" pn="section-unnumbered-1.4.2-12">問題についての現在の理解からはこの手法が最善と思われますが、クラスを超越するリソースデータを使用する手法が、将来の設計やアプリケーションでは適切かもしれないことも認識しています。クラスをプロトコル、ネットワークなどに直接関連するものとして定義しないことで、新しい「汎用」クラスを定義することでそのようなサービスを追加でき、一方でクラスの現在の使用方法ですぐにサービスを提供できると考えています。</t>
+          <t indent="0" pn="section-unnumbered-1.4.2-13">この問題については、解決策を見つけられるまでに、さらなる検討と経験が必要です。CLASS、再帰サーバー、その他の仕組みの概念は、経験を得るための道具として意図されたものであり、最終的な解決策として意図されたものではありません。</t>
+        </section>
+      </section>
+    </section>
+    <section anchor="name-server-transactions" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-2">
+      <name slugifiedName="name-name-server-transactions">ネームサーバーのトランザクション</name>
+      <section anchor="introduction-2" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-2.1">
+        <name slugifiedName="name-introduction-2">はじめに</name>
+        <t indent="0" pn="section-unnumbered-2.1-1">ネームサーバーの主な目的は、リゾルバーからクエリーを受信してレスポンスを返すことです。このサービスの全体的なモデルは、プログラム（通常はリゾルバー）がネームサーバーに質問（クエリー）を尋ね、その質問に答えるか、質問者に別のネームサーバーを紹介するレスポンスを受け取るというものです。ネームサーバーのデータベースの保守に関連するその他の機能も同様の手続きと形式を使用し、このメモの後の節で議論します。</t>
+        <t indent="0" pn="section-unnumbered-2.1-2">現在定義されているクエリーには3種類あります。</t>
+        <ol spacing="normal" type="1" indent="adaptive" start="1" pn="section-unnumbered-2.1-3">
+          <li pn="section-unnumbered-2.1-3.1">指定されたドメイン名に結び付けられた、指定されたリソースを求める標準クエリー。</li>
+          <li pn="section-unnumbered-2.1-3.2">リソースを指定し、そのリソースを持つドメイン名を求める逆クエリー。</li>
+          <li pn="section-unnumbered-2.1-3.3">部分的なドメイン名と対象ドメインを指定し、その部分的なドメイン名を対象ドメインに近いドメイン名で補完するよう求める補完クエリー。</li>
+        </ol>
+        <t indent="0" pn="section-unnumbered-2.1-4">このメモでは、修飾なしでクエリーと言った場合、文脈が明らかなときには、すべてのクエリーまたは標準クエリーのどちらかを指します。</t>
+      </section>
+      <section anchor="query-and-response-transport" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-2.2">
+        <name slugifiedName="name-query-and-response-transport">クエリーとレスポンスの転送</name>
+        <t indent="0" pn="section-unnumbered-2.2-1">ネームサーバーとリゾルバーは、すべての通信に単一のメッセージ形式を使用します。メッセージ形式は、バイナリー値を含む可変長のオクテット文字列で構成されます。</t>
+        <t indent="0" pn="section-unnumbered-2.2-2">ドメインシステムで使用されるメッセージは、データグラムと仮想回線のどちらでも運べるように設計されています。データグラム方式に対応するために、すべてのレスポンスはレスポンスの一部としてクエリーを運びます。</t>
+        <t indent="0" pn="section-unnumbered-2.2-3">仕様ではどのような状況でもデータグラムを使用することを認めていますが、活動によってはデータグラムの使用に適さないものがあります。たとえば、保守のトランザクションや再帰的クエリーは、通常、仮想回線のエラー制御を必要とします。したがって、データグラムの使用は単純なクエリーに限定すべきです。</t>
+        <t indent="0" pn="section-unnumbered-2.2-4">ドメインシステムは、データグラムサービスが次のものを提供すると想定しています。</t>
+        <ol spacing="normal" type="1" indent="adaptive" start="1" pn="section-unnumbered-2.2-5">
+          <li pn="section-unnumbered-2.2-5.1">
+            <t indent="0" pn="section-unnumbered-2.2-5.1.1">最大512オクテットのメッセージを運ぶ、信頼性のない（すなわちベストエフォートの）方法。</t>
+            <t indent="0" pn="section-unnumbered-2.2-5.1.2">したがって、データグラムのメッセージは512オクテットに制限されます。データグラムのメッセージが512オクテットを超える場合、そのメッセージは切り詰められ、ヘッダーに切り詰めフラグが設定されます。</t>
+          </li>
+          <li pn="section-unnumbered-2.2-5.2">データグラム内のオクテット数を示すメッセージサイズ。</li>
+        </ol>
+        <t indent="0" pn="section-unnumbered-2.2-6">データグラムでネームサーバーにアクセスするプログラムにとっての主な影響は次のとおりです。</t>
+        <ol spacing="normal" type="1" indent="adaptive" start="1" pn="section-unnumbered-2.2-7">
+          <li pn="section-unnumbered-2.2-7.1">保守のトランザクションと再帰的クエリーにはデータグラムを使用すべきではありません。</li>
+          <li pn="section-unnumbered-2.2-7.2">データグラムは失われることがあるので、クエリーの発信者は、必要に応じてエラー回復（再送など）を行わなければなりません。</li>
+          <li pn="section-unnumbered-2.2-7.3">データグラムが失われていない場合でも、ネットワークやホストの遅延によって再送が起きることがあるので、クエリーの発信者は重複したレスポンスに対処できるようにしておかなければなりません。</li>
+        </ol>
+        <t indent="0" pn="section-unnumbered-2.2-8">ドメインシステムは、仮想回線サービスが次のものを提供すると想定しています。</t>
+        <ol spacing="normal" type="1" indent="adaptive" start="1" pn="section-unnumbered-2.2-9">
+          <li pn="section-unnumbered-2.2-9.1">最大65535オクテットのメッセージを送信する、信頼性のある方法。</li>
+          <li pn="section-unnumbered-2.2-9.2">
+            <t indent="0" pn="section-unnumbered-2.2-9.2.1">メッセージ内のオクテット数を示すメッセージサイズ。</t>
+            <t indent="0" pn="section-unnumbered-2.2-9.2.2">仮想回線サービスがメッセージ境界の検出を提供しない場合や、送信サイズを65535オクテット未満に制限する場合、メッセージの前に符号なし16ビットの長さフィールドが付けられ、必要に応じて別々の送信に分割されます。長さフィールドは最初のメッセージにだけ前置されます。この技法はTCPの仮想回線で使用されます。</t>
+          </li>
+          <li pn="section-unnumbered-2.2-9.3">1つの仮想回線上で複数のメッセージを送信できること。</li>
+          <li pn="section-unnumbered-2.2-9.4">仮想回線をクローズする方法。</li>
+          <li pn="section-unnumbered-2.2-9.5">相手側が仮想回線のクローズを要求したことを検出する方法。</li>
+        </ol>
+        <t indent="0" pn="section-unnumbered-2.2-10">仮想回線でネームサーバーにアクセスするプログラムにとっての主な影響は次のとおりです。</t>
+        <ol spacing="normal" type="1" indent="adaptive" start="1" pn="section-unnumbered-2.2-11">
+          <li pn="section-unnumbered-2.2-11.1">
+            <t indent="0" pn="section-unnumbered-2.2-11.1.1">仮想回線のどちらの端も、進行中の活動がないときにはクローズを開始できます。もう一方の端はそれに従うべきです。</t>
+            <t indent="0" pn="section-unnumbered-2.2-11.1.2">クローズを開始するかどうかの判断は個々のサイトのポリシーの問題です。後続のクエリーに備えて、クエリーの後も不確定な期間にわたって仮想回線をオープンしたままにしておくネームサーバーもあれば、仮想回線上の最初のクエリーが完了した後にクローズを開始することを選ぶネームサーバーもあるでしょう。もちろん、ネームサーバーは、ゾーン転送に使用される複数メッセージのストリームの途中で仮想回線をクローズすべきではありません。</t>
+          </li>
+          <li pn="section-unnumbered-2.2-11.2">ネットワークの遅延によって、一方の端が進行中の活動はないと誤って信じることがあるので、クエリーが進行中に仮想回線のクローズを受信したプログラムは、その仮想回線をクローズし、新しい仮想回線でクエリーを再送信すべきです。</li>
+        </ol>
+        <t indent="0" pn="section-unnumbered-2.2-12">すべてのメッセージで、繰り返されるドメイン名が消費する領域を削減するための圧縮方式を使用できます。圧縮方式の使用はメッセージの送信者にとってオプションですが、すべての受信者は圧縮されたドメイン名を復号できなければなりません。</t>
+      </section>
+      <section anchor="overall-message-format" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-2.3">
+        <name slugifiedName="name-overall-message-format">メッセージの全体的な形式</name>
+        <t indent="0" pn="section-unnumbered-2.3-1">ドメインシステムが送信するすべてのメッセージは、次に示す5つのセクション（場合によってはそのいくつかは空です）に分けられます。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-unnumbered-2.3-2"><![CDATA[
+       +---------------------+
+       |        Header       |
+       +---------------------+
+       |       Question      | the question for the name server
+       +---------------------+
+       |        Answer       | answering resource records (RRs)
+       +---------------------+
+       |      Authority      | RRs pointing toward an authority
+       +---------------------+
+       |      Additional     | RRs holding pertinent information
+       +---------------------+
+]]></artwork>
+        <t indent="0" pn="section-unnumbered-2.3-3">ヘッダーセクションは常に存在します。ヘッダーには、残りのセクションのどれが存在するかを指定し、さらにメッセージがクエリー、逆クエリー、補完クエリー、レスポンスのどれであるかを指定するフィールドが含まれます。</t>
+        <t indent="0" pn="section-unnumbered-2.3-4">質問セクションには、ネームサーバーへの質問を記述するフィールドが含まれます。これらのフィールドは、クエリータイプ（QTYPE）、クエリークラス（QCLASS）、クエリーのドメイン名（QNAME）です。</t>
+        <t indent="0" pn="section-unnumbered-2.3-5">最後の3つのセクションは同じ形式を持ちます。すなわち、連結されたリソースレコード（RR）のリストで、空のこともあります。回答セクションには質問に答えるRRが含まれます。権威セクションには権威ネームサーバーを指し示すRRが含まれます。追加レコードセクションには、クエリーに関連はあるものの、厳密には質問に対する回答ではないRRが含まれます。</t>
+        <t indent="0" pn="section-unnumbered-2.3-6">このメモの次の2つの節では、これらのメッセージセクションの使用方法を例で説明します。データ形式の詳細な議論は例の後に続きます。</t>
+      </section>
+      <section anchor="the-contents-of-standard-queries-and-responses" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-2.4">
+        <name slugifiedName="name-the-contents-of-standard-queries-and-responses">標準クエリーとレスポンスの内容</name>
+        <t indent="0" pn="section-unnumbered-2.4-1">ネームサーバーは、標準クエリーを処理するとき、まず自分がクエリーで指定されたドメイン名の権威であるかどうかを判断します。</t>
+        <t indent="0" pn="section-unnumbered-2.4-2">ネームサーバーが権威である場合、次のいずれかを返します。</t>
+        <ol spacing="normal" type="1" indent="adaptive" start="1" pn="section-unnumbered-2.4-3">
+          <li pn="section-unnumbered-2.4-3.1">指定されたリソース情報</li>
+          <li pn="section-unnumbered-2.4-3.2">指定された名前が存在しないという通知</li>
+          <li pn="section-unnumbered-2.4-3.3">リクエストされたリソース情報が存在しないという通知</li>
+        </ol>
+        <t indent="0" pn="section-unnumbered-2.4-4">ネームサーバーが指定された名前の権威でない場合、持っている関連するリソース情報を何でも、リクエスト元のリゾルバーが権威ネームサーバーを見つけるために使用できるリソースレコードとともに返します。</t>
+      </section>
+      <section anchor="standard-query-and-response-example" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-2.5">
+        <name slugifiedName="name-standard-query-and-response-example">標準クエリーとレスポンスの例</name>
+        <t indent="0" pn="section-unnumbered-2.5-1">ドメインF.ISI.ARPAについてインターネットのメールの情報を取得するためのクエリーの全体的な構造を次に示します。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-unnumbered-2.5-2"><![CDATA[
+                          +-----------------------------------------+
+            Header        |          OPCODE=QUERY, ID=2304          |
+                          +-----------------------------------------+
+           Question       |QTYPE=MAILA, QCLASS=IN, QNAME=F.ISI.ARPA |
+                          +-----------------------------------------+
+            Answer        |                 <empty>                 |
+                          +-----------------------------------------+
+           Authority      |                 <empty>                 |
+                          +-----------------------------------------+
+          Additional      |                 <empty>                 |
+                          +-----------------------------------------+
+]]></artwork>
+        <t indent="0" pn="section-unnumbered-2.5-3">ヘッダーには、このデータグラムがクエリーであることを指定するオペコードフィールドと、応答を元のクエリーに関連付けるために使用されるIDフィールドが含まれます。（わかりやすさのため、いくつかの追加のヘッダーフィールドは省略しています。）質問セクションは、クエリーのタイプがメールエージェントの情報を求めるものであること、ARPAインターネットの情報だけを考慮すること、そして関心のあるドメイン名がF.ISI.ARPAであることを指定しています。残りのセクションは空であり、実際のクエリーではオクテットを一切使用しません。</t>
+        <t indent="0" pn="section-unnumbered-2.5-4">このクエリーに対するレスポンスとして考えられるものの1つは次のとおりです。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-unnumbered-2.5-5"><![CDATA[
+                          +-----------------------------------------+
+            Header        |        OPCODE=RESPONSE, ID=2304         |
+                          +-----------------------------------------+
+           Question       |QTYPE=MAILA, QCLASS=IN, QNAME=F.ISI.ARPA |
+                          +-----------------------------------------+
+            Answer        |                 <empty>                 |
+                          +-----------------------------------------+
+           Authority      |          ARPA NS IN A.ISI.ARPA          |
+                          |                 -------                 |
+                          |          ARPA NS IN F.ISI.ARPA          |
+                          +-----------------------------------------+
+           Additional     |        F.ISI.ARPA A IN 10.2.0.52        |
+                          |                 -------                 |
+                          |        A.ISI.ARPA A IN 10.1.0.22        |
+                          +-----------------------------------------+
+]]></artwork>
+        <t indent="0" pn="section-unnumbered-2.5-6">この種のレスポンスは、ドメイン名F.ISI.ARPAの権威でないネームサーバーによって返されます。ヘッダーフィールドは、このデータグラムがIDが2304のクエリーに対するレスポンスであることを指定しています。質問セクションは、クエリーのデータグラムの質問セクションからコピーされたものです。</t>
+        <t indent="0" pn="section-unnumbered-2.5-7">ネームサーバーがクエリーに答える情報を何も持っていなかったので、回答セクションは空です。（ネームサーバーは、クエリーに対して権威を持たない場合でも、たまたまキャッシュされた情報を持っていることがあります。）</t>
+        <t indent="0" pn="section-unnumbered-2.5-8">このネームサーバーにできた最善のことは、ドメインARPAの情報を返すことでした。権威セクションは、インターネットファミリーを使用するドメインARPAの2つのネームサーバー、A.ISI.ARPAとF.ISI.ARPAを指定しています。F.ISI.ARPAがARPAのネームサーバーであり、かつクエリーの対象でもあるのは単なる偶然であることに注意してください。</t>
+        <t indent="0" pn="section-unnumbered-2.5-9">この場合、ネームサーバーは、権威セクションで指定された2つのホストのインターネットアドレスを追加レコードセクションに含めました。このような追加データは、ほとんど常に利用可能です。</t>
+        <t indent="0" pn="section-unnumbered-2.5-10">このレスポンスを受け取ると、もともとクエリーを送信したプロセスは、新しいIDの2305で、A.ISI.ARPA上のネームサーバーにクエリーを再送信するかもしれません。</t>
+        <t indent="0" pn="section-unnumbered-2.5-11">A.ISI.ARPA上のネームサーバーは、次のレスポンスを返すかもしれません。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-unnumbered-2.5-12"><![CDATA[
+                          +-----------------------------------------+
+            Header        |        OPCODE=RESPONSE, ID=2305         |
+                          +-----------------------------------------+
+           Question       |QTYPE=MAILA, QCLASS=IN, QNAME=F.ISI.ARPA |
+                          +-----------------------------------------+
+            Answer        |       F.ISI.ARPA MD IN F.ISI.ARPA       |
+                          |                 -------                 |
+                          |       F.ISI.ARPA MF IN A.ISI.ARPA       |
+                          +-----------------------------------------+
+           Authority      |                 <empty>                 |
+                          +-----------------------------------------+
+          Additional      |        F.ISI.ARPA A IN 10.2.0.52        |
+                          |                 -------                 |
+                          |        A.ISI.ARPA A IN 10.1.0.22        |
+                          +-----------------------------------------+
+]]></artwork>
+        <t indent="0" pn="section-unnumbered-2.5-13">このクエリーは権威ネームサーバーに向けられたので、レスポンスには回答が含まれますが、権威レコードは含まれません。この場合、回答セクションは、F.ISI.ARPA宛てのメールをF.ISI.ARPAに配送することも、A.ISI.ARPAに転送することもできることを指定しています。追加レコードセクションは、これらのホストのインターネットアドレスを指定しています。</t>
+      </section>
+      <section anchor="the-contents-of-inverse-queries-and-responses" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-2.6">
+        <name slugifiedName="name-the-contents-of-inverse-queries-and-responses">逆クエリーとレスポンスの内容</name>
+        <t indent="0" pn="section-unnumbered-2.6-1">逆クエリーは、標準クエリーの操作が行う対応付けを逆にします。標準クエリーがドメイン名をリソースに対応付けるのに対し、逆クエリーはリソースをドメイン名に対応付けます。たとえば、標準クエリーはドメイン名をホストアドレスにバインドし、対応する逆クエリーはホストアドレスをドメイン名にバインドします。</t>
+        <t indent="0" pn="section-unnumbered-2.6-2">逆クエリーの対応付けは、一意であることも完全であることも保証されません。ドメインシステムには、ドメイン名の関数として権威を判断する能力に相当するような、リソースレコードから権威を判断する内部的な仕組みが一切ないからです。一般に、リゾルバーは、望む情報を持っていることがわかっているネームサーバーに逆クエリーを向けるように設定されます。</t>
+        <t indent="0" pn="section-unnumbered-2.6-3">ネームサーバーは、いかなる形式の逆クエリーもサポートする必要はありません。ほとんどのネームサーバーはアドレスからドメイン名への変換をサポートし、その他の逆の対応付けはサポートしないと予想しています。ネームサーバーは、サポートしていない逆クエリーを受信した場合、ヘッダーに「Not Implemented（未実装）」エラーを設定したエラーレスポンスを返します。逆クエリーのサポートはオプションですが、すべてのネームサーバーは少なくともそのエラーレスポンスを返せなければなりません。</t>
+        <t indent="0" pn="section-unnumbered-2.6-4">ネームサーバーは、逆クエリーを処理するとき、次のいずれかを返します。</t>
+        <ol spacing="normal" type="1" indent="adaptive" start="1" pn="section-unnumbered-2.6-5">
+          <li pn="section-unnumbered-2.6-5.1">指定されたリソースについての0個、1個、または複数のドメイン名</li>
+          <li pn="section-unnumbered-2.6-5.2">ネームサーバーが指定されたリソースタイプの逆の対応付けをサポートしていないことを示すエラーコード</li>
+        </ol>
+      </section>
+      <section anchor="inverse-query-and-response-example" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-2.7">
+        <name slugifiedName="name-inverse-query-and-response-example">逆クエリーとレスポンスの例</name>
+        <t indent="0" pn="section-unnumbered-2.7-1">インターネットアドレス10.2.0.52に対応するドメイン名を取得するための逆クエリーの全体的な構造を次に示します。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-unnumbered-2.7-2"><![CDATA[
+                          +-----------------------------------------+
+            Header        |          OPCODE=IQUERY, ID=997          |
+                          +-----------------------------------------+
+           Question       |                 <empty>                 |
+                          +-----------------------------------------+
+            Answer        |        <anyname> A IN 10.2.0.52         |
+                          +-----------------------------------------+
+           Authority      |                 <empty>                 |
+                          +-----------------------------------------+
+          Additional      |                 <empty>                 |
+                          +-----------------------------------------+
+]]></artwork>
+        <t indent="0" pn="section-unnumbered-2.7-3">このクエリーは、答えがインターネット形式のアドレス10.2.0.52である質問を求めています。オーナー名はわからないので、任意のドメイン名をプレースホルダーとして使用できます（そして無視されます）。このクエリーに対するレスポンスは次のようになるかもしれません。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-unnumbered-2.7-4"><![CDATA[
+                          +-----------------------------------------+
+            Header        |         OPCODE=RESPONSE, ID=997         |
+                          +-----------------------------------------+
+           Question       |   QTYPE=A, QCLASS=IN, QNAME=F.ISI.ARPA  |
+                          +-----------------------------------------+
+            Answer        |       F.ISI.ARPA A IN 10.2.0.52         |
+                          +-----------------------------------------+
+           Authority      |                 <empty>                 |
+                          +-----------------------------------------+
+          Additional      |                 <empty>                 |
+                          +-----------------------------------------+
+]]></artwork>
+        <t indent="0" pn="section-unnumbered-2.7-5">逆クエリーに対するレスポンス内のQTYPEは、逆クエリーの回答セクション内のTYPEフィールドと同じであることに注意してください。逆クエリーに対するレスポンスは、逆が一意でない場合に複数の質問を含むことがあります。</t>
+      </section>
+      <section anchor="completion-queries-and-responses" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-2.8">
+        <name slugifiedName="name-completion-queries-and-responses">補完クエリーとレスポンス</name>
+        <t indent="0" pn="section-unnumbered-2.8-1">補完クエリーは、部分的なドメイン名を補完し、部分的な入力への「近さ」についての指定された基準の集合を満たすドメイン名を持つRRの集合を返すよう、ネームサーバーに求めます。この種のクエリーは、ドメイン名のローカルな略記や、TOPS-20にあるようなコマンド補完を提供できます。</t>
+        <t indent="0" pn="section-unnumbered-2.8-2">補完クエリーの処理の実装は、ネームサーバーにおいてオプションです。しかし、ネームサーバーは、補完をサポートしていない場合、「Not Implemented」（NI）エラーレスポンスを返さなければなりません。</t>
+        <t indent="0" pn="section-unnumbered-2.8-3">補完クエリーの引数は次のものを指定します。</t>
+        <ol spacing="normal" type="1" indent="adaptive" start="1" pn="section-unnumbered-2.8-4">
+          <li pn="section-unnumbered-2.8-4.1">望む名前のタイプを指定する、QTYPE内のタイプ。タイプは、部分的な入力に一致するRRのタイプを制限するために使用されます。これにより、補完クエリーを、誤ったタイプのリソースへの一致を気にすることなく、メールボックス名、ホスト名、またはドメインシステム内の他の任意のタイプのRRに使用できます。</li>
+          <li pn="section-unnumbered-2.8-4.2">RRの望むクラスを指定する、QCLASS内のクラス。</li>
+          <li pn="section-unnumbered-2.8-4.3">
+            <t indent="0" pn="section-unnumbered-2.8-4.3.1">補完される入力を与える部分的なドメイン名。返されるRRはすべて、その部分的な文字列で始まります。探索処理では、まず部分的な文字列が完全なラベルで終わるという前提の下で条件を満たす名前を探します（「ラベル全体の一致」）。この探索が失敗した場合、部分的な文字列の最後のラベルが不完全なラベルかもしれないという前提の下で探索を続けます（「部分的なラベルの一致」）。たとえば、部分的な文字列&quot;Smith&quot;がメールボックスの補完で使用された場合、それはSmithsonian@ISI.ARPAよりもSmith@ISI.ARPAに優先的に一致します。</t>
+            <t indent="0" pn="section-unnumbered-2.8-4.3.2">部分的な名前は、ドメインサービスを使用しているユーザープログラムを通じてユーザーが与えます。たとえば、ユーザープログラムがメールハンドラーであれば、その文字列は、ユーザーがメールボックスMockapetris@ISI.ARPAの略記として意図した&quot;Mockap&quot;かもしれません。ユーザープログラムがTELNETであれば、ユーザーはF.ISI.ARPAに対して&quot;F&quot;を指定するかもしれません。</t>
+            <t indent="0" pn="section-unnumbered-2.8-4.3.3">メッセージの構文解析を一貫させるために、部分的な名前はドメイン名の形式（すなわち、長さ0のオクテットで終端されたラベルの並び）で与えられます。ただし、末尾のルートラベルは照合の際には無視されます。</t>
+          </li>
+          <li pn="section-unnumbered-2.8-4.4">
+            <t indent="0" pn="section-unnumbered-2.8-4.4.1">一致を調べる対象のドメインを指定する、対象ドメイン名。この名前は、NULL RRを使って追加セクションで指定されます。返される名前はすべて、対象の名前で終わります。</t>
+            <t indent="0" pn="section-unnumbered-2.8-4.4.2">クエリーを構成するユーザープログラムは、対象の名前を使って探索を制限します。たとえば、ISIで実行されているユーザープログラムは補完をISI.ARPAで終わる名前に制限し、MITで実行されているユーザープログラムは補完をドメインMIT.ARPAに制限するかもしれません。</t>
+            <t indent="0" pn="section-unnumbered-2.8-4.4.3">対象ドメイン名は、クエリーの処理に使用すべきネームサーバーを決定するためにも、リゾルバーによって使用されます。一般に、クエリーは対象ドメイン名に対して権威を持つネームサーバーに向けるべきです。複数の対象について補完を提供したいユーザープログラムは、それぞれ異なる対象に向けた複数の補完クエリーを発行できます。対象の名前の選択と探索の回数は、ユーザープログラムの目的に依存します。</t>
+          </li>
+          <li pn="section-unnumbered-2.8-4.5">
+            <t indent="0" pn="section-unnumbered-2.8-4.5.1">クエリーのオペコード。補完クエリーには2つのタイプがあります。1つは「Completion Query - Multiple（補完クエリー - 複数）」、すなわちCQUERYMで、指定された入力を補完しうるすべてのRRを求めます。もう1つは「Completion Query - Unique（補完クエリー - 一意）」、すなわちCQUERYUで、「最善の」補完を求めます。</t>
+            <t indent="0" pn="section-unnumbered-2.8-4.5.2">CQUERYMは、あいまいさが存在するかどうかを知りたいユーザープログラムや、利用可能な候補のうちどれが最善の選択かを自分で判断したいユーザープログラムが使用します。</t>
+            <t indent="0" pn="section-unnumbered-2.8-4.5.3">CQUERYUは、複数の選択肢を扱いたくないユーザープログラムや、最善の一致を選ぶためにCQUERYUが使用する近さの基準を使ってもかまわないユーザープログラムが使用します。</t>
+          </li>
+        </ol>
+        <t indent="0" pn="section-unnumbered-2.8-5">ネームサーバーは、どちらの補完クエリーを受信した場合でも、まず（左側から）QNAMEに（ルートを除いて）見られるのと同じラベルで始まり、かつQTYPEとQCLASSに一致するRRを探します。この探索は「ラベル全体」の照合と呼ばれます。1つ以上のヒットが見つかった場合、ネームサーバーは、すべてのヒットを返す（CQUERYM）か、以下で説明する近さの基準を使って一致したものを1つを除いてすべて取り除きます（CQUERYU）。</t>
+        <t indent="0" pn="section-unnumbered-2.8-6">ラベル全体の照合で候補が1つも見つからなかった場合、ネームサーバーは、（ルートを除いた後の）QNAMEの最も右のラベルが完全なラベルではないと仮定し、QNAMEの最も右のラベルに（右側に）文字を追加すれば一致するような候補を探します。1つ以上のヒットが見つかった場合、ネームサーバーは、すべてのヒットを返す（CQUERYM）か、以下で説明する近さの基準を使って一致したものを1つを除いてすべて取り除きます（CQUERYU）。</t>
+        <t indent="0" pn="section-unnumbered-2.8-7">CQUERYUクエリーで複数のヒットがあった場合、次の一連の規則を使って複数のヒットを破棄します。</t>
+        <ol spacing="normal" type="1" indent="adaptive" start="1" pn="section-unnumbered-2.8-8">
+          <li pn="section-unnumbered-2.8-8.1">他よりも多くのラベルを持つ候補を破棄します。すべての候補は部分的な名前で始まり対象の名前で終わるので、これは追加されるラベルの数が最も少なくて済むエントリーを選ぶことを意味します。たとえば、対象が&quot;ISI.ARPA&quot;で部分的な名前が&quot;A&quot;のホストの探索では、A.IBM-PCS.ISI.ARPAよりもA.ISI.ARPAが選ばれます。</li>
+          <li pn="section-unnumbered-2.8-8.2">部分的なラベルの照合が使用された場合、より多くの文字を追加する必要があったラベルを破棄します。たとえば、部分的な名前が&quot;X&quot;で対象が&quot;ISI.ARPA&quot;のメールボックスの探索では、XYZZY@ISI.ARPAよりもXX@ISI.ARPAが優先されます。</li>
+        </ol>
+        <t indent="0" pn="section-unnumbered-2.8-9">それでも複数のヒットが残っている場合、すべてのヒットを返します。</t>
+        <t indent="0" pn="section-unnumbered-2.8-10">補完クエリーの対応付けは、一意であることも完全であることも保証されません。ドメインシステムには、完全なドメイン名の関数として権威を判断する能力に相当するような、部分的なドメイン名から権威を判断する内部的な仕組みが一切ないからです。一般に、リゾルバーは、望む情報を持っていることがわかっているネームサーバーに補完クエリーを向けるように設定されます。</t>
+        <t indent="0" pn="section-unnumbered-2.8-11">ネームサーバーは、補完クエリーを処理するとき、次のいずれかを返します。</t>
+        <ol spacing="normal" type="1" indent="adaptive" start="1" pn="section-unnumbered-2.8-12">
+          <li pn="section-unnumbered-2.8-12.1">0個、1個、またはそれ以上の可能な補完を示す回答。</li>
+          <li pn="section-unnumbered-2.8-12.2">Not Implemented（NI）が設定されたエラーレスポンス。</li>
+        </ol>
+      </section>
+      <section anchor="completion-query-and-response-example" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-2.9">
+        <name slugifiedName="name-completion-query-and-response-example">補完クエリーとレスポンスの例</name>
+        <t indent="0" pn="section-unnumbered-2.9-1">ユーザーが望むホストについて部分的なドメイン名を指定できるように、TELNETプログラムが補完サービスを使用したとします。したがって、ユーザーは&quot;B&quot;への接続を求めるかもしれません。クエリーがISIのマシンから発信されたと仮定すると、クエリーは次のようになるかもしれません。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-unnumbered-2.9-2"><![CDATA[
+                          +-----------------------------------------+
+            Header        |         OPCODE=CQUERYU, ID=409          |
+                          +-----------------------------------------+
+           Question       |       QTYPE=A, QCLASS=IN, QNAME=B       |
+                          +-----------------------------------------+
+            Answer        |                 <empty>                 |
+                          +-----------------------------------------+
+           Authority      |                 <empty>                 |
+                          +-----------------------------------------+
+          Additional      |             ISI.ARPA NULL IN            |
+                          +-----------------------------------------+
+]]></artwork>
+        <t indent="0" pn="section-unnumbered-2.9-3">クエリー内の部分的な名前は&quot;B&quot;で、関心のある対応付けはARPAインターネットのアドレスレコードであり、対象ドメインはISI.ARPAです。NULLは、プレースホルダーとして使用され何の意味も持たない、特別なタイプのNULLリソースレコードであることに注意してください。NULL RRは標準の形式に従いますが、それ以外の機能はありません。</t>
+        <t indent="0" pn="section-unnumbered-2.9-4">この補完クエリーに対するレスポンスは次のようになるかもしれません。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-unnumbered-2.9-5"><![CDATA[
+                          +-----------------------------------------+
+            Header        |         OPCODE=RESPONSE, ID=409         |
+                          +-----------------------------------------+
+           Question       |       QTYPE=A, QCLASS=IN, QNAME=B       |
+                          +-----------------------------------------+
+            Answer        |        B.ISI.ARPA A IN 10.3.0.52        |
+                          +-----------------------------------------+
+           Authority      |                 <empty>                 |
+                          +-----------------------------------------+
+          Additional      |             ISI.ARPA NULL IN            |
+                          +-----------------------------------------+
+]]></artwork>
+        <t indent="0" pn="section-unnumbered-2.9-6">このレスポンスは、BをB.ISI.ARPAの意味に補完しました。</t>
+        <t indent="0" pn="section-unnumbered-2.9-7">別のクエリーは次のようになるかもしれません。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-unnumbered-2.9-8"><![CDATA[
+                          +-----------------------------------------+
+            Header        |         OPCODE=CQUERYM, ID=410          |
+                          +-----------------------------------------+
+           Question       |       QTYPE=A, QCLASS=IN, QNAME=B       |
+                          +-----------------------------------------+
+            Answer        |                 <empty>                 |
+                          +-----------------------------------------+
+           Authority      |                 <empty>                 |
+                          +-----------------------------------------+
+          Additional      |               ARPA NULL IN              |
+                          +-----------------------------------------+
+]]></artwork>
+        <t indent="0" pn="section-unnumbered-2.9-9">このクエリーは前のものと似ていますが、対象としてISI.ARPAではなくARPAを指定しています。また、複数の一致も許しています。この場合、同じネームサーバーは次のものを返すかもしれません。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-unnumbered-2.9-10"><![CDATA[
+                          +-----------------------------------------+
+            Header        |         OPCODE=RESPONSE, ID=410         |
+                          +-----------------------------------------+
+           Question       |       QTYPE=A, QCLASS=IN, QNAME=B       |
+                          +-----------------------------------------+
+            Answer        |        B.ISI.ARPA A IN 10.3.0.52        |
+                          |                    -                    |
+                          |        B.BBN.ARPA A IN 10.0.0.49        |
+                          |                    -                    |
+                          |        B.BBNCC.ARPA A IN 8.1.0.2        |
+                          +-----------------------------------------+
+           Authority      |                 <empty>                 |
+                          +-----------------------------------------+
+          Additional      |               ARPA NULL IN              |
+                          +-----------------------------------------+
+]]></artwork>
+        <t indent="0" pn="section-unnumbered-2.9-11">このレスポンスには、B.ISI.ARPA、B.BBN.ARPA、B.BBNCC.ARPAの3つの回答が含まれています。</t>
+      </section>
+      <section anchor="recursive-name-service" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-2.10">
+        <name slugifiedName="name-recursive-name-service">再帰的なネームサービス</name>
+        <t indent="0" pn="section-unnumbered-2.10-1">再帰サービスは、ネームサーバーのオプションの機能です。</t>
+        <t indent="0" pn="section-unnumbered-2.10-2">ネームサーバーが、自分のゾーンのいずれにも含まれない名前空間の部分についてのクエリーを受信したとき、標準のレスポンスは、リクエスト元に別のネームサーバーを紹介するメッセージです。これらの委任応答をたどることを繰り返すことで、リクエスト元は最終的に必要な情報を持つネームサーバーへと導かれます。</t>
+        <t indent="0" pn="section-unnumbered-2.10-3">ネームサーバーは再帰サービスを実装することもできます。この種のサービスでは、ネームサーバーは、ローカルのゾーンの情報に基づいてすぐに答えるか、リクエスト元のためにクエリーを追跡して最終的な結果を元のリクエスト元に返します。</t>
+        <t indent="0" pn="section-unnumbered-2.10-4">再帰サービスをサポートするネームサーバーは、自分が生成するすべてのレスポンスでRecursion Available（RA）ビットを設定します。リクエスト元は、クエリーでRecursion Desired（RD）ビットを設定することで再帰サービスを求めます。再帰サービスが望む情報への唯一の経路であるような状況（下記参照）では、ネームサーバーはRDが0であっても再帰的に動作することがあります。</t>
+        <t indent="0" pn="section-unnumbered-2.10-5">クエリーが再帰を要求している（RDが設定されている）ものの、ネームサーバーが再帰をサポートしておらず、かつクエリーに答えるために再帰サービスが必要な場合、ネームサーバーは「Not Implemented」（NI）エラーコードを返します。ネームサーバーがクエリーに対して権威を持つために、再帰なしでクエリーに答えられる場合は、RDビットを無視します。</t>
+        <t indent="0" pn="section-unnumbered-2.10-6">適切なタイムアウトとエラー処理を選ぶのが難しいので、再帰サービスはデータグラムでも認められていますが、仮想回線に最も適しています。</t>
+        <t indent="0" pn="section-unnumbered-2.10-7">再帰サービスは、いくつかの特別な状況で有用です。</t>
+        <t indent="0" pn="section-unnumbered-2.10-8">ネームサーバーをサポートする1つ以上の大規模ホストの周りに小型のパーソナルコンピューターが集まっているシステムでは、再帰的な手法により、パーソナルコンピューター内のリゾルバーのコード量が最小限になります。このような設計は複雑さをリゾルバーからネームサーバーに移すものであり、そのようなシステムに適しているかもしれません。</t>
+        <t indent="0" pn="section-unnumbered-2.10-9">異なるネットワークの境界にあるネームサーバーは、異なるネットワーク間の接続性を作り出すために、再帰サービスを提供したいかもしれません。そのようなネームサーバーは、RDの設定にかかわらず再帰サービスを提供したいかもしれません。</t>
+        <t indent="0" pn="section-unnumbered-2.10-10">ドメインネームサービスと他の何らかのネームサービスとの間で変換を行うネームサーバーは、再帰的な方式を採用したいかもしれません。ここでも暗黙の再帰が有用かもしれません。</t>
+        <t indent="0" pn="section-unnumbered-2.10-11">これらの概念はまだ開発中です。</t>
+      </section>
+      <section anchor="header-section-format" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-2.11">
+        <name slugifiedName="name-header-section-format">ヘッダーセクションの形式</name>
+        <aside pn="section-unnumbered-2.11-1">
+          <t indent="0" pn="section-unnumbered-2.11-1.1">*****  警告  *****</t>
+          <t indent="0" pn="section-unnumbered-2.11-1.2">次の形式は暫定的なものであり、説明のためだけに含まれています。特に、OPCODEフィールドとRCODEフィールドのサイズと位置、および1ビットのフィールドの数と意味は変更されることがあります。</t>
+        </aside>
+        <t indent="0" pn="section-unnumbered-2.11-2">ヘッダーには次のフィールドが含まれます。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-unnumbered-2.11-3"><![CDATA[
+                                           1  1  1  1  1  1
+             0  1  2  3  4  5  6  7  8  9  0  1  2  3  4  5
+           +--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+
+           |                      ID                       |
+           +--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+
+           |QR|   Opcode  |AA|TC|RD|RA|        |   RCODE   |
+           +--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+
+           |                    QDCOUNT                    |
+           +--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+
+           |                    ANCOUNT                    |
+           +--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+
+           |                    NSCOUNT                    |
+           +--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+
+           |                    ARCOUNT                    |
+           +--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+
+]]></artwork>
+        <t indent="0" pn="section-unnumbered-2.11-4">ここで、</t>
+        <dl newline="false" spacing="normal" indent="3" pn="section-unnumbered-2.11-5">
+          <dt pn="section-unnumbered-2.11-5.1">ID</dt>
+          <dd pn="section-unnumbered-2.11-5.2">任意の種類のクエリーを生成するプログラムが割り当てる16ビットの識別子。この識別子はすべての応答にコピーされ、リクエスト元が応答を未処理の質問に関連付けるために使用できます。</dd>
+          <dt pn="section-unnumbered-2.11-5.3">QR</dt>
+          <dd pn="section-unnumbered-2.11-5.4">このメッセージがクエリー（0）とレスポンス（1）のどちらであるかを指定する1ビットのフィールド。</dd>
+          <dt pn="section-unnumbered-2.11-5.5">OPCODE</dt>
+          <dd pn="section-unnumbered-2.11-5.6">
+            <t indent="0" pn="section-unnumbered-2.11-5.6.1">このメッセージ内のクエリーの種類を指定する4ビットのフィールド。この値はクエリーの発信者が設定し、レスポンスにコピーされます。値は次のとおりです。</t>
+            <artwork name="" type="" align="left" alt="" pn="section-unnumbered-2.11-5.6.2"><![CDATA[
+                        0   a standard query (QUERY)
+
+                        1   an inverse query (IQUERY)
+
+                        2   an completion query allowing multiple
+                            answers (CQUERYM)
+
+                        2   an completion query requesting a single
+                            answer (CQUERYU)
+
+                        4-15 reserved for future use
+]]></artwork>
+          </dd>
+          <dt pn="section-unnumbered-2.11-5.7">AA</dt>
+          <dd pn="section-unnumbered-2.11-5.8">Authoritative Answer（権威ある回答） - このビットはレスポンスにおいて有効であり、応答するネームサーバーが、対応するクエリー内のドメイン名の権威であることを指定します。</dd>
+          <dt pn="section-unnumbered-2.11-5.9">TC</dt>
+          <dd pn="section-unnumbered-2.11-5.10">TrunCation（切り詰め） - このメッセージが、512文字を超える長さのために切り詰められたことを指定します。このビットはデータグラムのメッセージでは有効ですが、仮想回線上で送信されるメッセージでは有効ではありません。</dd>
+          <dt pn="section-unnumbered-2.11-5.11">RD</dt>
+          <dd pn="section-unnumbered-2.11-5.12">Recursion Desired（再帰要求） - このビットはクエリーで設定でき、レスポンスにコピーされます。RDが設定されている場合、ネームサーバーにクエリーを再帰的に追跡するよう指示します。再帰的クエリーのサポートはオプションです。</dd>
+          <dt pn="section-unnumbered-2.11-5.13">RA</dt>
+          <dd pn="section-unnumbered-2.11-5.14">Recursion Available（再帰利用可能） - このビットはレスポンスで設定またはクリアされ、ネームサーバーで再帰的クエリーのサポートが利用可能かどうかを示します。</dd>
+          <dt pn="section-unnumbered-2.11-5.15">RCODE</dt>
+          <dd pn="section-unnumbered-2.11-5.16">
+            <t indent="0" pn="section-unnumbered-2.11-5.16.1">Response code（応答コード） - この4ビットのフィールドはレスポンスの一部として設定されます。値は次のように解釈されます。</t>
+            <artwork name="" type="" align="left" alt="" pn="section-unnumbered-2.11-5.16.2"><![CDATA[
+                        0    No error condition
+
+                        1    Format error - The name server was unable
+                             to interpret the query.
+
+                        2    Server failure - The name server was unable
+                             to process this query due to a problem with
+                             the name server.
+
+                        3    Name Error - Meaningful only for responses
+                             from an authoritative name server, this
+                             code signifies that the domain name
+                             referenced in the query does not exist.
+
+                        4    Not Implemented - The name server does not
+                             support the requested kind of query.
+
+                        5    Refused - The name server refuses to
+                             perform the specified operation for policy
+                             reasons.  For example, a name server may
+                             not wish to provide the information to the
+                             particular requestor, or a name server may
+                             not wish to perform a particular operation
+                             (e.g. zone transfer) for particular data.
+
+                        6-15 Reserved for future use.
+]]></artwork>
+          </dd>
+          <dt pn="section-unnumbered-2.11-5.17">QDCOUNT</dt>
+          <dd pn="section-unnumbered-2.11-5.18">質問セクション内のエントリーの数を指定する符号なし16ビット整数。</dd>
+          <dt pn="section-unnumbered-2.11-5.19">ANCOUNT</dt>
+          <dd pn="section-unnumbered-2.11-5.20">回答セクション内のリソースレコードの数を指定する符号なし16ビット整数。</dd>
+          <dt pn="section-unnumbered-2.11-5.21">NSCOUNT</dt>
+          <dd pn="section-unnumbered-2.11-5.22">権威レコードセクション内のネームサーバーのリソースレコードの数を指定する符号なし16ビット整数。</dd>
+          <dt pn="section-unnumbered-2.11-5.23">ARCOUNT</dt>
+          <dd pn="section-unnumbered-2.11-5.24">追加レコードセクション内のリソースレコードの数を指定する符号なし16ビット整数。</dd>
+        </dl>
+      </section>
+      <section anchor="question-section-format" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-2.12">
+        <name slugifiedName="name-question-section-format">質問セクションの形式</name>
+        <t indent="0" pn="section-unnumbered-2.12-1">質問セクションは、逆クエリー以外のすべての種類のクエリーで使用されます。逆クエリーに対するレスポンスでは、このセクションは複数のエントリーを含むことがあります。その他のすべてのレスポンスでは、1つのエントリーを含みます。各エントリーは次の形式です。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-unnumbered-2.12-2"><![CDATA[
+                                           1  1  1  1  1  1
+             0  1  2  3  4  5  6  7  8  9  0  1  2  3  4  5
+           +--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+
+           |                                               |
+           /                     QNAME                     /
+           /                                               /
+           +--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+
+           |                     QTYPE                     |
+           +--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+
+           |                     QCLASS                    |
+           +--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+
+]]></artwork>
+        <t indent="0" pn="section-unnumbered-2.12-3">ここで、</t>
+        <dl newline="false" spacing="normal" indent="3" pn="section-unnumbered-2.12-4">
+          <dt pn="section-unnumbered-2.12-4.1">QNAME</dt>
+          <dd pn="section-unnumbered-2.12-4.2">ドメイン名を指定する可変個のオクテット。このフィールドは、このメモの次の節で説明する圧縮ドメイン名の形式を使用します。このフィールドから、ドメイン名のテキスト文字列を導き出せます。このフィールドは奇数個のオクテットになることがあることに注意してください。パディングは使用されません。</dd>
+          <dt pn="section-unnumbered-2.12-4.3">QTYPE</dt>
+          <dd pn="section-unnumbered-2.12-4.4">クエリーのタイプを指定する2オクテットのコード。このフィールドの値には、TYPEフィールドで有効なすべてのコードに加えて、複数のタイプのRRに一致しうる、より一般的なコードがいくつか含まれます。たとえば、QTYPEはAでタイプAのRRにだけ一致することもあれば、MAILAでMFタイプとMDタイプのRRに一致することもあります。このフィールドの値は付録2に一覧があります。</dd>
+          <dt pn="section-unnumbered-2.12-4.5">QCLASS</dt>
+          <dd pn="section-unnumbered-2.12-4.6">クエリーのクラスを指定する2オクテットのコード。たとえば、QCLASSフィールドは、ARPAインターネットではIN、CSNETではCSなどです。数値は付録2で定義しています。</dd>
+        </dl>
+      </section>
+      <section anchor="resource-record-format" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-2.13">
+        <name slugifiedName="name-resource-record-format">リソースレコードの形式</name>
+        <t indent="0" pn="section-unnumbered-2.13-1">回答セクション、権威セクション、追加セクションはすべて同じ形式を共有します。すなわち、可変個のリソースレコードで、レコードの数はヘッダー内の対応するカウントフィールドで指定されます。各リソースレコードは次の形式です。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-unnumbered-2.13-2"><![CDATA[
+                                           1  1  1  1  1  1
+             0  1  2  3  4  5  6  7  8  9  0  1  2  3  4  5
+           +--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+
+           |                                               |
+           /                                               /
+           /                      NAME                     /
+           |                                               |
+           +--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+
+           |                      TYPE                     |
+           +--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+
+           |                     CLASS                     |
+           +--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+
+           |                      TTL                      |
+           +--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+
+           |                   RDLENGTH                    |
+           +--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+--|
+           /                     RDATA                     /
+           /                                               /
+           +--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+
+]]></artwork>
+        <t indent="0" pn="section-unnumbered-2.13-3">ここで、</t>
+        <dl newline="false" spacing="normal" indent="3" pn="section-unnumbered-2.13-4">
+          <dt pn="section-unnumbered-2.13-4.1">NAME</dt>
+          <dd pn="section-unnumbered-2.13-4.2">このリソースレコードが関係する、圧縮されたドメイン名。</dd>
+          <dt pn="section-unnumbered-2.13-4.3">TYPE</dt>
+          <dd pn="section-unnumbered-2.13-4.4">付録2で定義しているRRタイプのコードの1つを含む2オクテット。このフィールドは、RDATAフィールド内のデータの意味を指定します。</dd>
+          <dt pn="section-unnumbered-2.13-4.5">CLASS</dt>
+          <dd pn="section-unnumbered-2.13-4.6">RDATAフィールド内のデータのクラスを指定する2オクテット。</dd>
+          <dt pn="section-unnumbered-2.13-4.7">TTL</dt>
+          <dd pn="section-unnumbered-2.13-4.8">リソースレコードを破棄すべきになるまでにキャッシュしてよい時間間隔（秒単位）を指定する符号なし16ビット整数。0の値は、そのRRが進行中のトランザクションにだけ使用でき、キャッシュすべきではないことを意味すると解釈されます。たとえば、SOAレコードは、キャッシュを禁止するために常に0のTTLで配布されます。0の値は、極めて変化しやすいデータにも使用できます。</dd>
+          <dt pn="section-unnumbered-2.13-4.9">RDLENGTH</dt>
+          <dd pn="section-unnumbered-2.13-4.10">RDATAフィールドの長さをオクテット単位で指定する符号なし16ビット整数。</dd>
+          <dt pn="section-unnumbered-2.13-4.11">RDATA</dt>
+          <dd pn="section-unnumbered-2.13-4.12">リソースを記述する可変長のオクテット文字列。この情報の形式は、リソースレコードのTYPEとCLASSに応じて変わります。たとえば、TYPEがAでCLASSがINの場合、RDATAフィールドは4オクテットのARPAインターネットアドレスです。</dd>
+        </dl>
+        <t indent="0" pn="section-unnumbered-2.13-5">特定のリソースレコードの形式は付録2と付録3に示します。</t>
+      </section>
+      <section anchor="domain-name-representation-and-compression" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-2.14">
+        <name slugifiedName="name-domain-name-representation-and-compression">ドメイン名の表現と圧縮</name>
+        <t indent="0" pn="section-unnumbered-2.14-1">メッセージ内のドメイン名は、ラベルの並びとして表現されます。各ラベルは、1オクテットの長さフィールドと、それに続くその数のオクテットとして表されます。すべてのドメイン名はルートのヌルラベルで終わるので、圧縮されたドメイン名は長さ0のバイトで終端されます。長さフィールドの上位2ビットは0でなければならず、長さフィールドの残りの6ビットによって、ラベルは63オクテット以下に制限されます。</t>
+        <t indent="0" pn="section-unnumbered-2.14-2">実装を単純にするために、ドメイン名を構成するラベルのオクテットとラベルの長さのオクテットの合計長は、255オクテット以下に制限されます。末尾のルートラベルとそのドットは表記されないので、表記されたドメイン名は254オクテット以下です。</t>
+        <t indent="0" pn="section-unnumbered-2.14-3">ラベルを構成するオクテットには任意の8ビット値を含めることができますが、ラベルは、既存のホスト命名規約と互換性のある、このメモの付録1で説明する構文に従うことを強く推奨します。ネームサーバーとリゾルバーは、大文字と小文字を区別しない方法で（すなわちA=aとして）ラベルを比較しなければならず、したがってすべての文字列はパリティーが0のASCIIでなければなりません。英字以外のコードは完全に一致しなければなりません。</t>
+        <t indent="0" pn="section-unnumbered-2.14-4">ネームサーバーとリゾルバーは、可能な限り、処理するドメイン名の8ビットすべてを保持しなければなりません。ネームサーバーが同じ名前について2つの異なる大文字と小文字の使い方でデータを与えられた場合、この保持は常に可能とは限りません。たとえば、ネームサーバーがISI.ARPAとisi.arpaのデータを与えられた場合、ネームサーバーは2つではなく1つのノードを作成すべきであり、したがってラベルの大文字と小文字の使い方を1つだけ保持することになります。大文字と小文字を区別するシステムは、そのシステムのドメインデータが一貫した大文字と小文字で作成されることを保証するために、特別な注意を払うべきです。</t>
+        <t indent="0" pn="section-unnumbered-2.14-5">繰り返されるドメイン名が使用する領域の量を削減するために、ドメイン名を定義するオクテットの並びを、以前に指定されたラベル文字列の長さオクテットへのポインターで終端できます。ポインターが指定するラベル文字列は、すでに指定されたラベル文字列に付け加えられます。以前のラベル文字列をそのまま複製することは、1つのポインターで行えます。複数のレベルが許されます。</t>
+        <t indent="0" pn="section-unnumbered-2.14-6">ポインターは、メッセージ内で形式がクラスに固有でない位置でだけ使用できます。そうでなければ、別のクラスのRRを扱っているネームサーバーがRRの誤ったコピーを作ってしまう可能性があります。今のところそのような場合はありませんが、将来のRDATAの形式では起きるかもしれません。</t>
+        <t indent="0" pn="section-unnumbered-2.14-7">ドメイン名が、長さフィールドの対象となるメッセージの部分（RRのRDATAセクションなど）に含まれ、かつ圧縮が使用されている場合、長さの計算には、展開された名前の長さではなく、圧縮された名前の長さが使用されます。</t>
+        <t indent="0" pn="section-unnumbered-2.14-8">ポインターは、上位2ビットが1で、下位14ビットがメッセージの先頭からのオフセットを指定する、2オクテットのフィールドとして表されます。上位ビットの値01と10は将来の使用のために予約されており、使用すべきではありません。</t>
+        <t indent="0" pn="section-unnumbered-2.14-9">プログラムは、自分が生成するデータグラムでポインターを使わないようにしてもかまいませんが、そうするとデータグラムの容量は少なくなります。しかし、すべてのプログラムは、ポインターを含む受信メッセージを理解する必要があります。</t>
+        <t indent="0" pn="section-unnumbered-2.14-10">たとえば、データグラムで、ドメイン名F.ISI.ARPA、FOO.F.ISI.ARPA、ARPA、およびルートを使用する必要があるとします。メッセージの他のフィールドを無視すると、これらのドメイン名は次のように表されるでしょう。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-unnumbered-2.14-11"><![CDATA[
+             +--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+
+          20 |           1           |           F           |
+             +--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+
+          22 |           3           |           I           |
+             +--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+
+          24 |           S           |           I           |
+             +--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+
+          26 |           4           |           A           |
+             +--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+
+          28 |           R           |           P           |
+             +--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+
+          30 |           A           |           0           |
+             +--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+
+]]></artwork>
+        <artwork name="" type="" align="left" alt="" pn="section-unnumbered-2.14-12"><![CDATA[
+             +--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+
+          40 |           3           |           F           |
+             +--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+
+          42 |           O           |           O           |
+             +--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+
+          44 | 1  1|                20                       |
+             +--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+
+]]></artwork>
+        <artwork name="" type="" align="left" alt="" pn="section-unnumbered-2.14-13"><![CDATA[
+             +--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+
+          64 | 1  1|                26                       |
+             +--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+
+]]></artwork>
+        <artwork name="" type="" align="left" alt="" pn="section-unnumbered-2.14-14"><![CDATA[
+             +--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+
+          92 |           0           |                       |
+             +--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+
+]]></artwork>
+        <t indent="0" pn="section-unnumbered-2.14-15">F.ISI.ARPAのドメイン名はオフセット20に示されています。ドメイン名FOO.F.ISI.ARPAはオフセット40に示されています。この定義では、ポインターを使って、FOOのラベルを以前に定義されたF.ISI.ARPAに連結しています。ドメイン名ARPAは、20にある名前F.ISI.ARPAのARPAの構成要素へのポインターを使って、オフセット64で定義されています。この参照は、ARPAが20にある文字列の最後のラベルであることに依存していることに注意してください。ルートのドメイン名は、92にある0の1オクテットで定義されています。ルートのドメイン名はラベルを持ちません。</t>
+      </section>
+      <section anchor="organization-of-the-shared-database" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-2.15">
+        <name slugifiedName="name-organization-of-the-shared-database">共有データベースの構成</name>
+        <t indent="0" pn="section-unnumbered-2.15-1">ネームサーバーの実装は、どのような内部データ構造を使うことも自由ですが、提案する構造は、いくつかの別々のツリーで構成されます。各ツリーはドメイン名空間に対応する構造を持ち、ノードとリーフにRRが結び付けられます。権威データの各ゾーンは別々のツリーを持ち、1つのツリーがすべての権威を持たないデータを保持します。ゾーンに対応するツリーはすべて同じように管理されますが、権威を持たないツリー、すなわちキャッシュツリーは異なる管理手続きを持ちます。</t>
+        <t indent="0" pn="section-unnumbered-2.15-2">データベースに格納されるデータは、メッセージに必要な形式に変換し戻せる限り、ネームサーバーにとって都合のよい任意の形式で保持できます。特に、データベースはおそらく、展開されたドメイン名の代わりに構造を使用し、また、ドメインシステムで使用される時間間隔の多くを絶対的なローカル時刻に変換するでしょう。</t>
+        <t indent="0" pn="section-unnumbered-2.15-3">ゾーンに対応する各ツリーは、ドメイン空間の「刈り込まれた」サブツリーについての完全な情報を持ちます。ゾーンの最上位のノードには、ゾーンの開始を示すSOAレコードがあります。ゾーンの下端は、他のゾーンへの権威の委任を示すNSレコードを含むノードか、ドメインツリーのリーフによって区切られます。ネームサーバーが隣接するゾーンを持つ場合、一方のツリーはNSレコードを含む最下位のノードを持ち、もう一方のツリーはSOAレコードを含むツリー上の位置から始まります。</t>
+        <t indent="0" pn="section-unnumbered-2.15-4">ネームサーバーを実装する際に考慮を必要とする特殊な場合が1つあることに注意してください。ゾーンの開始を示すSOA RRを含むノードは、そのゾーンのコピーを持つことが期待されるネームサーバーを識別するNSレコードも持ちます。したがって、ネームサーバーは通常、ツリー内でSOAレコードと同じ位置を占めるNSレコードの中で、自分自身（および場合によっては他の冗長なネームサーバー）が参照されていることに気づきます。この問題の解決策は、ツリー内の同じ地点にあるSOAによって開始されたゾーンを区切るものとしてNSレコードを解釈しないことです。（このメモのサンプルプログラムは、NSレコードを処理した後にだけSOAレコードを処理することで、この問題に対処しています。）</t>
+        <t indent="0" pn="section-unnumbered-2.15-5">ゾーンは、クラスが異なる場合には、名前空間の特定の部分で重なることもあります。</t>
+        <t indent="0" pn="section-unnumbered-2.15-6">隣接する場合とクラスが別の場合を除き、ツリーは常に互いに素であることが期待されます。重複するゾーンは致命的ではないエラーとみなされます。このメモで説明する方式では、別々のツリーを維持することで重複の問題を回避しています。他の設計では、起こりうる重複から身を守るために適切な措置を講じなければなりません。</t>
+        <t indent="0" pn="section-unnumbered-2.15-7">権威を持たないデータは別のツリーで維持されます。このツリーは、「穴」を持つことがある点でゾーンのツリーとは異なります。キャッシュツリー内の各RRは、別々に管理される独自のTTLを持ちます。このツリー内のデータは、ゾーンのツリーから権威データが利用可能な場合には決して使用されません。これにより、権威データと矛盾するキャッシュデータによる潜在的な問題が避けられます。</t>
+        <t indent="0" pn="section-unnumbered-2.15-8">共有データベースには、ローカルのシステムがこれらのオプションの機能をサポートしている場合、逆クエリーと補完クエリーの処理をサポートするためのデータ構造も含まれます。多くの方式が可能ですが、このメモでは、キーに従ってデータベースを逆転するポインターの表に基づく方式を説明します。</t>
+        <t indent="0" pn="section-unnumbered-2.15-9">取得の種類ごとに別々の表の集合があり、ゾーンごとに1つの表があります。ゾーンが更新されたときには、これらの表も更新しなければなりません。これらの表の内容については、このメモの「逆クエリーの処理」と「補完クエリーの処理」の節で議論します。</t>
+        <t indent="0" pn="section-unnumbered-2.15-10">ここで説明するデータベースの実装には、ネームサーバーのクエリー処理、ネームサーバーの保守操作、リゾルバーのアクセスによるデータベースへの並行アクセスと変更を制御するために使用される2つのロックが含まれます。</t>
+        <t indent="0" pn="section-unnumbered-2.15-11">1つ目のロック（「メインロック」）は、すべてのツリーへのアクセスを制御します。複数の並行した読み取りは許されますが、書き込みアクセスは単一のプロセスしか獲得できません。読み取りアクセスと書き込みアクセスは相互に排他的です。リゾルバーと、クエリーに答えるネームサーバーのプロセスは、このロックを読み取りモードで獲得し、現在のメッセージが完了するとロックを解除します。このロックは、ネームサーバーの保守プロセスが共有データベース内のデータを変更しようとするときに、書き込みモードで獲得されます。実際の更新手続きは「ネームサーバーの保守（NAME SERVER MAINTENANCE）」で説明しますが、短時間で済むように設計されています。</t>
+        <t indent="0" pn="section-unnumbered-2.15-12">2つ目のロック（「キャッシュキューロック」）は、キャッシュキューへのアクセスを制御します。このキューは、キャッシュツリーに情報を追加したいリゾルバーが使用します。リゾルバーはこのロックを獲得し、それからキャッシュするRRをキューに入れます。ネームサーバーの保守手続きは、定期的にこのロックを獲得し、キューの情報をキャッシュに追加します。この手続きの根拠は、リゾルバーが共有データベースへの読み取り専用アクセスで動作できるようにし、更新処理がキャッシュへの追加とそれに伴う逆転の計算のコストをまとめて処理できるようにすることです。ネームサーバーの保守手続きは、すでにキャッシュにあるデータ、逆転などに関する問題を避けるために、適切な予防措置を講じなければなりません。</t>
+        <t indent="0" pn="section-unnumbered-2.15-13">この構成により、いくつかの困難が解決されます。</t>
+        <t indent="0" pn="section-unnumbered-2.15-14">クエリーに対する回答を求めてドメイン空間を探索するとき、ネームサーバーは、権威データの探索を、関心のあるドメイン名の右側で最も多くのラベルに一致するツリーに制限できます。</t>
+        <t indent="0" pn="section-unnumbered-2.15-15">ゾーンの更新は探索に対してアトミックでなければならないので、保守操作は、単にメインロックを獲得し、他のゾーンを乱すことなく特定のゾーンの新しいコピーを挿入し、それから古いコピーが使用していた記憶領域を解放すればよいです。有効なゾーンのツリーを指す中央の表があると仮定すれば、この操作は単純なポインターの交換で済みます。</t>
+        <t indent="0" pn="section-unnumbered-2.15-16">ゾーンのTTL管理は、そのゾーンのSOAレコードを使って行えます。これにより、ゾーン内の個々のRRが別々にタイムアウトしうる場合の潜在的な困難が避けられます。この問題については、保守の節でさらに議論します。</t>
+      </section>
+      <section anchor="query-processing" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-2.16">
+        <name slugifiedName="name-query-processing">クエリーの処理</name>
+        <t indent="0" pn="section-unnumbered-2.16-1">次のアルゴリズムは、クエリーが届いたときにネームサーバーで行われる処理の概要を示しています。</t>
+        <ol spacing="normal" type="1" indent="adaptive" start="1" pn="section-unnumbered-2.16-2">
+          <li pn="section-unnumbered-2.16-2.1">ゾーンのリストを探索し、クエリー内のQCLASSフィールドと同じクラスを持ち、かつQNAMEフィールドの右端に一致する最上位のドメイン名を持つゾーンを見つけます。そのようなゾーンがなければ、手順2に進みます。複数ある場合は、最も長く一致するゾーンを選び、手順3に進みます。</li>
+          <li pn="section-unnumbered-2.16-2.2">ゾーンの探索が失敗したので、可能なRRは権威を持たないツリーにしか含まれていません。キャッシュツリーで、QCLASSフィールドと同じクラスを持ち、ドメイン名の右端で最も長く一致するNSレコードを探索します。そのNSレコードをレスポンスの権威セクションに追加します。キャッシュツリーが質問に関係するRR（ドメイン名が一致し、クラスが一致し、タイムアウトしておらず、タイプフィールドがQTYPEに関連するもの）を持っていれば、これらのRRをレスポンスの回答セクションにコピーします。ネームサーバーはキャッシュキューを探索してもかまいません。手順4に進みます。</li>
+          <li pn="section-unnumbered-2.16-2.3">
+            <t indent="0" pn="section-unnumbered-2.16-2.3.1">このゾーンが最善の一致なので、QNAMEが存在するゾーンは、このゾーンか、このゾーンが直接または間接に権威を委任するゾーンのどちらかです。ツリーを下へ探索し、NS RRかQNAMEで指定されたノードを探します。</t>
+            <t indent="0" pn="section-unnumbered-2.16-2.3.2">そのノードが存在し、NSレコードを持たない場合は、関連するRRをレスポンスの回答セクションにコピーし、手順4に進みます。</t>
+            <t indent="0" pn="section-unnumbered-2.16-2.3.3">QNAMEの一部または全体に一致するNS RRが見つかった場合、QNAMEはこのゾーンの外にある委任されたゾーンの中にあります。その場合、そのNSレコードをレスポンスの権威セクションにコピーし、ゾーンの残りの部分で、そのNSの参照に対応するAタイプのレコードを探索します。Aレコードが見つかれば、それを追加セクションに追加します。手順2に進みます。</t>
+            <t indent="0" pn="section-unnumbered-2.16-2.3.4">ノードが見つからず、NSも見つからない場合、そのような名前は存在しません。レスポンスに名前エラービットを設定して終了します。</t>
+          </li>
+          <li pn="section-unnumbered-2.16-2.4">この手順に到達した時点で、回答セクションと権威セクションは完成しています。残っているのは、追加セクションを完成させることです。この手続きは、回答セクションと権威セクションのレコードのクラスが示すデータ形式をネームサーバーが知っている場合にだけ可能です。したがって、この手続きはクラスに依存します。付録3では、インターネットクラスのデータについてこの手続きを議論します。</li>
+        </ol>
+        <t indent="0" pn="section-unnumbered-2.16-3">このアルゴリズムは典型的なクエリーとデータベースを扱いますが、ネームサーバーがサポートするデータベースに応じて、いくつかの追加が必要になります。</t>
+        <section anchor="qclass" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-2.16.1">
+          <name slugifiedName="name-qclass">QCLASS=*</name>
+          <t indent="0" pn="section-unnumbered-2.16.1-1">クエリーのQCLASSが&quot;*&quot;の場合、特別な手続きが必要です。データベースが複数のクラスのデータを含む場合、上記のクエリー処理の手順をCLASSごとに別々に行い、その結果を1つのレスポンスにまとめます。名前エラーの状態は、QCLASS=*のクエリーでは意味を持ちません。リクエスト元がこの情報を望む場合は、各クラスを個別に検査しなければなりません。</t>
+          <t indent="0" pn="section-unnumbered-2.16.1-2">データベースが特定のクラスのデータに限られている場合、この操作は、単にレスポンス内の権威ビットをリセットし、QCLASSがデータベースで使用されているクラスであるかのようにクエリーを実行することで行えます。</t>
+        </section>
+        <section anchor="labels-in-database-rrs" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-2.16.2">
+          <name slugifiedName="name-labels-in-database-rrs">データベースのRR内の*ラベル</name>
+          <t indent="0" pn="section-unnumbered-2.16.2-1">ゾーンの中には、特定のドメイン名について探索が失敗した場合に一致させるために*を使用するデフォルトのRRを含むものがあります。データベースがこれらのレコードを含む場合、失敗したときには、探索キーの1つ以上のラベルの代わりに*を使って再試行しなければなりません。その手続きは、すべてのラベルが置き換えられるか一致が見つかるまで、左からラベルを&quot;*&quot;に置き換えて一致を探すというものです。これらのレコードは決してキャッシュの結果にはならないので、ネームサーバーは、ラベルに*を含むRRを含まないゾーンについてはこの処理を省略でき、ローカルの権威データに*が決して現れない場合はこの処理を完全に省略できることに注意してください。</t>
+        </section>
+      </section>
+      <section anchor="inverse-query-processing" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-2.17">
+        <name slugifiedName="name-inverse-query-processing">逆クエリーの処理</name>
+        <t indent="0" pn="section-unnumbered-2.17-1">逆クエリーをサポートするネームサーバーは、データベースを網羅的に探索することでこれらの操作をサポートできますが、データベースの大きさが増すにつれて、これは実用的でなくなります。代わりの手法は、探索キーに従ってデータベースを逆転することです。</t>
+        <t indent="0" pn="section-unnumbered-2.17-2">複数のゾーンと大量のデータをサポートするネームサーバーにとって推奨される手法は、ゾーンごとに別々に逆転することです。リフレッシュの間に特定のゾーンが変更された場合、そのゾーンの逆転だけをやり直せば済みます。</t>
+        <t indent="0" pn="section-unnumbered-2.17-3">この種の逆転の転送のサポートは、ドメインシステムの将来のバージョンに含まれるかもしれませんが、このバージョンではサポートされていません。</t>
+      </section>
+      <section anchor="completion-query-processing" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-2.18">
+        <name slugifiedName="name-completion-query-processing">補完クエリーの処理</name>
+        <t indent="0" pn="section-unnumbered-2.18-1">補完クエリーの処理は、データ構造の設計において逆クエリーに見られるのと同じ問題の多くを共有しますが、最上位のラベル（すなわち、ARPA、CSNET）の使用頻度が高いと予想されるために異なります。メモリーの使用を効率的にしたいネームサーバーは、ARPAなどのうち最上位より下にある出現だけを逆転し、補完を制約するために最上位のラベルが使用されるまれな場合には探索を使うことを選ぶのがよいでしょう。</t>
+      </section>
+    </section>
+    <section anchor="name-server-maintenance" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-3">
+      <name slugifiedName="name-name-server-maintenance">ネームサーバーの保守</name>
+      <section anchor="introduction-3" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-3.1">
+        <name slugifiedName="name-introduction-3">はじめに</name>
+        <t indent="0" pn="section-unnumbered-3.1-1">ネームサーバーは、自分が配布するデータが正確かつ最新であることを保証するために、データベースに対して保守操作を行います。ネームサーバーが行わなければならない保守操作の量と複雑さは、そのネームサーバーが管理するデータベースの大きさ、変化の速さ、複雑さに関係します。</t>
+        <t indent="0" pn="section-unnumbered-3.1-2">保守操作は、権威データと権威を持たないデータとで根本的に異なります。ネームサーバーは、権威データについてはマスターコピーからデータをリフレッシュすることで、その正確さと新しさを積極的に保証しようとします。権威を持たないデータは、生存時間が切れたときに単に消去されるだけです。ネームサーバーはそれをリフレッシュしようとはしません。</t>
+        <t indent="0" pn="section-unnumbered-3.1-3">リフレッシュの方式は実装がかなり単純ですが、他の分散データベースシステムで使われている方式よりもいくぶん能力が劣ります。特に、マスターに対する更新はコピーをすぐには更新せず、分散データベースを通じて徐々に広がっていくものとみなすべきです。これは大多数のアプリケーションにとって十分です。新しさが決定的に重要な状況では、マスターのネームサーバーは、コピーのキャッシュを禁止したり、コピーに短いタイムアウトを割り当てたりできます。</t>
+      </section>
+      <section anchor="conceptual-model-of-maintenance-operations" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-3.2">
+        <name slugifiedName="name-conceptual-model-of-maintenance-operations">保守操作の概念モデル</name>
+        <t indent="0" pn="section-unnumbered-3.2-1">ドメインシステム内の情報の大部分は、ネームサーバーを実装しているホストに散在するマスターファイルに由来します。マスターファイルを持たないネームサーバーもあれば、1つ以上のマスターファイルを持つネームサーバーもあります。各マスターファイルは、ドメイン名空間全体のデータではなく、単一の権威ゾーンのマスターデータを含みます。特定のゾーンの管理者は、そのマスターファイルを更新することでそのゾーンを制御します。</t>
+        <t indent="0" pn="section-unnumbered-3.2-2">NSレコードが、権威が委任されるドメイン名の子孫であるドメイン名に権威を委任している場合、マスターファイルやリモートサーバーからのゾーンのコピーには、権威ゾーンの外にあるRRが含まれることがあります。これらの前方参照は問題です。何らかの方法でNSレコードに結び付けられない限り、委任先のAタイプのレコードが利用可能であることを保証する合理的な方法がないからです。</t>
+        <t indent="0" pn="section-unnumbered-3.2-3">たとえば、ARPAゾーンがMIT.ARPAで権威を委任し、ネームサーバーがAI.MIT.ARPA上にあると述べているとします。リゾルバーがNSレコードは得たものの、AI.MIT.ARPAのAタイプのレコードを得なかった場合、リゾルバーはAI.MIT.ARPAのアドレスをMITのネームサーバーに尋ねようとするかもしれません。</t>
+        <t indent="0" pn="section-unnumbered-3.2-4">解決策は、権威ゾーンの外にあるタイプAのレコードをゾーンとともにコピーすることを認めることです。これらのレコードは、Aタイプのレコード自体の探索では見つかりませんが、ゾーンのリフレッシュの仕組みによって保護でき、ネームサーバーが対応するNSレコードへの委任応答を返すときにはいつでも返されます。Aレコードに対するクエリーを受信した場合、ネームサーバーは、回答セクションではなく追加セクションにAレコードを入れて、そのネームサーバーへの委任応答を返します。</t>
+        <t indent="0" pn="section-unnumbered-3.2-5">マスターファイルの使用に対する唯一の例外は、ブートファイルに格納される少量のデータです。ブートファイルのデータは、ネームサーバーが、外部のサーバーからゾーンを取り込めるようにするのに十分なリソースレコード（例: サーバーのアドレス）を提供し、ルートサーバーの名前とアドレスを確立するために使用されます。ブートファイルのレコードはキャッシュツリーの初期の内容を確立するので、後で権威データが読み込まれれば上書きされることがあります。</t>
+        <t indent="0" pn="section-unnumbered-3.2-6">マスターファイル内のデータは、対応するネームサーバーによって読み込まれたときに、初めてドメインネームシステムのユーザーが利用できるようになります。定義により、マスターファイルからのデータは権威を持ちます。</t>
+        <t indent="0" pn="section-unnumbered-3.2-7">特定のゾーンについて権威を持ちたい他のネームサーバーは、マスターコピーを保持するネームサーバーから仮想回線を使ってゾーンのコピーを転送することでそうします。これらのコピーには、コピー内のデータが権威を持つ条件を指定するパラメーターが含まれます。最も一般的な場合、その条件は、リフレッシュ間隔と、リフレッシュ操作が行えないときに従うべきポリシーを指定します。</t>
+        <t indent="0" pn="section-unnumbered-3.2-8">ネームサーバーは、異なるネームサーバーやマスターファイルから複数のゾーンを取得できますが、各ゾーンを他のゾーンや権威を持たないデータから分離して維持しなければなりません。</t>
+        <t indent="0" pn="section-unnumbered-3.2-9">特定のゾーンのコピーのリフレッシュ間隔が切れたとき、そのコピーを保持するネームサーバーは、マスターコピーを保持するネームサーバーに問い合わせなければなりません。ゾーン内のデータが変更されていなければ、マスターのネームサーバーは、コピーのネームサーバーにリフレッシュ間隔をリセットするよう指示します。データが変更されていれば、マスターはゾーンの新しいコピーとそれに関連する条件をコピーのネームサーバーに渡します。これらのトランザクションのどちらの後でも、コピーのネームサーバーは新しいリフレッシュ間隔を開始します。</t>
+        <t indent="0" pn="section-unnumbered-3.2-10">コピーのネームサーバーは、特定のゾーンのマスターコピーを保持するネームサーバーと通信できないエラー状態にも対処しなければなりません。コピーのネームサーバーが使用するポリシーは、すべてのコピーとともに配布される条件内の他のパラメーターによって決定されます。条件には、再試行間隔と最大保持時間が含まれます。コピーのネームサーバーは、マスターとの通信を確立できないとき、またはリフレッシュのトランザクションを完了できないときには、再試行間隔で指定された頻度でリフレッシュ操作を再試行しなければなりません。この再試行間隔は通常、リフレッシュ間隔よりかなり短くなります。再試行は、最大保持時間に達するまで続きます。その時点で、コピーのネームサーバーは、問題のゾーンについての自分のデータのコピーがもはや権威を持たないと想定しなければなりません。</t>
+        <t indent="0" pn="section-unnumbered-3.2-11">ゾーン転送には長い時間がかかることがあるので、クエリーは保守操作の進行中にも処理されなければなりません。しかし、部分的なデータベースへのアクセスによって引き起こされる問題を避けるために、保守操作は、古いコピーを直接変更するのではなく、データの新しいコピーを作成します。新しいコピーが完成すると、保守プロセスはメインロックを使って短時間クエリーを締め出し、ポインターを切り替えて古いデータを新しいデータに置き換えます。ポインターを交換した後、保守プロセスはメインロックを解除し、古いコピーが使用していた記憶領域を回収します。</t>
+      </section>
+      <section anchor="name-server-data-structures-and-top-level-logic" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-3.3">
+        <name slugifiedName="name-name-server-data-structures-and-top-level-logic">ネームサーバーのデータ構造と最上位のロジック</name>
+        <t indent="0" pn="section-unnumbered-3.3-1">ネームサーバーは、複数の活動の間で注意を多重化しなければなりません。たとえば、ネームサーバーは、特定のゾーンについてのリフレッシュ活動を行っている間にもクエリーに答えられるべきです。進行中の各クエリーとリフレッシュ活動にそれぞれ別のプロセスを割り当てるネームサーバーを設計することも可能ですが、このメモで説明するモデルは、すべての保守操作を行う単一のプロセスと、クエリーの処理に専念する1つ以上のプロセスがあるという前提に基づいています。このモデルはまた、いくつかの制御構造、ドメインデータベース、ロックなどのための共有メモリーが存在することも前提としています。</t>
+        <t indent="0" pn="section-unnumbered-3.3-2">モデルのネームサーバーは、次のファイルと共有データ構造を使用します。</t>
+        <ol spacing="normal" type="1" indent="adaptive" start="1" pn="section-unnumbered-3.3-3">
+          <li pn="section-unnumbered-3.3-3.1">ネームサーバーが読み込むべきマスターファイルとブートファイル、およびネームサーバーが外部のネームサーバーから読み込もうとすべきゾーンを記述する設定ファイル。このファイルは、ステータス表の初期の内容を確立します。</li>
+          <li pn="section-unnumbered-3.3-3.2">読み込まれるマスターデータとブートデータを含むドメインデータファイル。</li>
+          <li pn="section-unnumbered-3.3-3.3">設定ファイルから導き出されるステータス表。この表の各エントリーは、データの提供元を記述します。各エントリーはゾーン番号を持ちます。ゾーン番号は、権威を持たない提供元では0であり、権威を持つ提供元には別々の0でない番号が割り当てられます。</li>
+          <li pn="section-unnumbered-3.3-3.4">ドメインデータを保持する共有データベース。このデータベースは、ドメイン名空間に対応する何らかの木構造で構成され、ツリー内の各ノードと各リーフにリソースレコードのリストが結び付けられていると想定しています。リソースレコードのリストの要素は、対応する出力形式に存在するデータそのものを含む必要はありませんが、出力形式を作成するのに十分なデータを含まなければなりません。たとえば、これらのレコードは、リソースに関連付けられたドメイン名を含む必要はありません。その名前は木構造から導き出せるからです。各リソースレコードはまた、ネームサーバーがデータを組織化するために使用する内部データも持ちます。</li>
+          <li pn="section-unnumbered-3.3-3.5">ネームサーバーが逆クエリーと補完クエリーを処理できるようにするための逆転データ構造。多くの構造が使用できますが、このメモで説明する実装では、ネームサーバーが扱える逆転ごとに1つの配列があると想定しています。各配列には、逆転された量の順序がソートされるようにリソースレコードへのポインターのリストが含まれます。</li>
+          <li pn="section-unnumbered-3.3-3.6">メインロックとキャッシュキューロック</li>
+          <li pn="section-unnumbered-3.3-3.7">キャッシュキュー</li>
+        </ol>
+        <t indent="0" pn="section-unnumbered-3.3-4">保守プロセスは、設定ファイルからステータス表を読み込むことから始めます。それから、各エントリーを定期的に確認し、そのリフレッシュ間隔が経過したかどうかを調べます。経過していなければ、次のエントリーに進みます。経過していれば、エントリーに応じて異なる操作を行います。</t>
+        <t indent="0" pn="section-unnumbered-3.3-5">エントリーがゾーン0、すなわちキャッシュツリーのものである場合、保守プロセスは、追加や削除が必要かどうかを確認します。追加は、キャッシュキューロックを使ってキャッシュキューから取得されます。削除はTTLの確認を使って検出されます。何らかの変更が必要であれば、保守プロセスは逆転データ構造を再計算し、それからメインロックの保護の下でキャッシュツリーを変更します。保守プロセスは、キャッシュツリーを変更するときには常に、リフレッシュ間隔を、含まれているTTLとキャッシュへの追加のための望ましい時間間隔のうち最小のものにリセットします。</t>
+        <t indent="0" pn="section-unnumbered-3.3-6">エントリーがゾーン0ではなく、ローカルのファイルを参照している場合、保守プロセスは、前回の読み込み以降にそのファイルが変更されたかどうかを確認します。変更されていれば、「ネームサーバーのファイルの読み込み」で規定する手続きを使ってファイルを再読み込みします。ファイルがマスターファイルであれば、リフレッシュ間隔はSOAレコードで指定されたものにリセットされます。</t>
+        <t indent="0" pn="section-unnumbered-3.3-7">エントリーがリモートのマスターファイルのものである場合、保守プロセスは、「ネームサーバーのリモートゾーン転送」で説明する手続きを使って新しいバージョンを確認します。</t>
+      </section>
+      <section anchor="name-server-file-loading" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-3.4">
+        <name slugifiedName="name-name-server-file-loading">ネームサーバーのファイルの読み込み</name>
+        <t indent="0" pn="section-unnumbered-3.4-1">マスターファイルは、システムの保守担当者が編集しやすいようにテキスト形式で保持されます。これらのファイルはネームサーバー間で交換されません。ネームサーバーはゾーンを転送するときには標準のメッセージ形式を使用します。</t>
+        <t indent="0" pn="section-unnumbered-3.4-2">ドメインを持ちたいもののネームサーバーは運用したくない組織は、これらのファイルを使って、自分たちのためにネームサーバーを運用してくれる別の組織にドメインの定義を提供できます。たとえば、組織Xがドメインは欲しいもののネームサーバーは欲しくない場合、ネームサーバーを持ち、Xにサービスを提供してくれる別の組織Yを見つけることができます。組織Xは、マスターファイルの形式でドメインXを定義し、マスターファイルのコピーをメール、FTP、またはその他の方法で組織Yに送ります。Yのシステム管理者は、Xのファイルを読み込むようにYのネームサーバーを設定し、それによってXドメインをサポートします。Xは、テキストエディターを使ってマスターファイルを保守し、新しいバージョンをインストールしてもらうためにYに送ることができます。</t>
+        <t indent="0" pn="section-unnumbered-3.4-3">これらのファイルは、1行に1つのRRという単純な行指向の形式を持ちます。フィールドは、空白とタブ文字の任意の組み合わせで区切られます。タブは空白と同じに扱われます。以下の議論では、「空白」という語はタブか空白のどちらかを意味します。行は、空白行（無視されます）、RR、$INCLUDE行のいずれかです。</t>
+        <t indent="0" pn="section-unnumbered-3.4-4">RRの行がドメイン名で始まる場合、そのドメイン名は、ドメイン空間内でのそのレコードの位置、すなわちオーナーを指定するために使用されます。RRの行が空白で始まる場合、そのRRは最も最近の位置指定子で指定された位置に読み込まれます。</t>
+        <t indent="0" pn="section-unnumbered-3.4-5">位置指定子は、位置指定子がルートのラベルを含まない限り、ファイルのユーザーが与える何らかのオリジンからの相対的なものであると想定されます。これは便利な略記法を提供し、マスターファイル内の誤りが他のゾーンに伝播するのを防ぐためにも使用できます。この機能は、他のサイトから取り込むマスターファイルにとって特に有用です。</t>
+        <t indent="0" pn="section-unnumbered-3.4-6">インクルード行は、行の最初の位置から始まる$INCLUDEで始まり、ローカルのファイル名と省略可能なオフセット修飾子が続きます。ファイル名は、適切なローカルの規約に従います。オフセットは、$INCLUDEを含むファイルで使用されているオフセットに付け加えられる1つ以上のラベルです。オフセットが省略された場合、インクルードされるファイルは、$INCLUDEコマンドを含むファイルのオフセットを使って読み込まれます。たとえば、オフセットARPAで読み込まれているファイルは、次の行を含むかもしれません。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-unnumbered-3.4-7"><![CDATA[
+                $INCLUDE <subsys>isi.data ISI
+                $INCLUDE <subsys>addresses.data
+]]></artwork>
+        <t indent="0" pn="section-unnumbered-3.4-8">最初の行は、ファイル&lt;subsys&gt;isi.dataをオフセットISI.ARPAで読み込むよう指示するものと解釈されます。2番目の行は、データをオフセットARPAで読み込むリクエストと解釈されます。</t>
+        <t indent="0" pn="section-unnumbered-3.4-9">$INCLUDEコマンドによってデータが異なるゾーンやツリーに読み込まれることはないことに注意してください。これは単に、特定のゾーンのデータを別々のファイルに整理できるようにするための方法です。たとえば、この仕組みを使って、メールボックスのデータをホストのデータとは別に保持できます。</t>
+        <t indent="0" pn="section-unnumbered-3.4-10">リソースレコードは、オーナー名、TTL、CLASS、TYPE、RDATAの構成要素に対応するフィールドの並びとして入力されます。（この順序は、例で使用している順序や実際のRRで使用されている順序とは異なることに注意してください。この順序にしているのは、構文解析とデフォルト値の適用を容易にするためです。）</t>
+        <t indent="0" pn="section-unnumbered-3.4-11">オーナー名は位置指定子から導き出されます。</t>
+        <t indent="0" pn="section-unnumbered-3.4-12">TTLフィールドは省略可能であり、10進数で表されます。省略された場合、TTLはデフォルトで0になります。</t>
+        <t indent="0" pn="section-unnumbered-3.4-13">CLASSフィールドも省略可能です。省略された場合、CLASSはデフォルトで、前のRRのCLASSフィールドの最も最近の値になります。</t>
+        <t indent="0" pn="section-unnumbered-3.4-14">RDATAフィールドは、RRのCLASSとTYPEに依存します。一般に、RDATAを構成するフィールドは、10進数またはドメイン名として表されます。いくつかの例外があり、それらはこのメモの付録2と付録3のRDATAの定義に記述しています。</t>
+        <t indent="0" pn="section-unnumbered-3.4-15">CLASSフィールドとTYPEフィールドには共通の識別子がなく、またCLASSフィールドとTYPEフィールドは決して10進数ではないので、構文解析は常に一意に定まります。</t>
+        <t indent="0" pn="section-unnumbered-3.4-16">これらのファイルはテキストファイルなので、任意のデータを読み込めるようにするためにいくつかの特別な符号化が必要です。具体的には次のとおりです。</t>
+        <dl newline="false" spacing="normal" indent="3" pn="section-unnumbered-3.4-17">
+          <dt pn="section-unnumbered-3.4-17.1">.</dt>
+          <dd pn="section-unnumbered-3.4-17.2">単独のドットは、現在のドメイン名を参照するために使用されます。</dd>
+          <dt pn="section-unnumbered-3.4-17.3">@</dt>
+          <dd pn="section-unnumbered-3.4-17.4">単独の@は、現在のオリジンを示すために使用されます。</dd>
+          <dt pn="section-unnumbered-3.4-17.5">..</dt>
+          <dd pn="section-unnumbered-3.4-17.6">単独の2つのドットは、ルートのヌルドメイン名を表します。</dd>
+          <dt pn="section-unnumbered-3.4-17.7">\X</dt>
+          <dd pn="section-unnumbered-3.4-17.8">ここでXは数字（0～9）以外の任意の文字であり、その文字の特別な意味が適用されないように、その文字を引用するために使用されます。たとえば、&quot;\.&quot;を使ってラベル内にドット文字を入れることができます。</dd>
+          <dt pn="section-unnumbered-3.4-17.9">\DDD</dt>
+          <dd pn="section-unnumbered-3.4-17.10">ここで各Dは数字であり、DDDで記述される10進数に対応するオクテットです。結果のオクテットはテキストであると想定され、特別な意味があるかどうかは確認されません。</dd>
+          <dt pn="section-unnumbered-3.4-17.11">( )</dt>
+          <dd pn="section-unnumbered-3.4-17.12">括弧は、行の境界をまたぐデータをまとめるために使用されます。実質的に、括弧内では行の終わりは認識されません。</dd>
+          <dt pn="section-unnumbered-3.4-17.13">;</dt>
+          <dd pn="section-unnumbered-3.4-17.14">セミコロンはコメントを開始するために使用されます。行の残りの部分は無視されます。</dd>
+        </dl>
+      </section>
+      <section anchor="name-server-file-loading-example" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-3.5">
+        <name slugifiedName="name-name-server-file-loading-example">ネームサーバーのファイルの読み込みの例</name>
+        <t indent="0" pn="section-unnumbered-3.5-1">ARPAドメインとISI.ARPAドメインの権威として機能するF.ISI.ARPAのネームサーバーは、ブートファイルと2つのマスターファイルを使用するかもしれません。ブートファイルは権威を持たないデータを初期化するもので、オリジンなしで読み込まれます。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-unnumbered-3.5-2"><![CDATA[
+    ..              9999999 IN      NS      B.ISI.ARPA
+                    9999999 CS      NS      UDEL.CSNET
+    B.ISI.ARPA      9999999 IN      A       10.3.0.52
+    UDEL.CSNET      9999999 CS      A       302-555-0000
+]]></artwork>
+        <t indent="0" pn="section-unnumbered-3.5-3">このファイルは、ルートネームサーバーの識別情報とアドレスを提供する、権威を持たないデータを読み込みます。最初の行には、ルートに読み込まれるNS RRが含まれます。2番目の行は空白で始まり、最も最近の位置指定子、この場合はルートに読み込まれます。3番目と4番目の行は、それぞれB.ISI.ARPAとUDEL.CSNETにRRを読み込みます。このデータがタイムアウトによって破棄されるのを防ぐために、タイムアウトは大きな値（9999999）に設定されています。</t>
+        <t indent="0" pn="section-unnumbered-3.5-4">最初のマスターファイルは、ARPAドメインの権威データを読み込みます。このファイルは、ARPAのオリジンで読み込まれるように設計されており、それによって位置指定子は末尾の.ARPAラベルを省略できます。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-unnumbered-3.5-5"><![CDATA[
+    @   IN  SOA     F.ISI.ARPA       Action.E.ISI.ARPA (
+                                     20     ; SERIAL
+                                     3600   ; REFRESH
+                                     600    ; RETRY
+                                     3600000; EXPIRE
+                                     60)    ; MINIMUM
+            NS      F.ISI.ARPA ; F.ISI.ARPA is a name server for ARPA
+            NS      A.ISI.ARPA ; A.ISI.ARPA is a name server for ARPA
+    MIT     NS      AI.MIT.ARPA; delegation to MIT name server
+    ISI     NS      F.ISI.ARPA ; delegation to ISI name server
+]]></artwork>
+        <artwork name="" type="" align="left" alt="" pn="section-unnumbered-3.5-6"><![CDATA[
+    UDEL    MD      UDEL.ARPA
+            A       10.0.0.96
+    NBS     MD      NBS.ARPA
+            A       10.0.0.19
+    DTI     MD      DTI.ARPA
+            A       10.0.0.12
+]]></artwork>
+        <artwork name="" type="" align="left" alt="" pn="section-unnumbered-3.5-7"><![CDATA[
+    AI.MIT  A       10.2.0.6
+    F.ISI   A       10.2.0.52
+]]></artwork>
+        <t indent="0" pn="section-unnumbered-3.5-8">最初の行のグループには、SOAレコードとそのパラメーターが含まれ、このゾーンと委任されたゾーンのネームサーバーを識別しています。Action.E.ISI.ARPAフィールドは、ゾーンの責任者のメールボックスの指定であり、メールの宛先Action@E.ISI.ARPAをドメイン名として符号化したものです。2番目のグループは、このゾーン内のドメイン名のデータを指定しています。最後のグループには、AI.MIT.ARPAとF.ISI.ARPAについてのネームサーバーのアドレス解決のための前方参照があります。このデータは技術的にはゾーン内にはなく、委任応答で使用されるNSレコードの追加レコードの解決にだけ使用されます。しかし、このデータはSOA内のゾーンのタイムアウトによって保護されるので、NSの参照が存続する限り存続します。</t>
+        <t indent="0" pn="section-unnumbered-3.5-9">2番目のマスターファイルはISI.ARPAの環境を定義するもので、ISI.ARPAのオリジンで読み込まれます。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-unnumbered-3.5-10"><![CDATA[
+    @   IN  SOA     F.ISI.ARPA      Action\.ISI.E.ISI.ARPA (
+                                     20     ; SERIAL
+                                     7200   ; REFRESH
+                                     600    ; RETRY
+                                     3600000; EXPIRE
+                                     60)    ; MINIMUM
+            NS      F.ISI.ARPA ; F.ISI.ARPA is a name server
+    A       A       10.1.0.32
+            MD      A.ISI.ARPA
+            MF      F.ISI.ARPA
+    B       A       10.3.0.52
+            MD      B.ISI.ARPA
+            MF      F.ISI.ARPA
+    F       A       10.2.0.52
+            MD      F.ISI.ARPA
+            MF      A.ISI.ARPA
+    $INCLUDE <SUBSYS>ISI-MAILBOXES.TXT
+]]></artwork>
+        <t indent="0" pn="section-unnumbered-3.5-11">ここで、ファイル&lt;SUBSYS&gt;ISI-MAILBOXES.TXTは次のとおりです。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-unnumbered-3.5-12"><![CDATA[
+    MOE     MB      F.ISI.ARPA
+    LARRY   MB      A.ISI.ARPA
+    CURLEY  MB      B.ISI.ARPA
+    STOOGES MB      B.ISI.ARPA
+            MG      MOE.ISI.ARPA
+            MG      LARRY.ISI.ARPA
+            MG      CURLEY.ISI.ARPA
+]]></artwork>
+        <t indent="0" pn="section-unnumbered-3.5-13">責任者のメールボックス&quot;Action.ISI@E.ISI.ARPA&quot;を指定するために、SOA RRで\文字を使用していることに注意してください。</t>
+      </section>
+      <section anchor="name-server-remote-zone-transfer" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-3.6">
+        <name slugifiedName="name-name-server-remote-zone-transfer">ネームサーバーのリモートゾーン転送</name>
+        <t indent="0" pn="section-unnumbered-3.6-1">ネームサーバーは、ゾーンの最初のコピーを作成する必要があるとき、または既存のゾーンのコピーをリフレッシュすべきかどうかを確認する必要があるとき、まず外部のネームサーバーへの仮想回線をオープンしようとします。</t>
+        <t indent="0" pn="section-unnumbered-3.6-2">このオープンの試みが失敗し、それが最初の読み込みの試みであった場合、ネームサーバーは再試行を予定して終了します。それがリフレッシュ操作であった場合、ネームサーバーはステータス表を確認し、SOAのEXPIREフィールドから導き出された最大保持時間が経過したかどうかを調べます。経過していなければ、ネームサーバーは再試行を予定します。最大保持時間が切れていれば、ネームサーバーはステータス表でそのゾーンを無効にし、このゾーン番号のタグが付いたすべてのリソースレコードを走査します。各レコードについて、データが最後にリフレッシュされてからの時間の長さだけTTLフィールドを減らします。新しいTTLの値が負であれば、そのレコードは削除されます。TTLの値がまだ正であれば、そのRRをキャッシュツリーに移し、再試行を予定します。</t>
+        <t indent="0" pn="section-unnumbered-3.6-3">オープンの試みが成功した場合、ネームサーバーは外部のネームサーバーにクエリーを送信します。そのクエリーでは、QTYPE=SOAとし、QCLASSを設定ファイルからのステータス表の情報に従って設定し、QNAMEを関心のあるゾーンのドメイン名に設定します。</t>
+        <t indent="0" pn="section-unnumbered-3.6-4">外部のネームサーバーは、そのゾーンを持っていることを示すSOAレコードか、エラーのどちらかを返します。エラーが検出された場合、仮想回線はクローズされ、その失敗はオープンの試みが失敗した場合と同じように扱われます。</t>
+        <t indent="0" pn="section-unnumbered-3.6-5">SOAレコードが返され、それがゾーンの最初の読み込みではなくリフレッシュであった場合、ネームサーバーは、新しいSOAレコードのSERIALフィールドと既存のゾーンのコピーのSOAレコードのSERIALフィールドを比較します。これらの値が一致すれば、ゾーンは前回のコピー以降更新されておらず、したがってゾーンをコピーし直す理由はありません。この場合、ネームサーバーは既存のSOAレコード内の時刻をリセットし、仮想回線をクローズして操作を完了します。</t>
+        <t indent="0" pn="section-unnumbered-3.6-6">これが最初の読み込みであるか、SERIALフィールドが異なっていた場合、ネームサーバーは、QCLASSフィールドとQNAMEフィールドでゾーンを指定するAXFRクエリーを外部のネームサーバーに送信して、ゾーンのコピーをリクエストします。</t>
+        <t indent="0" pn="section-unnumbered-3.6-7">外部のネームサーバーは、AXFRリクエストを受信すると、ゾーンの各ノードを別々のメッセージでリクエスト元に送信します。SOAレコードを含むノードから始めて、幅優先の順序でツリーをたどり、SOAレコードを含むノードを再送することで転送を完了します。</t>
+        <t indent="0" pn="section-unnumbered-3.6-8">いくつかのエラー状態が考えられます。</t>
+        <t indent="0" pn="section-unnumbered-3.6-9">AXFRリクエストをSOAに一致させられない場合、外部のネームサーバーは、AXFRリクエストを含まない単一のメッセージをレスポンスとして返します。（AXFRの前に行う通常のSOAクエリーは、この状態を避けるために設計されていますが、それでも起こる可能性はあります。）</t>
+        <t indent="0" pn="section-unnumbered-3.6-10">外部のネームサーバーは、内部エラーを検出したり、転送を中止せざるをえない何らかの他の状態（例: システムのダウン、リソース不足など）を検出したりすることがあります。その場合、「Server failure」の状態を設定したメッセージを送信します。AXFRをすぐに再試行して成功する見込みがあれば、仮想をオープンしたままにします。そうでなければ、クローズを開始します。</t>
+        <t indent="0" pn="section-unnumbered-3.6-11">外部のネームサーバーがポリシー上の理由で操作を行いたくない場合（すなわち、システム管理者がゾーンのコピーを禁止したい場合）、外部のサーバーは「Refused」の状態を返します。</t>
+        <t indent="0" pn="section-unnumbered-3.6-12">リクエスト元はこれらのレコードを受信し、新しいツリーを構築します。このツリーはまだステータス表に入っていないので、そのデータはクエリーの処理には使用されません。転送が進行している間は、ゾーンの古いコピーがあれば、それをリクエストを満たすために使用してもかまいません。</t>
+        <t indent="0" pn="section-unnumbered-3.6-13">リクエスト元は、SOAノードの2番目のコピーを受信すると、SOAの最初のコピーのSERIALフィールドとSOAレコードの最後のコピーのSERIALフィールドを比較します。これらが一致しなければ、外部のサーバーは転送が進行している間にゾーンを更新したことになります。この場合、リクエスト元はより新しいバージョンを取得するためにAXFRリクエストを繰り返します。</t>
+        <t indent="0" pn="section-unnumbered-3.6-14">AXFRの転送が最終的に成功した場合、ネームサーバーは仮想回線をクローズし、このゾーンの逆転データ構造の新しいバージョンを作成します。この操作が完了すると、ネームサーバーはメインロックを書き込みモードで獲得し、それからゾーンと逆転データ構造の古いコピーを新しいものに置き換えます。それからネームサーバーはメインロックを解除し、古いコピーが使用していた記憶領域を回収できます。</t>
+        <t indent="0" pn="section-unnumbered-3.6-15">AXFRの転送中にエラーが発生した場合、ネームサーバーは、望むなら部分的な情報をキャッシュツリーにコピーできます。ただし、ゾーン転送が最初の読み込みではなくリフレッシュであった場合には、通常はそうしません。</t>
+      </section>
+    </section>
+    <section anchor="resolver-algorithms" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-4">
+      <name slugifiedName="name-resolver-algorithms">リゾルバーのアルゴリズム</name>
+      <section anchor="operations" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-4.1">
+        <name slugifiedName="name-operations">操作</name>
+        <t indent="0" pn="section-unnumbered-4.1-1">リゾルバーには、ユーザーの呼び出しで許す意味について大きな自由度があります。たとえば、リゾルバーは、返される情報が権威ネームサーバーからのものでなければならないかどうかを指定する、異なるユーザー呼び出しをサポートするかもしれません。リゾルバーはまた、アクセスなどについてのローカルの制限を実施する責任も負います。</t>
+        <t indent="0" pn="section-unnumbered-4.1-2">いずれにせよ、リゾルバーはユーザークエリーを、共有データベースへのいくつかのアクセスとリモートのネームサーバーへのいくつかのクエリーに変換します。ユーザーが特定のドメイン名に関連付けられたリソースをリクエストすると、リゾルバーは次の手順を実行します。</t>
+        <ol spacing="normal" type="1" indent="adaptive" start="1" pn="section-unnumbered-4.1-3">
+          <li pn="section-unnumbered-4.1-3.1">リゾルバーはまず、ローカルの共有データベースがあれば、そこで望む情報を確認します。見つかった場合、該当するタイムアウトを確認します。タイムアウトの確認に成功すれば、その情報を使ってユーザーのリクエストを満たします。そうでなければ、リゾルバーは手順2に進みます。</li>
+          <li pn="section-unnumbered-4.1-3.2">この手順では、リゾルバーは、ユーザークエリー内のドメイン名に最もよく一致するネームサーバーを共有データベースで調べます。複数の冗長なネームサーバーが見つかることがあります。リゾルバーは手順3に進みます。</li>
+          <li pn="section-unnumbered-4.1-3.3">この手順では、リゾルバーは利用可能なネームサーバーの1つを選び、クエリーを送信します。クエリーが失敗した場合は、別のネームサーバーを試します。すべて失敗した場合は、ユーザーにエラー通知が返されます。応答を受信した場合、リゾルバーは返されたRRをデータベースに追加し、手順4に進みます。</li>
+          <li pn="section-unnumbered-4.1-3.4">この手順では、リゾルバーは応答を解釈します。応答に望む情報が含まれていれば、リゾルバーはその情報をユーザーに返します。応答がユーザークエリー内のドメイン名が存在しないことを示していれば、リゾルバーはユーザーにエラーを返します。応答に一時的なネームサーバーの障害が含まれていれば、リゾルバーは、待ってクエリーを再試行するか、手順3に戻って別のネームサーバーを試すことができます。応答に望む情報は含まれていないものの、より近いネームサーバーへのポインターが含まれていれば、リゾルバーは手順2に戻り、そこでより近いネームサーバーにクエリーが行われます。</li>
+        </ol>
+        <t indent="0" pn="section-unnumbered-4.1-4">このアルゴリズムにはいくつかの変更が可能です。リゾルバーはローカルのキャッシュをサポートせず、代わりに単一のユーザーリクエストの間だけ情報をキャッシュし、完了時にそれを破棄するかもしれません。また、リゾルバーは、データグラムの応答が切り詰められていたことに気づき、完全な応答を回復できるように仮想回線をオープンするかもしれません。</t>
+        <t indent="0" pn="section-unnumbered-4.1-5">ドメインシステムは正しい情報を見つけられることを保証する方法を提供しないので、逆クエリーと補完クエリーは環境に依存した方法で扱わなければなりません。典型的な選択は、逆クエリーには特定の既知のネームサーバーの集合を使用するようにリゾルバーを設定することでしょう。</t>
+      </section>
+    </section>
+    <section anchor="domain-support-for-mail" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-5">
+      <name slugifiedName="name-domain-support-for-mail">メールのためのドメインのサポート</name>
+      <section anchor="introduction-4" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-5.1">
+        <name slugifiedName="name-introduction-4">はじめに</name>
+        <t indent="0" pn="section-unnumbered-5.1-1">メールボックス、さらにはホストに名前を付けるための一貫したシステムがないことと、既存のサービスの継続的な運用をサポートする必要があることから、メールサービスはドメインシステムのユーザーにとって特に微妙な問題です。この節では、メールに対する一貫したドメイン名のサポートを追加するための段階的な手法について議論します。</t>
+        <t indent="0" pn="section-unnumbered-5.1-2">決定的に重要な問題は、サポートするバインディングのタイプを決めることです。ほとんどのメールシステムは、X@Yのような2つの部分からなる構文でメールの宛先を指定します。左側のXは文字列で、多くはユーザーやアカウントであり、Yは文字列で、多くはホストです。この節では、左側の部分、すなわちXをローカル部と呼び、右側の部分、すなわちYをグローバル部と呼びます。</t>
+        <t indent="0" pn="section-unnumbered-5.1-3">既存のメールシステムのほとんどは、グローバル部に基づいてメールを経路制御します。X@Yに配送するメールを持つメーラーは、Yだけを使って連絡するホストを決めます。この種のバインディングを「エージェントバインディング」と呼びます。</t>
+        <t indent="0" pn="section-unnumbered-5.1-4">たとえば、Mockapetris@ISIF宛てのメールは、ホストUSC-ISIFに配送されます（USC-ISIFは、ニックネームISIFで指定されるホストの正式な名前です）。</t>
+        <t indent="0" pn="section-unnumbered-5.1-5">より高度なメールシステムは、ローカル部とグローバル部の両方、すなわちXとYの両方を使って、どのホストがメールを受け取るべきかを決定します。これらのより高度なシステムは通常、宛先からホストへのバインディングを実際の配送から分離しています。これにより、グローバル部を単一のホストに制約するのではなく、汎用的な名前にできます。この種のバインディングを「メールボックスバインディング」と呼びます。</t>
+        <t indent="0" pn="section-unnumbered-5.1-6">たとえば、Mockapetris@ISI宛てのメールはホストF.ISI.ARPAにバインドされ、その後そのホストに配送されるかもしれません。一方、Cohen@ISI宛てのメールはホストB.ISI.ARPAにバインドされるかもしれません。</t>
+        <t indent="0" pn="section-unnumbered-5.1-7">メールに対するドメインのサポートは、これら2つのバインディングモデルに対応する2つのレベルのサポートで構成されます。</t>
+        <t indent="0" pn="section-unnumbered-5.1-8">1つ目のレベルであるエージェントバインディングは、既存のARPAインターネットのメールの手続きと互換性があり、グローバル部を、メールを受け入れる1つ以上のホストに対応付けます。この種のバインディングはMAILA QTYPEを使用します。</t>
+        <t indent="0" pn="section-unnumbered-5.1-9">2つ目のレベルであるメールボックスバインディングは、MAILB QTYPEを介して、ローカル部とグローバル部を1つ以上のデータの集合に対応付ける拡張サービスを提供します。データの集合には、メールを受け入れるホスト、メーリングリストのメンバー（メールグループ）、エラーやメールグループの変更のリクエストを報告するためのメールボックスが含まれます。</t>
+        <t indent="0" pn="section-unnumbered-5.1-10">ドメインシステムは、メールの宛先のグローバル部をドメイン名として符号化し、グローバル部内のドットを、符号化されたドメイン名内のラベルの区切りに使用します。ドメインシステムは、メールの宛先のローカル部を単一のラベルとして符号化し、この部分にあるドットは単にラベルにコピーされます。ドメインシステムは、ローカル部のラベルをグローバル部のドメイン文字列に連結したものとして、完全なメールの宛先を形成します。これをメールボックスと呼びます。</t>
+        <t indent="0" pn="section-unnumbered-5.1-11">たとえば、メールボックスMockapetris@F.ISI.ARPAは、3つのラベルからなるグローバルなドメイン名F.ISI.ARPAを持ちます。メールボックス全体のドメイン名としての符号化はMockapetris.F.ISI.ARPAです。メールボックスMockapetris.cad@F.ISI.ARPAは、グローバル部については同じドメイン名を持ち、メールボックスとしては4つのラベルからなるドメイン名Mockapetris\.cad.F.ISI.ARPAを持ちます（\はラベルに格納されず、単に「引用された」ドットを示すために使用されます）。</t>
+        <t indent="0" pn="section-unnumbered-5.1-12">インターネットのシステムは、ドメインシステムの最初の実装の一部としてエージェントバインディングを採用し、組織がメールシステムを新しい方式に変換するにつれて、最終的にはメールボックスバインディングが好まれる方式になると予想しています。この手法を容易にするために、これら2つのバインディング方式のためのドメインの情報は、リクエスト元がどの種類のサポートが利用可能かを判断できるように構成されており、その情報は2つの互いに素なクラスに保持されます。</t>
+      </section>
+      <section anchor="agent-binding" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-5.2">
+        <name slugifiedName="name-agent-binding">エージェントバインディング</name>
+        <t indent="0" pn="section-unnumbered-5.2-1">エージェントバインディングでは、メールシステムは、メールの宛先のグローバル部を、ドットが構造を示すドメイン名として使用します。そのドメイン名はMAILAクエリーを使って解決され、そのクエリーは、メールを受け取る適切なホストのドメイン名を指定するMF RRとMD RRを返します。MD（Mail delivery、メール配送）RRは、問題のメールボックスを持つことが期待されるホストを指定します。MF（Mail forwarding、メール転送）RRは、最終的な転送のためにメールを受け入れてくれる中継者であることが期待されるホストを指定します。クエリーは完全なメールの宛先の指定なしで行われるので、これらのホストは確定的な回答ではなくヒントです。</t>
+        <t indent="0" pn="section-unnumbered-5.2-2">たとえば、MOCKAPETRIS@F.ISI.ARPA宛てのメールは、QTYPE=MAILAとQNAME=F.ISI.ARPAのクエリーになり、それによって次の2つのRRが返されるかもしれません。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-unnumbered-5.2-3"><![CDATA[
+                      F.ISI.ARPA MD IN F.ISI.ARPA
+                      F.ISI.ARPA MF IN A.ISI.ARPA
+]]></artwork>
+        <t indent="0" pn="section-unnumbered-5.2-4">メーラーはこれらを、F.ISI.ARPA上のメールエージェントはメールを直接配送できるはずだが、A.ISI.ARPAはおそらく転送のためにメールを受け入れてくれる、という意味に解釈します。</t>
+        <t indent="0" pn="section-unnumbered-5.2-5">このシステムを使うと、組織は、グローバル部に通常のホスト名ではなく組織名を使うシステムを実装できますが、その組織宛てのすべてのメールは、ローカル部にかかわらず同じように経路制御されます。そのため、多くのホストを持つ組織では、多くの転送操作が発生すると予想されます。</t>
+      </section>
+      <section anchor="mailbox-binding" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-5.3">
+        <name slugifiedName="name-mailbox-binding">メールボックスバインディング</name>
+        <t indent="0" pn="section-unnumbered-5.3-1">メールボックスバインディングでは、メーラーはメールの宛先の指定全体を使ってドメイン名を構成します。メールボックスについて符号化されたドメイン名は、QTYPE=MAILBのクエリーでQNAMEフィールドとして使用されます。</t>
+        <t indent="0" pn="section-unnumbered-5.3-2">このクエリーには、いくつかの結果が考えられます。</t>
+        <ol spacing="normal" type="1" indent="adaptive" start="1" pn="section-unnumbered-5.3-3">
+          <li pn="section-unnumbered-5.3-3.1">
+            <t indent="0" pn="section-unnumbered-5.3-3.1.1">クエリーは、そのメールボックスがドメイン名として存在しないことを示す名前エラーを返すことがあります。</t>
+            <t indent="0" pn="section-unnumbered-5.3-3.1.2">長期的には、これは指定されたメールボックスが存在しないことを示すことになります。しかし、メールボックスバインディングの使用が普遍的になるまでは、このエラー状態は、グローバル部で識別される組織がメールボックスバインディングをサポートしていないことを意味すると解釈すべきです。この時点での適切な手続きは、エージェントバインディングに戻ることです。</t>
+          </li>
+          <li pn="section-unnumbered-5.3-3.2">
+            <t indent="0" pn="section-unnumbered-5.3-3.2.1">クエリーは、Mail Rename（MR）RRを返すことがあります。</t>
+            <t indent="0" pn="section-unnumbered-5.3-3.2.2">MR RRは、そのRDATAフィールドで新しいメールボックスの指定を運びます。メーラーは古いメールボックスを新しいものに置き換え、操作を再試行すべきです。</t>
+          </li>
+          <li pn="section-unnumbered-5.3-3.3">
+            <t indent="0" pn="section-unnumbered-5.3-3.3.1">クエリーは、MB RRを返すことがあります。</t>
+            <t indent="0" pn="section-unnumbered-5.3-3.3.2">MB RRは、そのRDATAフィールドでホストのドメイン名を運びます。メーラーは、該当する任意のプロトコル（例: SMTP）を使って、そのホストにメッセージを配送すべきです。</t>
+          </li>
+          <li pn="section-unnumbered-5.3-3.4">
+            <t indent="0" pn="section-unnumbered-5.3-3.4.1">クエリーは、1つ以上のMail Group（MG）RRを返すことがあります。</t>
+            <t indent="0" pn="section-unnumbered-5.3-3.4.2">この状態は、そのメールボックスが実際には単一のメールボックスではなく、メーリングリストまたはメールグループであったことを意味します。各MG RRは、グループのメンバーであるメールボックスを識別するRDATAフィールドを持ちます。メーラーは、各メンバーにメッセージのコピーを配送すべきです。</t>
+          </li>
+          <li pn="section-unnumbered-5.3-3.5">
+            <t indent="0" pn="section-unnumbered-5.3-3.5.1">クエリーは、MB RRと1つ以上のMG RRを返すことがあります。</t>
+            <t indent="0" pn="section-unnumbered-5.3-3.5.2">この状態は、そのメールボックスが実際にはメーリングリストであったことを意味します。メーラーは、MB RRで指定されたホストにメッセージを配送し、そのホストがすべてのメンバーへの配送を行うようにすることも、MG RRを使って自分で展開を行うこともできます。</t>
+          </li>
+        </ol>
+        <t indent="0" pn="section-unnumbered-5.3-4">これらのいずれの場合でも、レスポンスにはMail Information（MINFO）RRが含まれることがあります。このRRは通常メールグループに関連付けられますが、MBとともに使うことも正当です。MINFO RRは2つのメールボックスを識別します。そのうちの1つは、元のメールボックス名の責任者を識別します。このメールボックスは、メールグループへの追加のリクエストなどに使用すべきです。MINFO RR内の2番目のメールボックス名は、メールの失敗についてのエラーメッセージを受け取るべきメールボックスを識別します。これは、メンバー名の誤りを、リストにメッセージを送信した人以外の人に報告すべき場合のメーリングリストに特に適しています。将来、このRRに新しいフィールドが追加されるかもしれません。</t>
+      </section>
+    </section>
+    <section anchor="appendix-1-domain-name-syntax-specification" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-6">
+      <name slugifiedName="name-appendix-1-domain-name-syntax-specification">付録1 - ドメイン名の構文仕様</name>
+      <t indent="0" pn="section-unnumbered-6-1">ドメイン名の推奨される構文は、次のBNF規則で与えられます。この構文に従うと、ドメイン名を使用する多くのアプリケーション（例: メール、TELNET）で問題が少なくなります。一部のアプリケーションは、バイナリー情報を含むドメイン名を使用するので、この構文に従わないことに注意してください。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-6-2"><![CDATA[
+      <domain> ::=  <subdomain> | " "
+
+      <subdomain> ::=  <label> | <subdomain> "." <label>
+
+      <label> ::= <letter> [ [ <ldh-str> ] <let-dig> ]
+
+      <ldh-str> ::= <let-dig-hyp> | <let-dig-hyp> <ldh-str>
+
+      <let-dig-hyp> ::= <let-dig> | "-"
+
+      <let-dig> ::= <letter> | <digit>
+
+      <letter> ::= any one of the 52 alphabetic characters A through Z
+      in upper case and a through z in lower case
+
+      <digit> ::= any one of the ten digits 0 through 9
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-6-3">ドメイン名では大文字と小文字の両方が許されますが、大文字と小文字の違いには意味がないことに注意してください。つまり、綴りが同じで大文字と小文字だけが異なる2つの名前は、同一であるかのように扱われます。</t>
+      <t indent="0" pn="section-unnumbered-6-4">ラベルは、ARPANETのホスト名の規則に従わなければなりません。ラベルは、英字で始まり、英字または数字で終わり、内部の文字としては英字、数字、ハイフンだけを持たなければなりません。長さにもいくつかの制限があります。ラベルは63文字以下でなければなりません。</t>
+      <t indent="0" pn="section-unnumbered-6-5">たとえば、次の文字列はARPAインターネットのホストを識別します。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-6-6"><![CDATA[
+      F.ISI.ARPA     LINKABIT-DCN5.ARPA     UCL-TAC.ARPA
+]]></artwork>
+    </section>
+    <section anchor="appendix-2-field-formats-and-encodings" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-7">
+      <name slugifiedName="name-appendix-2-field-formats-and-encodings">付録2 - フィールドの形式と符号化</name>
+      <aside pn="section-unnumbered-7-1">
+        <t indent="0" pn="section-unnumbered-7-1.1">*****  警告  *****</t>
+        <t indent="0" pn="section-unnumbered-7-1.2">次の形式は暫定的なものであり、説明のためだけに含まれています。特に、新しいRRタイプが追加され、フィールドのサイズ、位置、符号化は変更されることがあります。</t>
+      </aside>
+      <section anchor="type-values" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-7.1">
+        <name slugifiedName="name-type-values">TYPEの値</name>
+        <t indent="0" pn="section-unnumbered-7.1-1">TYPEフィールドはリソースレコードで使用されます。機能は似ていることが多いものの、これらのタイプはクエリーで使用されるQTYPEフィールドと同じではないことに注意してください。</t>
+        <table align="left" pn="table-1">
+          <thead>
+            <tr><th align="left">TYPE</th><th align="left">値</th><th align="left">意味</th></tr>
+          </thead>
+          <tbody>
+            <tr><td align="left">A</td><td align="left">1</td><td align="left">ホストアドレス</td></tr>
+            <tr><td align="left">NS</td><td align="left">2</td><td align="left">権威ネームサーバー</td></tr>
+            <tr><td align="left">MD</td><td align="left">3</td><td align="left">メール宛先</td></tr>
+            <tr><td align="left">MF</td><td align="left">4</td><td align="left">メールフォワーダー</td></tr>
+            <tr><td align="left">CNAME</td><td align="left">5</td><td align="left">エイリアスの正規名</td></tr>
+            <tr><td align="left">SOA</td><td align="left">6</td><td align="left">権威ゾーンの開始を示す</td></tr>
+            <tr><td align="left">MB</td><td align="left">7</td><td align="left">メールボックスのドメイン名</td></tr>
+            <tr><td align="left">MG</td><td align="left">8</td><td align="left">メールグループのメンバー</td></tr>
+            <tr><td align="left">MR</td><td align="left">9</td><td align="left">メールのリネームのドメイン名</td></tr>
+            <tr><td align="left">NULL</td><td align="left">10</td><td align="left">ヌルRR</td></tr>
+            <tr><td align="left">WKS</td><td align="left">11</td><td align="left">ウェルノウンサービスの記述</td></tr>
+            <tr><td align="left">PTR</td><td align="left">12</td><td align="left">ドメイン名ポインター</td></tr>
+            <tr><td align="left">HINFO</td><td align="left">13</td><td align="left">ホスト情報</td></tr>
+            <tr><td align="left">MINFO</td><td align="left">14</td><td align="left">メールボックスまたはメーリングリストの情報</td></tr>
+          </tbody>
+        </table>
+      </section>
+      <section anchor="qtype-values" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-7.2">
+        <name slugifiedName="name-qtype-values">QTYPEの値</name>
+        <t indent="0" pn="section-unnumbered-7.2-1">QTYPEフィールドは、クエリーの質問部分に現れます。QTYPEフィールドには、TYPEの値に加えて次のものが含まれます。</t>
+        <table align="left" pn="table-2">
+          <tbody>
+            <tr><td align="left">AXFR</td><td align="left">252</td><td align="left">権威ゾーン全体の転送のリクエスト</td></tr>
+            <tr><td align="left">MAILB</td><td align="left">253</td><td align="left">メールボックス関連のレコード（MB、MG、MR）のリクエスト</td></tr>
+            <tr><td align="left">MAILA</td><td align="left">254</td><td align="left">メールエージェントのRR（MDとMF）のリクエスト</td></tr>
+            <tr><td align="left">*</td><td align="left">255</td><td align="left">すべてのレコードのリクエスト</td></tr>
+          </tbody>
+        </table>
+      </section>
+      <section anchor="class-values" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-7.3">
+        <name slugifiedName="name-class-values">CLASSの値</name>
+        <t indent="0" pn="section-unnumbered-7.3-1">CLASSフィールドはリソースレコードに現れます</t>
+        <table align="left" pn="table-3">
+          <thead>
+            <tr><th align="left">CLASS</th><th align="left">値</th><th align="left">意味</th></tr>
+          </thead>
+          <tbody>
+            <tr><td align="left">IN</td><td align="left">1</td><td align="left">ARPAインターネット</td></tr>
+            <tr><td align="left">CS</td><td align="left">2</td><td align="left">コンピューターサイエンスネットワーク（CSNET）</td></tr>
+          </tbody>
+        </table>
+      </section>
+      <section anchor="qclass-values" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-7.4">
+        <name slugifiedName="name-qclass-values">QCLASSの値</name>
+        <t indent="0" pn="section-unnumbered-7.4-1">QCLASSフィールドは、クエリーの質問セクションに現れます。QCLASSフィールドには、CLASSの値に加えて次のものが含まれます。</t>
+        <table align="left" pn="table-4">
+          <tbody>
+            <tr><td align="left">*</td><td align="left">255</td><td align="left">任意のクラス</td></tr>
+          </tbody>
+        </table>
+      </section>
+      <section anchor="standard-resource-record-formats" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-7.5">
+        <name slugifiedName="name-standard-resource-record-formats">標準のリソースレコードの形式</name>
+        <t indent="0" pn="section-unnumbered-7.5-1">すべてのRRは、次に示す同じ最上位の形式を持ちます。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-unnumbered-7.5-2"><![CDATA[
+                                           1  1  1  1  1  1
+             0  1  2  3  4  5  6  7  8  9  0  1  2  3  4  5
+           +--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+
+           |                                               |
+           /                                               /
+           /                      NAME                     /
+           |                                               |
+           +--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+
+           |                      TYPE                     |
+           +--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+
+           |                     CLASS                     |
+           +--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+
+           |                      TTL                      |
+           +--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+
+           |                   RDLENGTH                    |
+           +--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+--|
+           /                     RDATA                     /
+           /                                               /
+           +--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+
+]]></artwork>
+        <t indent="0" pn="section-unnumbered-7.5-3">ここで、</t>
+        <dl newline="false" spacing="normal" indent="3" pn="section-unnumbered-7.5-4">
+          <dt pn="section-unnumbered-7.5-4.1">NAME</dt>
+          <dd pn="section-unnumbered-7.5-4.2">このリソースレコードが関係する、圧縮されたドメイン名。</dd>
+          <dt pn="section-unnumbered-7.5-4.3">TYPE</dt>
+          <dd pn="section-unnumbered-7.5-4.4">付録2で定義しているRRタイプのコードの1つを含む2オクテット。このフィールドは、RDATAフィールド内のデータの意味を指定します。</dd>
+          <dt pn="section-unnumbered-7.5-4.5">CLASS</dt>
+          <dd pn="section-unnumbered-7.5-4.6">RDATAフィールド内のデータのクラスを指定する2オクテット。</dd>
+          <dt pn="section-unnumbered-7.5-4.7">TTL</dt>
+          <dd pn="section-unnumbered-7.5-4.8">情報の提供元に再び問い合わせるべきになるまでに、リソースレコードをキャッシュしてよい時間間隔を指定する符号付き16ビット整数。0の値は、そのRRが進行中のトランザクションにだけ使用でき、キャッシュすべきではないことを意味すると解釈されます。たとえば、SOAレコードは、キャッシュを禁止するために常に0のTTLで配布されます。0の値は、極めて変化しやすいデータにも使用できます。</dd>
+          <dt pn="section-unnumbered-7.5-4.9">RDLENGTH</dt>
+          <dd pn="section-unnumbered-7.5-4.10">RDATAフィールドの長さをオクテット単位で指定する符号なし16ビット整数。</dd>
+          <dt pn="section-unnumbered-7.5-4.11">RDATA</dt>
+          <dd pn="section-unnumbered-7.5-4.12">リソースを記述する可変長のオクテット文字列。この情報の形式は、リソースレコードのTYPEとCLASSに応じて変わります。</dd>
+        </dl>
+        <t indent="0" pn="section-unnumbered-7.5-5">RDATAフィールドの形式は、RRタイプNS、MD、MF、CNAME、SOA、MB、MG、MR、PTR、HINFO、MINFO、NULLについては、すべてのクラスで標準です。これらの形式を、適切な追加セクションのRR処理とともに以下に示します。</t>
+        <section anchor="cname-rdata-format" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-7.5.1">
+          <name slugifiedName="name-cname-rdata-format">CNAMEのRDATAの形式</name>
+          <artwork name="" type="" align="left" alt="" pn="section-unnumbered-7.5.1-1"><![CDATA[
+           +--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+
+           /                     CNAME                     /
+           /                                               /
+           +--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+
+]]></artwork>
+          <t indent="0" pn="section-unnumbered-7.5.1-2">ここで、</t>
+          <dl newline="false" spacing="normal" indent="3" pn="section-unnumbered-7.5.1-3">
+            <dt pn="section-unnumbered-7.5.1-3.1">CNAME</dt>
+            <dd pn="section-unnumbered-7.5.1-3.2">そのRRのドメイン名が、CNAMEで指定される正規名のエイリアスであることを指定する、圧縮されたドメイン名。</dd>
+          </dl>
+          <t indent="0" pn="section-unnumbered-7.5.1-4">CNAMEレコードは追加セクションの処理を引き起こしません。マスターファイル内のCNAMEの行のRDATAセクションは、標準の表記のドメイン名です。</t>
+        </section>
+        <section anchor="hinfo-rdata-format" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-7.5.2">
+          <name slugifiedName="name-hinfo-rdata-format">HINFOのRDATAの形式</name>
+          <artwork name="" type="" align="left" alt="" pn="section-unnumbered-7.5.2-1"><![CDATA[
+           +--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+
+           /                      CPU                      /
+           +--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+
+           /                       OS                      /
+           +--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+
+]]></artwork>
+          <t indent="0" pn="section-unnumbered-7.5.2-2">ここで、</t>
+          <dl newline="false" spacing="normal" indent="3" pn="section-unnumbered-7.5.2-3">
+            <dt pn="section-unnumbered-7.5.2-3.1">CPU</dt>
+            <dd pn="section-unnumbered-7.5.2-3.2">
+              <t indent="0" pn="section-unnumbered-7.5.2-3.2.1">CPUのタイプを指定する文字列。文字列は、1オクテットの長さと、それに続くその数の文字として表されます。次の標準の文字列が定義されています。</t>
+              <artwork name="" type="" align="left" alt="" pn="section-unnumbered-7.5.2-3.2.2"><![CDATA[
+            PDP-11/70   C/30        C/70        VAX-11/780
+            H-316       H-516       DEC-2060    DEC-1090T
+            ALTO        IBM-PC      IBM-PC/XT   PERQ
+            IBM-360/67  IBM-370/145
+]]></artwork>
+            </dd>
+            <dt pn="section-unnumbered-7.5.2-3.3">OS</dt>
+            <dd pn="section-unnumbered-7.5.2-3.4">
+              <t indent="0" pn="section-unnumbered-7.5.2-3.4.1">オペレーティングシステムのタイプを指定する文字列。文字列は、1オクテットの長さと、それに続くその数の文字として表されます。次の標準のタイプが定義されています。</t>
+              <artwork name="" type="" align="left" alt="" pn="section-unnumbered-7.5.2-3.4.2"><![CDATA[
+            ASP         AUGUST      BKY         CCP
+            DOS/360     ELF         EPOS        EXEC-8
+            GCOS        GPOS        ITS         INTERCOM
+            KRONOS      MCP         MOS         MPX-RT
+            MULTICS     MVT         NOS         NOS/BE
+            OS/MVS      OS/MVT      RIG         RSX11
+            RSX11M      RT11        SCOPE       SIGNAL
+            SINTRAN     TENEX       TOPS10      TOPS20
+            TSS         UNIX        VM/370      VM/CMS
+            VMS         WAITS
+]]></artwork>
+            </dd>
+          </dl>
+          <t indent="0" pn="section-unnumbered-7.5.2-4">HINFOレコードは追加セクションの処理を引き起こしません。</t>
+          <t indent="0" pn="section-unnumbered-7.5.2-5">HINFOレコードは、ホストについての一般的な情報を取得するために使用されます。主な用途は、同じタイプのマシンやオペレーティングシステムの間で通信するときに特別な手続きを使えるFTPのようなプロトコルのためのものです。</t>
+        </section>
+        <section anchor="mb-rdata-format" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-7.5.3">
+          <name slugifiedName="name-mb-rdata-format">MBのRDATAの形式</name>
+          <artwork name="" type="" align="left" alt="" pn="section-unnumbered-7.5.3-1"><![CDATA[
+           +--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+
+           /                   MADNAME                     /
+           /                                               /
+           +--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+
+]]></artwork>
+          <t indent="0" pn="section-unnumbered-7.5.3-2">ここで、</t>
+          <dl newline="false" spacing="normal" indent="3" pn="section-unnumbered-7.5.3-3">
+            <dt pn="section-unnumbered-7.5.3-3.1">MADNAME</dt>
+            <dd pn="section-unnumbered-7.5.3-3.2">指定されたメールボックスを持つホストを指定する、圧縮されたドメイン名。</dd>
+          </dl>
+          <t indent="0" pn="section-unnumbered-7.5.3-4">MBレコードは、MADNAMEに対応するAタイプのレコードを検索する追加セクションの処理を引き起こします。マスターファイル内のMBの行のRDATAセクションは、標準の表記のドメイン名です。</t>
+        </section>
+        <section anchor="md-rdata-format" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-7.5.4">
+          <name slugifiedName="name-md-rdata-format">MDのRDATAの形式</name>
+          <artwork name="" type="" align="left" alt="" pn="section-unnumbered-7.5.4-1"><![CDATA[
+           +--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+
+           /                   MADNAME                     /
+           /                                               /
+           +--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+
+]]></artwork>
+          <t indent="0" pn="section-unnumbered-7.5.4-2">ここで、</t>
+          <dl newline="false" spacing="normal" indent="3" pn="section-unnumbered-7.5.4-3">
+            <dt pn="section-unnumbered-7.5.4-3.1">MADNAME</dt>
+            <dd pn="section-unnumbered-7.5.4-3.2">そのドメインのメールを配送できるはずの、そのドメインのメールエージェントを持つホストを指定する、圧縮されたドメイン名。</dd>
+          </dl>
+          <t indent="0" pn="section-unnumbered-7.5.4-4">MDレコードは、MADNAMEに対応するAタイプのレコードを検索する追加セクションの処理を引き起こします。マスターファイル内のMDの行のRDATAセクションは、標準の表記のドメイン名です。</t>
+        </section>
+        <section anchor="mf-rdata-format" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-7.5.5">
+          <name slugifiedName="name-mf-rdata-format">MFのRDATAの形式</name>
+          <artwork name="" type="" align="left" alt="" pn="section-unnumbered-7.5.5-1"><![CDATA[
+           +--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+
+           /                   MADNAME                     /
+           /                                               /
+           +--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+
+]]></artwork>
+          <t indent="0" pn="section-unnumbered-7.5.5-2">ここで、</t>
+          <dl newline="false" spacing="normal" indent="3" pn="section-unnumbered-7.5.5-3">
+            <dt pn="section-unnumbered-7.5.5-3.1">MADNAME</dt>
+            <dd pn="section-unnumbered-7.5.5-3.2">そのドメインへ転送するためにメールを受け入れる、そのドメインのメールエージェントを持つホストを指定する、圧縮されたドメイン名。</dd>
+          </dl>
+          <t indent="0" pn="section-unnumbered-7.5.5-4">MFレコードは、MADNAMEに対応するAタイプのレコードを検索する追加セクションの処理を引き起こします。マスターファイル内のMFの行のRDATAセクションは、標準の表記のドメイン名です。</t>
+        </section>
+        <section anchor="mg-rdata-format" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-7.5.6">
+          <name slugifiedName="name-mg-rdata-format">MGのRDATAの形式</name>
+          <artwork name="" type="" align="left" alt="" pn="section-unnumbered-7.5.6-1"><![CDATA[
+           +--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+
+           /                   MGMNAME                     /
+           /                                               /
+           +--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+
+]]></artwork>
+          <t indent="0" pn="section-unnumbered-7.5.6-2">ここで、</t>
+          <dl newline="false" spacing="normal" indent="3" pn="section-unnumbered-7.5.6-3">
+            <dt pn="section-unnumbered-7.5.6-3.1">MGMNAME</dt>
+            <dd pn="section-unnumbered-7.5.6-3.2">そのドメイン名で指定されるメールグループのメンバーであるメールボックスを指定する、圧縮されたドメイン名。</dd>
+          </dl>
+          <t indent="0" pn="section-unnumbered-7.5.6-4">MFレコードは追加セクションの処理を引き起こしません。マスターファイル内のMFの行のRDATAセクションは、標準の表記のドメイン名です。</t>
+        </section>
+        <section anchor="minfo-rdata-format" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-7.5.7">
+          <name slugifiedName="name-minfo-rdata-format">MINFOのRDATAの形式</name>
+          <artwork name="" type="" align="left" alt="" pn="section-unnumbered-7.5.7-1"><![CDATA[
+           +--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+
+           /                    RMAILBX                    /
+           +--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+
+           /                    EMAILBX                    /
+           +--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+
+]]></artwork>
+          <t indent="0" pn="section-unnumbered-7.5.7-2">ここで、</t>
+          <dl newline="false" spacing="normal" indent="3" pn="section-unnumbered-7.5.7-3">
+            <dt pn="section-unnumbered-7.5.7-3.1">RMAILBX</dt>
+            <dd pn="section-unnumbered-7.5.7-3.2">メーリングリストまたはメールボックスに責任を持つメールボックスを指定する、圧縮されたドメイン名。このドメイン名がルートを指す場合、MINFO RRのオーナーは自分自身に責任を持ちます。既存の多くのメーリングリストは、メーリングリストXのRMAILBXフィールドにX-requestというメールボックスを使用していることに注意してください（例: Msgroupに対するMsgroup-request）。このフィールドは、より一般的な仕組みを提供します。</dd>
+            <dt pn="section-unnumbered-7.5.7-3.3">EMAILBX</dt>
+            <dd pn="section-unnumbered-7.5.7-3.4">MINFO RRのオーナーで指定されるメーリングリストまたはメールボックスに関連するエラーメッセージを受け取るメールボックスを指定する、圧縮されたドメイン名（提案されているERRORS-TO:フィールドと同様のものです）。このドメイン名がルートを指す場合、エラーはメッセージの送信者に返すべきです。</dd>
+          </dl>
+          <t indent="0" pn="section-unnumbered-7.5.7-4">MINFOレコードは追加セクションの処理を引き起こしません。これらのレコードは単純なメールボックスに関連付けることもできますが、通常はメーリングリストとともに使用されます。マスターファイル内のMFの行のMINFOセクションは、標準の表記のドメイン名です。</t>
+        </section>
+        <section anchor="mr-rdata-format" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-7.5.8">
+          <name slugifiedName="name-mr-rdata-format">MRのRDATAの形式</name>
+          <artwork name="" type="" align="left" alt="" pn="section-unnumbered-7.5.8-1"><![CDATA[
+           +--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+
+           /                   NEWNAME                     /
+           /                                               /
+           +--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+
+]]></artwork>
+          <t indent="0" pn="section-unnumbered-7.5.8-2">ここで、</t>
+          <dl newline="false" spacing="normal" indent="3" pn="section-unnumbered-7.5.8-3">
+            <dt pn="section-unnumbered-7.5.8-3.1">NEWNAME</dt>
+            <dd pn="section-unnumbered-7.5.8-3.2">指定されたメールボックスの正しいリネーム先であるメールボックスを指定する、圧縮されたドメイン名。</dd>
+          </dl>
+          <t indent="0" pn="section-unnumbered-7.5.8-4">MRレコードは追加セクションの処理を引き起こしません。マスターファイル内のMRの行のRDATAセクションは、標準の表記のドメイン名です。</t>
+        </section>
+        <section anchor="null-rdata-format" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-7.5.9">
+          <name slugifiedName="name-null-rdata-format">NULLのRDATAの形式</name>
+          <artwork name="" type="" align="left" alt="" pn="section-unnumbered-7.5.9-1"><![CDATA[
+           +--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+
+           /                  <anything>                   /
+           /                                               /
+           +--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+
+]]></artwork>
+          <t indent="0" pn="section-unnumbered-7.5.9-2">RDATAフィールドには、65535オクテット以下である限り、どのようなものでも入れることができます。</t>
+          <t indent="0" pn="section-unnumbered-7.5.9-3">NULLレコードは追加セクションの処理を引き起こしません。NULL RRはマスターファイルでは許されません。</t>
+        </section>
+        <section anchor="ns-rdata-format" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-7.5.10">
+          <name slugifiedName="name-ns-rdata-format">NSのRDATAの形式</name>
+          <artwork name="" type="" align="left" alt="" pn="section-unnumbered-7.5.10-1"><![CDATA[
+           +--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+
+           /                   NSDNAME                     /
+           /                                               /
+           +--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+
+]]></artwork>
+          <t indent="0" pn="section-unnumbered-7.5.10-2">ここで、</t>
+          <dl newline="false" spacing="normal" indent="3" pn="section-unnumbered-7.5.10-3">
+            <dt pn="section-unnumbered-7.5.10-3.1">NSDNAME</dt>
+            <dd pn="section-unnumbered-7.5.10-3.2">そのドメインのネームサーバーを持つホストを指定する、圧縮されたドメイン名。</dd>
+          </dl>
+          <t indent="0" pn="section-unnumbered-7.5.10-4">NSレコードは、タイプAのレコードを見つけるための通常の追加セクションの処理と、そのレコードが存在するゾーンの特別な探索の両方を引き起こします。マスターファイル内のNSの行のRDATAセクションは、標準の表記のドメイン名です。</t>
+        </section>
+        <section anchor="ptr-rdata-format" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-7.5.11">
+          <name slugifiedName="name-ptr-rdata-format">PTRのRDATAの形式</name>
+          <artwork name="" type="" align="left" alt="" pn="section-unnumbered-7.5.11-1"><![CDATA[
+           +--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+
+           /                   PTRDNAME                    /
+           +--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+
+]]></artwork>
+          <t indent="0" pn="section-unnumbered-7.5.11-2">ここで、</t>
+          <dl newline="false" spacing="normal" indent="3" pn="section-unnumbered-7.5.11-3">
+            <dt pn="section-unnumbered-7.5.11-3.1">PTRDNAME</dt>
+            <dd pn="section-unnumbered-7.5.11-3.2">ドメイン名空間内のどこかの位置を指す、圧縮されたドメイン名。</dd>
+          </dl>
+          <t indent="0" pn="section-unnumbered-7.5.11-4">PTRレコードは追加セクションの処理を引き起こしません。これらのRRは、特別なドメインで、ドメイン空間内の他のどこかの位置を指すために使用されます。これらのレコードは単純なデータであり、エイリアスを識別するCNAMEが行うような特別な処理を一切意味しません。付録3では、ARPAインターネットのアドレスドメインでのこれらのレコードの使用について議論します。</t>
+        </section>
+        <section anchor="soa-rdata-format" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-7.5.12">
+          <name slugifiedName="name-soa-rdata-format">SOAのRDATAの形式</name>
+          <artwork name="" type="" align="left" alt="" pn="section-unnumbered-7.5.12-1"><![CDATA[
+           +--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+
+           /                     MNAME                     /
+           /                                               /
+           +--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+
+           /                     RNAME                     /
+           +--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+
+           |                    SERIAL                     |
+           +--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+
+           |                    REFRESH                    |
+           |                                               |
+           +--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+
+           |                     RETRY                     |
+           |                                               |
+           +--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+
+           |                    EXPIRE                     |
+           |                                               |
+           +--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+
+           |                    MINIMUM                    |
+           +--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+
+]]></artwork>
+          <t indent="0" pn="section-unnumbered-7.5.12-2">ここで、</t>
+          <dl newline="false" spacing="normal" indent="3" pn="section-unnumbered-7.5.12-3">
+            <dt pn="section-unnumbered-7.5.12-3.1">MNAME</dt>
+            <dd pn="section-unnumbered-7.5.12-3.2">このゾーンのデータの元の提供元であったネームサーバーのドメイン名。</dd>
+            <dt pn="section-unnumbered-7.5.12-3.3">RNAME</dt>
+            <dd pn="section-unnumbered-7.5.12-3.4">このゾーンの責任者のメールボックスを指定するドメイン名。</dd>
+            <dt pn="section-unnumbered-7.5.12-3.5">SERIAL</dt>
+            <dd pn="section-unnumbered-7.5.12-3.6">ゾーンの元のコピーの符号なし16ビットのバージョン番号。この値は一周するので、シーケンス空間の算術を使って比較すべきです。</dd>
+            <dt pn="section-unnumbered-7.5.12-3.7">REFRESH</dt>
+            <dd pn="section-unnumbered-7.5.12-3.8">ゾーンをリフレッシュすべきになるまでの符号なし32ビットの時間間隔。</dd>
+            <dt pn="section-unnumbered-7.5.12-3.9">RETRY</dt>
+            <dd pn="section-unnumbered-7.5.12-3.10">失敗したリフレッシュを再試行すべきになるまでに経過すべき符号なし32ビットの時間間隔。</dd>
+            <dt pn="section-unnumbered-7.5.12-3.11">EXPIRE</dt>
+            <dd pn="section-unnumbered-7.5.12-3.12">ゾーンが権威を持たなくなるまでに経過しうる時間間隔の上限を指定する32ビットの時間値。</dd>
+            <dt pn="section-unnumbered-7.5.12-3.13">MINIMUM</dt>
+            <dd pn="section-unnumbered-7.5.12-3.14">このゾーンからの（SOA自体を除く）任意のRRとともにエクスポートされるべき、符号なし16ビットの最小のTTLフィールド。</dd>
+          </dl>
+          <t indent="0" pn="section-unnumbered-7.5.12-4">SOAレコードは追加セクションの処理を引き起こしません。マスターファイル内のSOAの行のRDATAセクションは、MNAMEについては標準の表記のドメイン名、RNAMEについては標準のX@Y形式のメールボックスの指定、残りのパラメーターについては10進数です。</t>
+          <t indent="0" pn="section-unnumbered-7.5.12-5">すべての時間の単位は秒です。</t>
+          <t indent="0" pn="section-unnumbered-7.5.12-6">これらのフィールドのほとんどは、ネームサーバーの保守操作にだけ関係します。しかし、MINIMUMは、ゾーンからRRを取得するすべてのクエリー操作で使用されます。RRがクエリーに対するレスポンスで送信されるときは常に、TTLフィールドは、そのRRのTTLフィールドと該当するSOA内のMINIMUMフィールドのうち最大のものに設定されます。したがって、MINIMUMはゾーン内のすべてのRRのTTLフィールドの下限です。ゾーン内のRRは、ゾーン全体が削除されない限り、タイムアウトによって破棄されることは決してありません。これにより、ゾーンの部分的なコピーが防がれます。</t>
+        </section>
+      </section>
+    </section>
+    <section anchor="appendix-3-internet-specific-field-formats-and-operations" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-8">
+      <name slugifiedName="name-appendix-3-internet-specific-field-formats-and-operations">付録3 - インターネット固有のフィールドの形式と操作</name>
+      <section anchor="message-transport" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-8.1">
+        <name slugifiedName="name-message-transport">メッセージの転送</name>
+        <t indent="0" pn="section-unnumbered-8.1-1">インターネットは、サーバーポート53（10進数）でのTCP<xref target="ref-10" format="default" sectionFormat="of" derivedContent="10"/>を使ったネームサーバーへのアクセスと、UDPポート53（10進数）でのUDP<xref target="ref-11" format="default" sectionFormat="of" derivedContent="11"/>を使ったデータグラムによるアクセスをサポートします。TCPの仮想回線上で送信されるメッセージの前には、長さフィールド自体を除くメッセージの長さを記述する符号なし16ビットの長さフィールドが付けられます。</t>
+        <aside pn="section-unnumbered-8.1-2">
+          <t indent="0" pn="section-unnumbered-8.1-2.1">*****  警告  *****</t>
+          <t indent="0" pn="section-unnumbered-8.1-2.2">次の形式は暫定的なものであり、説明のためだけに含まれています。特に、新しいRRタイプが追加され、フィールドのサイズ、位置、符号化は変更されることがあります。</t>
+        </aside>
+      </section>
+      <section anchor="a-rdata-format" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-8.2">
+        <name slugifiedName="name-a-rdata-format">AのRDATAの形式</name>
+        <artwork name="" type="" align="left" alt="" pn="section-unnumbered-8.2-1"><![CDATA[
+           +--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+
+           |                    ADDRESS                    |
+           +--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+
+]]></artwork>
+        <t indent="0" pn="section-unnumbered-8.2-2">ここで、</t>
+        <dl newline="false" spacing="normal" indent="3" pn="section-unnumbered-8.2-3">
+          <dt pn="section-unnumbered-8.2-3.1">ADDRESS</dt>
+          <dd pn="section-unnumbered-8.2-3.2">32ビットのARPAインターネットアドレス</dd>
+        </dl>
+        <t indent="0" pn="section-unnumbered-8.2-4">複数のARPAインターネットアドレスを持つホストは、複数のAレコードを持ちます。</t>
+        <t indent="0" pn="section-unnumbered-8.2-5">Aレコードは追加セクションの処理を引き起こしません。マスターファイル内のAの行のRDATAセクションは、埋め込みの空白を含まずにドットで区切った4つの10進数として表されたインターネットアドレスです（例: &quot;10.2.0.52&quot;や&quot;192.0.5.6&quot;）。</t>
+      </section>
+      <section anchor="wks-rdata-format" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-8.3">
+        <name slugifiedName="name-wks-rdata-format">WKSのRDATAの形式</name>
+        <artwork name="" type="" align="left" alt="" pn="section-unnumbered-8.3-1"><![CDATA[
+           +--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+
+           |                    ADDRESS                    |
+           +--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+
+           |       PROTOCOL        |                       |
+           +--+--+--+--+--+--+--+--+                       |
+           |                                               |
+           /                   <BIT MAP>                   /
+           /                                               /
+           +--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+
+]]></artwork>
+        <t indent="0" pn="section-unnumbered-8.3-2">ここで、</t>
+        <dl newline="false" spacing="normal" indent="3" pn="section-unnumbered-8.3-3">
+          <dt pn="section-unnumbered-8.3-3.1">ADDRESS</dt>
+          <dd pn="section-unnumbered-8.3-3.2">32ビットのARPAインターネットアドレス</dd>
+          <dt pn="section-unnumbered-8.3-3.3">PROTOCOL</dt>
+          <dd pn="section-unnumbered-8.3-3.4">8ビットのIPプロトコル番号</dd>
+          <dt pn="section-unnumbered-8.3-3.5">&lt;BIT MAP&gt;</dt>
+          <dd pn="section-unnumbered-8.3-3.6">可変長のビットマップ。ビットマップの長さは8ビットの倍数でなければなりません。</dd>
+        </dl>
+        <t indent="0" pn="section-unnumbered-8.3-4">WKSレコードは、特定のインターネットアドレス上で特定のプロトコルによってサポートされるウェルノウンサービスを記述するために使用されます。PROTOCOLフィールドはIPプロトコル番号を指定し、ビットマップは指定されたプロトコルのポートごとに1ビットを持ちます。最初のビットはポート0に、2番目のビットはポート1に対応し、以下同様です。存在するビットが256ビット未満の場合、残りは0であると想定されます。ポートとプロトコルの適切な値は<xref target="ref-13" format="default" sectionFormat="of" derivedContent="13"/>で規定されています。</t>
+        <t indent="0" pn="section-unnumbered-8.3-5">たとえば、PROTOCOL=TCP（6）の場合、26番目のビットはTCPポート25（SMTP）に対応します。このビットが設定されていれば、SMTPサーバーがTCPポート25で待ち受けているはずです。0であれば、指定されたアドレスではSMTPサービスはサポートされていません。</t>
+        <t indent="0" pn="section-unnumbered-8.3-6">WKS RRの予想される用途は、TCPとUDPのサーバーについての可用性の情報を提供することです。サーバーがTCPとUDPの両方をサポートしている場合、または複数のインターネットアドレスを持つ場合は、複数のWKS RRが使用されます。</t>
+        <t indent="0" pn="section-unnumbered-8.3-7">WKS RRは追加セクションの処理を引き起こしません。WKSレコードのRDATAセクションは、10進数のプロトコル番号と、それに続く、1に設定するビットを指定するニーモニック識別子で構成されます。</t>
+      </section>
+      <section anchor="in-addr-special-domain" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-8.4">
+        <name slugifiedName="name-in-addr-special-domain">IN-ADDR特別ドメイン</name>
+        <t indent="0" pn="section-unnumbered-8.4-1">ARPAインターネットは、ゲートウェイの位置特定と、ARPAインターネットアドレスからホストへの対応付けをサポートするために、特別なドメインを使用します。このドメインの意図は、クエリーでARPAインターネット内の特定のネットワーク上のすべてのゲートウェイを見つけられるようにし、またホストアドレスからホスト名への対応付けを行うための保証された方法を提供することです。</t>
+        <t indent="0" pn="section-unnumbered-8.4-2">これらのサービスはどちらも逆クエリーで実行できる機能に似ていることに注意してください。違いは、ドメイン名空間のこの部分がアドレスに従って構造化されており、したがってドメイン空間を網羅的に探索することなく適切なデータを見つけられることを保証できる点です。この特別なツリーは、すべてのゲートウェイの位置特定サービスのためにARPAインターネットのリゾルバーによって使用されると予想していますが、アドレスから名前への解決は、まずローカルのネームサーバーのデータベースに対して逆クエリーを試し、逆クエリーが失敗した場合にこの特別な空間でクエリーを行うことで実行されると予想しています。</t>
+        <t indent="0" pn="section-unnumbered-8.4-3">このドメインは、IN-ADDRと呼ばれるトップレベルドメインであり、その下位構造はARPAインターネットのアドレス構造に従います。</t>
+        <t indent="0" pn="section-unnumbered-8.4-4">IN-ADDRドメイン内のドメイン名は、IN-ADDRラベルに加えて最大4つのラベルを持つと定義されます。各ラベルは、0～255の範囲の10進数の値を表す文字列です（先頭の0は省略されます。ただし、0のオクテットの場合は単一の0で表されます）。これらのラベルは、ARPAインターネットアドレスの4つのオクテットに対応します。</t>
+        <t indent="0" pn="section-unnumbered-8.4-5">ホストアドレスは、4つのラベルすべてが指定されたドメイン名で表されます。したがって、ARPAインターネットアドレス10.2.0.52のデータは、ドメイン名52.0.2.10.IN-ADDRに置かれます。この逆順は読みにくいものの、ゾーンがネットワーク内のホストの自然なまとまりに従うことを可能にします。たとえば、10.IN-ADDRはARPANETのデータを含むゾーンにでき、26.IN-ADDRはMILNETのための別のゾーンにできます。アドレスのノードは、通常のドメイン空間内の主要なホスト名へのポインターを保持するために使用されます。</t>
+        <t indent="0" pn="section-unnumbered-8.4-6">ARPAインターネットのネットワーク番号は1、2、または3オクテットなので、ネットワークアドレスはIN-ADDRツリー内の非終端ノードの一部に対応します。ネットワークのノードは、通常のドメイン空間内の主要なホスト名（たまたまゲートウェイであるもの）へのポインターを保持するために使用されます。ゲートウェイは、定義上、複数のネットワーク上にあるので、通常はそのゲートウェイを指す2つ以上のネットワークのノードを持ちます。ゲートウェイはまた、その完全なアドレスにホストレベルのポインターも持ちます。</t>
+        <t indent="0" pn="section-unnumbered-8.4-7">ネットワークのノードにあるゲートウェイのポインターと、完全なアドレスのノードにある通常のホストのポインターは、どちらもPTR RRを使って、対応するホストの主要なドメイン名を指し返します。</t>
+        <t indent="0" pn="section-unnumbered-8.4-8">たとえば、IN-ADDRドメインの一部には、ISIからMILNETへのゲートウェイとMITのゲートウェイ、およびホストF.ISI.ARPAとMULTICS.MIT.ARPAについての情報が含まれます。ISIのゲートウェイがアドレス10.2.0.22と26.0.0.103および名前MILNET-GW.ISI.ARPAを持ち、MITのゲートウェイがアドレス10.0.0.77と18.10.0.4および名前GW.MIT.ARPAを持つと仮定すると、ドメインデータベースには次のものが含まれます。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-unnumbered-8.4-9"><![CDATA[
+           10.IN-ADDR           PTR  IN MILNET-GW.ISI.ARPA
+           10.IN-ADDR           PTR  IN GW.MIT.ARPA
+           18.IN-ADDR           PTR  IN GW.MIT.ARPA
+           26.IN-ADDR           PTR  IN MILNET-GW.ISI.ARPA
+           22.0.2.10.IN-ADDR    PTR  IN MILNET-GW.ISI.ARPA
+           103.0.0.26.IN-ADDR   PTR  IN MILNET-GW.ISI.ARPA
+           77.0.0.10.IN-ADDR    PTR  IN GW.MIT.ARPA
+           4.0.10.18.IN-ADDR    PTR  IN GW.MIT.ARPA
+           52.0.2.10.IN-ADDR    PTR  IN F.ISI.ARPA
+           6.0.0.10.IN-ADDR     PTR  IN MULTICS.MIT.ARPA
+]]></artwork>
+        <t indent="0" pn="section-unnumbered-8.4-10">したがって、ネット10上のゲートウェイを見つけたいプログラムは、QTYPE=PTR、QCLASS=IN、QNAME=10.IN-ADDRという形式のクエリーを発信します。そのプログラムは、レスポンスで2つのRRを受け取ります。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-unnumbered-8.4-11"><![CDATA[
+           10.IN-ADDR           PTR  IN MILNET-GW.ISI.ARPA
+           10.IN-ADDR           PTR  IN GW.MIT.ARPA
+]]></artwork>
+        <t indent="0" pn="section-unnumbered-8.4-12">それからプログラムは、これらのゲートウェイのARPAインターネットアドレスを見つけるために、MILNET-GW.ISI.ARPAとGW.MIT.ARPAについてQTYPE=A、QCLASS=INのクエリーを発信できます。</t>
+        <t indent="0" pn="section-unnumbered-8.4-13">ARPAインターネットのホストアドレス10.0.0.6に対応するホスト名を見つけたいリゾルバーは、まずローカルのネームサーバーに対して逆クエリーを試すかもしれませんが、この情報が利用できないことがわかります。そこで、QTYPE=PTR、QCLASS=IN、QNAME=6.0.0.10.IN-ADDRという形式のクエリーを試すことができ、次のものを受け取ります。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-unnumbered-8.4-14"><![CDATA[
+           6.0.0.10.IN-ADDR     PTR  IN MULTICS.MIT.ARPA
+]]></artwork>
+        <t indent="0" pn="section-unnumbered-8.4-15">これらのサービスの使用には、いくつかの注意点があります。</t>
+        <t indent="0" pn="section-unnumbered-8.4-16">特定のホストやゲートウェイについてのIN-ADDR特別ドメインと通常のドメインは異なるゾーンにあるので、データが矛盾している可能性があります。</t>
+        <t indent="0" pn="section-unnumbered-8.4-17">ゲートウェイは、しばしば別々のドメインに2つの名前を持ちますが、そのうち主要なものにできるのは1つだけです。</t>
+        <t indent="0" pn="section-unnumbered-8.4-18">ドメインデータベースを使ってルーティングテーブルを初期化するシステムは、適切なネームサーバーにアクセスできることを保証するのに十分なゲートウェイの情報から始めなければなりません。</t>
+        <t indent="0" pn="section-unnumbered-8.4-19">ゲートウェイのデータは、現在のHOSTS.TXTファイルと同等の方法でゲートウェイの存在を反映しているだけです。GGPやEGPからの動的な可用性の情報を置き換えるものではありません。</t>
+      </section>
+    </section>
+  </middle>
+  <back>
+    <references anchor="references" pn="section-unnumbered-9">
+      <name slugifiedName="name-references-and-bibliography">参考文献</name>
+      <reference anchor="ref-1" quoteTitle="true" derivedAnchor="1">
+        <front>
+          <title>DOD Internet Host Table Specification</title>
+          <author fullname="E. Feinler" initials="E." surname="Feinler"/>
+          <author fullname="K. Harrenstien" initials="K." surname="Harrenstien"/>
+          <author fullname="Z. Su" initials="Z." surname="Su"/>
+          <author fullname="V. White" initials="V." surname="White"/>
+          <date year="1982" month="March"/>
+        </front>
+        <seriesInfo name="RFC" value="810"/>
+        <refcontent>Network Information Center, SRI International</refcontent>
+      </reference>
+      <reference anchor="ref-2" quoteTitle="true" derivedAnchor="2">
+        <front>
+          <title>Computer Mail Meeting Notes</title>
+          <author fullname="J. Postel" initials="J." surname="Postel"/>
+          <date year="1982" month="February"/>
+        </front>
+        <seriesInfo name="RFC" value="805"/>
+        <refcontent>USC/Information Sciences Institute</refcontent>
+      </reference>
+      <reference anchor="ref-3" quoteTitle="true" derivedAnchor="3">
+        <front>
+          <title>The Domain Naming Convention for Internet User Applications</title>
+          <author fullname="Z. Su" initials="Z." surname="Su"/>
+          <author fullname="J. Postel" initials="J." surname="Postel"/>
+          <date year="1982" month="August"/>
+        </front>
+        <seriesInfo name="RFC" value="819"/>
+        <refcontent>Network Information Center, SRI International</refcontent>
+      </reference>
+      <reference anchor="ref-4" quoteTitle="true" derivedAnchor="4">
+        <front>
+          <title>A Distributed System for Internet Name Service</title>
+          <author fullname="Z. Su" initials="Z." surname="Su"/>
+          <date year="1982" month="October"/>
+        </front>
+        <seriesInfo name="RFC" value="830"/>
+        <refcontent>Network Information Center, SRI International</refcontent>
+      </reference>
+      <reference anchor="ref-5" quoteTitle="true" derivedAnchor="5">
+        <front>
+          <title>NICNAME/WHOIS</title>
+          <author fullname="K. Harrenstien" initials="K." surname="Harrenstien"/>
+          <author fullname="V. White" initials="V." surname="White"/>
+          <date year="1982" month="March"/>
+        </front>
+        <seriesInfo name="RFC" value="812"/>
+        <refcontent>Network Information Center, SRI International</refcontent>
+      </reference>
+      <reference anchor="ref-6" quoteTitle="true" derivedAnchor="6">
+        <front>
+          <title>The CSNET Name Server</title>
+          <author fullname="M. Solomon" initials="M." surname="Solomon"/>
+          <author fullname="L. Landweber" initials="L." surname="Landweber"/>
+          <author fullname="D. Neuhengen" initials="D." surname="Neuhengen"/>
+          <date year="1982" month="July"/>
+        </front>
+        <refcontent>Computer Networks, vol 6, nr 3</refcontent>
+      </reference>
+      <reference anchor="ref-7" quoteTitle="true" derivedAnchor="7">
+        <front>
+          <title>NAME/FINGER</title>
+          <author fullname="K. Harrenstien" initials="K." surname="Harrenstien"/>
+          <date year="1977" month="December"/>
+        </front>
+        <seriesInfo name="RFC" value="742"/>
+        <refcontent>Network Information Center, SRI International</refcontent>
+      </reference>
+      <reference anchor="ref-8" quoteTitle="true" derivedAnchor="8">
+        <front>
+          <title>Internet Name Server</title>
+          <author fullname="J. Postel" initials="J." surname="Postel"/>
+          <date year="1979" month="August"/>
+        </front>
+        <seriesInfo name="IEN" value="116"/>
+        <refcontent>USC/Information Sciences Institute</refcontent>
+      </reference>
+      <reference anchor="ref-9" quoteTitle="true" derivedAnchor="9">
+        <front>
+          <title>Hostnames Server</title>
+          <author fullname="K. Harrenstien" initials="K." surname="Harrenstien"/>
+          <author fullname="V. White" initials="V." surname="White"/>
+          <author fullname="E. Feinler" initials="E." surname="Feinler"/>
+          <date year="1982" month="March"/>
+        </front>
+        <seriesInfo name="RFC" value="811"/>
+        <refcontent>Network Information Center, SRI International</refcontent>
+      </reference>
+      <reference anchor="ref-10" quoteTitle="true" derivedAnchor="10">
+        <front>
+          <title>Transmission Control Protocol</title>
+          <author fullname="J. Postel" initials="J." surname="Postel"/>
+          <date year="1981" month="September"/>
+        </front>
+        <seriesInfo name="RFC" value="793"/>
+        <refcontent>USC/Information Sciences Institute</refcontent>
+      </reference>
+      <reference anchor="ref-11" quoteTitle="true" derivedAnchor="11">
+        <front>
+          <title>User Datagram Protocol</title>
+          <author fullname="J. Postel" initials="J." surname="Postel"/>
+          <date year="1980" month="August"/>
+        </front>
+        <seriesInfo name="RFC" value="768"/>
+        <refcontent>USC/Information Sciences Institute</refcontent>
+      </reference>
+      <reference anchor="ref-12" quoteTitle="true" derivedAnchor="12">
+        <front>
+          <title>Simple Mail Transfer Protocol</title>
+          <author fullname="J. Postel" initials="J." surname="Postel"/>
+          <date year="1980" month="August"/>
+        </front>
+        <seriesInfo name="RFC" value="821"/>
+        <refcontent>USC/Information Sciences Institute</refcontent>
+      </reference>
+      <reference anchor="ref-13" quoteTitle="true" derivedAnchor="13">
+        <front>
+          <title>Assigned Numbers</title>
+          <author fullname="J. Reynolds" initials="J." surname="Reynolds"/>
+          <author fullname="J. Postel" initials="J." surname="Postel"/>
+          <date year="1983" month="October"/>
+        </front>
+        <seriesInfo name="RFC" value="870"/>
+        <refcontent>USC/Information Sciences Institute</refcontent>
+      </reference>
+      <reference anchor="ref-14" quoteTitle="true" derivedAnchor="14">
+        <front>
+          <title>Domain names - Concepts and Facilities</title>
+          <author fullname="P. Mockapetris" initials="P." surname="Mockapetris"/>
+          <date year="1983" month="November"/>
+        </front>
+        <seriesInfo name="RFC" value="882"/>
+        <refcontent>USC/Information Sciences Institute</refcontent>
+      </reference>
+    </references>
+    <section anchor="index" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-10">
+      <name slugifiedName="name-index">索引</name>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-10-1"><![CDATA[
+   * usage........................................................37, 57
+
+   A RDATA format.....................................................67
+
+   byte order..........................................................6
+
+   cache queue....................................................35, 42
+   character case..................................................7, 31
+   CLASS...........................................................9, 58
+   completion.........................................................19
+   compression........................................................31
+   CNAME RR...........................................................60
+
+   header format......................................................26
+   HINFO RR...........................................................60
+
+   include files......................................................43
+   inverse queries....................................................17
+
+   mailbox names......................................................53
+   master files.......................................................43
+   MB RR..............................................................61
+   MD RR..............................................................61
+   message format.....................................................13
+   MF RR..............................................................62
+   MG RR..............................................................62
+   MINFO RR...........................................................63
+   MR RR..............................................................63
+
+   NULL RR............................................................64
+   NS RR..............................................................64
+
+   PTR RR.........................................................64, 69
+
+   QCLASS.............................................................58
+   QTYPE..............................................................57
+   queries (standard).................................................15
+
+   recursive service..................................................24
+   RR format..........................................................59
+
+   SOA RR.............................................................65
+   Special domains....................................................68
+
+   TYPE...............................................................57
+
+   WKS type RR........................................................68
+]]></artwork>
+    </section>
+  </back>
+</rfc>

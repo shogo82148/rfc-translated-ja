@@ -1,0 +1,633 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" number="823" symRefs="true" tocDepth="3" tocInclude="true" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc823" rel="alternate"/>
+  <front>
+    <title>DARPAインターネットゲートウェイ</title>
+    <seriesInfo name="RFC" value="823" stream="IETF"/>
+    <author fullname="Robert Hinden" initials="R." surname="Hinden">
+      <organization showOnFrontPage="true">Bolt Beranek and Newman Inc.</organization>
+      <address/>
+    </author>
+    <author fullname="Alan Sheltzer" initials="A." surname="Sheltzer">
+      <organization showOnFrontPage="true">Bolt Beranek and Newman Inc.</organization>
+      <address/>
+    </author>
+    <date year="1982" month="September"/>
+    <abstract pn="section-abstract">
+      <t indent="0" pn="section-abstract-1">このRFCは、BBNが開発したインターネットゲートウェイについての状況報告です。1982年9月時点のインターネットゲートウェイについて説明します。このメモはメッセージの形式とゲートウェイの手順を詳細に説明していますが、実装仕様ではなく、そうした詳細は変更されることがあります。</t>
+    </abstract>
+  </front>
+  <middle>
+    <section anchor="introduction" numbered="true" removeInRFC="false" toc="include" pn="section-1">
+      <name slugifiedName="name-introduction">はじめに</name>
+      <t indent="0" pn="section-1-1">この文書は、国防高等研究計画局（Defense Advanced Research Project Agency：DARPA）のインターネットプログラムで使われているインターネットゲートウェイの設計を説明します。このゲートウェイの設計は、もともとIEN-30「Gateway Routing: An Implementation Specification」<xref target="ref-2" format="default" sectionFormat="of" derivedContent="2"/>に記述され、その後IEN-109「How to Build a Gateway」<xref target="ref-3" format="default" sectionFormat="of" derivedContent="3"/>で更新されました。この文書は、これらの文書が公開されて以降にインターネットプロトコルとゲートウェイの設計の両方に加えられた変更を反映しています。この文書は、IEN-30とIEN-109の両方に取って代わります。</t>
+      <t indent="0" pn="section-1-2">この文書で説明するインターネットゲートウェイは、多くの人々の成果に基づいています。とりわけ、V. Strazisar、M. Brescia、E. Rosen、J. Havertyの功績を特に記しておきます。</t>
+      <t indent="0" pn="section-1-3">ゲートウェイの主な目的は、インターネットデータグラムをその宛先ネットワークへルーティングすることです。これらのデータグラムは、RFC 791「Internet Protocol - DARPA Internet Program Protocol Specification」<xref target="ref-1" format="default" sectionFormat="of" derivedContent="1"/>で説明されているとおりに生成され、処理されます。この文書では、ゲートウェイがデータグラムを転送する方法、データグラムをルーティングするために使うルーティングアルゴリズムとプロトコル、そして現在のゲートウェイのソフトウェア構造を説明します。現在のゲートウェイの実装はmacro-11アセンブリー言語で書かれており、DEC PDP-11またはLSI-11の16ビットプロセッサー上で動作します。</t>
+    </section>
+    <section anchor="background" numbered="true" removeInRFC="false" toc="include" pn="section-2">
+      <name slugifiedName="name-background">背景</name>
+      <t indent="0" pn="section-2-1">ゲートウェイシステムは、その誕生以来一連の変更を経てきており、インターネットコミュニティーで研究が進むにつれて進化し続けています。この文書は、1982年半ばの時点の実装を説明します。</t>
+      <t indent="0" pn="section-2-2">初期のバージョンのゲートウェイソフトウェアは、BCPL言語とELFオペレーティングシステムを使って実装されていました。この実装は、性能を高めるためにMOSオペレーティングシステムを使うものへと発展しました。1981年後半、私たちはまったく新しいゲートウェイの実装を作る取り組みを始めました。その主な動機は、BCPLの実装が結びついていた研究用テストベッドの環境ではなく、運用される通信設備の要件に向けたシステムが必要になったことでした。加えて、将来のゲートウェイ構成の複雑さとバッファリングの要件が、PDP-11/LSI-11とBCPLのアーキテクチャーの能力を超えていることが広く認識されていました。そのため、新しいゲートウェイの実装には、バッファーと、監視など運用環境に必要な追加の機構のための領域を確保するために、きわめて領域効率の高い実装を作るという第2の目標がありました。</t>
+      <t indent="0" pn="section-2-3">この文書は、この新しいゲートウェイの実装を説明します。この実装は、運用業務のためのいくつかの機構を組み込み、領域効率を最大にするためにアセンブリー言語でコーディングされていますが、それ以外の点では、以前の研究志向の実装と基本的に同じアーキテクチャーです。</t>
+      <t indent="0" pn="section-2-4">最近の研究の成果の1つに、ゲートウェイはゲートウェイシステムの要素とみなすべきであり、そこではゲートウェイが疎結合のパケット交換通信システムとして動作する、という考え方があります。保守性と運用性の理由から、こうしたシステムは、他のネットワークの実装で行われているように、すべてのゲートウェイが単一の権限と制御のもとにある均質な形で構築するのが最も簡単です。</t>
+      <t indent="0" pn="section-2-5">ゲートウェイの集合が複数あり、それぞれの集合は単一の制御のもとにありながら、協調して複合的な単一のインターネットシステムを実現するようなシステムアーキテクチャーを作るためには、新しいプロトコルを開発する必要がありました。「Exterior Gateway Protocol」などのこうしたプロトコルは、ゲートウェイの実装の今後のリリースで導入される予定です。</t>
+      <t indent="0" pn="section-2-6">また、多数のネットワーク、アクセス制御、そしてインターネット研究コミュニティーで提案されているその他の要件などの新しい機能をサポートするために、ゲートウェイのアーキテクチャーと実装にさらに変更が加えられることも予想しています。この文書は、仕様ではなく、現在の実装のスナップショットを示すものです。</t>
+    </section>
+    <section anchor="forwarding-internet-datagrams" numbered="true" removeInRFC="false" toc="include" pn="section-3">
+      <name slugifiedName="name-forwarding-internet-datagrams">インターネットデータグラムの転送</name>
+      <t indent="0" pn="section-3-1">このセクションでは、ゲートウェイがネットワーク間でデータグラムを転送する方法を説明します。IPデータグラムを別のネットワーク上のホストに届けたいホストコンピューターは、転送してもらうためにそのデータグラムをゲートウェイへ送らなければなりません。データグラムをネットワークに送り出す前に、ホストは、ゲートウェイのアドレスを含むローカルネットワークヘッダーをデータグラムに付加します。</t>
+      <section anchor="input" numbered="true" removeInRFC="false" toc="include" pn="section-3.1">
+        <name slugifiedName="name-input">入力</name>
+        <t indent="0" pn="section-3.1-1">ゲートウェイはメッセージを受信すると、そのメッセージのローカルネットワークヘッダーにエラーがないかを確認し、ホスト・ネットワーク間プロトコルが要求する処理を行います。この処理には、ローカルネットワークヘッダーのチェックサムの検証や、ローカルネットワークの確認応答メッセージの生成といった機能が含まれます。ヘッダーがメッセージにインターネットデータグラムが含まれていることを示している場合、そのデータグラムはインターネットヘッダーの確認ルーチンに渡されます。受信したそれ以外のメッセージで、これらの検査に合格しないものはすべて破棄されます。</t>
+      </section>
+      <section anchor="ip-header-checks" numbered="true" removeInRFC="false" toc="include" pn="section-3.2">
+        <name slugifiedName="name-ip-header-checks">IPヘッダーの確認</name>
+        <t indent="0" pn="section-3.2-1">インターネットヘッダーの確認ルーチンは、IPヘッダーに対していくつかの妥当性検査を行います。これらの検査に失敗したデータグラムは破棄され、その結果、HMPトラップがインターネットネットワーク運用センター（Internet Network Operations Center：INOC）<xref target="ref-7" format="default" sectionFormat="of" derivedContent="7"/>へ送られます。現在、次の確認が行われています。</t>
+        <ul spacing="compact" bare="false" empty="false" indent="3" pn="section-3.2-2">
+          <li pn="section-3.2-2.1">IPのバージョン番号が正しいこと</li>
+          <li pn="section-3.2-2.2">IPヘッダー長が妥当であること（20バイト以上）</li>
+          <li pn="section-3.2-2.3">IPメッセージ長が妥当であること</li>
+          <li pn="section-3.2-2.4">IPヘッダーチェックサムが妥当であること</li>
+          <li pn="section-3.2-2.5">生存時間（Time to Live）フィールドがゼロでないこと</li>
+        </ul>
+        <t indent="0" pn="section-3.2-3">データグラムがこれらの確認に合格すると、データグラムがゲートウェイ宛てかどうかを判断するために、そのインターネット宛先アドレスが調べられます。ゲートウェイのインターネットアドレス（ネットワークインターフェイスごとに1つ）のそれぞれが、データグラム内の宛先アドレスと照合されます。一致するものが見つからなければ、データグラムは転送ルーチンに渡されます。</t>
+        <t indent="0" pn="section-3.2-4">データグラムがゲートウェイ自身宛ての場合、IPヘッダー内のIPオプションが処理されます。現在、ゲートウェイは次のIPオプションをサポートしています。</t>
+        <ul spacing="compact" bare="false" empty="false" indent="3" pn="section-3.2-5">
+          <li pn="section-3.2-5.1">NOP</li>
+          <li pn="section-3.2-5.2">End of Option List（オプションリストの終わり）</li>
+          <li pn="section-3.2-5.3">Loose Source and Record Route（緩やかなソースルートと経路記録）</li>
+          <li pn="section-3.2-5.4">Strict Source and Record Route（厳密なソースルートと経路記録）</li>
+        </ul>
+        <t indent="0" pn="section-3.2-6">次に、データグラムはIPヘッダー内のプロトコルに従って処理されます。そのプロトコルがゲートウェイでサポートされていない場合、ゲートウェイはICMPエラーメッセージで応答し、データグラムを破棄します。ゲートウェイはIPの再組み立てをサポートしていないので、ゲートウェイ宛ての断片化されたデータグラムは破棄されます。</t>
+      </section>
+      <section anchor="routing" numbered="true" removeInRFC="false" toc="include" pn="section-3.3">
+        <name slugifiedName="name-routing">ルーティング</name>
+        <t indent="0" pn="section-3.3-1">ゲートウェイは、転送されるすべてのデータグラムについてルーティングの決定を行わなければなりません。ルーティングアルゴリズムは、ゲートウェイに2つの情報を提供します。1) このデータグラムを送信するのに使うべきネットワークインターフェイスと、2) データグラムのローカルネットワークヘッダーに入れるべき宛先アドレスです。</t>
+        <t indent="0" pn="section-3.3-2">ゲートウェイは、到達可能なネットワークごとのエントリーを含む動的なルーティングテーブル（Routing Table）を保持しています。エントリーは、ネットワーク番号と、そのネットワークへの最短経路上にある近隣ゲートウェイのアドレス、あるいはゲートウェイがそのネットワークに直接接続されていることを示す表示から成ります。近隣ゲートウェイとは、このゲートウェイと共通のネットワークを共有するゲートウェイのことです。どの近隣が最も近いかを判断するのに使われる距離の尺度は「ホップ数」として定義されます。ここで、ゲートウェイは直接接続されたネットワークからは0ホップ、他のゲートウェイを1つ経由して到達可能なネットワークからは1ホップ、などとみなされます。ルーティングテーブルの更新には、ゲートウェイ間プロトコル（Gateway-to-Gateway Protocol：GGP）が使われます（ゲートウェイ間プロトコルを説明しているセクション4.4を参照してください）。</t>
+        <t indent="0" pn="section-3.3-3">ゲートウェイは、転送するデータグラムのIPヘッダー内の宛先ネットワークアドレスを、自身のルーティングテーブル内のネットワークと照合しようとします。一致するものが見つからなければ、ゲートウェイはそのデータグラムを破棄し、IPの送信元にICMPの宛先到達不能（Destination Unreachable）メッセージを送ります。ゲートウェイが自身のテーブルにそのネットワークのエントリーを見つけた場合は、その近隣ゲートウェイのエントリーのネットワークアドレスを、データグラムのローカルネットワークの宛先アドレスとして使います。ただし、最終的な宛先ネットワークがゲートウェイの直接接続されているネットワークである場合、ローカルネットワークヘッダー内の宛先アドレスは、データグラムのIPヘッダー内の宛先アドレスから作られます。</t>
+      </section>
+      <section anchor="redirects" numbered="true" removeInRFC="false" toc="include" pn="section-3.4">
+        <name slugifiedName="name-redirects">リダイレクト</name>
+        <t indent="0" pn="section-3.4-1">IPデータグラムを、それが読み込まれたのと同じネットワークインターフェイスから送り返すとルーティング手順が決定した場合、このゲートウェイはIPの最終的な宛先への最短経路上にはありません。それでも、データグラムはルーティング手順が選んだ次のアドレスへ転送されます。データグラムがIPのソースルートオプションを使っておらず、かつデータグラムのIPの送信元ネットワークがルーティング手順の選んだ次のゲートウェイのネットワークと同じである場合、IPの最終的な宛先へトラフィックを送るには別のゲートウェイを使うべきであることを示すICMPリダイレクト（Redirect）メッセージが、IPの送信元ホストへ送られます。</t>
+      </section>
+      <section anchor="fragmentation" numbered="true" removeInRFC="false" toc="include" pn="section-3.5">
+        <name slugifiedName="name-fragmentation">断片化</name>
+        <t indent="0" pn="section-3.5-1">ルーティングの決定が行われた後、データグラムは断片化ルーチンに渡されます。データグラムが次に通過しなければならないネットワークの最大メッセージサイズがデータグラムのサイズより小さい場合、そのデータグラムは断片化されなければなりません。断片化は、インターネットプロトコル仕様<xref target="ref-1" format="default" sectionFormat="of" derivedContent="1"/>で説明されているアルゴリズムに従って行われます。IPの仕様に従って、一部のIPオプションはすべてのフラグメントのIPヘッダーにコピーされなければならず、その他のオプションは最初のフラグメントにだけ現れます。データグラムを断片化しなければならないのにDon't Fragmentビットがセットされている場合、そのデータグラムは破棄され、ICMPエラーメッセージがデータグラムのIPの送信元へ送られます。</t>
+      </section>
+      <section anchor="header-rebuild" numbered="true" removeInRFC="false" toc="include" pn="section-3.6">
+        <name slugifiedName="name-header-rebuild">ヘッダーの再構成</name>
+        <t indent="0" pn="section-3.6-1">次に、データグラム（または断片化が必要だった場合は元のデータグラムのフラグメント）は、インターネットヘッダーを再構成するルーチンに渡されます。生存時間（Time to Live）フィールドが1減らされ、IPチェックサムが再計算されます。</t>
+        <t indent="0" pn="section-3.6-2">次に、ローカルネットワークヘッダーが組み立てられます。ゲートウェイは、ルーティング手順から得た情報を使って、データグラムの送信に適切と考えるネットワークインターフェイスを選び、ローカルネットワークヘッダー内の宛先アドレスを組み立てます。</t>
+      </section>
+      <section anchor="output" numbered="true" removeInRFC="false" toc="include" pn="section-3.7">
+        <name slugifiedName="name-output">出力</name>
+        <t indent="0" pn="section-3.7-1">次に、データグラムは、宛先に向けて配送するために出力キューに入れられます。遅いネットワークがゲートウェイのバッファーを不当にすべて使い切ることのないよう、ネットワークインターフェイスごとの出力キューのサイズには上限が設けられています。出力キューの長さの上限のためにデータグラムをキューに入れられない場合、そのデータグラムは破棄され、HMPトラップがINOCへ送られます。これらのトラップと、同様の性質を持つその他のトラップは、運用担当者がゲートウェイの動作を監視するために使われます。</t>
+      </section>
+    </section>
+    <section anchor="protocols-supported-by-the-gateway" numbered="true" removeInRFC="false" toc="include" pn="section-4">
+      <name slugifiedName="name-protocols-supported-by-the-gateway">ゲートウェイがサポートするプロトコル</name>
+      <t indent="0" pn="section-4-1">ゲートウェイは、動的なルーティング、監視、デバッグ、エラー報告を行うために、いくつかのプロトコルをサポートしています。これらのプロトコルを以下で説明します。</t>
+      <section anchor="cross-net-debugging-protocol" numbered="true" removeInRFC="false" toc="include" pn="section-4.1">
+        <name slugifiedName="name-cross-net-debugging-protocol">クロスネットデバッグプロトコル</name>
+        <t indent="0" pn="section-4.1-1">クロスネットデバッグプロトコル（Cross-Net Debugging Protocol：XNET）<xref target="ref-8" format="default" sectionFormat="of" derivedContent="8"/>は、ゲートウェイをロードしたり、データを調べたり書き込んだりするために使われます。ゲートウェイは、次のXNETのオペコードをサポートしています。</t>
+        <ul spacing="compact" bare="false" empty="false" indent="3" pn="section-4.1-2">
+          <li pn="section-4.1-2.1">NOP</li>
+          <li pn="section-4.1-2.2">Debug</li>
+          <li pn="section-4.1-2.3">End Debug</li>
+          <li pn="section-4.1-2.4">Deposit</li>
+          <li pn="section-4.1-2.5">Examine</li>
+          <li pn="section-4.1-2.6">Create Process</li>
+        </ul>
+      </section>
+      <section anchor="host-monitoring-protocol" numbered="true" removeInRFC="false" toc="include" pn="section-4.2">
+        <name slugifiedName="name-host-monitoring-protocol">ホスト監視プロトコル</name>
+        <t indent="0" pn="section-4.2-1">ホスト監視プロトコル（Host Monitoring Protocol：HMP）<xref target="ref-6" format="default" sectionFormat="of" derivedContent="6"/>は、ゲートウェイから測定値と状態情報を収集するために使われます。ゲートウェイ内の例外的な状態は、HMPトラップで報告されます。ゲートウェイのインターフェイス、近隣、そしてそのゲートウェイが到達できるネットワークの状態は、HMPの状態メッセージで報告されます。</t>
+        <t indent="0" pn="section-4.2-2">現在HMPでは、ホストトラフィック行列（Host Traffic Matrix）とゲートウェイスループットという2種類のゲートウェイ統計が定義されています。ホストトラフィック行列は、IPの送信元、宛先、プロトコル番号の組ごとに、ゲートウェイを通過するデータグラムの数を記録します。ゲートウェイスループットメッセージは、ゲートウェイが保持している重要なカウンターをいくつか集めたものです。現在のゲートウェイは、次の値を報告します。</t>
+        <ul spacing="normal" bare="false" empty="false" indent="3" pn="section-4.2-3">
+          <li pn="section-4.2-3.1">宛先ネットが到達不能のため破棄されたデータグラム</li>
+          <li pn="section-4.2-3.2">宛先ホストが到達不能のため破棄されたデータグラム</li>
+          <li pn="section-4.2-3.3">
+            <t indent="0" pn="section-4.2-3.3.1">インターフェイスごと：</t>
+            <ul empty="true" spacing="compact" bare="false" indent="3" pn="section-4.2-3.3.2">
+              <li pn="section-4.2-3.3.2.1">IPエラーのある状態で受信したデータグラム</li>
+              <li pn="section-4.2-3.3.2.2">このゲートウェイ宛てに受信したデータグラム</li>
+              <li pn="section-4.2-3.3.2.3">転送するために受信したデータグラム</li>
+              <li pn="section-4.2-3.3.2.4">ループしたデータグラム</li>
+              <li pn="section-4.2-3.3.2.5">受信したバイト数</li>
+              <li pn="section-4.2-3.3.2.6">送信したデータグラムのうち、このゲートウェイを発信元とするもの</li>
+              <li pn="section-4.2-3.3.2.7">宛先ホストへ送信したデータグラム</li>
+              <li pn="section-4.2-3.3.2.8">フロー制御の制限のため破棄されたデータグラム</li>
+              <li pn="section-4.2-3.3.2.9">キューが満杯のため破棄されたデータグラム</li>
+              <li pn="section-4.2-3.3.2.10">送信したバイト数</li>
+            </ul>
+          </li>
+          <li pn="section-4.2-3.4">
+            <t indent="0" pn="section-4.2-3.4.1">近隣ごと：</t>
+            <ul empty="true" spacing="compact" bare="false" indent="3" pn="section-4.2-3.4.2">
+              <li pn="section-4.2-3.4.2.1">その近隣へ送信したルーティング更新</li>
+              <li pn="section-4.2-3.4.2.2">その近隣から受信したルーティング更新</li>
+              <li pn="section-4.2-3.4.2.3">送信したデータグラムのうち、ここを発信元とするもの</li>
+              <li pn="section-4.2-3.4.2.4">その近隣へ転送したデータグラム</li>
+              <li pn="section-4.2-3.4.2.5">フロー制御の制限のため破棄されたデータグラム</li>
+              <li pn="section-4.2-3.4.2.6">キューが満杯のため破棄されたデータグラム</li>
+              <li pn="section-4.2-3.4.2.7">送信したバイト数</li>
+            </ul>
+          </li>
+        </ul>
+      </section>
+      <section anchor="icmp" numbered="true" removeInRFC="false" toc="include" pn="section-4.3">
+        <name slugifiedName="name-icmp">ICMP</name>
+        <t indent="0" pn="section-4.3-1">ゲートウェイは、ICMPの仕様<xref target="ref-4" format="default" sectionFormat="of" derivedContent="4"/>で定められた適切な状況のもとで、次のICMPメッセージを生成します。</t>
+        <ul spacing="compact" bare="false" empty="false" indent="3" pn="section-4.3-2">
+          <li pn="section-4.3-2.1">エコー応答（Echo Reply）</li>
+          <li pn="section-4.3-2.2">宛先到達不能（Destination Unreachable）</li>
+          <li pn="section-4.3-2.3">送信元抑制（Source Quench）</li>
+          <li pn="section-4.3-2.4">リダイレクト（Redirect）</li>
+          <li pn="section-4.3-2.5">時間超過（Time Exceeded）</li>
+          <li pn="section-4.3-2.6">パラメーター問題（Parameter Problem）</li>
+          <li pn="section-4.3-2.7">情報応答（Information Reply）</li>
+        </ul>
+      </section>
+      <section anchor="gateway-to-gateway-protocol" numbered="true" removeInRFC="false" toc="include" pn="section-4.4">
+        <name slugifiedName="name-gateway-to-gateway-protocol">ゲートウェイ間プロトコル</name>
+        <t indent="0" pn="section-4.4-1">ゲートウェイは、ネットワークと近隣ゲートウェイへの接続性を判断するためにゲートウェイ間プロトコル（Gateway-to-Gateway Protocol：GGP）を使います。GGPは、動的な最短経路ルーティングアルゴリズムの実装にも使われます。現在のGGPメッセージの形式（ゲートウェイソフトウェアのリリース1003のもの）を付録Aに示します。</t>
+        <section anchor="determining-connectivity-to-networks" numbered="true" removeInRFC="false" toc="include" pn="section-4.4.1">
+          <name slugifiedName="name-determining-connectivity-to-networks">ネットワークへの接続性の判断</name>
+          <t indent="0" pn="section-4.4.1-1">ゲートウェイは、動作を開始したとき、すべての近隣ゲートウェイが「ダウン（down）」していること、自身が接続されているネットワークから切断されていること、そして各近隣から各ネットワークまでのルーティング更新で報告される距離が「無限大（infinity）」であることを前提とします。</t>
+          <t indent="0" pn="section-4.4.1-2">ゲートウェイは、まず、自身が物理的に接続されているネットワークへの接続性の状態を判断します。ゲートウェイのネットワークへの接続は、そのネットワークへのインターフェイスでインターネットデータグラムを送受信できる場合にアップ（up）であると宣言されます。ゲートウェイがネットワークへの接続性を判断するのに使う方法は、ネットワークに依存することに注意してください。一部のネットワークでは、ホスト・ネットワーク間プロトコルが、ホストインターフェイスでデータグラムを送受信できるかどうかを判断します。こうしたネットワークでは、ゲートウェイは、そのネットワークと通信できるかどうかを判断するために、プロトコルから提供される状態情報を確認するだけです。ホスト・ネットワーク間プロトコルがそれほど高度でない他のネットワークでは、ゲートウェイがそのネットワークと通信できるかどうかを判断するために、ゲートウェイが自分自身にデータグラムを送る必要があるかもしれません。こうしたネットワークでは、ゲートウェイは、ネットワークインターフェイスが動作しているかどうかを判断するために、GGPのネットワークインターフェイス状態メッセージ[付録A]を使ってネットワークを定期的にポーリングします。</t>
+          <t indent="0" pn="section-4.4.1-3">ゲートウェイには、ネットワークまでの距離の計算に関係する2つの規則があります。1) ゲートウェイが自身のネットワークインターフェイスでトラフィックを送受信できる場合、そのネットワークまでの距離はゼロです。2) そのインターフェイスでトラフィックを送受信できない場合、そのネットワークまでの距離は「無限大」です。ゲートウェイのネットワークインターフェイスが動作していなくても、近隣ゲートウェイのいずれかを経由する代替経路でそのネットワークへトラフィックを送れる場合があることに注意してください。</t>
+        </section>
+        <section anchor="determining-connectivity-to-neighbors" numbered="true" removeInRFC="false" toc="include" pn="section-4.4.2">
+          <name slugifiedName="name-determining-connectivity-to-neighbors">近隣への接続性の判断</name>
+          <t indent="0" pn="section-4.4.2-1">ゲートウェイは、「N回中K回（K out of N）」アルゴリズムを使って近隣への接続性を判断します。ゲートウェイは、15秒ごとに各近隣へGGPエコー（Echo）メッセージ[付録A]を送ります。近隣は、GGPエコー応答を送ることで応答します。近隣へ送ったエコーメッセージN回のうちK回（現在の値はK=3、N=4）に応答がなければ、その近隣はダウンしていると宣言されます。近隣がダウンしている状態で、M回のうちJ回（現在の値はJ=2、M=4）エコー応答を受信した場合、その近隣はアップしていると宣言されます。J、K、M、Nの値と時間間隔は、必要に応じて調整できる運用上のパラメーターです。</t>
+        </section>
+        <section anchor="exchanging-routing-information" numbered="true" removeInRFC="false" toc="include" pn="section-4.4.3">
+          <name slugifiedName="name-exchanging-routing-information">ルーティング情報の交換</name>
+          <t indent="0" pn="section-4.4.3-1">ゲートウェイは、GGPのルーティング更新（Routing Update）メッセージでルーティング情報を送ります。ゲートウェイは、以下で説明するように、シーケンス番号付きのメッセージと、再送と確認応答の仕組みを使って、ルーティング情報を確実に送受信します。ゲートウェイは、近隣ごとに、その近隣からの最新のルーティング更新で受信した受信シーケンス番号（Receive Sequence Number）Rを記憶しています。この値は、近隣の状態が「アップ」に設定された後にその近隣から受信した最初のルーティング更新のシーケンス番号で初期化されます。近隣からルーティング更新を受信すると、ゲートウェイは、そのルーティング更新のシーケンス番号Sから受信シーケンス番号Rを引きます。この値（S-R）がゼロ以上であれば、ゲートウェイはそのルーティング更新を受け入れ、シーケンス番号Sを含む確認応答（付録Aを参照）をその近隣へ送り、受信シーケンス番号RをSで置き換えます。この値（S-R）がゼロ未満であれば、ゲートウェイはそのルーティング更新を拒否し、シーケンス番号Rを含む否定確認応答[付録A]をその近隣へ送ります。</t>
+          <t indent="0" pn="section-4.4.3-2">ゲートウェイは、すべての近隣へルーティング更新を送るための送信シーケンス番号（Send Sequence Number）Nを1つ持っています。このシーケンス番号は任意の値に初期化できます。送信シーケンス番号は、新しいルーティング更新が作られるたびに1増やされます。ルーティング更新に対する確認応答を受信すると、ゲートウェイは、送信シーケンス番号Nから、確認応答されたシーケンス番号Aを引きます。値（N-A）がゼロでなければ、古いルーティング更新が確認応答されています。ゲートウェイは、確認応答を送ってきた近隣へ、最新のルーティング更新を再送し続けます。（N-A）がゼロであれば、そのルーティング更新は確認応答されています。確認応答されなければならないのは最新のルーティング更新だけであることに注意してください。最初のルーティング更新が確認応答される前に2つ目のルーティング更新が生成された場合、確認応答されなければならないのは2つ目のルーティング更新だけです。</t>
+          <t indent="0" pn="section-4.4.3-3">否定確認応答を受信すると、ゲートウェイは、自身の送信シーケンス番号Nから、否定確認応答されたシーケンス番号Aを引きます。この値（N-A）がゼロ未満であれば、ゲートウェイは、送信シーケンス番号Nを、否定確認応答されたシーケンス番号に1を加えたA+1で置き換え、すべての近隣へルーティング更新を再送します。（N-A）がゼロ以上であれば、ゲートウェイはシーケンス番号Nを使ってルーティング更新を再送し続けます。すべてのゲートウェイで正しいシーケンス番号を維持するために、送信シーケンス番号が変わった場合は、ルーティング情報が変わらなくても、ルーティング更新をすべての近隣へ再送しなければなりません。</t>
+          <t indent="0" pn="section-4.4.3-4">ゲートウェイは、ルーティング更新が確認応答されるまで定期的に、また自身の送信シーケンス番号が変わるたびに、ルーティング更新を再送します。ゲートウェイは、「アップ」状態にある近隣にだけルーティング更新を送ります。</t>
+        </section>
+        <section anchor="computing-routes" numbered="true" removeInRFC="false" toc="include" pn="section-4.4.4">
+          <name slugifiedName="name-computing-routes">経路の計算</name>
+          <t indent="0" pn="section-4.4.4-1">ルーティング更新には、このゲートウェイを通って到達可能なネットワークのリストと、記載された各ネットワークまでの「ホップ数」で表した距離が含まれます。ルーティング更新にあるネットワークについての情報が含まれるのは、そのルーティング更新を受け取る近隣と比べて、ゲートウェイ自身がそのネットワークに同じくらい近いか、より近いとゲートウェイが考える場合だけです。ネットワークアドレスは、インターネットのクラスA、B、Cのいずれのアドレスでもかまいません。</t>
+          <t indent="0" pn="section-4.4.4-2">ルーティング更新内の情報は、次のように処理されます。ゲートウェイは、N×Kの距離行列を持っています。ここで、Nはネットワークの数、Kは近隣ゲートウェイの数です。この行列のエントリーはdm(I,J)で表され、近隣Jからの最新のルーティング更新で報告された、近隣JからネットワークIまでの距離です。ゲートウェイはまた、自身と近隣ゲートウェイとの間の接続性を示すベクトルも持っています。このベクトルの値は、上で述べたように計算されます（セクション4.4.2「近隣への接続性の判断」を参照してください）。このベクトルのJ番目のエントリーは、ゲートウェイとJ番目の近隣との間の接続性であり、d(J)で表されます。</t>
+          <t indent="0" pn="section-4.4.4-3">ゲートウェイは、J番目の近隣から受信したルーティング更新を距離行列の該当する行にコピーし、次のように自身の経路を更新します。ゲートウェイは、ゲートウェイから各ネットワークまでの最小距離を含む最小距離ベクトルを計算します。このベクトルのI番目のエントリーはMinD(I)で表され、次のとおりです。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-4.4.4-4"><![CDATA[
+  MinD(I) = minimum over all neighbors of d(J) + dm(I,J)
+]]></artwork>
+          <t indent="0" pn="section-4.4.4-5">ここで、d(J)はゲートウェイとJ番目の近隣との間の距離、dm(I,J)はJ番目の近隣からI番目のネットワークまでの距離です。I番目のネットワークがゲートウェイに接続されていて、ゲートウェイが自身のネットワークインターフェイスでトラフィックを送受信できる場合（セクション4.4.2を参照してください）、ゲートウェイは最小距離ベクトルのI番目のエントリーをゼロに設定します。</t>
+          <t indent="0" pn="section-4.4.4-6">ゲートウェイは、最小距離ベクトルを使って、各ネットワークへトラフィックを送るための経由先となる近隣ゲートウェイのリストを計算します。あるネットワークのエントリーには、そのネットワークから最小距離にある近隣のうちの1つが含まれます。</t>
+          <t indent="0" pn="section-4.4.4-7">ネットワークへの経路を更新した後、ゲートウェイは、近隣へ送る新しいルーティング更新を計算します。ゲートウェイがあるネットワークを近隣に報告するのは、そのネットワークに対して自身がその近隣と同じくらい近いか、より近い場合だけです。各ネットワークIについて、ルーティング更新には、そのネットワークのアドレスと、そのネットワークまでの最小距離であるMinD(I)が含まれます。</t>
+          <t indent="0" pn="section-4.4.4-8">最後に、ゲートウェイは、近隣へルーティング更新を送るべきかどうかを判断しなければなりません。ゲートウェイは、次の3つの条件のすべてが発生した場合に、新しい更新を近隣へ送ります。1) ゲートウェイのインターフェイスの1つの状態が変わる、2) ゲートウェイの近隣ゲートウェイの1つの状態が変わる、そして3) ゲートウェイが、ある近隣から、以前その近隣から受信していた更新とは異なるルーティング更新を受信する。ゲートウェイは、現在「アップ」状態にある近隣にだけルーティング更新を送ります。</t>
+          <t indent="0" pn="section-4.4.4-9">ゲートウェイは、「アップ」状態にあるものの、まだルーティング更新を受信していない近隣に、ルーティング更新を要求します。ルーティング更新は、送信するルーティング更新の該当するビットをセットすることで要求されます[付録A]。同様に、ゲートウェイが、ルーティング更新を要求するビットがセットされたルーティング更新を近隣から受信した場合、ゲートウェイは最新のルーティング更新をその近隣へ送ります。</t>
+        </section>
+        <section anchor="non-routing-gateways" numbered="true" removeInRFC="false" toc="include" pn="section-4.4.5">
+          <name slugifiedName="name-non-routing-gateways">非ルーティングゲートウェイ</name>
+          <t indent="0" pn="section-4.4.5-1">非ルーティングゲートウェイ（Non-routing Gateway）とは、インターネットのトラフィックを転送するものの、GGPのルーティングアルゴリズムを実装していないゲートウェイです。非ルーティングゲートウェイの背後にあるネットワークは、ルーティングゲートウェイ（Routing Gateway）にあらかじめ知らされています。非ルーティングゲートウェイに直接接続されているとみなされるこうしたネットワークは、1つ以上存在しえます。ルーティングゲートウェイは、データグラムが非ルーティングゲートウェイの背後にあるネットワーク宛てであれば、そのデータグラムを非ルーティングゲートウェイへ転送します。現在、ルーティングゲートウェイは、非ルーティングゲートウェイについてのリダイレクトを送りません。ルーティングゲートウェイは、別のルーティングゲートウェイと非ルーティングゲートウェイの両方が存在し、宛先ネットワークから同じホップ数にある場合、常に非ルーティングゲートウェイではなく別のルーティングゲートウェイを経路として使います。非ルーティングゲートウェイの経路は、ルーティングゲートウェイの経路がダウンしているときにだけ使われます。ルーティングゲートウェイの経路が再びアップすると、再びそちらが使われます。</t>
+        </section>
+        <section anchor="adding-new-neighbors-and-networks" numbered="true" removeInRFC="false" toc="include" pn="section-4.4.6">
+          <name slugifiedName="name-adding-new-neighbors-and-networks">新しい近隣とネットワークの追加</name>
+          <t indent="0" pn="section-4.4.6-1">ゲートウェイは、新しい近隣と新しいネットワークについてのルーティング情報を動的にテーブルに追加します。ゲートウェイは、近隣ゲートウェイのアドレスのリストを保持しています。ルーティング更新を受信すると、ゲートウェイは、このアドレスのリストからそのルーティング更新メッセージのインターネット送信元アドレスを探します。ルーティング更新のインターネット送信元アドレスが近隣アドレスのリストに含まれていなければ、ゲートウェイはこのアドレスを近隣アドレスのリストに追加し、その近隣の接続性の状態を「ダウン」に設定します。GGPのポーリングの仕組みがその近隣がアップしていると判断するまで、その近隣からのルーティング更新は受け入れられません。</t>
+          <t indent="0" pn="section-4.4.6-2">この新しい近隣を追加する戦略では、近隣ゲートウェイの各組のうち一方のゲートウェイが、相手の近隣のアドレスを自身のテーブルに設定しておく必要があります。最も新しいゲートウェイに近隣の完全なリストを与えておけば、新しいゲートウェイが設置されたときに古いゲートウェイを設定し直す必要がなくなります。</t>
+          <t indent="0" pn="section-4.4.6-3">ゲートウェイは、新しいネットワークについてのルーティング情報をいくつかの段階を経て取得します。ゲートウェイは、現在ルーティング情報を保持しているすべてのネットワークのリストを持っています。ルーティング更新を受信したとき、そのルーティング更新に新しいネットワークについての情報が含まれていれば、ゲートウェイはそのネットワークを、ルーティング情報を保持するネットワークのリストに追加します。次に、ゲートウェイはその新しいネットワークを自身の距離行列に追加します。距離行列は、近隣ゲートウェイからのルーティング更新で報告された、ネットワークまでの距離（ホップ数）の行列です。ゲートウェイは、すべての新しいネットワークまでの距離を「無限大」に設定し、それから上で概説したとおりに新しい経路と新しいルーティング更新を計算します。</t>
+        </section>
+      </section>
+      <section anchor="exterior-gateway-protocol" numbered="true" removeInRFC="false" toc="include" pn="section-4.5">
+        <name slugifiedName="name-exterior-gateway-protocol">Exterior Gateway Protocol</name>
+        <t indent="0" pn="section-4.5-1">Exterior Gateway Protocol（EGP）は、他のゲートウェイやゲートウェイシステムがDARPAインターネットゲートウェイへルーティング情報を渡せるようにするために使われます。EGPを使うことで、「外部（exterior）」ゲートウェイが互いに分離されていて、「内部（interior）」ゲートウェイで使われているものとは異なる、互換性のないルーティングアルゴリズムを使っている場合でも、ユーザーはすべてのネットワークとゲートウェイを1つの全体的なインターネットシステムの一部として捉えることができます。EGPの重要な要素は次のとおりです。</t>
+        <dl newline="true" spacing="normal" indent="3" pn="section-4.5-2">
+          <dt pn="section-4.5-2.1">近隣獲得（Neighbor Acquisition）</dt>
+          <dd pn="section-4.5-2.2">ゲートウェイが、別のゲートウェイの近隣になることを要求する手順です。これは、ゲートウェイがルーティング情報を渡すために別のゲートウェイの近隣になりたい場合に使われます。これには、要求を受け入れる機能や拒否する機能も含まれます。</dd>
+          <dt pn="section-4.5-2.3">近隣のアップ／ダウン（Neighbor Up/Down）</dt>
+          <dd pn="section-4.5-2.4">ゲートウェイが、別のゲートウェイがアップしているかダウンしているかを判断する手順です。</dd>
+          <dt pn="section-4.5-2.5">ネットワーク到達可能性情報（Network Reachability Information）</dt>
+          <dd pn="section-4.5-2.6">ゲートウェイ間でルーティング情報と近隣の情報を受け渡すために使われる機能です。</dd>
+          <dt pn="section-4.5-2.7">ゲートウェイのダウン（Gateway Going Down）</dt>
+          <dd pn="section-4.5-2.8">ゲートウェイが、自身がダウンしようとしていて、もはや他のどのネットワークへの経路も持たないことを、他のゲートウェイに通知する機能です。これにより、ゲートウェイは、インターネットシステムの残りの部分を混乱させることなく、秩序立った方法でダウンできます。</dd>
+        </dl>
+        <t indent="0" pn="section-4.5-3">EGPの完全な説明は、IEN-209「Exterior Gateway Protocol」<xref target="ref-10" format="default" sectionFormat="of" derivedContent="10"/>にあります。</t>
+      </section>
+    </section>
+    <section anchor="gateway-software" numbered="true" removeInRFC="false" toc="include" pn="section-5">
+      <name slugifiedName="name-gateway-software">ゲートウェイソフトウェア</name>
+      <t indent="0" pn="section-5-1">DARPAインターネットゲートウェイは、MOSオペレーティングシステム<xref target="ref-9" format="default" sectionFormat="of" derivedContent="9"/>のもとで動作します。MOSは、次の機能を提供します。</t>
+      <ul spacing="compact" bare="false" empty="false" indent="3" pn="section-5-2">
+        <li pn="section-5-2.1">複数のプロセス</li>
+        <li pn="section-5-2.2">プロセス間通信</li>
+        <li pn="section-5-2.3">バッファー管理</li>
+        <li pn="section-5-2.4">非同期の入出力</li>
+        <li pn="section-5-2.5">共有可能なリアルタイムクロック</li>
+      </ul>
+      <t indent="0" pn="section-5-3">ゲートウェイが直接接続されているネットワークごとに、MOSのプロセスが1つあります。NETBLOCKと呼ばれるデータ構造には、各ネットワークに関係する変数と、ローカルネットワークのルーチンへのポインターが含まれます。ネットワークプロセスはゲートウェイの共通コードを実行し、ネットワーク固有の機能はNETBLOCK内のポインターが指すルーチンへディスパッチされます。また、GGPやHMPなど、独自のタイミングを必要とするゲートウェイ機能のためのプロセスもあります。</t>
+      <section anchor="software-structure" numbered="true" removeInRFC="false" toc="include" pn="section-5.1">
+        <name slugifiedName="name-software-structure">ソフトウェアの構造</name>
+        <t indent="0" pn="section-5.1-1">ゲートウェイソフトウェアは、概念的に、MOSデバイスドライバー、ネットワークソフトウェア、共有ゲートウェイソフトウェアの3つの部分に分けられます。</t>
+        <section anchor="device-drivers" numbered="true" removeInRFC="false" toc="include" pn="section-5.1.1">
+          <name slugifiedName="name-device-drivers">デバイスドライバー</name>
+          <t indent="0" pn="section-5.1.1-1">ゲートウェイは、ハードウェアインターフェイスの種類ごとに、データの送受信を扱う一連のルーチンを持っています。デバイスの送信側と受信側の両方について、初期化、開始、割り込みのためのルーチンがあります。ゲートウェイは、次の種類のデバイスをサポートしています。</t>
+          <ol spacing="compact" type="%c)" indent="adaptive" start="1" pn="section-5.1.1-2">
+            <li pn="section-5.1.1-2.1" derivedCounter="a)">ACC LSI-11 1822</li>
+            <li pn="section-5.1.1-2.2" derivedCounter="b)">DEC IMP11a 1822</li>
+            <li pn="section-5.1.1-2.3" derivedCounter="c)">ACC LHDH 1822</li>
+            <li pn="section-5.1.1-2.4" derivedCounter="d)">ACC VDH11E</li>
+            <li pn="section-5.1.1-2.5" derivedCounter="e)">ACC VDH11C</li>
+            <li pn="section-5.1.1-2.6" derivedCounter="f)">Proteon Ring Network</li>
+            <li pn="section-5.1.1-2.7" derivedCounter="g)">RSRE HDLC</li>
+            <li pn="section-5.1.1-2.8" derivedCounter="h)">Interlan Ethernet</li>
+            <li pn="section-5.1.1-2.9" derivedCounter="i)">BBN Fibernet</li>
+            <li pn="section-5.1.1-2.10" derivedCounter="j)">ACC XQ/CP X.25 **</li>
+            <li pn="section-5.1.1-2.11" derivedCounter="k)">ACC XQ/CP HDH  **</li>
+          </ol>
+          <t indent="0" pn="section-5.1.1-3">** 計画中であり、まだサポートされていません。</t>
+        </section>
+        <section anchor="network-software" numbered="true" removeInRFC="false" toc="include" pn="section-5.1.2">
+          <name slugifiedName="name-network-software">ネットワークソフトウェア</name>
+          <t indent="0" pn="section-5.1.2-1">ゲートウェイは、接続されているネットワークごとに、ローカルネットワークの機能を扱う8つのルーチンの組を持っています。ネットワークルーチンとその機能を以下で簡単に説明します。</t>
+          <dl newline="false" spacing="normal" indent="10" pn="section-5.1.2-2">
+            <dt pn="section-5.1.2-2.1">Up.net</dt>
+            <dd pn="section-5.1.2-2.2">1822のreadyラインを切り替えるなど、ローカルネットワークの初期化を行います。</dd>
+            <dt pn="section-5.1.2-2.3">Sg.net</dt>
+            <dd pn="section-5.1.2-2.4">1822のDestination Deadのタイムアウト処理など、ローカルネットワーク固有のタイミング機能を扱います。</dd>
+            <dt pn="section-5.1.2-2.5">Rc.net</dt>
+            <dd pn="section-5.1.2-2.6">ネットワークインターフェイスからメッセージを受信しました。入力エラーがないか確認します。</dd>
+            <dt pn="section-5.1.2-2.7">Wc.net</dt>
+            <dd pn="section-5.1.2-2.8">ネットワークインターフェイスへメッセージを送信しました。出力エラーがないか確認します。</dd>
+            <dt pn="section-5.1.2-2.9">Rs.net</dt>
+            <dd pn="section-5.1.2-2.10">ネットワークインターフェイスでメッセージを受信するためのバッファー（1つまたは複数）を用意します。</dd>
+            <dt pn="section-5.1.2-2.11">Ws.net</dt>
+            <dd pn="section-5.1.2-2.12">ネットワークインターフェイスへメッセージを送信します。</dd>
+            <dt pn="section-5.1.2-2.13">Hc.net</dt>
+            <dd pn="section-5.1.2-2.14">受信したメッセージのローカルネットワークヘッダーを確認します。ローカルネットワークのプロトコルの処理を行います。</dd>
+            <dt pn="section-5.1.2-2.15">Hb.net</dt>
+            <dd pn="section-5.1.2-2.16">ローカルネットワークヘッダーを再構成します。</dd>
+          </dl>
+          <t indent="0" pn="section-5.1.2-3">次の種類のネットワークに対するネットワークルーチンがあります。</t>
+          <ul spacing="compact" bare="false" empty="false" indent="3" pn="section-5.1.2-4">
+            <li pn="section-5.1.2-4.1">Arpanet（a,b,c,k）</li>
+            <li pn="section-5.1.2-4.2">Satnet（d,e,k）</li>
+            <li pn="section-5.1.2-4.3">Proteon Ring Network（f）</li>
+            <li pn="section-5.1.2-4.4">Packet Radio Network（a,b,c）</li>
+            <li pn="section-5.1.2-4.5">Rsre HDLC Null Network（g）</li>
+            <li pn="section-5.1.2-4.6">Ethernet（h）</li>
+            <li pn="section-5.1.2-4.7">Fibernet（i）</li>
+            <li pn="section-5.1.2-4.8">Telenet X.25（j） **</li>
+          </ul>
+          <t indent="0" pn="section-5.1.2-5">** 計画中であり、まだサポートされていません。</t>
+          <t indent="0" pn="section-5.1.2-6">注：括弧内の文字は、前のセクションで説明した、各種類のネットワークで使われるデバイスドライバーを指します。</t>
+        </section>
+        <section anchor="shared-gateway-software" numbered="true" removeInRFC="false" toc="include" pn="section-5.1.3">
+          <name slugifiedName="name-shared-gateway-software">共有ゲートウェイソフトウェア</name>
+          <t indent="0" pn="section-5.1.3-1">データグラムのインターネット処理は、ネットワークプロセスが共有する一群のコードによって行われます。このコードには、IPヘッダーの確認、IPの断片化、IPチェックサムの計算、データグラムの転送を行うルーチンと、ルーティング、監視、エラー報告のプロトコルを実装するルーチンが含まれます。</t>
+        </section>
+      </section>
+      <section anchor="gateway-processes" numbered="true" removeInRFC="false" toc="include" pn="section-5.2">
+        <name slugifiedName="name-gateway-processes">ゲートウェイのプロセス</name>
+        <section anchor="network-processes" numbered="true" removeInRFC="false" toc="include" pn="section-5.2.1">
+          <name slugifiedName="name-network-processes">ネットワークプロセス</name>
+          <t indent="0" pn="section-5.2.1-1">ゲートウェイが起動すると、各ネットワークプロセスは、自身のローカルネットワークの初期化ルーチンと読み取り開始ルーチンを呼び出します。読み取り開始ルーチンは、データグラムを受信するために、ネットワークの最大サイズのバッファーを2つ用意します。その後、ネットワークプロセスは、ネットワークのデバイスドライバーからの入力完了シグナルを待ちます。</t>
+          <t indent="0" pn="section-5.2.1-2">メッセージを受信すると、MOSオペレーティングシステムは、該当するネットワークプロセスに入力完了シグナルを通知します。ネットワークプロセスは起床して、ネット読み取り完了ルーチンを実行します。メッセージが処理された後、ネットワークプロセスはさらなる入力を待ちます。</t>
+          <t indent="0" pn="section-5.2.1-3">ネット読み取り完了ルーチンは、ゲートウェイの主要なメッセージ処理ループです。メッセージを受信したときには、次の動作が行われます。</t>
+          <ul spacing="compact" bare="false" empty="false" indent="3" pn="section-5.2.1-4">
+            <li pn="section-5.2.1-4.1">ローカルネットワークの読み取り完了ルーチンを呼び出す</li>
+            <li pn="section-5.2.1-4.2">さらに読み取りを開始する</li>
+            <li pn="section-5.2.1-4.3">ローカルネットワークヘッダーを確認する</li>
+            <li pn="section-5.2.1-4.4">インターネットヘッダーを確認する</li>
+            <li pn="section-5.2.1-4.5">データグラムがゲートウェイ宛てかどうかを確認する</li>
+            <li pn="section-5.2.1-4.6">必要であればデータグラムを転送する</li>
+            <li pn="section-5.2.1-4.7">必要であればICMPエラーメッセージを送る。</li>
+          </ul>
+        </section>
+        <section anchor="ggp-process" numbered="true" removeInRFC="false" toc="include" pn="section-5.2.2">
+          <name slugifiedName="name-ggp-process">GGPプロセス</name>
+          <t indent="0" pn="section-5.2.2-1">GGPプロセスは、近隣への接続性を判断するためにゲートウェイの各近隣へ定期的にGGPエコーを送り、ネットワークへの接続性を判断するために自分自身宛てのインターフェイス状態メッセージを送ります。GGPプロセスは、必要に応じてルーティング更新の送出も行います。GGPプロセスで現在実装されているアルゴリズムの詳細は、セクション4.4「ゲートウェイ間プロトコル」と付録Cに示します。</t>
+        </section>
+        <section anchor="hmp-process" numbered="true" removeInRFC="false" toc="include" pn="section-5.2.3">
+          <name slugifiedName="name-hmp-process">HMPプロセス</name>
+          <t indent="0" pn="section-5.2.3-1">HMPプロセスは、タイマーに基づくゲートウェイ統計の収集と、トラップの定期的な送信を扱います。</t>
+        </section>
+      </section>
+    </section>
+    <section anchor="appendix-a-ggp-message-formats" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-1">
+      <name slugifiedName="name-appendix-a-ggp-message-formats">付録A：GGPメッセージの形式</name>
+      <t indent="0" pn="section-unnumbered-1-1">GGPプロトコルは、Exterior Gateway Protocolの機能を導入するために、現在大幅な変更が加えられている最中であることに注意してください。Exterior Gateway Protocolは、他のシステムのゲートウェイがこの文書で説明しているゲートウェイとルーティング情報を交換できるようにするために必要な手段です。</t>
+      <t indent="0" pn="section-unnumbered-1-2">各GGPメッセージは、インターネットヘッダーと、その後に続く以下で説明するメッセージの1つから成ります。GGPメッセージで使われるインターネットヘッダーの値（10進数）は次のとおりです。</t>
+      <dl newline="false" spacing="normal" indent="25" pn="section-unnumbered-1-3">
+        <dt pn="section-unnumbered-1-3.1">Version</dt>
+        <dd pn="section-unnumbered-1-3.2">4。</dd>
+        <dt pn="section-unnumbered-1-3.3">IHL</dt>
+        <dd pn="section-unnumbered-1-3.4">32ビットワード単位のインターネットヘッダー長。</dd>
+        <dt pn="section-unnumbered-1-3.5">Type of Service</dt>
+        <dd pn="section-unnumbered-1-3.6">0。</dd>
+        <dt pn="section-unnumbered-1-3.7">Total Length</dt>
+        <dd pn="section-unnumbered-1-3.8">オクテット単位のインターネットヘッダーとデータの長さ。</dd>
+        <dt pn="section-unnumbered-1-3.9">ID, Flags, Fragment Offset</dt>
+        <dd pn="section-unnumbered-1-3.10">0。</dd>
+        <dt pn="section-unnumbered-1-3.11">Time to Live</dt>
+        <dd pn="section-unnumbered-1-3.12">秒単位の生存時間。このフィールドは、データグラムを処理する各マシンで少なくとも1回減らされます。</dd>
+        <dt pn="section-unnumbered-1-3.13">Protocol</dt>
+        <dd pn="section-unnumbered-1-3.14">Gateway Protocol = 3。</dd>
+        <dt pn="section-unnumbered-1-3.15">Header Checksum</dt>
+        <dd pn="section-unnumbered-1-3.16">ヘッダー内のすべての16ビットワードの1の補数和の、16ビットの1の補数。チェックサムを計算する際には、チェックサムフィールドはゼロであるものとします。</dd>
+        <dt pn="section-unnumbered-1-3.17">Source Address</dt>
+        <dd pn="section-unnumbered-1-3.18">メッセージの送信に使われるゲートウェイのインターフェイスのアドレス。</dd>
+        <dt pn="section-unnumbered-1-3.19">Destination Address</dt>
+        <dd pn="section-unnumbered-1-3.20">メッセージの送信先のゲートウェイのアドレス。</dd>
+      </dl>
+      <section anchor="routing-update" numbered="false" removeInRFC="false" toc="exclude" pn="section-unnumbered-1.1">
+        <name slugifiedName="name-routing-update">ルーティング更新</name>
+        <artwork name="" type="" align="left" alt="" pn="section-unnumbered-1.1-1"><![CDATA[
+ 0                   1
+ 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+!Gateway Type   !  unused (0)   !                 ; 2 bytes
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+!     Sequence Number           !                 ; 2 bytes
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+!  need-update  !  n-distances  !                 ; 2 bytes
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+!  distance 1   !   n1-dist     !                 ; 2 bytes
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+!   net11       !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!! ; 1, 2 or 3
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+ ;   bytes
+!   net12       !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!! ; 1, 2 or 3
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+ ;   bytes
+                                .
+                                .
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+!   net1n1      !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!  ; n1 nets at
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+  ;   dist 1
+                                .                      ...
+                                .                  ; ndist groups
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+                  ;    of nets
+!  distance n   !   nn-dist     !                  ; 2 bytes
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+!   netn1       !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!  ; 1, 2 or 3
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+  ;   bytes
+!   netn2       !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!  ; 1, 2 or 3
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+  ;   bytes
+                           .
+                           .
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+!   netnnn      !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!  ; nn nets at
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+  ;  dist n
+]]></artwork>
+        <dl newline="false" spacing="normal" indent="25" pn="section-unnumbered-1.1-2">
+          <dt pn="section-unnumbered-1.1-2.1">Gateway Type</dt>
+          <dd pn="section-unnumbered-1.1-2.2">12（10進数）</dd>
+          <dt pn="section-unnumbered-1.1-2.3">Sequence Number</dt>
+          <dd pn="section-unnumbered-1.1-2.4">ルーティング更新を識別するために使われる16ビットのシーケンス番号。</dd>
+          <dt pn="section-unnumbered-1.1-2.5">need-update</dt>
+          <dd pn="section-unnumbered-1.1-2.6">8ビットのフィールド。送信元のゲートウェイが宛先のゲートウェイにルーティング更新を要求する場合、このバイトは1に設定され、そうでない場合は0に設定されます。</dd>
+          <dt pn="section-unnumbered-1.1-2.7">n-distances</dt>
+          <dd pn="section-unnumbered-1.1-2.8">8ビットのフィールド。この更新で報告される距離グループの数。各距離グループは、距離の値とネットの数、そしてその後に続く、その距離で到達可能な実際のネット番号から成ります。すべての距離を報告する必要はありません。</dd>
+          <dt pn="section-unnumbered-1.1-2.9">distance 1</dt>
+          <dd pn="section-unnumbered-1.1-2.10">この距離グループに適用されるホップ数（または他の距離の尺度）。</dd>
+          <dt pn="section-unnumbered-1.1-2.11">n1-dist</dt>
+          <dd pn="section-unnumbered-1.1-2.12">この距離グループで報告されるネットの数。</dd>
+          <dt pn="section-unnumbered-1.1-2.13">net11</dt>
+          <dd pn="section-unnumbered-1.1-2.14">距離「distance 1」にある最初のネットを表す1、2、または3バイト。</dd>
+          <dt pn="section-unnumbered-1.1-2.15">net12</dt>
+          <dd pn="section-unnumbered-1.1-2.16">2番目のネット</dd>
+          <dt pn="section-unnumbered-1.1-2.17">...</dt>
+          <dd pn="section-unnumbered-1.1-2.18"/>
+          <dt pn="section-unnumbered-1.1-2.19">net1n1</dt>
+          <dd pn="section-unnumbered-1.1-2.20">など。</dd>
+        </dl>
+      </section>
+      <section anchor="acknowledgment-or-negative-acknowledgment" numbered="false" removeInRFC="false" toc="exclude" pn="section-unnumbered-1.2">
+        <name slugifiedName="name-acknowledgment-or-negative-acknowledgment">確認応答または否定確認応答</name>
+        <artwork name="" type="" align="left" alt="" pn="section-unnumbered-1.2-1"><![CDATA[
+ 0                   1                   2                   3
+ 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+| Gateway Type  |  Unused       |        Sequence number        |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+]]></artwork>
+        <dl newline="false" spacing="normal" indent="25" pn="section-unnumbered-1.2-2">
+          <dt pn="section-unnumbered-1.2-2.1">Gateway Type</dt>
+          <dd pn="section-unnumbered-1.2-2.2">確認応答はタイプ2です。否定確認応答はタイプ10です。</dd>
+          <dt pn="section-unnumbered-1.2-2.3">Sequence Number</dt>
+          <dd pn="section-unnumbered-1.2-2.4">ゲートウェイが確認応答または否定確認応答している16ビットのシーケンス番号。</dd>
+        </dl>
+      </section>
+      <section anchor="ggp-echo-and-echo-reply" numbered="false" removeInRFC="false" toc="exclude" pn="section-unnumbered-1.3">
+        <name slugifiedName="name-ggp-echo-and-echo-reply">GGPエコーとエコー応答</name>
+        <artwork name="" type="" align="left" alt="" pn="section-unnumbered-1.3-1"><![CDATA[
+ 0                   1                   2                   3
+ 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+| Gateway Type  |            Unused                             |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+]]></artwork>
+        <dl newline="false" spacing="normal" indent="25" pn="section-unnumbered-1.3-2">
+          <dt pn="section-unnumbered-1.3-2.1">Gateway Type</dt>
+          <dd pn="section-unnumbered-1.3-2.2">エコーメッセージは8、エコー応答は0。</dd>
+          <dt pn="section-unnumbered-1.3-2.3">Source Address</dt>
+          <dd pn="section-unnumbered-1.3-2.4">エコーメッセージでは、エコーメッセージの送信先の近隣と同じネットワーク上にある、ゲートウェイのアドレスです。エコー応答メッセージでは、送信元アドレスと宛先アドレスを単に入れ替え、残りの部分は変更せずに返します。</dd>
+        </dl>
+      </section>
+      <section anchor="network-interface-status" numbered="false" removeInRFC="false" toc="exclude" pn="section-unnumbered-1.4">
+        <name slugifiedName="name-network-interface-status">ネットワークインターフェイス状態</name>
+        <artwork name="" type="" align="left" alt="" pn="section-unnumbered-1.4-1"><![CDATA[
+ 0                   1                   2                   3
+ 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+! Gateway Type  !                  unused                       !
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+]]></artwork>
+        <dl newline="false" spacing="normal" indent="25" pn="section-unnumbered-1.4-2">
+          <dt pn="section-unnumbered-1.4-2.1">Gateway Type</dt>
+          <dd pn="section-unnumbered-1.4-2.2">9</dd>
+          <dt pn="section-unnumbered-1.4-2.3">Source Address<br/>Destination Address</dt>
+          <dd pn="section-unnumbered-1.4-2.4">ゲートウェイのネットワークインターフェイスのアドレス。ゲートウェイは、自身のネットワークインターフェイスでトラフィックを送受信できるかどうかを判断するために、自分自身にネットインターフェイス状態（Net Interface Status）メッセージを送ることができます。</dd>
+        </dl>
+      </section>
+    </section>
+    <section anchor="appendix-b-information-maintained-by-gateways" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-2">
+      <name slugifiedName="name-appendix-b-information-maintained-by-gateways">付録B：ゲートウェイが保持する情報</name>
+      <t indent="0" pn="section-unnumbered-2-1">最短経路ルーティングアルゴリズムを実装するために、ゲートウェイは、ネットワークや他のゲートウェイへの接続性についての情報を保持しなければなりません。このセクションでは、各ゲートウェイが保持する情報を説明します。この情報は、次のテーブルと変数にまとめることができます。</t>
+      <dl newline="true" spacing="normal" indent="3" pn="section-unnumbered-2-2">
+        <dt pn="section-unnumbered-2-2.1">ネットワーク数（Number of Networks）</dt>
+        <dd pn="section-unnumbered-2-2.2">ゲートウェイがルーティング情報を保持し、トラフィックを転送できるネットワークの数。</dd>
+        <dt pn="section-unnumbered-2-2.3">近隣数（Number of Neighbors）</dt>
+        <dd pn="section-unnumbered-2-2.4">ゲートウェイがルーティング情報を交換する近隣ゲートウェイの数。</dd>
+        <dt pn="section-unnumbered-2-2.5">ゲートウェイアドレス（Gateway Addresses）</dt>
+        <dd pn="section-unnumbered-2-2.6">ゲートウェイのネットワークインターフェイスのアドレス。</dd>
+        <dt pn="section-unnumbered-2-2.7">近隣ゲートウェイアドレス（Neighbor Gateway Addresses）</dt>
+        <dd pn="section-unnumbered-2-2.8">各近隣ゲートウェイのネットワークインターフェイスのうち、このゲートウェイと同じネットワーク上にあるもののアドレス。</dd>
+        <dt pn="section-unnumbered-2-2.9">近隣接続性ベクトル（Neighbor Connectivity Vector）</dt>
+        <dd pn="section-unnumbered-2-2.10">このゲートウェイと各近隣との間の接続性のベクトル。</dd>
+        <dt pn="section-unnumbered-2-2.11">距離行列（Distance Matrix）</dt>
+        <dd pn="section-unnumbered-2-2.12">近隣ゲートウェイから受信したルーティング更新の行列。</dd>
+        <dt pn="section-unnumbered-2-2.13">最小距離ベクトル（Minimum Distance Vector）</dt>
+        <dd pn="section-unnumbered-2-2.14">各ネットワークまでの最小距離を含むベクトル。</dd>
+        <dt pn="section-unnumbered-2-2.15">非ルーティングゲートウェイからのルーティング更新（Routing Updates from Non-Routing Gateways）</dt>
+        <dd pn="section-unnumbered-2-2.16">このルーティング戦略に参加していない非ルーティングの各近隣ゲートウェイから受信していたはずのルーティング更新。</dd>
+        <dt pn="section-unnumbered-2-2.17">ルーティングテーブル（Routing Table）</dt>
+        <dd pn="section-unnumbered-2-2.18">各ネットワークについて、そのネットワークへの最小距離の経路上にある近隣ゲートウェイのリストを含むテーブル。</dd>
+        <dt pn="section-unnumbered-2-2.19">送信シーケンス番号（Send Sequence Number）</dt>
+        <dd pn="section-unnumbered-2-2.20">次のルーティング更新の送信に使われるシーケンス番号。</dd>
+        <dt pn="section-unnumbered-2-2.21">受信シーケンス番号（Receive Sequence Numbers）</dt>
+        <dd pn="section-unnumbered-2-2.22">ゲートウェイが各近隣からの最後のルーティング更新で受信したシーケンス番号。</dd>
+        <dt pn="section-unnumbered-2-2.23">受信確認応答ベクトル（Received Acknowledgment Vector）</dt>
+        <dd pn="section-unnumbered-2-2.24">送信した最新のルーティング更新のシーケンス番号を、各近隣が確認応答したかどうかを示すベクトル。</dd>
+      </dl>
+    </section>
+    <section anchor="appendix-c-ggp-events-and-responses" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-3">
+      <name slugifiedName="name-appendix-c-ggp-events-and-responses">付録C：GGPのイベントと応答</name>
+      <t indent="0" pn="section-unnumbered-3-1">次のリストは、ゲートウェイで発生するGGPのイベントと、それに対するゲートウェイの応答を示しています。参照している変数とテーブルは、上に列挙したものです。</t>
+      <ul spacing="normal" bare="false" empty="false" indent="3" pn="section-unnumbered-3-2">
+        <li pn="section-unnumbered-3-2.1">
+          <t indent="0" pn="section-unnumbered-3-2.1.1">接続されているネットワークへの接続性が変わった。</t>
+          <ol spacing="compact" type="a." indent="adaptive" start="1" pn="section-unnumbered-3-2.1.2">
+            <li pn="section-unnumbered-3-2.1.2.1" derivedCounter="a.">最小距離ベクトルを更新する。</li>
+            <li pn="section-unnumbered-3-2.1.2.2" derivedCounter="b.">ルーティング更新を再計算する。</li>
+            <li pn="section-unnumbered-3-2.1.2.3" derivedCounter="c.">ルーティングテーブルを再計算する。</li>
+            <li pn="section-unnumbered-3-2.1.2.4" derivedCounter="d.">いずれかのルーティング更新が変わった場合は、新しいルーティング更新を近隣へ送る。</li>
+          </ol>
+        </li>
+        <li pn="section-unnumbered-3-2.2">
+          <t indent="0" pn="section-unnumbered-3-2.2.1">近隣ゲートウェイへの接続性が変わった。</t>
+          <ol spacing="compact" type="a." indent="adaptive" start="1" pn="section-unnumbered-3-2.2.2">
+            <li pn="section-unnumbered-3-2.2.2.1" derivedCounter="a.">近隣接続性ベクトルを更新する。</li>
+            <li pn="section-unnumbered-3-2.2.2.2" derivedCounter="b.">最小距離ベクトルを再計算する。</li>
+            <li pn="section-unnumbered-3-2.2.2.3" derivedCounter="c.">ルーティング更新を再計算する。</li>
+            <li pn="section-unnumbered-3-2.2.2.4" derivedCounter="d.">ルーティングテーブルを再計算する。</li>
+            <li pn="section-unnumbered-3-2.2.2.5" derivedCounter="e.">いずれかのルーティング更新が変わった場合は、新しいルーティング更新を近隣へ送る。</li>
+          </ol>
+        </li>
+        <li pn="section-unnumbered-3-2.3">
+          <t indent="0" pn="section-unnumbered-3-2.3.1">ルーティング更新（Routing Update）メッセージを受信した。</t>
+          <ol spacing="normal" type="a." indent="adaptive" start="1" pn="section-unnumbered-3-2.3.2">
+            <li pn="section-unnumbered-3-2.3.2.1" derivedCounter="a.">ルーティング更新メッセージのインターネット送信元アドレスを、近隣アドレス（Neighbor Addresses）と比較する。そのアドレスがリストになければ、それを近隣アドレスのリストに追加し、近隣数を1増やし、この近隣の受信シーケンス番号をルーティング更新メッセージ内のシーケンス番号に設定する。</li>
+            <li pn="section-unnumbered-3-2.3.2.2" derivedCounter="b.">このメッセージを受け入れるかどうかを判断するために、この近隣の受信シーケンス番号を、ルーティング更新メッセージ内のシーケンス番号と比較する。メッセージを拒否する場合は、否定確認応答（Negative Acknowledgment）メッセージを送る。メッセージを受け入れる場合は、確認応答（Acknowledgment）メッセージを送り、以降の手順に進む。</li>
+            <li pn="section-unnumbered-3-2.3.2.3" derivedCounter="c.">ルーティング更新メッセージで報告されたネットワークを、ネットワーク数と比較する。新しいネットワークが報告されていれば、それらをネットワークのベクトルに入れ、ネットワーク数を増やし、新しいネットワークの分だけ距離行列を拡張する。</li>
+            <li pn="section-unnumbered-3-2.3.2.4" derivedCounter="d.">受信したルーティング更新を、距離行列の該当する行にコピーする。</li>
+            <li pn="section-unnumbered-3-2.3.2.5" derivedCounter="e.">最小距離ベクトルを再計算する。</li>
+            <li pn="section-unnumbered-3-2.3.2.6" derivedCounter="f.">ルーティング更新を再計算する。</li>
+            <li pn="section-unnumbered-3-2.3.2.7" derivedCounter="g.">ルーティングテーブルを再計算する。</li>
+            <li pn="section-unnumbered-3-2.3.2.8" derivedCounter="h.">いずれかのルーティング更新が変わった場合は、新しいルーティング更新を近隣へ送る。</li>
+          </ol>
+        </li>
+        <li pn="section-unnumbered-3-2.4">
+          <t indent="0" pn="section-unnumbered-3-2.4.1">確認応答（Acknowledgment）メッセージを受信した。</t>
+          <t indent="3" pn="section-unnumbered-3-2.4.2">メッセージ内のシーケンス番号を送信シーケンス番号と比較する。送信シーケンス番号が確認応答されていれば、受信確認応答ベクトルのうち、確認応答を送ってきた近隣のエントリーを更新する。</t>
+        </li>
+        <li pn="section-unnumbered-3-2.5">
+          <t indent="0" pn="section-unnumbered-3-2.5.1">否定確認応答（Negative Acknowledgment）メッセージを受信した。</t>
+          <t indent="3" pn="section-unnumbered-3-2.5.2">メッセージ内のシーケンス番号を送信シーケンス番号と比較する。必要であれば、送信シーケンス番号を置き換え、ルーティング更新を再送する。</t>
+        </li>
+      </ul>
+    </section>
+  </middle>
+  <back>
+    <references anchor="references" pn="section-unnumbered-4">
+      <name slugifiedName="name-references">参考文献</name>
+      <reference anchor="ref-1" quoteTitle="true" derivedAnchor="1">
+        <front>
+          <title>Internet Protocol - DARPA Internet Program Protocol Specification</title>
+          <author fullname="J. Postel" initials="J." surname="Postel" role="editor">
+            <organization>USC/Information Sciences Institute</organization>
+          </author>
+          <date year="1981" month="September"/>
+        </front>
+        <seriesInfo name="RFC" value="791"/>
+      </reference>
+      <reference anchor="ref-2" quoteTitle="true" derivedAnchor="2">
+        <front>
+          <title>Gateway Routing: An Implementation Specification</title>
+          <author fullname="V. Strazisar" initials="V." surname="Strazisar">
+            <organization>Bolt Beranek and Newman Inc.</organization>
+          </author>
+          <date year="1979" month="August"/>
+        </front>
+        <refcontent>IEN-30</refcontent>
+      </reference>
+      <reference anchor="ref-3" quoteTitle="true" derivedAnchor="3">
+        <front>
+          <title>How to Build a Gateway</title>
+          <author fullname="V. Strazisar" initials="V." surname="Strazisar">
+            <organization>Bolt Beranek and Newman Inc.</organization>
+          </author>
+          <date year="1979" month="August"/>
+        </front>
+        <refcontent>IEN-109</refcontent>
+      </reference>
+      <reference anchor="ref-4" quoteTitle="true" derivedAnchor="4">
+        <front>
+          <title>Internet Control Message Protocol - DARPA Internet Program Protocol Specification</title>
+          <author fullname="J. Postel" initials="J." surname="Postel">
+            <organization>USC/Information Sciences Institute</organization>
+          </author>
+          <date year="1981" month="September"/>
+        </front>
+        <seriesInfo name="RFC" value="792"/>
+      </reference>
+      <reference anchor="ref-5" quoteTitle="true" derivedAnchor="5">
+        <front>
+          <title>Assigned Numbers</title>
+          <author fullname="J. Postel" initials="J." surname="Postel">
+            <organization>USC/Information Sciences Institute</organization>
+          </author>
+          <date year="1981" month="September"/>
+        </front>
+        <seriesInfo name="RFC" value="790"/>
+      </reference>
+      <reference anchor="ref-6" quoteTitle="true" derivedAnchor="6">
+        <front>
+          <title>A Host Monitoring Protocol</title>
+          <author fullname="B. Littauer" initials="B." surname="Littauer"/>
+          <author fullname="A. Huang" initials="A." surname="Huang"/>
+          <author fullname="R. Hinden" initials="R." surname="Hinden">
+            <organization>Bolt Beranek and Newman Inc.</organization>
+          </author>
+          <date year="1981" month="September"/>
+        </front>
+        <refcontent>IEN-197</refcontent>
+      </reference>
+      <reference anchor="ref-7" quoteTitle="true" derivedAnchor="7">
+        <front>
+          <title>Architecture of a Network Monitoring, Control and Management System</title>
+          <author fullname="P. Santos" initials="P." surname="Santos"/>
+          <author fullname="H. Chalstrom" initials="H." surname="Chalstrom"/>
+          <author fullname="J. Linn" initials="J." surname="Linn"/>
+          <author fullname="J. Herman" initials="J." surname="Herman"/>
+          <date year="1980" month="October"/>
+        </front>
+        <refcontent>Proc. of the 5th Int. Conference on Computer Communication</refcontent>
+      </reference>
+      <reference anchor="ref-8" quoteTitle="true" derivedAnchor="8">
+        <front>
+          <title>XNET Formats for Internet Protocol Version 4</title>
+          <author fullname="J. Haverty" initials="J." surname="Haverty">
+            <organization>Bolt Beranek and Newman Inc.</organization>
+          </author>
+          <date year="1980" month="October"/>
+        </front>
+        <refcontent>IEN-158</refcontent>
+      </reference>
+      <reference anchor="ref-9" quoteTitle="true" derivedAnchor="9">
+        <front>
+          <title>TIU Notebook- Volume 2, Software Documentation</title>
+          <author fullname="J. Mathis" initials="J." surname="Mathis"/>
+          <author fullname="K. Klemba" initials="K." surname="Klemba"/>
+          <author fullname="Poggio" surname="Poggio">
+            <organization>SRI</organization>
+          </author>
+          <date year="1979" month="May"/>
+        </front>
+      </reference>
+      <reference anchor="ref-10" quoteTitle="true" derivedAnchor="10">
+        <front>
+          <title>Exterior Gateway Protocol</title>
+          <author fullname="E. Rosen" initials="E." surname="Rosen">
+            <organization>Bolt Beranek and Newman Inc.</organization>
+          </author>
+          <date year="1982" month="August"/>
+        </front>
+        <refcontent>IEN-209</refcontent>
+      </reference>
+    </references>
+  </back>
+</rfc>

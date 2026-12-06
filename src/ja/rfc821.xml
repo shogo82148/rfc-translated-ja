@@ -1,0 +1,1670 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" category="std" indexInclude="true" number="821" obsoletes="788" symRefs="true" tocDepth="3" tocInclude="true" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc821" rel="alternate"/>
+  <front>
+    <title>簡易メール転送プロトコル</title>
+    <seriesInfo name="RFC" value="821" stream="IETF"/>
+    <author fullname="J. Postel" initials="J." surname="Postel">
+      <organization showOnFrontPage="true">ISI</organization>
+      <address/>
+    </author>
+    <date year="1982" month="August"/>
+    <abstract pn="section-abstract">
+    </abstract>
+    <boilerplate>
+    </boilerplate>
+  </front>
+  <middle>
+    <section anchor="introduction" numbered="true" removeInRFC="false" toc="include" pn="section-1">
+      <name slugifiedName="name-introduction">はじめに</name>
+      <t indent="0" pn="section-1-1">簡易メール転送プロトコル（SMTP）の目的は、メールを確実かつ効率的に転送することです。</t>
+      <t indent="0" pn="section-1-2">SMTPは特定の伝送サブシステムには依存せず、信頼性のある順序どおりのデータストリームチャネルだけを必要とします。付録A、B、C、Dでは、さまざまなトランスポートサービスでのSMTPの使い方を説明します。用語集では、この文書で使用する用語の定義を示します。</t>
+      <t indent="0" pn="section-1-3">SMTPの重要な特徴は、トランスポートサービス環境をまたいでメールを中継できることです。トランスポートサービスは、プロセス間通信環境（IPCE）を提供します。IPCEは、1つのネットワーク、複数のネットワーク、あるいはネットワークの一部を範囲とすることがあります。トランスポートシステム（すなわちIPCE）がネットワークと1対1に対応するわけではないことを理解しておくことが重要です。プロセスは、相互に知っている任意のIPCEを通じて別のプロセスと直接通信できます。メールは、プロセス間通信の応用、つまり使い方の1つです。メールは、2つ（またはそれ以上）のIPCEに接続しているプロセスを介して中継することで、異なるIPCEにあるプロセス間で伝えることができます。より具体的にいえば、メールは、両方のトランスポートシステムに接続しているホストによって、異なるトランスポートシステム上のホスト間で中継できます。</t>
+    </section>
+    <section anchor="the-smtp-model" numbered="true" removeInRFC="false" toc="include" pn="section-2">
+      <name slugifiedName="name-the-smtp-model">SMTPモデル</name>
+      <t indent="0" pn="section-2-1">SMTPの設計は、次の通信モデルにもとづいています。ユーザーのメール要求の結果として、送信側SMTPは受信側SMTPへの双方向の伝送チャネルを確立します。受信側SMTPは、最終的な宛先の場合も、中間の場合もあります。SMTPコマンドは送信側SMTPによって生成され、受信側SMTPに送られます。SMTP応答は、コマンドに応答して受信側SMTPから送信側SMTPに送られます。</t>
+      <t indent="0" pn="section-2-2">伝送チャネルが確立すると、送信側SMTPは、メールの送信者を示すMAILコマンドを送信します。受信側SMTPは、メールを受け付けられる場合、OK応答で応答します。次に送信側SMTPは、メールの受信者を識別するRCPTコマンドを送信します。受信側SMTPは、その受信者宛てのメールを受け付けられる場合はOK応答で応答し、そうでない場合はその受信者を（ただしメールトランザクション全体ではなく）拒否する応答で応答します。送信側SMTPと受信側SMTPは、複数の受信者について折衝してもかまいません。受信者の折衝が済むと、送信側SMTPはメールデータを送信し、特別な並びで終わらせます。受信側SMTPがメールデータを正常に処理できたら、OK応答で応答します。この対話は、意図的に、1つずつ足並みをそろえて進むようになっています。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-2-3"><![CDATA[
+  -------------------------------------------------------------
+
+
+            +----------+                +----------+
++------+    |          |                |          |
+| User |<-->|          |      SMTP      |          |
++------+    |  Sender- |Commands/Replies| Receiver-|
++------+    |   SMTP   |<-------------->|    SMTP  |    +------+
+| File |<-->|          |    and Mail    |          |<-->| File |
+|System|    |          |                |          |    |System|
++------+    +----------+                +----------+    +------+
+
+
+             Sender-SMTP                Receiver-SMTP
+
+                        Model for SMTP Use
+
+                             Figure 1
+
+  -------------------------------------------------------------
+]]></artwork>
+      <t indent="0" pn="section-2-4">SMTPは、メールを伝送するしくみを提供します。2つのホストが同じトランスポートサービスに接続されている場合は、送信するユーザーのホストから受信するユーザーのホストへ直接伝送し、送信元と宛先のホストが同じトランスポートサービスに接続されていない場合は、1つ以上の中継SMTPサーバーを介して伝送します。</t>
+      <t indent="0" pn="section-2-5">中継機能を提供できるようにするために、SMTPサーバーには、宛先のメールボックス名だけでなく、最終的な宛先ホストの名前も与えなければなりません。</t>
+      <t indent="0" pn="section-2-6">MAILコマンドの引数はreverse-pathで、メールが誰からのものかを指定します。RCPTコマンドの引数はforward-pathで、メールが誰宛てかを指定します。forward-pathはソースルートであり、reverse-pathは戻り経路です（中継されたメッセージでエラーが発生したときに、送信者にメッセージを返すために使用できます）。</t>
+      <t indent="0" pn="section-2-7">同じメッセージを複数の受信者に送信する場合、SMTPは、同じ宛先ホストにいるすべての受信者に対してデータのコピーを1つだけ伝送することを推奨しています。</t>
+      <t indent="0" pn="section-2-8">メールのコマンドと応答には厳密な構文があります。応答には数値のコードもあります。以下では、実際のコマンドと応答を使った例を示します。コマンドと応答の完全な一覧は、仕様に関するセクション4にあります。</t>
+      <t indent="0" pn="section-2-9">コマンドと応答は、大文字と小文字を区別しません。つまり、コマンドや応答の語は、大文字でも、小文字でも、大文字と小文字を任意に混ぜたものでもかまいません。これはメールボックスのユーザー名には当てはまらないことに注意してください。ホストによってはユーザー名の大文字と小文字を区別するので、SMTPの実装は、メールボックスの引数に現れるユーザー名の大文字と小文字を保持するよう注意しなければなりません。ホスト名は、大文字と小文字を区別しません。</t>
+      <t indent="0" pn="section-2-10">コマンドと応答は、ASCII文字セット<xref target="ref-1" format="default" sectionFormat="of" derivedContent="1"/>の文字で構成されます。トランスポートサービスが8ビットバイト（オクテット）の伝送チャネルを提供する場合、7ビットの各文字は、上位ビットを0にして、オクテットの右詰めで伝送されます。</t>
+      <t indent="0" pn="section-2-11">コマンドや応答の一般形を示すときには、引数（または特別な記号）を、メタ言語変数（または定数）で表します。たとえば&quot;&lt;string&gt;&quot;や&quot;&lt;reverse-path&gt;&quot;です。ここで山括弧は、これらがメタ言語変数であることを示しています。ただし、山括弧を文字どおりに使う引数もあります。たとえば、実際のreverse-pathは山括弧で囲まれます。つまり、&quot;&lt;John.Smith@USC-ISI.ARPA&gt;&quot;は&lt;reverse-path&gt;の一例です（山括弧は実際にコマンドや応答の中で伝送されます）。</t>
+    </section>
+    <section anchor="the-smtp-procedures" numbered="true" removeInRFC="false" toc="include" pn="section-3">
+      <name slugifiedName="name-the-smtp-procedures">SMTPの手順</name>
+      <t indent="0" pn="section-3-1">このセクションでは、SMTPで使用する手順をいくつかの部分に分けて示します。まず、メールトランザクションとして定義される基本的なメールの手順を示します。続いて、メールの転送、メールボックス名の検証とメーリングリストの展開、メールボックスの代わりに、あるいはメールボックスと組み合わせて端末に送ること、および開始と終了のやりとりについて説明します。このセクションの最後では、中継についての解説、メールのドメインについての注記、役割の交代についての議論を示します。このセクション全体を通じて、コマンドと応答の並びの一部を例として示します。いくつかの完全なシナリオは付録Fに示します。</t>
+      <section anchor="mail" numbered="true" removeInRFC="false" toc="include" pn="section-3.1">
+        <name slugifiedName="name-mail">MAIL</name>
+        <t indent="0" pn="section-3.1-1">SMTPのメールトランザクションには3つのステップがあります。トランザクションは、送信者の識別情報を与えるMAILコマンドで始まります。続いて、受信者の情報を与える1つ以上のRCPTコマンドの並びが来ます。次に、DATAコマンドがメールデータを与えます。そして最後に、メールデータの終わりの指示がトランザクションを確定させます。</t>
+        <t indent="0" pn="section-3.1-2">手順の最初のステップはMAILコマンドです。&lt;reverse-path&gt;には送信元のメールボックスが入ります。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-3.1-3"><![CDATA[
+MAIL <SP> FROM:<reverse-path> <CRLF>
+]]></artwork>
+        <t indent="0" pn="section-3.1-4">このコマンドは、新しいメールトランザクションが始まることを受信側SMTPに伝え、受信者やメールデータを含むすべての状態テーブルとバッファーをリセットするよう伝えます。また、エラーの報告に使用できるreverse-pathを与えます。受け付けられた場合、受信側SMTPは250 OK応答を返します。</t>
+        <t indent="0" pn="section-3.1-5">&lt;reverse-path&gt;には、メールボックス以外のものも入ることがあります。&lt;reverse-path&gt;は、ホストと送信元メールボックスからなる逆方向のソースルーティングリストです。&lt;reverse-path&gt;の最初のホストは、このコマンドを送信しているホストであるべきです。</t>
+        <t indent="0" pn="section-3.1-6">手順の2番目のステップはRCPTコマンドです。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-3.1-7"><![CDATA[
+RCPT <SP> TO:<forward-path> <CRLF>
+]]></artwork>
+        <t indent="0" pn="section-3.1-8">このコマンドは、1人の受信者を識別するforward-pathを与えます。受け付けられた場合、受信側SMTPは250 OK応答を返し、そのforward-pathを保存します。受信者が不明な場合、受信側SMTPは550 Failure応答を返します。手順のこの2番目のステップは、何回でも繰り返すことができます。</t>
+        <t indent="0" pn="section-3.1-9">&lt;forward-path&gt;には、メールボックス以外のものも入ることがあります。&lt;forward-path&gt;は、ホストと宛先メールボックスからなるソースルーティングリストです。&lt;forward-path&gt;の最初のホストは、このコマンドを受信しているホストであるべきです。</t>
+        <t indent="0" pn="section-3.1-10">手順の3番目のステップはDATAコマンドです。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-3.1-11"><![CDATA[
+DATA <CRLF>
+]]></artwork>
+        <t indent="0" pn="section-3.1-12">受け付けられた場合、受信側SMTPは354 Intermediate応答を返し、それ以降のすべての行をメッセージテキストとみなします。テキストの終わりを受信して保存したら、受信側SMTPは250 OK応答を送信します。</t>
+        <t indent="0" pn="section-3.1-13">メールデータは伝送チャネル上で送られるので、コマンドと応答の対話を再開できるように、メールデータの終わりを示さなければなりません。SMTPは、ピリオドだけを含む行を送ることで、メールデータの終わりを示します。これがユーザーのテキストと干渉しないように、透過性の手順を使用します（セクション4.5.2を参照）。</t>
+        <t indent="0" pn="section-3.1-14">メールデータには、Date、Subject、To、Cc、Fromなどのメモのヘッダー項目<xref target="ref-2" format="default" sectionFormat="of" derivedContent="2"/>も含まれることに注意してください。</t>
+        <t indent="0" pn="section-3.1-15">メールデータの終わりの指示は、メールトランザクションを確定させ、保存してある受信者とメールデータを今すぐ処理するよう受信側SMTPに伝える役割も果たします。受け付けられた場合、受信側SMTPは250 OK応答を返します。DATAコマンドが失敗すべきなのは、メールトランザクションが不完全だった場合（たとえば受信者がいない場合）か、リソースが利用できない場合だけです。</t>
+        <t indent="0" pn="section-3.1-16">上記の手順は、メールトランザクションの一例です。これらのコマンドは、上で説明した順序でのみ使用しなければなりません。（下記の）例1は、メールトランザクションでのこれらのコマンドの使い方を示しています。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-3.1-17"><![CDATA[
+-------------------------------------------------------------
+
+               Example of the SMTP Procedure
+]]></artwork>
+        <t indent="0" pn="section-3.1-18">このSMTPの例は、ホストAlpha.ARPAのSmithが、ホストBeta.ARPAのJones、Green、Brownに送ったメールを示しています。ここでは、ホストAlphaがホストBetaに直接接続すると仮定しています。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-3.1-19"><![CDATA[
+S: MAIL FROM:<Smith@Alpha.ARPA>
+R: 250 OK
+
+S: RCPT TO:<Jones@Beta.ARPA>
+R: 250 OK
+
+S: RCPT TO:<Green@Beta.ARPA>
+R: 550 No such user here
+
+S: RCPT TO:<Brown@Beta.ARPA>
+R: 250 OK
+
+S: DATA
+R: 354 Start mail input; end with <CRLF>.<CRLF>
+S: Blah blah blah...
+S: ...etc. etc. etc.
+S: <CRLF>.<CRLF>
+R: 250 OK
+]]></artwork>
+        <t indent="0" pn="section-3.1-20">これで、メールはJonesとBrown宛てに受け付けられました。GreenはホストBetaにメールボックスを持っていませんでした。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-3.1-21"><![CDATA[
+                         Example 1
+
+-------------------------------------------------------------
+]]></artwork>
+      </section>
+      <section anchor="forwarding" numbered="true" removeInRFC="false" toc="include" pn="section-3.2">
+        <name slugifiedName="name-forwarding">転送</name>
+        <t indent="0" pn="section-3.2-1">&lt;forward-path&gt;の宛先情報が正しくないものの、受信側SMTPが正しい宛先を知っている場合があります。そのような場合には、送信側が正しい宛先に連絡できるように、次のいずれかの応答を使用すべきです。</t>
+        <dl newline="true" spacing="normal" indent="3" pn="section-3.2-2">
+          <dt pn="section-3.2-2.1">251 User not local; will forward to &lt;forward-path&gt;</dt>
+          <dd pn="section-3.2-2.2">
+            <t indent="0" pn="section-3.2-2.2.1">この応答は、ユーザーのメールボックスが別のホストにあることを受信側SMTPが知っていることを示し、今後使用すべき正しいforward-pathを示します。ホストとユーザーのどちらか、または両方が異なる場合があることに注意してください。受信側は、そのメッセージを配信する責任を引き受けます。</t>
+          </dd>
+          <dt pn="section-3.2-2.3">551 User not local; please try &lt;forward-path&gt;</dt>
+          <dd pn="section-3.2-2.4">
+            <t indent="0" pn="section-3.2-2.4.1">この応答は、ユーザーのメールボックスが別のホストにあることを受信側SMTPが知っていることを示し、使用すべき正しいforward-pathを示します。ホストとユーザーのどちらか、または両方が異なる場合があることに注意してください。受信側はこのユーザー宛てのメールの受け付けを拒否するので、送信側は、提供された情報に従ってメールの宛先を変更するか、発信元のユーザーにエラーレスポンスを返すかのどちらかをしなければなりません。</t>
+          </dd>
+        </dl>
+        <t indent="0" pn="section-3.2-3">例2は、これらのレスポンスの使い方を示しています。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-3.2-4"><![CDATA[
+-------------------------------------------------------------
+
+                   Example of Forwarding
+
+Either
+
+S: RCPT TO:<Postel@USC-ISI.ARPA>
+R: 251 User not local; will forward to <Postel@USC-ISIF.ARPA>
+
+Or
+
+S: RCPT TO:<Paul@USC-ISIB.ARPA>
+R: 551 User not local; please try <Mockapetris@USC-ISIF.ARPA>
+
+                         Example 2
+
+-------------------------------------------------------------
+]]></artwork>
+      </section>
+      <section anchor="verifying-and-expanding" numbered="true" removeInRFC="false" toc="include" pn="section-3.3">
+        <name slugifiedName="name-verifying-and-expanding">検証と展開</name>
+        <t indent="0" pn="section-3.3-1">SMTPは追加の機能として、ユーザー名を検証したり、メーリングリストを展開したりするコマンドを提供しています。これは、文字列を引数にとるVRFYコマンドとEXPNコマンドで行います。VRFYコマンドでは、文字列はユーザー名であり、レスポンスにはユーザーのフルネームを含めてもよく、ユーザーのメールボックスを含めなければなりません。EXPNコマンドでは、文字列はメーリングリストを識別し、複数行のレスポンスにはユーザーのフルネームを含めてもよく、メーリングリスト上のメールボックスを示さなければなりません。</t>
+        <t indent="0" pn="section-3.3-2">「ユーザー名」はあいまいな用語であり、意図的に使っています。ホストがVRFYコマンドまたはEXPNコマンドを実装する場合、少なくともローカルのメールボックスは「ユーザー名」として認識されなければなりません。ホストがほかの文字列を「ユーザー名」として認識することを選んでも、それは許されます。</t>
+        <t indent="0" pn="section-3.3-3">ホストによっては、メーリングリストと単一のメールボックスのエイリアスとの区別がややあいまいです。共通のデータ構造で両方の種類のエントリーを保持することがあり、メールボックスが1つだけのメーリングリストもありうるからです。メーリングリストを検証するリクエストを受けた場合、そのように宛てられたメッセージを受信したらリストの全員に配信されるのであれば、肯定的なレスポンスを返すことができます。そうでなければ、エラーを報告すべきです（たとえば&quot;550 That is a mailing list, not a user&quot;）。ユーザー名を展開するリクエストを受けた場合、名前を1つだけ含むリストを返すことで肯定的なレスポンスを作ることもできますし、エラーを報告することもできます（たとえば&quot;550 That is a user name, not a mailing list&quot;）。</t>
+        <t indent="0" pn="section-3.3-4">複数行の応答の場合（EXPNでは普通です）、応答の各行にはちょうど1つのメールボックスを指定することになっています。あいまいなリクエストの場合、たとえばSmithが2人いるときの&quot;VRFY Smith&quot;では、レスポンスは&quot;553 User ambiguous&quot;でなければなりません。</t>
+        <t indent="0" pn="section-3.3-5">ユーザー名を検証する場合は、例3に示すように単純です。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-3.3-6"><![CDATA[
+-------------------------------------------------------------
+
+              Example of Verifying a User Name
+
+   Either
+
+      S: VRFY Smith
+      R: 250 Fred Smith <Smith@USC-ISIF.ARPA>
+
+   Or
+
+      S: VRFY Smith
+      R: 251 User not local; will forward to <Smith@USC-ISIQ.ARPA>
+
+   Or
+
+      S: VRFY Jones
+      R: 550 String does not match anything.
+
+   Or
+
+      S: VRFY Jones
+      R: 551 User not local; please try <Jones@USC-ISIQ.ARPA>
+
+   Or
+
+      S: VRFY Gourzenkyinplatz
+      R: 553 User ambiguous.
+
+                         Example 3
+
+-------------------------------------------------------------
+]]></artwork>
+        <t indent="0" pn="section-3.3-7">メールボックスのリストを展開する場合は、例4に示すように複数行の応答が必要です。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-3.3-8"><![CDATA[
+-------------------------------------------------------------
+
+            Example of Expanding a Mailing List
+
+   Either
+
+      S: EXPN Example-People
+      R: 250-Jon Postel <Postel@USC-ISIF.ARPA>
+      R: 250-Fred Fonebone <Fonebone@USC-ISIQ.ARPA>
+      R: 250-Sam Q. Smith <SQSmith@USC-ISIQ.ARPA>
+      R: 250-Quincy Smith <@USC-ISIF.ARPA:Q-Smith@ISI-VAXA.ARPA>
+      R: 250-<joe@foo-unix.ARPA>
+      R: 250 <xyz@bar-unix.ARPA>
+
+   Or
+
+      S: EXPN Executive-Washroom-List
+      R: 550 Access Denied to You.
+
+                         Example 4
+
+-------------------------------------------------------------
+]]></artwork>
+        <t indent="0" pn="section-3.3-9">ユーザー名とメールボックスリストという概念の実装はさまざまなので、VRFYコマンドとEXPNコマンドの文字列の引数にこれ以上の制限を課すことはできません。システムによっては、EXPNコマンドの引数を、メーリングリストを含むファイルのファイル名にするのが適切な場合もありますが、やはりインターネットにはさまざまなファイルの命名規則があります。</t>
+        <t indent="0" pn="section-3.3-10">VRFYコマンドとEXPNコマンドは最小限の実装（セクション4.5.1）には含まれず、実装する場合でも中継をまたいで機能する必要はありません。</t>
+      </section>
+      <section anchor="sending-and-mailing" numbered="true" removeInRFC="false" toc="include" pn="section-3.4">
+        <name slugifiedName="name-sending-and-mailing">センディングとメーリング</name>
+        <t indent="0" pn="section-3.4-1">SMTPの主な目的は、ユーザーのメールボックスにメッセージを配信することです。一部のホストが提供するよく似たサービスとして、（ユーザーがホスト上でアクティブであれば）ユーザーの端末にメッセージを配信するものがあります。ユーザーのメールボックスへの配信を「メーリング（mailing）」、ユーザーの端末への配信を「センディング（sending）」と呼びます。多くのホストではセンディングの実装がメーリングの実装とほぼ同じなので、SMTPではこの2つの機能を組み合わせています。ただし、センディングのコマンドは、必須の最小限の実装（セクション4.5.1）には含まれません。ユーザーは、自分の端末へのメッセージの書き込みを制御できるべきです。ほとんどのホストでは、ユーザーがそのようなメッセージを受け入れるか拒否するかを選べます。</t>
+        <t indent="0" pn="section-3.4-2">センディングのオプションをサポートするために、次の3つのコマンドが定義されています。これらは、メールトランザクションでMAILコマンドの代わりに使用し、このトランザクションの特別な意味を受信側SMTPに伝えます。</t>
+        <dl newline="true" spacing="normal" indent="3" pn="section-3.4-3">
+          <dt pn="section-3.4-3.1">SEND &lt;SP&gt; FROM:&lt;reverse-path&gt; &lt;CRLF&gt;</dt>
+          <dd pn="section-3.4-3.2">
+            <t indent="0" pn="section-3.4-3.2.1">SENDコマンドは、メールデータをユーザーの端末に配信することを要求します。ユーザーがホスト上でアクティブでない（または端末メッセージを受け付けていない）場合、RCPTコマンドに対して450応答を返すことがあります。メッセージが端末に配信されれば、メールトランザクションは成功です。</t>
+          </dd>
+          <dt pn="section-3.4-3.3">SOML &lt;SP&gt; FROM:&lt;reverse-path&gt; &lt;CRLF&gt;</dt>
+          <dd pn="section-3.4-3.4">
+            <t indent="0" pn="section-3.4-3.4.1">Send Or MaiLコマンドは、ユーザーがホスト上でアクティブで（かつ端末メッセージを受け付けて）いれば、メールデータをユーザーの端末に配信することを要求します。ユーザーがアクティブでない（または端末メッセージを受け付けていない）場合、メールデータはユーザーのメールボックスに入れられます。メッセージが端末またはメールボックスのどちらかに配信されれば、メールトランザクションは成功です。</t>
+          </dd>
+          <dt pn="section-3.4-3.5">SAML &lt;SP&gt; FROM:&lt;reverse-path&gt; &lt;CRLF&gt;</dt>
+          <dd pn="section-3.4-3.6">
+            <t indent="0" pn="section-3.4-3.6.1">Send And MaiLコマンドは、ユーザーがホスト上でアクティブで（かつ端末メッセージを受け付けて）いれば、メールデータをユーザーの端末に配信することを要求します。いずれの場合でも、メールデータはユーザーのメールボックスに入れられます。メッセージがメールボックスに配信されれば、メールトランザクションは成功です。</t>
+          </dd>
+        </dl>
+        <t indent="0" pn="section-3.4-4">これらのコマンドには、MAILコマンドで使用するのと同じ応答コードを使用します。</t>
+      </section>
+      <section anchor="opening-and-closing" numbered="true" removeInRFC="false" toc="include" pn="section-3.5">
+        <name slugifiedName="name-opening-and-closing">開始と終了</name>
+        <t indent="0" pn="section-3.5-1">伝送チャネルを開くときには、ホストが相手だと思っているホストと通信していることを確かめるためのやりとりがあります。</t>
+        <t indent="0" pn="section-3.5-2">伝送チャネルの開始と終了には、次の2つのコマンドを使用します。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-3.5-3"><![CDATA[
+HELO <SP> <domain> <CRLF>
+
+QUIT <CRLF>
+]]></artwork>
+        <t indent="0" pn="section-3.5-4">HELOコマンドでは、コマンドを送信するホストが自分自身を識別します。このコマンドは、「こんにちは、私は&lt;domain&gt;です」と言っていると解釈できます。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-3.5-5"><![CDATA[
+-------------------------------------------------------------
+
+               Example of Connection Opening
+
+   R: 220 BBN-UNIX.ARPA Simple Mail Transfer Service Ready
+   S: HELO USC-ISIF.ARPA
+   R: 250 BBN-UNIX.ARPA
+
+                         Example 5
+
+-------------------------------------------------------------
+]]></artwork>
+        <artwork name="" type="" align="left" alt="" pn="section-3.5-6"><![CDATA[
+-------------------------------------------------------------
+
+               Example of Connection Closing
+
+   S: QUIT
+   R: 221 BBN-UNIX.ARPA Service closing transmission channel
+
+                         Example 6
+
+-------------------------------------------------------------
+]]></artwork>
+      </section>
+      <section anchor="relaying" numbered="true" removeInRFC="false" toc="include" pn="section-3.6">
+        <name slugifiedName="name-relaying">中継</name>
+        <t indent="0" pn="section-3.6-1">forward-pathは、&quot;@ONE,@TWO:JOE@THREE&quot;という形式のソースルートの場合があります。ここで、ONE、TWO、THREEはホストです。この形式は、アドレスと経路の区別を強調するために使われます。メールボックスは絶対的なアドレスであり、経路はそこへの行き方についての情報です。この2つの概念を混同すべきではありません。</t>
+        <t indent="0" pn="section-3.6-2">概念的には、メッセージがあるサーバーSMTPから別のサーバーSMTPへと中継されるにつれて、forward-pathの要素がreverse-pathに移されます。reverse-pathは逆方向のソースルート（つまり、メッセージの現在の位置からメッセージの発信者へのソースルート）です。サーバーSMTPがforward-pathから自分の識別子を削除してreverse-pathに挿入するときには、サーバーSMTPが環境ごとに異なる名前で知られている場合に備えて、メールが来た環境ではなく、送り出す先の環境で知られている名前を使用しなければなりません。</t>
+        <t indent="0" pn="section-3.6-3">メッセージがSMTPに到着したときに、forward-pathの最初の要素がそのSMTPの識別子でない場合、その要素はforward-pathから削除されず、メッセージの送り先となる次のSMTPを決めるのに使われます。いずれの場合でも、SMTPは自分の識別子をreverse-pathに追加します。</t>
+        <t indent="0" pn="section-3.6-4">ソースルーティングを使うと、受信側SMTPは、別のサーバーSMTPへ中継すべきメールを受信します。受信側SMTPは、ローカルのユーザー宛てのメールを受け付けたり拒否したりするのと同じように、メールを中継する仕事を受け付けることも拒否することもできます。受信側SMTPは、自分の識別子をforward-pathからreverse-pathの先頭に移すことで、コマンドの引数を変換します。それから受信側SMTPは送信側SMTPになり、forward-path上の次のSMTPへの伝送チャネルを確立して、そのSMTPにメールを送信します。</t>
+        <t indent="0" pn="section-3.6-5">reverse-pathの最初のホストはSMTPコマンドを送信しているホストであるべきで、forward-pathの最初のホストはSMTPコマンドを受信しているホストであるべきです。</t>
+        <t indent="0" pn="section-3.6-6">forward-pathとreverse-pathは、SMTPのコマンドと応答には現れますが、メッセージの中に現れるとは限らないことに注意してください。つまり、これらのパス、特にこの構文が、メッセージヘッダーの&quot;To:&quot;、&quot;From:&quot;、&quot;CC:&quot;などのフィールドに現れる必要はありません。</t>
+        <t indent="0" pn="section-3.6-7">サーバーSMTPがメールを中継する仕事を受け付けた後で、forward-pathが正しくないことや、何らかの理由でメールを配信できないことがわかった場合、サーバーSMTPは「配信不能メール」の通知メッセージを作成し、（reverse-pathで示される）配信不能メールの発信者に送らなければなりません。</t>
+        <t indent="0" pn="section-3.6-8">この通知メッセージは、このホストのサーバーSMTPからのものでなければなりません。もちろん、サーバーSMTPは、通知メッセージの問題について通知メッセージを送るべきではありません。エラー報告のループを防ぐ方法の1つは、通知メッセージのMAILコマンドで空のreverse-pathを指定することです。そのようなメッセージを中継するときには、reverse-pathを空のままにしてかまいません。空のreverse-pathを持つMAILコマンドは、次のようになります。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-3.6-9"><![CDATA[
+MAIL FROM:<>
+]]></artwork>
+        <t indent="0" pn="section-3.6-10">配信不能メールの通知メッセージを例7に示します。この通知は、ホストHOSTWのJOEが発信し、HOSTZへ中継するよう指示してHOSTX経由でHOSTYに送ったメッセージに対するものです。例に示しているのは、HOSTYとHOSTXの間のトランザクションで、これは通知メッセージを返送する最初のステップです。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-3.6-11"><![CDATA[
+-------------------------------------------------------------
+
+      Example Undeliverable Mail Notification Message
+
+   S: MAIL FROM:<>
+   R: 250 ok
+   S: RCPT TO:<@HOSTX.ARPA:JOE@HOSTW.ARPA>
+   R: 250 ok
+   S: DATA
+   R: 354 send the mail data, end with .
+   S: Date: 23 Oct 81 11:22:33
+   S: From: SMTP@HOSTY.ARPA
+   S: To: JOE@HOSTW.ARPA
+   S: Subject: Mail System Problem
+   S:
+   S:   Sorry JOE, your message to SAM@HOSTZ.ARPA lost.
+   S:   HOSTZ.ARPA said this:
+   S:    "550 No Such User"
+   S: .
+   R: 250 ok
+
+                         Example 7
+
+-------------------------------------------------------------
+]]></artwork>
+      </section>
+      <section anchor="domains" numbered="true" removeInRFC="false" toc="include" pn="section-3.7">
+        <name slugifiedName="name-domains">ドメイン</name>
+        <t indent="0" pn="section-3.7-1">ドメインは、ARPAインターネットのメールシステムに最近導入された概念です。ドメインを使うと、アドレス空間は、単純な文字列のホスト名からなるフラットなグローバル空間から、グローバルなアドレスの階層的に構造化された根付き木に変わります。ホスト名は、ドメインとホストの指示子に置き換えられます。これはピリオドで区切られたドメイン要素の文字列の並びで、ドメイン要素は最も具体的なものから最も一般的なものへの順に並ぶものとします。</t>
+        <t indent="0" pn="section-3.7-2">たとえば、&quot;USC-ISIF.ARPA&quot;、&quot;Fred.Cambridge.UK&quot;、&quot;PC7.LCS.MIT.ARPA&quot;は、ホストとドメインの識別子になりえます。</t>
+        <t indent="0" pn="section-3.7-3">SMTPでドメイン名を使うときには、常に正式名だけを使用します。ニックネームやエイリアスの使用は許されません。</t>
+      </section>
+      <section anchor="changing-roles" numbered="true" removeInRFC="false" toc="include" pn="section-3.8">
+        <name slugifiedName="name-changing-roles">役割の交代</name>
+        <t indent="0" pn="section-3.8-1">TURNコマンドを使って、伝送チャネル上で通信している2つのプログラムの役割を逆にすることができます。</t>
+        <t indent="0" pn="section-3.8-2">プログラムAが現在送信側SMTPであり、TURNコマンドを送信してok応答（250）を受信した場合、プログラムAは受信側SMTPになります。</t>
+        <t indent="0" pn="section-3.8-3">プログラムBが現在受信側SMTPであり、TURNコマンドを受信してok応答（250）を送信した場合、プログラムBは送信側SMTPになります。</t>
+        <t indent="0" pn="section-3.8-4">役割の交代を拒否するには、受信側は502応答を送信します。</t>
+        <t indent="0" pn="section-3.8-5">このコマンドは省略可能であることに注意してください。伝送チャネルがTCPである状況では、通常は使われないでしょう。しかし、伝送チャネルを確立するコストが高い場合には、このコマンドは非常に役に立つことがあります。たとえば、このコマンドは、公衆交換電話網を伝送チャネルとして使うメール交換をサポートするのに役立つことがあり、一部のホストがメール交換のためにほかのホストをポーリングする場合には特に役立ちます。</t>
+      </section>
+    </section>
+    <section anchor="the-smtp-specifications" numbered="true" removeInRFC="false" toc="include" pn="section-4">
+      <name slugifiedName="name-the-smtp-specifications">SMTPの仕様</name>
+      <section anchor="smtp-commands" numbered="true" removeInRFC="false" toc="include" pn="section-4.1">
+        <name slugifiedName="name-smtp-commands">SMTPコマンド</name>
+        <section anchor="command-semantics" numbered="true" removeInRFC="false" toc="include" pn="section-4.1.1">
+          <name slugifiedName="name-command-semantics">コマンドの意味</name>
+          <t indent="0" pn="section-4.1.1-1">SMTPコマンドは、ユーザーが要求するメール転送やメールシステムの機能を定義します。SMTPコマンドは、&lt;CRLF&gt;で終わる文字列です。コマンドコード自体はアルファベットの文字で、パラメーターが続く場合は&lt;SP&gt;で、そうでない場合は&lt;CRLF&gt;で終わります。メールボックスの構文は、受信側サイトの規約に従わなければなりません。SMTPコマンドについては以下で説明します。SMTP応答については、セクション4.2で説明します。</t>
+          <t indent="0" pn="section-4.1.1-2">メールトランザクションには、さまざまなコマンドの引数として伝えられる、いくつかのデータオブジェクトが関わります。reverse-pathはMAILコマンドの引数であり、forward-pathはRCPTコマンドの引数であり、メールデータはDATAコマンドの引数です。これらの引数、つまりデータオブジェクトは伝送されなければならず、トランザクションを完了させるメールデータの終わりの指示によって確定が伝えられるまで、保留して保持されなければなりません。このためのモデルは、データオブジェクトの種類ごとに別々のバッファーを用意するというものです。つまり、reverse-pathバッファー、forward-pathバッファー、メールデータバッファーがあります。特定のコマンドによって、特定のバッファーに情報が追加されたり、1つ以上のバッファーがクリアされたりします。</t>
+          <dl newline="true" spacing="normal" indent="3" pn="section-4.1.1-3">
+            <dt pn="section-4.1.1-3.1">HELLO (HELO)</dt>
+            <dd pn="section-4.1.1-3.2">
+              <t indent="0" pn="section-4.1.1-3.2.1">このコマンドは、受信側SMTPに対して送信側SMTPを識別するために使用します。引数フィールドには、送信側SMTPのホスト名が入ります。</t>
+              <t indent="0" pn="section-4.1.1-3.2.2">受信側SMTPは、接続時の挨拶の応答と、このコマンドに対するレスポンスの中で、送信側SMTPに対して自分自身を識別します。</t>
+              <t indent="0" pn="section-4.1.1-3.2.3">このコマンドと、それに対するOK応答によって、送信側SMTPと受信側SMTPの両方が初期状態にあること、つまり進行中のトランザクションがなく、すべての状態テーブルとバッファーがクリアされていることが確認されます。</t>
+            </dd>
+            <dt pn="section-4.1.1-3.3">MAIL (MAIL)</dt>
+            <dd pn="section-4.1.1-3.4">
+              <t indent="0" pn="section-4.1.1-3.4.1">このコマンドは、メールデータを1つ以上のメールボックスに配信するメールトランザクションを開始するために使用します。引数フィールドにはreverse-pathが入ります。</t>
+              <t indent="0" pn="section-4.1.1-3.4.2">reverse-pathは、省略可能なホストのリストと、送信者のメールボックスからなります。ホストのリストがある場合、それは「逆方向の」ソースルートであり、メールがリスト上の各ホストを経由して中継されたことを示します（リストの最初のホストが最も最近の中継です）。このリストは、不着通知を送信者に返すためのソースルートとして使用されます。各中継ホストは、自分自身をリストの先頭に追加するときに、（両者が異なる場合は）メールが来たIPCEではなく、メールを中継する先のIPCEで知られている自分の名前を使用しなければなりません。ある種のエラー報告メッセージ（たとえば配信不能メールの通知）では、reverse-pathが空になることがあります（例7を参照）。</t>
+              <t indent="0" pn="section-4.1.1-3.4.3">このコマンドは、reverse-pathバッファー、forward-pathバッファー、メールデータバッファーをクリアし、このコマンドのreverse-path情報をreverse-pathバッファーに挿入します。</t>
+            </dd>
+            <dt pn="section-4.1.1-3.5">RECIPIENT (RCPT)</dt>
+            <dd pn="section-4.1.1-3.6">
+              <t indent="0" pn="section-4.1.1-3.6.1">このコマンドは、メールデータの個々の受信者を識別するために使用します。複数の受信者は、このコマンドを複数回使うことで指定します。</t>
+              <t indent="0" pn="section-4.1.1-3.6.2">forward-pathは、省略可能なホストのリストと、必須の宛先メールボックスからなります。ホストのリストがある場合、それはソースルートであり、メールをリスト上の次のホストに中継しなければならないことを示します。受信側SMTPが中継機能を実装していない場合は、不明なローカルユーザーの場合と同じ応答（550）を使用してかまいません。</t>
+              <t indent="0" pn="section-4.1.1-3.6.3">メールを中継するとき、中継ホストは、自分自身をforward-pathの先頭から取り除き、reverse-pathの先頭に置かなければなりません。メールが最終的な宛先に到達したとき（forward-pathに宛先メールボックスだけが含まれているとき）、受信側SMTPは、自ホストのメールの規約に従ってメールを宛先メールボックスに入れます。</t>
+              <t indent="0" pn="section-4.1.1-3.6.4">たとえば、中継ホストAで次の引数とともに受信したメールは、</t>
+              <artwork name="" type="" align="left" alt="" pn="section-4.1.1-3.6.5"><![CDATA[
+FROM:<USERX@HOSTY.ARPA>
+TO:<@HOSTA.ARPA,@HOSTB.ARPA:USERC@HOSTD.ARPA>
+]]></artwork>
+              <t indent="0" pn="section-4.1.1-3.6.6">次の引数とともにホストBへ中継されます。</t>
+              <artwork name="" type="" align="left" alt="" pn="section-4.1.1-3.6.7"><![CDATA[
+FROM:<@HOSTA.ARPA:USERX@HOSTY.ARPA>
+TO:<@HOSTB.ARPA:USERC@HOSTD.ARPA>.
+]]></artwork>
+              <t indent="0" pn="section-4.1.1-3.6.8">このコマンドによって、forward-pathの引数がforward-pathバッファーに追加されます。</t>
+            </dd>
+            <dt pn="section-4.1.1-3.7">DATA (DATA)</dt>
+            <dd pn="section-4.1.1-3.8">
+              <t indent="0" pn="section-4.1.1-3.8.1">受信側は、このコマンドに続く行を、送信側からのメールデータとして扱います。このコマンドによって、このコマンドからのメールデータがメールデータバッファーに追加されます。メールデータには、128個のASCII文字コードのどれが含まれていてもかまいません。</t>
+              <t indent="0" pn="section-4.1.1-3.8.2">メールデータは、ピリオドだけを含む行、つまり文字の並び&quot;&lt;CRLF&gt;.&lt;CRLF&gt;&quot;で終わります（透過性に関するセクション4.5.2を参照）。これがメールデータの終わりの指示です。</t>
+              <t indent="0" pn="section-4.1.1-3.8.3">メールデータの終わりの指示を受けると、受信側は保存されたメールトランザクションの情報をただちに処理しなければなりません。この処理では、reverse-pathバッファー、forward-pathバッファー、メールデータバッファーの情報を消費し、このコマンドの完了時にこれらのバッファーはクリアされます。処理が成功した場合、受信側はOK応答を送信しなければなりません。処理が完全に失敗した場合、受信側は失敗応答を送信しなければなりません。</t>
+              <t indent="0" pn="section-4.1.1-3.8.4">受信側SMTPは、中継のためであれ最終配信のためであれ、メッセージを受け付けたときには、メールデータの先頭にタイムスタンプ行を挿入します。タイムスタンプ行は、メッセージを送信したホストの識別情報、メッセージを受信した（そしてこのタイムスタンプを挿入している）ホストの識別情報、およびメッセージを受信した日時を示します。中継されたメッセージには、複数のタイムスタンプ行があることになります。</t>
+              <t indent="0" pn="section-4.1.1-3.8.5">受信側SMTPは、メッセージの「最終配信」を行うときに、メールデータの先頭にリターンパス行を挿入します。リターンパス行は、MAILコマンドの&lt;reverse-path&gt;の情報を保持します。ここでいう最終配信とは、メッセージがSMTPの世界を離れることを意味します。通常これは、メッセージが宛先のユーザーに配信されたことを意味しますが、場合によっては、別のメールシステムによってさらに処理され、伝送されることもあります。</t>
+              <t indent="0" pn="section-4.1.1-3.8.6">リターンパスのメールボックスが実際の送信者のメールボックスと異なることもありえます。たとえば、エラーレスポンスをメッセージの送信者ではなく、エラー処理専用のメールボックスに配信する場合です。</t>
+              <t indent="0" pn="section-4.1.1-3.8.7">前の2つの段落から、最終的なメールデータは、リターンパス行で始まり、その後に1つ以上のタイムスタンプ行が続くことになります。これらの行の後には、メールデータのヘッダーと本文<xref target="ref-2" format="default" sectionFormat="of" derivedContent="2"/>が続きます。例8を参照してください。</t>
+              <t indent="0" pn="section-4.1.1-3.8.8">メールデータの終わりの指示に続く処理が部分的に成功した場合のレスポンスと、必要なその後の動作については、特に触れておく必要があります。これは、受信側SMTPが複数の受信者とメールデータを受け付けた後で、メールデータを一部の受信者には正常に配信できるものの、ほかの受信者には（たとえばメールボックスの領域割り当ての問題のために）配信できないとわかった場合に起こりえます。そのような状況では、DATAコマンドに対するレスポンスはOK応答でなければなりません。しかし、受信側SMTPは「配信不能メール」の通知メッセージを作成し、メッセージの発信者に送らなければなりません。メッセージを受け取れなかったすべての受信者を列挙した単一の通知か、受け取れなかった受信者ごとの個別の通知メッセージのどちらかを送らなければなりません（例7を参照）。配信不能メールの通知メッセージは、（SEND、SOML、SAMLコマンドの処理の結果として生じたものであっても）すべてMAILコマンドを使って送られます。</t>
+              <artwork name="" type="" align="left" alt="" pn="section-4.1.1-3.8.9"><![CDATA[
+-------------------------------------------------------------
+
+       Example of Return Path and Received Time Stamps
+
+ Return-Path: <@GHI.ARPA,@DEF.ARPA,@ABC.ARPA:JOE@ABC.ARPA>
+ Received: from GHI.ARPA by JKL.ARPA ; 27 Oct 81 15:27:39 PST
+ Received: from DEF.ARPA by GHI.ARPA ; 27 Oct 81 15:15:13 PST
+ Received: from ABC.ARPA by DEF.ARPA ; 27 Oct 81 15:01:59 PST
+ Date: 27 Oct 81 15:01:01 PST
+ From: JOE@ABC.ARPA
+ Subject: Improved Mailing System Installed
+ To: SAM@JKL.ARPA
+
+ This is to inform you that ...
+
+                          Example 8
+
+-------------------------------------------------------------
+]]></artwork>
+            </dd>
+            <dt pn="section-4.1.1-3.9">SEND (SEND)</dt>
+            <dd pn="section-4.1.1-3.10">
+              <t indent="0" pn="section-4.1.1-3.10.1">このコマンドは、メールデータを1つ以上の端末に配信するメールトランザクションを開始するために使用します。引数フィールドにはreverse-pathが入ります。このコマンドは、メッセージが端末に配信されれば成功です。</t>
+              <t indent="0" pn="section-4.1.1-3.10.2">reverse-pathは、省略可能なホストのリストと、送信者のメールボックスからなります。ホストのリストがある場合、それは「逆方向の」ソースルートであり、メールがリスト上の各ホストを経由して中継されたことを示します（リストの最初のホストが最も最近の中継です）。このリストは、不着通知を送信者に返すためのソースルートとして使用されます。各中継ホストは、自分自身をリストの先頭に追加するときに、（両者が異なる場合は）メールが来たIPCEではなく、メールを中継する先のIPCEで知られている自分の名前を使用しなければなりません。</t>
+              <t indent="0" pn="section-4.1.1-3.10.3">このコマンドは、reverse-pathバッファー、forward-pathバッファー、メールデータバッファーをクリアし、このコマンドのreverse-path情報をreverse-pathバッファーに挿入します。</t>
+            </dd>
+            <dt pn="section-4.1.1-3.11">SEND OR MAIL (SOML)</dt>
+            <dd pn="section-4.1.1-3.12">
+              <t indent="0" pn="section-4.1.1-3.12.1">このコマンドは、メールデータを1つ以上の端末またはメールボックスに配信するメールトランザクションを開始するために使用します。メールデータは、受信者ごとに、受信者がホスト上でアクティブで（かつ端末メッセージを受け付けて）いれば受信者の端末に、そうでなければ受信者のメールボックスに配信されます。引数フィールドにはreverse-pathが入ります。このコマンドは、メッセージが端末またはメールボックスに配信されれば成功です。</t>
+              <t indent="0" pn="section-4.1.1-3.12.2">reverse-pathは、省略可能なホストのリストと、送信者のメールボックスからなります。ホストのリストがある場合、それは「逆方向の」ソースルートであり、メールがリスト上の各ホストを経由して中継されたことを示します（リストの最初のホストが最も最近の中継です）。このリストは、不着通知を送信者に返すためのソースルートとして使用されます。各中継ホストは、自分自身をリストの先頭に追加するときに、（両者が異なる場合は）メールが来たIPCEではなく、メールを中継する先のIPCEで知られている自分の名前を使用しなければなりません。</t>
+              <t indent="0" pn="section-4.1.1-3.12.3">このコマンドは、reverse-pathバッファー、forward-pathバッファー、メールデータバッファーをクリアし、このコマンドのreverse-path情報をreverse-pathバッファーに挿入します。</t>
+            </dd>
+            <dt pn="section-4.1.1-3.13">SEND AND MAIL (SAML)</dt>
+            <dd pn="section-4.1.1-3.14">
+              <t indent="0" pn="section-4.1.1-3.14.1">このコマンドは、メールデータを1つ以上の端末とメールボックスに配信するメールトランザクションを開始するために使用します。メールデータは、受信者ごとに、受信者がホスト上でアクティブで（かつ端末メッセージを受け付けて）いれば受信者の端末に配信され、すべての受信者について受信者のメールボックスに配信されます。引数フィールドにはreverse-pathが入ります。このコマンドは、メッセージがメールボックスに配信されれば成功です。</t>
+              <t indent="0" pn="section-4.1.1-3.14.2">reverse-pathは、省略可能なホストのリストと、送信者のメールボックスからなります。ホストのリストがある場合、それは「逆方向の」ソースルートであり、メールがリスト上の各ホストを経由して中継されたことを示します（リストの最初のホストが最も最近の中継です）。このリストは、不着通知を送信者に返すためのソースルートとして使用されます。各中継ホストは、自分自身をリストの先頭に追加するときに、（両者が異なる場合は）メールが来たIPCEではなく、メールを中継する先のIPCEで知られている自分の名前を使用しなければなりません。</t>
+              <t indent="0" pn="section-4.1.1-3.14.3">このコマンドは、reverse-pathバッファー、forward-pathバッファー、メールデータバッファーをクリアし、このコマンドのreverse-path情報をreverse-pathバッファーに挿入します。</t>
+            </dd>
+            <dt pn="section-4.1.1-3.15">RESET (RSET)</dt>
+            <dd pn="section-4.1.1-3.16">
+              <t indent="0" pn="section-4.1.1-3.16.1">このコマンドは、現在のメールトランザクションを中止することを指定します。保存されている送信者、受信者、メールデータはすべて破棄しなければならず、すべてのバッファーと状態テーブルをクリアしなければなりません。受信側はOK応答を送信しなければなりません。</t>
+            </dd>
+            <dt pn="section-4.1.1-3.17">VERIFY (VRFY)</dt>
+            <dd pn="section-4.1.1-3.18">
+              <t indent="0" pn="section-4.1.1-3.18.1">このコマンドは、引数がユーザーを識別するものであることを確認するよう受信側に求めます。それがユーザー名であれば、ユーザーの（わかっていれば）フルネームと、完全に指定されたメールボックスが返されます。</t>
+              <t indent="0" pn="section-4.1.1-3.18.2">このコマンドは、reverse-pathバッファー、forward-pathバッファー、メールデータバッファーのいずれにも影響を与えません。</t>
+            </dd>
+            <dt pn="section-4.1.1-3.19">EXPAND (EXPN)</dt>
+            <dd pn="section-4.1.1-3.20">
+              <t indent="0" pn="section-4.1.1-3.20.1">このコマンドは、引数がメーリングリストを識別するものであることを確認し、そうであればそのリストのメンバーを返すよう受信側に求めます。ユーザーの（わかっていれば）フルネームと、完全に指定されたメールボックスが、複数行の応答で返されます。</t>
+              <t indent="0" pn="section-4.1.1-3.20.2">このコマンドは、reverse-pathバッファー、forward-pathバッファー、メールデータバッファーのいずれにも影響を与えません。</t>
+            </dd>
+            <dt pn="section-4.1.1-3.21">HELP (HELP)</dt>
+            <dd pn="section-4.1.1-3.22">
+              <t indent="0" pn="section-4.1.1-3.22.1">このコマンドによって、受信側はHELPコマンドの送信者に役に立つ情報を送ります。このコマンドは引数（たとえば任意のコマンド名）をとることができ、より具体的な情報をレスポンスとして返すことができます。</t>
+              <t indent="0" pn="section-4.1.1-3.22.2">このコマンドは、reverse-pathバッファー、forward-pathバッファー、メールデータバッファーのいずれにも影響を与えません。</t>
+            </dd>
+            <dt pn="section-4.1.1-3.23">NOOP (NOOP)</dt>
+            <dd pn="section-4.1.1-3.24">
+              <t indent="0" pn="section-4.1.1-3.24.1">このコマンドは、パラメーターや以前に入力されたコマンドに影響を与えません。受信側がOK応答を送信すること以外の動作を指定しません。</t>
+              <t indent="0" pn="section-4.1.1-3.24.2">このコマンドは、reverse-pathバッファー、forward-pathバッファー、メールデータバッファーのいずれにも影響を与えません。</t>
+            </dd>
+            <dt pn="section-4.1.1-3.25">QUIT (QUIT)</dt>
+            <dd pn="section-4.1.1-3.26">
+              <t indent="0" pn="section-4.1.1-3.26.1">このコマンドは、受信側がOK応答を送信してから、伝送チャネルを閉じなければならないことを指定します。</t>
+              <t indent="0" pn="section-4.1.1-3.26.2">受信側は、QUITコマンドを受信してそれに応答するまでは、（エラーがあった場合でも）伝送チャネルを閉じるべきではありません。送信側は、QUITコマンドを送信してその応答を受信するまでは、（以前のコマンドに対してエラーレスポンスがあった場合でも）伝送チャネルを閉じるべきではありません。接続が途中で閉じられた場合、受信側はRSETコマンドを受信したかのようにふるまい（保留中のトランザクションはすべて取り消しますが、以前に完了したトランザクションは元に戻しません）、送信側は、進行中のコマンドまたはトランザクションが一時的なエラー（4xx）を受け取ったかのようにふるまうべきです。</t>
+            </dd>
+            <dt pn="section-4.1.1-3.27">TURN (TURN)</dt>
+            <dd pn="section-4.1.1-3.28">
+              <t indent="0" pn="section-4.1.1-3.28.1">このコマンドは、受信側が、(1) OK応答を送信してから送信側SMTPの役割を引き受けるか、(2) 拒否応答を送信して受信側SMTPの役割を維持するかのどちらかをしなければならないことを指定します。</t>
+              <t indent="0" pn="section-4.1.1-3.28.2">プログラムAが現在送信側SMTPであり、TURNコマンドを送信してOK応答（250）を受信した場合、プログラムAは受信側SMTPになります。プログラムAはその後、伝送チャネルが開いたばかりであるかのような初期状態になり、220のサービス準備完了の挨拶を送信します。</t>
+              <t indent="0" pn="section-4.1.1-3.28.3">プログラムBが現在受信側SMTPであり、TURNコマンドを受信してOK応答（250）を送信した場合、プログラムBは送信側SMTPになります。プログラムBはその後、伝送チャネルが開いたばかりであるかのような初期状態になり、220のサービス準備完了の挨拶を受信するのを待ちます。</t>
+              <t indent="0" pn="section-4.1.1-3.28.4">役割の交代を拒否するには、受信側は502応答を送信します。</t>
+            </dd>
+          </dl>
+          <t indent="0" pn="section-4.1.1-4">これらのコマンドを使用できる順序には制限があります。</t>
+          <t indent="0" pn="section-4.1.1-5">セッションの最初のコマンドはHELOコマンドでなければなりません。HELOコマンドは、セッションの後のほうで使用してもかまいません。HELOコマンドの引数が受け入れられない場合、501失敗応答を返さなければならず、受信側SMTPは同じ状態にとどまらなければなりません。</t>
+          <t indent="0" pn="section-4.1.1-6">NOOP、HELP、EXPN、VRFYの各コマンドは、セッション中のいつでも使用できます。</t>
+          <t indent="0" pn="section-4.1.1-7">MAIL、SEND、SOML、SAMLの各コマンドは、メールトランザクションを開始します。いったん開始されたメールトランザクションは、トランザクションを開始するコマンドの1つ、1つ以上のRCPTコマンド、DATAコマンドをこの順序で並べたものからなります。メールトランザクションはRSETコマンドで中止できます。1つのセッションには0個以上のトランザクションがあってかまいません。</t>
+          <t indent="0" pn="section-4.1.1-8">トランザクションを開始するコマンドの引数が受け入れられない場合、501失敗応答を返さなければならず、受信側SMTPは同じ状態にとどまらなければなりません。トランザクション内のコマンドの順序が正しくない場合、503失敗応答を返さなければならず、受信側SMTPは同じ状態にとどまらなければなりません。</t>
+          <t indent="0" pn="section-4.1.1-9">セッションの最後のコマンドはQUITコマンドでなければなりません。QUITコマンドは、セッション中のほかのときに使用することはできません。</t>
+        </section>
+        <section anchor="command-syntax" numbered="true" removeInRFC="false" toc="include" pn="section-4.1.2">
+          <name slugifiedName="name-command-syntax">コマンドの構文</name>
+          <t indent="0" pn="section-4.1.2-1">コマンドは、コマンドコードとそれに続く引数フィールドからなります。コマンドコードは4文字のアルファベットです。アルファベットの大文字と小文字は同一に扱うことになっています。したがって、次のどれもmailコマンドを表すことができます。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-4.1.2-2"><![CDATA[
+MAIL    Mail    mail    MaIl    mAIl
+]]></artwork>
+          <t indent="0" pn="section-4.1.2-3">これは、forward-pathの&quot;TO&quot;や&quot;to&quot;のように、パラメーターの値を表す記号にも当てはまります。コマンドコードと引数フィールドは、1つ以上の空白で区切られます。ただし、reverse-pathとforward-pathの引数の中では、大文字と小文字の区別が重要です。特に、ホストによっては、ユーザー&quot;smith&quot;とユーザー&quot;Smith&quot;は別のユーザーです。</t>
+          <t indent="0" pn="section-4.1.2-4">引数フィールドは、文字の並び&lt;CRLF&gt;で終わる可変長の文字列からなります。受信側は、この並びを受信するまでは何も動作しないことになっています。</t>
+          <t indent="0" pn="section-4.1.2-5">角括弧は、省略可能な引数フィールドを表します。そのオプションが選ばれなかった場合は、適切なデフォルトが暗黙に指定されます。</t>
+          <t indent="0" pn="section-4.1.2-6">SMTPコマンドは次のとおりです。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-4.1.2-7"><![CDATA[
+HELO <SP> <domain> <CRLF>
+
+MAIL <SP> FROM:<reverse-path> <CRLF>
+
+RCPT <SP> TO:<forward-path> <CRLF>
+
+DATA <CRLF>
+
+RSET <CRLF>
+
+SEND <SP> FROM:<reverse-path> <CRLF>
+
+SOML <SP> FROM:<reverse-path> <CRLF>
+
+SAML <SP> FROM:<reverse-path> <CRLF>
+
+VRFY <SP> <string> <CRLF>
+
+EXPN <SP> <string> <CRLF>
+
+HELP [<SP> <string>] <CRLF>
+
+NOOP <CRLF>
+
+QUIT <CRLF>
+
+TURN <CRLF>
+]]></artwork>
+          <t indent="0" pn="section-4.1.2-8">上記の引数フィールドの構文を（該当する場合はBNF記法を使って）以下に示します。&quot;...&quot;という記法は、フィールドが1回以上繰り返されてもよいことを示します。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-4.1.2-9"><![CDATA[
+<reverse-path> ::= <path>
+
+<forward-path> ::= <path>
+
+<path> ::= "<" [ <a-d-l> ":" ] <mailbox> ">"
+
+<a-d-l> ::= <at-domain> | <at-domain> "," <a-d-l>
+
+<at-domain> ::= "@" <domain>
+
+<domain> ::=  <element> | <element> "." <domain>
+
+<element> ::= <name> | "#" <number> | "[" <dotnum> "]"
+
+<mailbox> ::= <local-part> "@" <domain>
+
+<local-part> ::= <dot-string> | <quoted-string>
+
+<name> ::= <a> <ldh-str> <let-dig>
+
+<ldh-str> ::= <let-dig-hyp> | <let-dig-hyp> <ldh-str>
+
+<let-dig> ::= <a> | <d>
+
+<let-dig-hyp> ::= <a> | <d> | "-"
+
+<dot-string> ::= <string> | <string> "." <dot-string>
+
+<string> ::= <char> | <char> <string>
+
+<quoted-string> ::=  """ <qtext> """
+
+<qtext> ::=  "\" <x> | "\" <x> <qtext> | <q> | <q> <qtext>
+
+<char> ::= <c> | "\" <x>
+
+<dotnum> ::= <snum> "." <snum> "." <snum> "." <snum>
+
+<number> ::= <d> | <d> <number>
+
+<CRLF> ::= <CR> <LF>
+<CR> ::= the carriage return character (ASCII code 13)
+
+<LF> ::= the line feed character (ASCII code 10)
+
+<SP> ::= the space character (ASCII code 32)
+
+<snum> ::= one, two, or three digits representing a decimal
+          integer value in the range 0 through 255
+
+<a> ::= any one of the 52 alphabetic characters A through Z
+          in upper case and a through z in lower case
+
+<c> ::= any one of the 128 ASCII characters, but not any
+          <special> or <SP>
+
+<d> ::= any one of the ten digits 0 through 9
+
+<q> ::= any one of the 128 ASCII characters except <CR>,
+          <LF>, quote ("), or backslash (\)
+
+<x> ::= any one of the 128 ASCII characters (no exceptions)
+
+<special> ::= "<" | ">" | "(" | ")" | "[" | "]" | "\" | "."
+          | "," | ";" | ":" | "@"  """ | the control
+          characters (ASCII codes 0 through 31 inclusive and
+          127)
+]]></artwork>
+          <t indent="0" pn="section-4.1.2-10">バックスラッシュ&quot;\&quot;は引用文字であり、次の文字を（通常の解釈ではなく）文字どおりに使用することを示すのに使われることに注意してください。たとえば、&quot;Joe\,Smith&quot;を使って、4文字目がコンマである9文字の単一のユーザーフィールドを示すことができます。</t>
+          <t indent="0" pn="section-4.1.2-11">ホストは一般に、各ホストでアドレスに変換される名前で知られています。ドメインの名前要素は正式名であり、ニックネームやエイリアスの使用は許されないことに注意してください。</t>
+          <t indent="0" pn="section-4.1.2-12">ホストが変換機能に知られておらず、通信が妨げられることもあります。この障壁を回避するために、ホストの「名前」として2つの数値形式も許されています。1つ目の形式は、ポンド記号&quot;#&quot;を前に付けた10進整数で、その数値がホストのアドレスであることを示します。もう1つの形式は、ドットで区切られ、角括弧で囲まれた4つの小さな10進整数で（たとえば&quot;[123.255.37.2]&quot;）、4つの8ビットのフィールドからなる32ビットのARPAインターネットアドレスを示します。</t>
+          <t indent="0" pn="section-4.1.2-13">タイムスタンプ行とリターンパス行は、形式的には次のように定義されます。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-4.1.2-14"><![CDATA[
+<return-path-line> ::= "Return-Path:" <SP><reverse-path><CRLF>
+
+<time-stamp-line> ::= "Received:" <SP> <stamp> <CRLF>
+
+   <stamp> ::= <from-domain> <by-domain> <opt-info> ";"
+             <daytime>
+
+   <from-domain> ::= "FROM" <SP> <domain> <SP>
+
+   <by-domain> ::= "BY" <SP> <domain> <SP>
+
+   <opt-info> ::= [<via>] [<with>] [<id>] [<for>]
+
+   <via> ::= "VIA" <SP> <link> <SP>
+
+   <with> ::= "WITH" <SP> <protocol> <SP>
+
+   <id> ::= "ID" <SP> <string> <SP>
+
+   <for> ::= "FOR" <SP> <path> <SP>
+
+   <link> ::= The standard names for links are registered with
+             the Network Information Center.
+
+   <protocol> ::= The standard names for protocols are
+             registered with the Network Information Center.
+
+   <daytime> ::= <SP> <date> <SP> <time>
+
+   <date> ::= <dd> <SP> <mon> <SP> <yy>
+
+   <time> ::= <hh> ":" <mm> ":" <ss> <SP> <zone>
+
+   <dd> ::= the one or two decimal integer day of the month in
+             the range 1 to 31.
+
+   <mon> ::= "JAN" | "FEB" | "MAR" | "APR" | "MAY" | "JUN" |
+             "JUL" | "AUG" | "SEP" | "OCT" | "NOV" | "DEC"
+
+   <yy> ::= the two decimal integer year of the century in the
+             range 00 to 99.
+   <hh> ::= the two decimal integer hour of the day in the
+             range 00 to 24.
+
+   <mm> ::= the two decimal integer minute of the hour in the
+             range 00 to 59.
+
+   <ss> ::= the two decimal integer second of the minute in the
+             range 00 to 59.
+
+   <zone> ::= "UT" for Universal Time (the default) or other
+             time zone designator (as in [2]).
+]]></artwork>
+          <artwork name="" type="" align="left" alt="" pn="section-4.1.2-15"><![CDATA[
+-------------------------------------------------------------
+
+                     Return Path Example
+
+    Return-Path: <@CHARLIE.ARPA,@BAKER.ARPA:JOE@ABLE.ARPA>
+
+                          Example 9
+
+-------------------------------------------------------------
+
+-------------------------------------------------------------
+
+                   Time Stamp Line Example
+
+ Received: FROM ABC.ARPA BY XYZ.ARPA ; 22 OCT 81 09:23:59 PDT
+
+    Received: from ABC.ARPA by XYZ.ARPA via TELENET with X25
+              id M12345 for Smith@PDQ.ARPA ; 22 OCT 81 09:23:59 PDT
+
+                          Example 10
+
+ -------------------------------------------------------------
+]]></artwork>
+        </section>
+      </section>
+      <section anchor="smtp-replies" numbered="true" removeInRFC="false" toc="include" pn="section-4.2">
+        <name slugifiedName="name-smtp-replies">SMTP応答</name>
+        <t indent="0" pn="section-4.2-1">SMTPコマンドに対する応答は、メール転送の過程でリクエストと動作の同期を確実にし、送信側SMTPが受信側SMTPの状態を常に把握していることを保証するように考案されています。すべてのコマンドは、ちょうど1つの応答を生成しなければなりません。</t>
+        <t indent="0" pn="section-4.2-2">コマンドと応答の並びの詳細は、順序付けに関するセクション5.3と、セクション5.4の状態図で明示しています。</t>
+        <t indent="0" pn="section-4.2-3">SMTP応答は、3桁の数字（3文字の英数字として伝送されます）と、それに続くテキストからなります。数字は、次にどの状態に入るかを決めるためにオートマトンが使うことを意図しています。テキストは人間のユーザー向けです。3桁の数字には十分な情報が符号化されているので、送信側SMTPはテキストを調べる必要がなく、必要に応じてテキストを破棄するか、ユーザーに渡すかすればよいようにすることを意図しています。特に、テキストは受信側や文脈に依存することがあるので、応答コードごとにさまざまなテキストがありうるでしょう。応答コードの理論についての議論は付録Eにあります。形式的には、応答は、3桁のコード、&lt;SP&gt;、1行のテキスト、&lt;CRLF&gt;の並びか、（付録Eで定義する）複数行の応答であると定義されます。通常の状況で複数行の応答になると想定されているのはEXPNコマンドとHELPコマンドだけですが、複数行の応答はどのコマンドに対しても許されます。</t>
+        <section anchor="reply-codes-by-function-groups" numbered="true" removeInRFC="false" toc="include" pn="section-4.2.1">
+          <name slugifiedName="name-reply-codes-by-function-groups">機能グループ別の応答コード</name>
+          <artwork name="" type="" align="left" alt="" pn="section-4.2.1-1"><![CDATA[
+500 Syntax error, command unrecognized
+   [This may include errors such as command line too long]
+501 Syntax error in parameters or arguments
+502 Command not implemented
+503 Bad sequence of commands
+504 Command parameter not implemented
+
+211 System status, or system help reply
+214 Help message
+   [Information on how to use the receiver or the meaning of a
+   particular non-standard command; this reply is useful only
+   to the human user]
+
+220 <domain> Service ready
+221 <domain> Service closing transmission channel
+421 <domain> Service not available,
+    closing transmission channel
+   [This may be a reply to any command if the service knows it
+   must shut down]
+
+250 Requested mail action okay, completed
+251 User not local; will forward to <forward-path>
+450 Requested mail action not taken: mailbox unavailable
+   [E.g., mailbox busy]
+550 Requested action not taken: mailbox unavailable
+   [E.g., mailbox not found, no access]
+451 Requested action aborted: error in processing
+551 User not local; please try <forward-path>
+452 Requested action not taken: insufficient system storage
+552 Requested mail action aborted: exceeded storage allocation
+553 Requested action not taken: mailbox name not allowed
+   [E.g., mailbox syntax incorrect]
+354 Start mail input; end with <CRLF>.<CRLF>
+554 Transaction failed
+]]></artwork>
+        </section>
+        <section anchor="numeric-order-list-of-reply-codes" numbered="true" removeInRFC="false" toc="include" pn="section-4.2.2">
+          <name slugifiedName="name-numeric-order-list-of-reply-codes">数値順の応答コード一覧</name>
+          <artwork name="" type="" align="left" alt="" pn="section-4.2.2-1"><![CDATA[
+211 System status, or system help reply
+214 Help message
+   [Information on how to use the receiver or the meaning of a
+   particular non-standard command; this reply is useful only
+   to the human user]
+220 <domain> Service ready
+221 <domain> Service closing transmission channel
+250 Requested mail action okay, completed
+251 User not local; will forward to <forward-path>
+
+354 Start mail input; end with <CRLF>.<CRLF>
+
+421 <domain> Service not available,
+    closing transmission channel
+   [This may be a reply to any command if the service knows it
+   must shut down]
+450 Requested mail action not taken: mailbox unavailable
+   [E.g., mailbox busy]
+451 Requested action aborted: local error in processing
+452 Requested action not taken: insufficient system storage
+
+500 Syntax error, command unrecognized
+   [This may include errors such as command line too long]
+501 Syntax error in parameters or arguments
+502 Command not implemented
+503 Bad sequence of commands
+504 Command parameter not implemented
+550 Requested action not taken: mailbox unavailable
+   [E.g., mailbox not found, no access]
+551 User not local; please try <forward-path>
+552 Requested mail action aborted: exceeded storage allocation
+553 Requested action not taken: mailbox name not allowed
+   [E.g., mailbox syntax incorrect]
+554 Transaction failed
+]]></artwork>
+        </section>
+      </section>
+      <section anchor="sequencing-of-commands-and-replies" numbered="true" removeInRFC="false" toc="include" pn="section-4.3">
+        <name slugifiedName="name-sequencing-of-commands-and-replies">コマンドと応答の順序付け</name>
+        <t indent="0" pn="section-4.3-1">送信側と受信側の間の通信は、送信側が制御する交互の対話となることを意図しています。そのため、送信側がコマンドを発行し、受信側が応答でそれに応えます。送信側は、さらにコマンドを送信する前に、このレスポンスを待たなければなりません。</t>
+        <t indent="0" pn="section-4.3-2">重要な応答の1つに、接続時の挨拶があります。通常、受信側は、接続が完了したときに220の&quot;Service ready&quot;応答を送信します。送信側は、コマンドを送信する前に、この挨拶メッセージを待つべきです。</t>
+        <t indent="0" pn="section-4.3-3">注：挨拶の種類の応答はすべて、応答コードに続く最初の語としてサーバーホストの正式名を持ちます。</t>
+        <t indent="0" pn="section-4.3-4">たとえば、</t>
+        <artwork name="" type="" align="left" alt="" pn="section-4.3-5"><![CDATA[
+220 <SP> USC-ISIF.ARPA <SP> Service ready <CRLF>
+]]></artwork>
+        <t indent="0" pn="section-4.3-6">次の表は、各コマンドに対する成功と失敗の応答の選択肢を列挙したものです。これらは厳密に守らなければなりません。受信側は応答のテキストを置き換えてもかまいませんが、コード番号や特定のコマンドと応答の並びが意味する意味と動作を変えることはできません。</t>
+        <t indent="0" pn="section-4.3-7">コマンドと応答の並び</t>
+        <t indent="0" pn="section-4.3-8">各コマンドを、それに対する可能な応答とともに列挙しています。可能な応答の前に付ける接頭辞は、予備（preliminary）を表す&quot;P&quot;（SMTPでは使用しません）、中間（intermediate）を表す&quot;I&quot;、成功（success）を表す&quot;S&quot;、失敗（failure）を表す&quot;F&quot;、エラー（error）を表す&quot;E&quot;です。421応答（サービスが利用できず、伝送チャネルを閉じる）は、受信側SMTPがシャットダウンしなければならないとわかっている場合、どのコマンドに対しても返すことができます。この一覧は、セクション4.4の状態図の基礎となります。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-4.3-9"><![CDATA[
+CONNECTION ESTABLISHMENT
+   S: 220
+   F: 421
+HELO
+   S: 250
+   E: 500, 501, 504, 421
+MAIL
+   S: 250
+   F: 552, 451, 452
+   E: 500, 501, 421
+RCPT
+   S: 250, 251
+   F: 550, 551, 552, 553, 450, 451, 452
+   E: 500, 501, 503, 421
+DATA
+   I: 354 -> data -> S: 250
+                     F: 552, 554, 451, 452
+   F: 451, 554
+   E: 500, 501, 503, 421
+RSET
+   S: 250
+   E: 500, 501, 504, 421
+SEND
+   S: 250
+   F: 552, 451, 452
+   E: 500, 501, 502, 421
+SOML
+   S: 250
+   F: 552, 451, 452
+   E: 500, 501, 502, 421
+SAML
+   S: 250
+   F: 552, 451, 452
+   E: 500, 501, 502, 421
+VRFY
+   S: 250, 251
+   F: 550, 551, 553
+   E: 500, 501, 502, 504, 421
+EXPN
+   S: 250
+   F: 550
+   E: 500, 501, 502, 504, 421
+HELP
+   S: 211, 214
+   E: 500, 501, 502, 504, 421
+NOOP
+   S: 250
+   E: 500, 421
+QUIT
+   S: 221
+   E: 500
+TURN
+   S: 250
+   F: 502
+   E: 500, 503
+]]></artwork>
+      </section>
+      <section anchor="state-diagrams" numbered="true" removeInRFC="false" toc="include" pn="section-4.4">
+        <name slugifiedName="name-state-diagrams">状態図</name>
+        <t indent="0" pn="section-4.4-1">以下は、単純なSMTP実装の状態図です。応答コードの最初の桁だけを使用します。SMTPコマンドのグループごとに1つの状態図があります。コマンドのグループ分けは、各コマンドのモデルを構築してから、構造的に同一のモデルを持つコマンドをまとめることで決めました。</t>
+        <t indent="0" pn="section-4.4-2">各コマンドには、「成功」（S）、「失敗」（F）、「エラー」（E）の3つの可能な結果があります。以下の状態図では、「開始」を表す記号B、「応答待ち」を表す記号Wを使います。</t>
+        <t indent="0" pn="section-4.4-3">まず、ほとんどのSMTPコマンドを表す図です。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-4.4-4"><![CDATA[
+                         1,3    +---+
+                    ----------->| E |
+                   |            +---+
+                   |
++---+    cmd    +---+    2      +---+
+| B |---------->| W |---------->| S |
++---+           +---+           +---+
+                   |
+                   |     4,5    +---+
+                    ----------->| F |
+                                +---+
+]]></artwork>
+        <t indent="0" pn="section-4.4-5">この図は、次のコマンドをモデル化しています。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-4.4-6"><![CDATA[
+HELO, MAIL, RCPT, RSET, SEND, SOML, SAML, VRFY, EXPN, HELP,
+NOOP, QUIT, TURN.
+]]></artwork>
+        <t indent="0" pn="section-4.4-7">より複雑な図で、DATAコマンドをモデル化します。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-4.4-8"><![CDATA[
++---+   DATA    +---+ 1,2                 +---+
+| B |---------->| W |-------------------->| E |
++---+           +---+        ------------>+---+
+                3| |4,5     |
+                 | |        |
+   --------------   -----   |
+  |                      |  |             +---+
+  |               ----------     -------->| S |
+  |              |       |      |         +---+
+  |              |  ------------
+  |              | |     |
+  V           1,3| |2    |
++---+   data    +---+     --------------->+---+
+|   |---------->| W |                     | F |
++---+           +---+-------------------->+---+
+                     4,5
+]]></artwork>
+        <t indent="0" pn="section-4.4-9">ここでの&quot;data&quot;は、送信側から受信側に送られる一連の行であり、最後の行が送られるまでレスポンスを期待しないことに注意してください。</t>
+      </section>
+      <section anchor="details" numbered="true" removeInRFC="false" toc="include" pn="section-4.5">
+        <name slugifiedName="name-details">詳細</name>
+        <section anchor="minimum-implementation" numbered="true" removeInRFC="false" toc="include" pn="section-4.5.1">
+          <name slugifiedName="name-minimum-implementation">最小限の実装</name>
+          <t indent="0" pn="section-4.5.1-1">SMTPを機能させるためには、すべての受信側に次の最小限の実装が必要です。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-4.5.1-2"><![CDATA[
+COMMANDS -- HELO
+            MAIL
+            RCPT
+            DATA
+            RSET
+            NOOP
+            QUIT
+]]></artwork>
+        </section>
+        <section anchor="transparency" numbered="true" removeInRFC="false" toc="include" pn="section-4.5.2">
+          <name slugifiedName="name-transparency">透過性</name>
+          <t indent="0" pn="section-4.5.2-1">データの透過性について何らかの対策がないと、文字の並び&quot;&lt;CRLF&gt;.&lt;CRLF&gt;&quot;はメールテキストを終わらせてしまうので、ユーザーが送ることはできません。一般に、ユーザーはそのような「禁止された」並びを意識していません。ユーザーが作成したすべてのテキストを透過的に伝送できるようにするために、次の手順を使用します。</t>
+          <ol spacing="normal" type="1" indent="adaptive" start="1" pn="section-4.5.2-2">
+            <li pn="section-4.5.2-2.1">メールテキストの行を送信する前に、送信側SMTPはその行の最初の文字を調べます。それがピリオドであれば、行の先頭にピリオドを1つ追加で挿入します。</li>
+            <li pn="section-4.5.2-2.2">受信側SMTPは、メールテキストの行を受信したら、その行を調べます。行が1つのピリオドだけで構成されていれば、それはメールの終わりです。最初の文字がピリオドで、その行にほかの文字がある場合は、最初の文字を削除します。</li>
+          </ol>
+          <t indent="0" pn="section-4.5.2-3">メールデータには、128個のASCII文字のどれが含まれていてもかまいません。書式制御文字やその他の制御文字を含むすべての文字を、受信者のメールボックスに配信することになっています。伝送チャネルが8ビットバイト（オクテット）のデータストリームを提供する場合、7ビットのASCIIコードは、上位ビットを0にして、オクテットの右詰めで伝送されます。</t>
+          <t indent="0" pn="section-4.5.2-4">システムによっては、データを受信して保存するときにデータを変換する必要があることもあります。これは、ローカルの文字セットとしてASCII以外の文字セットを使うホストや、データを文字列ではなくレコードとして保存するホストで必要になることがあります。そのような変換が必要な場合、変換は可逆でなければなりません。特に、中継されるメールにそのような変換を適用する場合はそうです。</t>
+        </section>
+        <section anchor="sizes" numbered="true" removeInRFC="false" toc="include" pn="section-4.5.3">
+          <name slugifiedName="name-sizes">サイズ</name>
+          <t indent="0" pn="section-4.5.3-1">いくつかのオブジェクトには、必須となる最大サイズの最小値があります。つまり、すべての実装は、少なくともこれらのサイズのオブジェクトを受信できなければならず、これらのサイズより大きなオブジェクトを送信してはなりません。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-4.5.3-2"><![CDATA[
+****************************************************
+*                                                  *
+*  TO THE MAXIMUM EXTENT POSSIBLE, IMPLEMENTATION  *
+*  TECHNIQUES WHICH IMPOSE NO LIMITS ON THE LENGTH *
+*  OF THESE OBJECTS SHOULD BE USED.                *
+*                                                  *
+****************************************************
+]]></artwork>
+          <dl newline="true" spacing="normal" indent="3" pn="section-4.5.3-3">
+            <dt pn="section-4.5.3-3.1">ユーザー（user）</dt>
+            <dd pn="section-4.5.3-3.2">
+              <t indent="0" pn="section-4.5.3-3.2.1">ユーザー名の全体の最大長は64文字です。</t>
+            </dd>
+            <dt pn="section-4.5.3-3.3">ドメイン（domain）</dt>
+            <dd pn="section-4.5.3-3.4">
+              <t indent="0" pn="section-4.5.3-3.4.1">ドメイン名または番号の全体の最大長は64文字です。</t>
+            </dd>
+            <dt pn="section-4.5.3-3.5">パス（path）</dt>
+            <dd pn="section-4.5.3-3.6">
+              <t indent="0" pn="section-4.5.3-3.6.1">reverse-pathまたはforward-pathの全体の最大長は（句読点と要素の区切り文字を含めて）256文字です。</t>
+            </dd>
+            <dt pn="section-4.5.3-3.7">コマンド行（command line）</dt>
+            <dd pn="section-4.5.3-3.8">
+              <t indent="0" pn="section-4.5.3-3.8.1">コマンドの語と&lt;CRLF&gt;を含むコマンド行の全体の最大長は512文字です。</t>
+            </dd>
+            <dt pn="section-4.5.3-3.9">応答行（reply line）</dt>
+            <dd pn="section-4.5.3-3.10">
+              <t indent="0" pn="section-4.5.3-3.10.1">応答コードと&lt;CRLF&gt;を含む応答行の全体の最大長は512文字です。</t>
+            </dd>
+            <dt pn="section-4.5.3-3.11">テキスト行（text line）</dt>
+            <dd pn="section-4.5.3-3.12">
+              <t indent="0" pn="section-4.5.3-3.12.1">&lt;CRLF&gt;を含むテキスト行の全体の最大長は1000文字です（ただし、透過性のために重複させた先頭のドットは数えません）。</t>
+            </dd>
+            <dt pn="section-4.5.3-3.13">受信者バッファー（recipients buffer）</dt>
+            <dd pn="section-4.5.3-3.14">
+              <t indent="0" pn="section-4.5.3-3.14.1">バッファーに保持しなければならない受信者の総数の最大値は、100受信者です。</t>
+            </dd>
+          </dl>
+          <artwork name="" type="" align="left" alt="" pn="section-4.5.3-4"><![CDATA[
+****************************************************
+*                                                  *
+*  TO THE MAXIMUM EXTENT POSSIBLE, IMPLEMENTATION  *
+*  TECHNIQUES WHICH IMPOSE NO LIMITS ON THE LENGTH *
+*  OF THESE OBJECTS SHOULD BE USED.                *
+*                                                  *
+****************************************************
+]]></artwork>
+          <t indent="0" pn="section-4.5.3-5">これらの制限を超えたことによるエラーは、たとえば次のような応答コードを使って報告できます。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-4.5.3-6"><![CDATA[
+500 Line too long.
+
+501 Path too long
+
+552 Too many recipients.
+
+552 Too much mail data.
+]]></artwork>
+        </section>
+      </section>
+    </section>
+    <section anchor="appendix-a" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-1">
+      <name slugifiedName="name-appendix-a">付録A</name>
+      <section anchor="tcp-transport-service" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-1.1">
+        <name slugifiedName="name-tcp-transport-service">TCPトランスポートサービス</name>
+        <t indent="0" pn="section-unnumbered-1.1-1">伝送制御プロトコル（Transmission Control Protocol）<xref target="ref-3" format="default" sectionFormat="of" derivedContent="3"/>は、ARPAインターネットと、インターネットワークプロトコルに関する米国国防総省（US DoD）の標準に従う任意のネットワークで使用されています。</t>
+        <section anchor="connection-establishment" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-1.1.1">
+          <name slugifiedName="name-connection-establishment">接続の確立</name>
+          <t indent="0" pn="section-unnumbered-1.1.1-1">SMTPの伝送チャネルは、送信側プロセスのポートUと受信側プロセスのポートLの間に確立されるTCPコネクションです。この単一の全二重コネクションを伝送チャネルとして使用します。このプロトコルにはサービスポート25（8進数で31）が割り当てられています。つまりL=25です。</t>
+        </section>
+        <section anchor="data-transfer" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-1.1.2">
+          <name slugifiedName="name-data-transfer">データ転送</name>
+          <t indent="0" pn="section-unnumbered-1.1.2-1">TCPコネクションは、8ビットバイトの伝送をサポートしています。SMTPのデータは7ビットのASCII文字です。各文字は、上位ビットを0にした8ビットバイトとして伝送されます。</t>
+        </section>
+      </section>
+    </section>
+    <section anchor="appendix-b" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-2">
+      <name slugifiedName="name-appendix-b">付録B</name>
+      <section anchor="ncp-transport-service" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-2.1">
+        <name slugifiedName="name-ncp-transport-service">NCPトランスポートサービス</name>
+        <t indent="0" pn="section-unnumbered-2.1-1">ARPANETでは、（ネットワーク制御プログラム（Network Control Program）によって実装される）ARPANETのホスト間プロトコル<xref target="ref-4" format="default" sectionFormat="of" derivedContent="4"/>を使用できます。</t>
+        <section anchor="connection-establishment-2" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-2.1.1">
+          <name slugifiedName="name-connection-establishment-2">接続の確立</name>
+          <t indent="0" pn="section-unnumbered-2.1.1-1">SMTPの伝送チャネルは、NCPを介して、送信側プロセスのソケットUと受信側プロセスのソケットLの間に確立されます。初期接続プロトコル（Initial Connection Protocol）<xref target="ref-5" format="default" sectionFormat="of" derivedContent="5"/>に従い、その結果、一対の単方向コネクションが得られます。この一対のコネクションを伝送チャネルとして使用します。このプロトコルにはコンタクトソケット25（8進数で31）が割り当てられています。つまりL=25です。</t>
+        </section>
+        <section anchor="data-transfer-2" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-2.1.2">
+          <name slugifiedName="name-data-transfer-2">データ転送</name>
+          <t indent="0" pn="section-unnumbered-2.1.2-1">NCPのデータコネクションは、8ビットバイトモードで確立されます。SMTPのデータは7ビットのASCII文字です。各文字は、上位ビットを0にした8ビットバイトとして伝送されます。</t>
+        </section>
+      </section>
+    </section>
+    <section anchor="appendix-c" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-3">
+      <name slugifiedName="name-appendix-c">付録C</name>
+      <section anchor="nits" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-3.1">
+        <name slugifiedName="name-nits">NITS</name>
+        <t indent="0" pn="section-unnumbered-3.1-1">ネットワーク独立トランスポートサービス（Network Independent Transport Service）<xref target="ref-6" format="default" sectionFormat="of" derivedContent="6"/>を使用できます。</t>
+        <section anchor="connection-establishment-3" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-3.1.1">
+          <name slugifiedName="name-connection-establishment-3">接続の確立</name>
+          <t indent="0" pn="section-unnumbered-3.1.1-1">SMTPの伝送チャネルは、NITSを介して送信側プロセスと受信側プロセスの間に確立されます。送信側プロセスはCONNECTプリミティブを実行し、待機している受信側プロセスはACCEPTプリミティブを実行します。</t>
+        </section>
+        <section anchor="data-transfer-3" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-3.1.2">
+          <name slugifiedName="name-data-transfer-3">データ転送</name>
+          <t indent="0" pn="section-unnumbered-3.1.2-1">NITSのコネクションは、8ビットバイトの伝送をサポートしています。SMTPのデータは7ビットのASCII文字です。各文字は、上位ビットを0にした8ビットバイトとして伝送されます。</t>
+        </section>
+      </section>
+    </section>
+    <section anchor="appendix-d" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-4">
+      <name slugifiedName="name-appendix-d">付録D</name>
+      <section anchor="x25-transport-service" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-4.1">
+        <name slugifiedName="name-x25-transport-service">X.25トランスポートサービス</name>
+        <t indent="0" pn="section-unnumbered-4.1-1">公衆データネットワークが提供するX.25サービス<xref target="ref-7" format="default" sectionFormat="of" derivedContent="7"/>を直接使用することもできるかもしれませんが、X.25のコネクションの上でTCPなどの信頼性のあるエンドツーエンドのプロトコルを使用することを推奨します。</t>
+      </section>
+    </section>
+    <section anchor="appendix-e" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-5">
+      <name slugifiedName="name-appendix-e">付録E</name>
+      <section anchor="theory-of-reply-codes" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-5.1">
+        <name slugifiedName="name-theory-of-reply-codes">応答コードの理論</name>
+        <t indent="0" pn="section-unnumbered-5.1-1">応答の3桁の数字には、それぞれ特別な意味があります。最初の桁は、レスポンスが良好か、不良か、未完了かを示します。高度でない送信側SMTPでも、この最初の桁を調べるだけで、次の動作（予定どおり進める、やり直す、縮小するなど）を決めることができます。どのような種類のエラー（たとえばメールシステムのエラー、コマンドの構文エラー）が発生したのかをおおよそ知りたい送信側SMTPは、2番目の桁を調べることができます。3番目の桁は、最も細かい段階の情報のためにとっておきます。</t>
+        <t indent="0" pn="section-unnumbered-5.1-2">応答コードの最初の桁には、5つの値があります。</t>
+        <dl newline="true" spacing="normal" indent="3" pn="section-unnumbered-5.1-3">
+          <dt pn="section-unnumbered-5.1-3.1">1yz　肯定的予備応答（Positive Preliminary reply）</dt>
+          <dd pn="section-unnumbered-5.1-3.2">
+            <t indent="0" pn="section-unnumbered-5.1-3.2.1">コマンドは受け付けられましたが、要求された動作は、この応答の情報の確認を待って保留されています。送信側SMTPは、その動作を続行するか中止するかを指定する別のコマンドを送信すべきです。</t>
+            <t indent="0" pn="section-unnumbered-5.1-3.2.2">[注：SMTPには、この種の応答を許すコマンドはないので、続行や中止のコマンドもありません。]</t>
+          </dd>
+          <dt pn="section-unnumbered-5.1-3.3">2yz　肯定的完了応答（Positive Completion reply）</dt>
+          <dd pn="section-unnumbered-5.1-3.4">
+            <t indent="0" pn="section-unnumbered-5.1-3.4.1">要求された動作は正常に完了しました。新しいリクエストを開始できます。</t>
+          </dd>
+          <dt pn="section-unnumbered-5.1-3.5">3yz　肯定的中間応答（Positive Intermediate reply）</dt>
+          <dd pn="section-unnumbered-5.1-3.6">
+            <t indent="0" pn="section-unnumbered-5.1-3.6.1">コマンドは受け付けられましたが、要求された動作は、さらなる情報の受信を待って保留されています。送信側SMTPは、その情報を指定する別のコマンドを送信すべきです。この応答は、コマンドの並びのグループで使用されます。</t>
+          </dd>
+          <dt pn="section-unnumbered-5.1-3.7">4yz　一時的否定的完了応答（Transient Negative Completion reply）</dt>
+          <dd pn="section-unnumbered-5.1-3.8">
+            <t indent="0" pn="section-unnumbered-5.1-3.8.1">コマンドは受け付けられず、要求された動作は行われませんでした。ただし、エラーの状態は一時的なものであり、その動作を再度要求できます。送信側は、（あれば）コマンドの並びの最初に戻るべきです。2つの異なるサイト（受信側SMTPと送信側SMTP）が解釈について合意しなければならない場合、「一時的」に意味を割り当てるのは困難です。このカテゴリーの応答はそれぞれ異なる時間の値を持つかもしれませんが、送信側SMTPには再試行することが推奨されます。応答が4yzと（以下の）5yzのどちらのカテゴリーに当てはまるかを判断する経験則は、コマンドの形式や送信側または受信側の特性を何も変えずに繰り返すことができるなら、その応答は4yzであるというものです（たとえば、コマンドをまったく同じように繰り返し、受信側が新しい実装を導入しない場合です）。</t>
+          </dd>
+          <dt pn="section-unnumbered-5.1-3.9">5yz　永続的否定的完了応答（Permanent Negative Completion reply）</dt>
+          <dd pn="section-unnumbered-5.1-3.10">
+            <t indent="0" pn="section-unnumbered-5.1-3.10.1">コマンドは受け付けられず、要求された動作は行われませんでした。送信側SMTPは、まったく同じリクエストを（同じ並びで）繰り返さないことが推奨されます。「永続的」なエラーの状態であっても修正できるものはあるので、人間のユーザーは、将来のある時点で（たとえば、つづりを変更した後や、ユーザーがアカウントの状態を変更した後に）、直接の操作によってコマンドの並びをやり直すよう送信側SMTPに指示したいと思うかもしれません。</t>
+          </dd>
+        </dl>
+        <t indent="0" pn="section-unnumbered-5.1-4">2番目の桁は、特定のカテゴリーのレスポンスを符号化します。</t>
+        <dl newline="true" spacing="normal" indent="3" pn="section-unnumbered-5.1-5">
+          <dt pn="section-unnumbered-5.1-5.1">x0z</dt>
+          <dd pn="section-unnumbered-5.1-5.2">
+            <t indent="0" pn="section-unnumbered-5.1-5.2.1">構文（Syntax）：これらの応答は、構文エラー、構文的には正しいがどの機能カテゴリーにも当てはまらないコマンド、および実装されていないコマンドや余計なコマンドに関するものです。</t>
+          </dd>
+          <dt pn="section-unnumbered-5.1-5.3">x1z</dt>
+          <dd pn="section-unnumbered-5.1-5.4">
+            <t indent="0" pn="section-unnumbered-5.1-5.4.1">情報（Information）：これらは、ステータスやヘルプなどの情報のリクエストに対する応答です。</t>
+          </dd>
+          <dt pn="section-unnumbered-5.1-5.5">x2z</dt>
+          <dd pn="section-unnumbered-5.1-5.6">
+            <t indent="0" pn="section-unnumbered-5.1-5.6.1">接続（Connections）：これらは、伝送チャネルに関する応答です。</t>
+          </dd>
+          <dt pn="section-unnumbered-5.1-5.7">x3z</dt>
+          <dd pn="section-unnumbered-5.1-5.8">
+            <t indent="0" pn="section-unnumbered-5.1-5.8.1">まだ規定されていません。</t>
+          </dd>
+          <dt pn="section-unnumbered-5.1-5.9">x4z</dt>
+          <dd pn="section-unnumbered-5.1-5.10">
+            <t indent="0" pn="section-unnumbered-5.1-5.10.1">まだ規定されていません。</t>
+          </dd>
+          <dt pn="section-unnumbered-5.1-5.11">x5z</dt>
+          <dd pn="section-unnumbered-5.1-5.12">
+            <t indent="0" pn="section-unnumbered-5.1-5.12.1">メールシステム（Mail system）：これらの応答は、要求された転送やその他のメールシステムの動作に関する、受信側のメールシステムの状態を示します。</t>
+          </dd>
+        </dl>
+        <t indent="0" pn="section-unnumbered-5.1-6">3番目の桁は、2番目の桁で指定された各カテゴリーの中で、より細かい段階の意味を示します。応答の一覧がこれを示しています。各応答のテキストは必須ではなく推奨であり、関連付けられたコマンドによって変わることさえあります。一方、応答コードは、このセクションの仕様に厳密に従わなければなりません。受信側の実装は、ここで説明した状況とわずかに異なる状況のために新しいコードを考案するのではなく、すでに定義されているコードを適用すべきです。</t>
+        <t indent="0" pn="section-unnumbered-5.1-7">たとえば、NOOPのように、実行が成功しても送信側SMTPに新しい情報を何も提供しないコマンドは、250応答を返します。コマンドが、実装されていない、サイト固有ではない動作を要求する場合、レスポンスは502です。それを細分化したものとして、実装されているものの、実装されていないパラメーターを要求するコマンドに対する504応答があります。</t>
+        <t indent="0" pn="section-unnumbered-5.1-8">応答テキストは1行より長くなることがあります。その場合、送信側SMTPが応答の読み取りをいつやめてよいかわかるように、テキスト全体に印を付けなければなりません。そのためには、複数行の応答を示す特別な形式が必要です。</t>
+        <t indent="0" pn="section-unnumbered-5.1-9">複数行の応答の形式では、最後の行を除くすべての行が、応答コードで始まり、その直後にハイフン&quot;-&quot;（マイナスとも呼ばれます）、その後にテキストが続くことが求められます。最後の行は、応答コードで始まり、その直後に&lt;SP&gt;、省略可能なテキスト、&lt;CRLF&gt;が続きます。</t>
+        <t indent="0" pn="section-unnumbered-5.1-10">たとえば、</t>
+        <artwork name="" type="" align="left" alt="" pn="section-unnumbered-5.1-11"><![CDATA[
+123-First line
+123-Second line
+123-234 text beginning with numbers
+123 The last line
+]]></artwork>
+        <t indent="0" pn="section-unnumbered-5.1-12">多くの場合、送信側SMTPは、行頭で&lt;SP&gt;が後に続く応答コードを探し、それより前の行をすべて無視するだけで済みます。いくつかの場合には、応答の「テキスト」に送信側にとって重要なデータが含まれています。送信側は、現在の文脈からそのような場合を知ることができます。</t>
+      </section>
+    </section>
+    <section anchor="appendix-f" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-6">
+      <name slugifiedName="name-appendix-f">付録F</name>
+      <section anchor="scenarios" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-6.1">
+        <name slugifiedName="name-scenarios">シナリオ</name>
+        <t indent="0" pn="section-unnumbered-6.1-1">このセクションでは、いくつかの種類のSMTPセッションの完全なシナリオを示します。</t>
+        <section anchor="a-typical-smtp-transaction-scenario" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-6.1.1">
+          <name slugifiedName="name-a-typical-smtp-transaction-scenario">典型的なSMTPトランザクションのシナリオ</name>
+          <t indent="0" pn="section-unnumbered-6.1.1-1">このSMTPの例は、ホストUSC-ISIFのSmithが、ホストBBN-UNIXのJones、Green、Brownに送ったメールを示しています。ここでは、ホストUSC-ISIFがホストBBN-UNIXに直接接続すると仮定しています。メールはJonesとBrown宛てに受け付けられます。GreenはホストBBN-UNIXにメールボックスを持っていません。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-unnumbered-6.1.1-2"><![CDATA[
+-------------------------------------------------------------
+
+   R: 220 BBN-UNIX.ARPA Simple Mail Transfer Service Ready
+   S: HELO USC-ISIF.ARPA
+   R: 250 BBN-UNIX.ARPA
+
+   S: MAIL FROM:<Smith@USC-ISIF.ARPA>
+   R: 250 OK
+
+   S: RCPT TO:<Jones@BBN-UNIX.ARPA>
+   R: 250 OK
+
+   S: RCPT TO:<Green@BBN-UNIX.ARPA>
+   R: 550 No such user here
+
+   S: RCPT TO:<Brown@BBN-UNIX.ARPA>
+   R: 250 OK
+
+   S: DATA
+   R: 354 Start mail input; end with <CRLF>.<CRLF>
+   S: Blah blah blah...
+   S: ...etc. etc. etc.
+   S: .
+   R: 250 OK
+
+   S: QUIT
+   R: 221 BBN-UNIX.ARPA Service closing transmission channel
+
+                         Scenario 1
+
+-------------------------------------------------------------
+]]></artwork>
+        </section>
+        <section anchor="aborted-smtp-transaction-scenario" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-6.1.2">
+          <name slugifiedName="name-aborted-smtp-transaction-scenario">SMTPトランザクションを中止するシナリオ</name>
+          <artwork name="" type="" align="left" alt="" pn="section-unnumbered-6.1.2-1"><![CDATA[
+-------------------------------------------------------------
+
+   R: 220 MIT-Multics.ARPA Simple Mail Transfer Service Ready
+   S: HELO ISI-VAXA.ARPA
+   R: 250 MIT-Multics.ARPA
+
+   S: MAIL FROM:<Smith@ISI-VAXA.ARPA>
+   R: 250 OK
+
+   S: RCPT TO:<Jones@MIT-Multics.ARPA>
+   R: 250 OK
+
+   S: RCPT TO:<Green@MIT-Multics.ARPA>
+   R: 550 No such user here
+
+   S: RSET
+   R: 250 OK
+
+   S: QUIT
+   R: 221 MIT-Multics.ARPA Service closing transmission channel
+
+                         Scenario 2
+
+-------------------------------------------------------------
+]]></artwork>
+        </section>
+        <section anchor="relayed-mail-scenario" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-6.1.3">
+          <name slugifiedName="name-relayed-mail-scenario">メールを中継するシナリオ</name>
+          <artwork name="" type="" align="left" alt="" pn="section-unnumbered-6.1.3-1"><![CDATA[
+-------------------------------------------------------------
+
+   Step 1  --  Source Host to Relay Host
+
+      R: 220 USC-ISIE.ARPA Simple Mail Transfer Service Ready
+      S: HELO MIT-AI.ARPA
+      R: 250 USC-ISIE.ARPA
+
+      S: MAIL FROM:<JQP@MIT-AI.ARPA>
+      R: 250 OK
+
+      S: RCPT TO:<@USC-ISIE.ARPA:Jones@BBN-VAX.ARPA>
+      R: 250 OK
+
+      S: DATA
+      R: 354 Start mail input; end with <CRLF>.<CRLF>
+      S: Date: 2 Nov 81 22:33:44
+      S: From: John Q. Public <JQP@MIT-AI.ARPA>
+      S: Subject:  The Next Meeting of the Board
+      S: To: Jones@BBN-Vax.ARPA
+      S:
+      S: Bill:
+      S: The next meeting of the board of directors will be
+      S: on Tuesday.
+      S:                                              John.
+      S: .
+      R: 250 OK
+
+      S: QUIT
+      R: 221 USC-ISIE.ARPA Service closing transmission channel
+   Step 2  --  Relay Host to Destination Host
+
+      R: 220 BBN-VAX.ARPA Simple Mail Transfer Service Ready
+      S: HELO USC-ISIE.ARPA
+      R: 250 BBN-VAX.ARPA
+
+      S: MAIL FROM:<@USC-ISIE.ARPA:JQP@MIT-AI.ARPA>
+      R: 250 OK
+
+      S: RCPT TO:<Jones@BBN-VAX.ARPA>
+      R: 250 OK
+
+      S: DATA
+      R: 354 Start mail input; end with <CRLF>.<CRLF>
+      S: Received: from MIT-AI.ARPA by USC-ISIE.ARPA ;
+         2 Nov 81 22:40:10 UT
+      S: Date: 2 Nov 81 22:33:44
+      S: From: John Q. Public <JQP@MIT-AI.ARPA>
+      S: Subject:  The Next Meeting of the Board
+      S: To: Jones@BBN-Vax.ARPA
+      S:
+      S: Bill:
+      S: The next meeting of the board of directors will be
+      S: on Tuesday.
+      S:                                              John.
+      S: .
+      R: 250 OK
+
+      S: QUIT
+      R: 221 USC-ISIE.ARPA Service closing transmission channel
+
+                         Scenario 3
+
+-------------------------------------------------------------
+]]></artwork>
+        </section>
+        <section anchor="verifying-and-sending-scenario" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-6.1.4">
+          <name slugifiedName="name-verifying-and-sending-scenario">検証とセンディングのシナリオ</name>
+          <artwork name="" type="" align="left" alt="" pn="section-unnumbered-6.1.4-1"><![CDATA[
+-------------------------------------------------------------
+
+   R: 220 SU-SCORE.ARPA Simple Mail Transfer Service Ready
+   S: HELO MIT-MC.ARPA
+   R: 250 SU-SCORE.ARPA
+
+   S: VRFY Crispin
+   R: 250 Mark Crispin <Admin.MRC@SU-SCORE.ARPA>
+
+   S: SEND FROM:<EAK@MIT-MC.ARPA>
+   R: 250 OK
+
+   S: RCPT TO:<Admin.MRC@SU-SCORE.ARPA>
+   R: 250 OK
+
+   S: DATA
+   R: 354 Start mail input; end with <CRLF>.<CRLF>
+   S: Blah blah blah...
+   S: ...etc. etc. etc.
+   S: .
+   R: 250 OK
+
+   S: QUIT
+   R: 221 SU-SCORE.ARPA Service closing transmission channel
+
+                         Scenario 4
+
+-------------------------------------------------------------
+]]></artwork>
+        </section>
+        <section anchor="sending-and-mailing-scenarios" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-6.1.5">
+          <name slugifiedName="name-sending-and-mailing-scenarios">センディングとメーリングのシナリオ</name>
+          <t indent="0" pn="section-unnumbered-6.1.5-1">まずユーザーの名前を検証し、次にユーザーの端末へのセンディングを試みます。それが失敗したら、メッセージをユーザーのメールボックスにメーリングします。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-unnumbered-6.1.5-2"><![CDATA[
+-------------------------------------------------------------
+
+   R: 220 SU-SCORE.ARPA Simple Mail Transfer Service Ready
+   S: HELO MIT-MC.ARPA
+   R: 250 SU-SCORE.ARPA
+
+   S: VRFY Crispin
+   R: 250 Mark Crispin <Admin.MRC@SU-SCORE.ARPA>
+
+   S: SEND FROM:<EAK@MIT-MC.ARPA>
+   R: 250 OK
+
+   S: RCPT TO:<Admin.MRC@SU-SCORE.ARPA>
+   R: 450 User not active now
+
+   S: RSET
+   R: 250 OK
+
+   S: MAIL FROM:<EAK@MIT-MC.ARPA>
+   R: 250 OK
+
+   S: RCPT TO:<Admin.MRC@SU-SCORE.ARPA>
+   R: 250 OK
+
+   S: DATA
+   R: 354 Start mail input; end with <CRLF>.<CRLF>
+   S: Blah blah blah...
+   S: ...etc. etc. etc.
+   S: .
+   R: 250 OK
+
+   S: QUIT
+   R: 221 SU-SCORE.ARPA Service closing transmission channel
+
+                         Scenario 5
+
+-------------------------------------------------------------
+]]></artwork>
+          <t indent="0" pn="section-unnumbered-6.1.5-3">前のシナリオをより効率的に行う方法です。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-unnumbered-6.1.5-4"><![CDATA[
+-------------------------------------------------------------
+
+   R: 220 SU-SCORE.ARPA Simple Mail Transfer Service Ready
+   S: HELO MIT-MC.ARPA
+   R: 250 SU-SCORE.ARPA
+
+   S: VRFY Crispin
+   R: 250 Mark Crispin <Admin.MRC@SU-SCORE.ARPA>
+
+   S: SOML FROM:<EAK@MIT-MC.ARPA>
+   R: 250 OK
+
+   S: RCPT TO:<Admin.MRC@SU-SCORE.ARPA>
+   R: 250 User not active now, so will do mail.
+
+   S: DATA
+   R: 354 Start mail input; end with <CRLF>.<CRLF>
+   S: Blah blah blah...
+   S: ...etc. etc. etc.
+   S: .
+   R: 250 OK
+
+   S: QUIT
+   R: 221 SU-SCORE.ARPA Service closing transmission channel
+
+                         Scenario 6
+
+-------------------------------------------------------------
+]]></artwork>
+        </section>
+        <section anchor="mailing-list-scenario" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-6.1.6">
+          <name slugifiedName="name-mailing-list-scenario">メーリングリストのシナリオ</name>
+          <t indent="0" pn="section-unnumbered-6.1.6-1">まず、2つのメーリングリストをそれぞれ異なるホストとの別々のセッションで展開します。次に、どちらかのリストに現れた全員に（ただし重複なしで）、中継ホストを介してメッセージを送ります。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-unnumbered-6.1.6-2"><![CDATA[
+-------------------------------------------------------------
+
+   Step 1  --  Expanding the First List
+
+      R: 220 MIT-AI.ARPA Simple Mail Transfer Service Ready
+      S: HELO SU-SCORE.ARPA
+      R: 250 MIT-AI.ARPA
+
+      S: EXPN Example-People
+      R: 250-<ABC@MIT-MC.ARPA>
+      R: 250-Fred Fonebone <Fonebone@USC-ISIQ.ARPA>
+      R: 250-Xenon Y. Zither <XYZ@MIT-AI.ARPA>
+      R: 250-Quincy Smith <@USC-ISIF.ARPA:Q-Smith@ISI-VAXA.ARPA>
+      R: 250-<joe@foo-unix.ARPA>
+      R: 250 <xyz@bar-unix.ARPA>
+
+      S: QUIT
+      R: 221 MIT-AI.ARPA Service closing transmission channel
+   Step 2  --  Expanding the Second List
+
+      R: 220 MIT-MC.ARPA Simple Mail Transfer Service Ready
+      S: HELO SU-SCORE.ARPA
+      R: 250 MIT-MC.ARPA
+
+      S: EXPN Interested-Parties
+      R: 250-Al Calico <ABC@MIT-MC.ARPA>
+      R: 250-<XYZ@MIT-AI.ARPA>
+      R: 250-Quincy Smith <@USC-ISIF.ARPA:Q-Smith@ISI-VAXA.ARPA>
+      R: 250-<fred@BBN-UNIX.ARPA>
+      R: 250 <xyz@bar-unix.ARPA>
+
+      S: QUIT
+      R: 221 MIT-MC.ARPA Service closing transmission channel
+   Step 3  --  Mailing to All via a Relay Host
+
+      R: 220 USC-ISIE.ARPA Simple Mail Transfer Service Ready
+      S: HELO SU-SCORE.ARPA
+      R: 250 USC-ISIE.ARPA
+
+      S: MAIL FROM:<Account.Person@SU-SCORE.ARPA>
+      R: 250 OK
+      S: RCPT TO:<@USC-ISIE.ARPA:ABC@MIT-MC.ARPA>
+      R: 250 OK
+      S: RCPT TO:<@USC-ISIE.ARPA:Fonebone@USC-ISIQA.ARPA>
+      R: 250 OK
+      S: RCPT TO:<@USC-ISIE.ARPA:XYZ@MIT-AI.ARPA>
+      R: 250 OK
+      S: RCPT
+          TO:<@USC-ISIE.ARPA,@USC-ISIF.ARPA:Q-Smith@ISI-VAXA.ARPA>
+      R: 250 OK
+      S: RCPT TO:<@USC-ISIE.ARPA:joe@FOO-UNIX.ARPA>
+      R: 250 OK
+      S: RCPT TO:<@USC-ISIE.ARPA:xyz@BAR-UNIX.ARPA>
+      R: 250 OK
+      S: RCPT TO:<@USC-ISIE.ARPA:fred@BBN-UNIX.ARPA>
+      R: 250 OK
+
+      S: DATA
+      R: 354 Start mail input; end with <CRLF>.<CRLF>
+      S: Blah blah blah...
+      S: ...etc. etc. etc.
+      S: .
+      R: 250 OK
+
+      S: QUIT
+      R: 221 USC-ISIE.ARPA Service closing transmission channel
+
+                         Scenario 7
+
+-------------------------------------------------------------
+]]></artwork>
+        </section>
+        <section anchor="forwarding-scenarios" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-6.1.7">
+          <name slugifiedName="name-forwarding-scenarios">転送のシナリオ</name>
+          <artwork name="" type="" align="left" alt="" pn="section-unnumbered-6.1.7-1"><![CDATA[
+-------------------------------------------------------------
+
+   R: 220 USC-ISIF.ARPA Simple Mail Transfer Service Ready
+   S: HELO LBL-UNIX.ARPA
+   R: 250 USC-ISIF.ARPA
+
+   S: MAIL FROM:<mo@LBL-UNIX.ARPA>
+   R: 250 OK
+
+   S: RCPT TO:<fred@USC-ISIF.ARPA>
+   R: 251 User not local; will forward to <Jones@USC-ISI.ARPA>
+
+   S: DATA
+   R: 354 Start mail input; end with <CRLF>.<CRLF>
+   S: Blah blah blah...
+   S: ...etc. etc. etc.
+   S: .
+   R: 250 OK
+
+   S: QUIT
+   R: 221 USC-ISIF.ARPA Service closing transmission channel
+
+                         Scenario 8
+
+-------------------------------------------------------------
+]]></artwork>
+          <artwork name="" type="" align="left" alt="" pn="section-unnumbered-6.1.7-2"><![CDATA[
+-------------------------------------------------------------
+
+   Step 1  --  Trying the Mailbox at the First Host
+
+      R: 220 USC-ISIF.ARPA Simple Mail Transfer Service Ready
+      S: HELO LBL-UNIX.ARPA
+      R: 250 USC-ISIF.ARPA
+
+      S: MAIL FROM:<mo@LBL-UNIX.ARPA>
+      R: 250 OK
+
+      S: RCPT TO:<fred@USC-ISIF.ARPA>
+      R: 251 User not local; will forward to <Jones@USC-ISI.ARPA>
+
+      S: RSET
+      R: 250 OK
+
+      S: QUIT
+      R: 221 USC-ISIF.ARPA Service closing transmission channel
+
+   Step 2  --  Delivering the Mail at the Second Host
+
+      R: 220 USC-ISI.ARPA Simple Mail Transfer Service Ready
+      S: HELO LBL-UNIX.ARPA
+      R: 250 USC-ISI.ARPA
+
+      S: MAIL FROM:<mo@LBL-UNIX.ARPA>
+      R: 250 OK
+
+      S: RCPT TO:<Jones@USC-ISI.ARPA>
+      R: OK
+
+      S: DATA
+      R: 354 Start mail input; end with <CRLF>.<CRLF>
+      S: Blah blah blah...
+      S: ...etc. etc. etc.
+      S: .
+      R: 250 OK
+
+      S: QUIT
+      R: 221 USC-ISI.ARPA Service closing transmission channel
+
+                         Scenario 9
+
+-------------------------------------------------------------
+]]></artwork>
+        </section>
+        <section anchor="too-many-recipients-scenario" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-6.1.8">
+          <name slugifiedName="name-too-many-recipients-scenario">受信者が多すぎる場合のシナリオ</name>
+          <artwork name="" type="" align="left" alt="" pn="section-unnumbered-6.1.8-1"><![CDATA[
+-------------------------------------------------------------
+
+   R: 220 BERKELEY.ARPA Simple Mail Transfer Service Ready
+   S: HELO USC-ISIF.ARPA
+   R: 250 BERKELEY.ARPA
+
+   S: MAIL FROM:<Postel@USC-ISIF.ARPA>
+   R: 250 OK
+
+   S: RCPT TO:<fabry@BERKELEY.ARPA>
+   R: 250 OK
+
+   S: RCPT TO:<eric@BERKELEY.ARPA>
+   R: 552 Recipient storage full, try again in another transaction
+
+   S: DATA
+   R: 354 Start mail input; end with <CRLF>.<CRLF>
+   S: Blah blah blah...
+   S: ...etc. etc. etc.
+   S: .
+   R: 250 OK
+
+   S: MAIL FROM:<Postel@USC-ISIF.ARPA>
+   R: 250 OK
+
+   S: RCPT TO:<eric@BERKELEY.ARPA>
+   R: 250 OK
+
+   S: DATA
+   R: 354 Start mail input; end with <CRLF>.<CRLF>
+   S: Blah blah blah...
+   S: ...etc. etc. etc.
+   S: .
+   R: 250 OK
+
+   S: QUIT
+   R: 221 BERKELEY.ARPA Service closing transmission channel
+
+                        Scenario 10
+
+-------------------------------------------------------------
+]]></artwork>
+          <t indent="0" pn="section-unnumbered-6.1.8-2">実際の実装は、セクション4.5.3で規定するとおり、多数の受信者を扱わなければならないことに注意してください。</t>
+        </section>
+      </section>
+    </section>
+    <section anchor="glossary" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-7">
+      <name slugifiedName="name-glossary">用語集</name>
+      <dl newline="true" spacing="normal" indent="3" pn="section-unnumbered-7-1">
+        <dt pn="section-unnumbered-7-1.1">ASCII</dt>
+        <dd pn="section-unnumbered-7-1.2">
+          <t indent="0" pn="section-unnumbered-7-1.2.1">情報交換用米国標準コード（American Standard Code for Information Interchange）<xref target="ref-1" format="default" sectionFormat="of" derivedContent="1"/>。</t>
+        </dd>
+        <dt pn="section-unnumbered-7-1.3">コマンド（command）</dt>
+        <dd pn="section-unnumbered-7-1.4">
+          <t indent="0" pn="section-unnumbered-7-1.4.1">送信側SMTPが受信側SMTPに送る、メールサービスの動作のリクエスト。</t>
+        </dd>
+        <dt pn="section-unnumbered-7-1.5">ドメイン（domain）</dt>
+        <dd pn="section-unnumbered-7-1.6">
+          <t indent="0" pn="section-unnumbered-7-1.6.1">メールシステムにおけるホストコンピューターの、階層的に構造化されたグローバルな文字列のアドレス。</t>
+        </dd>
+        <dt pn="section-unnumbered-7-1.7">メールデータの終わりの指示（end of mail data indication）</dt>
+        <dd pn="section-unnumbered-7-1.8">
+          <t indent="0" pn="section-unnumbered-7-1.8.1">メールデータの終わりを示す特別な文字の並び。具体的には、復帰、改行、ピリオド、復帰、改行の5文字をこの順序で並べたもの。</t>
+        </dd>
+        <dt pn="section-unnumbered-7-1.9">ホスト（host）</dt>
+        <dd pn="section-unnumbered-7-1.10">
+          <t indent="0" pn="section-unnumbered-7-1.10.1">インターネットワーク環境にあるコンピューターで、メールボックスやSMTPプロセスが存在するもの。</t>
+        </dd>
+        <dt pn="section-unnumbered-7-1.11">行（line）</dt>
+        <dd pn="section-unnumbered-7-1.12">
+          <t indent="0" pn="section-unnumbered-7-1.12.1">&lt;CRLF&gt;で終わるASCII文字の並び。</t>
+        </dd>
+        <dt pn="section-unnumbered-7-1.13">メールデータ（mail data）</dt>
+        <dd pn="section-unnumbered-7-1.14">
+          <t indent="0" pn="section-unnumbered-7-1.14.1">任意の長さのASCII文字の並びで、ARPAインターネットのテキストメッセージの形式の標準（RFC 822<xref target="ref-2" format="default" sectionFormat="of" derivedContent="2"/>）で定められた標準に適合するもの。</t>
+        </dd>
+        <dt pn="section-unnumbered-7-1.15">メールボックス（mailbox）</dt>
+        <dd pn="section-unnumbered-7-1.16">
+          <t indent="0" pn="section-unnumbered-7-1.16.1">メールの送り先となるユーザーを識別する文字列（アドレス）。メールボックスは通常、ホストとユーザーの指定からなります。標準的なメールボックスの命名規則は&quot;user@domain&quot;と定義されています。さらに、メールが格納される「入れ物」も指します。</t>
+        </dd>
+        <dt pn="section-unnumbered-7-1.17">受信側SMTPプロセス（receiver-SMTP process）</dt>
+        <dd pn="section-unnumbered-7-1.18">
+          <t indent="0" pn="section-unnumbered-7-1.18.1">送信側SMTPプロセスと協調してメールを転送するプロセス。トランスポートサービスを介して接続が確立されるのを待ちます。送信側SMTPからSMTPコマンドを受信し、応答を送信し、指定された操作を実行します。</t>
+        </dd>
+        <dt pn="section-unnumbered-7-1.19">応答（reply）</dt>
+        <dd pn="section-unnumbered-7-1.20">
+          <t indent="0" pn="section-unnumbered-7-1.20.1">応答とは、コマンドに応えて、伝送チャネルを介して受信側から送信側に送られる（肯定的または否定的な）確認応答です。応答の一般形は、完了コード（エラーコードを含む）とそれに続くテキスト文字列です。コードはプログラムが使用するためのもので、テキストは通常、人間のユーザー向けです。</t>
+        </dd>
+        <dt pn="section-unnumbered-7-1.21">送信側SMTPプロセス（sender-SMTP process）</dt>
+        <dd pn="section-unnumbered-7-1.22">
+          <t indent="0" pn="section-unnumbered-7-1.22.1">受信側SMTPプロセスと協調してメールを転送するプロセス。ユーザーインターフェイスのコマンドと応答の対話にはローカルの言語を使用してもかまいません。送信側SMTPは、トランスポートサービスの接続を開始します。SMTPコマンドを開始し、応答を受信し、メールの転送を管理します。</t>
+        </dd>
+        <dt pn="section-unnumbered-7-1.23">セッション（session）</dt>
+        <dd pn="section-unnumbered-7-1.24">
+          <t indent="0" pn="section-unnumbered-7-1.24.1">伝送チャネルが開いている間に行われる一連のやりとり。</t>
+        </dd>
+        <dt pn="section-unnumbered-7-1.25">トランザクション（transaction）</dt>
+        <dd pn="section-unnumbered-7-1.26">
+          <t indent="0" pn="section-unnumbered-7-1.26.1">1つのメッセージを1人以上の受信者に向けて伝送するのに必要な一連のやりとり。</t>
+        </dd>
+        <dt pn="section-unnumbered-7-1.27">伝送チャネル（transmission channel）</dt>
+        <dd pn="section-unnumbered-7-1.28">
+          <t indent="0" pn="section-unnumbered-7-1.28.1">コマンド、応答、メールテキストをやりとりするための、送信側SMTPと受信側SMTPの間の全二重の通信経路。</t>
+        </dd>
+        <dt pn="section-unnumbered-7-1.29">トランスポートサービス（transport service）</dt>
+        <dd pn="section-unnumbered-7-1.30">
+          <t indent="0" pn="section-unnumbered-7-1.30.1">任意の信頼性のあるストリーム指向のデータ通信サービス。たとえば、NCP、TCP、NITS。</t>
+        </dd>
+        <dt pn="section-unnumbered-7-1.31">ユーザー（user）</dt>
+        <dd pn="section-unnumbered-7-1.32">
+          <t indent="0" pn="section-unnumbered-7-1.32.1">メール転送サービスを受けたいと思っている人間（または人間に代わって動作するプロセス）。また、コンピューターメールの受信者。</t>
+        </dd>
+        <dt pn="section-unnumbered-7-1.33">語（word）</dt>
+        <dd pn="section-unnumbered-7-1.34">
+          <t indent="0" pn="section-unnumbered-7-1.34.1">印字可能な文字の並び。</t>
+        </dd>
+        <dt pn="section-unnumbered-7-1.35">&lt;CRLF&gt;</dt>
+        <dd pn="section-unnumbered-7-1.36">
+          <t indent="0" pn="section-unnumbered-7-1.36.1">復帰文字と改行文字（この順序）。</t>
+        </dd>
+        <dt pn="section-unnumbered-7-1.37">&lt;SP&gt;</dt>
+        <dd pn="section-unnumbered-7-1.38">
+          <t indent="0" pn="section-unnumbered-7-1.38.1">空白文字。</t>
+        </dd>
+      </dl>
+    </section>
+  </middle>
+  <back>
+    <references anchor="references" pn="section-unnumbered-8">
+      <name slugifiedName="name-references">参考文献</name>
+      <reference anchor="ref-1" quoteTitle="true" derivedAnchor="1">
+        <front>
+          <title>USA Code for Information Interchange</title>
+          <author>
+            <organization>United States of America Standards Institute</organization>
+          </author>
+          <date year="1968"/>
+        </front>
+        <refcontent>ASCII, X3.4, 1968.  Also in:  Feinler, E. and J. Postel, eds., "ARPANET Protocol Handbook", NIC 7104, for the Defense Communications Agency by SRI International, Menlo Park, California, Revised January 1978</refcontent>
+      </reference>
+      <reference anchor="ref-2" quoteTitle="true" derivedAnchor="2">
+        <front>
+          <title>Standard for the Format of ARPA Internet Text Messages</title>
+          <author fullname="D. Crocker" initials="D." surname="Crocker">
+            <organization>Department of Electrical Engineering, University of Delaware</organization>
+          </author>
+          <date year="1982" month="August"/>
+        </front>
+        <seriesInfo name="RFC" value="822"/>
+      </reference>
+      <reference anchor="ref-3" quoteTitle="true" derivedAnchor="3">
+        <front>
+          <title>Transmission Control Protocol - DARPA Internet Program Protocol Specification</title>
+          <author fullname="J. Postel" initials="J." surname="Postel" role="editor">
+            <organization>USC/Information Sciences Institute</organization>
+          </author>
+          <date year="1981" month="September"/>
+        </front>
+        <seriesInfo name="RFC" value="793"/>
+        <refcontent>NTIS AD Number A111091.  Also in:  Feinler, E. and J. Postel, eds., "Internet Protocol Transition Workbook", SRI International, Menlo Park, California, March 1982</refcontent>
+      </reference>
+      <reference anchor="ref-4" quoteTitle="true" derivedAnchor="4">
+        <front>
+          <title>Host/Host Protocol for the ARPA Network</title>
+          <author fullname="A. McKenzie" initials="A." surname="McKenzie"/>
+          <date year="1972" month="January"/>
+        </front>
+        <refcontent>NIC 8246.  Also in:  Feinler, E. and J. Postel, eds., "ARPANET Protocol Handbook", NIC 7104, for the Defense Communications Agency by SRI International, Menlo Park, California, Revised January 1978</refcontent>
+      </reference>
+      <reference anchor="ref-5" quoteTitle="true" derivedAnchor="5">
+        <front>
+          <title>Official Initial Connection Protocol</title>
+          <author fullname="J. Postel" initials="J." surname="Postel"/>
+          <date year="1971" month="June" day="11"/>
+        </front>
+        <refcontent>NIC 7101.  Also in:  Feinler, E. and J. Postel, eds., "ARPANET Protocol Handbook", NIC 7104, for the Defense Communications Agency by SRI International, Menlo Park, California, Revised January 1978</refcontent>
+      </reference>
+      <reference anchor="ref-6" quoteTitle="true" derivedAnchor="6">
+        <front>
+          <title>A Network Independent Transport Service</title>
+          <author>
+            <organization>PSS/SG3</organization>
+          </author>
+          <date year="1980" month="February"/>
+        </front>
+        <refcontent>Study Group 3, The Post Office PSS Users Group.  Available from the DCPU, National Physical Laboratory, Teddington, UK</refcontent>
+      </reference>
+      <reference anchor="ref-7" quoteTitle="true" derivedAnchor="7">
+        <front>
+          <title>Recommendation X.25 - Interface Between Data Terminal Equipment (DTE) and Data Circuit-terminating Equipment (DCE) for Terminals Operating in the Packet Mode on Public Data Networks</title>
+          <author>
+            <organization>CCITT</organization>
+          </author>
+          <date year="1976"/>
+        </front>
+        <refcontent>CCITT Orange Book, Vol. VIII.2, International Telephone and Telegraph Consultative Committee, Geneva</refcontent>
+      </reference>
+    </references>
+  </back>
+</rfc>

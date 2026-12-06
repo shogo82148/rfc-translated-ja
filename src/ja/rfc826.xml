@@ -1,0 +1,178 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" number="826" symRefs="true" tocDepth="3" tocInclude="true" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc826" rel="alternate"/>
+  <front>
+    <title>Ethernetアドレス解決プロトコル：またはEthernetハードウェア上での送信のためにネットワークプロトコルアドレスを48.bitのEthernetアドレスに変換すること</title>
+    <seriesInfo name="RFC" value="826" stream="IETF"/>
+    <author fullname="David C. Plummer" initials="D.C." surname="Plummer">
+      <address>
+        <email>DCP@MIT-MC</email>
+      </address>
+    </author>
+    <date year="1982" month="November"/>
+    <abstract pn="section-abstract">
+      <t indent="0" pn="section-abstract-1">送信ホストS上のプロトコルPの実装が、プロトコルPのルーティングの仕組みを通じて、接続された10Mbit Ethernetケーブルのどこかにある目標ホストTへの送信を決めたとします。実際にEthernetパケットを送信するには、48.bitのEthernetアドレスを生成しなければなりません。プロトコルPにおけるホストのアドレスは、対応するEthernetアドレスと常に互換性があるとは限りません（長さや値が異なるため）。ここで示すのは、プロトコルPのアドレス空間のアドレスAを48.bitのEthernetアドレスに変換するテーブルを構築するのに必要な情報を、動的に配布できるようにするプロトコルです。</t>
+      <t indent="0" pn="section-abstract-2">このプロトコルを10Mbit Ethernet以外のハードウェアにも使えるようにする一般化を行っています。一部のパケット無線ネットワークは、そのようなハードウェアの例です。</t>
+      <t indent="0" pn="section-abstract-3">ここで提案するプロトコルは、ほかの何人もの人々、特にJ. Noel Chiappa、Yogen Dalal、James E. Kulpとの多くの議論と、David Moonからの有益なコメントの成果です。</t>
+      <t indent="0" pn="section-abstract-4">[このRFCの目的は、プロトコルアドレス（たとえばIPアドレス）をローカルネットワークアドレス（たとえばEthernetアドレス）に変換する方法を提示することです。これは現時点でARPAインターネットコミュニティーで広く関心を集めている問題です。ここで提案する方法は、検討とコメントのために提示するものです。これはインターネット標準の仕様ではありません。]</t>
+    </abstract>
+  </front>
+  <middle>
+    <section anchor="notes" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-1">
+      <name slugifiedName="name-notes">注記</name>
+      <t indent="0" pn="section-unnumbered-1-1">このプロトコルは、もともとDEC/Intel/Xeroxの10Mbit Ethernet用に設計されました。ほかの種類のネットワークにも使えるように一般化されています。議論の大部分は10Mbit Ethernetを対象とします。一般化については、当てはまる場合に、Ethernet固有の議論のあとに述べます。</t>
+      <t indent="0" pn="section-unnumbered-1-2">DODインターネットプロトコルのことをInternetと呼びます。</t>
+      <t indent="0" pn="section-unnumbered-1-3">ここでの数値はEthernet標準に従っており、上位バイトが先です。これは、PDP-11やVAXなどのマシンのバイトアドレッシングとは逆です。したがって、後述するオペコードフィールド（ar$op）には特に注意しなければなりません。</t>
+      <t indent="0" pn="section-unnumbered-1-4">ハードウェアの名前空間の値（後述）を管理するには、合意された権威が必要です。公式の権威ができるまでは、リクエストを次の宛先に提出してください。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-1-5"><![CDATA[
+        David C. Plummer
+        Symbolics, Inc.
+        243 Vassar Street
+        Cambridge, Massachusetts  02139
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-1-6">あるいは、DCP@MIT-MCにネットワークメールを送ることもできます。</t>
+    </section>
+    <section anchor="the-problem" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-2">
+      <name slugifiedName="name-the-problem">問題</name>
+      <t indent="0" pn="section-unnumbered-2-1">世の中は概してジャングルであり、ネットワーキングという分野にも多くの動物がいます。ネットワークアーキテクチャーのほぼすべての層に、使える可能性のあるプロトコルがいくつもあります。たとえば、高いレベルでは、リモートログインのためのTELNETやSUPDUPがあります。その下のどこかに信頼性のあるバイトストリームプロトコルがあり、それはCHAOSプロトコル、DOD TCP、Xerox BSP、DECnetのいずれかかもしれません。さらにハードウェアに近いところには論理トランスポート層があり、それはCHAOS、DOD Internet、Xerox PUP、DECnetのいずれかかもしれません。10Mbit Ethernetでは、Ethernetパケットヘッダーのタイプフィールドによって、これらすべてのプロトコル（およびそれ以外のもの）が1本のケーブル上に共存できます。しかし、10Mbit Ethernetは物理ケーブル上で48.bitのアドレスを必要とするのに対して、ほとんどのプロトコルのアドレスは48.bitの長さではなく、ハードウェアの48.bitのEthernetアドレスと何らかの関係があるとも限りません。たとえば、CHAOSのアドレスは16.bit、DOD Internetのアドレスは32.bit、Xerox PUPのアドレスは8.bitです。&lt;protocol, address&gt;の組と48.bitのEthernetアドレスとの対応を動的に配布するプロトコルが必要です。</t>
+    </section>
+    <section anchor="motivation" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-3">
+      <name slugifiedName="name-motivation">動機</name>
+      <t indent="0" pn="section-unnumbered-3-1">DEC、Intel、Xeroxが公開した仕様に準拠したインターフェイスを供給する製造者が増えるにつれて、10Mbit Ethernetの利用は増えています。入手しやすくなるにつれて、これらのインターフェイス向けに書かれるソフトウェアもますます増えています。選択肢は2つあります。（1）すべての実装者が何らかの形のアドレス解決を行う独自の方法を発明するか、（2）すべての実装者が標準を使って、自分のコードを修正なしにほかのシステムに配布できるようにするかです。この提案は、その標準を定めようとするものです。</t>
+    </section>
+    <section anchor="definitions" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-4">
+      <name slugifiedName="name-definitions">定義</name>
+      <t indent="0" pn="section-unnumbered-4-1">Ethernetパケットヘッダーのタイプ（TYPE）フィールドに入れる値を参照するために、次のものを定義します。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-4-2"><![CDATA[
+        ether_type$XEROX_PUP,
+        ether_type$DOD_INTERNET,
+        ether_type$CHAOS,
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-4-3">そして新たに次のものを定義します。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-4-4"><![CDATA[
+        ether_type$ADDRESS_RESOLUTION.
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-4-5">また、次の値も定義します（後で説明します）。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-4-6"><![CDATA[
+        ares_op$REQUEST (= 1, high byte transmitted first) and
+        ares_op$REPLY   (= 2),
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-4-7">および</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-4-8"><![CDATA[
+        ares_hrd$Ethernet (= 1).
+]]></artwork>
+    </section>
+    <section anchor="packet-format" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-5">
+      <name slugifiedName="name-packet-format">パケット形式</name>
+      <t indent="0" pn="section-unnumbered-5-1">&lt;protocol, address&gt;の組から48.bitのEthernetアドレスへの対応付けを伝えるには、アドレス解決プロトコルを具体化したパケット形式が必要です。パケットの形式は次のとおりです。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-5-2"><![CDATA[
+    Ethernet transmission layer (not necessarily accessible to
+         the user):
+        48.bit: Ethernet address of destination
+        48.bit: Ethernet address of sender
+        16.bit: Protocol type = ether_type$ADDRESS_RESOLUTION
+    Ethernet packet data:
+        16.bit: (ar$hrd) Hardware address space (e.g., Ethernet,
+                         Packet Radio Net.)
+        16.bit: (ar$pro) Protocol address space.  For Ethernet
+                         hardware, this is from the set of type
+                         fields ether_typ$<protocol>.
+         8.bit: (ar$hln) byte length of each hardware address
+         8.bit: (ar$pln) byte length of each protocol address
+        16.bit: (ar$op)  opcode (ares_op$REQUEST | ares_op$REPLY)
+        nbytes: (ar$sha) Hardware address of sender of this
+                         packet, n from the ar$hln field.
+        mbytes: (ar$spa) Protocol address of sender of this
+                         packet, m from the ar$pln field.
+        nbytes: (ar$tha) Hardware address of target of this
+                         packet (if known).
+        mbytes: (ar$tpa) Protocol address of target.
+]]></artwork>
+    </section>
+    <section anchor="packet-generation" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-6">
+      <name slugifiedName="name-packet-generation">パケットの生成</name>
+      <t indent="0" pn="section-unnumbered-6-1">パケットがネットワークの層を通って下へ送られる際に、ルーティングによって、そのパケットの次のホップのプロトコルアドレスと、直接の目標プロトコルアドレスを持つステーションがどのハードウェア上にあると予想されるかが決まります。10Mbit Ethernetの場合はアドレス解決が必要であり、何らかの下位の層（おそらくハードウェアドライバー）が、&lt;protocol type, target protocol address&gt;の組を48.bitのEthernetアドレスに変換するために、アドレス解決モジュール（おそらくEthernetサポートモジュールの中に実装されたもの）に問い合わせなければなりません。アドレス解決モジュールは、この組をテーブルの中から探そうとします。組が見つかれば、対応する48.bitのEthernetアドレスを呼び出し元（ハードウェアドライバー）に返し、呼び出し元はそのパケットを送信します。見つからなければ、アドレス解決モジュールは、おそらくパケットを捨てることを呼び出し元に知らせ（パケットはより上位のネットワーク層によって再送されるという想定のもとで）、タイプフィールドがether_type$ADDRESS_RESOLUTIONのEthernetパケットを生成します。続いてアドレス解決モジュールは、ar$hrdフィールドをares_hrd$Ethernetに、ar$proを解決しようとしているプロトコルタイプに、ar$hlnを6（48.bitのEthernetアドレスのバイト数）に、ar$plnをそのプロトコルのアドレスの長さに、ar$opをares_op$REQUESTに設定し、ar$shaには自分自身の48.bitのethernetアドレスを、ar$spaには自分自身のプロトコルアドレスを、ar$tpaにはアクセスしようとしているマシンのプロトコルアドレスを設定します。ar$thaには特に何も設定しません。まさにこの値を求めようとしているからです。実装の何らかの面で都合がよいのであれば、ar$thaをハードウェアのブロードキャストアドレス（10Mbit Ethernetの場合はすべて1）に設定してもかまいません。そして、このパケットを、もともとルーティングの仕組みによって決められたEthernetケーブル上のすべてのステーションにブロードキャストさせます。</t>
+    </section>
+    <section anchor="packet-reception" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-7">
+      <name slugifiedName="name-packet-reception">パケットの受信</name>
+      <t indent="0" pn="section-unnumbered-7-1">アドレス解決パケットを受信すると、受信側のEthernetモジュールはそのパケットをアドレス解決モジュールに渡し、アドレス解決モジュールは次のようなアルゴリズムを実行します。否定の条件は、処理の終了とパケットの破棄を表します。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-7-2"><![CDATA[
+?Do I have the hardware type in ar$hrd?
+Yes: (almost definitely)
+  [optionally check the hardware length ar$hln]
+  ?Do I speak the protocol in ar$pro?
+  Yes:
+    [optionally check the protocol length ar$pln]
+    Merge_flag := false
+    If the pair <protocol type, sender protocol address> is
+        already in my translation table, update the sender
+        hardware address field of the entry with the new
+        information in the packet and set Merge_flag to true.
+    ?Am I the target protocol address?
+    Yes:
+      If Merge_flag is false, add the triplet <protocol type,
+          sender protocol address, sender hardware address> to
+          the translation table.
+      ?Is the opcode ares_op$REQUEST?  (NOW look at the opcode!!)
+      Yes:
+        Swap hardware and protocol fields, putting the local
+            hardware and protocol addresses in the sender fields.
+        Set the ar$op field to ares_op$REPLY
+        Send the packet to the (new) target hardware address on
+            the same hardware on which the request was received.
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-7-3">オペコードを見る前に、&lt;protocol type, sender protocol address, sender hardware address&gt;の3つ組がテーブルに併合されることに注意してください。これは、通信は双方向であるという想定に基づいています。AがBと話す何らかの理由があるなら、おそらくBにもAと話す何らかの理由があるでしょう。また、&lt;protocol type, sender protocol address&gt;の組のエントリーがすでに存在する場合は、新しいハードウェアアドレスが古いものに取って代わることにも注意してください。その動機の一部は「関連する問題」で示します。</t>
+      <t indent="0" pn="section-unnumbered-7-4">一般化：ar$hrdフィールドとar$hlnフィールドによって、このプロトコルとパケット形式を10Mbit以外のEthernetにも使えるようになります。10Mbit Ethernetでは、&lt;ar$hrd, ar$hln&gt;は&lt;1, 6&gt;という値をとります。ほかのハードウェアネットワークでは、ar$proフィールドはもはやEthernetのタイプフィールドに対応しないかもしれませんが、アドレス解決を求めているプロトコルに関連付けられるべきです。</t>
+    </section>
+    <section anchor="why-is-it-done-this-way" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-8">
+      <name slugifiedName="name-why-is-it-done-this-way">なぜこのようにするのか？</name>
+      <t indent="0" pn="section-unnumbered-8-1">定期的なブロードキャストは決して望ましくありません。1つのEthernet上に100台のワークステーションがあり、それぞれが（考えられるパラメーターの一例として）10分に1回アドレス解決情報をブロードキャストすると想像してください。これは6秒に1パケットになります。ほぼ妥当な量ですが、それが何の役に立つのでしょうか。ワークステーション同士は一般に互いに話をすることはありません（したがってテーブルに100個の無駄なエントリーを持つことになります）。主に話す相手はメインフレーム、ファイルサーバー、ブリッジであり、ほかのワークステーションとは（たとえば対話的な会話のために）少数としか話しません。この論文で説明するプロトコルは、必要に応じて、しかも（おそらく）マシンのブートごとに1回だけ情報を配布します。</t>
+      <t indent="0" pn="section-unnumbered-8-2">この形式では、同じパケットで複数の解決を行うことはできません。これは単純さのためです。複数のものを多重化すると、パケット形式は理解するのがかなり難しくなり、情報の多くは余計なものになりかねません。4つのプロトコルを話すブリッジが、ワークステーションに4つのプロトコルアドレスすべてを伝え、そのうち3つはワークステーションがおそらく決して使わない、という場合を考えてみてください。</t>
+      <t indent="0" pn="section-unnumbered-8-3">この形式では、応答を生成する場合にパケットバッファーを再利用できます。応答はリクエストと同じ長さであり、いくつかのフィールドは同じです。</t>
+      <t indent="0" pn="section-unnumbered-8-4">ハードウェアフィールド（ar$hrd）の値は、この目的のための一覧から取ります。現在定義されている値は10Mbit Ethernetのもの（ares_hrd$Ethernet = 1）だけです。このプロトコルをパケット無線ネットワークにも使おうという話が出ており、そのためには別の値が必要になります。このプロトコルを使いたいほかの将来のハードウェア媒体でも同様です。</t>
+      <t indent="0" pn="section-unnumbered-8-5">10Mbit Ethernetの場合、プロトコルフィールド（ar$pro）の値は集合ether_type$から取ります。これは割り当て済みのプロトコルタイプの自然な再利用です。これをオペコード（ar$op）と組み合わせると、このプロトコルのもとで解決できるプロトコルの数が実質的に半分になり、モニター/デバッガーもより複雑になります（後述の「ネットワークの監視とデバッグ」を参照）。32768個ものプロトコルを目にすることは決してないと期待したいところですが、マーフィーがこの仮定を許さない法則をいくつか作っています。</t>
+      <t indent="0" pn="section-unnumbered-8-6">理論的には、長さのフィールド（ar$hlnとar$pln）は冗長です。プロトコルアドレスの長さは、ハードウェアタイプ（ar$hrdにあるもの）とプロトコルタイプ（ar$proにあるもの）によって決まるはずだからです。これは、省略可能な一貫性チェックと、ネットワークの監視とデバッグ（後述）のために含めています。</t>
+      <t indent="0" pn="section-unnumbered-8-7">オペコードは、これがリクエスト（応答を引き起こすかもしれないもの）なのか、以前のリクエストに対する応答なのかを判断するためのものです。このために16ビットは過剰ですが、フラグ（フィールド）は必要です。</t>
+      <t indent="0" pn="section-unnumbered-8-8">送信者のハードウェアアドレスと送信者のプロトコルアドレスは絶対に必要です。変換テーブルに入れられるのはこれらのフィールドだからです。</t>
+      <t indent="0" pn="section-unnumbered-8-9">目標のプロトコルアドレスは、パケットのリクエストの形式では必要です。マシンが、送信者の情報をテーブルに入れるべきかどうか、あるいは応答を送るべきかどうかを判断できるようにするためです。応答はリクエストによってのみ引き起こされると仮定するなら、応答の形式では必ずしも必要ではありません。これは、完全性のため、ネットワークの監視のため、そして前述の推奨する処理アルゴリズム（送信者の情報をテーブルに入れた「後で」初めてオペコードを見るもの）を単純にするために含めています。</t>
+      <t indent="0" pn="section-unnumbered-8-10">目標のハードウェアアドレスは、完全性とネットワークの監視のために含めています。リクエストの形式では意味を持ちません。それこそがマシンが要求している番号だからです。応答の形式での意味は、リクエストを行ったマシンのアドレスです。（たとえば14.byteのethernetヘッダーを見ることができない）一部の実装では、このフィールドをパケットのハードウェア宛先アドレスとしてハードウェアドライバーに渡すことで、レジスターのやりくりやスタック空間を節約できるかもしれません。</t>
+      <t indent="0" pn="section-unnumbered-8-11">アドレスの間にパディングバイトはありません。パケットデータは、3つのバイト対（ar$hrd、ar$pro、ar$op）だけがワードとして定義されたバイトストリームとみなすべきであり、それらのワードは最上位バイトを先にして（Ethernet/PDP-10のバイト方式で）送られます。</t>
+    </section>
+    <section anchor="network-monitoring-and-debugging" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-9">
+      <name slugifiedName="name-network-monitoring-and-debugging">ネットワークの監視とデバッグ</name>
+      <t indent="0" pn="section-unnumbered-9-1">上記のアドレス解決プロトコルによって、マシンはEthernetケーブル上の上位レベルのプロトコルの活動（たとえばCHAOS、Internet、PUP、DECnet）についての知識を得ることができます。どのEthernetプロトコルタイプフィールドが使われているか（値によって）と、各プロトコルタイプ内のプロトコルアドレスを判断できます。実際、モニターは、関係する上位レベルのプロトコルのどれも話す必要がありません。おおよそ次のようになります。</t>
+      <t indent="0" pn="section-unnumbered-9-2">モニターは、アドレス解決パケットを受信すると、常に&lt;protocol type, sender protocol address, sender hardware address&gt;をテーブルに入れます。ハードウェアアドレスとプロトコルアドレスの長さは、パケットのar$hlnフィールドとar$plnフィールドから判断できます。オペコードがREPLYであれば、モニターはそのパケットを捨ててかまいません。オペコードがREQUESTで、目標のプロトコルアドレスがモニターのプロトコルアドレスと一致する場合は、モニターは通常どおりREPLYを送ります。REQUESTに対するREPLYはリクエストしたホストに直接送られるので、この方法でモニターが得られる対応付けは1つだけです。モニターが自分でREQUESTを送ってみることもできますが、そうすると2つのモニターがREQUESTを送り合うループに陥る可能性があるので、注意が必要です。</t>
+      <t indent="0" pn="section-unnumbered-9-3">プロトコルとオペコードが1つのフィールドにまとめられていないので、モニターは、同じ上位レベルのプロトコルについて、どのリクエストのオペコードがどの応答のオペコードに関連付けられているかを知る必要がありません。長さのフィールドからも、プロトコルアドレスが何を意味するかを知らなくても、プロトコルアドレスを「解析」できるだけの十分な情報が得られるはずです。</t>
+      <t indent="0" pn="section-unnumbered-9-4">アドレス解決プロトコルの動作する実装は、動作しない実装をデバッグするのにも使えます。おそらく、ハードウェアドライバーはEthernetタイプフィールドがether_type$ADDRESS_RESOLUTIONのパケットのブロードキャストには成功するでしょう。最初の実装にはバグがあるかもしれず、テーブルの管理は少し厄介かもしれないので、パケットの形式は完全には正しくないかもしれません。リクエストはブロードキャストされるので、モニターはそのパケットを受信し、必要に応じてデバッグのためにそれを表示できます。</t>
+    </section>
+    <section anchor="an-example" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-10">
+      <name slugifiedName="name-an-example">例</name>
+      <t indent="0" pn="section-unnumbered-10-1">同じ10Mbit Ethernetケーブル上にマシンXとYがあるとします。それぞれのEthernetアドレスはEA(X)とEA(Y)、DOD InternetアドレスはIPA(X)とIPA(Y)です。InternetのEthernetタイプをET(IP)とします。マシンXは起動したばかりで、遅かれ早かれ同じケーブル上のマシンYにInternetパケットを送ろうとします。Xは、IPA(Y)に送りたいことを知っており、ハードウェアドライバー（ここではEthernetドライバー）にIPA(Y)を伝えます。ドライバーは、&lt;ET(IP), IPA(Y)&gt;を48.bitのEthernetアドレスに変換するためにアドレス解決モジュールに問い合わせますが、Xは起動したばかりなので、この情報を持っていません。そこでInternetパケットを捨て、代わりに次の内容のADDRESS RESOLUTIONパケットを作成します。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-10-2"><![CDATA[
+        (ar$hrd) = ares_hrd$Ethernet
+        (ar$pro) = ET(IP)
+        (ar$hln) = length(EA(X))
+        (ar$pln) = length(IPA(X))
+        (ar$op)  = ares_op$REQUEST
+        (ar$sha) = EA(X)
+        (ar$spa) = IPA(X)
+        (ar$tha) = don't care
+        (ar$tpa) = IPA(Y)
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-10-3">そして、このパケットをケーブル上の全員にブロードキャストします。</t>
+      <t indent="0" pn="section-unnumbered-10-4">マシンYはこのパケットを受け取り、ハードウェアタイプ（Ethernet）を理解できること、示されたプロトコル（Internet）を話すこと、そしてパケットが自分宛てであること（(ar$tpa)=IPA(Y)）を判断します。Yは、&lt;ET(IP), IPA(X)&gt;がEA(X)に対応するという情報を（おそらく既存のエントリーを置き換えて）登録します。次に、これがリクエストであることに気付くので、フィールドを入れ替え、新しい送信者Ethernetアドレスフィールド（ar$sha）にEA(Y)を入れ、オペコードを応答に設定して、パケットをEA(X)に直接（ブロードキャストではなく）送ります。この時点で、YはXへの送り方を知っていますが、XはまだYへの送り方を知りません。</t>
+      <t indent="0" pn="section-unnumbered-10-5">マシンXはYから応答パケットを受け取り、&lt;ET(IP), IPA(Y)&gt;からEA(Y)への対応を作成し、パケットが応答であることに気付いてそれを捨てます。次にXのInternetモジュールがEthernet上のYにパケットを送ろうとするときには、変換は成功し、パケットは（うまくいけば）届きます。その後YのInternetモジュールがXと話したくなった場合も、YはXのアドレス解決のリクエストからの情報を覚えているので、これも成功します。</t>
+    </section>
+    <section anchor="related-issue" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-11">
+      <name slugifiedName="name-related-issue">関連する問題</name>
+      <t indent="0" pn="section-unnumbered-11-1">テーブルのエージングやタイムアウトがあることが望ましいかもしれません。それらの実装はこのプロトコルの範囲外です。以下はより詳しい説明です（MOON@SCRC@MIT-MCに感謝します）。</t>
+      <t indent="0" pn="section-unnumbered-11-2">ホストが移動した場合、そのホストが移動時に自分のアドレス解決テーブルを消去するとすれば、そのホストから開始されたコネクションは動作します。しかし、ほかのホストからそのホストに対して開始されたコネクションは、古いアドレスを破棄すべきだと知る特段の理由がありません。とはいえ、48.bitのEthernetアドレスは一意で永久に固定されているはずのものなので、変わるべきではありません。ホスト名（およびほかのプロトコルでのアドレス）が別の物理的なハードウェアに再割り当てされた場合には、ホストが「移動」することがありえます。また、経験からわかるように、ハードウェアやソフトウェアのエラーによって誤ったルーティング情報が誤って伝達される危険は常にあり、それを永久に残しておくべきではありません。おそらく、コネクションの開始に失敗したときには、ホストに到達できない、たぶんダウンしているか古い変換がもはや有効でないという理由で、情報を削除するようアドレス解決モジュールに通知するのがよいでしょう。あるいは、あるホストからパケットを受信したら、そのホストへのパケット送信に使うアドレス解決エントリーのタイムアウトをリセットし、あるホストから適当な時間パケットを受信しなければ、そのアドレス解決エントリーを忘れる、という方法もあるでしょう。これは、到着するパケットごとにテーブルを走査する余分なオーバーヘッドを引き起こすかもしれません。ハッシュやインデックスによってこれを速くできるかもしれません。</t>
+      <t indent="0" pn="section-unnumbered-11-3">アドレス解決パケットを受信するための推奨アルゴリズムは、ホストが実際に移動した場合に回復にかかる時間を短くしようとしています。&lt;protocol type, sender protocol address&gt;がすでに変換テーブルにある場合は、送信者のハードウェアアドレスが既存のエントリーに取って代わることを思い出してください。したがって、ブロードキャストされたREQUESTがケーブル上のすべてのステーションに届く完璧なEthernetでは、各ステーションが新しいハードウェアアドレスを得ることになります。</t>
+      <t indent="0" pn="section-unnumbered-11-4">もう1つの選択肢は、デーモンにタイムアウトを実行させることです。適当な時間が経過したら、デーモンはエントリーの削除を検討します。デーモンはまず、オペコードがREQUESTのアドレス解決パケットを、テーブルにあるEthernetアドレスに直接送ります（必要であれば少数回の再送を伴って）。短い時間内にREPLYが見られなければ、そのエントリーを削除します。リクエストを直接送るのは、Ethernet上のすべてのステーションを煩わせないためです。単にエントリーを忘れるだけでは、有用な情報まで忘れてしまい、それを取り戻さなければならなくなるでしょう。</t>
+      <t indent="0" pn="section-unnumbered-11-5">ホストは自分自身以外の誰についての情報も送信しないので、ホストをリブートすれば、そのアドレス対応付けテーブルは最新の状態になります。誤った情報がマシンからマシンへと受け渡されて永久に残ることはありえません。存在しうる誤った情報は、ほかのマシンが48.bitのEthernetアドレスを変更したことを知らないマシンの中にあるものだけです。おそらく、アドレス対応付けテーブルを手作業でリセット（または消去）すれば十分でしょう。</t>
+      <t indent="0" pn="section-unnumbered-11-6">重要だと考えるのであれば、この問題については明らかにさらに検討が必要です。この問題は、アドレス解決のようなプロトコルであればどれでも生じます。</t>
+    </section>
+  </middle>
+  <back>
+  </back>
+</rfc>

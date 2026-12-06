@@ -1,0 +1,156 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" number="677" symRefs="true" tocDepth="3" tocInclude="true" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc677" rel="alternate"/>
+  <front>
+    <title>重複データベースの保守</title>
+    <seriesInfo name="RFC" value="677" stream="IETF"/>
+    <author fullname="Paul R. Johnson" initials="P.R." surname="Johnson">
+      <organization showOnFrontPage="true">BBN-TENEX</organization>
+      <address/>
+    </author>
+    <author fullname="Robert H. Thomas" initials="R.H." surname="Thomas">
+      <organization showOnFrontPage="true">BBN-TENEX</organization>
+      <address/>
+    </author>
+    <date year="1975" month="January" day="27"/>
+  </front>
+  <middle>
+    <section anchor="preface" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-1">
+      <name slugifiedName="name-preface">序文：</name>
+      <t indent="0" pn="section-unnumbered-1-1">このRFCは、ARPAのようなネットワークにおいて重複したデータベースを保守する問題についての作業文書です。重複データベースの一般的な問題を簡単に論じた後、特定の種類の重複データベースについての解決策をある程度詳しく概説します。ここで開発した概念は、TIPのユーザー認証・課金システムのためのユーザー識別データベースの設計に使われました。われわれは、これらの概念が分散データベースの問題に一般的に適用できると考えています。</t>
+    </section>
+    <section anchor="introduction" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-2">
+      <name slugifiedName="name-introduction">はじめに</name>
+      <t indent="0" pn="section-unnumbered-2-1">分散ネットワーク環境において、データベースの冗長な重複コピーを保守する動機はいくつかあります。重要な動機は次の2つです。</t>
+      <ul spacing="normal" bare="false" empty="false" indent="3" pn="section-unnumbered-2-2">
+        <li pn="section-unnumbered-2-2.1">
+          <t indent="0" pn="section-unnumbered-2-2.1.1">データアクセスの信頼性を高めるため。</t>
+          <t indent="0" pn="section-unnumbered-2-2.1.2">重要なデータは、冗長に保守することでアクセスしやすさを高められます。TIPのログインと課金に使われるデータベースは、信頼性の高いアクセスを実現するために冗長に分散されています。</t>
+        </li>
+        <li pn="section-unnumbered-2-2.2">
+          <t indent="0" pn="section-unnumbered-2-2.2.1">データアクセスの効率を確保するため。</t>
+          <t indent="0" pn="section-unnumbered-2-2.2.2">データは、アクセスするプロセスの「近く」にあるほうが、より速く効率的にアクセスできます。TIPのユーザーIDデータベースのコピーは、迅速で効率的なアクセスを確保するために、TIPのログインサービスをサポートする各サイトで保守されています。（信頼性の観点からこのデータベースは冗長に保守する必要があり、効率の観点から各認証サイトでコピーを保守する必要があります。）</t>
+        </li>
+      </ul>
+      <t indent="0" pn="section-unnumbered-2-3">冗長な重複データベースを保守するシステムの設計は、データベースのコピー間に本質的に存在する通信遅延や、システムのクラッシュ、オペレーターの誤り、通信チャネルの障害などの現実世界の制約のために、難しい課題です。この論文では、そのようなシステムを設計する際にわれわれが直面した問題のいくつかを論じ、それらの問題を解決する、特定の種類のデータベースを保守するためのシステム設計を概説します。</t>
+    </section>
+    <section anchor="the-model" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-3">
+      <name slugifiedName="name-the-model">モデル</name>
+      <t indent="0" pn="section-unnumbered-3-1">データベースの重複コピーをサポートするシステムは、それぞれが自分のデータベースのコピーを保守する、独立したデータベース管理プロセス（DBMP）のグループとしてモデル化できます。これらのプロセスは、ネットワークの通信経路を介して互いに通信します。各DBMPは、自分のデータベースのコピーを完全に制御します。DBMPは、ほかのプロセスからのリクエストに応じて、データベースへのすべてのアクセスと変更を処理します。DBMPはリクエストに応じて動作するだけですが、以下ではしばしば、DBMPが実際に変更を引き起こす、あるいは発生させると表現します。</t>
+      <t indent="0" pn="section-unnumbered-3-2">設計上の重要な考慮事項は、DBMP間の通信経路が障害を起こしうることです。そのため、あるDBMPは、ほかのDBMPとのやり取りを中断されたり、ほかのDBMPと通信できるようになる前に通信経路が再確立されるまで待たなければならなかったりします。この論文で通信経路について置いている前提は、あるプロセスから別のプロセスへのメッセージは、送られたのと同じ順序で配送されるということです。これはARPANETでは成り立ちます。そのような保証のないネットワークでは、DBMP間の通信プロトコルを使ってメッセージを正しい順序に並べることができます。</t>
+      <t indent="0" pn="section-unnumbered-3-3">さらに先に進むには、重複したデータベースの性質と、それに対して許される操作について、より正確に定める必要があります。一方の極端は、変化しない読み取り専用のデータベースです。この場合、DBMPの役割は自明です。単に値の取得リクエストに応答するだけです。もう一方の極端は、関数による変更リクエスト（「X := f(X,Y,Z)」など）が許され、かつ／または、エントリーの変更中はそれへのアクセスを完全に制限する必要がある、一般的な共有データベースです。この場合、単一のコンピューターシステム上の共有データベースのあらゆる問題（たとえば、同期機構の必要性と、その結果として起こりうるデッドロック状態）に加えて、独立したコンピューターに分散した複数のデータベースのコピーを持つことに特有の問題が生じます。たとえば、完全に汎用的なシステムは、通信障害によってネットワークが2つ以上のサブネットワークに分断される可能性に対処しなければなりません。同期した変更のためにデータベースの要素をロックすることに依存する解決策はどれも、互いに通信できないサブネットワーク内のプロセスが同じ要素をロックしようとする可能性に対処しなければなりません。両方にロックを許す（これはロックの規律に違反します）か、分断が解消するまで両方を待たせる（これには任意に長い時間がかかるかもしれません）か、何らかの形の集中的または階層的な制御を使い、その結果として一部のDBMPが、すべての変更について、そしておそらくはアクセスについても、ほかのDBMPに依存するようにするかのいずれかです。</t>
+    </section>
+    <section anchor="the-database" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-4">
+      <name slugifiedName="name-the-database">データベース</name>
+      <t indent="0" pn="section-unnumbered-4-1">この論文で検討するデータベースの種類は、（セレクター, 値）のペアであるエントリーの集まりとして表せます。各セレクターは一意であり、値はDBMPから見る限り不可分な実体です。これから示す機構は、より複雑な構造を持つデータベース、つまり値自体が（セレクター, 値）のペアの集まりであってもよいデータベースを扱えるように拡張できますが、この拡張についてはここではこれ以上考えません。</t>
+      <t indent="0" pn="section-unnumbered-4-2">データベースに対しては、次の4つの操作を許します。</t>
+      <ol spacing="normal" type="%d)" indent="adaptive" start="1" pn="section-unnumbered-4-3">
+        <li pn="section-unnumbered-4-3.1" derivedCounter="1)">選択 - セレクターを与えると、現在それに関連付けられている値が返されます。</li>
+        <li pn="section-unnumbered-4-3.2" derivedCounter="2)">代入 - セレクターと値を与えると、与えた値が、そのセレクターに関連付けられていた古い値を置き換えます。</li>
+        <li pn="section-unnumbered-4-3.3" derivedCounter="3)">作成 - 新しいセレクターと初期値を与えると、新しい（セレクター, 初期値）のエントリーがデータベースに追加されます。</li>
+        <li pn="section-unnumbered-4-3.4" derivedCounter="4)">削除 - セレクターを与えると、既存の（セレクター, 値）のエントリーがデータベースから取り除かれます。</li>
+      </ol>
+      <t indent="0" pn="section-unnumbered-4-4">値の変更は代入に限られることに注意してください。「XをFactorial(X)に変更する」のような関数による変更リクエストは、明確に除外されています。それを許すと、システム全体の同期インターロックを使わざるをえなくなります。</t>
+    </section>
+    <section anchor="consistency" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-5">
+      <name slugifiedName="name-consistency">一貫性</name>
+      <t indent="0" pn="section-unnumbered-5-1">データベースのコピーをどの程度「同一」に保てるかを検討しなければなりません。DBMP間の通信には本質的に遅延があるため、データベースが常に同一であることを保証するのは不可能です。そうではなく、われわれの目標は、コピーが互いに「一貫している」ことを保証することです。これは、あるエントリーに対する更新活動が止まり、各DBMPがほかのすべてのDBMPと通信するのに十分な時間があれば、そのエントリーの状態（その存在と値）がデータベースのすべてのコピーで同一になる、という意味です。</t>
+    </section>
+    <section anchor="timestamps" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-6">
+      <name slugifiedName="name-timestamps">タイムスタンプ</name>
+      <t indent="0" pn="section-unnumbered-6-1">われわれは、データベースへの変更が、それを保守するどのDBMPから発生することも許します。当然、これらの変更はほかのDBMPに伝えなければなりません。一貫性を確保するには、特定のエントリーへのどの変更を「最終的な」ものとみなすかについて、すべてのDBMPが同じ判断をしなければなりません。「最新の」変更を選ぶのが望ましいところです。しかし、普遍的で常にアクセス可能なシーケンス番号生成器（ネットワークの時刻標準があれば十分なはずです）がなければ、分散システムにおける事象の時間的な順序を絶対的に決定する方法はないため、「最新」は近似することしかできません。われわれは、各変更と各エントリーにタイムスタンプを関連付けることで、この近似を実現します。エントリーのタイムスタンプは、その現在の値を設定した変更のタイムスタンプです。(1) 複数のDBMPで発行されるタイムスタンプの一意性は保証できないため、各タイムスタンプの一部として「発生元のDBMP」を含めます。こうして、DBMPに（任意の）順序を付けることで、タイムスタンプに一意に順序を付ける手段が得られます。各タイムスタンプはペア(T,D)です。Tは時刻、DはDBMPの識別子です。2つのタイムスタンプ(T1,D1)と(T2,D2)について、次のようになります。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-6-2"><![CDATA[
+    (T1,D1)>(T2,D2) <=> (T1>T2) or (T1=T2 and D1>D2)
+    (T1,D1) is said to be "more recent" than (T2,D2)
+]]></artwork>
+      <t indent="3" pn="section-unnumbered-6-3">D1=D2かつT1=T2であれば、2つの変更は実際には同じ変更リクエストの2つのコピーであるとみなします。</t>
+      <t indent="0" pn="section-unnumbered-6-4">タイムスタンプの一意性を確保するには、個々のDBMPが、異なる変更には異なる時刻を関連付ける必要があります。これは確かに可能ですが、時間の単位の細かさによって、単一のDBMPサイトでの変更の頻度が制限されるかもしれません。</t>
+      <t indent="0" pn="section-unnumbered-6-5">これで、データベースの各エントリーは3つ組になります。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-6-6"><![CDATA[
+      E ::= (S,V,T), where
+]]></artwork>
+      <ul bare="false" empty="true" indent="6" spacing="compact" pn="section-unnumbered-6-7">
+        <li pn="section-unnumbered-6-7.1">Sはセレクターです</li>
+        <li pn="section-unnumbered-6-7.2">Vは関連付けられた値です</li>
+        <li pn="section-unnumbered-6-7.3">Tはエントリーへの最後の変更のタイムスタンプ（時刻とDBMPのペア）です</li>
+      </ul>
+      <t indent="0" pn="section-unnumbered-6-8">各DBMPの役割は、それまでに受け取った変更の情報に基づいて、自分のデータベースのコピーを最新に保つことです。同時に、DBMPは自分の各エントリーが、ほかのすべてのDBMPのエントリーと一貫性を保つようにしなければなりません。DBMPが変更を受け取る順序が、ほかのDBMPが受け取る順序とまったく異なるかもしれないにもかかわらず、これを行わなければなりません。この論文の残りの部分では、許されるデータベース操作について、それがDBMPの動作に与える影響の観点から検討します。</t>
+      <t indent="0" pn="section-unnumbered-6-9">(1) この文脈で時刻が有用なのは、単調増加するという性質と、ある程度の精度で入手できるという性質を持つからです。これらの性質を持つほかのシーケンス番号付けの方式も使えますが、「時刻（time-of-day）」は入手が簡単なので選ばれました。その主な欠点は、手作業で設定されることが多い（そのため誤りが生じやすい）ことと、システムのサービス中断の間に止まるかもしれないことです。コンピューターシステムがネットワーク環境に適応するようになるにつれて、独立した時刻源の利用がより一般的になるはずです。ARPANET上のTENEXサイトでは、これが起こり始めています。</t>
+    </section>
+    <section anchor="assignment" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-7">
+      <name slugifiedName="name-assignment">代入</name>
+      <t indent="0" pn="section-unnumbered-7-1">既存のエントリーへの代入の場合を考えます。（人またはプロセスによって）代入が開始されると、関係するDBMPはその変更をローカルで行い、変更したエントリーのコピーと、その変更を送らなければならないDBMPの関連リストを作成します。変更がほかのDBMPに配送されるにつれて、それらのDBMPはリストから取り除かれ、最後にはDBMPが1つも残らなくなります。その時点で変更のコピーを削除します。この配布の機構には誤りがあってはなりません（つまり、DBMPを受信者のリストから取り除く前に、変更の受信を確実に確認しなければなりません）。(2)</t>
+      <t indent="0" pn="section-unnumbered-7-2">DBMPは、（ローカルで、またはほかのDBMPから）代入の変更を受け取ると、その変更のタイムスタンプを、自分のデータベース内のエントリーのコピーのタイムスタンプと比較し、上で定義した順序に従って、より「新しい」ほうを残します。したがって、あるエントリーへの既存の代入がすべてのDBMPに配布されたときには、すべてのDBMPでそのエントリーに関連付けられた「最新の」値が同じになることが保証されます。</t>
+    </section>
+    <section anchor="creation" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-8">
+      <name slugifiedName="name-creation">作成</name>
+      <t indent="0" pn="section-unnumbered-8-1">エントリーの作成と削除は、より大きな問題をもたらします。これまで知られていなかった新しいエントリーを作成できるようにするには、DBMPが未知のエントリーへの代入を扱えなければならないことに注意してください。たとえば、DBMP Aが作成したエントリーXYZについて、次の一連の事象が起こる場合を考えます。DBMP AがDBMP Bに新しいエントリーについて伝え、その後BがXYZに新しい値を代入します。次に、CがAから作成について聞く前に、DBMP BがDBMP Cにその代入について伝えます。DBMP Cは、作成について聞くまでXYZへの代入を保存しておくか、単に作成がいずれ届くものとみなして「新しい」エントリーをすぐに使うかのどちらかをしなければなりません。後者のほうが、データベースをできるだけ「最新」に保とうとする精神に沿っており、不整合も生じません。</t>
+    </section>
+    <section anchor="deletion" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-9">
+      <name slugifiedName="name-deletion">削除</name>
+      <t indent="0" pn="section-unnumbered-9-1">エントリーの削除は、このデータベースシステムにとって主要な問題です。削除がデータベースからの即時の除去を意味するとすると、問題が生じます。次のシナリオを考えてみます。</t>
+      <ul bare="false" empty="true" indent="8" spacing="compact" pn="section-unnumbered-9-2">
+        <li pn="section-unnumbered-9-2.1">XYZは、すべてのDBMPが知っているエントリーです。</li>
+        <li pn="section-unnumbered-9-2.2">XYZがDBMP Aで削除されます。</li>
+        <li pn="section-unnumbered-9-2.3">XYZがDBMP Bで（BがAから削除の通知を受ける前に）変更されます。</li>
+      </ul>
+      <t indent="0" pn="section-unnumbered-9-3">ここで、3つ目のDBMPであるCを考えます。CはDBMP AよりもDBMP Bから先に知らせを受けるかもしれず、その場合、XYZは最終的にDBMP Cで削除されます。しかし、CはDBMP BよりもDBMP Aから先に知らせを受けるかもしれません。この場合、CがXYZを自分のデータベースから除去すると、DBMP Bが開始したXYZへの代入によって、DBMP CでXYZが再作成されることになります。これを防ぐには、XYZのことを完全に忘れても「安全」になるまで、CはXYZが削除されたことを覚えておかなければなりません。</t>
+      <t indent="0" pn="section-unnumbered-9-4">(2) 当然ながら、データベースに対するほかの可能な操作についても、これと同じ処理（ローカルでの変更と、リモートへの配布のためのキューイング）が行われます。ローカルでの変更を安全に行う方法、メッセージをキューに入れる方法、配送の確認を行う方法などの詳細は、重要ではありますが、ここでは論じません。配送する変更に宛先リストを付けるやり方は、概念的に扱いやすく、実際に実装するのも難しくありません。</t>
+      <t indent="0" pn="section-unnumbered-9-5">この問題への1つのアプローチは、データベースからエントリーを実際には決して取り除かないことです。削除は、各エントリーに関連付けられた「削除済み」フラグを設定することで、エントリーに削除済みの印を付けるだけです。しかし、削除済みのエントリーへの代入を受け取るという問題は依然として残ります。たとえば、DBMP Aは、Aが削除済みの印を付けたエントリーへの代入を、DBMP Bから受け取るかもしれません。DBMP Aには、Bが削除について聞いていないのか、それとも削除について聞いたうえで、まだDBMP Aに届いていないそのエントリーの再作成リクエストも受け取っているのかがわかりません。Aがそのような状況を解決できるように、すべてのエントリーにもう1つのタイムスタンプ、つまりエントリーの作成のタイムスタンプを含めます。これにより、上の例では、DBMP Aは代入と削除済みのエントリーの作成タイムスタンプを比較できます。作成タイムスタンプが新しいほうが残されます。実際、古い作成タイムスタンプを持つ変更を受け取ったときは、いつでもそれを無視できます。</t>
+      <t indent="0" pn="section-unnumbered-9-6">これで、エントリーと変更は5つ組になります。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-9-7"><![CDATA[
+        E ::= (S,V,F,CT,T)
+]]></artwork>
+      <ul bare="false" empty="true" indent="8" spacing="compact" pn="section-unnumbered-9-8">
+        <li pn="section-unnumbered-9-8.1">Sはセレクターです</li>
+        <li pn="section-unnumbered-9-8.2">Vは関連付けられた値です</li>
+        <li pn="section-unnumbered-9-8.3">Fは削除済み／未削除のフラグです</li>
+        <li pn="section-unnumbered-9-8.4">CTは作成のタイムスタンプです</li>
+        <li pn="section-unnumbered-9-8.5">Tはこの（最後の）変更のタイムスタンプです</li>
+      </ul>
+      <t indent="0" pn="section-unnumbered-9-9">変更のF、CT、Tの各要素の値によって、変更の種類が一意に決まることに注意してください。したがって、変更の種類ではなく、あるセレクターの新しいエントリーとなる5つ組だけを伝えれば済みます。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-9-10"><![CDATA[
+        F = not deleted, CT = T => creation
+        F = not deleted, CT < T => assignment
+        F = deleted => deletion
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-9-11">上で説明した機構は、すべてのコピーの一貫性を保証する方法で、分散データベースに対して求められるすべての操作を処理します。データベースへの変更は、各DBMPが変更の発生元のDBMPからリクエストを受け取ると、すぐにそのDBMPで有効になります。</t>
+      <t indent="0" pn="section-unnumbered-9-12">この方式の欠点は、削除済みのエントリーがデータベースから決して取り除かれないことです。削除済みのエントリーの「ガベージコレクション」を可能にする方法を以下で論じます。</t>
+    </section>
+    <section anchor="removal-of-deleted-entries" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-10">
+      <name slugifiedName="name-removal-of-deleted-entries">削除済みエントリーの除去</name>
+      <t indent="0" pn="section-unnumbered-10-1">基本的な制約は、DBMPは、同じセレクター（S）と同じかより古い作成時刻（CT）を持つ代入を二度と受け取らなくなるまでは、削除済みのエントリーを取り除くべきではない、ということです。これを守らないと、DBMPはこれらの「時代遅れの」代入を、同じSについて新しく作成されたエントリーへの代入と区別できなくなります。これを可能にするには、各DBMPが、削除済みの各エントリーについて、ほかのすべてのDBMPがその削除について聞いたかどうかを知らなければなりません。これを実現するために、各DBMPは削除について聞くたびにほかのDBMPに通知することが考えられます。これらの通知が「通常の」変更の流れと順序を保って送信されるなら、そのような通知を受け取ったDBMPは、送信元のDBMPがその削除済みのエントリーへの未処理の代入をすべて配送し、それに削除済みの印を付け、それへの新しい代入を生成しないことを確信できます。しかし、削除済みの個々のエントリーをこのように追跡し、それについてメッセージをやり取りするのは、必要以上にいくぶん手が込んでいます。</t>
+      <t indent="0" pn="section-unnumbered-10-2">各DBMPが自分の変更をすべて（タイムスタンプ順に）順番に配送するようにすると、次のように単純化できます。すべてのDBMPに、ほかの各DBMPから受け取った最後の変更のタイムスタンプの表を保守させます。すると、どのDBMP（たとえばA）も、別のDBMP（たとえばB）で発生した変更のうち、Aのこの表のコピーにおけるBのエントリーより前の（またはそれと等しい）タイムスタンプを持つものを、すべて受け取っていることが保証されます。この表をDBMP間で交換すれば、すべてのDBMPは2つ目のN*N（N=DBMPの数）の表を持つことになり、そのエントリー(I,J)は、DBMP IがDBMP Jから受け取った最後の変更のタイムスタンプになります。したがって、DBMP Aは、DBMP Kで削除が発生した削除済みのエントリーを、DBMP Aにあるこの表のK列目のすべてのエントリーが、その削除済みのエントリーのタイムスタンプより後か等しくなったときに取り除けます。DBMPは、削除の変更を受け取ったときには、それに対処してその受信を確認応答することに加えて、受け取った最後のタイムスタンプの表をほかのすべてのDBMPに送るべきです。これは、「通常の」変更のメッセージと一緒にキューに入れられる、タイムスタンプ付きのメッセージで送られます。</t>
+      <t indent="0" pn="section-unnumbered-10-3">このアプローチを改良して、交換する情報の量と表のサイズを減らすには、DBMPが1つ目の表（ほかのDBMPから受け取った最後の変更のタイムスタンプの表）のエントリーのうち最も古いものだけを交換するようにします。これらは1*Nの表に保存され、N*Nの表を置き換えます。2つ目の表にある最も古いタイムスタンプと等しいか、それより古いタイムスタンプを持つ変更を受け取ったDBMPは、その変更がほかのすべてのDBMPに受信されたことが確認済みであると知ることができます。したがって、削除済みのエントリーは、そのタイムスタンプがこの条件を満たしたときに取り除けます。DBMPは、削除の変更を受け取ったときに、この「受け取った最後の変更のうち最も古いもののタイムスタンプ」を含むメッセージを、ほかのすべてのDBMPに配送するためにキューに入れることになります。</t>
+    </section>
+    <section anchor="summary-of-solution" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-11">
+      <name slugifiedName="name-summary-of-solution">解決策のまとめ：</name>
+      <t indent="3" pn="section-unnumbered-11-1">データベースのエントリーは5つ組です。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-11-2"><![CDATA[
+        (S,V,F,CT,T) where
+]]></artwork>
+      <ul bare="false" empty="true" indent="8" spacing="compact" pn="section-unnumbered-11-3">
+        <li pn="section-unnumbered-11-3.1">Sは、このエントリーへのすべての参照で使われるセレクターです。</li>
+        <li pn="section-unnumbered-11-3.2">Vはその現在の値です。</li>
+        <li pn="section-unnumbered-11-3.3">Fは削除済み／未削除のフラグです。</li>
+        <li pn="section-unnumbered-11-3.4">CTはこのエントリーの作成のタイムスタンプです。</li>
+        <li pn="section-unnumbered-11-3.5">Tは、エントリーの現在のVとFの両方またはどちらかを設定した変更のタイムスタンプです。</li>
+        <li pn="section-unnumbered-11-3.6">タイムスタンプはペア（時刻, DBMP）です。ここでDBMPはその時刻が生成されたサイトを識別し、DBMPには（任意の）順序が付けられているので、タイムスタンプには完全に順序が付きます。</li>
+      </ul>
+      <t indent="3" pn="section-unnumbered-11-4">変更はペア（DBMPの集合, エントリー）です。ここでDBMPの集合は、そのエントリーをまだ配送しなければならないDBMPの集合です。</t>
+      <t indent="3" pn="section-unnumbered-11-5">各DBMPでは、変更の（タイムスタンプ順に）順序付けられたリストを保持します。DBMPは、各変更に関連付けられたDBMPの集合に残っているDBMPに対して、定期的に変更リクエストの配送を試みます。変更のエントリーは、すべてのDBMPに配送されたときにこのリストから取り除かれます。</t>
+      <t indent="3" pn="section-unnumbered-11-6">DBMPは、ほかのDBMPから変更リクエストを受け取ると、そのリクエストのタイムスタンプを、自分のデータベース内の対応するエントリー（あれば）のタイムスタンプと比較し、それに応じて新しいエントリーに基づいて動作するか、それを無視します。</t>
+      <t indent="3" pn="section-unnumbered-11-7">各DBMPは、ほかの各DBMPから受け取った最後の変更のタイムスタンプ（T）のベクトルを保持します。</t>
+      <t indent="3" pn="section-unnumbered-11-8">DBMPは、削除の変更を受け取ると、受け取った最後の変更のタイムスタンプのベクトルの中で最も古いタイムスタンプを含む、タイムスタンプ付きのメッセージをほかのすべてのDBMPに送ります。各DBMPは、ほかの各DBMPから受け取ったこれらのタイムスタンプのうち最後のものからなる、2つ目のベクトルを保持します。</t>
+      <t indent="3" pn="section-unnumbered-11-9">削除済みのエントリーは、そのタイムスタンプ（T）が、ほかのDBMPから受け取ったタイムスタンプのこの2つ目のベクトルにあるすべてのタイムスタンプより古くなったときに、データベースから取り除いてかまいません。</t>
+    </section>
+    <section anchor="conclusion" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-12">
+      <name slugifiedName="name-conclusion">結論</name>
+      <t indent="0" pn="section-unnumbered-12-1">この論文では、ゆるく結合した複数のプロセスが、唯一の通信手段の信頼性が低いにもかかわらず、データベースの重複コピーを保守できる技法を示しました。データベースのコピーは「一貫した」状態に保てます。しかし、一見すると異常な動作が起こる可能性はあります。たとえば、ユーザーがあるDBMPを使ってセレクターに値を代入し、後で別のDBMPを使って新しい値を代入したのに、さらに後になって、データベースに残っているのは最初の値だと気づくことがありえます。これは、2つのDBMPがタイムスタンプに使う時計が十分に同期からずれていて、2番目の代入が最初の代入より前に行われたというタイムスタンプを付けられた場合に起こりえます。通信経路の信頼性を高め、プロセスが使う時計を同期に近い状態に保つほど、一見奇妙な動作が起こる確率を非常に小さくできます。しかし、システムが分散しているという性質上、この確率が0になることは決してありません。</t>
+      <t indent="0" pn="section-unnumbered-12-2">ここで示した主要な新機軸は、変更とエントリーの両方のタイムスタンプによって、変更の時間的な順序を明示的に表現したことです。これにより、各DBMPは、エントリーの同じ「最新の」変更を選ぶことができます。さらに、タイムスタンプによって、DBMPは、削除済みのエントリーがもはや参照されなくなり（つまり、どこでもまだ有効でなくなり）、割り当てを解除できるのはいつかを判断できます。これらの技法は、並行して協調するプロセスからなるほかのシステムを構築し、モデル化する際にも、より幅広く役立つはずです。</t>
+      <t indent="0" pn="section-unnumbered-12-3">[このRFCは、GTE（旧BBN Corp.）の支援を受けて、Alex McKenzieによって機械可読形式にされ、オンラインRFCアーカイブに登録されました。12/99]</t>
+    </section>
+  </middle>
+  <back>
+  </back>
+</rfc>

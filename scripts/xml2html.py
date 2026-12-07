@@ -1289,8 +1289,9 @@ class HtmlWriter:
             table.append(caption)
             a = build('a', href='#%s-%s'%(pn,self.lang))
             text = pn.split('-', 1)
-            if len(text) == 2 and text[0] == 'table':
-                a.text = self.section_label('Table', text[1])
+            if len(text) == 2 and text[0] in ('table', 'figure'):
+                # 原文で Figure と番号付けされた表（pn が figure-N）も、日本語側では「図N」にする
+                a.text = self.section_label(text[0].title(), text[1])
             else:
                 # 番号のない表（pn が section-... など）は従来どおり
                 text[0] = text[0].title()

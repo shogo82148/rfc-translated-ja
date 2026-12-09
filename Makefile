@@ -3043,6 +3043,7 @@ all: \
 	docs/rfc2918.html \
 	docs/rfc2911.html \
 	docs/rfc2872.html \
+	docs/rfc2862.html \
 	docs/rfc2855.html \
 	docs/rfc2842.html \
 	docs/rfc2838.html \
@@ -16682,6 +16683,10 @@ src/en/rfc2911.xml: src/en-txt/rfc2911.xml
 docs/rfc2872.html: src/en/rfc2872.xml src/rfcs/rfc2872.json src/ja/rfc2872.xml scripts/xml2html.py data/xml2rfc-ja.js
 	scripts/xml2html.py 2872
 src/en/rfc2872.xml: src/en-txt/rfc2872.xml
+	cp $< $@
+docs/rfc2862.html: src/en/rfc2862.xml src/rfcs/rfc2862.json src/ja/rfc2862.xml scripts/xml2html.py data/xml2rfc-ja.js
+	scripts/xml2html.py 2862
+src/en/rfc2862.xml: src/en-txt/rfc2862.xml
 	cp $< $@
 docs/rfc2855.html: src/en/rfc2855.xml src/rfcs/rfc2855.json src/ja/rfc2855.xml scripts/xml2html.py data/xml2rfc-ja.js
 	scripts/xml2html.py 2855

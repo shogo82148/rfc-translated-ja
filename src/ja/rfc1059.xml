@@ -1,0 +1,1375 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" number="1059" obsoletes="958" symRefs="true" tocDepth="3" tocInclude="true" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc1059" rel="alternate"/>
+  <front>
+    <title>ネットワークタイムプロトコル（バージョン1）の仕様と実装</title>
+    <seriesInfo name="RFC" value="1059" stream="IETF"/>
+    <author fullname="D. Mills" initials="D." surname="Mills">
+      <organization showOnFrontPage="true">University of Delaware</organization>
+      <address/>
+    </author>
+    <date year="1988" month="July"/>
+    <abstract pn="section-abstract">
+    </abstract>
+    <boilerplate>
+      <section anchor="status-of-memo" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.1">
+        <name slugifiedName="name-status-of-this-memo">このメモのステータス</name>
+        <t indent="0" pn="section-boilerplate.1.1">このメモは、ネットワークタイムプロトコル（NTP）について説明し、その形式的な構造を規定し、その実装に役立つ情報をまとめたものです。NTPは、ありふれた速度から光波の速度まで、さまざまな速度で動作する大規模で多様なインターネットにおいて、時刻を同期させ、時刻の配布を調整するためのメカニズムを提供します。NTPは返送時刻（returnable-time）方式の設計を使用しており、自己組織化する階層的なマスター／スレーブ構成で動作するタイムサーバーの分散サブネットが、サブネット内の論理クロックを互いに同期させるとともに、有線または無線によって国家時刻標準に同期させます。サーバーは、ローカルのルーティングアルゴリズムやタイムデーモンを介して基準時刻を再配布することもできます。</t>
+        <t indent="0" pn="section-boilerplate.1.2">この文書では、数年にわたる実装と改良を経て発展してきたNTPのアーキテクチャー、アルゴリズム、およびプロトコルについて説明します。過去2年間インターネットで定常的に運用されてきたプロトタイプシステムについては、性能データとともに付録で説明します。この性能データは、クロック、タイムサーバー、ネットの障害や中断が起きた場合でも、インターネットのほとんどの部分にわたって、時刻管理の正確さを通常は数十ミリ秒以内に維持できることを示しています。これは任意選択（Elective）プロトコルのドラフト標準（Draft Standard）です。このメモの配布は無制限です。</t>
+      </section>
+    </boilerplate>
+  </front>
+  <middle>
+    <section anchor="introduction" numbered="true" removeInRFC="false" toc="include" pn="section-1">
+      <name slugifiedName="name-introduction">はじめに</name>
+      <t indent="0" pn="section-1-1">この文書では、分散したクライアントとサーバーの集合においてローカルクロックを同期させるためのアーキテクチャー、アルゴリズム、およびプロトコルを含めて、ネットワークタイムプロトコル（NTP）について説明します。このプロトコルは最初にRFC-958<xref target="ref-24" format="default" sectionFormat="of" derivedContent="24"/>で説明されましたが、その文書の公開以来、大きく発展してきました。NTPは、コネクションレスのトランスポートメカニズムを提供するインターネットプロトコル（IP）<xref target="ref-10" format="default" sectionFormat="of" derivedContent="10"/>とユーザーデータグラムプロトコル（UDP）<xref target="ref-6" format="default" sectionFormat="of" derivedContent="6"/>の上に構築されていますが、ほかのプロトコルスイートにも容易に適応できます。NTPはタイムプロトコル<xref target="ref-13" format="default" sectionFormat="of" derivedContent="13"/>とICMPタイムスタンプメッセージ<xref target="ref-11" format="default" sectionFormat="of" derivedContent="11"/>から発展したものですが、複数のゲートウェイや信頼性の低いネットを含む典型的なインターネットの経路で使われる場合でも、正確さと堅牢性を維持できるように特別に設計されています。</t>
+      <t indent="0" pn="section-1-2">サービス環境は、セクション2で説明する実装モデル、サービスモデル、およびタイムスケールから構成されます。実装モデルはマルチプロセスのオペレーティングシステムのアーキテクチャーに基づいていますが、ほかのアーキテクチャーも同様に使用できるでしょう。サービスモデルは返送時刻方式の設計に基づいており、これは測定されたオフセット、つまりスキュー（skew）だけに依存し、信頼性のあるメッセージ配送を必要としません。サブネットは自己組織化する階層的なマスター／スレーブ構成であり、同期経路は最小重みスパニングツリーによって決定されます。複数のマスター（プライマリーサーバー）が存在することもありますが、選出プロトコルは必要ありません。</t>
+      <t indent="0" pn="section-1-3">NTP自体についてはセクション3で説明します。NTPは、次の世紀に入ってもしばらくは日付があいまいにならないようにしつつ、原理的にはナノ秒のオーダーの精度で時刻を同期させるためのプロトコルのメカニズムを提供します。このプロトコルには、ローカルクロックと、ローカルクロックの同期先となり得るタイムサーバーについて、その特性を指定し、誤差を推定するための規定が含まれています。また、電波時計のような、互いに疑い合う、階層的に分散した多数のプライマリー基準源とともに動作するための規定も含まれています。</t>
+      <t indent="0" pn="section-1-4">セクション4では、継続的に収集されるクロックオフセットのサンプルのグリッチ除去と平滑化に役立つアルゴリズムについて説明します。これらのアルゴリズムは、<xref target="ref-22" format="default" sectionFormat="of" derivedContent="22"/>で提案されたものから始まり、<xref target="ref-23" format="default" sectionFormat="of" derivedContent="23"/>で説明した実験の結果として改良され、過去2年間の典型的な運用条件のもとでさらに発展しました。加えて、米国のいくつかのサイトにある電波同期のクロックを含み、米国と欧州にクライアントを持つ複数サーバーのネットを運用した経験の結果として、故障したものを含む可能性のある集団から良いクロックを選択するための信頼性の高いアルゴリズムが開発されました。これについてもセクション4で説明します。</t>
+      <t indent="0" pn="section-1-5">NTPで達成できる正確さは、ローカルクロックのハードウェアの精度と、デバイスとプロセスの遅延の厳密な制御に強く依存します。NTPが生成する補正に応じて、ソフトウェアの論理クロックの時刻と周波数を調整するための規定を含めなければなりません。セクション5では、<xref target="ref-15" format="default" sectionFormat="of" derivedContent="15"/>で説明しているFuzzballの実装から発展した論理クロックの設計について説明します。この設計には、オフセットのスルー（slew）、ドリフト補償、およびグリッチ除去のメカニズムが含まれており、プライマリー基準源への同期が失われてから長い期間が経過した後でも、ミリ秒のオーダーの正確さを達成できます。</t>
+      <t indent="0" pn="section-1-6">UDPとNTPのパケット形式は付録Aと付録Bに示します。付録Cでは、約5500のインターネットホストを調査した結果を示します。この調査は、NTPを含む3つの異なるタイムプロトコルを使って、それらのホストのクロックがプライマリー基準源とどの程度一致しているかを示すものです。付録Dでは、いくつかの異なるグリッチ除去と平滑化のアルゴリズムを使った実験結果を示します。付録Eでは、プロトタイプのNTPプライマリーサービスネットと、その使用について提案する交戦規則について説明します。</t>
+      <section anchor="related-technology" numbered="true" removeInRFC="false" toc="include" pn="section-1.1">
+        <name slugifiedName="name-related-technology">関連技術</name>
+        <t indent="0" pn="section-1.1-1">インターネットプロトコルスイートでは、イベントが発生した時刻を記録して伝送するためのほかのメカニズムも規定されています。デイタイムプロトコル<xref target="ref-12" format="default" sectionFormat="of" derivedContent="12"/>、タイムプロトコル<xref target="ref-13" format="default" sectionFormat="of" derivedContent="13"/>、ICMPタイムスタンプメッセージ<xref target="ref-11" format="default" sectionFormat="of" derivedContent="11"/>、およびIPタイムスタンプオプション<xref target="ref-9" format="default" sectionFormat="of" derivedContent="9"/>などです。インターネットにおける測定された時刻と往復遅延に関する実験結果は、<xref target="ref-14" format="default" sectionFormat="of" derivedContent="14"/>、<xref target="ref-23" format="default" sectionFormat="of" derivedContent="23"/>、<xref target="ref-31" format="default" sectionFormat="of" derivedContent="31"/>で議論されています。ほかの同期プロトコルは、<xref target="ref-7" format="default" sectionFormat="of" derivedContent="7"/>、<xref target="ref-17" format="default" sectionFormat="of" derivedContent="17"/>、<xref target="ref-20" format="default" sectionFormat="of" derivedContent="20"/>、<xref target="ref-28" format="default" sectionFormat="of" derivedContent="28"/>で議論されています。NTPは、線形と非線形の両方の同期手法から発展した技術を使っています。デジタル電話網の同期に使われる線形の手法は<xref target="ref-3" format="default" sectionFormat="of" derivedContent="3"/>にまとめられており、プロセスの同期に使われる非線形の手法は<xref target="ref-27" format="default" sectionFormat="of" derivedContent="27"/>にまとめられています。</t>
+        <t indent="0" pn="section-1.1-2">Fuzzballのルーティングプロトコル<xref target="ref-15" format="default" sectionFormat="of" derivedContent="15"/>は、Hellospeakと呼ばれることもあり、時刻同期をルーティングプロトコルの設計に直接組み込んでいます。1つ以上のプロセスが、電波時計やNTPデーモンのような外部の基準源に同期し、ルーティングアルゴリズムは、これらのプロセスをルートとする最小重みスパニングツリーを構築します。次に、クロックオフセットはスパニングツリーの枝に沿ってシステム内のすべてのプロセスに配布され、さまざまなプロセスのクロックは、この文書のセクション5で説明する手続きを使って補正されます。Hellospeakの設計がNTPの設計に強く影響したことは見て取れますが、Hellospeak自体はインターネットプロトコルではなく、そのローカルネット環境の外での使用には適していません。</t>
+        <t indent="0" pn="section-1.1-3">Unix 4.3bsdのモデル<xref target="ref-20" format="default" sectionFormat="of" derivedContent="20"/>は、単一のマスタータイムデーモンを使って、多数のスレーブホストのオフセットを測定し、それらに定期的に補正を送信します。このモデルでは、マスターは選出アルゴリズム<xref target="ref-25" format="default" sectionFormat="of" derivedContent="25"/>を使って決定されます。この選出アルゴリズムは、マスターが1つも選出されない状況や、複数のマスターが選出される状況を避けるように設計されています。選出プロセスにはブロードキャスト機能が必要ですが、これはインターネットのどこにでもある機能ではありません。このモデルは、あるネットワーク上のスレーブがもう一方のネットワークのマスターとして機能する階層構成をサポートするように拡張されています<xref target="ref-28" format="default" sectionFormat="of" derivedContent="28"/>が、階層を確立してループを避けるために、手作業で作成した構成テーブルを必要とします。選出プロセスの、負担は大きいがおそらく頻度は低いオーバーヘッドに加えて、オフセットの測定と補正のプロセスは、更新ごとにNTPの2倍のメッセージを必要とします。</t>
+        <t indent="0" pn="section-1.1-4">一部のクロックが信頼できないコミュニティーにおいて正確な時刻を維持するという問題については、多くの研究が行われてきました。トゥルーチャイマー（truechimer）とは、事前に公表された（そして信頼された）標準に対して時刻管理の正確さを維持しているクロックのことであり、フォールスティッカー（falseticker）とは、そうでないクロックのことです。特定のクロックがトゥルーチャイマーなのかフォールスティッカーなのかを判断することは興味深い抽象的な問題であり、<xref target="ref-19" format="default" sectionFormat="of" derivedContent="19"/>と<xref target="ref-27" format="default" sectionFormat="of" derivedContent="27"/>にまとめられている手法を使って取り組むことができます。</t>
+        <t indent="0" pn="section-1.1-5">収束関数は、システム内のクロック間のオフセットに作用し、フォールスティッカーによって生じる誤差を減らすか除去することで正確さを高めます。収束関数には2つのクラスがあり、対話型収束アルゴリズムを含むものと、対話型一貫性アルゴリズムを含むものです。対話型収束アルゴリズムは、<xref target="ref-17" format="default" sectionFormat="of" derivedContent="17"/>の耐故障平均アルゴリズム、<xref target="ref-19" format="default" sectionFormat="of" derivedContent="19"/>のCNVアルゴリズム、<xref target="ref-22" format="default" sectionFormat="of" derivedContent="22"/>の多数派部分集合アルゴリズム、<xref target="ref-27" format="default" sectionFormat="of" derivedContent="27"/>の自己中心（egocentric）アルゴリズム、およびこの文書のセクション4のアルゴリズムのような、統計的なクラスタリングの手法を使います。</t>
+        <t indent="0" pn="section-1.1-6">対話型一貫性アルゴリズムは、連続した読み取りにおいて、あるいは異なる読み手に対して、ひどく矛盾したオフセットを示すかもしれない故障したクロックプロセスを検出するように設計されています。これらのアルゴリズムは、場合によっては中継され、場合によってはデジタル署名で補強された、読み取りの連続したラウンドを含む合意プロトコルを使います。例としては、<xref target="ref-17" format="default" sectionFormat="of" derivedContent="17"/>のfireworksアルゴリズムや<xref target="ref-30" format="default" sectionFormat="of" derivedContent="30"/>の最適アルゴリズムがあります。しかし、これらのアルゴリズムは、特に多数のクロックが関わる場合に多数のメッセージを必要とし、またインターネットの経験ではめったに見られない障害を検出するように設計されています。これらの理由から、この文書ではこれ以上は検討しません。</t>
+        <t indent="0" pn="section-1.1-7">実際には、特に階層構成と統計的にノイズの多いインターネットでは、統計的な根拠による以外にトゥルーチャイマーとフォールスティッカーを判別することはできません。したがって、この文書とその前身で採用しているアプローチは、相互に結合した発振器と、最尤推定および選択の手続きを含んでいます。解析的な観点からは、分散したNTPピアのシステムは、結合した位相同期発振器の集合として動作し、更新アルゴリズムは位相検出器として、論理クロックは電圧制御発振器として機能します。このような系は広く研究されてきたため<xref target="ref-3" format="default" sectionFormat="of" derivedContent="3"/><xref target="ref-4" format="default" sectionFormat="of" derivedContent="4"/><xref target="ref-5" format="default" sectionFormat="of" derivedContent="5"/>、この類似は偶然ではありません。</t>
+        <t indent="0" pn="section-1.1-8">セクション3で説明するオフセットの測定と計算の手続きの特定の選択は、一部のデジタル電話網で使われている返送時刻方式のシステムの変種です<xref target="ref-3" format="default" sectionFormat="of" derivedContent="3"/>。クロックフィルターとクロック選択のアルゴリズムは、クロック同期サブネットが階層的なマスター／スレーブ構成に自己組織化するように設計されています<xref target="ref-5" format="default" sectionFormat="of" derivedContent="5"/>。NTPのモデルを独特なものにしているのは、システムのダイナミクスをどこにでもあるインターネット環境に合わせて調整する、適応的な構成、ポーリング、フィルタリング、および選択の機能です。</t>
+      </section>
+    </section>
+    <section anchor="system-architecture" numbered="true" removeInRFC="false" toc="include" pn="section-2">
+      <name slugifiedName="name-system-architecture">システムアーキテクチャー</name>
+      <t indent="0" pn="section-2-1">NTPの目的は、有線または無線によって国家標準に同期した多数のプライマリー基準源を、バックボーンのゲートウェイのような広くアクセス可能なリソースに接続することです。これらのゲートウェイは、プライマリータイムサーバーとして働き、互いの間でNTPを使って、クロックを相互にチェックし、機器や伝搬の障害による誤差を緩和します。セカンダリータイムサーバーとして働くいくつかのローカルネットのホストやゲートウェイは、プライマリーサーバーの1つ以上との間でNTPを実行します。プロトコルのオーバーヘッドを減らすため、セカンダリーサーバーは残りのローカルネットのホストにNTPを介して時刻を配布します。信頼性のために、選ばれたホストに、正確さは劣るものの安価な電波時計を備えさせ、プライマリーサーバーやセカンダリーサーバー、あるいはそれらの間の通信経路の障害に備えるバックアップとして使うことができます。</t>
+      <t indent="0" pn="section-2-2">NTPには、ピアの発見、獲得、認証のための規定はありません。データの完全性は、IPとUDPのチェックサムによって提供されます。回線管理、重複検出、再送の機能は提供されておらず、必要でもありません。このサービスは、サーバーとクライアントが区別できず、それでいて少量の状態情報を保持する対称モードで動作することも、サーバーがクライアントのリクエストに含まれるもの以外には状態を保持する必要がないクライアント／サーバーモードで動作することもできます。動的な到達可能性と可変ポーリングレートのメカニズムを含む軽量のアソシエーション管理の機能は、状態情報を管理し、リソースの要件を減らすためだけに含まれています。NTPメッセージ形式は1つしか使われないため、このプロトコルは実装が容易であり、要求ありと要求なしのさまざまなポーリングのメカニズムで使用できます。</t>
+      <t indent="0" pn="section-2-3">クロック同期は、その性質上、正確な時刻管理を維持するために長い期間と複数回の比較を必要とすることを認識すべきです。ローカル時刻を1秒程度以内で確実に決定するには、通常は数回の測定で十分ですが、発振器のドリフトを解消してローカル時刻をミリ秒のオーダーに維持するには、何時間もの期間と数十回の測定が必要です。したがって、達成される正確さは、それを達成するのにかかる時間に直接依存します。幸い、測定の頻度はかなり低くてもよく、ほとんどの場合、通常のネットの運用を妨げることはありません。</t>
+      <section anchor="implementation-model" numbered="true" removeInRFC="false" toc="include" pn="section-2.1">
+        <name slugifiedName="name-implementation-model">実装モデル</name>
+        <t indent="0" pn="section-2.1-1">おそらく最も一般的なクライアント／サーバーモデルでは、クライアントは1つ以上のサーバーにNTPメッセージを送信し、受信した応答を順に処理します。サーバーは、アドレスとポートを入れ替え、メッセージ内の特定のフィールドを上書きし、チェックサムを再計算して、ただちにメッセージを返します。NTPメッセージに含まれる情報により、クライアントはローカル時刻に対するサーバーの時刻を判断し、それに応じて論理クロックを調整できます。さらに、メッセージには期待される時刻管理の正確さと信頼性を計算するための情報が含まれているため、場合によっては複数あるサーバーの中から最良のものを選択できます。</t>
+        <t indent="0" pn="section-2.1-2">クライアント／サーバーモデルは、公開サーバーと、おそらく多数のワークステーションのクライアントからなるローカルネットでの使用には十分かもしれませんが、NTPの完全な汎用性を得るには、動的に再構成可能で階層的に分散した構成に配置された多数のクライアント／サーバーまたはピアが、分散して参加する必要があります。また、アソシエーション管理、データ操作、および論理クロックの制御のための高度なアルゴリズムも必要です。図2.1は、分割されたデータベースを共有する4つのプロセスを含む実装モデルの例を示しています。データベースには各ピア専用のパーティションがあり、プロセスはメッセージパッシングシステムによって相互に接続されています。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-2.1-3"><![CDATA[
+
+                +---------+
+                | Update  |
+     +--------->|         +----------+
+     |          |Algorithm|          |
+     |          +----+----+          |
+     |               |               |
+     |               V               V
++----+----+     +---------+     +---------+
+|         |     |  Local  |     |         |
+| Receive |     |         +---->| Timeout |
+|         |     |  Clock  |     |         |
++---------+     +---------+     +-+-----+-+
+  A     A                         |     |
+  |     |                         V     V
+===========================================
+]]></artwork>
+        <t indent="0" pn="section-2.1-4">図2.1. 実装モデル</t>
+        <t indent="0" pn="section-2.1-5">タイムアウトプロセスは、ピアごとの独立したタイマーによって駆動され、データベース内の情報を収集して、ネット内のほかのピアにNTPメッセージを送信します。各メッセージには、メッセージが送信されたローカル時刻が、以前に受信した情報や、推定誤差の計算とアソシエーションの管理に必要なその他の情報とともに含まれます。メッセージの送信レートは、ローカルシステムとそのピアに期待される正確さによって決定されます。</t>
+        <t indent="0" pn="section-2.1-6">受信プロセスは、NTPメッセージを受信するとともに、ICMP、UDPやTCPのほかのタイムプロトコル、ローカルネットのプロトコル、直接接続された電波時計など、ほかのプロトコルのメッセージも受信するかもしれません。NTPメッセージを受信すると、送信者のクロックとローカルクロックの間のオフセットが計算され、誤差の推定とクロックの選択に役立つその他の情報とともにデータベースに取り込まれます。</t>
+        <t indent="0" pn="section-2.1-7">更新アルゴリズムは、メッセージの受信時と、その他の時点で起動されます。このアルゴリズムは、各ピアからのオフセットのデータを処理し、セクション4で説明するようなアルゴリズムを使って最良のピアを選択します。必要な正確さに応じて、少数のクロックを多数回観測することもあれば、多数のクロックを少数回観測することもあります。</t>
+        <t indent="0" pn="section-2.1-8">ローカルクロックプロセスは、更新アルゴリズムが生成したオフセットのデータに作用し、セクション5で説明するようなメカニズムを使って論理クロックの位相と周波数を調整します。その結果、オフセットをゼロにするために、論理クロックがステップ状に変化することも、徐々にスルー調整されることもあります。論理クロックは、システムのほかのユーザーに対して安定した時刻情報の源を提供するとともに、NTP自体がその後に参照するためにも使われます。</t>
+      </section>
+      <section anchor="network-configurations" numbered="true" removeInRFC="false" toc="include" pn="section-2.2">
+        <name slugifiedName="name-network-configurations">ネットワーク構成</name>
+        <t indent="0" pn="section-2.2-1">プライマリータイムサーバーは、プライマリー基準源（通常は国家標準時刻に同期した電波時計）に接続されています。セカンダリータイムサーバーは、場合によってはほかのセカンダリーサーバーを介して、プライマリーサーバーから時刻同期を得ます。通常の状況では、プライマリーサーバーとセカンダリーサーバーからなるサブネットは、より正確なサーバーが上位に、より正確でないサーバーが下位に位置する階層的なマスター／スレーブ構成をとることが意図されています。</t>
+        <t indent="0" pn="section-2.2-2">電話業界で確立された慣例に従い、各サーバーの正確さはストラタム（stratum）と呼ばれる数値によって定義されます。プライマリーサーバーのストラタムには1が割り当てられ、階層の下位のレベルにはそれぞれ1つ上のレベルより1大きい値が割り当てられます。現在の技術と入手可能な受信機器では、電波時計のインターフェイスではミリ秒のオーダーの、ネットへのパケットインターフェイスでは数ミリ秒のオーダーの、単一サンプルの正確さを達成できます。このオーダーの正確さを得るには、<xref target="ref-15" format="default" sectionFormat="of" derivedContent="15"/>で説明しているようなオペレーティングシステムと、セクション5で説明しているような論理クロックのメカニズムの設計と実装に、特別な注意が必要です。</t>
+        <t indent="0" pn="section-2.2-3">ストラタムが1から増えるにつれて、達成可能な単一サンプルの正確さは、通信経路とローカルクロックの安定性に応じて劣化します。個々の構成で誤差を推定するのに必要な面倒な計算<xref target="ref-4" format="default" sectionFormat="of" derivedContent="4"/>を避けるには、誤差は各サーバーとその同期先のプライマリー基準源との間の最小の往復経路遅延の合計にほぼ比例して蓄積すると仮定するのが便利です。これを同期距離と呼びます。</t>
+        <t indent="0" pn="section-2.2-4">こうした教訓をかなりの代償を払って学んだ電話業界の経験に再び倣えば、同期経路は最高の正確さを生み出すように編成すべきですが、決してループを形成させてはなりません。NTPで使われるクロックフィルターとクロック選択のアルゴリズムは、Bellman-Fordの分散ルーティングアルゴリズム<xref target="ref-29" format="default" sectionFormat="of" derivedContent="29"/>の変種を使って、プライマリーサーバーをルートとする最小重みスパニングツリーを計算することでこれを実現します。その結果、各サーバーは最も低いストラタムで動作し、同じストラタムに複数のピアがある場合には最も小さい同期距離で動作します。</t>
+        <t indent="0" pn="section-2.2-5">上記の設計の結果、1つ以上のプライマリーサーバーやセカンダリーサーバー、あるいはそれらの間の通信経路に障害が起きた場合でも、サブネットは最も正確な時刻を生み出すように、階層的なマスター／スレーブ構成に自動的に再構成されます。これには、分断されている可能性のあるサブネット上の通常のプライマリーサーバー（たとえば、バックボーンのWWVBクロック）がすべて故障したが、1つ以上のバックアップのプライマリーサーバー（たとえば、ローカルのWWVクロック）は動作を続けている場合も含まれます。</t>
+        <t indent="0" pn="section-2.2-6">しかし、サブネット全体ですべてのプライマリーサーバーが故障した場合、残りのセカンダリーサーバーはしばらくの間互いに同期し、その後徐々にサブネットから脱落して、最後のオフセットと周波数の計算を使って惰性で動作します。これらの計算は、特に周波数において非常に精密であると期待されるため、1日以上に及ぶ停止期間でも、時刻管理の誤差は数十ミリ秒を超えないはずです。</t>
+        <t indent="0" pn="section-2.2-7">複数のプライマリーサーバーがある場合、スパニングツリーの計算は通常、同期距離が最小のサーバーを選択します。しかし、これらのサーバーがほぼ同じ距離にある場合、通常の分散的な遅延の結果として、計算によってそれらの中からランダムに選択されることがあります。通常、プライマリーサーバー間の食い違いが同期距離に比べて小さい限り、これによって正確さが劣化することはありません。そうでない場合は、フィルターと選択のアルゴリズムが、利用可能なサーバーの中から最良のものを選択し、意図したとおりに外れ値を排除します。</t>
+      </section>
+      <section anchor="time-scales" numbered="true" removeInRFC="false" toc="include" pn="section-2.3">
+        <name slugifiedName="name-time-scales">タイムスケール</name>
+        <t indent="0" pn="section-2.3-1">1972年以来、各国のさまざまなタイムスケールは国際原子時（TA）に基づいています。国際原子時は現在、複数のセシウムビーム時計を使って、10^12分の数の正確さで維持されています。国際時間局（Bureau International de l'Heure、BIH）は、米国海軍天文台やその他の天文台が提供する天文観測を使って、地球の平均自転周期のわずかな変化に対する補正を決定します。その結果が協定世界時（UTC）であり、現在、UTCはTAに対して1年あたり1秒未満ずつ減少しています。補正の大きさが0.7秒に近づくと、6月または12月の最終日に、UTCのタイムスケールにうるう秒が挿入または削除されます。タイムスケールに関するさらなる情報は<xref target="ref-26" format="default" sectionFormat="of" derivedContent="26"/>にあります。</t>
+        <t indent="0" pn="section-2.3-2">1972年以降のイベントの最も精密な調整とタイムスタンプ付けのためには、UTCにおいてうるう秒がいつ挿入または削除されたか、また秒がどのように番号付けされているかを知る必要があります。うるう秒は、6月または12月の最終日の23:59:59秒の後に挿入され、その日の23:59:60秒になります。うるう秒の削除は、これらの日のいずれかで23:59:59秒を省略することで行われますが、これまでに行われたことはありません。1988年1月より前には、次の14回うるう秒が挿入されました（米国海軍天文台の提供による）。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-2.3-3"><![CDATA[
+1  June 1972                    8  December 1978
+2  December 1972                9  December 1979
+3  December 1973                10 June 1981
+4  December 1974                11 June 1982
+5  December 1975                12 June 1983
+6  December 1976                13 June 1985
+7  December 1977                14 December 1987
+]]></artwork>
+        <t indent="0" pn="section-2.3-4">表2.1. うるう秒の挿入日</t>
+        <t indent="0" pn="section-2.3-5">UTCと同様に、NTPはTAのタイムスケールに周波数が同期した抽象的な発振器で動作します。1972年1月1日0時に、NTPのタイムスケールは2,272,060,800に設定されました。これは1900年1月1日0時からのTAの秒数を表しています。UTCにおけるうるう秒の挿入は、発振器自体には影響せず、TAとUTC（すなわち慣用的な常用時）の間の変換にだけ影響します。しかし、NTPが前提としている唯一の制度的な記憶はUTCの無線放送サービスであるため、NTPのタイムスケールは、事実上、オフセットの推定値が計算されるたびにUTCにリセットされます。うるう秒がUTCに、続いてNTPに挿入されると、それ以前のすべてのうるう秒に関する知識は失われます。したがって、1988年初めにNTPに同期したクロックを使って、1972年初めに発生したイベントの時刻を確定させると、その時刻は14秒早くなります。</t>
+        <t indent="0" pn="section-2.3-6">うるう秒をまたぐイベント間の間隔を測定するためにNTPを使う場合は、特別な考慮が必要です。陽子の半減期のように、イベント間の経過時間を求める必要がある場合は、これらのイベントのNTPタイムスタンプを直接使用できます。資金移動の順序のように、UTCを基準としてイベントの順序を確定させる必要がある場合も、NTPタイムスタンプを直接使用できます。しかし、住宅ローンの支払いの間隔のように、UTCを基準としてイベント間の経過時間を確定させる必要がある場合は、上の表とその後継の表を使って、NTPタイムスタンプをUTCに変換しなければなりません。</t>
+        <t indent="0" pn="section-2.3-7">NBSの無線放送サービスで使われている現在の形式<xref target="ref-2" format="default" sectionFormat="of" derivedContent="2"/>には、うるう秒を事前に通知するための規定がないため、この情報はほかの情報源から決定しなければなりません。NTPには、セクション3で説明するLeap Indicatorのビットを使って、うるう秒の事前警告を配布するための規定が含まれています。このプロトコルは、これらのビットをプライマリークロックで手動で設定し、その後、システム全体に自動的に配布してすべての論理クロックに届け、セクション5で説明するように実行できるように設計されています。</t>
+      </section>
+    </section>
+    <section anchor="network-time-protocol" numbered="true" removeInRFC="false" toc="include" pn="section-3">
+      <name slugifiedName="name-network-time-protocol">ネットワークタイムプロトコル</name>
+      <t indent="0" pn="section-3-1">このセクションは、ネットワークタイムプロトコルの形式的な定義から構成され、そのデータ形式、エンティティー、状態変数、イベント、およびイベント処理の手続きを含みます。仕様のモデルは図2.1に示した実装モデルに基づいていますが、このモデルが仕様の基礎となり得る唯一のモデルであることを意図したものではありません。特に、この仕様は、NTPの本質的な動作を説明して明確にし、より厳密で包括的かつ検証可能な仕様の基礎として役立つことを意図しています。</t>
+      <section anchor="data-formats" numbered="true" removeInRFC="false" toc="include" pn="section-3.1">
+        <name slugifiedName="name-data-formats">データ形式</name>
+        <t indent="0" pn="section-3.1-1">ここで表現または暗示されるすべての数学的な演算は、2の補数演算です。データは整数または固定小数点数の量として規定されます。さまざまな実装では、外部から得た量を内部で使うためにスケーリングすることが予想されるため、固定小数点数の量の精度も小数点の位置も規定しません。特に規定のない限り、すべての量は符号なしであり、指定されている場合はフィールド幅全体を占めてもよく、最上位（左端）ビットの前に暗黙のゼロがあるものとします。したがって、符号付きの量を扱うように設計されたハードウェアやソフトウェアのパッケージでは、最上位（符号）ビットがセットされていると予期しない結果になります。フィールド幅全体で表される精度が正当化されることはめったにないため、タイムスタンプのような外部から得た符号なしの固定小数点数の量は、内部で使うために1ビット右にシフトすることを提案します。</t>
+        <t indent="0" pn="section-3.1-2">NTPのタイムスタンプは大切なデータであり、実際にプロトコルの主要な成果物であるため、特別なタイムスタンプの形式が確立されています。NTPのタイムスタンプは、1900年1月1日0000 UTを基準とした秒単位の64ビットの符号なし固定小数点数として表されます。次の図に示すように、整数部は最初の32ビットに、小数部は最後の32ビットにあります。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-3.1-3"><![CDATA[
+ 0                   1                   2                   3
+ 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|                         Integer Part                          |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|                         Fraction Part                         |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+]]></artwork>
+        <t indent="0" pn="section-3.1-4">この形式は、多倍長演算やタイムプロトコルの表現（秒）への変換には便利ですが、ICMPタイムスタンプメッセージの表現（ミリ秒）への変換は複雑になります。この表現の精度は約0.2ナノ秒であり、最も特殊な要件に対しても十分なはずです。</t>
+        <t indent="0" pn="section-3.1-5">タイムスタンプは、メッセージの到着などの重要なイベントが発生したときに、論理クロックの現在の値をタイムスタンプの変数にコピーすることで決定されます。最高の正確さを維持するには、これをイベントに関連するハードウェアまたはソフトウェアのドライバーのできるだけ近くで行うことが重要です。特に、出発のタイムスタンプは、リンクレベルの再送ごとに決定し直すべきです。ホストが再起動されたときやプロトコルが最初に起動したときのように、特定のタイムスタンプが利用できない場合もあります。その場合、64ビットのフィールドはゼロに設定され、値が無効または未定義であることを示します。</t>
+        <t indent="0" pn="section-3.1-6">1968年のある時点から最上位ビット（Integer Partのビット0）がセットされていること、および64ビットのフィールドが2036年のある時点でオーバーフローすることに注意してください。2036年にNTPが使われている場合、1900年を基準とした時刻と2036年（および136年のその他の倍数）を基準とした時刻を区別するために、何らかの外部の手段が必要になるでしょう。そのような区別を必要とするタイムスタンプ付きのデータは非常に貴重なものになるはずなので、適切な手段はすぐに利用できるはずです。136年ごとに、64ビットのフィールドがゼロになり、したがって無効とみなされる0.2ナノ秒の間隔が存在しますが、これは以後無視します。</t>
+      </section>
+      <section anchor="state-variables-and-parameters" numbered="true" removeInRFC="false" toc="include" pn="section-3.2">
+        <name slugifiedName="name-state-variables-and-parameters">状態変数とパラメーター</name>
+        <t indent="0" pn="section-3.2-1">以下は、プロトコルで使われるさまざまな状態変数とパラメーターを表にまとめたものです。これらは、オペレーティングシステムの環境と論理クロックのメカニズムに関係するシステム変数、対称モードまたはクライアントモードで動作する各ピアに固有のピア変数、NTPメッセージの内容を表すパケット変数、および現在のバージョンのすべての実装で固定されているパラメーターのクラスに分けられています。各クラスについて、変数の説明の後に、その名前と、それを制御する手続きまたは値が続きます。変数は小文字で、パラメーターは大文字で表記されていることに注意してください。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-3.2-2"><![CDATA[
+System Variables                Name            Control
+-------------------------------------------------------
+Logical Clock                   sys.clock       update
+Clock Source                    sys.peer        selection
+                                                algorithm
+Leap Indicator                  sys.leap        update
+Stratum                         sys.stratum     update
+Precision                       sys.precision   system
+Synchronizing Distance          sys.distance    update
+Estimated Drift Rate            sys.drift       system
+Reference Clock Identifier      sys.refid       update
+Reference Timestamp             sys.reftime     update
+]]></artwork>
+        <t indent="0" pn="section-3.2-3">表3.1. システム変数</t>
+        <artwork name="" type="" align="left" alt="" pn="section-3.2-4"><![CDATA[
+Peer Variables                  Name            Control
+-------------------------------------------------------
+Peer Address                    peer.srcadr     system
+Peer Port                       peer.srcport    system
+Local Address                   peer.dstadr     system
+Local Port                      peer.dstport    system
+Peer State                      peer.state      receive,
+                                                transmit
+Reachability Register           peer.reach      receive,
+                                                transmit
+Peer Timer                      peer.timer      system
+Timer Threshold                 peer.threshold  system
+Leap Indicator                  peer.leap       receive
+Stratum                         peer.stratum    receive
+Peer Poll Interval              peer.ppoll      receive
+Host Poll Interval              peer.hpoll      receive,
+                                                transmit
+Precision                       peer.precision  receive
+Synchronizing Distance          peer.distance   receive
+Estimated Drift Rate            peer.drift      receive
+Reference Clock Identifier      peer.refid      receive
+Reference Timestamp             peer.reftime    receive
+Originate Timestamp             peer.org        receive
+Receive Timestamp               peer.rec        receive
+Filter Register                 peer.filter     filter
+                                                algorithm
+Delay Estimate                  peer.delay      filter
+                                                algorithm
+Offset Estimate                 peer.offset     filter
+                                                algorithm
+Dispersion Estimate             peer.dispersion filter
+]]></artwork>
+        <t indent="0" pn="section-3.2-5">表3.2. ピア変数</t>
+        <artwork name="" type="" align="left" alt="" pn="section-3.2-6"><![CDATA[
+Packet Variables                Name            Control
+-------------------------------------------------------
+Peer Address                    pkt.srcadr      transmit
+Peer Port                       pkt.srcport     transmit
+Local Address                   pkt.dstadr      transmit
+Local Port                      pkt.dstport     transmit
+Leap Indicator                  pkt.leap        transmit
+Version Number                  pkt.version     transmit
+Stratum                         pkt.stratum     transmit
+Poll                            pkt.poll        transmit
+Precision                       pkt.precision   transmit
+Synchronizing Distance          pkt.distance    transmit
+Estimated Drift Rate            pkt.drift       transmit
+Reference Clock Identifier      pkt.refid       transmit
+Reference Timestamp             pkt.reftime     transmit
+Originate Timestamp             pkt.org         transmit
+Receive Timestamp               pkt.rec         transmit
+Transmit Timestamp              pkt.xmt         transmit
+]]></artwork>
+        <t indent="0" pn="section-3.2-7">表3.3. パケット変数</t>
+        <artwork name="" type="" align="left" alt="" pn="section-3.2-8"><![CDATA[
+Parameters                      Name            Value
+-------------------------------------------------------
+NTP Version                     NTP.VERSION     1
+NTP Port                        NTP.PORT        123
+Minimum Polling Interval        NTP.MINPOLL     6 (64 sec)
+Maximum Polling Interval        NTP.MAXPOLL     10 (1024
+                                                sec)
+Maximum Dispersion              NTP.MAXDISP     65535 ms
+Reachability Register Size      PEER.WINDOW     8
+Shift Register Size             PEER.SHIFT      4/8
+Dispersion Threshold            PEER.THRESHOLD  500 ms
+Filter Weight                   PEER.FILTER     .5
+Select Weight                   PEER.SELECT     .75
+]]></artwork>
+        <t indent="0" pn="section-3.2-9">表3.4. パラメーター</t>
+        <t indent="0" pn="section-3.2-10">以下は、プロトコルで使われるさまざまな変数の説明です。形式と使い方の詳細は、後のセクションと付録で示します。</t>
+        <section anchor="common-variables" numbered="true" removeInRFC="false" toc="include" pn="section-3.2.1">
+          <name slugifiedName="name-common-variables">共通の変数</name>
+          <t indent="0" pn="section-3.2.1-1">次の変数は、システム、ピア、パケットのクラスに共通です。</t>
+          <dl newline="true" spacing="normal" indent="3" pn="section-3.2.1-2">
+            <dt pn="section-3.2.1-2.1">ピアのアドレス（peer.srcadr、pkt.srcadr）<br/>ピアのポート（peer.srcport、pkt.srcport）</dt>
+            <dd pn="section-3.2.1-2.2">
+              <t indent="0" pn="section-3.2.1-2.2.1">これらは、リモートホストの32ビットのインターネットアドレスと16ビットのポート番号です。</t>
+            </dd>
+            <dt pn="section-3.2.1-2.3">ローカルのアドレス（peer.dstadr、pkt.dstadr）<br/>ローカルのポート（peer.dstport、pkt.dstport）</dt>
+            <dd pn="section-3.2.1-2.4">
+              <t indent="0" pn="section-3.2.1-2.4.1">これらは、ローカルホストの32ビットのインターネットアドレスと16ビットのポート番号です。マルチホーミングをサポートするために、状態変数に含まれています。</t>
+            </dd>
+            <dt pn="section-3.2.1-2.5">Leap Indicator（sys.leap、peer.leap、pkt.leap）</dt>
+            <dd pn="section-3.2.1-2.6">
+              <t indent="0" pn="section-3.2.1-2.6.1">これは、NTPのタイムスケールに挿入される差し迫ったうるう秒を警告する2ビットのコードです。ビットは挿入日の23:59より前に設定され、翌日の00:01より後にリセットされます。これにより、挿入日の秒数（ロールオーバーの間隔）が1つ増加または減少します。プライマリーサーバーの場合、ビットは運用者の介入によって設定され、セカンダリーサーバーの場合、ビットはプロトコルによって設定されます。2つのビットは次のようにコード化されます。</t>
+              <artwork name="" type="" align="left" alt="" pn="section-3.2.1-2.6.2"><![CDATA[
+00      no warning (day has 86400 seconds)
+01      +1 second (day has 86401 seconds)
+        seconds)
+10      -1 second (day has 86399 seconds)
+        seconds)
+11      alarm condition (clock not synchronized)
+]]></artwork>
+              <t indent="0" pn="section-3.2.1-2.6.3">警告状態（11）以外のすべての場合、NTP自体はこれらのビットに対して何もせず、NTPの一部ではない時刻変換ルーチンに渡すだけです。警告状態は、最初に起動したときや、外部の基準源が利用できない期間が長く続いた後など、何らかの理由で論理クロックが同期していないときに発生します。</t>
+            </dd>
+            <dt pn="section-3.2.1-2.7">ストラタム（sys.stratum、peer.stratum、pkt.stratum）</dt>
+            <dd pn="section-3.2.1-2.8">
+              <t indent="0" pn="section-3.2.1-2.8.1">これは、論理クロックのストラタムを示す整数です。値0は未指定、1はプライマリークロック（外部の手段によって同期しているもの）と解釈され、残りの値はストラタムのレベル（NTPによって同期しているもの）と解釈されます。比較の目的では、値0はほかのどの値よりも大きいとみなされます。</t>
+            </dd>
+            <dt pn="section-3.2.1-2.9">ピアのポーリング間隔（peer.ppoll、pkt.poll）</dt>
+            <dd pn="section-3.2.1-2.10">
+              <t indent="0" pn="section-3.2.1-2.10.1">これは対称モードでだけ使われる符号付き整数で、ピアに送信されるメッセージ間の最小間隔を、2のべき乗の秒で示します。たとえば、値6は64秒の最小間隔を示します。この変数の値は、NTP.MINPOLLより小さくてはならず、NTP.MAXPOLLより大きくてはなりません。</t>
+            </dd>
+            <dt pn="section-3.2.1-2.11">精度（sys.precision、peer.precision、pkt.precision）</dt>
+            <dd pn="section-3.2.1-2.12">
+              <t indent="0" pn="section-3.2.1-2.12.1">これは、論理クロックの精度を、最も近い2のべき乗の秒で示す符号付き整数です。たとえば、60 Hzの電源周波数のクロックには値-6が、1000 Hzの水晶から得るクロックには値-10が割り当てられます。</t>
+            </dd>
+            <dt pn="section-3.2.1-2.13">同期距離（sys.distance、peer.distance、pkt.distance）</dt>
+            <dd pn="section-3.2.1-2.14">
+              <t indent="0" pn="section-3.2.1-2.14.1">これは、プライマリークロックまでの推定往復遅延を秒単位で示す固定小数点数です。</t>
+            </dd>
+            <dt pn="section-3.2.1-2.15">推定ドリフト率（sys.drift、peer.drift、pkt.drift）</dt>
+            <dd pn="section-3.2.1-2.16">
+              <t indent="0" pn="section-3.2.1-2.16.1">これは、ローカルクロックの推定ドリフト率を無次元の単位で示す固定小数点数です。</t>
+            </dd>
+            <dt pn="section-3.2.1-2.17">基準クロック識別子（sys.refid、peer.refid、pkt.refid）</dt>
+            <dd pn="section-3.2.1-2.18">
+              <t indent="0" pn="section-3.2.1-2.18.1">これは、特定の基準クロックまたはサーバーを識別するコードです。値の解釈はストラタムに依存します。ストラタムの値が0（未指定）または1（プライマリークロック）の場合、値はそれぞれ理由またはクロックを識別するASCII文字列です。ストラタムの値が1より大きい（NTPによって同期している）場合、値は基準サーバーの32ビットのインターネットアドレスです。</t>
+            </dd>
+            <dt pn="section-3.2.1-2.19">基準タイムスタンプ（sys.reftime、peer.reftime、pkt.reftime）</dt>
+            <dd pn="section-3.2.1-2.20">
+              <t indent="0" pn="section-3.2.1-2.20.1">これは、論理クロックが最後に更新されたローカル時刻をタイムスタンプ形式で表したものです。論理クロックが一度も同期されていない場合、値はゼロです。</t>
+            </dd>
+          </dl>
+        </section>
+        <section anchor="system-variables" numbered="true" removeInRFC="false" toc="include" pn="section-3.2.2">
+          <name slugifiedName="name-system-variables">システム変数</name>
+          <t indent="0" pn="section-3.2.2-1">次の変数は、論理クロックを同期させるためにオペレーティングシステムによって使われます。</t>
+          <dl newline="true" spacing="normal" indent="3" pn="section-3.2.2-2">
+            <dt pn="section-3.2.2-2.1">論理クロック（sys.clock）</dt>
+            <dd pn="section-3.2.2-2.2">
+              <t indent="0" pn="section-3.2.2-2.2.1">これは、現在のローカル時刻をタイムスタンプ形式で表したものです。ローカル時刻は特定のマシンのハードウェアクロックから得られ、使われる設計に依存する間隔でインクリメントされます。スルーとドリフト補償のメカニズムを含む適切な設計については、セクション5で説明します。</t>
+            </dd>
+            <dt pn="section-3.2.2-2.3">クロックソース（sys.peer）</dt>
+            <dd pn="section-3.2.2-2.4">
+              <t indent="0" pn="section-3.2.2-2.4.1">これは、現在のクロックソースを識別するセレクターです。通常、これはピア変数を含む構造体へのポインターです。</t>
+            </dd>
+          </dl>
+        </section>
+        <section anchor="peer-variables" numbered="true" removeInRFC="false" toc="include" pn="section-3.2.3">
+          <name slugifiedName="name-peer-variables">ピア変数</name>
+          <t indent="0" pn="section-3.2.3-1">以下は、ピアの管理と測定の機能で使われる状態変数の一覧です。これらの変数は、クライアントモードまたは対称モードで動作するピアごとに1組あります。</t>
+          <dl newline="true" spacing="normal" indent="3" pn="section-3.2.3-2">
+            <dt pn="section-3.2.3-2.1">ピアの状態（peer.state）</dt>
+            <dd pn="section-3.2.3-2.2">
+              <t indent="0" pn="section-3.2.3-2.2.1">これは、さまざまな制御機能に使われる、ビットでエンコードされた量です。</t>
+            </dd>
+            <dt pn="section-3.2.3-2.3">ホストのポーリング間隔（peer.hpoll）</dt>
+            <dd pn="section-3.2.3-2.4">
+              <t indent="0" pn="section-3.2.3-2.4.1">これは対称モードでだけ使われる符号付き整数で、ピアから期待されるメッセージ間の最小間隔を、2のべき乗の秒で示します。たとえば、値6は64秒の最小間隔を示します。この変数の値は、NTP.MINPOLLより小さくてはならず、NTP.MAXPOLLより大きくてはなりません。</t>
+            </dd>
+            <dt pn="section-3.2.3-2.5">到達可能性レジスター（peer.reach）</dt>
+            <dd pn="section-3.2.3-2.6">
+              <t indent="0" pn="section-3.2.3-2.6.1">これは、ピアの到達可能性の状態を判断するために使われるコードです。これはシフトレジスターとして使われ、ビットは最下位（右端）から入ります。このレジスターのサイズは、PEER.SHIFTビットと規定されています。</t>
+            </dd>
+            <dt pn="section-3.2.3-2.7">ピアタイマー（peer.timer）</dt>
+            <dd pn="section-3.2.3-2.8">
+              <t indent="0" pn="section-3.2.3-2.8.1">これは、送信するNTPメッセージ間の間隔を制御するために使われる整数のカウンターです。</t>
+            </dd>
+            <dt pn="section-3.2.3-2.9">タイマーしきい値（peer.threshold）</dt>
+            <dd pn="section-3.2.3-2.10">
+              <t indent="0" pn="section-3.2.3-2.10.1">これは、到達するとタイムアウト手続きを実行させるタイマーの値です。</t>
+            </dd>
+            <dt pn="section-3.2.3-2.11">送信元タイムスタンプ（peer.org、pkt.org）</dt>
+            <dd pn="section-3.2.3-2.12">
+              <t indent="0" pn="section-3.2.3-2.12.1">これは、ピアの最新のNTPメッセージが送信されたときのピアにおけるローカル時刻をタイムスタンプ形式で表したものです。ピアが到達不能になると、値はゼロに設定されます。</t>
+            </dd>
+            <dt pn="section-3.2.3-2.13">受信タイムスタンプ（peer.rec、pkt.rec）</dt>
+            <dd pn="section-3.2.3-2.14">
+              <t indent="0" pn="section-3.2.3-2.14.1">これは、ピアからの最新のNTPメッセージが到着したローカル時刻をタイムスタンプ形式で表したものです。ピアが到達不能になると、値はゼロに設定されます。</t>
+            </dd>
+          </dl>
+        </section>
+        <section anchor="packet-variables" numbered="true" removeInRFC="false" toc="include" pn="section-3.2.4">
+          <name slugifiedName="name-packet-variables">パケット変数</name>
+          <t indent="0" pn="section-3.2.4-1">以下は、上記の共通の変数に加えて、NTPメッセージで使われる変数の一覧です。</t>
+          <dl newline="true" spacing="normal" indent="3" pn="section-3.2.4-2">
+            <dt pn="section-3.2.4-2.1">バージョン番号（pkt.version）</dt>
+            <dd pn="section-3.2.4-2.2">
+              <t indent="0" pn="section-3.2.4-2.2.1">これは、送信者のバージョン番号を示す整数です。NTPメッセージは常に現在のバージョン番号NTP.VERSIONで送信され、バージョン番号がNTP.VERSIONと一致する場合は常に受け入れられます。バージョン番号が変更される時期には、個別に例外が通知されることがあります。</t>
+            </dd>
+            <dt pn="section-3.2.4-2.3">送信タイムスタンプ（pkt.xmt）</dt>
+            <dd pn="section-3.2.4-2.4">
+              <t indent="0" pn="section-3.2.4-2.4.1">これは、NTPメッセージが送信者を出発したローカル時刻をタイムスタンプ形式で表したものです。</t>
+            </dd>
+          </dl>
+        </section>
+        <section anchor="clock-filter-variables" numbered="true" removeInRFC="false" toc="include" pn="section-3.2.5">
+          <name slugifiedName="name-clock-filter-variables">クロックフィルター変数</name>
+          <t indent="0" pn="section-3.2.5-1">セクション4で提案するフィルターと選択のアルゴリズムを使う場合は、次の状態変数が定義されます。これらの変数は、クライアントモードまたは対称モードで動作するピアごとに1組あります。</t>
+          <dl newline="true" spacing="normal" indent="3" pn="section-3.2.5-2">
+            <dt pn="section-3.2.5-2.1">フィルターレジスター（peer.filter）</dt>
+            <dd pn="section-3.2.5-2.2">
+              <t indent="0" pn="section-3.2.5-2.2.1">これはPEER.WINDOWビットのシフトレジスターで、各段は、1回の観測に関連する測定された遅延と測定されたオフセットを連結したタプルです。遅延とオフセットの観測値は最下位（右端）の右から入り、最上位（左端）の方向にシフトされ、新しい観測値が到着するにつれて最終的に破棄されます。このレジスターは、（a）ピアが到達不能になったとき、または（b）ローカル時刻に大きな不連続を生じさせるように論理クロックがリセットされた直後に、ゼロにクリアされます。</t>
+            </dd>
+            <dt pn="section-3.2.5-2.3">遅延の推定値（peer.delay）</dt>
+            <dd pn="section-3.2.5-2.4">
+              <t indent="0" pn="section-3.2.5-2.4.1">これは、フィルターから出力された最新の遅延の推定値を秒単位で示す、符号付きの固定小数点数です。この数値は符号付きですが、有効な遅延の推定値を表すのは0より大きい値だけです。</t>
+            </dd>
+            <dt pn="section-3.2.5-2.5">オフセットの推定値（peer.offset）</dt>
+            <dd pn="section-3.2.5-2.6">
+              <t indent="0" pn="section-3.2.5-2.6.1">これは、フィルターから出力された最新のオフセットの推定値を秒単位で示す、符号付きの固定小数点数です。</t>
+            </dd>
+            <dt pn="section-3.2.5-2.7">分散の推定値（peer.dispersion）</dt>
+            <dd pn="section-3.2.5-2.8">
+              <t indent="0" pn="section-3.2.5-2.8.1">これは、フィルターから出力された最新の分散の推定値をスクランブルされた単位で示す固定小数点数です。</t>
+            </dd>
+          </dl>
+        </section>
+        <section anchor="parameters" numbered="true" removeInRFC="false" toc="include" pn="section-3.2.6">
+          <name slugifiedName="name-parameters">パラメーター</name>
+          <t indent="0" pn="section-3.2.6-1">以下は、インターネットシステムで動作するすべての実装で想定されるパラメーターの一覧です。不必要なネットワークのオーバーヘッドを避け、ピアのアソシエーションを安定させるために、これらのパラメーターの値について合意しておく必要があります。</t>
+          <dl newline="true" spacing="normal" indent="3" pn="section-3.2.6-2">
+            <dt pn="section-3.2.6-2.1">バージョン番号（NTP.VERSION）</dt>
+            <dd pn="section-3.2.6-2.2">
+              <t indent="0" pn="section-3.2.6-2.2.1">これはNTPのバージョン番号で、現在は1です。</t>
+            </dd>
+            <dt pn="section-3.2.6-2.3">NTPポート（NTP.PORT）</dt>
+            <dd pn="section-3.2.6-2.4">
+              <t indent="0" pn="section-3.2.6-2.4.1">これは、インターネット番号の管理者（Internet Number Czar）がNTPに割り当てたポート番号（123）です。</t>
+            </dd>
+            <dt pn="section-3.2.6-2.5">最小ポーリング間隔（NTP.MINPOLL）</dt>
+            <dd pn="section-3.2.6-2.6">
+              <t indent="0" pn="section-3.2.6-2.6.1">これは、インターネットシステムのどのピアにも許される最小のポーリング間隔で、現在は6（64秒）に設定されています。</t>
+            </dd>
+            <dt pn="section-3.2.6-2.7">最大ポーリング間隔（NTP.MAXPOLL）</dt>
+            <dd pn="section-3.2.6-2.8">
+              <t indent="0" pn="section-3.2.6-2.8.1">これは、インターネットシステムのどのピアにも許される最大のポーリング間隔で、現在は10（1024秒）に設定されています。</t>
+            </dd>
+            <dt pn="section-3.2.6-2.9">最大分散（NTP.MAXDISP）</dt>
+            <dd pn="section-3.2.6-2.10">
+              <t indent="0" pn="section-3.2.6-2.10.1">これは、フィルターのアルゴリズムが想定する最大の分散で、現在は65535ミリ秒に設定されています。</t>
+            </dd>
+            <dt pn="section-3.2.6-2.11">到達可能性レジスターのサイズ（PEER.WINDOW）</dt>
+            <dd pn="section-3.2.6-2.12">
+              <t indent="0" pn="section-3.2.6-2.12.1">これは、到達可能性レジスター（peer.reach）のサイズで、現在は8ビットに設定されています。</t>
+            </dd>
+            <dt pn="section-3.2.6-2.13">シフトレジスターのサイズ（PEER.SHIFT）</dt>
+            <dd pn="section-3.2.6-2.14">
+              <t indent="0" pn="section-3.2.6-2.14.1">セクション4で提案するフィルターと選択のアルゴリズムを使う場合、これはクロックフィルター（peer.filter）のシフトレジスターのビット単位のサイズです。水晶安定化発振器には値8を、商用電源周波数の発振器には値4を提案します。追加の考慮事項はセクション5で示します。</t>
+            </dd>
+            <dt pn="section-3.2.6-2.15">分散しきい値（PEER.THRESHOLD）</dt>
+            <dd pn="section-3.2.6-2.16">
+              <t indent="0" pn="section-3.2.6-2.16.1">セクション4で提案するフィルターと選択のアルゴリズムを使う場合、これはノイズの多いデータを破棄するために使われるしきい値です。値500ミリ秒を提案しますが、特定のピアの経路のローカルな条件に合わせて値を変更してもかまいません。</t>
+            </dd>
+            <dt pn="section-3.2.6-2.17">フィルターの重み（PEER.FILTER）</dt>
+            <dd pn="section-3.2.6-2.18">
+              <t indent="0" pn="section-3.2.6-2.18.1">セクション4で提案するフィルターのアルゴリズムを使う場合、これはノイズの多いデータを破棄するために使われるフィルターの重みです。値0.5を提案しますが、特定のピアの経路のローカルな条件に合わせて値を変更してもかまいません。</t>
+            </dd>
+            <dt pn="section-3.2.6-2.19">選択の重み（PEER.SELECT）</dt>
+            <dd pn="section-3.2.6-2.20">
+              <t indent="0" pn="section-3.2.6-2.20.1">セクション4で提案する選択のアルゴリズムを使う場合、これは外れ値を破棄するために使われる選択の重みです。データ。値0.75を提案しますが、特定のピアの経路のローカルな条件に合わせて値を変更してもかまいません。</t>
+            </dd>
+          </dl>
+        </section>
+      </section>
+      <section anchor="modes-of-operation" numbered="true" removeInRFC="false" toc="include" pn="section-3.3">
+        <name slugifiedName="name-modes-of-operation">動作モード</name>
+        <t indent="0" pn="section-3.3-1">NTPホストは、クライアント、サーバー、対称の3つのモードで動作できます。次の表に示すように、動作モードは、送信元ポート（peer.srcport）または宛先ポート（peer.dstport）のピア変数に、割り当てられたNTPサービスポート番号NTP.PORT（123）が含まれているかどうかによって決定されます。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-3.3-2"><![CDATA[
+peer.srcport    peer.dstport    Mode
+-------------------------------------------
+not NTP.PORT    not NTP.PORT    not possible
+not NTP.PORT    NTP.PORT        server
+NTP.PORT        not NTP.PORT    client
+NTP.PORT        NTP.PORT        symmetric
+]]></artwork>
+        <t indent="0" pn="section-3.3-3">クライアントモードで動作するホストは、サーバーモードで動作するホストにときどきNTPメッセージを送信します。サーバーは、単にアドレスとポートを入れ替え、必要な情報を埋めて、メッセージをクライアントに返すことで応答します。したがって、サーバーはクライアントのリクエストの間に状態情報を保持する必要がありません。クライアントは、ローカルな条件に合わせて、NTPメッセージを送信する間隔を自由に管理できます。</t>
+        <t indent="0" pn="section-3.3-4">対称モードでは、クライアントとサーバーの区別はなくなります。各ホストは、アクティブなピアの数だけエントリーを持つテーブルを保持します。各エントリーには、ピアを一意に識別するコード（たとえば、インターネットアドレスとポート）が、状態情報、および最後に受信したタイムスタンプのコピーとともに含まれます。対称モードで動作するホストは、タイムスタンプの最新のコピーを含むNTPメッセージを各ピアに定期的に送信します。NTPメッセージを送信する間隔は、ポーリング変数peer.ppollとpeer.hpollを使って、ホストと各ピアが共同で管理します。</t>
+        <t indent="0" pn="section-3.3-5">対称モードで動作する1組のピアがNTPメッセージを交換し、それぞれが相手を到達可能と判断すると、アソシエーションが形成されます。一方または両方のピアがアクティブ状態、つまり到達可能性の状態にかかわらず相手にメッセージを送信している状態でなければなりません。アクティブ状態でないピアはパッシブ状態にあります。パッシブ状態で動作しているピアは、相手のピアがもはや到達可能でないことを発見すると、メッセージの送信をやめ、アソシエーションが使っていた記憶領域とタイマーのリソースを回収します。クライアントモードで動作するピアは常にアクティブ状態にあり、サーバーモードで動作するピアは常にパッシブ状態にあります。</t>
+      </section>
+      <section anchor="event-processing" numbered="true" removeInRFC="false" toc="include" pn="section-3.4">
+        <name slugifiedName="name-event-processing">イベント処理</name>
+        <t indent="0" pn="section-3.4-1">NTPで関心のある重要なイベントは、ピアタイマー（対称モードまたはクライアントモードで動作する各ピアに1つずつ専用に割り当てられています）の満了時と、さまざまなピアからのNTPメッセージの到着時に発生します。イベントは、運用者のコマンドや、プライマリークロックの故障のような検出されたシステムの障害の結果として発生することもあります。このセクションでは、これらのイベントが発生したときに呼び出される手続きについて説明します。</t>
+        <section anchor="timeout-procedure" numbered="true" removeInRFC="false" toc="include" pn="section-3.4.1">
+          <name slugifiedName="name-timeout-procedure">タイムアウト手続き</name>
+          <t indent="0" pn="section-3.4.1-1">タイムアウト手続きは、クライアントモードと対称モードにおいて、ピアタイマー（peer.timer）がタイマーしきい値（peer.threshold）変数の値に達したときに呼び出されます。まず、到達可能性レジスター（peer.reach）が左に1つシフトされ、空いたビットはゼロで置き換えられます。次に、NTPメッセージが構築されてピアに送信されます。アクティブ状態で動作している場合、またはパッシブ状態で動作していてpeer.reachがゼロでない（到達可能な）場合、peer.timerは再初期化され（ゼロからカウントを再開し）、peer.thresholdの値は次のように設定されます。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-3.4.1-2"><![CDATA[
+peer.threshold <- max( min( peer.ppoll, peer.hpoll,
+                NTP.MAXPOLL), NTP.MINPOLL) .
+]]></artwork>
+          <t indent="0" pn="section-3.4.1-3">アクティブ状態で動作していてpeer.reachがゼロ（到達不能）の場合、ピア変数は次のように更新されます。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-3.4.1-4"><![CDATA[
+peer.hpoll <- NTP.MINPOLL
+peer.disp <- NTP.MAXDISP
+peer.filter <- 0 (cleared)
+peer.org <- 0
+peer.rec <- 0
+]]></artwork>
+          <t indent="0" pn="section-3.4.1-5">次に、クロック選択アルゴリズムが呼び出され、その結果、新しいクロックソース（sys.peer）が選ばれることがあります。それ以外の場合、プロトコルは動作を停止し、記憶領域とタイマーのリソースは後で使うために回収されます。</t>
+          <t indent="0" pn="section-3.4.1-6">NTPメッセージは次のように構築されます（形式については付録Aと付録Bを参照）。まず、IPとUDPのパケット変数がピア変数からコピーされます（送信元と宛先のアドレスとポートが入れ替わることに注意してください）。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-3.4.1-7"><![CDATA[
+pkt.srcadr <- peer.dstadr       pkt.srcport <- peer.dstport
+pkt.dstadr <- peer.srcadr       pkt.dstport <- peer.srcport
+]]></artwork>
+          <t indent="0" pn="section-3.4.1-8">次に、NTPのパケット変数が、システム変数とピア変数から（必要に応じて再スケーリングして）コピーされます。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-3.4.1-9"><![CDATA[
+pkt.leap <- sys.leap            pkt.distance <- sys.distance
+pkt.version <- NTP.VERSION      pkt.drift <- sys.drift
+pkt.stratum <- sys.stratum      pkt.refid <- sys.refid
+pkt.poll <- peer.hpoll          pkt.reftime <- sys.reftime
+pkt.precision <- sys.precision
+]]></artwork>
+          <t indent="0" pn="section-3.4.1-10">最後に、ピアが対称モードで動作していて到達可能か、対称モードで動作していて到達不能（ただしアクティブ）か、クライアントモードで動作しているかに応じて、NTPのパケットのタイムスタンプ変数がコピーされます。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-3.4.1-11"><![CDATA[
+Symmetric Reachable     Symmetric Active        Client
+- -------------------     -------------------     -------------------
+pkt.org <- peer.org     pkt.org <- 0            pkt.org <- sys.clock
+pkt.rec <- peer.rec     pkt.rec <- 0            pkt.rec <- sys.clock
+pkt.xmt <- sys.clock    pkt.xmt <- sys.clock    pkt.xmt <- sys.clock
+]]></artwork>
+          <t indent="0" pn="section-3.4.1-12">コピーの順序は、コピー操作自体を実行する時間が測定の正確さを劣化させないように設計すべきであることに注意してください。これは、sys.clockの値を最後にコピーすべきであることを意味します。対称モードで到達不能な場合にpkt.orgとpkt.recのパケット変数をゼロで埋めることを選んだ理由は、到達不能な期間が長く続いた可能性がある後に古いデータを使うのを避けるためです。クライアントモードの場合にこれらの変数をsys.clockで埋めることを選んだ理由は、インターネットのエコーサーバーでテストする場合のように、何らかの理由で受信者がNTPメッセージを変更せずに返した場合でも、この慣例によって、特別な処理なしに少なくとも往復時間を正確に決定できるからです。</t>
+        </section>
+        <section anchor="receive-procedure" numbered="true" removeInRFC="false" toc="include" pn="section-3.4.2">
+          <name slugifiedName="name-receive-procedure">受信手続き</name>
+          <t indent="0" pn="section-3.4.2-1">受信手続きは、NTPメッセージの到着時に実行されます。メッセージのバージョン番号（pkt.version）が現在のバージョン番号（NTP.VERSION）と一致しない場合、メッセージは破棄されます。ただし、バージョン番号が変更される時期には、個別に例外が通知されることがあります。</t>
+          <t indent="0" pn="section-3.4.2-2">送信者のクロックが同期していない（pkt.leap = 11）場合、受信者がサーバーモードにある場合、または受信者が対称モードにあって送信者のストラタムが受信者のストラタムより大きい（pkt.stratum &gt; sys.stratum）場合、メッセージは単にタイムスタンプとともに送信者に返されます。この場合、IPヘッダーとUDPヘッダーのアドレスとポートが入れ替えられます。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-3.4.2-3"><![CDATA[
+pkt.srcadr <-> pkt.dstadr       pkt.srcport <-> pkt.dstport
+]]></artwork>
+          <t indent="0" pn="section-3.4.2-4">次のパケット変数がシステム変数から更新されます。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-3.4.2-5"><![CDATA[
+pkt.leap <- sys.leap            pkt.distance <- sys.distance
+pkt.version <- NTP.VERSION      pkt.drift <- sys.drift
+pkt.stratum <- sys.stratum      pkt.refid <- sys.refid
+pkt.precision <- sys.precision  pkt.reftime <- sys.reftime
+]]></artwork>
+          <t indent="0" pn="section-3.4.2-6">pkt.pollパケット変数は変更されないことに注意してください。タイムスタンプは次に示す順序で更新されます。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-3.4.2-7"><![CDATA[
+pkt.org <- pkt.xmt
+pkt.rec <- sys.clock
+pkt.xmt <- sys.clock
+]]></artwork>
+          <t indent="0" pn="section-3.4.2-8">最後に、メッセージは送信者に転送され、サーバーの受信手続きはこの時点で終了します。</t>
+          <t indent="0" pn="section-3.4.2-9">上記に当てはまらない場合、IPヘッダーとUDPヘッダーの送信元と宛先のインターネットアドレスとポートを、該当するピアと照合します。一致するものがあれば、処理は下記の次のステップに進みます。一致するものがなく、対称モードが示されていない（pkt.srcportとpkt.dstportのどちらかがNTP.PORTと等しくない）場合、このメッセージは、もはや動作していないクライアントが以前に送信したメッセージに対する応答であるはずです。この場合、メッセージは破棄され、受信手続きはこの時点で終了します。</t>
+          <t indent="0" pn="section-3.4.2-10">一致するものがなく、対称モードが示されている（pkt.srcportとpkt.dstportの両方がNTP.PORTと等しい）場合、実装固有のインスタンス化手続きが呼び出され、新しいピア変数の組を作成して初期化し、ピアタイマーを開始します。次のピア変数がIPヘッダーとUDPヘッダーから設定されます。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-3.4.2-11"><![CDATA[
+peer.srcadr <- pkt.srcadr       peer.srcport <- pkt.srcport
+peer.dstadr <- pkt.dstadr       peer.dstport <- pkt.dstport
+]]></artwork>
+          <t indent="0" pn="section-3.4.2-12">次のピア変数が初期化されます。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-3.4.2-13"><![CDATA[
+peer.state <- symmetric (passive)
+peer.timer <- 0 (enabled)
+peer.hpoll <- NTP.MINPOLL
+peer.disp <- NTP.MAXDISP
+]]></artwork>
+          <t indent="0" pn="section-3.4.2-14">残りのピア変数は未定義であり、ゼロに設定されます。</t>
+          <t indent="0" pn="section-3.4.2-15">インスタンス化が完了し、一致したと仮定すると、到達可能性レジスター（peer.reach）の最下位ビットがセットされ、ピアが到達可能になったことを示します。次のピア変数が、NTPのパケット変数とシステム変数から（必要に応じて再スケーリングして）コピーされます。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-3.4.2-16"><![CDATA[
+peer.leap <- pkt.leap           peer.distance <- pkt.distance
+peer.stratum <- pkt.stratum     peer.drift <- pkt.drift
+peer.ppoll <- pkt.poll          peer.refid <- pkt.refid
+peer.precision <- pkt.precision peer.reftime <- pkt.reftime
+peer.org <- pkt.xmt             peer.rec <- sys.clock
+peer.threshold <- max( min( peer.ppoll, peer.hpoll,
+                NTP.MAXPOLL), NTP.MINPOLL)
+]]></artwork>
+          <t indent="0" pn="section-3.4.2-17">pkt.orgとpkt.recのパケット変数のどちらかまたは両方がゼロの場合、送信者はそれらについて信頼できる値を持っていなかったため、受信手続きはこの時点で終了します。これらの変数の両方がゼロでない場合、ピアに対する往復遅延とクロックオフセットが次のように計算されます。NTPメッセージの送信と受信の時刻に図3.1に示すように番号を付け、iを偶数とします。このとき、t(i-3)、t(i-2)、t(i-1)、t(i)は、それぞれpkt.org、pkt.rec、pkt.xmt、peer.recの変数の内容です。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-3.4.2-18"><![CDATA[
+     |                    |
+t(1) |------------------->| t(2)
+     |                    |
+t(4) |<-------------------| t(3)
+     |                    |
+t(5) |------------------->| t(6)
+     |                    |
+t(8) |<-------------------| t(7)
+     |                    |
+              ...
+]]></artwork>
+          <t indent="0" pn="section-3.4.2-19">図3.1. 遅延とオフセットの計算</t>
+          <t indent="0" pn="section-3.4.2-20">送信側のピアに対する受信側のピアの往復遅延dとクロックオフセットcは次のとおりです。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-3.4.2-21"><![CDATA[
+   d = (t(i) - t(i-3)) - (t(i-1) - t(i-2))
+c = [(t(i-2) - t(i-3)) + (t(i-1) - t(i))]/2 .
+]]></artwork>
+          <t indent="0" pn="section-3.4.2-22">この方法は、連続的にサンプリングされる返送時刻方式のシステムに相当し、一部のデジタル電話網で使われています。利点としては、メッセージの順序とタイミングが重要でないこと、および信頼性のある配送が必要ないことが挙げられます。当然ながら、達成可能な正確さは、往路と復路のネットの経路の統計的な性質に依存します。この問題に関するさらなる分析と実験結果は付録Dにあります。</t>
+          <t indent="0" pn="section-3.4.2-23">次に、cとdの値はクロックフィルターアルゴリズムに入力され、関係するピアの遅延の推定値（peer.delay）とオフセットの推定値（peer.offset）が生成されます。低い遅延、長いポーリング間隔、高いドリフト率のためにdが正でなくなった場合、それは無効とみなすべきです。しかし、このような条件のもとでも、ローカルクロックを更新し、dが再び正になるところまでドリフト率を下げることは依然として有用かもしれません。クロックフィルターアルゴリズムの仕様はNTPの仕様の不可欠な部分ではありませんが、インターネット環境でうまく機能することがわかっているものをセクション4で説明します。</t>
+          <t indent="0" pn="section-3.4.2-24">プライマリークロックがホストに接続されている場合、そのクロックが通常のピアで表されているかのように、その情報をデータベースに取り込むと便利です。クロックは通常1分に1回か2回ポーリングされ、返されたtimecheckを使って論理クロックの新しい更新が生成されます。次に、次のピア変数を想定して更新手続きが呼び出されます。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-3.4.2-25"><![CDATA[
+peer.offset <- timecheck - sys.clock
+peer.delay <- as determined
+peer.dispersion <- 0
+peer.leap <- selected by operator, ordinarily 00
+peer.stratum <- 0
+peer.distance <- 0
+peer.refid <- ASCII identifier
+peer.reftime <- timecheck
+]]></artwork>
+          <t indent="0" pn="section-3.4.2-26">この場合、peer.delayとpeer.refidは、クロックの種類と正確さを反映した定数にできます。慣例により、peer.delayの値はクロックの期待される平均誤差の10倍とします。たとえば、WWVBクロックでは10ミリ秒、より正確さの劣るWWVクロックでは1000ミリ秒ですが、下限は100ミリ秒です。ピアタイマーや到達可能性レジスターなどのほかのピア変数は、ポーリング間隔を制御したり、クロックが正しく動作していることを確認したりするのに使用できます。このようにして、クロックフィルターとクロック選択のアルゴリズムは通常の方法で動作し、クロック自体が正しく動作しているように見えながら偽の時刻を配信する場合に、その影響を緩和するのに使用できます。</t>
+        </section>
+        <section anchor="update-procedure" numbered="true" removeInRFC="false" toc="include" pn="section-3.4.3">
+          <name slugifiedName="name-update-procedure">更新手続き</name>
+          <t indent="0" pn="section-3.4.3-1">更新手続きは、新しい遅延とオフセットの推定値が利用可能になったときに呼び出されます。まず、クロック選択アルゴリズムが、推定された正確さと信頼性に基づいて最良のピアを決定します。その結果、新しいクロックソース（sys.peer）が選ばれることがあります。sys.peerが、更新されたばかりの推定値を持つピアのデータ構造を指している場合、そのピアの状態変数を使って、システムの状態変数が次のように更新されます。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-3.4.3-2"><![CDATA[
+sys.leap <- peer.leap
+sys.stratum <- peer.stratum + 1
+sys.distance <- peer.distance + peer.delay
+sys.refid <- peer.srcadr
+sys.reftime <- peer.rec
+]]></artwork>
+          <t indent="0" pn="section-3.4.3-3">最後に、peer.offsetを引数として論理クロック手続きが呼び出され、論理クロック（sys.clock）を更新し、推定ドリフト率（sys.drift）を計算し直します。論理クロックが最終的な値までスルーされるのではなく、リセットされることもあります。この場合、到達可能なすべてのピアのピア変数が次のように更新され、</t>
+          <artwork name="" type="" align="left" alt="" pn="section-3.4.3-4"><![CDATA[
+peer.hpoll <- NTP.MINPOLL
+peer.disp <- NTP.MAXDISP
+peer.filter <- 0 (cleared)
+peer.org <- 0
+peer.rec <- 0
+]]></artwork>
+          <t indent="0" pn="section-3.4.3-5">クロック選択アルゴリズムが再び呼び出されます。その結果、クロックソースはヌル（sys.peer = 0）になります。フィルターが再び満たされ、分散が落ち着くと、新しい選択が行われます。</t>
+          <t indent="0" pn="section-3.4.3-6">クロック選択アルゴリズムと論理クロック手続きの仕様は、NTPの仕様の不可欠な部分ではありません。インターネット環境でうまく機能することがわかっているクロック選択アルゴリズムをセクション4で、論理クロック手続きをセクション5で説明します。セクション4で説明するクロック選択アルゴリズムは通常、利用可能なすべてのサーバーの中から、最も高いストラタムで遅延が最小のサーバーを選びます。ただし、そのサーバーがフォールスティッカーと思われる場合は除きます。その結果、これらのアルゴリズムはすべて、プライマリーサーバーを基準とした最小重みスパニングツリー、ひいては一部のデジタル電話網で使われているものに似た階層的なマスター／スレーブのシステムを構築するように働きます。</t>
+        </section>
+        <section anchor="initialization-procedures" numbered="true" removeInRFC="false" toc="include" pn="section-3.4.4">
+          <name slugifiedName="name-initialization-procedures">初期化手続き</name>
+          <t indent="0" pn="section-3.4.4-1">再起動時に、NTPホストはすべてのシステム変数を次のように初期化します。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-3.4.4-2"><![CDATA[
+sys.clock <- best available estimate
+sys.leap <- 11 (unsynchronized)
+sys.stratum <- 0 (undefined)
+sys.precision <- as required
+sys.distance <- 0 (undefined)
+sys.drift <- as determined
+sys.refid <- 0 (undefined)
+sys.reftime <- 0 (undefined)
+]]></artwork>
+          <t indent="0" pn="section-3.4.4-3">論理クロックsys.clockは、おそらく再起動時には未定義です。しかし、Fuzzballのような一部の設計では、再起動環境から推定値を得られます。sys.precision変数は、ローカルのハードウェアクロックの固有のアーキテクチャーによって決定されます。sys.drift変数は、その後の論理クロックの更新の副作用として、その更新元が何であれ決定されます。</t>
+          <t indent="0" pn="section-3.4.4-4">次に、実装固有のインスタンス化手続きが繰り返し呼び出され、通常の運用中にほかのサーバーを能動的に調べるクライアントピアまたは対称（アクティブ）ピアの集合を確立します。これらのピアのモードとアドレスは、再起動手続き中に読み込まれた情報を使って、または運用者のコマンドの結果として決定されます。</t>
+        </section>
+      </section>
+    </section>
+    <section anchor="filtering-algorithms" numbered="true" removeInRFC="false" toc="include" pn="section-4">
+      <name slugifiedName="name-filtering-algorithms">フィルタリングアルゴリズム</name>
+      <t indent="0" pn="section-4-1">時刻配布の正確さと信頼性に影響する非常に重要な要因は、オフセットの推定値のグリッチ除去と平滑化を行い、プライマリー基準源や伝搬媒体の障害による外れ値を排除するために使われるアルゴリズムの複合体です。このセクションで提案するアルゴリズムは、多種多様なネットの構成と利用状況のもとで、インターネットにおける数年間の運用を通じて開発され、改良されてきました。これらのアルゴリズムは現時点で利用できる最良のものと考えられていますが、NTPの仕様の不可欠な部分ではありません。</t>
+      <t indent="0" pn="section-4-2">以下では2つのアルゴリズムについて説明します。1つは、特定のクロックから最良のオフセットのサンプルを選択するために使われるクロックフィルターアルゴリズムで、もう1つは、階層的なクロックの集合の中から最良のクロックを選択するために使われるクロック選択アルゴリズムです。</t>
+      <section anchor="clock-filter-algorithm" numbered="true" removeInRFC="false" toc="include" pn="section-4.1">
+        <name slugifiedName="name-clock-filter-algorithm">クロックフィルターアルゴリズム</name>
+        <t indent="0" pn="section-4.1-1">クロックフィルターアルゴリズムは、新しい遅延とオフセットのサンプルの組をもたらす各NTPメッセージの到着時に実行されます。新しいサンプルの組は、フィルターレジスター（peer.filter）に左端からシフトして入れられ、最初はゼロが、次に古いサンプルの組が、右端からシフトして押し出されます。次に、peer.filter内のサンプルの組のうち遅延がゼロでないものが一時的なリストに挿入され、遅延の昇順に並べ替えられます。遅延の推定値（peer.delay）とオフセットの推定値（peer.offset）には、遅延が最小のサンプルに対応する遅延とオフセットの値が選ばれます。同点の場合は任意に選択します。</t>
+        <t indent="0" pn="section-4.1-2">次に、分散の推定値（peer.dispersion）が、リスト内のオフセットの重み付き和として計算されます。リストにはPEER.SHIFT個のエントリーがあり、そのうち最初のm個に、遅延の昇順で有効なサンプルが入っていると仮定します。X(i)（0 =&lt; i &lt; PEER.SHIFT）をi番目のサンプルのオフセットとすると、次のようになります。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-4.1-3"><![CDATA[
+d(i) = |X(i) - X(0)|    if i < m and |X(i) - X(0)| < 2^15
+d(i) = 2^15 - 1         otherwise
+]]></artwork>
+        <artwork name="" type="" align="left" alt="" pn="section-4.1-4"><![CDATA[
+peer.dispersion = Sum(d(i)*w^i) ,
+        (0 =< i < PEER.SHIFT)
+]]></artwork>
+        <t indent="0" pn="section-4.1-5">ここで、w &lt; 1は、典型的なオフセットの分布に合うように実験的に調整された重み係数です。peer.dispersion変数は品質の指標として使うことを意図しており、値が大きくなるほど品質が低いことを表します。設定されたしきい値を超えるpeer.dispersionを持つサンプルは、その後の処理で使われないことが意図されています。プロトタイプの実装では、PEER.FILTERとも呼ばれる重み係数w = 0.5と、500ミリ秒のしきい値PEER.THRESHOLDを使っています。これにより、peer.filterのすべての段が満たされ、互いに数秒以内のオフセットを含むことが保証されます。</t>
+      </section>
+      <section anchor="clock-selection-algorithm" numbered="true" removeInRFC="false" toc="include" pn="section-4.2">
+        <name slugifiedName="name-clock-selection-algorithm">クロック選択アルゴリズム</name>
+        <t indent="0" pn="section-4.2-1">クロック選択アルゴリズムは、クロックフィルターアルゴリズムが計算したpeer.delay、peer.offset、peer.dispersionの値を使い、これらの値が変化したとき、または到達可能性の状態が変化したときに呼び出されます。このアルゴリズムは、正確さと信頼性を最大化するように設計された一連の基準に従って候補となる推定値のリストを構築し、そのリストを推定精度の順に並べ替えます。最後に、候補が1つだけになるまで、分散に基づいて外れ値を繰り返し排除します。</t>
+        <t indent="0" pn="section-4.2-2">選択プロセスは、各ピアに順に作用し、最後に受信したNTPメッセージのヘッダーから取得したさまざまなデータと、最新のクロックフィルターの推定値を調べます。このプロセスは、次の基準を満たすピアだけを選択します。</t>
+        <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-4.2-3">
+          <li pn="section-4.2-3.1">ピアは到達可能であり、クライアントモードまたは対称モードで動作していなければなりません。</li>
+          <li pn="section-4.2-3.2">Leap Indicatorのビットが11以外であることで示されるように、ピアの論理クロックは同期していなければなりません。</li>
+          <li pn="section-4.2-3.3">ピアがストラタム2以上で動作している場合、そのピアはこのホストに同期していてはなりません。つまり、その基準クロック識別子（peer.refid）がこのホストのインターネットアドレスと一致してはなりません。これは、Bellman-Fordのルーティングアルゴリズムの一部の変種で使われているスプリットホライズンのルールに似ています。</li>
+          <li pn="section-4.2-3.4">ピアの同期距離（peer.distance）とpeer.delayの合計は、2^13（8192）ミリ秒未満でなければなりません。また、ピアのストラタム（peer.stratum）は8未満でなければならず、peer.dispersionは設定されたしきい値PEER.THRESHOLD（現在は500ミリ秒）未満でなければなりません。これらの範囲チェックは、プロトタイプの実装での経験を通じて確立されたものですが、将来変更される可能性があります。</li>
+        </ol>
+        <t indent="0" pn="section-4.2-4">上記の基準を満たす各ピアについて、16ビットのキーワードが構築されます。下位13ビットはpeer.distanceとpeer.delayの合計で、上位3ビットはpeer.stratumから1を引いて3ビットに切り詰めたものです（したがって、0は7に対応付けられます）。キーワードは、ピアのデータ構造へのポインターとともに、キーワードの値の昇順になるように挿入され、最大8エントリーに切り詰められます。得られたリストは、推定された測定の精度に従ってピアを選ぶべき順序を表します。キーワードが1つも見つからない場合、クロックソース変数（sys.peer）はゼロに設定され、アルゴリズムは終了します。</t>
+        <t indent="0" pn="section-4.2-5">最後の手続きは、フォールスティッカーや、ひどい誤差を生じる可能性のあるその他の状態を検出するように設計されています。mをリストに残っているサンプルの数とします。各i（0 =&lt; i &lt; m）について、iに対するリストの分散d(i)を計算します。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-4.2-6"><![CDATA[
+d(i) = Sum(|X(j) - X(i)|*w^j) ,
+    (0 =< j < m)
+]]></artwork>
+        <t indent="0" pn="section-4.2-7">ここで、w &lt; 1は、望ましい特性が得られるように実験的に調整された重み係数です（下記を参照）。次に、d(i)が最大のエントリー、または同点の場合はiが最大のエントリーを排除し、この手続きを繰り返します。リストにエントリーが1つだけ残ったら、sys.peerをそのピアのデータ構造へのポインターに設定し、セクション5で説明する論理クロックのメカニズムが要求するとおり、その構造体のpeer.hpoll変数をNTP.MINPOLLに設定します。</t>
+        <t indent="0" pn="section-4.2-8">この手続きは、リストの先頭近くにあるピア、つまり最も高いストラタムで遅延が最も低く、おそらく最も精密な時刻を提供できるピアを優先するように設計されています。PEER.SELECTとも呼ばれる重み係数wを適切に選択すると、エントリーはリストの末尾から削られていきます。ただし、少数の外れ値が残りのエントリーと大きく食い違う場合は除き、その場合は外れ値が最初に破棄されます。</t>
+        <t indent="0" pn="section-4.2-9">この手続きが外れ値を選び出すためにどのように働くかを見るため、3つのエントリーの場合を考え、オフセットの1つ以上がゼロの周りに、その他が1の周りに集まっていると仮定します。プロトタイプの実装で使われているw = 0.75の場合、便宜上16を掛けると、最初のエントリーの重みはw^0 = 16、2番目はw^1 = 12、3番目はw^2 = 9になります。表Xは、ピアのオフセットのすべての組み合わせについて、3つのエントリーのそれぞれに関して計算された分散を、手続きの結果とともに示しています。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-4.2-10"><![CDATA[
+  Peer 0    1    2         Dispersion          Cast    Result
+Weight 16   12   9     0       1       2       Out
+       ------------------------------------------------------
+       0    0    0     0       0       0       2       0    0
+       0    0    1     9       9       28      2       0    0
+       0    1    0     12      25      12      1       0    0
+       0    1    1     21      16      16      0       1    1
+       1    0    0     21      16      16      0       0    0
+       1    0    1     12      25      12      1       1    1
+       1    1    0     9       9       28      2       1    1
+       1    1    1     0       0       0       2       1    1
+]]></artwork>
+        <t indent="0" pn="section-4.2-11">表4.1. 外れ値の選択手続き</t>
+        <t indent="0" pn="section-4.2-12">ピア0とピア1が食い違う4つの場合では、結果はピア2によって決まります。4つのピアの場合にも同様の結果になります。これらの結果はwの賢明な選択に依存しますが、アルゴリズムの振る舞いは、0.5から1.0の間のwの値に対して実質的に同じです。</t>
+      </section>
+      <section anchor="variable-rate-polling" numbered="true" removeInRFC="false" toc="include" pn="section-4.3">
+        <name slugifiedName="name-variable-rate-polling">可変レートのポーリング</name>
+        <t indent="0" pn="section-4.3-1">インターネットでNTPサービスが成熟するにつれて、結果として生じるネットワークトラフィックは、特にプライマリーサービスネットにおいて負担になる可能性があります。このことを見込んで、遅延の分散と損失率という現在のネットワークの状態に合わせてNTPメッセージ間の間隔を調整できる、可変レートのポーリングを検討することは有用です。プロトタイプのNTPの実装では、この技術を使って、観測された分散と損失に応じて、ネットワークのオーバーヘッドを最大レートの16分の1まで削減しています。</t>
+        <t indent="0" pn="section-4.3-2">プロトタイプの実装は、到達可能性レジスター（peer.reach）変数と分散（peer.dispersion）変数に応じて、ポーリング間隔peer.hpollを調整します。クロックソース変数（sys.peer）がそのピアのデータ構造を指しておらず、peer.reachがゼロでなく（到達可能で）、peer.dispersionがPEER.THRESHOLDパラメーターより小さい限り、peer.hpollの値は、更新手続きが呼び出されるたびに、NTP.MAXPOLLを上限として1ずつ増やされます。タイムアウト手続きの後、直前の2回のポーリング間隔の間メッセージを受信していないことをpeer.reachが示している（下位2ビットがゼロである）場合、peer.hpollの値は、NTP.MINPOLLを下限として1減らされます。peer.reachがゼロ（到達不能）になった場合、peer.hpollの値はNTP.MINPOLLに設定されます。</t>
+        <t indent="0" pn="section-4.3-3">上記のメカニズムの結果、同期のために選択されておらず、対称モードにあるピアのポーリング間隔は、フィルターレジスター（peer.filter）が満たされてpeer.dispersionが落ち着くと徐々に長くなりますが、peer.dispersionが増加した場合、損失率が増加した場合、またはピアが到達不能になった場合には再び短くなります。</t>
+      </section>
+    </section>
+    <section anchor="logical-clocks" numbered="true" removeInRFC="false" toc="include" pn="section-5">
+      <name slugifiedName="name-logical-clocks">論理クロック</name>
+      <t indent="0" pn="section-5-1">論理クロックを実装するには、ホストは、発振器とインターフェイスから構成され、必要な精度と安定性を備えたハードウェアクロックを装備していなければなりません。論理クロックは、NTPや、Hellospeak<xref target="ref-15" format="default" sectionFormat="of" derivedContent="15"/>やUnix 4.3bsdのTSP<xref target="ref-20" format="default" sectionFormat="of" derivedContent="20"/>のようなその他の時刻同期プロトコルによって計算される定期的なオフセットの補正によって調整されます。以下は、Fuzzballの論理クロックの説明です。これには、時刻と周波数を精密に調整するための規定が含まれており、時刻を1ミリ秒以内に、周波数を1ミリ秒あたり1日以内に維持できます。</t>
+      <t indent="0" pn="section-5-2">論理クロックは、1000 Hzで（小数点の位置で）インクリメントされる48ビットのClock Registerと、オフセットの補正に応じてClock Registerをスルーするために使われる32ビットのClock-Adjust Registerと、発振器の周波数を微調整するために使われるDrift-Compensation Registerを使って実装されます。DEC KWV11のような一部のインターフェイスの設計では、追加のハードウェアレジスターであるCounter Registerが補助カウンターとして使われます。これらのレジスターの構成と小数点の位置を図5.1に示します。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-5-3"><![CDATA[
+
+
+
+
+
+
+Mills                                                          [Page 33]
+
+RFC 1059                 Network Time Protocol                 July 1988
+
+
+           Clock Register
+
+           0               16               32
+           +---------------+---------------+---------------+
+           |               |               |               |
+           +---------------+---------------+---------------+
+                                           A
+                                     decimal point
+
+           Clock-Adjust Register
+
+                           0               16
+                           +---------------+---------------+
+                           |               |               |
+                           +---------------+---------------+
+                                           A
+                                     decimal point
+
+           Drift-Compensation Register
+
+                           0               16
+                           +---------------+
+                           |               |
+                           +---------------+
+                                           A
+                                     decimal point
+
+           Counter Register
+
+                           0               16
+                           +---------------+
+                           |               |
+                           +---------------+
+                                           A
+                                     decimal point
+]]></artwork>
+      <t indent="0" pn="section-5-4">図5.1. クロックのレジスター</t>
+      <t indent="0" pn="section-5-5">Clock Register、Clock-Adjust Register、およびDrift-Compensation Registerはメモリー上に実装されます。DEC KWV11のような典型的なクロックインターフェイスの設計では、Counter Registerは、水晶発振器によって駆動されるバッファー付きカウンターとして実装されます。カウンターのオーバーフローは割り込みによって通知され、その結果、Clock Registerのビット15がインクリメントされ、必要に応じて桁上げが伝搬されます。時刻は、計数の過程を乱さないCounter Registerを読み取り、その値を小数点の位置をそろえてClock Registerの値に加えることで決定されます。</t>
+      <t indent="0" pn="section-5-6">LSI-11のイベントラインのメカニズムのようなほかのインターフェイスの設計では、インターフェイスと商用電源周波数に応じて、クロックの各ティックが16-2/3ミリ秒または20ミリ秒の間隔で割り込みによって通知されます。これが発生すると、32ビットの精度で表した適切なミリ秒単位の増分が、小数点の位置をそろえてClock Registerに加えられます。</t>
+      <section anchor="uniform-phase-adjustments" numbered="true" removeInRFC="false" toc="include" pn="section-5.1">
+        <name slugifiedName="name-uniform-phase-adjustments">一様な位相調整</name>
+        <t indent="0" pn="section-5.1-1">補正されないまま放置されると、論理クロックはその固有の発振器の速度で進みます。補正はミリ秒単位の符号付き32ビット整数として導入され、Drift-Compensation Registerに加えられるとともに、Clock-Adjust Registerのビット0〜15を置き換え、ビット16〜31はゼロに設定されます。CLOCK.ADJの調整間隔ごとに、2つの成分からなる補正が計算されます。最初の（位相の）成分は、Clock-Adjust RegisterをCLOCK.PHASEビット右にシフトしたもので、これはその後Clock-Adjust Registerから差し引かれます。2番目の（周波数の）成分は、Drift-Compensation RegisterをCLOCK.FREQビット右にシフトしたものです。位相と周波数の成分の合計が補正であり、これがClock Registerに加えられます。新しい補正が導入されるまで、このように動作が続きます。</t>
+        <t indent="0" pn="section-5.1-2">実装では、Clock Registerの単調性を保証し、丸め誤差の伝搬を最小限に抑えながら最高の精度を保つように注意する必要があります。これは、補正をバッファーに入れておき、次にClock Registerを更新するときにそれを増分に加えることで実現できます。増分が少なくとも2ミリ秒である限り、表5.1に示すパラメーターによって単調性が保証されます。この表は、上記のパラメーターと以下で議論するその他のパラメーターを、水晶安定化発振器と商用電源周波数の発振器の両方について示しています。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-5.1-3"><![CDATA[
+Parameter               Name            Crystal         Mains
+-------------------------------------------------------------------
+Update Interval         CLOCK.ADJ       4 sec           1 sec
+Phase Shift             CLOCK.PHASE     -8              -9
+Frequency Shift         CLOCK.FREQ      -16             -16
+Maximum Aperture        CLOCK.MAX       +-128 ms        +-256 ms
+Shift Register Size     PEER.SHIFT      8               4
+Host Poll Interval      peer.hpoll      NTP.MINPOLL     NTP.MINPOLL
+                                         (64 sec)        (64 sec)
+]]></artwork>
+        <t indent="0" pn="section-5.1-4">表5.1. クロックのパラメーター</t>
+        <t indent="0" pn="section-5.1-5">上記の設計は、発振器固有のジッター、ワンダー、およびドリフトを補償するように論理クロックの位相と周波数を調整する、2次の位相同期ループを構成します。水晶安定化発振器について表5.1から選んだパラメーターと、セクション4で説明したクロックフィルターを使ってループをシミュレーションすると、次のような過渡応答が得られます。100ミリ秒の位相補正に対して、ループは34分で誤差ゼロに達し、76分で7ミリ秒オーバーシュートし、約4時間で1ミリ秒未満に落ち着きます。最大の周波数誤差は40分の時点で約6 ppmであり、約8時間で1 ppm未満に戻ります。10 ppmの周波数補正に対しては、ループは約9時間で1 ppm以内に、約1日で0.1 ppm以内に落ち着きます。これらの特性は、恒温槽による温度制御のない基板実装の水晶を使った典型的な計算機器に適しています。</t>
+        <t indent="0" pn="section-5.1-6">商用電源周波数の発振器を使わなければならない場合は、ループのパラメーターを、国の電力網の比較的大きなジッターとワンダーの特性に適合させなければなりません。電力網では、1日の位相の振れのピークツーピークが4秒を超えることがあります。商用電源周波数の発振器について表5.1から選んだパラメーターと、セクション4で説明したクロックフィルターを使ってループをシミュレーションすると、水晶安定化の場合と似た過渡応答が得られますが、時定数はその場合の4分の1にすぎません。ジッターとワンダーが最大となる典型的な夏の日の実際の位相オフセットのデータを与えると、ループの誤差は数十ミリ秒のオーダーですが、150ミリ秒を超えることはありません。</t>
+        <t indent="0" pn="section-5.1-7">上記のシミュレーションでは、クロックフィルターアルゴリズムが各ステップでシフトレジスター内の最も古いサンプルを選択するように動作すると仮定しています。つまり、フィルターは、ポーリング間隔に段数を掛けたものに等しい遅延を持つ遅延線として動作します。全体の遅延が大きいほど、良好な過渡応答とともにループの誤差を低く保つことが難しくなるため、これは最悪の場合のシナリオです。表5.1のパラメーターは、このシナリオと、ポーリング間隔を64秒未満に減らすことはできないという制約のもとで、実験的に決定されました。これらのパラメーターでは、ループの誤差を大幅に増加させたり過渡応答を劣化させたりせずに、ポーリング間隔を64秒より長くすることはできません。したがって、セクション4のアルゴリズムに従ってクロックが選択された場合、ポーリング間隔peer.hpollは常にNTP.MINPOLLに設定されます。</t>
+      </section>
+      <section anchor="nonuniform-phase-adjustments" numbered="true" removeInRFC="false" toc="include" pn="section-5.2">
+        <name slugifiedName="name-nonuniform-phase-adjustments">一様でない位相調整</name>
+        <t indent="0" pn="section-5.2-1">補正の大きさが最大開口CLOCK.MAXを超える場合、クロックが基準源との同期から大きく外れているため、上で説明したような段階的なスルーではなく、Clock Registerの内容をただちに全面的に置き換えるのが最善の動作である可能性があります。実際には、これを行う必要があることはまれであり、たとえばローカルホストや基準源が再起動されたときに発生します。クロックのステップ変化は、同期メカニズム自体の遅延とオフセットの測定を誤らせるだけでなく、クロックが見かけ上逆行する結果になる可能性があるため、これは幸いなことです。</t>
+        <t indent="0" pn="section-5.2-2">インターネット環境でのかなりの経験から、表5.1にまとめたCLOCK.MAXの値が適切であることが示唆されています。実際には、単一のタイムサーバーの時刻源でこれらの値を超えるのは、最も極端な輻輳の状態のもとか、ノードやリンクの多重障害が発生した場合だけです。最大値を超える最も一般的な場合は、タイムサーバーの時刻源が変更され、プライマリー基準源の系統的な誤差や同期経路の遅延の大きな差のために、新旧の時刻源が示す時刻が最大値を超える場合です。</t>
+      </section>
+      <section anchor="maintaining-date-and-time" numbered="true" removeInRFC="false" toc="include" pn="section-5.3">
+        <name slugifiedName="name-maintaining-date-and-time">日付と時刻の維持</name>
+        <t indent="0" pn="section-5.3-1">内部のローカルクロックの形式で日付と時刻のレジスターを別々に使うと、NTPの形式から、アプリケーションプログラムで使われる一般的な日付と時刻の形式への変換が簡単になります。時刻レジスターは、Leap Indicatorのビットによって決定されるうるう秒の増減を伴って、24時間でロールオーバーするように設計されており、そのオーバーフロー（アンダーフロー）によって日付レジスターがインクリメント（デクリメント）されます。このとき、日付と時刻のレジスターは、以前のある基準時刻からの日数と秒数を示しますが、うるう秒については補正されていません。</t>
+        <t indent="0" pn="section-5.3-2">うるう秒の挿入の前日に、Leap Indicatorのビットが、おそらく手動の手段によって、プライマリーサーバーで設定されます。その後、これらのビットはローカルホストに現れ、論理クロック手続きに渡されます。これにより、時刻レジスターの法、つまりその日の長さが、必要に応じて1秒増加または減少します。挿入の翌日に、プライマリーサーバーでビットがオフにされます。ビットを自動的にオフにすることも可能ですが、ここで提案する手続きにより、すべてのクロックがロールオーバーを済ませ、ロールオーバーの瞬間付近で起こり得る補正の結果として誤って前日にリセットされることがないことが保証されます。</t>
+      </section>
+      <section anchor="estimating-errors" numbered="true" removeInRFC="false" toc="include" pn="section-5.4">
+        <name slugifiedName="name-estimating-errors">誤差の推定</name>
+        <t indent="0" pn="section-5.4-1">NTPメッセージを受信してから次のメッセージを受信するまでの間、ローカルクロックの正確さはいくらか劣化すると予想されます。この劣化の大きさは、最後の更新時の誤差と、時間に対するローカルの発振器のドリフトに依存します。誤差とドリフト率の両方を、通常の運用中に収集したデータから推定できます。これらのデータを使って、NTPの隣接ノードがNTPメッセージを交換すべき頻度を決定し、それによってネットのオーバーヘッドを制御できます。</t>
+        <t indent="0" pn="section-5.4-2">NTPメッセージには、送信者のローカルクロックの精度に加えて、基準時刻、推定ドリフト、および同期距離と呼ばれる量が含まれます。ローカルクロックの精度は、そのピアのクロックの精度とともに、オフセットの推定値の短期的なジッターの特性を決定します。送信者の基準時刻と推定ドリフトは、最新の更新を受信した時点での誤差の推定値を提供します。同期距離は、プライマリー基準源に対する誤差の推定値を提供し、オフセットの推定値の品質と信頼性を向上させるためにフィルタリングアルゴリズムによって使われます。</t>
+        <t indent="0" pn="section-5.4-3">誤差とドリフト率の推定値は、クロックのアルゴリズムが正しく機能するために必須ではありませんが、ネットのオーバーヘッドに関して正確さと調整を向上させます。推定誤差により、受信者は、指定された推定誤差を維持するために独立したサンプルが必要となる頻度を計算できます。推定ドリフト率により、受信者は最適なポーリング間隔を推定できます。</t>
+        <t indent="0" pn="section-5.4-4">間隔Tの間に受信したn個のオフセットを単にアキュムレーターに加算していくことで、ローカルクロックの推定ドリフト率を高い精度で計算できます。X1とX2をTの開始時と終了時のアキュムレーターの値とすると、推定ドリフト率rは次のとおりです。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-5.4-5"><![CDATA[
+    X2 - X1  n
+r = ------- --- .
+       n     T
+]]></artwork>
+        <t indent="0" pn="section-5.4-6">室温の条件下での典型的な水晶発振器の固有の（補正されていない）ドリフト率は、数ppm（100万分の1）から100 ppmに及ぶオーダー、つまり1日あたり最大で数秒です。ほとんどの目的では、特定の水晶発振器のドリフトは、おそらく1 ppm以内で一定です。たとえば、Tを100ミリ秒以内で推定できると仮定すると、rを1 ppmのオーダーの不確かさで推定するには、約1日の蓄積が必要になります。</t>
+        <t indent="0" pn="section-5.4-7">ローカルクロックの推定誤差のおおよその見当は、単位時間あたりの平均の周りのオフセットの分散から得られます。これは、Tの間に受信したn個のオフセットの2乗をアキュムレーターに加算していくことで計算できます。Y1とY2をTの開始時と終了時のアキュムレーターの値とすると、推定誤差sは次のとおりです。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-5.4-8"><![CDATA[
+      Y2 - Y1   (X2 - X1)^2    n
+s = ( ------- - ----------- ) --- .
+         n         n * n       T
+]]></artwork>
+        <t indent="0" pn="section-5.4-9">量rとsは、上で述べたように、ピアにとって直接的な有用性があります。しかし、これらは<xref target="ref-22" format="default" sectionFormat="of" derivedContent="22"/>で説明されているようなアルゴリズムで重みとして使用でき、またオフセットが利用できない期間に推定値を改善するのにも使用できるため、そのピアが送信したNTPメッセージの受信者にとっても間接的な有用性があります。送信される各NTPメッセージでこれらの量の最新の推定値が利用できると最も有用ですが、計算と保存の詳細にはかなりの自由度が残されています。</t>
+        <t indent="0" pn="section-5.4-10">上記のrとsの式は、蓄積間隔Tの全体にわたって受信したオフセットに等しい重みを付けることを意味しています。これを行う1つの方法は、循環バッファーとして実装したソフトウェアのシフトレジスターを使うことです。1つのポインターがバッファー内のアクティブなエントリーを指し、新しいオフセットが格納されるたびに1エントリーずつ一巡するように進みます。アキュムレーターは2つあり、1つはオフセット用、もう1つはその2乗用です。新しいオフセットが到着すると、新しいオフセットから古い（アクティブな）エントリーを引いた量が最初のアキュムレーターに加算され、この量の2乗が2番目のアキュムレーターに加算されます。最後に、オフセットが循環バッファーに格納されます。</t>
+        <t indent="0" pn="section-5.4-11">循環バッファーのサイズは、蓄積間隔Tと、オフセットが生成される頻度に依存します。GGP、EGP、ローカルネットの制御アルゴリズムなど、多くの到達可能性とルーティングのアルゴリズムでは、ピアは1分に1回か2回程度メッセージを交換します。NTPのピアが1分に1回の頻度でメッセージを交換し、Tが1日だとすると、循環バッファーは1440ワードの長さが必要になります。しかし、よりコストの低い設計では、データを30分程度の区間に集約するかもしれません。これにより、データの品質に大きな影響を与えずに、バッファーの長さを48ワードに減らせます。</t>
+      </section>
+    </section>
+  </middle>
+  <back>
+    <references anchor="references" pn="section-6">
+      <name slugifiedName="name-references">参考文献</name>
+      <reference anchor="ref-1" quoteTitle="true" derivedAnchor="1">
+        <front>
+          <title>Time, Clocks and the Ordering of Events in a Distributed System</title>
+          <author fullname="L. Lamport" initials="L." surname="Lamport"/>
+          <date year="1978" month="July"/>
+        </front>
+        <refcontent>Communications of the ACM, Vol. 21, No. 7, pgs.  558-565</refcontent>
+      </reference>
+      <reference anchor="ref-2" quoteTitle="true" derivedAnchor="2">
+        <front>
+          <title>Time and Frequency Dissemination Services</title>
+          <date year="1979"/>
+        </front>
+        <refcontent>NBS Special Publication No. 432, US Department of Commerce</refcontent>
+      </reference>
+      <reference anchor="ref-3" quoteTitle="true" derivedAnchor="3">
+        <front>
+          <title>Network Synchronization of Random Signals</title>
+          <author fullname="W. Lindsay" initials="W." surname="Lindsay"/>
+          <author fullname="A. Kantak" initials="A." surname="Kantak"/>
+          <date year="1980" month="August"/>
+        </front>
+        <refcontent>IEEE Trans. Comm., COM-28, No. 8, pgs. 1260-1266</refcontent>
+      </reference>
+      <reference anchor="ref-4" quoteTitle="true" derivedAnchor="4">
+        <front>
+          <title>Short Term Frequency Effects in Networks of Coupled Oscillators</title>
+          <author fullname="W. Braun" initials="W." surname="Braun"/>
+          <date year="1980" month="August"/>
+        </front>
+        <refcontent>IEEE Trans. Comm., COM-28, No. 8, pgs. 1269-1275</refcontent>
+      </reference>
+      <reference anchor="ref-5" quoteTitle="true" derivedAnchor="5">
+        <front>
+          <title>Network Synchronization:  Analysis of a Hybrid of Master-Slave and Mutual Synchronization</title>
+          <author fullname="D. Mitra" initials="D." surname="Mitra"/>
+          <date year="1980" month="August"/>
+        </front>
+        <refcontent>IEEE Trans. Comm. COM-28, No. 8, pgs. 1245-1259</refcontent>
+      </reference>
+      <reference anchor="ref-6" quoteTitle="true" derivedAnchor="6">
+        <front>
+          <title>User Datagram Protocol</title>
+          <author fullname="J. Postel" initials="J." surname="Postel"/>
+          <date year="1980" month="August"/>
+        </front>
+        <refcontent>RFC-768, USC/Information Sciences Institute</refcontent>
+      </reference>
+      <reference anchor="ref-7" quoteTitle="true" derivedAnchor="7">
+        <front>
+          <title>Time Synchronization in DCNET Hosts</title>
+          <author fullname="D. Mills" initials="D." surname="Mills"/>
+          <date year="1981" month="February"/>
+        </front>
+        <refcontent>IEN-173, COMSAT Laboratories</refcontent>
+      </reference>
+      <reference anchor="ref-8" quoteTitle="true" derivedAnchor="8">
+        <front>
+          <title>DCNET Internet Clock Service</title>
+          <author fullname="D. Mills" initials="D." surname="Mills"/>
+          <date year="1981" month="April"/>
+        </front>
+        <refcontent>RFC-778, COMSAT Laboratories</refcontent>
+      </reference>
+      <reference anchor="ref-9" quoteTitle="true" derivedAnchor="9">
+        <front>
+          <title>A Specification of the Internet Protocol (IP) Timestamp Option</title>
+          <author fullname="Z. Su" initials="Z." surname="Su"/>
+          <date year="1981" month="May"/>
+        </front>
+        <refcontent>RFC-781, SRI International</refcontent>
+      </reference>
+      <reference anchor="ref-10" quoteTitle="true" derivedAnchor="10">
+        <front>
+          <title>Internet Protocol</title>
+          <author>
+            <organization showOnFrontPage="true">Defense Advanced Research Projects Agency</organization>
+          </author>
+          <date year="1981" month="September"/>
+        </front>
+        <refcontent>RFC-791, USC/Information Sciences Institute</refcontent>
+      </reference>
+      <reference anchor="ref-11" quoteTitle="true" derivedAnchor="11">
+        <front>
+          <title>Internet Control Message Protocol</title>
+          <author>
+            <organization showOnFrontPage="true">Defense Advanced Research Projects Agency</organization>
+          </author>
+          <date year="1981" month="September"/>
+        </front>
+        <refcontent>RFC-792, USC/Information Sciences Institute</refcontent>
+      </reference>
+      <reference anchor="ref-12" quoteTitle="true" derivedAnchor="12">
+        <front>
+          <title>Daytime Protocol</title>
+          <author fullname="J. Postel" initials="J." surname="Postel"/>
+          <date year="1983" month="May"/>
+        </front>
+        <refcontent>RFC-867, USC/Information Sciences Institute</refcontent>
+      </reference>
+      <reference anchor="ref-13" quoteTitle="true" derivedAnchor="13">
+        <front>
+          <title>Time Protocol</title>
+          <author fullname="J. Postel" initials="J." surname="Postel"/>
+          <date year="1983" month="May"/>
+        </front>
+        <refcontent>RFC-868, USC/Information Sciences Institute</refcontent>
+      </reference>
+      <reference anchor="ref-14" quoteTitle="true" derivedAnchor="14">
+        <front>
+          <title>Internet Delay Experiments</title>
+          <author fullname="D. Mills" initials="D." surname="Mills"/>
+          <date year="1983" month="December"/>
+        </front>
+        <refcontent>RFC-889, M/A-COM Linkabit</refcontent>
+      </reference>
+      <reference anchor="ref-15" quoteTitle="true" derivedAnchor="15">
+        <front>
+          <title>DCN Local-Network Protocols</title>
+          <author fullname="D. Mills" initials="D." surname="Mills"/>
+          <date year="1983" month="December"/>
+        </front>
+        <refcontent>RFC-891, M/A-COM Linkabit</refcontent>
+      </reference>
+      <reference anchor="ref-16" quoteTitle="true" derivedAnchor="16">
+        <front>
+          <title>TEMPO - A Network Time Controller for a Distributed Berkeley UNIX System</title>
+          <author fullname="R. Gusella" initials="R." surname="Gusella"/>
+          <author fullname="S. Zatti" initials="S." surname="Zatti"/>
+          <date year="1984" month="June"/>
+        </front>
+        <refcontent>IEEE Distributed Processing Technical Committee Newsletter 6, No. SI-2, pgs. 7-15, June 1984. Also in: Proc.  Summer 1984 USENIX, Salt Lake City</refcontent>
+      </reference>
+      <reference anchor="ref-17" quoteTitle="true" derivedAnchor="17">
+        <front>
+          <title>Fault-Tolerant Clock Synchronization</title>
+          <author fullname="J. Halpern" initials="J." surname="Halpern"/>
+          <author fullname="B. Simons" initials="B." surname="Simons"/>
+          <author fullname="R. Strong" initials="R." surname="Strong"/>
+          <author fullname="D. Dolly" initials="D." surname="Dolly"/>
+          <date year="1984" month="August"/>
+        </front>
+        <refcontent>Proc. Third Annual ACM Symposium on Principles of Distributed Computing, pgs. 89-102</refcontent>
+      </reference>
+      <reference anchor="ref-18" quoteTitle="true" derivedAnchor="18">
+        <front>
+          <title>A New Fault-Tolerant Algorithm for Clock Synchronization:</title>
+          <author fullname="J. Lundelius" initials="J." surname="Lundelius"/>
+          <author fullname="N. Lynch" initials="N." surname="Lynch"/>
+          <date year="1984" month="August"/>
+        </front>
+        <refcontent>Proc. Third Annual ACM Symposium on Principles of Distributed Computing, pgs. 75-88</refcontent>
+      </reference>
+      <reference anchor="ref-19" quoteTitle="true" derivedAnchor="19">
+        <front>
+          <title>Synchronizing Clocks in the Presence of Faults</title>
+          <author fullname="L. Lamport" initials="L." surname="Lamport"/>
+          <author fullname="P. Melliar-Smith" initials="P." surname="Melliar-Smith"/>
+          <date year="1985" month="January"/>
+        </front>
+        <refcontent>JACM 32, No. 1, pgs. 52-78</refcontent>
+      </reference>
+      <reference anchor="ref-20" quoteTitle="true" derivedAnchor="20">
+        <front>
+          <title>The Berkeley UNIX 4.3BSD Time Synchronization Protocol: Protocol Specification</title>
+          <author fullname="R. Gusella" initials="R." surname="Gusella"/>
+          <author fullname="S. Zatti" initials="S." surname="Zatti"/>
+          <date year="1985" month="June"/>
+        </front>
+        <refcontent>Technical Report UCB/CSD 85/250, University of California, Berkeley</refcontent>
+      </reference>
+      <reference anchor="ref-21" quoteTitle="true" derivedAnchor="21">
+        <front>
+          <title>Maintaining the Time in a Distributed System</title>
+          <author fullname="K. Marzullo" initials="K." surname="Marzullo"/>
+          <author fullname="S. Owicki" initials="S." surname="Owicki"/>
+          <date year="1985" month="July"/>
+        </front>
+        <refcontent>ACM Operating Systems Review 19, No. 3, pgs. 44-54</refcontent>
+      </reference>
+      <reference anchor="ref-22" quoteTitle="true" derivedAnchor="22">
+        <front>
+          <title>Algorithms for Synchronizing Network Clocks</title>
+          <author fullname="D. Mills" initials="D." surname="Mills"/>
+          <date year="1985" month="September"/>
+        </front>
+        <refcontent>RFC-956, M/A-COM Linkabit</refcontent>
+      </reference>
+      <reference anchor="ref-23" quoteTitle="true" derivedAnchor="23">
+        <front>
+          <title>Experiments in Network Clock Synchronization</title>
+          <author fullname="D. Mills" initials="D." surname="Mills"/>
+          <date year="1985" month="September"/>
+        </front>
+        <refcontent>RFC-957, M/A-COM Linkabit</refcontent>
+      </reference>
+      <reference anchor="ref-24" quoteTitle="true" derivedAnchor="24">
+        <front>
+          <title>Network Time Protocol (NTP)</title>
+          <author fullname="D. Mills" initials="D." surname="Mills"/>
+          <date year="1985" month="September"/>
+        </front>
+        <refcontent>RFC-958, M/A-COM Linkabit</refcontent>
+      </reference>
+      <reference anchor="ref-25" quoteTitle="true" derivedAnchor="25">
+        <front>
+          <title>An Election Algorithm for a Distributed Clock Synchronization Program</title>
+          <author fullname="R. Gusella" initials="R." surname="Gusella"/>
+          <author fullname="S. Zatti" initials="S." surname="Zatti"/>
+          <date year="1985" month="December"/>
+        </front>
+        <refcontent>Technical Report UCB/CSD 86/275, University of California, Berkeley</refcontent>
+      </reference>
+      <reference anchor="ref-26" quoteTitle="true" derivedAnchor="26">
+        <front>
+          <title>Reference Data for Engineers:  Radio, Electronics, Computer and Communications (Seventh Edition)</title>
+          <author fullname="H. Sams" initials="H." surname="Sams"/>
+          <date year="1985"/>
+        </front>
+        <refcontent>Indianapolis</refcontent>
+      </reference>
+      <reference anchor="ref-27" quoteTitle="true" derivedAnchor="27">
+        <front>
+          <title>A Paradigm for Reliable Clock Synchronization</title>
+          <author fullname="F. Schneider" initials="F." surname="Schneider"/>
+          <date year="1986" month="February"/>
+        </front>
+        <refcontent>Technical Report TR 86-735, Cornell University</refcontent>
+      </reference>
+      <reference anchor="ref-28" quoteTitle="true" derivedAnchor="28">
+        <front>
+          <title>ETempo:  A Clock Synchronization Algorithm for Hierarchical LANs - Implementation and Measurements</title>
+          <author fullname="S. Tripathi" initials="S." surname="Tripathi"/>
+          <author fullname="S. Chang" initials="S." surname="Chang"/>
+          <date year="1986"/>
+        </front>
+        <refcontent>Systems Research Center Technical Report TR-86-48, University of Maryland</refcontent>
+      </reference>
+      <reference anchor="ref-29" quoteTitle="true" derivedAnchor="29">
+        <front>
+          <title>Data Networks</title>
+          <author fullname="D. Bertsekas" initials="D." surname="Bertsekas"/>
+          <author fullname="R. Gallager" initials="R." surname="Gallager"/>
+          <date year="1987"/>
+        </front>
+        <refcontent>Prentice-Hall, Englewood Cliffs, NJ</refcontent>
+      </reference>
+      <reference anchor="ref-30" quoteTitle="true" derivedAnchor="30">
+        <front>
+          <title>Optimal Clock Synchronization</title>
+          <author fullname="T. Srikanth" initials="T." surname="Srikanth"/>
+          <author fullname="S. Toueg" initials="S." surname="Toueg"/>
+          <date year="1987" month="July"/>
+        </front>
+        <refcontent>JACM 34, No. 3, pgs. 626-645</refcontent>
+      </reference>
+      <reference anchor="ref-31" quoteTitle="true" derivedAnchor="31">
+        <front>
+          <title>Non Byzantine Clock Synchronization - A Programming Experiment</title>
+          <author fullname="N. Rickert" initials="N." surname="Rickert"/>
+          <date year="1988" month="January"/>
+        </front>
+        <refcontent>ACM Operating Systems Review 22, No. 1, pgs. 73-78</refcontent>
+      </reference>
+    </references>
+    <section anchor="udp-header-format" numbered="true" removeInRFC="false" toc="include" pn="section-appendix.a">
+      <name slugifiedName="name-udp-header-format">UDPヘッダーの形式</name>
+      <t indent="0" pn="section-appendix.a-1">NTPパケットは、UDPヘッダーとそれに続くNTPデータ部分で構成されます。UDPヘッダーの形式とそのフィールドの解釈は<xref target="ref-6" format="default" sectionFormat="of" derivedContent="6"/>で説明されており、NTPの仕様の一部ではありません。完全を期すために以下に示します。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-appendix.a-2"><![CDATA[
+ 0                   1                   2                   3
+ 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|          Source Port          |       Destination Port        |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|            Length             |           Checksum            |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+]]></artwork>
+      <dl newline="true" spacing="normal" indent="3" pn="section-appendix.a-3">
+        <dt pn="section-appendix.a-3.1">Source Port</dt>
+        <dd pn="section-appendix.a-3.2">
+          <t indent="0" pn="section-appendix.a-3.2.1">UDPの送信元ポート番号です。クライアントのリクエストの場合、このフィールドはクライアントホストによって割り当てられ、サーバーの応答の場合は、クライアントのリクエストのDestination Portフィールドからコピーされます。対称モードの場合、Source PortとDestination Portの両方のフィールドに、NTPのサービスポート番号123が割り当てられます。</t>
+        </dd>
+        <dt pn="section-appendix.a-3.3">Destination Port</dt>
+        <dd pn="section-appendix.a-3.4">
+          <t indent="0" pn="section-appendix.a-3.4.1">UDPの宛先ポート番号です。クライアントのリクエストの場合、このフィールドにはNTPのサービスポート番号123が割り当てられ、サーバーの応答の場合は、クライアントのリクエストのSource Portフィールドからコピーされます。対称モードの場合、Source PortとDestination Portの両方のフィールドに、NTPのサービスポート番号123が割り当てられます。</t>
+        </dd>
+        <dt pn="section-appendix.a-3.5">Length</dt>
+        <dd pn="section-appendix.a-3.6">
+          <t indent="0" pn="section-appendix.a-3.6.1">UDPヘッダーを含む、リクエストまたは応答のオクテット単位の長さです。</t>
+        </dd>
+        <dt pn="section-appendix.a-3.7">Checksum</dt>
+        <dd pn="section-appendix.a-3.8">
+          <t indent="0" pn="section-appendix.a-3.8.1">標準のUDPチェックサムです。</t>
+        </dd>
+      </dl>
+    </section>
+    <section anchor="ntp-data-format---version-1" numbered="true" removeInRFC="false" toc="include" pn="section-appendix.b">
+      <name slugifiedName="name-ntp-data-format---version-1">NTPデータの形式 - バージョン1</name>
+      <t indent="0" pn="section-appendix.b-1">UDPヘッダーの直後に続くNTPデータ部分の形式を、そのフィールドの説明とともに以下に示します。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-appendix.b-2"><![CDATA[
+ 0                   1                   2                   3
+ 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|LI | VN  |0 0 0|    Stratum    |      Poll     |   Precision   |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|                     Synchronizing Distance                    |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|                     Estimated Drift Rate                      |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|                  Reference Clock Identifier                   |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|                                                               |
+|                 Reference Timestamp (64 bits)                 |
+|                                                               |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|                                                               |
+|                 Originate Timestamp (64 bits)                 |
+|                                                               |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|                                                               |
+|                  Receive Timestamp (64 bits)                  |
+|                                                               |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|                                                               |
+|                  Transmit Timestamp (64 bits)                 |
+|                                                               |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+]]></artwork>
+      <dl newline="true" spacing="normal" indent="3" pn="section-appendix.b-3">
+        <dt pn="section-appendix.b-3.1">Leap Indicator (LI)</dt>
+        <dd pn="section-appendix.b-3.2">
+          <t indent="0" pn="section-appendix.b-3.2.1">当月の最終日の終わりに挿入される、差し迫ったうるう秒を警告する2ビットのコードです。ビットは次のようにコード化されます。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-appendix.b-3.2.2"><![CDATA[
+00      no warning
+01      +1 second (following minute has 61 seconds)
+10      -1 second (following minute has 59 seconds)
+11      alarm condition (clock not synchronized)
+]]></artwork>
+        </dd>
+        <dt pn="section-appendix.b-3.3">Version Number (VN)</dt>
+        <dd pn="section-appendix.b-3.4">
+          <t indent="0" pn="section-appendix.b-3.4.1">バージョン番号を示す3ビットのコードで、現在は1です。</t>
+        </dd>
+        <dt pn="section-appendix.b-3.5">Reserved</dt>
+        <dd pn="section-appendix.b-3.6">
+          <t indent="0" pn="section-appendix.b-3.6.1">すべてゼロからなる3ビットのフィールドで、将来の使用のために予約されています。</t>
+        </dd>
+        <dt pn="section-appendix.b-3.7">Stratum</dt>
+        <dd pn="section-appendix.b-3.8">
+          <t indent="0" pn="section-appendix.b-3.8.1">ローカルクロックのストラタムのレベルを識別する整数です。値は次のように定義されています。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-appendix.b-3.8.2"><![CDATA[
+0       unspecified
+1       primary reference (e.g., radio clock)
+2...n   secondary reference (via NTP)
+]]></artwork>
+        </dd>
+        <dt pn="section-appendix.b-3.9">Poll</dt>
+        <dd pn="section-appendix.b-3.10">
+          <t indent="0" pn="section-appendix.b-3.10.1">連続するメッセージ間の最大間隔を、最も近い2のべき乗の秒で示す符号付き整数です。</t>
+        </dd>
+        <dt pn="section-appendix.b-3.11">Precision</dt>
+        <dd pn="section-appendix.b-3.12">
+          <t indent="0" pn="section-appendix.b-3.12.1">ローカルクロックの精度を、最も近い2のべき乗の秒で示す符号付き整数です。</t>
+        </dd>
+        <dt pn="section-appendix.b-3.13">Synchronizing Distance</dt>
+        <dd pn="section-appendix.b-3.14">
+          <t indent="0" pn="section-appendix.b-3.14.1">プライマリーの同期元までの推定往復遅延を示す固定小数点数です。単位は秒で、小数点はビット15と16の間にあります。</t>
+        </dd>
+        <dt pn="section-appendix.b-3.15">Estimated Drift Rate</dt>
+        <dd pn="section-appendix.b-3.16">
+          <t indent="0" pn="section-appendix.b-3.16.1">ローカルクロックの推定ドリフト率を示す固定小数点数です。単位は無次元で、小数点は最上位ビットの左にあります。</t>
+        </dd>
+        <dt pn="section-appendix.b-3.17">Reference Clock Identifier</dt>
+        <dd pn="section-appendix.b-3.18">
+          <t indent="0" pn="section-appendix.b-3.18.1">特定の基準クロックを識別するコードです。タイプ0（未指定）またはタイプ1（プライマリー基準）の場合、これは左詰めでゼロ埋めされたASCII文字列です。たとえば次のとおりです。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-appendix.b-3.18.2"><![CDATA[
+Type    Code    Meaning
+---------------------------------------------------
+0       DCN     Determined by DCN routing algorithm
+1       WWVB    WWVB radio clock (60 kHz)
+1       GOES    GOES satellite clock (468 MHz)
+1       WWV     WWV radio clock (5/10/15 MHz)
+(and others as necessary)
+]]></artwork>
+          <t indent="0" pn="section-appendix.b-3.18.3">タイプ2以上（セカンダリー基準）の場合、これは基準ホストの32ビットのインターネットアドレスです。</t>
+        </dd>
+        <dt pn="section-appendix.b-3.19">Reference Timestamp</dt>
+        <dd pn="section-appendix.b-3.20">
+          <t indent="0" pn="section-appendix.b-3.20.1">ローカルクロックが最後に設定または補正されたローカル時刻です。</t>
+        </dd>
+        <dt pn="section-appendix.b-3.21">Originate Timestamp</dt>
+        <dd pn="section-appendix.b-3.22">
+          <t indent="0" pn="section-appendix.b-3.22.1">リクエストがクライアントホストを出発してサービスホストに向かったローカル時刻です。</t>
+        </dd>
+        <dt pn="section-appendix.b-3.23">Receive Timestamp</dt>
+        <dd pn="section-appendix.b-3.24">
+          <t indent="0" pn="section-appendix.b-3.24.1">リクエストがサービスホストに到着したローカル時刻です。</t>
+        </dd>
+        <dt pn="section-appendix.b-3.25">Transmit Timestamp</dt>
+        <dd pn="section-appendix.b-3.26">
+          <t indent="0" pn="section-appendix.b-3.26.1">応答がサービスホストを出発してクライアントホストに向かったローカル時刻です。</t>
+        </dd>
+      </dl>
+    </section>
+    <section anchor="timeteller-experiments" numbered="true" removeInRFC="false" toc="include" pn="section-appendix.c">
+      <name slugifiedName="name-timeteller-experiments">タイムテラーの実験</name>
+      <t indent="0" pn="section-appendix.c-1">1985年6月に収集され、RFC-957で報告されたデータを更新するために、1988年1月に、NICのデータベースに記載されているすべてのホストとゲートウェイを対象として、輝かしい3日間の実験が実施されました。UDP/NTP、UDP/TIME、ICMP/TIMESTAMPの各プロトコルを使って、各ホストとゲートウェイに5秒間隔で4つのパケットを送信し、プロトコルごとのクロックオフセット（ミリ秒単位）を、NTPを介して電波時計のホストに同期しているローカル時刻を基準として平均しました。ICMP/TIMESTAMPプロトコルはUDP/TIME（秒）よりもはるかに細かい粒度（ミリ秒）を持ちますが、日付のための規定がないため、時刻同期プロトコルとしては適していません。しかし、健全性チェックとして、また測定の精度を評価するために、実験に含めました。</t>
+      <t indent="0" pn="section-appendix.c-2">5498のホストと224のゲートウェイを対象とした最新の調査では、46がUDP/NTPのリクエストに、1158がUDP/TIMEに、1963がICMP/TIMESTAMPに応答しました。対照的に、1775のホストと110のゲートウェイを対象とした1985年の調査では、163がUDP/TIMEのリクエストに、504がICMP/TIMESTAMPに応答しました。当時はUDP/NTPの実装はありませんでした。急速に成長しているドメインネームシステムには記載されているものの、NICのデータベースには記載されておらず、そのため調査されなかったホストとゲートウェイがほかにも多数あります。調査の結果を表C.1に示します。この表は、3つのプロトコルのそれぞれについて、分布関数P[x =&lt; X]が示された値となる誤差Xを示しています。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-appendix.c-3"><![CDATA[
+P[x=<X] UDP/NTP         UDP/TIME        ICMP/TIMESTAMP
+------------------------------------------------------
+.1      11              4632            5698
+.2      37              18238           27965
+.3      66              38842           68596
+.4      177             68213           127367
+.5      364             126232          201908
+.6      567             195950          285092
+.7      3466            267119          525509
+.8      20149           422129          2.91426E+06
+.9      434634          807135          5.02336E+07
+1       1.17971E+09     1.59524E+09     2.11591E+09
+]]></artwork>
+      <t indent="0" pn="section-appendix.c-4">表C.1. 分布関数</t>
+      <t indent="0" pn="section-appendix.c-5">UDP/NTPの応答の10パーセントは11ミリ秒以下の誤差を示し、UDP/TIMEの応答の10パーセントは807135ミリ秒（約13分）より大きい誤差を示していることがわかります。UDP/NTPのタイムテラーの50パーセントは364ミリ秒以内にありますが、UDP/TIMEのテラーの50パーセントは126232ミリ秒（2分強）以内にあります。驚いたことに、ICMP/TIMESTAMPの応答はUDP/TIMEよりもさらに大きな誤差を示しています。</t>
+      <t indent="0" pn="section-appendix.c-6">しかし、3つのプロトコルすべてで示された最大の誤差は、記録できる範囲（この場合は約12日）を超えていました。明らかに、良いタイムテラーと悪いタイムテラーがあります。</t>
+    </section>
+    <section anchor="evaluation-of-filtering-algorithms" numbered="true" removeInRFC="false" toc="include" pn="section-appendix.d">
+      <name slugifiedName="name-evaluation-of-filtering-algorithms">フィルタリングアルゴリズムの評価</name>
+      <t indent="0" pn="section-appendix.d-1">RFC-956では、時刻オフセットのデータのグリッチ除去とフィルタリングのための多くのアルゴリズムについて説明しました。これらは2つのクラスに分類されます。平均を比較することで良い部分集合を悪い部分集合から分離しようとする多数派部分集合アルゴリズムと、外れ値を繰り返し排除することで推定値を改善しようとするクラスタリングアルゴリズムです。前者のクラスは集団から最良の（つまり最も信頼性の高い）クロックを選択する手法として、後者のクラスは一連の観測値が与えられたときに単一のクロックのオフセットの推定値を改善する手法として提案されました。</t>
+      <t indent="0" pn="section-appendix.d-2">RFC-956の公開後、典型的なインターネットの経路を使ってさらに開発と実験を行った結果、分単位のオーダーの間隔で並ぶオフセットの観測値の連続的なストリームから外れ値を排除するための、より良いアルゴリズムが見つかりました。このアルゴリズムはメディアンフィルターの変種として説明されます。メディアンフィルターでは、最後のn個のサンプルのオフセットからなるウィンドウが連続的に更新され、中央値のサンプルが推定値として選ばれます。しかし、修正されたアルゴリズムでは、その後、外れ値（中央値から最も遠いサンプル）が破棄され、サンプルのオフセットが1つだけ残るまで全体の処理が繰り返されます。そして、残ったものが推定値として選ばれます。</t>
+      <t indent="0" pn="section-appendix.d-3">修正されたアルゴリズムは、修正されていないものよりもグリッチに強く、より正確な推定値を提供することがわかりました。このアルゴリズムは、FuzzballとUnixのオペレーティングシステム向けに開発されたNTPデーモンに実装されており、約2年間定常的に運用されています。しかし、最近の実験により、同等の正確さをはるかに低い計算負荷で提供する、さらに良いアルゴリズムがあることがわかりました。新しいアルゴリズムの鍵は、サンプルのオフセットと往復遅延の関係をプロットした散布図を調べることで明らかになりました。</t>
+      <t indent="0" pn="section-appendix.d-4">散布図がどのように作成されるかを見るには、オフセットと遅延がどのように計算されるかを考えると役に立つでしょう。NTPメッセージの送信と受信の時刻に図D.1に示すように番号を付け、iを偶数とします。このとき、タイムスタンプt(i-3)、t(i-2)、t(i-1)、t(i)があれば、各ピアの相手に対するオフセットと遅延を計算するのに十分です。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-appendix.d-5"><![CDATA[
+Peer 1                    Peer 2
+     |                    |
+t(1) |------------------->| t(2)
+     |                    |
+t(4) |<-------------------| t(3)
+     |                    |
+t(5) |------------------->| t(6)
+     |                    |
+t(8) |<-------------------| t(7)
+     |                    |
+              ...
+]]></artwork>
+      <t indent="0" pn="section-appendix.d-6">図D.1. 遅延とオフセットの計算</t>
+      <t indent="0" pn="section-appendix.d-7">送信側のピアに対する受信側のピアの往復遅延dとクロックオフセットcは次のとおりです。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-appendix.d-8"><![CDATA[
+   d = (t(i) - t(i-3)) - (t(i-1) - t(i-2))
+c = [(t(i-2) - t(i-3)) + (t(i-1) - t(i))]/2 .
+]]></artwork>
+      <t indent="0" pn="section-appendix.d-9">上記で暗黙のうちに仮定しているのは、遅延の分布が方向に依存しないこと、およびクライアントとサーバーのクロックの固有のドリフト率が小さく、互いに近い値であることの2つです。これが成り立つ場合、散布図では、サンプルは点(d,c)から右に伸びる水平線の周りに集中するはずです。しかし、一般にはそうなりません。典型的な散布図では、サンプルは頂点が(d,c)で右に開いたくさび形の中に分散しています。くさび形の境界は、(d,c)から伸びる傾き+0.5と-0.5の直線によって決まります。これらの直線は、一方向の遅延が増加し、もう一方向の遅延は増加しない場合の点の軌跡に相当します。場合によっては、点はこれら2本の極値の直線に沿って集中し、くさび形の開口部の内側に残る点は比較的少なくなります。開口部の内側の点は、両方向の遅延が増加した場合に相当します。</t>
+      <t indent="0" pn="section-appendix.d-10">よく考えてみると、散布図に示された特有の分散の理由は明らかです。パケット交換のネットは、ほとんどの場合、平均のキュー長が1のオーダーという比較的小さい状態で運用されています。これは、キューが比較的長い期間アイドル状態であることが多いことを意味します。加えて、ルーティングアルゴリズムは、ほとんどの場合、パケット交換機のホップ数、ひいてはキューの数を最小化するように動作します。したがって、到着するNTPパケットが一方向でビジーなキューに出会う確率はかなり低いだけでなく、両方向でビジーなキューに出会う確率はさらに低くなります。</t>
+      <t indent="0" pn="section-appendix.d-11">上記の議論から、利用率とホップ数が低いときは、点はくさび形の頂点の周りに集中し、利用率とホップ数が増加するにつれて、極値の直線に沿って右方向に伸び始めると予想されます。利用率とホップ数がさらに増加し続けると、くさび形がさらに右方向に広がるにつれて、点はくさび形の内側を埋め始めるはずです。この振る舞いは、実際に、ARPANET、NSFNET、およびその他のネットを含む典型的なインターネットの経路で観測されているものです。</t>
+      <t indent="0" pn="section-appendix.d-12">これらの観測結果は、オフセットの外れ値を排除する良い方法としてのメディアンフィルターのアプローチに疑問を投げかけ、最小フィルターと呼べる別のアプローチを示唆しています。散布図から、最良のオフセットのサンプルが低い遅延のところで生じることは明らかです。したがって、適切な手法は、単純に最新のn個のサンプルから遅延が最小のサンプルを選択し、それに関連付けられたオフセットを推定値として使うことでしょう。この手法をテストするために、電波時計を備えた選ばれたホスト間の測定を使う実験が設計されました。これにより、遅延とオフセットを測定手続き自体とは独立に決定できます。</t>
+      <t indent="0" pn="section-appendix.d-13">生の遅延とオフセットは、メリーランド大学（UMD）とデラウェア大学（UDEL）のホストから、互いへのネットの経路と、Ford Research（FORD）、Information Sciences Institute（ISI）、およびNational Center for Atmospheric Research（NCAR）にあるほかのホストへのネットの経路を介して、NTPによって測定されました。ここでの目的のためには、すべてのホストがNBSの時刻に数ミリ秒以内で同期していると仮定できるため、遅延とオフセットはネットの経路そのものだけを反映しています。</t>
+      <t indent="0" pn="section-appendix.d-14">測定の結果を表D.1（UMD）と表D.2（UDEL）に示します。これらの表は、各経路について、分布関数P[x =&lt; X]が示された値となる誤差Xを示しています。低い誤差確率という興味深い領域での振る舞いをより正確に判断できるように、分布関数の値は、関数が増加するにつれて小さくなる間隔で示されていることに注意してください。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-appendix.d-15"><![CDATA[
+UMD    FORD    ISI     NCAR          UMD    FORD    ISI     NCAR
+Delay  1525    2174    1423          Offset 1525    2174    1423
+---------------------------          ---------------------------
+.1     493     688     176           .1     2       17      1
+.2     494     748     179           .2     4       33      2
+.3     495     815     187           .3     9       62      3
+.4     495     931     205           .4     18      96      8
+.5     497     1013    224           .5     183     127     13
+.6     503     1098    243           .6     4.88E+8 151     20
+.7     551     1259    265           .7     4.88E+8 195     26
+.8     725     1658    293           .8     4.88E+8 347     35
+.9     968     2523    335           .9     4.88E+8 775     53
+.99    1409    6983    472           .99    4.88E+8 2785    114
+.999   14800   11464   22731         .999   4.88E+8 5188    11279
+1      18395   15892   25647         1      4.88E+8 6111    12733
+]]></artwork>
+      <t indent="0" pn="section-appendix.d-16">表D.1. 遅延とオフセットの測定値（UMD）</t>
+      <artwork name="" type="" align="left" alt="" pn="section-appendix.d-17"><![CDATA[
+UDEL   FORD    UMD     ISI     NCAR
+Delay  2986    3442    3215    2756
+-----------------------------------
+.1     650     222     411     476
+.2     666     231     436     512
+.3     692     242     471     554
+.4     736     256     529     594
+.5     787     272     618     648
+.6     873     298     681     710
+.7     1013    355     735     815
+.8     1216    532     845     1011
+.9     1836    1455    1019    1992
+.99    4690    3920    1562    4334
+.999   15371   6132    2387    11234
+1      21984   8942    4483    21427
+]]></artwork>
+      <t indent="0" pn="section-appendix.d-18">表D.2.a遅延の測定値（UDEL）</t>
+      <artwork name="" type="" align="left" alt="" pn="section-appendix.d-19"><![CDATA[
+UDEL   FORD    UMD     ISI     NCAR
+Offset 2986    3442    3215    2756
+-----------------------------------
+.1     83      2       16      12
+.2     96      5       27      24
+.3     108     9       36      36
+.4     133     13      48      51
+.5     173     20      67      69
+.6     254     30      93      93
+.7     429     51      130     133
+.8     1824    133     165     215
+.9     4.88E+8 582     221     589
+.99    4.88E+8 1757    539     1640
+.999   4.88E+8 2945    929     5278
+1      5.63E+8 4374    1263    10425
+]]></artwork>
+      <t indent="0" pn="section-appendix.d-20">表D.2.bオフセットの測定値（UDEL）</t>
+      <t indent="0" pn="section-appendix.d-21">この結果は、測定値の1パーセントを除くすべてについて、通常は数秒未満の正確さを達成できるものの、残りの測定値を含めると正確さが大幅に劣化することを示唆しています。UMDからFORDへの測定の場合、測定値のほぼ半分がひどい誤差を示しましたが、これはそのサイトでの機器の故障によるものであることに注意してください。アルゴリズムがこの問題にどの程度うまく対処するかを確認するために、これらのデータは意図的にサンプル集合に残してあります。</t>
+      <t indent="0" pn="section-appendix.d-22">次の2つの表は、UMD - - NCARの生のサンプルデータを与えたときの、さまざまなnに対する最小フィルター（表D.3）とメディアンフィルター（表D.4）の結果を比較したものです。この結果は、最小フィルターのほうが、nの値が最も近いメディアンフィルターと比べて一貫して誤差が小さいことを示しています。両方のフィルターのおそらく最も劇的な結果は、範囲の上端で誤差が大幅に減少していることです。実際、nが少なくとも3のいずれかのフィルターを使うと、100ミリ秒を超える誤差は生じません。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-appendix.d-23"><![CDATA[
+                Filter Samples
+        1       2       4       8       16
+P[x=<X] 1423    1422    1422    1420    1416
+- --------------------------------------------
+ .1     1       1       1       0       0
+ .2     2       1       1       1       1
+ .3     3       2       1       1       1
+ .4     8       2       2       1       1
+ .5     13      5       2       2       1
+ .6     20      10      3       2       2
+ .7     26      15      6       2       2
+ .8     35      23      11      4       2
+ .9     53      33      20      9       3
+ .99    114     62      43      28      23
+ .999   11279   82      57      37      23
+ 1      12733   108     59      37      23
+]]></artwork>
+      <t indent="0" pn="section-appendix.d-24">表D.3. 最小フィルター（UMD - NCAR）</t>
+      <artwork name="" type="" align="left" alt="" pn="section-appendix.d-25"><![CDATA[
+        Filter Samples
+        3       7       15
+P[x=<X] 1423    1423    1423
+  ----------------------------
+ .1     2       2       2
+ .2     2       4       5
+ .3     5       8       8
+ .4     10      11      11
+ .5     13      14      14
+ .6     18      17      16
+ .7     23      21      19
+ .8     28      25      23
+ .9     36      30      27
+ .99    64      46      35
+ .999   82      53      44
+ 1      82      60      44
+]]></artwork>
+      <t indent="0" pn="section-appendix.d-26">表D.4. メディアンフィルター（UMD - NCAR）</t>
+      <t indent="0" pn="section-appendix.d-27">上記のUMD - NCARのデータは、通常はイーサネットと56 Kbpsのリンクを介した数ホップだけを含むNSFNETバックボーンを横断する経路を表していましたが、UDEL - NCARの経路には追加のARPANETのホップが含まれており、これは遅延の分散を大幅に増加させる可能性があります。次の表D.5.は、UDEL - NCARの生のサンプルデータを与えたときの、さまざまなnに対する最小フィルターの結果を示しています。誤差の範囲は、特に分布関数の上端付近で、上記のUMD - NCARの経路よりも著しく大きくなっています。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-appendix.d-28"><![CDATA[
+                Filter Samples
+        1       2       4       8       16
+P[x=<X] 2756    2755    2755    2753    2749
+--------------------------------------------
+ .1     12      9       8       7       6
+ .2     24      19      16      14      14
+ .3     36      27      22      20      19
+ .4     51      36      29      25      23
+ .5     69      47      36      30      27
+ .6     93      61      44      35      32
+ .7     133     80      56      43      35
+ .8     215     112     75      53      43
+ .9     589     199     111     76      63
+ .99    1640    1002    604     729     315
+ .999   5278    1524    884     815     815
+ 1      10425   5325    991     835     815
+]]></artwork>
+      <t indent="0" pn="section-appendix.d-29">表D.5. 最小フィルター（UDEL - NCAR）</t>
+      <t indent="0" pn="section-appendix.d-30">これらのデータに基づいて、最小フィルターが標準のアルゴリズムとして選ばれました。8を超えるnの値では性能があまり向上しないように思われたため、この値が標準として選ばれました。ネットワークタイムプロトコル（バージョン1）：仕様と実装。</t>
+    </section>
+    <section anchor="ntp-synchronization-networks" numbered="true" removeInRFC="false" toc="include" pn="section-appendix.e">
+      <name slugifiedName="name-ntp-synchronization-networks">NTP同期ネットワーク</name>
+      <t indent="0" pn="section-appendix.e-1">このセクションでは、インターネットシステムにおいてどこでも利用できるNTPサービスを実装するための、ネットの構成に関する問題を議論します。セクションE.1では、障害シナリオの分析を含め、現在運用中のNTPプライマリーサービスネットについて説明します。セクションE.2では、プライマリーサービスネットから卸売りの時刻を得るセカンダリーサービスネットを、一般のホストの集団に正確で信頼性の高い小売りの時刻を配信するようにどのように構成できるかを提案します。</t>
+      <section anchor="primary-service-network" numbered="true" removeInRFC="false" toc="include" pn="section-appendix.e.1">
+        <name slugifiedName="name-primary-service-network">プライマリーサービスネットワーク</name>
+        <t indent="0" pn="section-appendix.e.1-1">プライマリーサービスネットは5つのプライマリーサーバーで構成されます。各サーバーは、無線または衛星を介して国家時刻標準に同期しており、したがってストラタム1で動作します。各サーバーは、LSI-11のFuzzball、WWVBまたはGOESの電波時計、および1つ以上のネットのインターフェイスで構成されます。一部のサーバーは、交換とゲートウェイのサービスも提供します。表E.1は、名前、インターネットアドレス、クロックの種類、運用機関、および識別コードを示しています。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-appendix.e.1-2"><![CDATA[
+Name          Address         Clock   Operating Institution and (Code)
+----------------------------------------------------------------------
+DCN5.ARPA     128.4.0.5       WWVB    U Delaware, Newark, DE (UDEL)
+FORD1.ARPA    128.5.0.1       GOES    Ford Research, Dearborn, MI
+                                        (FORD)
+NCAR.NSF.NET  128.116.64.3    WWVB    National Center for Atmospheric
+                                        Research, Boulder, CO (NCAR)
+UMD1.UMD.EDU  128.8.10.1      WWVB    U Maryland, College Park, MD
+                                        (UMD)
+WWVB.ISI.EDU  128.9.2.129     WWVB    USC Information Sciences
+                                        Institute, Marina del Rey, CA
+                                        (ISI)
+]]></artwork>
+        <t indent="0" pn="section-appendix.e.1-3">表E.1. プライマリーサーバー</t>
+        <t indent="0" pn="section-appendix.e.1-4">図E.1は、5つのプライマリーサーバーがNTPのピアとしてどのように相互接続されているかを示しています。各サーバーは（矢印の方向に沿って）ほかの2つのサーバーを能動的に調べることに注意してください。これは、調べられる2つのサーバーの一方または両方がダウンしていても、これらの問い合わせが続くことを意味します。一方、各サーバーはほかの2つのサーバーから調べられるため、すべてのサーバーが稼働していると仮定すると、結果としてすべてのサーバーがほかのすべてのサーバーとピアになります。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-appendix.e.1-5"><![CDATA[
+    +------------------------------------------------+
+    V                                                |
++--------+              +--------+              +--------+
+|        |<-------------|        |<-------------|        |
+|  NCAR  |              |  ISI   |              |  FORD  |
+|        |----+      +--|        |<--+    +---->|        |
++--------+    |      |  +--------+   |    |     +--------+
+    |         |      |               |    |          A
+    |     +---|------|---------------|----+          |
+    |     |   |      |               |               |
+    |     |   +------|---------------|---------+     |
+    |     |          |               |         |     |
+    |     |          |               |         V     |
+    |   +--------+   |               |  +--------+   |
+    |   |        |<--+               +--|        |   |
+    +-->|  UMD   |                      |  UDEL  |---+
+        |        |--------------------->|        |
+        +--------+                      +--------+
+]]></artwork>
+        <t indent="0" pn="section-appendix.e.1-6">図E.1. プライマリーサービスネットワーク</t>
+        <t indent="0" pn="section-appendix.e.1-7">図示した5つのプライマリーサーバーはすべて電波時計に直接接続されているため、通常はストラタム1で動作します。しかし、電波時計自体が動作不能になったり、その同期元への伝搬経路に障害が起きたりした場合、サーバーはストラタム2に下がり、同期距離が最も小さい隣接サーバーとNTPを介して同期します。電波時計が正しく動作しているように見えながら誤った時刻を配信する（フォールスティッカーである）場合、サーバーはそのクロックに同期したままになる可能性があります。しかし、ひどい食い違いはNTPのピアの経路を介して明らかになり、通常は運用者への警報につながります。</t>
+        <t indent="0" pn="section-appendix.e.1-8">電波時計が稼働しているように見える場合はトゥルーチャイマーであり、そうでない場合はそのクロックはダウンしているように見えると仮定します。このとき、上記の構成は、少なくとも1つの電波時計が稼働しており、すべてのサーバーが稼働しており、サーバーがネットを通じて互いに接続されたままである限り、すべてのプライマリーサーバーで正しい時刻を提供し続けます。グラフとそのすべての部分グラフが完全に接続されていることにより、この構成は驚くほどの回復力を備えています。</t>
+        <t indent="0" pn="section-appendix.e.1-9">一部の電波時計が稼働しているように見えて実際にはフォールスティッカーである場合、それらのクロックに接続されたプライマリーサーバーは正しい時刻を提供しません。しかし、投票の手続きと、グラフとその部分グラフの完全な接続性の帰結として、2つのフォールスティッカー、または1つのフォールスティッカーと1つのダウンしたサーバーのどのような組み合わせも、それらのトゥルーチャイマーの隣接サーバーによって検出されます。</t>
+      </section>
+      <section anchor="secondary-service-networks" numbered="true" removeInRFC="false" toc="include" pn="section-appendix.e.2">
+        <name slugifiedName="name-secondary-service-networks">セカンダリーサービスネットワーク</name>
+        <t indent="0" pn="section-appendix.e.2-1">ストラタムn &gt; 1で動作するセカンダリーサーバーは、通常、少なくとも3つのピアの経路を使って同期を得ます。2つはストラタムn-1のサーバーとの経路で、1つ以上はストラタムnのサーバーとの経路です。最も堅牢な構成では、サーバーの集合が互いにバックアップサービスを提供することに合意し、ピアの経路の一部をストラタム(n-1)のサーバーに、その他を同じ集合内のストラタムnのサーバーに分散させます。たとえば、2つのセカンダリーサーバーを持つストラタム2のサービスネットと図E.1のプライマリーサービスネットの場合、ストラタム1への各経路が異なるプライマリーサーバーで終わる構成は5通り考えられます。このような構成は、4つのストラタム1のサーバーまたはネットの経路のうち3つが失われても存続でき、各サーバーについて、ストラタム1への2つの経路の一方にある単一のフォールスティッカーを排除します。</t>
+        <t indent="0" pn="section-appendix.e.2-2">通常のホストは、クライアント／サーバーモードでNTPを使って、プライマリーまたはセカンダリーのサービスネットから小売りの時刻を得ることができます。クライアント／サーバーモードは、対称モードのように専用のサーバーリソースを必要としません。通常のホストはセカンダリーサーバーのかなり近く、おそらく同じケーブルやローカルネット上にあると予想されるため、NTPのリクエストメッセージの頻度は、ローカルクロックのドリフトを調整するのに十分な程度、おそらく1時間か2時間に1回で済みます。</t>
+      </section>
+    </section>
+  </back>
+</rfc>

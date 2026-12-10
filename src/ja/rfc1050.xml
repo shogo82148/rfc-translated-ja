@@ -1,0 +1,755 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" number="1050" symRefs="true" tocDepth="3" tocInclude="true" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc1050" rel="alternate"/>
+  <front>
+    <title>RPC：リモートプロシージャーコールプロトコル仕様</title>
+    <seriesInfo name="RFC" value="1050" stream="IETF"/>
+    <author>
+      <organization showOnFrontPage="true">Sun Microsystems, Inc.</organization>
+      <address/>
+    </author>
+    <date year="1988" month="April"/>
+    <abstract pn="section-abstract">
+    </abstract>
+    <boilerplate>
+      <section anchor="status-of-memo" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.1">
+        <name slugifiedName="name-status-of-this-memo">このメモのステータス</name>
+        <t indent="0" pn="section-boilerplate.1.1">このRFCは、Sun Microsystemsやその他の組織が使用している標準について記述するものであり、私たちはこの標準をインターネットでの検討のために提案したいと考えています。このメモは、現時点ではインターネット標準ではありません。このメモの配布は無制限です。</t>
+      </section>
+    </boilerplate>
+  </front>
+  <middle>
+    <section anchor="introduction" numbered="true" removeInRFC="false" toc="include" pn="section-1">
+      <name slugifiedName="name-introduction">はじめに</name>
+      <t indent="0" pn="section-1-1">この文書は、Sunのリモートプロシージャーコール（RPC）パッケージの実装に使われるメッセージプロトコルを規定します。このメッセージプロトコルは、外部データ表現（XDR）言語<xref target="ref-9" format="default" sectionFormat="of" derivedContent="9"/>で規定されます。この文書は、読者がXDRに精通していることを前提としています。この文書は、RPCやその用途の正当性を示そうとするものではありません。RPCの優れた背景説明と正当化として、BirrellとNelsonの論文<xref target="ref-1" format="default" sectionFormat="of" derivedContent="1"/>を推奨します。</t>
+    </section>
+    <section anchor="terminology" numbered="true" removeInRFC="false" toc="include" pn="section-2">
+      <name slugifiedName="name-terminology">用語</name>
+      <t indent="0" pn="section-2-1">この文書では、サーバー、サービス、プログラム、プロシージャー、クライアント、バージョンについて論じます。サーバーは、ネットワークサービスが実装されるソフトウェアです。ネットワークサービスは、1つ以上のリモートプログラムの集まりです。リモートプログラムは、1つ以上のリモートプロシージャーを実装します。プロシージャーとそのパラメーターおよび結果は、個々のプログラムのプロトコル仕様に記述されます（例については付録Aを参照してください）。ネットワーククライアントは、サービスに対してリモートプロシージャーコールを開始するソフトウェアです。サーバーは、変化するプロトコルに対して前方互換であるために、リモートプログラムの複数のバージョンをサポートすることもできます。</t>
+      <t indent="0" pn="section-2-2">たとえば、ネットワークファイルサービスは2つのプログラムで構成されるかもしれません。一方のプログラムは、ファイルシステムのアクセス制御やロックといった高レベルのアプリケーションを扱うかもしれません。もう一方は低レベルのファイルIOを扱い、「read」や「write」のようなプロシージャーを持つかもしれません。ネットワークファイルサービスのクライアントマシンは、クライアントマシン上のあるユーザーに代わって、サービスの2つのプログラムに関連付けられたプロシージャーを呼び出すことになります。</t>
+    </section>
+    <section anchor="the-rpc-model" numbered="true" removeInRFC="false" toc="include" pn="section-3">
+      <name slugifiedName="name-the-rpc-model">RPCモデル</name>
+      <t indent="0" pn="section-3-1">リモートプロシージャーコールのモデルは、ローカルプロシージャーコールのモデルに似ています。ローカルの場合、呼び出し元はプロシージャーへの引数を、明確に規定されたある場所（結果レジスターなど）に置きます。次に、呼び出し元はプロシージャーに制御を移し、最終的に制御を取り戻します。その時点で、プロシージャーの結果が明確に規定された場所から取り出され、呼び出し元は実行を続けます。</t>
+      <t indent="0" pn="section-3-2">リモートプロシージャーコールも同様で、1つの制御スレッドが論理的に2つのプロセスを通り抜けます。1つは呼び出し元のプロセスで、もう1つはサーバーのプロセスです。つまり、呼び出し元のプロセスはサーバープロセスに呼び出しメッセージを送信し、応答メッセージを待ちます（ブロックします）。呼び出しメッセージには、ほかの情報とともにプロシージャーのパラメーターが含まれます。応答メッセージには、ほかの情報とともにプロシージャーの結果が含まれます。応答メッセージを受信すると、プロシージャーの結果が取り出され、呼び出し元の実行が再開されます。</t>
+      <t indent="0" pn="section-3-3">サーバー側では、プロセスは呼び出しメッセージの到着を待って休止しています。呼び出しメッセージが到着すると、サーバープロセスはプロシージャーのパラメーターを取り出し、結果を計算し、応答メッセージを送信してから、次の呼び出しメッセージを待ちます。</t>
+      <t indent="0" pn="section-3-4">このモデルでは、ある時点で動作しているのは2つのプロセスのうち一方だけであることに注意してください。ただし、このモデルは例として示したものにすぎません。RPCプロトコルは、実装される並行性のモデルに何の制限も設けておらず、ほかのモデルも可能です。たとえば、実装はRPC呼び出しを非同期にすることを選択して、クライアントがサーバーからの応答を待つ間に有用な作業をできるようにしてもかまいません。もう1つの可能性は、到着したリクエストを処理するタスクをサーバーが作成して、サーバーがほかのリクエストを自由に受信できるようにすることです。</t>
+    </section>
+    <section anchor="transports-and-semantics" numbered="true" removeInRFC="false" toc="include" pn="section-4">
+      <name slugifiedName="name-transports-and-semantics">トランスポートとセマンティクス</name>
+      <t indent="0" pn="section-4-1">RPCプロトコルは、トランスポートプロトコルから独立しています。つまり、RPCは、メッセージがあるプロセスから別のプロセスへどのように渡されるかを気にしません。このプロトコルが扱うのは、メッセージの規定と解釈だけです。</t>
+      <t indent="0" pn="section-4-2">RPCはいかなる種類の信頼性も実装しようとしないこと、そしてアプリケーションはRPCの下にあるトランスポートプロトコルの種類を認識していなければならないことを指摘しておくことが重要です。アプリケーションがTCP/IP<xref target="ref-6" format="default" sectionFormat="of" derivedContent="6"/>のような信頼性のあるトランスポートの上で動作していることを知っていれば、作業のほとんどはすでに済んでいます。一方、UDP/IP<xref target="ref-7" format="default" sectionFormat="of" derivedContent="7"/>のような信頼性のないトランスポートの上で動作している場合は、RPC層がこのサービスを提供しないので、アプリケーションは独自の再送とタイムアウトのポリシーを実装しなければなりません。</t>
+      <t indent="0" pn="section-4-3">トランスポートから独立しているため、RPCプロトコルは、リモートプロシージャーやその実行に特定のセマンティクスを付与しません。セマンティクスは、下位のトランスポートプロトコルから推測できます（ただし、下位のトランスポートプロトコルによって明示的に規定されるべきです）。たとえば、UDP/IPのような信頼性のないトランスポートの上で動作するRPCを考えてみます。アプリケーションが短いタイムアウトの後にRPCメッセージを再送する場合、応答を受信しなかったときに推測できる唯一のことは、プロシージャーが0回以上実行されたということです。応答を受信した場合は、プロシージャーが少なくとも1回実行されたと推測できます。</t>
+      <t indent="0" pn="section-4-4">サーバーは、ある程度の最大1回実行のセマンティクスを保証するために、以前に許可したクライアントからのリクエストを記憶しておき、それらを再び許可しないようにしたいと考えるかもしれません。サーバーは、すべてのRPCリクエストに含まれているトランザクションIDを利用することで、これを行えます。このトランザクションの主な用途は、クライアントのRPC層が応答をリクエストに対応付けることです。しかし、クライアントアプリケーションは、リクエストを再送するときに以前のトランザクションIDを再利用することを選択してもかまいません。この事実を知っているサーバーアプリケーションは、ある程度の最大1回実行のセマンティクスを実現するために、リクエストを許可した後にこのIDを記憶しておき、同じIDを持つリクエストを再び許可しないことを選択してもかまいません。サーバーは、等しいかどうかの判定以外の方法でこのIDを調べることは許されていません。</t>
+      <t indent="0" pn="section-4-5">一方、TCP/IPのような信頼性のあるトランスポートを使用している場合、アプリケーションは応答メッセージから、プロシージャーがちょうど1回実行されたと推測できます。しかし、応答メッセージを受信しなかった場合に、リモートプロシージャーが実行されなかったとみなすことはできません。TCPのようなコネクション指向のプロトコルを使用している場合でも、サーバーのクラッシュに対処するために、アプリケーションには依然としてタイムアウトと再接続が必要であることに注意してください。</t>
+      <t indent="0" pn="section-4-6">データグラム指向やコネクション指向のプロトコルのほかにも、トランスポートの可能性はあります。たとえば、VMTP<xref target="ref-2" format="default" sectionFormat="of" derivedContent="2"/>のようなリクエスト応答型のプロトコルは、おそらくRPCにとって最も自然なトランスポートです。</t>
+      <t indent="0" pn="section-4-7">注：Sunでは現在、RPCはTCP/IPとUDP/IPの両方のトランスポートの上に実装されています。</t>
+    </section>
+    <section anchor="binding-and-rendezvous-independence" numbered="true" removeInRFC="false" toc="include" pn="section-5">
+      <name slugifiedName="name-binding-and-rendezvous-independence">バインディングとランデブーからの独立性</name>
+      <t indent="0" pn="section-5-1">クライアントをサービスにバインドする行為は、リモートプロシージャーコールの仕様には含まれません。この重要かつ必要な機能は、何らかの上位レベルのソフトウェアに任されています。（そのソフトウェアがRPC自体を使用してもかまいません。付録Aを参照してください。）</t>
+      <t indent="0" pn="section-5-2">実装者は、RPCプロトコルをネットワークのサブルーチンジャンプ命令（「JSR」）と考えるべきです。ローダー（バインダー）はJSRを有用なものにし、ローダー自身もその仕事を果たすためにJSRを使います。同様に、ネットワークはRPCを有用なものにし、この仕事を果たすためにRPCを使います。</t>
+    </section>
+    <section anchor="authentication" numbered="true" removeInRFC="false" toc="include" pn="section-6">
+      <name slugifiedName="name-authentication">認証</name>
+      <t indent="0" pn="section-6-1">RPCプロトコルは、クライアントがサービスに対して自身を識別するため、およびその逆のために必要なフィールドを提供します。セキュリティーとアクセス制御の仕組みは、メッセージ認証の上に構築できます。いくつかの異なる認証プロトコルをサポートできます。RPCヘッダーのフィールドが、どのプロトコルが使われているかを示します。個々の認証プロトコルについての詳細は、セクション9「認証プロトコル」にあります。</t>
+    </section>
+    <section anchor="rpc-protocol-requirements" numbered="true" removeInRFC="false" toc="include" pn="section-7">
+      <name slugifiedName="name-rpc-protocol-requirements">RPCプロトコルの要件</name>
+      <t indent="0" pn="section-7-1">RPCプロトコルは、次のものを提供しなければなりません。</t>
+      <ol spacing="compact" type="(%d)" indent="adaptive" start="1" pn="section-7-2">
+        <li pn="section-7-2.1" derivedCounter="(1)">呼び出すプロシージャーの一意な指定。</li>
+        <li pn="section-7-2.2" derivedCounter="(2)">レスポンスメッセージをリクエストメッセージに対応付けるための仕組み。</li>
+        <li pn="section-7-2.3" derivedCounter="(3)">サービスに対する呼び出し元の認証、およびその逆の認証のための仕組み。</li>
+      </ol>
+      <t indent="0" pn="section-7-3">これらの要件のほかに、プロトコルのロールオーバーエラー、実装のバグ、ユーザーのエラー、ネットワーク管理のために、次のものを検出する機能をサポートする価値があります。</t>
+      <ol spacing="compact" type="(%d)" indent="adaptive" start="1" pn="section-7-4">
+        <li pn="section-7-4.1" derivedCounter="(1)">RPCプロトコルの不一致。</li>
+        <li pn="section-7-4.2" derivedCounter="(2)">リモートプログラムのプロトコルバージョンの不一致。</li>
+        <li pn="section-7-4.3" derivedCounter="(3)">プロトコルエラー（プロシージャーのパラメーターの誤った指定など）。</li>
+        <li pn="section-7-4.4" derivedCounter="(4)">リモートでの認証が失敗した理由。</li>
+        <li pn="section-7-4.5" derivedCounter="(5)">目的のプロシージャーが呼び出されなかったその他のあらゆる理由。</li>
+      </ol>
+      <section anchor="rpc-programs-and-procedures" numbered="true" removeInRFC="false" toc="include" pn="section-7.1">
+        <name slugifiedName="name-rpc-programs-and-procedures">RPCのプログラムとプロシージャー</name>
+        <t indent="0" pn="section-7.1-1">RPC呼び出しメッセージには、リモートプログラム番号、リモートプログラムバージョン番号、リモートプロシージャー番号の3つの符号なしフィールドがあります。この3つのフィールドによって、呼び出すプロシージャーが一意に識別されます。プログラム番号は、何らかの中央機関（Sunなど）によって管理されます。実装者はプログラム番号を得れば、自分のリモートプログラムを実装できます。最初の実装のバージョン番号は、おそらく1になるでしょう。ほとんどの新しいプロトコルは、より良く、安定した、成熟したプロトコルへと進化するので、呼び出しメッセージのバージョンフィールドで、呼び出し元がプロトコルのどのバージョンを使用しているかを識別します。バージョン番号によって、同じサーバープロセスを通じて古いプロトコルと新しいプロトコルを話すことが可能になります。</t>
+        <t indent="0" pn="section-7.1-2">プロシージャー番号は、呼び出すプロシージャーを識別します。これらの番号は、個々のプログラムのプロトコル仕様に記述されます。たとえば、ファイルサービスのプロトコル仕様では、プロシージャー番号5が「read」で、プロシージャー番号12が「write」であると規定するかもしれません。</t>
+        <t indent="0" pn="section-7.1-3">リモートプログラムのプロトコルがいくつかのバージョンにわたって変わり得るのと同様に、実際のRPCメッセージプロトコルも変わる可能性があります。そのため、呼び出しメッセージにはRPCバージョン番号も含まれており、ここで説明するバージョンのRPCでは、この番号は常に2です。</t>
+        <t indent="0" pn="section-7.1-4">リクエストメッセージに対する応答メッセージには、次のエラー状態を区別するのに十分な情報があります。</t>
+        <ol spacing="normal" type="(%d)" indent="adaptive" start="1" pn="section-7.1-5">
+          <li pn="section-7.1-5.1" derivedCounter="(1)">RPCのリモート実装はプロトコルバージョン2を話します。サポートされている最小と最大のRPCバージョン番号が返されます。</li>
+          <li pn="section-7.1-5.2" derivedCounter="(2)">リモートプログラムがリモートシステム上で利用できません。</li>
+          <li pn="section-7.1-5.3" derivedCounter="(3)">リモートプログラムが、要求されたバージョン番号をサポートしていません。サポートされている最小と最大のリモートプログラムバージョン番号が返されます。</li>
+          <li pn="section-7.1-5.4" derivedCounter="(4)">要求されたプロシージャー番号が存在しません。（これは通常、呼び出し元側のプロトコルエラーまたはプログラミングエラーです。）</li>
+          <li pn="section-7.1-5.5" derivedCounter="(5)">リモートプロシージャーへのパラメーターが、サーバーから見てゴミのように見えます。（これも通常、クライアントとサービスの間でプロトコルについての認識が一致していないことが原因です。）</li>
+        </ol>
+      </section>
+      <section anchor="authentication-1" numbered="true" removeInRFC="false" toc="include" pn="section-7.2">
+        <name slugifiedName="name-authentication-1">認証</name>
+        <t indent="0" pn="section-7.2-1">サービスに対する呼び出し元の認証、およびその逆の認証のための仕組みは、RPCプロトコルの一部として提供されます。呼び出しメッセージには、クレデンシャルとベリファイアーという2つの認証フィールドがあります。応答メッセージには、レスポンスベリファイアーという1つの認証フィールドがあります。RPCプロトコル仕様では、3つのフィールドすべてを次の不透明型として定義します。</t>
+        <sourcecode type="xdr" markers="false" pn="section-7.2-2"><![CDATA[
+enum auth_flavor {
+   AUTH_NULL       = 0,
+   AUTH_UNIX       = 1,
+   AUTH_SHORT      = 2,
+   AUTH_DES        = 3
+   /* ほかは今後定義されます */
+};
+
+struct opaque_auth {
+   auth_flavor flavor;
+   opaque body<400>;
+};
+]]></sourcecode>
+        <t indent="0" pn="section-7.2-3">平易に言えば、「opaque_auth」構造体はいずれも、「auth_flavor」列挙型と、それに続く、RPCプロトコルの実装にとって不透明なバイト列です。</t>
+        <t indent="0" pn="section-7.2-4">認証フィールドに含まれるデータの解釈とセマンティクスは、個別の独立した認証プロトコル仕様によって規定されます。（セクション9でさまざまな認証プロトコルを定義します。）</t>
+        <t indent="0" pn="section-7.2-5">認証パラメーターが拒否された場合、レスポンスメッセージには拒否された理由を示す情報が含まれます。</t>
+      </section>
+      <section anchor="program-number-assignment" numbered="true" removeInRFC="false" toc="include" pn="section-7.3">
+        <name slugifiedName="name-program-number-assignment">プログラム番号の割り当て</name>
+        <t indent="0" pn="section-7.3-1">プログラム番号は、次の表に従って、16進数の20000000（10進数の536870912）個ずつのグループで割り当てられます。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-7.3-2"><![CDATA[
+       0 - 1fffffff   defined by Sun
+20000000 - 3fffffff   defined by user
+40000000 - 5fffffff   transient
+60000000 - 7fffffff   reserved
+80000000 - 9fffffff   reserved
+a0000000 - bfffffff   reserved
+c0000000 - dfffffff   reserved
+e0000000 - ffffffff   reserved
+]]></artwork>
+        <t indent="0" pn="section-7.3-3">最初のグループは、Sun Microsystemsによって管理される番号の範囲であり、すべてのサイトで同一であるべきです。2番目の範囲は、特定のサイトに固有のアプリケーションのためのものです。この範囲は、主に新しいプログラムのデバッグを目的としています。サイトが一般の関心を集めるかもしれないアプリケーションを開発した場合、そのアプリケーションには最初の範囲の番号を割り当てるべきです。3番目のグループは、プログラム番号を動的に生成するアプリケーションのためのものです。最後のグループ群は将来の使用のために予約されており、使用すべきではありません。</t>
+      </section>
+      <section anchor="other-uses-of-the-rpc-protocol" numbered="true" removeInRFC="false" toc="include" pn="section-7.4">
+        <name slugifiedName="name-other-uses-of-the-rpc-protocol">RPCプロトコルのその他の用途</name>
+        <t indent="0" pn="section-7.4-1">このプロトコルの本来の用途は、リモートプロシージャーを呼び出すことです。つまり、各呼び出しメッセージはレスポンスメッセージと対応付けられます。しかし、プロトコル自体はメッセージパッシングプロトコルであり、これを使ってほかの（RPCではない）プロトコルを実装できます。Sunは現在、次の2つの（RPCではない）プロトコル、すなわちバッチ処理（またはパイプライン処理）とブロードキャストRPCのために、RPCメッセージプロトコルを使用（あるいはおそらく悪用）しています。以下では、これら2つのプロトコルについて論じますが、定義はしません。</t>
+        <section anchor="batching" numbered="true" removeInRFC="false" toc="include" pn="section-7.4.1">
+          <name slugifiedName="name-batching">バッチ処理</name>
+          <t indent="0" pn="section-7.4.1-1">バッチ処理を使うと、クライアントは任意の長さの呼び出しメッセージの並びをサーバーに送信できます。バッチ処理では通常、トランスポートとして信頼性のあるバイトストリームプロトコル（TCP/IPなど）を使用します。バッチ処理の場合、クライアントはサーバーからの応答を決して待たず、サーバーはバッチリクエストに対して応答を送信しません。バッチ呼び出しの並びは通常、パイプラインを（肯定確認応答とともに）フラッシュするために、正当なRPCによって終了されます。</t>
+        </section>
+        <section anchor="broadcast-rpc" numbered="true" removeInRFC="false" toc="include" pn="section-7.4.2">
+          <name slugifiedName="name-broadcast-rpc">ブロードキャストRPC</name>
+          <t indent="0" pn="section-7.4.2-1">ブロードキャストRPCベースのプロトコルでは、クライアントはネットワークにブロードキャストパケットを送信し、多数の応答を待ちます。ブロードキャストRPCは、トランスポートとして信頼性のないパケットベースのプロトコル（UDP/IPなど）を使用します。ブロードキャストプロトコルをサポートするサーバーは、リクエストが正常に処理された場合にだけ応答し、エラーが起きた場合には何も応答しません。ブロードキャストRPCは、そのセマンティクスを実現するためにポートマッパーRPCサービスを使用します。（詳細は付録Aを参照してください。）</t>
+        </section>
+      </section>
+    </section>
+    <section anchor="the-rpc-message-protocol" numbered="true" removeInRFC="false" toc="include" pn="section-8">
+      <name slugifiedName="name-the-rpc-message-protocol">RPCメッセージプロトコル</name>
+      <t indent="0" pn="section-8-1">このセクションでは、RPCメッセージプロトコルをXDRデータ記述言語で定義します。メッセージはトップダウン形式で定義します。</t>
+      <sourcecode type="xdr" markers="false" pn="section-8-2"><![CDATA[
+enum msg_type {
+   CALL  = 0,
+   REPLY = 1
+};
+
+/*
+ * 呼び出しメッセージに対する応答は、2つの形式を取ることができます。
+ * メッセージは受理されたか、拒否されたかのいずれかです。
+ */
+enum reply_stat {
+   MSG_ACCEPTED = 0,
+   MSG_DENIED   = 1
+};
+
+/*
+ * 呼び出しメッセージが受理された場合の、リモートプロシージャーを
+ * 呼び出そうとした試みの状態は次のとおりです。
+ */
+enum accept_stat {
+   SUCCESS       = 0, /* RPCの実行に成功                    */
+   PROG_UNAVAIL  = 1, /* リモートがプログラムを未公開       */
+   PROG_MISMATCH = 2, /* リモートがバージョンに非対応       */
+   PROC_UNAVAIL  = 3, /* プログラムがプロシージャーに非対応 */
+   GARBAGE_ARGS  = 4  /* プロシージャーが引数をデコード不能 */
+};
+
+/*
+ * 呼び出しメッセージが拒否された理由：
+ */
+enum reject_stat {
+   RPC_MISMATCH = 0, /* RPCバージョン番号 != 2             */
+   AUTH_ERROR = 1    /* リモートが呼び出し元を認証できない */
+};
+
+/*
+ * 認証が失敗した理由：
+ */
+enum auth_stat {
+   AUTH_BADCRED      = 1,  /* 不正なクレデンシャル（封印が破損）     */
+   AUTH_REJECTEDCRED = 2,  /* クライアントは新セッションの開始が必要 */
+   AUTH_BADVERF      = 3,  /* 不正なベリファイアー（封印が破損）     */
+   AUTH_REJECTEDVERF = 4,  /* ベリファイアーの期限切れかリプレイ     */
+   AUTH_TOOWEAK      = 5   /* セキュリティー上の理由で拒否           */
+};
+
+/*
+ * RPCメッセージ：
+ * すべてのメッセージは、トランザクション識別子xidで始まり、その後に
+ * 2つのアームを持つ判別共用体が続きます。共用体の判別子はmsg_typeで、
+ * これによってメッセージの2つの型のいずれかに切り替わります。REPLY
+ * メッセージのxidは、常にそれを開始したCALLメッセージのxidと一致し
+ * ます。注：xidフィールドは、クライアントが応答メッセージを呼び出し
+ * メッセージと対応付けるため、またはサーバーが再送を検出するためだけ
+ * に使用されます。サービス側は、このIDをいかなる種類のシーケンス番号
+ * としても扱うことはできません。
+ */
+struct rpc_msg {
+   unsigned int xid;
+   union switch (msg_type mtype) {
+   case CALL:
+      call_body cbody;
+   case REPLY:
+      reply_body rbody;
+   } body;
+};
+
+/*
+ * RPCリクエストの呼び出しの本体：
+ * RPCプロトコル仕様のバージョン2では、rpcversは2でなければなりません。
+ * prog、vers、procの各フィールドは、リモートプログラム、その
+ * バージョン番号、および呼び出すリモートプログラム内のプロシージャー
+ * を指定します。これらのフィールドの後には、2つの認証パラメーター
+ * であるcred（認証クレデンシャル）とverf（認証ベリファイアー）が
+ * 続きます。2つの認証パラメーターの後には、リモートプロシージャーへ
+ * のパラメーターが続きます。これは個々のプログラムのプロトコルによって
+ * 規定されます。
+ */
+struct call_body {
+   unsigned int rpcvers;          /* 2でなければならない */
+   unsigned int prog;
+   unsigned int vers;
+   unsigned int proc;
+   opaque_auth cred;
+   opaque_auth verf;
+   /* ここからプロシージャー固有のパラメーター */
+};
+
+/*
+ * RPCリクエストに対する応答の本体：
+ * 呼び出しメッセージは受理されたか、拒否されたかのいずれかです。
+ */
+union reply_body switch (reply_stat stat) {
+case MSG_ACCEPTED:
+   accepted_reply areply;
+case MSG_DENIED:
+   rejected_reply rreply;
+} reply;
+
+/*
+ * サーバーによって受理されたRPCリクエストに対する応答：
+ * リクエストが受理された場合でも、エラーが起きている可能性があります。
+ * 最初のフィールドは、サーバーが呼び出し元に対して自身の正当性を示す
+ * ために生成する認証ベリファイアーです。その後に、判別子がenum
+ * accept_statである共用体が続きます。共用体のSUCCESSアームは
+ * プロトコル固有です。共用体のPROG_UNAVAIL、PROC_UNAVAIL、
+ * GARBAGE_ARGSの各アームはvoidです。PROG_MISMATCHアームは、サーバー
+ * がサポートするリモートプログラムの最小と最大のバージョン番号を指定
+ * します。
+ */
+struct accepted_reply {
+   opaque_auth verf;
+   union switch (accept_stat stat) {
+   case SUCCESS:
+      opaque results[0];
+      /*
+       * ここからプロシージャー固有の結果
+       */
+    case PROG_MISMATCH:
+       struct {
+          unsigned int low;
+          unsigned int high;
+       } mismatch_info;
+    default:
+       /*
+        * void。該当するのはPROG_UNAVAIL、PROC_UNAVAIL、
+        * GARBAGE_ARGSの場合です。
+        */
+       void;
+    } reply_data;
+};
+
+/*
+ * サーバーによって拒否されたRPCリクエストに対する応答：
+ * リクエストが拒否される理由は2つあります。サーバーが互換性のある
+ * バージョンのRPCプロトコルを実行していない（RPC_MISMATCH）か、
+ * サーバーが呼び出し元の認証を拒否する（AUTH_ERROR）かのいずれかです。
+ * RPCバージョンの不一致の場合、サーバーはサポートしている最小と最大の
+ * RPCバージョン番号を返します。認証が拒否された場合は、失敗の状態が
+ * 返されます。
+ */
+union rejected_reply switch (reject_stat stat) {
+case RPC_MISMATCH:
+   struct {
+      unsigned int low;
+      unsigned int high;
+   } mismatch_info;
+case AUTH_ERROR:
+   auth_stat stat;
+};
+]]></sourcecode>
+    </section>
+    <section anchor="authentication-protocols" numbered="true" removeInRFC="false" toc="include" pn="section-9">
+      <name slugifiedName="name-authentication-protocols">認証プロトコル</name>
+      <t indent="0" pn="section-9-1">前述のとおり、認証パラメーターはRPCプロトコルのほかの部分にとって不透明ですが、拡張に対して開かれています。このセクションでは、Sunで実装されている（そしてSunがサポートしている）認証のいくつかの「フレーバー」を定義します。ほかのサイトは、プログラム番号の割り当てと同じフレーバー番号の割り当て規則に従って、新しい種類の認証を自由に考案できます。</t>
+      <section anchor="null-authentication" numbered="true" removeInRFC="false" toc="include" pn="section-9.1">
+        <name slugifiedName="name-null-authentication">ヌル認証</name>
+        <t indent="0" pn="section-9.1-1">呼び出し元が自分が誰であるかを知らない場合や、呼び出し元が誰であるかをサーバーが気にしない場合に、呼び出しを行わなければならないことがよくあります。この場合、RPCメッセージのクレデンシャル、ベリファイアー、レスポンスベリファイアーのフレーバー値（opaque_authの共用体の判別子）は「AUTH_NULL」です。opaque_authのbodyのバイトは未定義です。不透明データの長さは0にすることが推奨されます。</t>
+      </section>
+      <section anchor="unix-authentication" numbered="true" removeInRFC="false" toc="include" pn="section-9.2">
+        <name slugifiedName="name-unix-authentication">UNIX認証</name>
+        <t indent="0" pn="section-9.2-1">リモートプロシージャーの呼び出し元は、UNIX(tm)システム上で識別されるのと同じように自身を識別したいと考えるかもしれません。RPC呼び出しメッセージのクレデンシャルの判別子の値は「AUTH_UNIX」です。クレデンシャルの不透明な本体のバイトは、次の構造体をエンコードします。</t>
+        <sourcecode type="xdr" markers="false" pn="section-9.2-2"><![CDATA[
+struct auth_unix {
+   unsigned int stamp;
+   string machinename<255>;
+   unsigned int uid;
+   unsigned int gid;
+   unsigned int gids<10>;
+};
+]]></sourcecode>
+        <t indent="0" pn="section-9.2-3">「stamp」は、呼び出し元のマシンが生成できる任意のIDです。「machinename」は、呼び出し元のマシンの名前です（「krypton」など）。「uid」は、呼び出し元の実効ユーザーIDです。「gid」は、呼び出し元の実効グループIDです。「gids」は、呼び出し元をメンバーとして含むグループのカウント付き配列です。クレデンシャルに付随するベリファイアーは、「AUTH_NULL」（前述）であるべきです。</t>
+        <t indent="0" pn="section-9.2-4">サーバーからの応答メッセージで受信するレスポンスベリファイアーの判別子の値は、「AUTH_NULL」または「AUTH_SHORT」の場合があります。「AUTH_SHORT」の場合、レスポンスベリファイアーの文字列のバイトは不透明な構造体をエンコードします。この新しい不透明な構造体は、元の「AUTH_UNIX」フレーバーのクレデンシャルの代わりにサーバーに渡せるようになります。サーバーは、（「AUTH_SHORT」スタイルのレスポンスベリファイアーによって返された）省略形の不透明な構造体を、呼び出し元の元のクレデンシャルに対応付けるキャッシュを保持します。呼び出し元は、新しいクレデンシャルを使うことで、ネットワーク帯域幅とサーバーのCPUサイクルを節約できます。</t>
+        <t indent="0" pn="section-9.2-5">サーバーは、省略形の不透明な構造体をいつでも破棄してかまいません。これが起きた場合、リモートプロシージャーコールのメッセージは認証エラーのために拒否されます。失敗の理由は「AUTH_REJECTEDCRED」になります。この時点で、呼び出し元は元の「AUTH_UNIX」スタイルのクレデンシャルを試したいと考えるかもしれません。</t>
+      </section>
+      <section anchor="des-authentication" numbered="true" removeInRFC="false" toc="include" pn="section-9.3">
+        <name slugifiedName="name-des-authentication">DES認証</name>
+        <t indent="0" pn="section-9.3-1">UNIX認証には、2つの大きな問題があります。</t>
+        <ol spacing="compact" type="(%d)" indent="adaptive" start="1" pn="section-9.3-2">
+          <li pn="section-9.3-2.1" derivedCounter="(1)">命名がUNIXに偏りすぎています。</li>
+          <li pn="section-9.3-2.2" derivedCounter="(2)">ベリファイアーがないので、クレデンシャルを簡単に偽造できます。</li>
+        </ol>
+        <t indent="0" pn="section-9.3-3">DES認証は、これら2つの問題を解決しようとするものです。</t>
+        <section anchor="naming" numbered="true" removeInRFC="false" toc="include" pn="section-9.3.1">
+          <name slugifiedName="name-naming">命名</name>
+          <t indent="0" pn="section-9.3.1-1">1つ目の問題には、オペレーティングシステム固有の整数の代わりに、単純な文字列で呼び出し元を指し示すことで対処します。この文字列は、呼び出し元の「netname」、すなわちネットワーク名と呼ばれます。サーバーは、呼び出し元を識別する以外の方法で、呼び出し元の名前の内容を解釈することは許されていません。したがって、netnameはインターネット内のすべての呼び出し元について一意であるべきです。</t>
+          <t indent="0" pn="section-9.3.1-2">リモートサーバーを呼び出すときにこの一意性を保証するようなnetnameをユーザーに対して生成するのは、各オペレーティングシステムのDES認証の実装の役目です。オペレーティングシステムは、自身のシステムにローカルなユーザーを区別する方法をすでに知っています。通常、この仕組みをネットワークに拡張するのは簡単なことです。たとえば、ユーザーIDが515であるSunのUNIXユーザーには、「unix.515@sun.com」というnetnameが割り当てられるかもしれません。このnetnameには、一意であることを保証するのに役立つ3つの項目が含まれています。後ろからたどると、インターネットには「sun.com」という命名ドメインが1つだけ存在します。このドメイン内には、ユーザーIDが515のUNIXユーザーは1人だけ存在します。しかし、同じ命名ドメイン内の別のオペレーティングシステム（たとえばVMS）上に、偶然同じユーザーIDを持つ別のユーザーがいるかもしれません。これら2人のユーザーを確実に区別できるように、オペレーティングシステム名を付け加えます。そのため、一方のユーザーは「unix.515@sun.com」、もう一方は「vms.515@sun.com」になります。</t>
+          <t indent="0" pn="section-9.3.1-3">1つ目のフィールドは、実際にはオペレーティングシステム名というよりも命名方式です。今日たまたま、命名方式とオペレーティングシステムの間にほぼ1対1の対応があるにすぎません。命名の標準について世界が合意できれば、1つ目のフィールドは、オペレーティングシステム名の代わりにその標準の名前にできるでしょう。</t>
+        </section>
+        <section anchor="des-authentication-verifiers" numbered="true" removeInRFC="false" toc="include" pn="section-9.3.2">
+          <name slugifiedName="name-des-authentication-verifiers">DES認証のベリファイアー</name>
+          <t indent="0" pn="section-9.3.2-1">UNIX認証とは異なり、DES認証にはベリファイアーがあるので、サーバーはクライアントのクレデンシャルを検証できます（その逆も同様です）。このベリファイアーの内容は、主に暗号化されたタイムスタンプです。サーバーはこのタイムスタンプを復号でき、それが実際の時刻に近ければ、クライアントは正しく暗号化したに違いありません。クライアントが正しく暗号化できる唯一の方法は、RPCセッションの「会話鍵」を知っていることです。そして、クライアントが会話鍵を知っていれば、それは本物のクライアントに違いありません。</t>
+          <t indent="0" pn="section-9.3.2-2">会話鍵はDES<xref target="ref-5" format="default" sectionFormat="of" derivedContent="5"/>の鍵であり、クライアントが生成して、最初のRPC呼び出しでサーバーに通知します。この最初のトランザクションでは、会話鍵は公開鍵方式を使って暗号化されます。DES認証で使用される具体的な公開鍵方式は、128ビットの鍵を使うDiffie-Hellman<xref target="ref-3" format="default" sectionFormat="of" derivedContent="3"/>です。この暗号化方式の詳細は後で説明します。</t>
+          <t indent="0" pn="section-9.3.2-3">これらすべてが機能するには、クライアントとサーバーが現在時刻について同じ認識を持っている必要があります。ネットワークの時刻同期が保証できない場合、クライアントは会話を始める前に、おそらくはインターネットタイムサーバー（TIME<xref target="ref-4" format="default" sectionFormat="of" derivedContent="4"/>）に問い合わせることによって、サーバーと同期できます。</t>
+          <t indent="0" pn="section-9.3.2-4">サーバーがクライアントのタイムスタンプが有効かどうかを判断する方法は、いくぶん複雑です。最初のトランザクション以外のトランザクションでは、サーバーは次の2つのことだけを確認します。</t>
+          <ol spacing="normal" type="(%d)" indent="adaptive" start="1" pn="section-9.3.2-5">
+            <li pn="section-9.3.2-5.1" derivedCounter="(1)">タイムスタンプが、同じクライアントから以前に受け取ったものよりも大きいこと。</li>
+            <li pn="section-9.3.2-5.2" derivedCounter="(2)">タイムスタンプが期限切れになっていないこと。</li>
+          </ol>
+          <t indent="0" pn="section-9.3.2-6">サーバーの時刻が、クライアントのタイムスタンプにクライアントの「ウィンドウ」と呼ばれるものを加えた合計より後であれば、タイムスタンプは期限切れです。「ウィンドウ」は、クライアントが最初のトランザクションで（暗号化して）サーバーに渡す数値です。これはクレデンシャルの有効期間と考えることができます。</t>
+          <t indent="0" pn="section-9.3.2-7">これで、最初のトランザクション以外のすべてを説明しました。最初のトランザクションでは、サーバーはタイムスタンプが期限切れになっていないことだけを確認します。しかし、行われるのがこれだけだとすると、クライアントがタイムスタンプの代わりにランダムなデータを送信して、かなり高い確率で成功するのはきわめて容易になってしまいます。追加の確認として、クライアントは最初のトランザクションで「ウィンドウベリファイアー」と呼ばれる暗号化された項目を送信します。これはウィンドウから1を引いた値に等しくなければならず、そうでなければサーバーはクレデンシャルを拒否します。</t>
+          <t indent="0" pn="section-9.3.2-8">クライアントもまた、サーバーから返されたベリファイアーが正当であることを確認しなければなりません。サーバーは、クライアントから受け取った暗号化されたタイムスタンプから1秒を引いたものをクライアントに送り返します。クライアントは、これと異なるものを受け取った場合はそれを拒否します。</t>
+        </section>
+        <section anchor="nicknames-and-clock-synchronization" numbered="true" removeInRFC="false" toc="include" pn="section-9.3.3">
+          <name slugifiedName="name-nicknames-and-clock-synchronization">ニックネームと時計の同期</name>
+          <t indent="0" pn="section-9.3.3-1">最初のトランザクションの後、サーバーのDES認証サブシステムは、クライアントへのベリファイアーの中で整数の「ニックネーム」を返します。クライアントは以降のトランザクションで、netname、暗号化されたDES鍵、ウィンドウを毎回渡す代わりに、このニックネームを使用できます。ニックネームは、おそらく、各クライアントのnetname、復号されたDES鍵、ウィンドウを格納するサーバー上の表へのインデックスです。</t>
+          <t indent="0" pn="section-9.3.3-2">最初は同期していても、クライアントとサーバーの時計は再び同期がずれることがあります。これが起きると、クライアントのRPCサブシステムはおそらく「RPC_AUTHERROR」を受け取ることになり、その時点で再同期すべきです。</t>
+          <t indent="0" pn="section-9.3.3-3">クライアントは、サーバーと同期しているにもかかわらず「RPC_AUTHERROR」エラーを受け取ることがあります。その理由は、サーバーのニックネーム表のサイズには限りがあり、サーバーはいつでも好きなときにエントリーを破棄してかまわないからです。この場合、クライアントは元のクレデンシャルを再送すべきであり、サーバーはクライアントに新しいニックネームを与えます。サーバーがクラッシュした場合、ニックネーム表全体が破棄され、すべてのクライアントが元のクレデンシャルを再送しなければならなくなります。</t>
+        </section>
+        <section anchor="des-authentication-protocol-specification-in-xdr-language" numbered="true" removeInRFC="false" toc="include" pn="section-9.3.4">
+          <name slugifiedName="name-des-authentication-protocol-specification-in-xdr-language">DES認証プロトコル仕様（XDR言語による）</name>
+          <sourcecode type="xdr" markers="false" pn="section-9.3.4-1"><![CDATA[
+/*
+ * クレデンシャルには2種類あります。1つはクライアントが完全な
+ * ネットワーク名を使用するもので、もう1つはサーバーから与えられた
+ * 「ニックネーム」（単なる符号なし整数）を使用するものです。
+ * クライアントは、サーバーとの最初のトランザクションでは完全名を使用
+ * しなければならず、そのトランザクションでサーバーはクライアントに
+ * ニックネームを返します。クライアントは、サーバーとのそれ以降の
+ * すべてのトランザクションでニックネームを使用できます。ニックネーム
+ * を使用する必要はありませんが、性能上の理由から使用するのが賢明です。
+ */
+enum authdes_namekind {
+   ADN_FULLNAME = 0,
+   ADN_NICKNAME = 1
+};
+
+/*
+ * 暗号化されたDESデータの64ビットのブロック
+ */
+typedef opaque des_block[8];
+
+/*
+ * ネットワークユーザーの名前の最大長
+ */
+const MAXNETNAMELEN = 255;
+
+/*
+ * 完全名には、クライアントのネットワーク名、暗号化された会話鍵、
+ * およびウィンドウが含まれます。ウィンドウは、実際にはクレデンシャル
+ * の有効期間です。ベリファイアーのタイムスタンプが示す時刻に
+ * ウィンドウを加えた時刻が過ぎている場合、サーバーはリクエストを期限
+ * 切れとし、許可すべきではありません。リクエストがリプレイされない
+ * ようにするために、サーバーは、最初のトランザクションでない限り、
+ * タイムスタンプが以前に受け取ったものより大きいことを要求すべきです。
+ * 最初のトランザクションでは、サーバーは代わりに、
+ * ウィンドウベリファイアーがウィンドウより1小さいことを確認します。
+ */
+struct authdes_fullname {
+   string name<MAXNETNAMELEN>;  /* クライアントの名前           */
+   des_block key;               /* 公開鍵で暗号化された会話鍵   */
+   unsigned int window;         /* 暗号化されたウィンドウ       */
+};
+
+/*
+ * クレデンシャルは、完全名またはニックネームのいずれかです
+ */
+union authdes_cred switch (authdes_namekind adc_namekind) {
+case ADN_FULLNAME:
+   authdes_fullname adc_fullname;
+case ADN_NICKNAME:
+   unsigned int adc_nickname;
+};
+
+/*
+ * タイムスタンプは、1970年1月1日午前0時からの時間をエンコードします。
+ */
+struct timestamp {
+     unsigned int seconds;    /* 秒               */
+     unsigned int useconds;   /* およびマイクロ秒 */
+};
+
+/*
+ * ベリファイアー：クライアント版
+ * ウィンドウベリファイアーは、最初のトランザクションでのみ使用され
+ * ます。完全名のクレデンシャルとともに使用する場合、これらの項目は
+ * 暗号化される前に次の構造体に詰め込まれます。
+ *
+ * struct {
+ *     adv_timestamp;        -- DESブロック1つ
+ *     adc_fullname.window;  -- DESブロックの半分
+ *     adv_winverf;          -- DESブロックの半分
+ * }
+ * この構造体は、入力ベクトルを0としたCBCモードの暗号化を使って暗号化
+ * されます。タイムスタンプのそれ以外の暗号化では、すべてECBモードの
+ * 暗号化を使用します。
+ */
+struct authdes_verf_clnt {
+   timestamp adv_timestamp;    /* 暗号化されたタイムスタンプ         */
+   unsigned int adv_winverf;   /* 暗号化したウィンドウベリファイアー */
+};
+
+/*
+ * ベリファイアー：サーバー版
+ * サーバーは、クライアントから与えられたものと同じタイムスタンプから
+ * 1秒を引いたものを（暗号化して）返します。また、以降の
+ * トランザクションで使用するニックネームを（暗号化せずに）
+ * クライアントに伝えます。
+ */
+struct authdes_verf_svr {
+   timestamp adv_timeverf;     /* 暗号化されたベリファイアー       */
+   unsigned int adv_nickname;  /* クライアントの新しいニックネーム */
+};
+]]></sourcecode>
+        </section>
+        <section anchor="diffie-hellman-encryption" numbered="true" removeInRFC="false" toc="include" pn="section-9.3.5">
+          <name slugifiedName="name-diffie-hellman-encryption">Diffie-Hellman暗号化</name>
+          <t indent="0" pn="section-9.3.5-1">この方式には、「PROOT」と「MODULUS」という2つの定数があります。SunがDES認証プロトコルのためにこれらに選んだ具体的な値は次のとおりです。</t>
+          <sourcecode type="xdr" markers="false" pn="section-9.3.5-2"><![CDATA[
+const PROOT = 2;
+const MODULUS = "b520985fb31fcaf75036701e37d8b857"; /* 16進数 */
+]]></sourcecode>
+          <t indent="0" pn="section-9.3.5-3">この方式の仕組みは、例で説明するのが最もわかりやすいでしょう。互いに暗号化されたメッセージを送りたい「A」と「B」という2人がいるとします。そこで、AとBはどちらも、誰にも明かさない「秘密」鍵をランダムに生成します。これらの鍵をSK(A)とSK(B)で表すことにします。また、2人は公開のディレクトリーに自分の「公開」鍵を公表します。これらの鍵は次のように計算されます。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-9.3.5-4"><![CDATA[
+PK(A) = ( PROOT ** SK(A) ) mod MODULUS
+PK(B) = ( PROOT ** SK(B) ) mod MODULUS
+]]></artwork>
+          <t indent="0" pn="section-9.3.5-5">ここで「**」という表記は、べき乗を表すのに使われています。これで、AとBはどちらも、秘密鍵を明かすことなく、ここではCK(A, B)で表される2人の間の「共通」鍵に到達できます。</t>
+          <t indent="3" pn="section-9.3.5-6">Aは次のように計算します。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-9.3.5-7"><![CDATA[
+CK(A, B) = ( PK(B) ** SK(A)) mod MODULUS
+]]></artwork>
+          <t indent="3" pn="section-9.3.5-8">一方、Bは次のように計算します。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-9.3.5-9"><![CDATA[
+CK(A, B) = ( PK(A) ** SK(B)) mod MODULUS
+]]></artwork>
+          <t indent="3" pn="section-9.3.5-10">これら2つが等しいことは、次のように示せます。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-9.3.5-11"><![CDATA[
+(PK(B) ** SK(A)) mod MODULUS = (PK(A) ** SK(B)) mod MODULUS
+]]></artwork>
+          <t indent="3" pn="section-9.3.5-12">話を簡単にするために、「mod MODULUS」の部分を省き、剰余演算を前提とします。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-9.3.5-13"><![CDATA[
+PK(B) ** SK(A) = PK(A) ** SK(B)
+]]></artwork>
+          <t indent="3" pn="section-9.3.5-14">次に、PK(B)をBが先に計算したもので置き換え、PK(A)についても同様にします。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-9.3.5-15"><![CDATA[
+((PROOT ** SK(B)) ** SK(A) = (PROOT ** SK(A)) ** SK(B)
+]]></artwork>
+          <t indent="3" pn="section-9.3.5-16">その結果、次のようになります。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-9.3.5-17"><![CDATA[
+PROOT ** (SK(A) * SK(B)) = PROOT ** (SK(A) * SK(B))
+]]></artwork>
+          <t indent="0" pn="section-9.3.5-18">この共通鍵CK(A, B)は、プロトコルで使用されるタイムスタンプの暗号化には使用されません。そうではなく、会話鍵の暗号化にだけ使用され、その会話鍵がタイムスタンプの暗号化に使用されます。こうする理由は、共通鍵が破られるのを恐れて、共通鍵をできるだけ使わないようにするためです。会話は比較的短命なので、会話鍵が破られるのははるかに深刻度の低い問題です。</t>
+          <t indent="0" pn="section-9.3.5-19">会話鍵は56ビットのDES鍵を使って暗号化されますが、共通鍵は128ビットです。ビット数を減らすために、共通鍵から次のようにして56ビットを選択します。共通鍵から中央の8バイトを選択し、次に各バイトの下位ビットにパリティーを加えて、8ビットのパリティーを持つ56ビットの鍵を生成します。</t>
+        </section>
+      </section>
+    </section>
+    <section anchor="record-marking-standard" numbered="true" removeInRFC="false" toc="include" pn="section-10">
+      <name slugifiedName="name-record-marking-standard">レコードマーキング標準</name>
+      <t indent="0" pn="section-10-1">RPCメッセージがバイトストリームプロトコル（TCP/IPなど）の上で渡される場合、ユーザーのプロトコルエラーを検出し、場合によってはそこから回復するために、メッセージ同士を区切ることが必要、あるいは少なくとも望ましいです。これはレコードマーキング（RM）と呼ばれます。Sunは、TCPストリーム上でRPCメッセージを渡すために、このRM/TCP/IPトランスポートを使用しています。1つのRPCメッセージは1つのRMレコードに収まります。</t>
+      <t indent="0" pn="section-10-2">レコードは、1つ以上のレコードフラグメントで構成されます。レコードフラグメントは、4バイトのヘッダーと、それに続く0から(2**31)-1バイトのフラグメントデータです。このバイト列は符号なし2進数をエンコードします。XDRの整数と同様に、バイト順は最上位から最下位です。この数値は2つの値をエンコードします。1つは、そのフラグメントがレコードの最後のフラグメントであるかどうかを示すブール値（ビット値1は、そのフラグメントが最後のフラグメントであることを意味します）で、もう1つは、フラグメントのデータのバイト単位の長さを示す31ビットの符号なし2進値です。ブール値はヘッダーの最上位ビットで、長さは下位31ビットです。（このレコード仕様はXDR標準の形式ではないことに注意してください！）</t>
+    </section>
+    <section anchor="the-rpc-language" numbered="true" removeInRFC="false" toc="include" pn="section-11">
+      <name slugifiedName="name-the-rpc-language">RPC言語</name>
+      <t indent="0" pn="section-11-1">XDRのデータ型を形式言語で記述する必要があったのと同様に、これらのXDRデータ型を操作するプロシージャーを形式言語で記述する必要もあります。この目的のために、私たちはRPC言語を使用します。これはXDR言語を拡張したものです。以下の例を使って、この言語の本質を説明します。</t>
+      <section anchor="an-example-service-described-in-the-rpc-language" numbered="true" removeInRFC="false" toc="include" pn="section-11.1">
+        <name slugifiedName="name-an-example-service-described-in-the-rpc-language">RPC言語で記述したサービスの例</name>
+        <t indent="0" pn="section-11.1-1">以下は、単純なpingプログラムの仕様の例です。</t>
+        <sourcecode type="xdr" markers="false" pn="section-11.1-2"><![CDATA[
+/*
+ * 単純なpingプログラム
+ */
+program PING_PROG {
+   /*
+    * 最新かつ最良のバージョン
+    */
+   version PING_VERS_PINGBACK {
+      void
+      PINGPROC_NULL(void) = 0;
+
+      /*
+       * 呼び出し元にpingを送り、往復時間（マイクロ秒単位）を
+       * 返します。操作がタイムアウトした場合は-1を返します。
+       */
+      int
+      PINGPROC_PINGBACK(void) = 1;
+   } = 2;
+
+   /*
+    * 最初のバージョン
+    */
+   version PING_VERS_ORIG {
+      void
+      PINGPROC_NULL(void) = 0;
+   } = 1;
+} = 1;
+
+const PING_VERS = 2;      /* 最新のバージョン */
+]]></sourcecode>
+        <t indent="0" pn="section-11.1-3">最初に記述されているバージョンはPING_VERS_PINGBACKで、PINGPROC_NULLとPINGPROC_PINGBACKという2つのプロシージャーを持ちます。PINGPROC_NULLは引数を取らず、結果も返しませんが、クライアントからサーバーへ行って戻ってくるまでの往復時間を計算するのに役立ちます。慣例により、どのRPCプロトコルのプロシージャー0も同じセマンティクスを持つべきであり、いかなる種類の認証も決して要求すべきではありません。2番目のプロシージャーは、クライアントがサーバーにクライアントへの逆向きのping操作を行わせるために使用され、その操作にかかった時間（マイクロ秒単位）を返します。次のバージョンであるPING_VERS_ORIGは、このプロトコルの最初のバージョンであり、PINGPROC_PINGBACKプロシージャーを含みません。これは古いクライアントプログラムとの互換性のために役立ち、このプログラムが成熟するにつれて、プロトコルから完全に削除されるかもしれません。</t>
+      </section>
+      <section anchor="the-rpc-language-specification" numbered="false" removeInRFC="false" toc="include" pn="section-11.1-2">
+        <name slugifiedName="name-the-rpc-language-specification">11.1.  RPC言語仕様</name>
+        <t indent="0" pn="section-11.1-2-1">RPC言語は、以下で説明する「program-def」の定義が追加されている点を除いて、XDR言語と同じです。</t>
+        <sourcecode type="" markers="false" pn="section-11.1-2-2"><![CDATA[
+program-def:
+   "program" identifier "{"
+       version-def
+       version-def *
+   "}" "=" constant ";"
+
+version-def:
+   "version" identifier "{"
+       procedure-def
+       procedure-def *
+   "}" "=" constant ";"
+
+procedure-def:
+   type-specifier identifier "(" type-specifier ")"
+   "=" constant ";"
+]]></sourcecode>
+      </section>
+      <section anchor="syntax-notes" numbered="true" removeInRFC="false" toc="include" pn="section-11.2">
+        <name slugifiedName="name-syntax-notes">構文に関する注記</name>
+        <ol spacing="normal" type="(%d)" indent="adaptive" start="1" pn="section-11.2-1">
+          <li pn="section-11.2-1.1" derivedCounter="(1)">次のキーワードが追加されており、識別子として使用することはできません：「program」と「version」。</li>
+          <li pn="section-11.2-1.2" derivedCounter="(2)">バージョン名は、プログラム定義のスコープ内で複数回出現することはできません。バージョン番号も、プログラム定義のスコープ内で複数回出現することはできません。</li>
+          <li pn="section-11.2-1.3" derivedCounter="(3)">プロシージャー名は、バージョン定義のスコープ内で複数回出現することはできません。プロシージャー番号も、バージョン定義のスコープ内で複数回出現することはできません。</li>
+          <li pn="section-11.2-1.4" derivedCounter="(4)">プログラム識別子は、定数識別子および型識別子と同じ名前空間にあります。</li>
+          <li pn="section-11.2-1.5" derivedCounter="(5)">プログラム、バージョン、プロシージャーに割り当てられるのは、符号なし定数だけです。</li>
+        </ol>
+      </section>
+    </section>
+  </middle>
+  <back>
+    <section anchor="port-mapper-program-protocol" numbered="true" removeInRFC="false" toc="include" pn="section-appendix.a">
+      <name slugifiedName="name-port-mapper-program-protocol">ポートマッパープログラムプロトコル</name>
+      <t indent="0" pn="section-appendix.a-1">ポートマッパープログラムは、RPCのプログラム番号とバージョン番号を、トランスポート固有のポート番号に対応付けます。このプログラムによって、リモートプログラムの動的なバインディングが可能になります。</t>
+      <t indent="0" pn="section-appendix.a-2">これが望ましいのは、予約済みポート番号の範囲が非常に小さく、潜在的なリモートプログラムの数が非常に多いからです。ポートマッパーだけを予約済みポートで動作させることで、ほかのリモートプログラムのポート番号は、ポートマッパーに問い合わせることで確認できます。</t>
+      <t indent="0" pn="section-appendix.a-3">ポートマッパーは、ブロードキャストRPCにも役立ちます。あるRPCプログラムは通常、マシンごとに異なるポート番号にバインドされているので、これらのプログラムすべてに直接ブロードキャストする方法はありません。しかし、ポートマッパーは固定のポート番号を持っています。そのため、あるプログラムにブロードキャストするには、クライアントは実際には、ブロードキャストアドレスにあるポートマッパーにメッセージを送信します。ブロードキャストを受け取った各ポートマッパーは、クライアントが指定したローカルサービスを呼び出します。ポートマッパーは、ローカルサービスから応答を受け取ると、その応答をクライアントに送り返します。</t>
+      <section anchor="port-mapper-protocol-specification-in-rpc-language" numbered="true" removeInRFC="false" toc="include" pn="section-appendix.a.1">
+        <name slugifiedName="name-port-mapper-protocol-specification-in-rpc-language">ポートマッパープロトコル仕様（RPC言語による）</name>
+        <sourcecode type="xdr" markers="false" pn="section-appendix.a.1-1"><![CDATA[
+ const PMAP_PORT = 111;      /* ポートマッパーのポート番号 */
+
+ /*
+  * (program, version, protocol)からポート番号への対応付け
+  */
+ struct mapping {
+    unsigned int prog;
+    unsigned int vers;
+    unsigned int prot;
+    unsigned int port;
+ };
+
+ /*
+  * 「prot」フィールドでサポートされる値
+  */
+ const IPPROTO_TCP = 6;      /* TCP/IPのプロトコル番号 */
+ const IPPROTO_UDP = 17;     /* UDP/IPのプロトコル番号 */
+
+ /*
+  * 対応付けのリスト
+  */
+ struct *pmaplist {
+    mapping map;
+    pmaplist next;
+ };
+ /*
+  * callitへの引数
+  */
+ struct call_args {
+    unsigned int prog;
+    unsigned int vers;
+    unsigned int proc;
+    opaque args<>;
+ };
+ /*
+  * callitの結果
+  */
+ struct call_result {
+    unsigned int port;
+    opaque res<>;
+ };
+
+/*
+ * ポートマッパーのプロシージャー
+ */
+ program PMAP_PROG {
+    version PMAP_VERS {
+       void
+       PMAPPROC_NULL(void)         = 0;
+
+       bool
+       PMAPPROC_SET(mapping)       = 1;
+
+       bool
+       PMAPPROC_UNSET(mapping)     = 2;
+
+       unsigned int
+       PMAPPROC_GETPORT(mapping)   = 3;
+
+       pmaplist
+       PMAPPROC_DUMP(void)         = 4;
+
+       call_result
+       PMAPPROC_CALLIT(call_args)  = 5;
+    } = 2;
+ } = 100000;
+]]></sourcecode>
+      </section>
+      <section anchor="port-mapper-operation" numbered="true" removeInRFC="false" toc="include" pn="section-appendix.a.2">
+        <name slugifiedName="name-port-mapper-operation">ポートマッパーの動作</name>
+        <t indent="0" pn="section-appendix.a.2-1">ポートマッパープログラムは現在、2つのプロトコル（UDP/IPとTCP/IP）をサポートしています。ポートマッパーには、これらのプロトコルのいずれかで、割り当てられたポート番号111（SUNRPC<xref target="ref-8" format="default" sectionFormat="of" derivedContent="8"/>）で通信することでアクセスします。以下は、ポートマッパーの各プロシージャーの説明です。</t>
+        <dl newline="true" spacing="normal" indent="3" pn="section-appendix.a.2-2">
+          <dt pn="section-appendix.a.2-2.1">PMAPPROC_NULL:</dt>
+          <dd pn="section-appendix.a.2-2.2">このプロシージャーは何も処理を行いません。慣例により、どのプロトコルのプロシージャー0も、パラメーターを取らず、結果を返しません。</dd>
+          <dt pn="section-appendix.a.2-2.3">PMAPPROC_SET:</dt>
+          <dd pn="section-appendix.a.2-2.4">プログラムがマシン上で初めて利用可能になったとき、プログラムは同じマシン上のポートマッパープログラムに自身を登録します。プログラムは、自身のプログラム番号「prog」、バージョン番号「vers」、トランスポートプロトコル番号「prot」、およびサービスリクエストを待ち受けるポート「port」を渡します。このプロシージャーは、対応付けの確立に成功した場合は「TRUE」、そうでない場合は「FALSE」を値とするブール値のレスポンスを返します。このプロシージャーは、組「(prog, vers, prot)」に対する対応付けがすでに存在する場合、対応付けの確立を拒否します。</dd>
+          <dt pn="section-appendix.a.2-2.5">PMAPPROC_UNSET:</dt>
+          <dd pn="section-appendix.a.2-2.6">プログラムが利用できなくなったときは、同じマシン上のポートマッパープログラムへの自身の登録を解除すべきです。パラメーターと結果の意味は「PMAPPROC_SET」と同じです。引数のプロトコルとポート番号のフィールドは無視されます。</dd>
+          <dt pn="section-appendix.a.2-2.7">PMAPPROC_GETPORT:</dt>
+          <dd pn="section-appendix.a.2-2.8">プログラム番号「prog」、バージョン番号「vers」、トランスポートプロトコル番号「prot」が与えられると、このプロシージャーは、そのプログラムが呼び出しリクエストを待ち受けているポート番号を返します。ポートの値が0の場合は、そのプログラムが登録されていないことを意味します。引数の「port」フィールドは無視されます。</dd>
+          <dt pn="section-appendix.a.2-2.9">PMAPPROC_DUMP:</dt>
+          <dd pn="section-appendix.a.2-2.10">このプロシージャーは、ポートマッパーのデータベースのすべてのエントリーを列挙します。このプロシージャーはパラメーターを取らず、プログラム、バージョン、プロトコル、ポートの値のリストを返します。</dd>
+          <dt pn="section-appendix.a.2-2.11">PMAPPROC_CALLIT:</dt>
+          <dd pn="section-appendix.a.2-2.12">
+            <t indent="0" pn="section-appendix.a.2-2.12.1">このプロシージャーを使うと、呼び出し元は、同じマシン上の別のリモートプロシージャーを、そのリモートプロシージャーのポート番号を知らずに呼び出せます。これは、ウェルノウンであるポートマッパーのポートを介して、任意のリモートプログラムへのブロードキャストをサポートすることを目的としています。パラメーター「prog」、「vers」、「proc」、および「args」のバイトは、リモートプロシージャーのプログラム番号、バージョン番号、プロシージャー番号、およびパラメーターです。注：</t>
+            <ol spacing="normal" type="(%d)" indent="adaptive" start="1" pn="section-appendix.a.2-2.12.2">
+              <li pn="section-appendix.a.2-2.12.2.1" derivedCounter="(1)">このプロシージャーは、プロシージャーが正常に実行された場合にだけレスポンスを送信し、そうでない場合は何も応答しません（レスポンスなし）。</li>
+              <li pn="section-appendix.a.2-2.12.2.2" derivedCounter="(2)">ポートマッパーは、UDP/IPだけを使ってリモートプログラムと通信します。</li>
+            </ol>
+            <t indent="0" pn="section-appendix.a.2-2.12.3">このプロシージャーは、リモートプログラムのポート番号を返します。結果のバイトは、リモートプロシージャーの結果です。</t>
+          </dd>
+        </dl>
+      </section>
+    </section>
+    <references anchor="references" pn="section-unnumbered-1">
+      <name slugifiedName="name-references">参考文献</name>
+      <reference anchor="ref-1" quoteTitle="true" derivedAnchor="1">
+        <front>
+          <title>Implementing Remote Procedure Calls</title>
+          <author fullname="A. D. Birrel" initials="A. D." surname="Birrel"/>
+          <author fullname="B. J. Nelson" initials="B. J." surname="Nelson"/>
+          <date year="1983" month="October"/>
+        </front>
+        <refcontent>XEROX CSL-83-7</refcontent>
+      </reference>
+      <reference anchor="ref-2" quoteTitle="true" derivedAnchor="2">
+        <front>
+          <title>VMTP: Versatile Message Transaction Protocol</title>
+          <author fullname="D. Cheriton" initials="D." surname="Cheriton"/>
+          <date year="1988" month="February"/>
+        </front>
+        <seriesInfo name="RFC" value="1045"/>
+        <refcontent>Version 0.7, Stanford University</refcontent>
+      </reference>
+      <reference anchor="ref-3" quoteTitle="true" derivedAnchor="3">
+        <front>
+          <title>Net Directions in Cryptography</title>
+          <author initials="" surname="Diffie &amp; Hellman"/>
+          <date year="1976" month="November"/>
+        </front>
+        <refcontent>IEEE Transactions on Information Theory IT-22</refcontent>
+      </reference>
+      <reference anchor="ref-4" quoteTitle="true" derivedAnchor="4">
+        <front>
+          <title>Time Protocol</title>
+          <author fullname="J. Postel" initials="J." surname="Postel"/>
+          <author fullname="K. Harrenstien" initials="K." surname="Harrenstien"/>
+          <date year="1983" month="May"/>
+        </front>
+        <seriesInfo name="RFC" value="868"/>
+        <refcontent>Network Information Center, SRI</refcontent>
+      </reference>
+      <reference anchor="ref-5" quoteTitle="true" derivedAnchor="5">
+        <front>
+          <title>Data Encryption Standard</title>
+          <author>
+            <organization showOnFrontPage="true">National Bureau of Standards</organization>
+          </author>
+          <date year="1977" month="January"/>
+        </front>
+        <refcontent>Federal Information Processing Standards Publication 46</refcontent>
+      </reference>
+      <reference anchor="ref-6" quoteTitle="true" derivedAnchor="6">
+        <front>
+          <title>Transmission Control Protocol - DARPA Internet Program Protocol Specification</title>
+          <author fullname="J. Postel" initials="J." surname="Postel"/>
+          <date year="1981" month="September"/>
+        </front>
+        <seriesInfo name="RFC" value="793"/>
+        <refcontent>Network Information Center, SRI</refcontent>
+      </reference>
+      <reference anchor="ref-7" quoteTitle="true" derivedAnchor="7">
+        <front>
+          <title>User Datagram Protocol</title>
+          <author fullname="J. Postel" initials="J." surname="Postel"/>
+          <date year="1980" month="August"/>
+        </front>
+        <seriesInfo name="RFC" value="768"/>
+        <refcontent>Network Information Center, SRI</refcontent>
+      </reference>
+      <reference anchor="ref-8" quoteTitle="true" derivedAnchor="8">
+        <front>
+          <title>Assigned Numbers</title>
+          <author fullname="J. Reynolds" initials="J." surname="Reynolds"/>
+          <author fullname="J. Postel" initials="J." surname="Postel"/>
+          <date year="1987" month="May"/>
+        </front>
+        <seriesInfo name="RFC" value="1010"/>
+        <refcontent>Network Information Center, SRI</refcontent>
+      </reference>
+      <reference anchor="ref-9" quoteTitle="true" derivedAnchor="9">
+        <front>
+          <title>XDR:  External Data Representation Standard</title>
+          <author>
+            <organization showOnFrontPage="true">Sun Microsystems</organization>
+          </author>
+          <date year="1987" month="June"/>
+        </front>
+        <seriesInfo name="RFC" value="1014"/>
+        <refcontent>Sun Microsystems</refcontent>
+      </reference>
+    </references>
+  </back>
+</rfc>

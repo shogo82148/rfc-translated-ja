@@ -1,0 +1,680 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" number="1014" symRefs="true" tocDepth="3" tocInclude="true" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc1014" rel="alternate"/>
+  <front>
+    <title>XDR：外部データ表現標準</title>
+    <seriesInfo name="RFC" value="1014" stream="IETF"/>
+    <author>
+      <organization showOnFrontPage="true">Sun Microsystems, Inc.</organization>
+      <address/>
+    </author>
+    <date year="1987" month="June"/>
+    <abstract pn="section-abstract">
+    </abstract>
+    <boilerplate>
+      <section anchor="status-of-memo" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.1">
+        <name slugifiedName="name-status-of-this-memo">このメモのステータス</name>
+        <t indent="0" pn="section-boilerplate.1.1">このRFCは、Sun Microsystems, Inc.やその他の組織が使用している標準について記述するものであり、私たちはこの標準をインターネットでの検討のために提案したいと考えています。このメモの配布は無制限です。</t>
+      </section>
+    </boilerplate>
+  </front>
+  <middle>
+    <section anchor="introduction" numbered="true" removeInRFC="false" toc="include" pn="section-1">
+      <name slugifiedName="name-introduction">はじめに</name>
+      <t indent="0" pn="section-1-1">XDRは、データの記述とエンコードのための標準です。XDRは異なるコンピューターアーキテクチャー間でのデータの転送に役立ち、SUN WORKSTATION*、VAX*、IBM-PC*、Cray*といった多様なマシンの間でデータをやり取りするのに使われてきました。XDRはISOのプレゼンテーション層に位置付けられ、目的の点ではISOの抽象構文記法であるX.409におおよそ類似しています。両者の主な違いは、XDRが暗黙的な型付けを使用するのに対し、X.409は明示的な型付けを使用する点です。</t>
+      <t indent="0" pn="section-1-2">XDRは、データ形式を記述するために言語を使用します。この言語はデータの記述にしか使用できず、プログラミング言語ではありません。この言語を使うと、複雑なデータ形式を簡潔に記述できます。その代わりに図による表現（それ自体が非形式的な言語です）を使うと、複雑なものに直面したときにすぐに理解不能になります。Courier<xref target="ref-4" format="default" sectionFormat="of" derivedContent="4"/>がMesaに似ているのと同じように、XDR言語自体はC言語<xref target="ref-1" format="default" sectionFormat="of" derivedContent="1"/>に似ています。Sun RPC（Remote Procedure Call）やNFS*（Network File System）などのプロトコルは、データの形式を記述するためにXDRを使用しています。</t>
+      <t indent="0" pn="section-1-3">XDR標準は、バイト（またはオクテット）は可搬であるという前提を置いています。ここでバイトは8ビットのデータと定義します。あるハードウェアデバイスは、ほかのハードウェアデバイスが意味を失うことなくバイトをデコードできるような方法で、さまざまな媒体上にバイトをエンコードすべきです。たとえば、Ethernet*標準は、バイトを「リトルエンディアン」形式<xref target="ref-2" format="default" sectionFormat="of" derivedContent="2"/>、つまり最下位ビットから先にエンコードすることを提案しています。</t>
+    </section>
+    <section anchor="basic-block-size" numbered="true" removeInRFC="false" toc="include" pn="section-2">
+      <name slugifiedName="name-basic-block-size">基本ブロックサイズ</name>
+      <t indent="0" pn="section-2-1">すべての項目の表現には、4バイト（または32ビット）の倍数のデータが必要です。バイトには0からn-1までの番号を付けます。バイトは、バイトmが常にバイトm+1より前に来るように、何らかのバイトストリームに対して読み書きされます。データを格納するのに必要なnバイトが4の倍数でない場合、nバイトの後に、合計バイト数を4の倍数にするのに十分な（0から3個の）残余のゼロバイトrが続きます。</t>
+      <t indent="0" pn="section-2-2">説明と比較のために、おなじみの箱による図の表記を掲載します。ほとんどの図では、各箱（4隅のプラス記号と縦棒およびダッシュで区切られます）が1バイトを表します。箱の間の省略記号（...）は、必要に応じて0個以上の追加のバイトがあることを示します。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-2-3"><![CDATA[
++--------+--------+...+--------+--------+...+--------+
+| byte 0 | byte 1 |...|byte n-1|    0   |...|    0   |   BLOCK
++--------+--------+...+--------+--------+...+--------+
+|<-----------n bytes---------->|<------r bytes------>|
+|<-----------n+r (where (n+r) mod 4 = 0)>----------->|
+]]></artwork>
+    </section>
+    <section anchor="xdr-data-types" numbered="true" removeInRFC="false" toc="include" pn="section-3">
+      <name slugifiedName="name-xdr-data-types">XDRのデータ型</name>
+      <t indent="0" pn="section-3-1">以下の各セクションでは、XDR標準で定義されたデータ型について説明し、それが言語でどのように宣言されるかを示し、そのエンコーディングの図を掲載します。</t>
+      <t indent="0" pn="section-3-2">言語の各データ型について、一般的なひな型となる宣言を示します。山括弧（&lt;と&gt;）はデータの可変長の並びを、角括弧（[と]）はデータの固定長の並びを表すことに注意してください。「n」、「m」、「r」は整数を表します。完全な言語仕様と、「識別子（identifier）」や「宣言（declaration）」などの用語のより形式的な定義については、セクション5「XDR言語仕様」を参照してください。</t>
+      <t indent="0" pn="section-3-3">いくつかのデータ型については、より具体的な例も掲載しています。データ記述のより大規模な例は、セクション6「XDRデータ記述の例」にあります。</t>
+      <section anchor="integer" numbered="true" removeInRFC="false" toc="include" pn="section-3.1">
+        <name slugifiedName="name-integer">整数</name>
+        <t indent="0" pn="section-3.1-1">XDRの符号付き整数は、[-2147483648,2147483647]の範囲の整数をエンコードする32ビットのデータです。整数は2の補数表記で表現されます。最上位バイトと最下位バイトはそれぞれ0と3です。整数は次のように宣言します。</t>
+        <sourcecode type="xdr" markers="false" pn="section-3.1-2"><![CDATA[
+int identifier;
+]]></sourcecode>
+        <artwork name="" type="" align="left" alt="" pn="section-3.1-3"><![CDATA[
+  (MSB)                   (LSB)
++-------+-------+-------+-------+
+|byte 0 |byte 1 |byte 2 |byte 3 |                      INTEGER
++-------+-------+-------+-------+
+<------------32 bits------------>
+]]></artwork>
+      </section>
+      <section anchor="unsigned-integer" numbered="true" removeInRFC="false" toc="include" pn="section-3.2">
+        <name slugifiedName="name-unsigned-integer">符号なし整数</name>
+        <t indent="0" pn="section-3.2-1">XDRの符号なし整数は、[0,4294967295]の範囲の非負整数をエンコードする32ビットのデータです。符号なし整数は、最上位バイトと最下位バイトがそれぞれ0と3である符号なし2進数で表現されます。符号なし整数は次のように宣言します。</t>
+        <sourcecode type="xdr" markers="false" pn="section-3.2-2"><![CDATA[
+unsigned int identifier;
+]]></sourcecode>
+        <artwork name="" type="" align="left" alt="" pn="section-3.2-3"><![CDATA[
+  (MSB)                   (LSB)
++-------+-------+-------+-------+
+|byte 0 |byte 1 |byte 2 |byte 3 |             UNSIGNED INTEGER
++-------+-------+-------+-------+
+<------------32 bits------------>
+]]></artwork>
+      </section>
+      <section anchor="enumeration" numbered="true" removeInRFC="false" toc="include" pn="section-3.3">
+        <name slugifiedName="name-enumeration">列挙型</name>
+        <t indent="0" pn="section-3.3-1">列挙型は、符号付き整数と同じ表現を持ちます。列挙型は、整数の部分集合を記述するのに便利です。列挙型のデータは次のように宣言します。</t>
+        <sourcecode type="xdr" markers="false" pn="section-3.3-2"><![CDATA[
+enum { name-identifier = constant, ... } identifier;
+]]></sourcecode>
+        <t indent="0" pn="section-3.3-3">たとえば、赤、黄、青の3色は、次の列挙型で記述できます。</t>
+        <sourcecode type="xdr" markers="false" pn="section-3.3-4"><![CDATA[
+enum { RED = 2, YELLOW = 3, BLUE = 5 } colors;
+]]></sourcecode>
+        <t indent="0" pn="section-3.3-5">enumの宣言で割り当てが与えられた整数以外の整数をenumとしてエンコードするのはエラーです。</t>
+      </section>
+      <section anchor="boolean" numbered="true" removeInRFC="false" toc="include" pn="section-3.4">
+        <name slugifiedName="name-boolean">ブール値</name>
+        <t indent="0" pn="section-3.4-1">ブール値は十分に重要で、かつ十分に頻繁に現れるため、標準の中に独自の明示的な型を持つに値します。ブール値は次のように宣言します。</t>
+        <sourcecode type="xdr" markers="false" pn="section-3.4-2"><![CDATA[
+bool identifier;
+]]></sourcecode>
+        <t indent="0" pn="section-3.4-3">これは次と等価です。</t>
+        <sourcecode type="xdr" markers="false" pn="section-3.4-4"><![CDATA[
+enum { FALSE = 0, TRUE = 1 } identifier;
+]]></sourcecode>
+      </section>
+      <section anchor="hyper-integer-and-unsigned-hyper-integer" numbered="true" removeInRFC="false" toc="include" pn="section-3.5">
+        <name slugifiedName="name-hyper-integer-and-unsigned-hyper-integer">ハイパー整数と符号なしハイパー整数</name>
+        <t indent="0" pn="section-3.5-1">この標準では、ハイパー整数（hyper integer）および符号なしハイパー整数（unsigned hyper integer）と呼ばれる64ビット（8バイト）の数も定義します。これらの表現は、上で定義した整数と符号なし整数の自明な拡張です。これらは2の補数表記で表現されます。最上位バイトと最下位バイトはそれぞれ0と7です。これらの宣言は次のとおりです。</t>
+        <sourcecode type="xdr" markers="false" pn="section-3.5-2"><![CDATA[
+hyper identifier; unsigned hyper identifier;
+]]></sourcecode>
+        <artwork name="" type="" align="left" alt="" pn="section-3.5-3"><![CDATA[
+  (MSB)                                                   (LSB)
++-------+-------+-------+-------+-------+-------+-------+-------+
+|byte 0 |byte 1 |byte 2 |byte 3 |byte 4 |byte 5 |byte 6 |byte 7 |
++-------+-------+-------+-------+-------+-------+-------+-------+
+<----------------------------64 bits---------------------------->
+                                           HYPER INTEGER
+                                           UNSIGNED HYPER INTEGER
+]]></artwork>
+      </section>
+      <section anchor="floating-point" numbered="true" removeInRFC="false" toc="include" pn="section-3.6">
+        <name slugifiedName="name-floating-point">浮動小数点数</name>
+        <t indent="0" pn="section-3.6-1">この標準では、浮動小数点データ型「float」（32ビットまたは4バイト）を定義します。使用するエンコーディングは、正規化された単精度浮動小数点数に関するIEEE標準<xref target="ref-3" format="default" sectionFormat="of" derivedContent="3"/>です。次の3つのフィールドが単精度浮動小数点数を記述します。</t>
+        <dl spacing="normal" newline="false" indent="3" pn="section-3.6-2">
+          <dt pn="section-3.6-2.1">S:</dt>
+          <dd pn="section-3.6-2.2">数の符号。値0と1はそれぞれ正と負を表します。1ビットです。</dd>
+          <dt pn="section-3.6-2.3">E:</dt>
+          <dd pn="section-3.6-2.4">数の指数（基数2）。このフィールドには8ビットが割り当てられます。指数には127のバイアスがかかっています。</dd>
+          <dt pn="section-3.6-2.5">F:</dt>
+          <dd pn="section-3.6-2.6">数の仮数の小数部（基数2）。このフィールドには23ビットが割り当てられます。</dd>
+        </dl>
+        <t indent="0" pn="section-3.6-3">したがって、浮動小数点数は次のように表されます。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-3.6-4"><![CDATA[
+(-1)**S * 2**(E-Bias) * 1.F
+]]></artwork>
+        <t indent="0" pn="section-3.6-5">これは次のように宣言します。</t>
+        <sourcecode type="xdr" markers="false" pn="section-3.6-6"><![CDATA[
+float identifier;
+]]></sourcecode>
+        <artwork name="" type="" align="left" alt="" pn="section-3.6-7"><![CDATA[
++-------+-------+-------+-------+
+|byte 0 |byte 1 |byte 2 |byte 3 |              SINGLE-PRECISION
+S|   E   |           F          |         FLOATING-POINT NUMBER
++-------+-------+-------+-------+
+1|<- 8 ->|<-------23 bits------>|
+<------------32 bits------------>
+]]></artwork>
+        <t indent="0" pn="section-3.6-8">数の最上位バイトと最下位バイトが0と3であるのと同様に、単精度浮動小数点数の最上位ビットと最下位ビットは0と31です。S、E、Fの開始ビット（かつ最上位ビット）のオフセットは、それぞれ0、1、9です。これらの数値はビットの数学的な位置を指すものであり、実際の物理的な位置（これは媒体によって異なります）を指すものではないことに注意してください。</t>
+        <t indent="0" pn="section-3.6-9">符号付きゼロ、符号付き無限大（オーバーフロー）、非正規化数（アンダーフロー）のエンコーディングについては、EEEの仕様<xref target="ref-3" format="default" sectionFormat="of" derivedContent="3"/>を参照すべきです。IEEEの仕様によれば、「NaN」（非数）はシステム依存であり、外部で使用すべきではありません。</t>
+      </section>
+      <section anchor="double-precision-floating-point" numbered="true" removeInRFC="false" toc="include" pn="section-3.7">
+        <name slugifiedName="name-double-precision-floating-point">倍精度浮動小数点数</name>
+        <t indent="0" pn="section-3.7-1">この標準では、倍精度浮動小数点データ型「double」（64ビットまたは8バイト）のエンコーディングを定義します。使用するエンコーディングは、正規化された倍精度浮動小数点数に関するIEEE標準<xref target="ref-3" format="default" sectionFormat="of" derivedContent="3"/>です。この標準は、倍精度浮動小数点数を記述する次の3つのフィールドをエンコードします。</t>
+        <dl spacing="normal" newline="false" indent="3" pn="section-3.7-2">
+          <dt pn="section-3.7-2.1">S:</dt>
+          <dd pn="section-3.7-2.2">数の符号。値0と1はそれぞれ正と負を表します。1ビットです。</dd>
+          <dt pn="section-3.7-2.3">E:</dt>
+          <dd pn="section-3.7-2.4">数の指数（基数2）。このフィールドには11ビットが割り当てられます。指数には1023のバイアスがかかっています。</dd>
+          <dt pn="section-3.7-2.5">F:</dt>
+          <dd pn="section-3.7-2.6">数の仮数の小数部（基数2）。このフィールドには52ビットが割り当てられます。</dd>
+        </dl>
+        <t indent="0" pn="section-3.7-3">したがって、浮動小数点数は次のように表されます。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-3.7-4"><![CDATA[
+(-1)**S * 2**(E-Bias) * 1.F
+]]></artwork>
+        <t indent="0" pn="section-3.7-5">これは次のように宣言します。</t>
+        <sourcecode type="xdr" markers="false" pn="section-3.7-6"><![CDATA[
+double identifier;
+]]></sourcecode>
+        <artwork name="" type="" align="left" alt="" pn="section-3.7-7"><![CDATA[
++------+------+------+------+------+------+------+------+
+|byte 0|byte 1|byte 2|byte 3|byte 4|byte 5|byte 6|byte 7|
+S|    E   |                    F                        |
++------+------+------+------+------+------+------+------+
+1|<--11-->|<-----------------52 bits------------------->|
+<-----------------------64 bits------------------------->
+                               DOUBLE-PRECISION FLOATING-POINT
+]]></artwork>
+        <t indent="0" pn="section-3.7-8">数の最上位バイトと最下位バイトが0と3であるのと同様に、倍精度浮動小数点数の最上位ビットと最下位ビットは0と63です。S、E、Fの開始ビット（かつ最上位ビット）のオフセットは、それぞれ0、1、12です。これらの数値はビットの数学的な位置を指すものであり、実際の物理的な位置（これは媒体によって異なります）を指すものではないことに注意してください。</t>
+        <t indent="0" pn="section-3.7-9">符号付きゼロ、符号付き無限大（オーバーフロー）、非正規化数（アンダーフロー）のエンコーディングについては、IEEEの仕様<xref target="ref-3" format="default" sectionFormat="of" derivedContent="3"/>を参照すべきです。IEEEの仕様によれば、「NaN」（非数）はシステム依存であり、外部で使用すべきではありません。</t>
+      </section>
+      <section anchor="fixed-length-opaque-data" numbered="true" removeInRFC="false" toc="include" pn="section-3.8">
+        <name slugifiedName="name-fixed-length-opaque-data">固定長の不透明データ</name>
+        <t indent="0" pn="section-3.8-1">ときには、解釈されない固定長のデータをマシン間で受け渡す必要があります。このデータは「不透明（opaque）」データと呼ばれ、次のように宣言します。</t>
+        <sourcecode type="xdr" markers="false" pn="section-3.8-2"><![CDATA[
+opaque identifier[n];
+]]></sourcecode>
+        <t indent="0" pn="section-3.8-3">ここで定数nは、不透明データを格納するのに必要な（静的な）バイト数です。nが4の倍数でない場合、nバイトの後に、不透明オブジェクトの合計バイト数を4の倍数にするのに十分な（0から3個の）残余のゼロバイトrが続きます。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-3.8-4"><![CDATA[
+    0        1     ...
++--------+--------+...+--------+--------+...+--------+
+| byte 0 | byte 1 |...|byte n-1|    0   |...|    0   |
++--------+--------+...+--------+--------+...+--------+
+|<-----------n bytes---------->|<------r bytes------>|
+|<-----------n+r (where (n+r) mod 4 = 0)------------>|
+                                             FIXED-LENGTH OPAQUE
+]]></artwork>
+      </section>
+      <section anchor="variable-length-opaque-data" numbered="true" removeInRFC="false" toc="include" pn="section-3.9">
+        <name slugifiedName="name-variable-length-opaque-data">可変長の不透明データ</name>
+        <t indent="0" pn="section-3.9-1">この標準では、可変長（カウント付き）の不透明データも規定します。これは、n個の（0からn-1までの番号が付いた）任意のバイトの並びを、符号なし整数としてエンコードした数n（後述）と、それに続く並びのnバイトとして定義したものです。</t>
+        <t indent="0" pn="section-3.9-2">並びのバイトmは常に並びのバイトm+1より前にあり、並びのバイト0は常に並びの長さ（カウント）の後に続きます。nが4の倍数でない場合、nバイトの後に、合計バイト数を4の倍数にするのに十分な（0から3個の）残余のゼロバイトrが続きます。可変長の不透明データは次のように宣言します。</t>
+        <sourcecode type="xdr" markers="false" pn="section-3.9-3"><![CDATA[
+opaque identifier<m>;
+]]></sourcecode>
+        <t indent="0" pn="section-3.9-4">または</t>
+        <sourcecode type="xdr" markers="false" pn="section-3.9-5"><![CDATA[
+opaque identifier<>;
+]]></sourcecode>
+        <t indent="0" pn="section-3.9-6">定数mは、並びに含めることのできるバイト数の上限を表します。2番目の宣言のようにmが指定されていない場合、mは最大長である(2**32) - 1とみなされます。定数mは通常、プロトコル仕様の中で示されます。たとえば、ファイリングプロトコルでは、最大データ転送サイズが8192バイトであることを次のように規定するかもしれません。</t>
+        <sourcecode type="xdr" markers="false" pn="section-3.9-7"><![CDATA[
+opaque filedata<8192>;
+]]></sourcecode>
+        <artwork name="" type="" align="left" alt="" pn="section-3.9-8"><![CDATA[
+   0     1     2     3     4     5   ...
++-----+-----+-----+-----+-----+-----+...+-----+-----+...+-----+
+|        length n       |byte0|byte1|...| n-1 |  0  |...|  0  |
++-----+-----+-----+-----+-----+-----+...+-----+-----+...+-----+
+|<-------4 bytes------->|<------n bytes------>|<---r bytes--->|
+                        |<----n+r (where (n+r) mod 4 = 0)---->|
+                                         VARIABLE-LENGTH OPAQUE
+]]></artwork>
+        <t indent="0" pn="section-3.9-9">仕様に記述された最大値を超える長さをエンコードするのはエラーです。</t>
+      </section>
+      <section anchor="string" numbered="true" removeInRFC="false" toc="include" pn="section-3.10">
+        <name slugifiedName="name-string">文字列</name>
+        <t indent="0" pn="section-3.10-1">この標準では、n個の（0からn-1までの番号が付いた）ASCIIバイトの文字列を、符号なし整数としてエンコードした数n（前述）と、それに続く文字列のnバイトとして定義します。文字列のバイトmは常に文字列のバイトm+1より前にあり、文字列のバイト0は常に文字列の長さの後に続きます。nが4の倍数でない場合、nバイトの後に、合計バイト数を4の倍数にするのに十分な（0から3個の）残余のゼロバイトrが続きます。カウント付きバイト文字列は次のように宣言します。</t>
+        <sourcecode type="xdr" markers="false" pn="section-3.10-2"><![CDATA[
+string object<m>;
+]]></sourcecode>
+        <t indent="0" pn="section-3.10-3">または</t>
+        <sourcecode type="xdr" markers="false" pn="section-3.10-4"><![CDATA[
+string object<>;
+]]></sourcecode>
+        <t indent="0" pn="section-3.10-5">定数mは、文字列に含めることのできるバイト数の上限を表します。2番目の宣言のようにmが指定されていない場合、mは最大長である(2**32) - 1とみなされます。定数mは通常、プロトコル仕様の中で示されます。たとえば、ファイリングプロトコルでは、ファイル名の長さが255バイトまでであることを次のように規定するかもしれません。</t>
+        <sourcecode type="xdr" markers="false" pn="section-3.10-6"><![CDATA[
+string filename<255>;
+]]></sourcecode>
+        <artwork name="" type="" align="left" alt="" pn="section-3.10-7"><![CDATA[
+   0     1     2     3     4     5   ...
++-----+-----+-----+-----+-----+-----+...+-----+-----+...+-----+
+|        length n       |byte0|byte1|...| n-1 |  0  |...|  0  |
++-----+-----+-----+-----+-----+-----+...+-----+-----+...+-----+
+|<-------4 bytes------->|<------n bytes------>|<---r bytes--->|
+                        |<----n+r (where (n+r) mod 4 = 0)---->|
+                                                         STRING
+]]></artwork>
+        <t indent="0" pn="section-3.10-8">仕様に記述された最大値を超える長さをエンコードするのはエラーです。</t>
+      </section>
+      <section anchor="fixed-length-array" numbered="true" removeInRFC="false" toc="include" pn="section-3.11">
+        <name slugifiedName="name-fixed-length-array">固定長配列</name>
+        <t indent="0" pn="section-3.11-1">同種の要素からなる固定長配列の宣言は、次の形式です。</t>
+        <sourcecode type="xdr" markers="false" pn="section-3.11-2"><![CDATA[
+type-name identifier[n];
+]]></sourcecode>
+        <t indent="0" pn="section-3.11-3">0からn-1までの番号が付いた要素の固定長配列は、配列の要素を自然な順序（0からn-1まで）で個別にエンコードすることでエンコードされます。各要素のサイズは4バイトの倍数です。すべての要素は同じ型ですが、要素のサイズは異なることがあります。たとえば、文字列の固定長配列では、すべての要素が「string」型ですが、各要素の長さはさまざまです。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-3.11-4"><![CDATA[
++---+---+---+---+---+---+---+---+...+---+---+---+---+
+|   element 0   |   element 1   |...|  element n-1  |
++---+---+---+---+---+---+---+---+...+---+---+---+---+
+|<--------------------n elements------------------->|
+
+                                      FIXED-LENGTH ARRAY
+]]></artwork>
+      </section>
+      <section anchor="variable-length-array" numbered="true" removeInRFC="false" toc="include" pn="section-3.12">
+        <name slugifiedName="name-variable-length-array">可変長配列</name>
+        <t indent="0" pn="section-3.12-1">カウント付き配列は、同種の要素からなる可変長配列をエンコードする機能を提供します。配列は、要素数n（符号なし整数）と、それに続く配列の各要素のエンコーディング（要素0から始まり要素n-1まで進みます）としてエンコードされます。可変長配列の宣言は次の形式です。</t>
+        <sourcecode type="xdr" markers="false" pn="section-3.12-2"><![CDATA[
+type-name identifier<m>;
+]]></sourcecode>
+        <t indent="0" pn="section-3.12-3">または</t>
+        <sourcecode type="xdr" markers="false" pn="section-3.12-4"><![CDATA[
+type-name identifier<>;
+]]></sourcecode>
+        <t indent="0" pn="section-3.12-5">定数mは、配列の要素数として受け入れ可能な最大値を指定します。2番目の宣言のようにmが指定されていない場合、mは(2**32) - 1とみなされます。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-3.12-6"><![CDATA[
+  0  1  2  3
++--+--+--+--+--+--+--+--+--+--+--+--+...+--+--+--+--+
+|     n     | element 0 | element 1 |...|element n-1|
++--+--+--+--+--+--+--+--+--+--+--+--+...+--+--+--+--+
+|<-4 bytes->|<--------------n elements------------->|
+                                                COUNTED ARRAY
+]]></artwork>
+        <t indent="0" pn="section-3.12-7">仕様に記述された最大値を超えるnの値をエンコードするのはエラーです。</t>
+      </section>
+      <section anchor="structure" numbered="true" removeInRFC="false" toc="include" pn="section-3.13">
+        <name slugifiedName="name-structure">構造体</name>
+        <t indent="0" pn="section-3.13-1">構造体は次のように宣言します。</t>
+        <sourcecode type="xdr" markers="false" pn="section-3.13-2"><![CDATA[
+struct {
+   component-declaration-A;
+   component-declaration-B;
+   ...
+} identifier;
+]]></sourcecode>
+        <t indent="0" pn="section-3.13-3">構造体の構成要素は、構造体内で宣言された順序でエンコードされます。各構成要素のサイズは4バイトの倍数ですが、構成要素ごとにサイズが異なることがあります。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-3.13-4"><![CDATA[
++-------------+-------------+...
+| component A | component B |...                      STRUCTURE
++-------------+-------------+...
+]]></artwork>
+      </section>
+      <section anchor="discriminated-union" numbered="true" removeInRFC="false" toc="include" pn="section-3.14">
+        <name slugifiedName="name-discriminated-union">判別共用体</name>
+        <t indent="0" pn="section-3.14-1">判別共用体は、判別子と、それに続く、判別子の値に応じてあらかじめ定められた型の集合から選択された型とで構成される型です。判別子の型は「int」、「unsigned int」、または「bool」などの列挙型のいずれかです。構成要素の型は共用体の「アーム（arm）」と呼ばれ、その前には、そのエンコーディングを示す判別子の値が置かれます。判別共用体は次のように宣言します。</t>
+        <sourcecode type="xdr" markers="false" pn="section-3.14-2"><![CDATA[
+union switch (discriminant-declaration) {
+case discriminant-value-A:
+   arm-declaration-A;
+case discriminant-value-B:
+   arm-declaration-B;
+...
+default: default-declaration;
+} identifier;
+]]></sourcecode>
+        <t indent="0" pn="section-3.14-3">各「case」キーワードの後には、判別子の正当な値が続きます。defaultアームは省略可能です。defaultアームが指定されていない場合、共用体の有効なエンコーディングは、指定されていない判別子の値をとることができません。示されたアームのサイズは常に4バイトの倍数です。</t>
+        <t indent="0" pn="section-3.14-4">判別共用体は、判別子と、それに続く示されたアームのエンコーディングとしてエンコードされます。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-3.14-5"><![CDATA[
+  0   1   2   3
++---+---+---+---+---+---+---+---+
+|  discriminant |  implied arm  |          DISCRIMINATED UNION
++---+---+---+---+---+---+---+---+
+|<---4 bytes--->|
+]]></artwork>
+      </section>
+      <section anchor="void" numbered="true" removeInRFC="false" toc="include" pn="section-3.15">
+        <name slugifiedName="name-void">void</name>
+        <t indent="0" pn="section-3.15-1">XDRのvoidは0バイトの量です。voidは、入力としてデータを取らない操作や、出力としてデータを返さない操作を記述するのに役立ちます。また、一部のアームはデータを含み、ほかのアームは含まないような共用体でも役立ちます。宣言は単に次のとおりです。</t>
+        <sourcecode type="xdr" markers="false" pn="section-3.15-2"><![CDATA[
+void;
+]]></sourcecode>
+        <t indent="0" pn="section-3.15-3">voidは次のように図示されます。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-3.15-4"><![CDATA[
+  ++
+  ||                                                     VOID
+  ++
+--><-- 0 bytes
+]]></artwork>
+      </section>
+      <section anchor="constant" numbered="true" removeInRFC="false" toc="include" pn="section-3.16">
+        <name slugifiedName="name-constant">定数</name>
+        <t indent="0" pn="section-3.16-1">定数のデータ宣言は次の形式です。</t>
+        <sourcecode type="xdr" markers="false" pn="section-3.16-2"><![CDATA[
+const name-identifier = n;
+]]></sourcecode>
+        <t indent="0" pn="section-3.16-3">「const」は定数のシンボル名を定義するために使用され、データを宣言するものではありません。シンボル定数は、通常の定数を使用できるところならどこでも使用できます。たとえば、次の例は、12に等しいシンボル定数DOZENを定義します。</t>
+        <sourcecode type="xdr" markers="false" pn="section-3.16-4"><![CDATA[
+const DOZEN = 12;
+]]></sourcecode>
+      </section>
+      <section anchor="typedef" numbered="true" removeInRFC="false" toc="include" pn="section-3.17">
+        <name slugifiedName="name-typedef">typedef</name>
+        <t indent="0" pn="section-3.17-1">「typedef」もデータを宣言するものではなく、データの宣言に使う新しい識別子を定義する役割を果たします。構文は次のとおりです。</t>
+        <sourcecode type="xdr" markers="false" pn="section-3.17-2"><![CDATA[
+typedef declaration;
+]]></sourcecode>
+        <t indent="0" pn="section-3.17-3">新しい型名は、実際にはtypedefの宣言部分の変数名です。たとえば、次の例は、「egg」という既存の型を使って「eggbox」という新しい型を定義します。</t>
+        <sourcecode type="xdr" markers="false" pn="section-3.17-4"><![CDATA[
+typedef egg eggbox[DOZEN];
+]]></sourcecode>
+        <t indent="0" pn="section-3.17-5">新しい型名を使って宣言された変数は、新しい型名を変数とみなした場合にtypedefの中でその型名が持つであろう型と同じ型を持ちます。たとえば、次の2つの宣言は、変数「fresheggs」を宣言する点で等価です。</t>
+        <sourcecode type="xdr" markers="false" pn="section-3.17-6"><![CDATA[
+eggbox  fresheggs;
+egg     fresheggs[DOZEN];
+]]></sourcecode>
+        <t indent="0" pn="section-3.17-7">typedefにstruct、enum、unionの定義が含まれる場合、同じ型を定義するのに使用できる別の（推奨される）構文があります。一般に、次の形式のtypedefは、</t>
+        <sourcecode type="xdr" markers="false" pn="section-3.17-8"><![CDATA[
+typedef <<struct, union, or enum definition>> identifier;
+]]></sourcecode>
+        <t indent="0" pn="section-3.17-9">「typedef」の部分を取り除き、識別子を末尾ではなく「struct」、「union」、「enum」キーワードの後に置くことで、代替の形式に変換できます。たとえば、型「bool」を定義する2つの方法は次のとおりです。</t>
+        <sourcecode type="xdr" markers="false" pn="section-3.17-10"><![CDATA[
+typedef enum {    /* typedefを使用 */
+   FALSE = 0,
+   TRUE = 1
+} bool;
+]]></sourcecode>
+        <sourcecode type="xdr" markers="false" pn="section-3.17-11"><![CDATA[
+enum bool {       /* 推奨される代替形式 */
+   FALSE = 0,
+   TRUE = 1
+};
+]]></sourcecode>
+        <t indent="0" pn="section-3.17-12">この構文が推奨される理由は、新しい型の名前を知るために宣言の終わりまで待つ必要がないからです。</t>
+      </section>
+      <section anchor="optional-data" numbered="true" removeInRFC="false" toc="include" pn="section-3.18">
+        <name slugifiedName="name-optional-data">オプショナルデータ</name>
+        <t indent="0" pn="section-3.18-1">オプショナルデータ（optional-data）は共用体の一種ですが、非常に頻繁に現れるため、それを宣言するための独自の特別な構文を与えています。これは次のように宣言します。</t>
+        <sourcecode type="xdr" markers="false" pn="section-3.18-2"><![CDATA[
+type-name *identifier;
+]]></sourcecode>
+        <t indent="0" pn="section-3.18-3">これは次の共用体と等価です。</t>
+        <sourcecode type="xdr" markers="false" pn="section-3.18-4"><![CDATA[
+union switch (bool opted) {
+case TRUE:
+   type-name element;
+case FALSE:
+   void;
+} identifier;
+]]></sourcecode>
+        <t indent="0" pn="section-3.18-5">ブール値「opted」は配列の長さと解釈できるので、これは次の可変長配列の宣言とも等価です。</t>
+        <sourcecode type="xdr" markers="false" pn="section-3.18-6"><![CDATA[
+type-name identifier<1>;
+]]></sourcecode>
+        <t indent="0" pn="section-3.18-7">オプショナルデータはそれ自体はそれほど興味深いものではありませんが、連結リストや木などの再帰的なデータ構造を記述するのに非常に役立ちます。たとえば、次の例は、任意の長さの文字列のリストをエンコードする型「stringlist」を定義します。</t>
+        <sourcecode type="xdr" markers="false" pn="section-3.18-8"><![CDATA[
+struct *stringlist {
+   string item<>;
+   stringlist next;
+};
+]]></sourcecode>
+        <t indent="0" pn="section-3.18-9">これは、次の共用体として等価に宣言することもできました。</t>
+        <sourcecode type="xdr" markers="false" pn="section-3.18-10"><![CDATA[
+union stringlist switch (bool opted) {
+case TRUE:
+   struct {
+      string item<>;
+      stringlist next;
+   } element;
+case FALSE:
+   void;
+};
+]]></sourcecode>
+        <t indent="0" pn="section-3.18-11">あるいは、可変長配列として宣言することもできました。</t>
+        <sourcecode type="xdr" markers="false" pn="section-3.18-12"><![CDATA[
+struct stringlist<1> {
+   string item<>;
+   stringlist next;
+};
+]]></sourcecode>
+        <t indent="0" pn="section-3.18-13">これらの宣言はどちらもstringlist型の意図をわかりにくくするので、そのどちらよりもオプショナルデータの宣言のほうが推奨されます。オプショナルデータ型は、PascalやCなどの高水準言語でポインターを使って再帰的なデータ構造を表現する方法とも密接に対応しています。実際、その構文はC言語のポインターの構文と同じです。</t>
+      </section>
+      <section anchor="areas-for-future-enhancement" numbered="true" removeInRFC="false" toc="include" pn="section-3.19">
+        <name slugifiedName="name-areas-for-future-enhancement">将来の拡張の余地</name>
+        <t indent="0" pn="section-3.19-1">XDR標準はバイトに基づいているため、ビットフィールドとビットマップの表現を欠いています。パック（または2進化）10進数もありません。</t>
+        <t indent="0" pn="section-3.19-2">XDR標準の意図は、これまでに人々がマシンからマシンへ送ってきた、あるいは今後送りたいと思うであろうあらゆる種類のデータを記述することではありませんでした。むしろ、XDR標準はPascalやCなどの高水準言語で最もよく使われるデータ型だけを記述しており、これらの言語で書かれたアプリケーションが何らかの媒体を介して容易に通信できるようにしています。</t>
+        <t indent="0" pn="section-3.19-3">XDRを拡張して、TCPなど、既存のほとんどあらゆるプロトコルを記述できるようにすることも考えられます。そのために最低限必要なのは、異なるブロックサイズとバイトオーダーのサポートです。そうすれば、ここで論じたXDRは、より大きなXDRファミリーの中の、4バイトでビッグエンディアンのメンバーとみなせるでしょう。</t>
+      </section>
+    </section>
+    <section anchor="discussion" numbered="true" removeInRFC="false" toc="include" pn="section-4">
+      <name slugifiedName="name-discussion">議論</name>
+      <t indent="0" pn="section-4-1">(1) なぜデータの記述に言語を使うのですか？図の何がいけないのですか？</t>
+      <t indent="0" pn="section-4-2">XDRのようなデータ記述言語を使うことには、図を使う場合と比べて多くの利点があります。言語は図よりも形式的であり、データの記述のあいまいさが少なくなります。また、言語のほうが理解しやすく、ビットエンコーディングの低レベルの詳細ではなくほかの問題について考えることができます。さらに、XDRの型とCやPascalなどの高水準言語の型の間には密接な類似関係があります。これによって、XDRのエンコードモジュールとデコードモジュールの実装が容易になります。最後に、言語仕様そのものはASCII文字列であり、マシンからマシンへ渡して、その場でデータを解釈させることができます。</t>
+      <t indent="0" pn="section-4-3">(2) なぜXDRの単位にはバイトオーダーが1つしかないのですか？</t>
+      <t indent="0" pn="section-4-4">2つのバイトオーダーをサポートするには、データがどちらのバイトオーダーでエンコードされているかを判断するための上位レベルのプロトコルが必要です。XDRはプロトコルではないので、これはできません。しかし、これには利点もあります。たとえばXDR形式のデータを磁気テープに書き込んでも、バイトオーダーを判断するための上位レベルのプロトコルが不要なので、どのマシンでもそれを解釈できることです。</t>
+      <t indent="0" pn="section-4-5">(3) なぜXDRのバイトオーダーはリトルエンディアンではなくビッグエンディアンなのですか？これは、一方の形式からもう一方の形式へ変換しなければならないVAX(r)などのリトルエンディアンのマシンにとって不公平ではありませんか？</t>
+      <t indent="0" pn="section-4-6">はい、不公平です。しかし、バイトオーダーを1つしか持たないということは、誰かに対して不公平にならざるを得ないということです。Motorola 68000*やIBM 370*など、多くのアーキテクチャーがビッグエンディアンのバイトオーダーをサポートしています。</t>
+      <t indent="0" pn="section-4-7">(4) なぜXDRの単位は4バイト幅なのですか？</t>
+      <t indent="0" pn="section-4-8">XDRの単位サイズの選択にはトレードオフがあります。2のような小さいサイズを選ぶと、エンコードされたデータは小さくなりますが、そうした境界にアラインされないマシンではアラインメントの問題が生じます。8のような大きいサイズでは、事実上すべてのマシンでデータがアラインされますが、エンコードされたデータが大きくなりすぎます。私たちは妥協案として4を選びました。4は、8バイト境界にアラインされるCray*のような珍しいマシンを除き、ほとんどのアーキテクチャーを効率的にサポートするのに十分な大きさです。また4は、エンコードされたデータを妥当なサイズに抑えるのに十分な小ささでもあります。</t>
+      <t indent="0" pn="section-4-9">(5) なぜ可変長データをゼロでパディングしなければならないのですか？</t>
+      <t indent="0" pn="section-4-10">エンコードされたデータを意味のある形で比較したりチェックサムを計算したりできるように、同じデータがすべてのマシンで同じものにエンコードされることが望ましいからです。パディングのバイトをゼロにすることを強制すれば、これが保証されます。</t>
+      <t indent="0" pn="section-4-11">(6) なぜ明示的なデータ型付けがないのですか？</t>
+      <t indent="0" pn="section-4-12">データ型付けは、それがもたらし得る小さな利点に比べてコストが比較的高くつきます。コストの1つは、挿入される型フィールドによるデータの膨張です。もう1つは、これらの型フィールドを解釈し、それに応じて動作するための追加のコストです。また、ほとんどのプロトコルは、どの型を期待するかをすでに知っているので、データ型付けは冗長な情報を提供するにすぎません。しかし、XDRを使ってデータ型付けの利点を得ることもできます。1つの方法は、2つのものをエンコードすることです。まず、エンコードされたデータのXDRデータ記述である文字列を、次にエンコードされたデータ自体をエンコードします。もう1つの方法は、XDRのすべての型に値を割り当て、その値を判別子として取り、各値について対応するデータ型を記述する汎用の型を定義することです。</t>
+    </section>
+    <section anchor="the-xdr-language-specification" numbered="true" removeInRFC="false" toc="include" pn="section-5">
+      <name slugifiedName="name-the-xdr-language-specification">XDR言語仕様</name>
+      <section anchor="notational-conventions" numbered="true" removeInRFC="false" toc="include" pn="section-5.1">
+        <name slugifiedName="name-notational-conventions">表記上の規則</name>
+        <t indent="0" pn="section-5.1-1">この仕様では、XDR言語を記述するために拡張Back-Naur Form記法を使用します。以下に、この記法の簡単な説明を示します。</t>
+        <ol spacing="compact" type="(%d)" indent="adaptive" start="1" pn="section-5.1-2">
+          <li pn="section-5.1-2.1" derivedCounter="(1)">文字'|'、'('、')'、'['、']'、'&quot;'、'*'は特殊文字です。</li>
+          <li pn="section-5.1-2.2" derivedCounter="(2)">終端記号は、二重引用符で囲まれた任意の文字からなる文字列です。</li>
+          <li pn="section-5.1-2.3" derivedCounter="(3)">非終端記号は、特殊文字以外の文字からなる文字列です。</li>
+          <li pn="section-5.1-2.4" derivedCounter="(4)">選択肢となる項目は縦棒（&quot;|&quot;）で区切ります。</li>
+          <li pn="section-5.1-2.5" derivedCounter="(5)">省略可能な項目は角括弧で囲みます。</li>
+          <li pn="section-5.1-2.6" derivedCounter="(6)">項目は丸括弧で囲むことでグループ化します。</li>
+          <li pn="section-5.1-2.7" derivedCounter="(7)">項目の後に続く'*'は、その項目が0回以上出現することを意味します。</li>
+        </ol>
+        <t indent="0" pn="section-5.1-3">たとえば、次のパターンを考えます。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-5.1-4"><![CDATA[
+"a " "very" (", " "very")* [" cold " "and "]  " rainy "
+("day" | "night")
+]]></artwork>
+        <t indent="0" pn="section-5.1-5">このパターンにマッチする文字列は無数にあります。そのうちのいくつかを次に示します。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-5.1-6"><![CDATA[
+"a very rainy day"
+"a very, very rainy day"
+"a very cold and  rainy day"
+"a very, very, very cold and  rainy night"
+]]></artwork>
+      </section>
+      <section anchor="lexical-notes" numbered="true" removeInRFC="false" toc="include" pn="section-5.2">
+        <name slugifiedName="name-lexical-notes">字句に関する注記</name>
+        <ol spacing="compact" type="(%d)" indent="adaptive" start="1" pn="section-5.2-1">
+          <li pn="section-5.2-1.1" derivedCounter="(1)">コメントは'/*'で始まり、'*/'で終わります。</li>
+          <li pn="section-5.2-1.2" derivedCounter="(2)">空白は項目を区切る役割を果たし、それ以外の場合は無視されます。</li>
+          <li pn="section-5.2-1.3" derivedCounter="(3)">識別子は、文字と、それに続く省略可能な文字、数字、アンダーバー（'_'）の並びです。識別子の大文字と小文字の違いは無視されません。</li>
+          <li pn="section-5.2-1.4" derivedCounter="(4)">定数は1つ以上の10進数字の並びであり、前にマイナス記号（'-'）を置くこともできます。</li>
+        </ol>
+      </section>
+      <section anchor="syntax-information" numbered="true" removeInRFC="false" toc="include" pn="section-5.3">
+        <name slugifiedName="name-syntax-information">構文情報</name>
+        <sourcecode type="" markers="false" pn="section-5.3-1"><![CDATA[
+declaration:
+     type-specifier identifier
+   | type-specifier identifier "[" value "]"
+   | type-specifier identifier "<" [ value ] ">"
+   | "opaque" identifier "[" value "]"
+   | "opaque" identifier "<" [ value ] ">"
+   | "string" identifier "<" [ value ] ">"
+   | type-specifier "*" identifier
+   | "void"
+
+value:
+     constant
+   | identifier
+
+type-specifier:
+     [ "unsigned" ] "int"
+   | [ "unsigned" ] "hyper"
+   | "float"
+   | "double"
+   | "bool"
+   | enum-type-spec
+   | struct-type-spec
+   | union-type-spec
+   | identifier
+
+enum-type-spec:
+   "enum" enum-body
+
+enum-body:
+   "{"
+      ( identifier "=" value )
+      ( "," identifier "=" value )*
+   "}"
+
+struct-type-spec:
+   "struct" struct-body
+
+struct-body:
+   "{"
+      ( declaration ";" )
+      ( declaration ";" )*
+   "}"
+
+union-type-spec:
+   "union" union-body
+
+union-body:
+   "switch" "(" declaration ")" "{"
+      ( "case" value ":" declaration ";" )
+      ( "case" value ":" declaration ";" )*
+      [ "default" ":" declaration ";" ]
+   "}"
+
+constant-def:
+   "const" identifier "=" constant ";"
+
+type-def:
+     "typedef" declaration ";"
+   | "enum" identifier enum-body ";"
+   | "struct" identifier struct-body ";"
+   | "union" identifier union-body ";"
+
+definition:
+     type-def
+   | constant-def
+
+specification:
+     definition *
+]]></sourcecode>
+      </section>
+      <section anchor="syntax-notes" numbered="true" removeInRFC="false" toc="include" pn="section-5.4">
+        <name slugifiedName="name-syntax-notes">構文に関する注記</name>
+        <t indent="0" pn="section-5.4-1">(1) 次のものはキーワードであり、識別子として使用できません：「bool」、「case」、「const」、「default」、「double」、「enum」、「float」、「hyper」、「opaque」、「string」、「struct」、「switch」、「typedef」、「union」、「unsigned」、「void」。</t>
+        <t indent="0" pn="section-5.4-2">(2) 配列のサイズ指定には、符号なし定数だけを使用できます。識別子を使用する場合、その識別子は事前に「const」定義で符号なし定数として宣言されていなければなりません。</t>
+        <t indent="0" pn="section-5.4-3">(3) 仕様のスコープ内の定数識別子と型識別子は同じ名前空間にあり、このスコープ内で一意に宣言されなければなりません。</t>
+        <t indent="0" pn="section-5.4-4">(4) 同様に、変数名はstructとunionの宣言のスコープ内で一意でなければなりません。入れ子になったstructとunionの宣言は、新しいスコープを作ります。</t>
+        <t indent="0" pn="section-5.4-5">(5) 共用体の判別子は、整数として評価される型でなければなりません。つまり、「int」、「unsigned int」、「bool」、列挙型、またはこれらのいずれかとして評価されるtypedefで定義された型が正当です。また、case値は判別子の正当な値のいずれかでなければなりません。最後に、1つの共用体宣言のスコープ内で、同じcase値を複数回指定することはできません。</t>
+      </section>
+    </section>
+    <section anchor="an-example-of-an-xdr-data-description" numbered="true" removeInRFC="false" toc="include" pn="section-6">
+      <name slugifiedName="name-an-example-of-an-xdr-data-description">XDRデータ記述の例</name>
+      <t indent="0" pn="section-6-1">以下は、「file」と呼ばれるものの短いXDRデータ記述です。これは、マシンからマシンへファイルを転送するのに使われるかもしれません。</t>
+      <sourcecode type="xdr" markers="false" pn="section-6-2"><![CDATA[
+const MAXUSERNAME = 32;     /* ユーザー名の最大長 */
+const MAXFILELEN = 65535;   /* ファイルの最大長   */
+const MAXNAMELEN = 255;     /* ファイル名の最大長 */
+]]></sourcecode>
+      <sourcecode type="xdr" markers="false" pn="section-6-3"><![CDATA[
+/*
+ * ファイルの種類：
+ */
+enum filekind {
+   TEXT = 0,       /* ASCIIデータ  */
+   DATA = 1,       /* 生データ     */
+   EXEC = 2        /* 実行可能形式 */
+};
+]]></sourcecode>
+      <sourcecode type="xdr" markers="false" pn="section-6-4"><![CDATA[
+/*
+ * ファイルの種類ごとのファイル情報：
+ */
+union filetype switch (filekind kind) {
+case TEXT:
+   void;                           /* 追加情報なし               */
+case DATA:
+   string creator<MAXNAMELEN>;     /* データの作成者             */
+case EXEC:
+   string interpretor<MAXNAMELEN>; /* プログラムインタープリター */
+};
+]]></sourcecode>
+      <sourcecode type="xdr" markers="false" pn="section-6-5"><![CDATA[
+/*
+ * 完全なファイル：
+ */
+struct file {
+   string filename<MAXNAMELEN>; /* ファイル名           */
+   filetype type;               /* ファイルに関する情報 */
+   string owner<MAXUSERNAME>;   /* ファイルの所有者     */
+   opaque data<MAXFILELEN>;     /* ファイルデータ       */
+};
+]]></sourcecode>
+      <t indent="0" pn="section-6-6">ここで、「john」という名前のユーザーが、データ「(quit)」だけを含むLispプログラム「sillyprog」を保存したいとします。このファイルは次のようにエンコードされます。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-6-7"><![CDATA[
+OFFSET  HEX BYTES       ASCII    COMMENTS
+------  ---------       -----    --------
+ 0      00 00 00 09     ....     -- length of filename = 9
+ 4      73 69 6c 6c     sill     -- filename characters
+ 8      79 70 72 6f     ypro     -- ... and more characters ...
+12      67 00 00 00     g...     -- ... and 3 zero-bytes of fill
+16      00 00 00 02     ....     -- filekind is EXEC = 2
+20      00 00 00 04     ....     -- length of interpretor = 4
+24      6c 69 73 70     lisp     -- interpretor characters
+28      00 00 00 04     ....     -- length of owner = 4
+32      6a 6f 68 6e     john     -- owner characters
+36      00 00 00 06     ....     -- length of file data = 6
+40      28 71 75 69     (qui     -- file data bytes ...
+44      74 29 00 00     t)..     -- ... and 2 zero-bytes of fill
+]]></artwork>
+    </section>
+  </middle>
+  <back>
+    <references anchor="references" pn="section-7">
+      <name slugifiedName="name-references">参考文献</name>
+      <reference anchor="ref-1" quoteTitle="true" derivedAnchor="1">
+        <front>
+          <title>The C Programming Language</title>
+          <author fullname="Brian W. Kernighan" initials="B. W." surname="Kernighan"/>
+          <author fullname="Dennis M. Ritchie" initials="D. M." surname="Ritchie"/>
+          <date year="1978"/>
+        </front>
+        <refcontent>Bell Laboratories, Murray Hill, New Jersey</refcontent>
+      </reference>
+      <reference anchor="ref-2" quoteTitle="true" derivedAnchor="2">
+        <front>
+          <title>On Holy Wars and a Plea for Peace</title>
+          <author fullname="Danny Cohen" initials="D." surname="Cohen"/>
+          <date year="1981" month="October"/>
+        </front>
+        <refcontent>IEEE Computer</refcontent>
+      </reference>
+      <reference anchor="ref-3" quoteTitle="true" derivedAnchor="3">
+        <front>
+          <title>IEEE Standard for Binary Floating-Point Arithmetic</title>
+          <author>
+            <organization showOnFrontPage="true">Institute of Electrical and Electronics Engineers</organization>
+          </author>
+          <date year="1985" month="August"/>
+        </front>
+        <refcontent>ANSI/IEEE Standard 754-1985</refcontent>
+      </reference>
+      <reference anchor="ref-4" quoteTitle="true" derivedAnchor="4">
+        <front>
+          <title>Courier: The Remote Procedure Call Protocol</title>
+          <author>
+            <organization showOnFrontPage="true">XEROX Corporation</organization>
+          </author>
+          <date year="1981" month="December"/>
+        </front>
+        <refcontent>XSIS 038112</refcontent>
+      </reference>
+    </references>
+    <section anchor="trademarks-and-owners" numbered="true" removeInRFC="false" toc="include" pn="section-8">
+      <name slugifiedName="name-trademarks-and-owners">商標と所有者</name>
+      <artwork name="" type="" align="left" alt="" pn="section-8-1"><![CDATA[
+SUN WORKSTATION  Sun Microsystems, Inc.
+VAX              Digital Equipment Corporation
+IBM-PC           International Business Machines Corporation
+Cray             Cray Research
+NFS              Sun Microsystems, Inc.
+Ethernet         Xerox Corporation.
+Motorola 68000   Motorola, Inc.
+IBM 370          International Business Machines Corporation
+]]></artwork>
+    </section>
+  </back>
+</rfc>

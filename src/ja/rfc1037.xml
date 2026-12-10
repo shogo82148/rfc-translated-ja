@@ -1,0 +1,1692 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" number="1037" symRefs="true" tocDepth="3" tocInclude="true" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc1037" rel="alternate"/>
+  <front>
+    <title>NFILE - ファイルアクセスプロトコル</title>
+    <seriesInfo name="RFC" value="1037" stream="IETF"/>
+    <author fullname="B. Greenberg" initials="B." surname="Greenberg">
+      <address/>
+    </author>
+    <author fullname="S. Keene" initials="S." surname="Keene">
+      <address/>
+    </author>
+    <date year="1987" month="December"/>
+    <abstract pn="section-abstract">
+    </abstract>
+    <boilerplate>
+      <section anchor="status-of-memo" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.1">
+        <name slugifiedName="name-status-of-this-memo">このメモのステータス</name>
+        <t indent="0" pn="section-boilerplate.1-1">この文書には、NFILEファイルアクセスプロトコルと、その下位レベルのプロトコルであるトークンリストトランスポート層（Token List Transport Layer）およびマーク付きバイトストリーム（Byte Stream with Mark）の仕様が含まれています。この仕様の目的は、ここで述べるアイデアについての議論を促し、将来のファイルプロトコルの設計者がこれらのアイデアを活用するよう奨励することです。副次的な目的は、NFILEを実装することで恩恵を受けるかもしれないサイトがこの仕様を利用できるようにすることです。この文書の配布は無制限です。</t>
+      </section>
+    </boilerplate>
+  </front>
+  <middle>
+    <section anchor="introduction" numbered="true" removeInRFC="false" toc="include" pn="section-1">
+      <name slugifiedName="name-introduction">はじめに</name>
+      <t indent="0" pn="section-1-1">NFILEは「New File Protocol」（新しいファイルプロトコル）の略です。NFILEはもともと、QFILEという名前の古いプロトコルの置き換えとして、QFILEの堅牢性の問題を解決することを目的に設計されました。そのため「New File Protocol」という名前が付いています。</t>
+      <t indent="0" pn="section-1-2">NFILEは、SymbolicsでBernard S. Greenbergが設計し、実装しました。Mike McMahonは、特にマーク付きバイトストリーム層とトークンリストトランスポート層の設計と実装において重要な貢献をしました。NFILEは1985年以来、Symbolicsのコンピューター間のファイルアクセスに問題なく使われています。UNIXホスト向けのNFILEサーバーも書かれています。NFILEは、Symbolicsのネイティブなファイルシステムだけでなく、あらゆる種類のファイルシステムで使われることを意図しています。</t>
+      <t indent="0" pn="section-1-3">NFILEは、リモートシステム上のファイルとディレクトリーに対する多数の操作をサポートするファイルアクセスプロトコルです。その操作には次のものが含まれます。</t>
+      <ul spacing="normal" bare="false" empty="false" indent="3" pn="section-1-4">
+        <li pn="section-1-4.1">ファイル全体の読み取りと書き込み</li>
+        <li pn="section-1-4.2">ファイルの選択した部分の読み取りと書き込み</li>
+        <li pn="section-1-4.3">ファイルの削除と名前の変更</li>
+        <li pn="section-1-4.4">リンクの作成</li>
+        <li pn="section-1-4.5">ディレクトリーの一覧表示、作成、抹消</li>
+        <li pn="section-1-4.6">ファイルのプロパティーの一覧表示と変更</li>
+        <li pn="section-1-4.7">リモートホスト上のアクセス能力の有効化と無効化</li>
+      </ul>
+      <t indent="0" pn="section-1-5">NFILEは、バイナリーファイルまたは文字ファイルのファイル転送をサポートします。</t>
+      <t indent="0" pn="section-1-6">NFILEサーバーは、コマンドの実行中に発生したあらゆるエラーについての情報を提供します。さらに、NFILEには、ユーザー側での中断を処理するための堅牢な仕組みがあります。</t>
+      <t indent="0" pn="section-1-7">この仕様は、NFILEのユーザーバージョン2とサーバーバージョン2を定義します。私たちはNFILEを不変のプロトコルとしてではなく、このRequest for Commentsの過程を通じて追加の要件が見つかれば発展し続けうるプロトコルとして考えています。NFILEの設計には、さまざまな有用な拡張の余地があります。私たちが検討している拡張のいくつかは、この文書の後のほうで説明します。セクション13「将来の拡張の可能性」を参照してください。</t>
+    </section>
+    <section anchor="nfile-protocol-layering" numbered="true" removeInRFC="false" toc="include" pn="section-2">
+      <name slugifiedName="name-nfile-protocol-layering">NFILEプロトコルの階層化</name>
+      <t indent="0" pn="section-2-1">NFILEは階層化されたファイルプロトコルです。層は次のとおりです。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-2-2"><![CDATA[
++-----------------------------------------------+
+|client program or user interface               |
++-----------------------------------------------+
+|NFILE                                          |
++-----------------------------------------------+
+|Token List Transport Layer                     |
++-----------------------------------------------+
+|Byte Stream with Mark                          |
++-----------------------------------------------+
+|reliable host-host byte transmission protocol  |
++-----------------------------------------------+
+]]></artwork>
+      <t indent="0" pn="section-2-3">マーク付きバイトストリームは、プログラムが割り込まれた場合に帯域外の信号を送信できることを保証する単純なプロトコルです。マーク付きバイトストリームは、既存のバイトストリームプロトコルの上に重ねることを想定しています。NFILEの設計の重要な目標は、NFILEを任意のバイトストリームの上に構築できることでした。現在はTCPとChaosnetの上に実装されています。セクション12「マーク付きバイトストリーム」を参照してください。</t>
+      <t indent="0" pn="section-2-4">トークンリストトランスポート層は、リストのような単純な構造化データの送信を容易にするプロトコルです。セクション11「トークンリストトランスポート層」を参照してください。</t>
+      <t indent="0" pn="section-2-5">NFILEのコマンドとコマンド応答は「トークンリスト」で送信します。セクション8「NFILEのコマンド」を参照してください。</t>
+      <t indent="0" pn="section-2-6">この仕様には、このプロトコルに対するクライアントプログラムやユーザーインターフェイスは含まれていません。Symbolicsの実装では、リモートホストがNFILEをサポートしていることがわかっている場合、通常のファイル操作が透過的にNFILEを呼び出します。NFILEに対するもう1つのインターフェイスとして考えられるのは、ユーザーからの明示的な要求に応じてNFILEコマンドを発行する専用のクライアントプログラムを介するものです。</t>
+    </section>
+    <section anchor="overview-of-an-nfile-session" numbered="true" removeInRFC="false" toc="include" pn="section-3">
+      <name slugifiedName="name-overview-of-an-nfile-session">NFILEセッションの概要</name>
+      <t indent="0" pn="section-3-1">NFILEセッションは、2つのホスト間の対話です。NFILEセッションを開始するホストを「ユーザー側」と呼び、もう一方のホストを「サーバー側」と呼びます。ユーザー側がすべてのNFILEコマンドを送信します。サーバーは各コマンドを受信して処理し、コマンドの成功または失敗を示してそれに応答します。</t>
+      <t indent="0" pn="section-3-2">ユーザー側は、各コマンドを識別する「トランザクション識別子」を使って、送信したコマンドと受信したコマンド応答を追跡します。ユーザー側は各コマンドに対してトランザクション識別子（この対話の中で一意でなければなりません）を生成し、コマンドとともにそのトランザクション識別子をサーバーに送信します。NFILEサーバーの各応答には、その応答が関連付けられているコマンドのトランザクション識別子が含まれます。サーバーは、ユーザーがコマンドを出したのと同じ順序でコマンドに応答する必要はありません。</t>
+      <t indent="0" pn="section-3-3">ユーザー側は、「制御コネクション」と呼ばれる双方向のネットワークコネクションを介してNFILEコマンドを送信します。サーバーは、同じ制御コネクション上でコマンド応答を送信します。NFILEセッションを統括する制御コネクションは、セッションの開始時に確立されます。制御コネクションが切断されると、NFILEセッションは終了します。</t>
+      <t indent="0" pn="section-3-4">NFILEのコマンドと応答は制御コネクション上で送信されるのに対し、ファイルのデータは「データチャネル」を介して転送されます。「入力データチャネル」はサーバーからユーザーへデータを転送します。「出力データチャネル」はユーザーからサーバーへデータを転送します。各入力データチャネルは1つの出力データチャネルと関連付けられており、この2つのチャネルを合わせて「データコネクション」を構成します。</t>
+      <t indent="0" pn="section-3-5">多くの場合、ある時点で複数のNFILEの活動が同時に進行しています。たとえば、複数のファイルが同時にオープンされてデータを転送していたり、1つ以上のコマンドが同時に処理中であったり、サーバーがディレクトリーの一覧を送信しながら同時に後続のコマンドを処理していたりします。これは、ユーザー側が複数のプロセスを持ち、複数のプロセスが1つのNFILEサーバーを共有する実装で起こります。</t>
+    </section>
+    <section anchor="nfile-control-and-data-connections" numbered="true" removeInRFC="false" toc="include" pn="section-4">
+      <name slugifiedName="name-nfile-control-and-data-connections">NFILEの制御コネクションとデータコネクション</name>
+      <t indent="0" pn="section-4-1">ユーザーとサーバーは、1つの制御コネクションと一連のデータコネクションを介して通信します。データコネクションは、NFILEコマンドによって確立され、解除されます。ユーザー側は、制御コネクションを介してNFILEコマンドをサーバーに送信します。サーバーは、ユーザーのすべてのコマンドに対して、この制御コネクションを介して応答します。実際のファイルのデータは、データコネクションを介して送信されます。</t>
+      <t indent="0" pn="section-4-2">ユーザーによる中断は、制御コネクションとデータコネクション上の通常のデータの流れを乱すことがあります。あらゆるファイルプロトコルにおいて重要な側面は、ユーザーによる中断をどのように処理するかです。NFILEは、影響を受けた制御コネクションまたはデータチャネルを、未知の安全でない状態から既知の状態に戻すために、再同期手順を使います。再同期の後、その制御コネクションまたはデータチャネルは再利用できます。セクション9「NFILEの再同期手順」を参照してください。</t>
+      <t indent="0" pn="section-4-3">制御コネクション</t>
+      <t indent="0" pn="section-4-4">NFILEセッションは、NFILEユーザープログラムがリモートホストに接続し、ネットワークコネクションを確立したときに始まります。この最初のコネクションが、その対話の制御コネクションです。下位のプロトコルとしてTCPを使う場合は、NFILEのウェルノウンポートである59番に接続します。Chaosを使う場合は、コンタクト名「NFILE」を使います。</t>
+      <t indent="0" pn="section-4-5">制御コネクションは、ユーザーがコマンドを送信し、サーバーがコマンド応答を送信するための手段です。NFILEの制御コネクション上では、次の種類の通信が行われます。</t>
+      <ul spacing="normal" bare="false" empty="false" indent="3" pn="section-4-6">
+        <li pn="section-4-6.1">ユーザー側がNFILEコマンドを送信します。</li>
+        <li pn="section-4-6.2">サーバーがコマンド応答を送信します。</li>
+        <li pn="section-4-6.3">サーバーが「通知」と「非同期エラー」を送信します。セクション10「NFILEのエラーと通知」を参照してください。</li>
+        <li pn="section-4-6.4">再同期の間（特殊な状況）は、ユーザーとサーバーのどちらかがマークを送信します。</li>
+      </ul>
+      <t indent="0" pn="section-4-7">NFILEの制御コネクション上を流れるすべてのコマンド、コマンド応答、その他のデータは、「トップレベルトークンリスト」の形式で送信されます。制御コネクションは、「単独トークン（loose token）」、つまりトークンリストに含まれていないトークンを受信することは決してないものとしています。</t>
+      <t indent="0" pn="section-4-8">データコネクション</t>
+      <t indent="0" pn="section-4-9">データコネクションは、ユーザーの要求に応じて、DATA-CONNECTIONとUNDATA-CONNECTIONという2つのNFILEコマンドによって確立され、破棄されます。各データコネクションは特定の制御コネクションと関連付けられます。その制御コネクションは、そのデータコネクションを確立させたのと同じ制御コネクションです。</t>
+      <t indent="0" pn="section-4-10">各データコネクションは、2つの「データチャネル」で構成されます。各データチャネルは、一方向にデータを送信できます。「入力チャネル」という用語は、サーバーからユーザー側へデータを送信するデータチャネルを指し、「出力チャネル」は、ユーザーからサーバー側へデータを送信するデータチャネルを指します。NFILEの文書全体を通じて、「入力チャネル」と「出力チャネル」という用語はユーザー側の視点から見たものです。1つのデータチャネルは、データ転送に何度も続けて使えます。</t>
+      <t indent="0" pn="section-4-11">データチャネル上で転送されるデータの形式は、「トークンリストデータストリーム」として定義されています。セクション11.3「トークンリストデータストリーム」を参照してください。データの終わりに達すると、キーワードトークンEOFを送信します。非同期エラー記述のように、データチャネル上でトークンリストを送信することもあります。</t>
+    </section>
+    <section anchor="nfile-file-opening-modes" numbered="true" removeInRFC="false" toc="include" pn="section-5">
+      <name slugifiedName="name-nfile-file-opening-modes">NFILEのファイルオープンモード</name>
+      <t indent="0" pn="section-5-1">NFILEのOPENコマンドは、サーバーホストにおいて、読み取り、書き込み、または「ダイレクトアクセス」のためにファイルをオープンします。これは一般に、ホストのファイルシステムにファイルへのアクセスを求め、その後のファイルへの高速なアクセスのためにファイル番号やポインターなどの値を得ることを意味します。これを「オープニング（opening）」と呼びます。「オープニング」という用語は、Symbolicsの用語ではファイルストリーム、TOPS-20の用語ではJFN、UNIXの用語ではファイル記述子に相当します。オープニングは通常、読み書きしたバイト数などの管理情報を保持します。</t>
+      <t indent="0" pn="section-5-2">NFILEは、「データストリームモード」と「ダイレクトアクセスモード」という2つのファイルデータ転送方法をサポートします。各オープニングには1つのモードが関連付けられます。NFILEの対話は複数のオープニングを持つことができ、したがって両方のモードを使えることに注意してください。</t>
+      <t indent="0" pn="section-5-3">データストリームモード：</t>
+      <t indent="0" pn="section-5-4">ファイル転送のデータストリームモードは、NFILEのOPENコマンドのデフォルトのモードです。データストリームモードは、ユーザーからサーバーへ、またはサーバーからユーザーへファイル全体を転送する場合に適しています。データストリームモードは、ダイレクトアクセスモードよりも頻繁に使われます。</t>
+      <t indent="0" pn="section-5-5">OPENコマンドには「ハンドル」引数が含まれます。これは、データの転送に使うデータチャネルを識別します。このハンドルは、後続のコマンドでこの特定のオープニングを参照するために使います。OPENコマンドでデータストリームオープニングを要求すると、ファイルがオープンされ、すぐにデータが流れ始めます。</t>
+      <t indent="0" pn="section-5-6">送信側は、指定されたファイルの内容全体を、指定されたデータチャネルを介して、ネットワークが許す限りの速さで送信します。送信側はファイルの終わりに達すると、ファイルの終わりを示す特別な制御トークンを送信します。受信側は、途切れのないバイトのストリームがデータチャネルの自分の側にすぐに現れることを期待します。</t>
+      <t indent="0" pn="section-5-7">ユーザーは、データストリームの転送を終了するためにCLOSEコマンドを出します。CLOSEの結果、ファイルはクローズされます。</t>
+      <t indent="0" pn="section-5-8">ダイレクトアクセスモード：</t>
+      <t indent="0" pn="section-5-9">ダイレクトアクセスモードでは、ファイル内の指定した開始位置から指定したバイト数のデータを読み書きできます。ダイレクトアクセスモードでは、データは個別のトランザクションで要求され、送信されます。ダイレクトアクセスモードのオープニングを要求するには、DIRECT-FILE-ID引数を付けてOPENコマンドを使います。（データストリームモードでは、DIRECT-FILE-IDは指定しません。）ダイレクトファイル識別子は、後続のコマンドでダイレクトアクセスオープニングを参照するために使います。</t>
+      <t indent="0" pn="section-5-10">ファイルをダイレクトアクセスモードでオープンしたときは、データの流れはすぐには始まりません。そうではなく、ユーザーがREADコマンド（サーバーからユーザーへのデータの流れを要求するため）またはDIRECT-OUTPUTコマンド（ユーザーからサーバーへのデータの流れを要求するため）を出します。読み取りの場合、READコマンドでは、ユーザーが開始位置と転送するデータのバイト数を指定できます。書き込みの場合、DIRECT-OUTPUTコマンドを出す前に、FILEPOSコマンドを使って開始位置を指定できます。ユーザーは、READコマンドとDIRECT-OUTPUTコマンドを次々に何度でも出せます。</t>
+      <t indent="0" pn="section-5-11">ユーザー側は、CLOSEコマンドを使ってダイレクトアクセス転送を終了します。指定したすべてのバイトを送信せずに終了するには、ABORTコマンドを出せます。</t>
+    </section>
+    <section anchor="nfile-character-set" numbered="true" removeInRFC="false" toc="include" pn="section-6">
+      <name slugifiedName="name-nfile-character-set">NFILE文字セット</name>
+      <t indent="0" pn="section-6-1">NFILE文字セット&lt;1&gt;は、標準ASCIIを拡張したものです。NFILEのコマンド名と応答名には、標準ASCIIの文字だけを使います。しかし、このプロトコルは、NFILE文字セットに含まれるASCII以外の文字の転送をサポートします。これらの文字は、ファイルに格納されていたり、パス名に使われていたりするかもしれません。</t>
+      <t indent="0" pn="section-6-2">NFILE文字セットをネイティブに使っていないマシン上のサーバーは、要求された変換モードに応じて、文字オープニングに対して文字セットの変換を行わなければなりません。バイナリーオープニングには変換は必要ありません。文字オープニングには、NORMAL、RAW、SUPER-IMAGEの3つの変換モードがあります。各モードは、サーバーのネイティブな文字セットとNFILE文字セットの間の変換方法を規定します。</t>
+      <t indent="0" pn="section-6-3">NORMALモードは、OPENコマンドのデフォルトです。NORMALモードの変換は、NFILE文字セットの文字を含むファイルをリモートホストに書き込み、そのまま読み戻せることを保証します。OPENには、RAWまたはSUPER-IMAGEを指定するための省略可能なキーワード引数があります。RAWモードは、変換を一切行わないことを意味します。SUPER-IMAGEモードは、PDP-10ファミリーのマシンだけで使うことを意図しています。これは主に、システム依存の拡張の例として含めているものです。</t>
+      <t indent="0" pn="section-6-4">各変換モードの詳細は付録で説明します。</t>
+      <t indent="0" pn="section-6-5">付録A「NORMAL変換モード」を参照してください。付録B「RAW変換モード」を参照してください。付録C「SUPER-IMAGE変換モード」を参照してください。</t>
+      <t indent="0" pn="section-6-6">NFILE文字セットを使うと、文字ファイル内の正確な位置を決めることが難しくなります。一部のサーバーでは、一部のNFILE文字が複数のネイティブ文字に展開されます。そのため、文字ファイルについて、ファイル内のある位置やファイルの長さを述べるときは、文字の数え方が異なるので、「NFILE単位」で述べているのか「サーバー単位」で述べているのかを明示しなければなりません。このことは、文字ファイルのファイル位置の算定に大きな問題を引き起こします。具体的には、文字の変換が有効になっているときに、ユーザー側が出力中に文字を数えてファイル位置を注意深く監視しても無駄です。サーバーのオペレーティングシステムの「ファイル内の位置xに移動する」ためのインターフェイスは必然的にサーバー単位で動作しますが、ユーザー側はNFILE単位で数えています。ユーザー側は、ホスト独立性を失わずに変換時の文字の数え方を推測しようとすることはできません。セクション「FILEPOS NFILEコマンド」を参照してください。</t>
+    </section>
+    <section anchor="conventions-used-in-this-document" numbered="true" removeInRFC="false" toc="include" pn="section-7">
+      <name slugifiedName="name-conventions-used-in-this-document">この文書で使う規則</name>
+      <section anchor="mapping-data-types-into-token-list-representation" numbered="true" removeInRFC="false" toc="include" pn="section-7.1">
+        <name slugifiedName="name-mapping-data-types-into-token-list-representation">データ型のトークンリスト表現への対応付け</name>
+        <t indent="0" pn="section-7.1-1">このNFILE仕様全体を通じて、引数、戻り値、非同期エラー記述、通知のデータ型は、文字列、整数、日付、時間間隔などとして記述します。しかし、送信のためには、それぞれの概念上のデータ型を適切なトークンリスト表現に対応付けなければなりません。概念上のデータ型とトークンリスト表現の対応を次に示します。</t>
+        <table align="center" pn="table-1">
+          <thead>
+            <tr>
+              <th align="left" colspan="1" rowspan="1">概念上の型</th>
+              <th align="left" colspan="1" rowspan="1">トークンリスト表現</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">キーワード</td>
+              <td align="left" colspan="1" rowspan="1">キーワードトークン</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">キーワードリスト</td>
+              <td align="left" colspan="1" rowspan="1">キーワードトークンのトークンリスト</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">整数</td>
+              <td align="left" colspan="1" rowspan="1">数値データトークン</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">文字列</td>
+              <td align="left" colspan="1" rowspan="1">文字列の文字をNFILE文字セットで含むデータトークンです。</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">ブール値の真</td>
+              <td align="left" colspan="1" rowspan="1">BOOLEAN-TRUTHと呼ばれるトークンです。</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">ブール値の偽</td>
+              <td align="left" colspan="1" rowspan="1">空のトークンリストです。</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">日付</td>
+              <td align="left" colspan="1" rowspan="1">数値データトークンです。日付は、時刻をGMTの1900年1月1日午前0時からの秒数で表すユニバーサルタイム形式で表現します。</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">日付または「なし」（Date-or-never）</td>
+              <td align="left" colspan="1" rowspan="1">日付、または「なし（never）」を表す空のトークンリストのどちらかです。「なし」は、ディレクトリーが一度も抹消されていない場合の最後に抹消された時刻のような値に使います。</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">時間間隔</td>
+              <td align="left" colspan="1" rowspan="1">数値データトークンです。時間間隔は秒数で表現します。「なし」を示す時間間隔は、空のトークンリストで表現します。</td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
+      <section anchor="format-of-nfile-commands-and-responses" numbered="true" removeInRFC="false" toc="include" pn="section-7.2">
+        <name slugifiedName="name-format-of-nfile-commands-and-responses">NFILEのコマンドと応答の形式</name>
+        <t indent="0" pn="section-7.2-1">各コマンドの説明は、コマンドの形式と応答の形式を示すことから始まります。DATA-CONNECTIONコマンドの説明の冒頭を次に示します。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-7.2-2"><![CDATA[
+Command:  (DATA-CONNECTION tid new-input-handle new-output-handle)
+
+Response: (DATA-CONNECTION tid connection-identifier)
+]]></artwork>
+        <t indent="0" pn="section-7.2-3">コマンドの説明は、次の規則に従います。</t>
+        <ol type="1" spacing="normal" indent="adaptive" start="1" pn="section-7.2-4">
+          <li pn="section-7.2-4.1" derivedCounter="1.">
+            <t indent="0" pn="section-7.2-4.1.1">NFILEのコマンドと応答は、トップレベルトークンリストとして送信します。</t>
+            <t indent="0" pn="section-7.2-4.1.2">これらのコマンドの説明では、トップレベルトークンリストを丸括弧で囲んで示します。これらの丸括弧は、制御コネクションやデータコネクション上で文字どおりに送られるわけではなく、トップレベルトークンリストを区切る特別な制御トークンを簡略に表したものです。具体的には、TOP-LEVEL-LIST-BEGINがトップレベルトークンリストを開始し、TOP-LEVEL-LIST-ENDがトップレベルトークンリストを終了します。</t>
+          </li>
+          <li pn="section-7.2-4.2" derivedCounter="2.">
+            <t indent="0" pn="section-7.2-4.2.1">NFILEのコマンド名はキーワードです。</t>
+            <t indent="0" pn="section-7.2-4.2.2">コマンド名は、すべてのコマンドとコマンド応答で必須です。NFILEのコマンド名はすべてキーワードです。NFILEの文書では、キーワードはその名前を大文字で表記します。たとえば、DATA-CONNECTIONとDELETEは2つのコマンド名です。</t>
+          </li>
+          <li pn="section-7.2-4.3" derivedCounter="3.">
+            <t indent="0" pn="section-7.2-4.3.1">一意なトランザクション識別子（tid）が各コマンドを識別します。</t>
+            <t indent="0" pn="section-7.2-4.3.2">トランザクション識別子は、ユーザー側がこの特定のトランザクションを識別するために作る文字列です。トランザクションは、コマンドと、そのコマンドに関連付けられた応答からなります。コマンドの説明では、トランザクション識別子をtidと略記します。トランザクション識別子の長さは15文字までに制限されます。トランザクション識別子は、すべてのコマンドとコマンド応答で必須です。</t>
+          </li>
+        </ol>
+        <t indent="0" pn="section-7.2-5">省略可能な引数</t>
+        <t indent="0" pn="section-7.2-6">多くのNFILEコマンドには「省略可能な引数」があります。省略可能な引数は、（適切な値を付けて）指定することも、省略することもできます。省略可能な引数を省略する場合は、その位置に空のトークンリストを置くことで、省略したことを明示しなければなりません。この規則の唯一の例外は末尾の省略可能な引数や戻り値で、これらは空のトークンリストを含めずに省略できます。</t>
+        <t indent="0" pn="section-7.2-7">たとえば、DELETEコマンドの説明の本文では、ハンドルとパス名のどちらか一方を指定しなければならず、両方を指定してはいけないと説明しています。したがって、そのうちの1つは省略可能な引数です。DELETEのコマンド形式は次のとおりです。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-7.2-8"><![CDATA[
+(DELETE tid handle pathname)
+]]></artwork>
+        <t indent="0" pn="section-7.2-9">ハンドルを指定し、パス名を指定しない場合、コマンド形式は次のようになります。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-7.2-10"><![CDATA[
+(DELETE tid handle)
+]]></artwork>
+        <t indent="0" pn="section-7.2-11">パス名を指定し、ハンドルを指定しない場合、コマンド形式は次のようになります。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-7.2-12"><![CDATA[
+(DELETE tid empty-token-list pathname)
+]]></artwork>
+        <t indent="0" pn="section-7.2-13">トークンリストストリームでは、空のトークンリストは、LIST-BEGINの直後にLIST-ENDが続いたものとして現れます。</t>
+        <t indent="0" pn="section-7.2-14">省略可能なキーワード/値のペア</t>
+        <t indent="0" pn="section-7.2-15">4つのNFILEコマンドには「省略可能なキーワード/値のペア」があります。それらのコマンドは、COMPLETE、LOGIN、OPEN、READです。省略可能なキーワード/値のペアは、コマンドに含めることも、まったく省略することもできます。省略可能な引数とは異なり、省略した省略可能なキーワードトークンの代わりに空のトークンリストを置く必要はありません。オプションのキーワード/値のペアの順序には意味はありません。</t>
+        <t indent="0" pn="section-7.2-16">含める場合、省略可能なキーワード/値のペアは、キーワードと値を交互に並べたものです。キーワードに関連付けられる値は、キーワード、リスト、文字列、ブール値、整数、日付、日付または「なし」、時間間隔のいずれかです。各コマンドの説明の本文で、省略可能な各キーワードにどの型の値が適切かを述べます。</t>
+        <t indent="0" pn="section-7.2-17">本文では、省略可能なキーワード/値のペアを、キーワードだけを大文字で表記して示します。たとえば、LOGINコマンドの形式は次のとおりです。</t>
+        <t indent="0" pn="section-7.2-18">コマンド形式：</t>
+        <artwork name="" type="" align="left" alt="" pn="section-7.2-19"><![CDATA[
+(LOGIN tid user password FILE-SYSTEM USER-VERSION)
+]]></artwork>
+        <t indent="0" pn="section-7.2-20">FILE-SYSTEMとUSER-VERSIONは、LOGINコマンドに関連付けられた2つの省略可能なキーワードです。ユーザー側は、次の例に示すように、USER-VERSIONを指定してFILE-SYSTEMを省略できます。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-7.2-21"><![CDATA[
+(LOGIN x105 tjones let-me-in USER-VERSION 2)
+]]></artwork>
+        <t indent="0" pn="section-7.2-22">上に見たとおり、省略可能なキーワード/値のペアUSER-VERSIONは、コマンドで指定する場合、キーワードUSER-VERSIONと、それに続くそのキーワードに使う値（この例では2）からなります。</t>
+      </section>
+      <section anchor="data-channel-handles-and-direct-file-identifiers" numbered="true" removeInRFC="false" toc="include" pn="section-7.3">
+        <name slugifiedName="name-data-channel-handles-and-direct-file-identifiers">データチャネルハンドルとダイレクトファイル識別子</name>
+        <t indent="0" pn="section-7.3-1">いくつかのNFILEコマンドは、オープニングを指定する引数を必要とします。この種の引数を、コマンドの説明ではハンドルと呼びます。ハンドルは常に文字列型の引数です。ハンドルは、オープニングのモードに応じて、データチャネルハンドルかダイレクトファイル識別子のどちらかになります。</t>
+        <dl newline="true" spacing="normal" indent="3" pn="section-7.3-2">
+          <dt pn="section-7.3-2.1">データストリーム</dt>
+          <dd pn="section-7.3-2.2">ハンドルは、オープニングに結び付けられたデータチャネルを識別しなければなりません。</dd>
+          <dt pn="section-7.3-2.3">ダイレクトアクセス</dt>
+          <dd pn="section-7.3-2.4">一般に、ハンドルはダイレクトファイル識別子でなければなりません。ダイレクトファイル識別子は、ダイレクトアクセスオープニングを指定します。これは、OPENコマンドのDIRECT-FILE-IDキーワード/値のペアで指定した値と同じです。データチャネルではなくオープニングを識別するすべての操作に使います。</dd>
+        </dl>
+        <t indent="0" pn="section-7.3-3">ダイレクトアクセスオープニングに適用できる2つのNFILEコマンドは、この一般規則の例外です。ABORTとCONTINUEで指定するハンドルは、ダイレクトファイル識別子であってはならず、代わりにデータチャネルハンドルでなければなりません。</t>
+      </section>
+      <section anchor="syntax-of-file-and-directory-pathname-arguments" numbered="true" removeInRFC="false" toc="include" pn="section-7.4">
+        <name slugifiedName="name-syntax-of-file-and-directory-pathname-arguments">ファイルとディレクトリーのパス名引数の構文</name>
+        <t indent="0" pn="section-7.4-1">NFILEのコマンドの説明に出てくる引数と戻り値の一部は、ファイルのパス名を表します。これらは、サーバーホストのネイティブなパス名構文で書かれた文字列です。これらのパス名には、いかなる種類のホスト識別子も含みません。これらのパス名は、ディレクトリーとファイル名（サーバーのオペレーティングシステムがファイルタイプをサポートしている場合はファイルタイプも）を持つという意味で、完全にデフォルトが補われていなければなりません。適切であれば、パス名でデバイスを参照します。サーバーのファイルシステムがバージョン番号をサポートしている場合は、その番号などの指定がそのシステムでの「最新（newest）」や「最古（oldest）」の表現であっても、常に明示的なバージョン番号があります。</t>
+        <t indent="0" pn="section-7.4-2">さまざまなサーバーホストにおけるファイルのパス名の例を次に示します。</t>
+        <table align="center" pn="table-2">
+          <thead>
+            <tr>
+              <th align="left" colspan="1" rowspan="1">サーバーホスト</th>
+              <th align="left" colspan="1" rowspan="1">ファイルのパス名の例</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">UNIX</td>
+              <td align="left" colspan="1" rowspan="1">/usr/max/life.c</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">TOPS-20</td>
+              <td align="left" colspan="1" rowspan="1">ps:&lt;max&gt;life.bin.17</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">VMS</td>
+              <td align="left" colspan="1" rowspan="1">MACD:[MAX]LIFE.FOR;3</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">Symbolics LMFS</td>
+              <td align="left" colspan="1" rowspan="1">&gt;max&gt;life.lisp.newest</td>
+            </tr>
+          </tbody>
+        </table>
+        <t indent="0" pn="section-7.4-4">CREATE-DIRECTORYコマンドとHOME-DIRECTORYコマンドは、引数としてディレクトリーを取ります。NFILEのコマンドでは、ディレクトリーはそのディレクトリーを指す文字列で表します。ほとんどの場合、この文字列はサーバーホストのネイティブな構文で書かれます。しかし、場合によっては、その文字列がファイルではなくディレクトリーを指すことを明確にするために、ネイティブな形式を多少変更します。たとえば、UNIX上のディレクトリーは"/usr/max"ではなく"/usr/max/"で表します。</t>
+        <t indent="0" pn="section-7.4-5">さまざまなサーバーホストにおけるディレクトリーのパス名の例を次に示します。</t>
+        <table align="center" pn="table-3">
+          <thead>
+            <tr>
+              <th align="left" colspan="1" rowspan="1">サーバーホスト</th>
+              <th align="left" colspan="1" rowspan="1">ディレクトリーのパス名の例</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">UNIX</td>
+              <td align="left" colspan="1" rowspan="1">/usr/max/</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">TOPS-20</td>
+              <td align="left" colspan="1" rowspan="1">&lt;max&gt;</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">VMS</td>
+              <td align="left" colspan="1" rowspan="1">MACD:[MAX]</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">Symbolics LMFS</td>
+              <td align="left" colspan="1" rowspan="1">&gt;max&gt;hacks&gt;</td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
+      <section anchor="format-of-nfile-file-property/value-pairs" numbered="true" removeInRFC="false" toc="include" pn="section-7.5">
+        <name slugifiedName="name-format-of-nfile-file-property/value-pairs">NFILEのファイルプロパティー/値のペアの形式</name>
+        <t indent="0" pn="section-7.5-1">いくつかのNFILEコマンドは、ファイルやディレクトリーのプロパティーに関する情報を要求します。それらのコマンドには、DIRECTORY、MULTIPLE-FILE-PLISTS、PROPERTIES、CHANGE-PROPERTIESがあります。このセクションでは、ファイルのプロパティー情報をトークンリストストリーム上でどのように伝えるかを説明します。</t>
+        <t indent="0" pn="section-7.5-2">ファイルのプロパティー情報は通常、プロパティー/値のペアで送ります。プロパティーがプロパティーを識別し、それに続く値が、指定されたファイルにおけるそのプロパティーの値を示します。</t>
+        <t indent="0" pn="section-7.5-3">各プロパティーは、キーワードか整数のどちらかで表します。1つの記述の中で、プロパティーを指定する両方の方法（キーワードまたは整数）を混在させることができます。整数は、プロパティーのキーワードの配列であるプロパティーインデックステーブル（Property Index Table）へのインデックスとして解釈されます。サーバーは、LOGINコマンドの実行中に、任意でプロパティーインデックステーブルをユーザーに送ることができますが、必須ではありません。これにより、送信の長さが大幅に短くなります。</t>
+        <t indent="0" pn="section-7.5-4">コマンドの引数では、ファイルのプロパティーを整数で指定することはできません。コマンドの引数でファイルのプロパティーを指定するには、キーワードを使わなければなりません。整数でファイルのプロパティーを表せるのは、コマンド応答の中だけです。</t>
+        <t indent="0" pn="section-7.5-5">ここで、ファイルのプロパティーに関連付けられたキーワードを列挙します。この一覧は、限定的なものとすることを意図していません。NFILEを実装するプログラマーが新しいキーワードを必要とする場合は、（この一覧にない）新しいキーワードを考案できます。新しいキーワードの値の型は、デフォルトでは文字列です。ここでは、キーワードを概念上のデータ型ごとに分類しています。</t>
+        <table align="center" pn="table-4">
+          <thead>
+            <tr>
+              <th align="left" colspan="1" rowspan="1">データ型</th>
+              <th align="left" colspan="1" rowspan="1">ファイルのプロパティーを表すキーワード</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">整数</td>
+              <td align="left" colspan="1" rowspan="1">BLOCK-SIZE、BYTE-SIZE、GENERATION-RETENTION-COUNT、LENGTH-IN-BLOCKS、LENGTH-IN-BYTES、DEFAULT-GENERATION-RETENTION-COUNT</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">日付</td>
+              <td align="left" colspan="1" rowspan="1">CREATION-DATE、MODIFICATION-DATE</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">日付または「なし」</td>
+              <td align="left" colspan="1" rowspan="1">REFERENCE-DATE、INCREMENTAL-DUMP-DATE、COMPLETE-DUMP-DATE、DATE-LAST-EXPUNGED、EXPIRATION-DATE</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">時間間隔</td>
+              <td align="left" colspan="1" rowspan="1">AUTO-EXPUNGE-INTERVAL</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">キーワードリスト</td>
+              <td align="left" colspan="1" rowspan="1">SETTABLE-PROPERTIES、LINK-TRANSPARENCIES、DEFAULT-LINK-TRANSPARENCIES</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">ブール値</td>
+              <td align="left" colspan="1" rowspan="1">DELETED、DONT-DELETE、DONT-DUMP、DONT-REAP、SUPERSEDE-PROTECT、NOT-BACKED-UP、OFFLINE、TEMPORARY、CHARACTERS、DIRECTORY</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">文字列</td>
+              <td align="left" colspan="1" rowspan="1">ACCOUNT、AUTHOR、LINK-TO、PHYSICAL-VOLUME、PROTECTION、VOLUME-NAME、PACK-NUMBER、READER、DISK-SPACE-DESCRIPTION、およびこの一覧にない任意のキーワード</td>
+            </tr>
+          </tbody>
+        </table>
+        <t indent="0" pn="section-7.5-7">これらのキーワード名は、プロパティーの意味を暗示することを意図していることに注意してください。CREATION-DATEの意味についての議論は、セクション8.20.2「NFILEのOPEN応答の戻り値」を参照してください。Symbolicsの文書セットに含まれる「Reference Guide to Streams, Files, and I/O」に、Symbolicsがこれらのプロパティーに対応付けている意味が詳しく書かれています。</t>
+      </section>
+    </section>
+    <section anchor="nfile-commands" numbered="true" removeInRFC="false" toc="include" pn="section-8">
+      <name slugifiedName="name-nfile-commands">NFILEのコマンド</name>
+      <t indent="0" pn="section-8-1">以下の各コマンドの説明で使っている規則を理解しておくことが重要です。セクション7「この文書で使う規則」を参照してください。</t>
+      <section anchor="abort-command" numbered="true" removeInRFC="false" toc="include" pn="section-8.1">
+        <name slugifiedName="name-abort-command">ABORTコマンド</name>
+        <artwork name="" type="" align="left" alt="" pn="section-8.1-1"><![CDATA[
+Command:  (ABORT tid input-handle)
+
+Response: (ABORT tid)
+]]></artwork>
+        <t indent="0" pn="section-8.1-2">ABORTは、READで開始されたダイレクトアクセスモードの1つのデータ転送を、きれいに中断して途中で終了させます。必須の文字列引数input-handleは、入力転送が現在行われているデータチャネルを識別します。この転送はダイレクトアクセス転送でなければなりません。input-handleはデータチャネルを識別しなければならず、ダイレクトファイル識別子であってはなりません。</t>
+        <t indent="0" pn="section-8.1-3">ABORTコマンドを受信すると、サーバーは、そのチャネル上で転送がまだ進行中かどうかを確認します。進行中であれば、サーバーは、データコネクションの論理プロセスにデータのバイトの転送をやめるよう指示して、転送を終了させます。ユーザー側がこのコマンドを発行する必要があるのは、まだ読んでいないバイトが残っている場合だけです。これには、ユーザー側がデータチャネルを解除したり再割り当てしたりした場合は含まれません。</t>
+        <t indent="0" pn="section-8.1-4">そのチャネル上で転送が進行中かどうかにかかわらず、ユーザー側はそのデータチャネルを安全でない状態にします。そのデータチャネルを再び使う前に、再同期しなければなりません。</t>
+      </section>
+      <section anchor="change-properties-command" numbered="true" removeInRFC="false" toc="include" pn="section-8.2">
+        <name slugifiedName="name-change-properties-command">CHANGE-PROPERTIESコマンド</name>
+        <artwork name="" type="" align="left" alt="" pn="section-8.2-1"><![CDATA[
+Command:  (CHANGE-PROPERTIES tid handle pathname property-pairs)
+
+Response: (CHANGE-PROPERTIES tid)
+]]></artwork>
+        <t indent="0" pn="section-8.2-2">CHANGE-PROPERTIESは、ファイルの1つ以上のプロパティーを変更します。ハンドルとパス名のどちらか一方を指定しなければならず、両方を指定してはいけません。どちらを指定する場合も、文字列として指定しなければなりません。handleは、オープンされているファイルに結び付けられたデータチャネルを識別します。ダイレクトファイル識別子であってもかまいません。pathnameは、サーバーマシン上のファイルを識別します。</t>
+        <t indent="0" pn="section-8.2-3">property-pairsは、キーワード/値のペアからなる必須のトークンリストです。変更するプロパティーの名前がキーワードで、希望する新しいプロパティーの値が値です。</t>
+        <t indent="0" pn="section-8.2-4">変更できるプロパティーはホストに依存し、それらのプロパティーの値に対する制限もホストに依存します。変更できるプロパティーは、PROPERTIESコマンドのコマンド応答でsettable-propertiesとして返されるものと同じです。</t>
+        <t indent="0" pn="section-8.2-5">サーバーは、property-pairsに挙げられたすべてのプロパティーを、希望する新しい値に変更しようとします。サーバーが一部のプロパティーは変更できたものの、ほかのプロパティーは変更できなかった場合にどうすべきかについては、現在のところ定義はありません。</t>
+        <t indent="0" pn="section-8.2-6">ファイルのプロパティーのキーワードと関連する値についての詳細は、セクション7.5「NFILEのファイルプロパティー/値のペアの形式」を参照してください。</t>
+      </section>
+      <section anchor="close-command" numbered="true" removeInRFC="false" toc="include" pn="section-8.3">
+        <name slugifiedName="name-close-command">CLOSEコマンド</name>
+        <artwork name="" type="" align="left" alt="" pn="section-8.3-1"><![CDATA[
+Command:  (CLOSE tid handle abort-p)
+
+Response: (CLOSE tid truename binary-p other-properties)
+]]></artwork>
+        <t indent="0" pn="section-8.3-2">CLOSEは、データ転送を終了し、データチャネルを解放します。handleは、データストリームオープニングの場合はデータチャネルハンドル、ダイレクトアクセスオープニングの場合はダイレクトファイル識別子でなければなりません。データチャネルを指定した場合、そのハンドル上で転送が進行中でなければなりません。abort-pをブール値の真として指定した場合、後述するようにファイルは中断クローズ（close-abort）されます。</t>
+        <t indent="0" pn="section-8.3-3">「ファイルをクローズする」ことの意味合いは、オペレーティングシステムごとに異なります。一般には、ファイルを「オープン」したときにオペレーティングシステムから得たポインターや論理識別子を無効にし、進行中のファイルアクセスに関連するオペレーティングシステムやジョブ（あるいはその両方）の資源を解放することを意味します。出力ファイルの場合は、ユーザーが送ったすべてのビットが最後の1ビットまでディスクに正常に書き込まれたことを保証することも含みます。サーバーは、これらのことがすべて正常に完了するまで、成功の応答を送るべきではありません。</t>
+        <t indent="0" pn="section-8.3-4">データストリームモードとダイレクトアクセスモードのどちらでも、ユーザーは、ファイルを単にクローズする代わりに、中断クローズするようサーバーに要求できます。ファイルを中断クローズするとは、可能であれば、そのファイルが一度もオープンされなかったかのようにファイルをクローズすることを意味します。ファイルを作成している場合は特に、そのファイルが一度も作成されなかったかのように見えなければなりません。これは、オペレーティングシステムによっては実装がより難しいかもしれませんが、そのような場合でも、サーバーが一時的な名前やクローズ時の名前の変更といった工夫を使えば、たいていは中断クローズを実装できます。ファイルに追記している場合、中断クローズは追記したデータを忘れることを意味します。</t>
+        <t indent="0" pn="section-8.3-5">CLOSE操作が失敗する場合</t>
+        <t indent="0" pn="section-8.3-6">通常のCLOSE操作（中断クローズではないもの）では、サーバーは、ユーザーが送ったすべてのビットを最後の1ビットまでディスクに書き込んだ後、ファイルをクローズする前に、handleで指定されたデータチャネルを調べて、そのチャネル上で非同期エラーが未解決になっていないかを確認します。つまりサーバーは、非同期エラー記述をユーザーに送ったにもかかわらず、ユーザーがまだCONTINUEコマンドで応答していないかどうかを判断しなければなりません。そうであれば、サーバーはファイルをクローズできないので、チャネル上でエラーが保留中であることを示すコマンドエラー応答を送ります。適切な3文字のエラーコードはEPCです。セクション10「NFILEのエラーと通知」を参照してください。</t>
+        <t indent="0" pn="section-8.3-7">CLOSE操作が成功する場合</t>
+        <t indent="0" pn="section-8.3-8">OPENとCLOSEの戻り値は構文的に同一ですが、その値は、ファイルがオープンされた時点とクローズされた時点の間で変わることがあります。たとえば、戻り値truenameは、出力ファイルのクローズ時の名前の変更がすべて終わり、（バージョン番号をサポートするオペレーティングシステムでは）バージョン番号が確定した後に提供されます。したがって、システムによっては、ファイルのtruenameは、オープンした時点ではある値を持ち、クローズした後には別の値を持ちます。CLOSEの戻り値の説明は、セクション8.20.2「NFILEのOPEN応答の戻り値」を参照してください。</t>
+        <t indent="0" pn="section-8.3-9">ユーザーがabort-pをブール値の真として指定してCLOSEコマンドを出し、ファイルの中断クローズを要求した場合、サーバーは、そのチャネル上で非同期エラー記述が未解決になっていないかを確認する必要はありません。サーバーは単にファイルを中断クローズします。</t>
+      </section>
+      <section anchor="complete-command" numbered="true" removeInRFC="false" toc="include" pn="section-8.4">
+        <name slugifiedName="name-complete-command">COMPLETEコマンド</name>
+        <artwork name="" type="" align="left" alt="" pn="section-8.4-1"><![CDATA[
+Command:  (COMPLETE tid string pathname DIRECTION NEW-OK DELETED)
+
+Response: (COMPLETE tid new-string success)
+]]></artwork>
+        <t indent="0" pn="section-8.4-2">COMPLETEは、ファイルのパス名の補完を行います。</t>
+        <t indent="0" pn="section-8.4-3">stringはユーザーが入力した部分的なファイル名で、pathnameはその入力に対するデフォルトの名前です。stringとpathnameはどちらも必須の引数で、文字列型です。残りの引数は、省略可能なキーワード/値のペアです。</t>
+        <t indent="0" pn="section-8.4-4">NEW-OKはブール値です。後にブール値の真が続く場合、サーバーは、すでに存在するファイルと、まだ存在しないファイルのどちらも許容すべきです。NEW-OKのデフォルトは偽です。つまり、サーバーはまだ存在しないファイルを考慮しません。</t>
+        <t indent="0" pn="section-8.4-5">DELETEDはブール型の引数です。後にブール値の真が続く場合、サーバーは、削除されていないファイルに加えて、削除されたもののまだ抹消されていないファイルも探すよう指示されます。デフォルトでは、ソフト削除されたファイルは無視します。</t>
+        <t indent="0" pn="section-8.4-6">ファイルを読み取ることを示すには、DIRECTIONの後にREADを続けることができます。ファイルに書き込む場合は、DIRECTIONの後にWRITEを続けることができます。デフォルトはREADです。</t>
+        <t indent="0" pn="section-8.4-7">ファイル名はホストのファイルシステムに存在するファイルに従って補完され、展開された文字列new-stringが返されます。new-stringは常にファイル名を含む文字列で、元の文字列か、より具体的な新しい文字列のどちらかです。successの値は、補完の状態を示します。キーワードの値OLDまたはNEWは完全な成功を意味し、空のトークンリストは失敗を意味します。successが取りうる値は次のとおりです。</t>
+        <table align="center" pn="table-5">
+          <thead>
+            <tr>
+              <th align="left" colspan="1" rowspan="1">値</th>
+              <th align="left" colspan="1" rowspan="1">意味</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">OLD</td>
+              <td align="left" colspan="1" rowspan="1">成功：文字列は、存在するファイルの名前に補完されました。</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">NEW</td>
+              <td align="left" colspan="1" rowspan="1">成功：文字列は、作成できるファイルの名前に補完されました。</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">空のトークンリスト</td>
+              <td align="left" colspan="1" rowspan="1">
+                <t indent="0" pn="section-8.4-8.4.2.1">次のいずれかの理由による失敗です。</t>
+                <t indent="0" pn="section-8.4-8.4.2.2">ファイルが、補完をサポートしていないファイルシステム上にあります。new-stringには、変更されていない文字列が返されます。</t>
+                <t indent="0" pn="section-8.4-8.4.2.3">可能な補完がありません。new-stringには、変更されていない文字列が返されます。</t>
+                <t indent="0" pn="section-8.4-8.4.2.4">可能な補完が複数あります。与えられた文字列は最初のあいまいな箇所まで補完され、その結果がnew-stringとして返されます。</t>
+                <t indent="0" pn="section-8.4-8.4.2.5">ディレクトリー名が補完されました。このディレクトリーの右側にさらに指定すべき構成要素が残っているため、補完は成功しませんでした。文字列は、ディレクトリー名とそれに続く区切り文字まで補完され、その結果がnew-stringで返されます。</t>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+        <t indent="0" pn="section-8.4-9">COMPLETEの意味はここでは文書化していません。COMPLETEの推奨される意味については、Symbolicsの文書セットに含まれる「Reference Guide to Streams, Files, and I/O」を参照してください。</t>
+      </section>
+      <section anchor="continue-command" numbered="true" removeInRFC="false" toc="include" pn="section-8.5">
+        <name slugifiedName="name-continue-command">CONTINUEコマンド</name>
+        <artwork name="" type="" align="left" alt="" pn="section-8.5-1"><![CDATA[
+Command:  (CONTINUE tid handle)
+
+Response: (CONTINUE tid)
+]]></artwork>
+        <t indent="0" pn="section-8.5-2">CONTINUEは、非同期エラーのために一時的に中断されたデータ転送を再開します。各非同期エラー記述には、省略可能な引数RESTARTABLEがあり、その特定のエラーが発生した後に継続を試みることに意味があるかどうかを示します。CONTINUEは、非同期エラー記述のRESTARTABLE引数に従ってエラーが回復可能である可能性がある場合に、データ転送の再開を試みます。非同期エラーについての議論は、セクション10「NFILEのエラーと通知」を参照してください。</t>
+        <t indent="0" pn="section-8.5-3">handleは必須の文字列型の引数で、非同期エラーを受け取ったデータチャネルのハンドルを指します。そのデータチャネルは、データストリーム転送とダイレクトアクセス転送のどちらに使われていてもかまいません。handleはダイレクトファイル識別子であってはなりません。</t>
+        <t indent="0" pn="section-8.5-4">非同期エラー記述にRESTARTABLE引数が含まれていないにもかかわらずユーザーがCONTINUEコマンドを発行した場合、サーバーはコマンドエラー応答を返します。</t>
+      </section>
+      <section anchor="create-directory-command" numbered="true" removeInRFC="false" toc="include" pn="section-8.6">
+        <name slugifiedName="name-create-directory-command">CREATE-DIRECTORYコマンド</name>
+        <artwork name="" type="" align="left" alt="" pn="section-8.6-1"><![CDATA[
+Command:  (CREATE-DIRECTORY tid pathname property-pairs)
+
+Response: (CREATE-DIRECTORY tid dir-truename)
+]]></artwork>
+        <t indent="0" pn="section-8.6-2">CREATE-DIRECTORYは、リモートのファイルシステム上にディレクトリーを作成します。必須のpathname引数は、作成するディレクトリーのパス名を識別する文字列です。戻り値dir-truenameは、正常に作成されたディレクトリーのパス名です。これらのパス名はどちらもディレクトリーのパス名です。セクション7.4「ファイルとディレクトリーのパス名引数の構文」を参照してください。</t>
+        <t indent="0" pn="section-8.6-3">property-pairsは、作成するディレクトリーの属性をさらに定めるプロパティーのキーワード/値のリストです。使用できるキーワードと関連する値はオペレーティングシステムに依存します。通常、これらは、ディレクトリーを作成するネイティブなプリミティブに与える引数を示します。</t>
+        <t indent="0" pn="section-8.6-4">property-pairsを空のトークンリストとして指定した場合は、デフォルトのアクセス属性と作成属性が適用され、サーバーはそれを保証すべきです。セクション7.5「NFILEのファイルプロパティー/値のペアの形式」を参照してください。</t>
+      </section>
+      <section anchor="create-link-command" numbered="true" removeInRFC="false" toc="include" pn="section-8.7">
+        <name slugifiedName="name-create-link-command">CREATE-LINKコマンド</name>
+        <artwork name="" type="" align="left" alt="" pn="section-8.7-1"><![CDATA[
+Command:  (CREATE-LINK tid pathname target-pathname properties)
+
+Response: (CREATE-LINK tid link-truename)
+]]></artwork>
+        <t indent="0" pn="section-8.7-2">CREATE-LINKは、リモートのファイルシステム上にリンクを作成します。</t>
+        <t indent="0" pn="section-8.7-3">pathnameは作成するリンクのパス名で、target-pathnameはリンクが指すファイルシステム内の場所です。どちらも必須の引数です。戻り値link-truenameは、作成されたリンクの名前を示します。</t>
+        <t indent="0" pn="section-8.7-4">リンクをサポートしていないファイルシステム上のサーバーがCREATE-LINKコマンドを受信した場合、そのサーバーはコマンドエラー応答を送ります。</t>
+        <t indent="0" pn="section-8.7-5">引数pathnameとtarget-pathname、および戻り値link-truenameは、いずれもサーバーホストの完全なパス名構文で書かれた文字列です。セクション7.4「ファイルとディレクトリーのパス名引数の構文」を参照してください。</t>
+        <t indent="0" pn="section-8.7-6">必須のproperties引数は、キーワード/値のペアからなるトークンリストです。これらのプロパティーとその値は、リンクに与える特定の属性を指定します。使用できるキーワードと関連する値はオペレーティングシステムに依存します。通常、これらは、リンクを作成するネイティブなプリミティブに与える引数を示します。</t>
+        <t indent="0" pn="section-8.7-7">コマンドでプロパティーのペアが1つも指定されていない場合、サーバーは、妥当なデフォルトの属性の組をリンクに適用すべきです。セクション7.5「NFILEのファイルプロパティー/値のペアの形式」を参照してください。</t>
+      </section>
+      <section anchor="data-connection-command" numbered="true" removeInRFC="false" toc="include" pn="section-8.8">
+        <name slugifiedName="name-data-connection-command">DATA-CONNECTIONコマンド</name>
+        <artwork name="" type="" align="left" alt="" pn="section-8.8-1"><![CDATA[
+Command:  (DATA-CONNECTION tid new-input-handle new-output-handle)
+
+Response: (DATA-CONNECTION tid connection-identifier)
+]]></artwork>
+        <t indent="0" pn="section-8.8-2">DATA-CONNECTIONにより、ユーザー側は新しいデータコネクションの確立を開始できます。ユーザー側は、new-input-handleとnew-output-handleという2つの必須の文字列引数を指定します。これらの引数は、いま作成しようとしているデータコネクションを構成する2つのデータチャネルを、後続のコマンドで参照するために使います。new-input-handleはサーバーからユーザーへのデータチャネルを表し、new-output-handleはユーザーからサーバーへのチャネルを表します。new-input-handleとnew-output-handleは、すでに使用中のデータチャネルを指してはなりません。</t>
+        <t indent="0" pn="section-8.8-3">DATA-CONNECTIONコマンドを受信すると、サーバーは、外部ホストマシン上で論理ポート（ネットワークによってはソケットやコンタクト名と呼ばれます）を利用可能にするよう手配します。サーバーは、そのポートを利用可能にしたら、その識別情報をユーザーに知らせなければなりません。サーバーは、その情報をコマンド応答の中の必須の文字列connection-identifierで伝えます。その後、サーバーはconnection-identifierで指定したポートで待ち受け、ユーザー側がそこに接続してくるのを待ちます。</t>
+        <t indent="0" pn="section-8.8-4">成功のコマンド応答を受信すると、ユーザー側は、指定されたポートに接続するために、connection-identifierをローカルのネットワーク実装に渡します。ユーザー側がそのポートに正常に接続するまで、データコネクションは完全には確立されません。このコマンドは、成功のコマンド応答がコマンドの完了を意味しないという点で特殊です。成功のコマンド応答は、データコネクションを確立する過程でサーバーが自身の責任を果たしたことを示すだけです。</t>
+        <t indent="0" pn="section-8.8-5">connection-identifierは、サーバーが用意した論理ポートの正しい識別情報をユーザーに知らせます。NFILEは、connection-identifierが文字列であることを想定しています。TCPの場合、この文字列は10進数で表したポート番号です。Chaosnetの場合、この文字列はコンタクト名です。connection-identifierは一度だけ使います。このデータコネクションを構成するデータチャネルのどちらかを参照する必要がある後続のすべてのNFILEコマンドでは、new-input-handleとnew-output-handleを使います。</t>
+        <t indent="0" pn="section-8.8-6">背景となる情報については、セクション4「NFILEの制御コネクションとデータコネクション」を参照してください。</t>
+      </section>
+      <section anchor="delete-command" numbered="true" removeInRFC="false" toc="include" pn="section-8.9">
+        <name slugifiedName="name-delete-command">DELETEコマンド</name>
+        <artwork name="" type="" align="left" alt="" pn="section-8.9-1"><![CDATA[
+Command:  (DELETE tid handle pathname)
+
+Response: (DELETE tid)
+]]></artwork>
+        <t indent="0" pn="section-8.9-2">DELETEは、リモートのファイルシステム上のファイルを削除します。</t>
+        <t indent="0" pn="section-8.9-3">ハンドルとパス名のどちらか一方を指定しなければならず、両方を指定してはいけません。ハンドルを指定する場合、それはデータストリームオープニングの場合はデータチャネルハンドル、ダイレクトアクセスオープニングの場合はダイレクトファイル識別子でなければなりません。pathnameは、サーバーホストの完全なパス名構文で書かれた文字列です。セクション7.4「ファイルとディレクトリーのパス名引数の構文」を参照してください。</t>
+        <t indent="0" pn="section-8.9-4">パス名を指定した場合、DELETEコマンドは指定されたファイルを削除させます。DELETEの結果は、関係するオペレーティングシステムによって異なります。つまり、DELETEは、TOPS-20とLMFSではソフト削除を、UNIXとMulticsではハード削除を引き起こします。SymbolicsのLMFS上でdelete-throughリンクを削除しようとすると、代わりにそのリンク先が削除されます。</t>
+        <t indent="0" pn="section-8.9-5">DELETEにhandle引数を指定した場合、サーバーは、handleで指定されたデータチャネルに結び付けられたオープン中のファイルを、クローズ時に削除します。これは、出力の場合と入力の場合のどちらにも当てはまります。</t>
+      </section>
+      <section anchor="direct-output-command" numbered="true" removeInRFC="false" toc="include" pn="section-8.10">
+        <name slugifiedName="name-direct-output-command">DIRECT-OUTPUTコマンド</name>
+        <artwork name="" type="" align="left" alt="" pn="section-8.10-1"><![CDATA[
+Command:  (DIRECT-OUTPUT tid direct-handle output-handle)
+
+Response: (DIRECT-OUTPUT tid)
+]]></artwork>
+        <t indent="0" pn="section-8.10-2">DIRECT-OUTPUTは、ダイレクトアクセスのファイルオープニングに対する出力データの流れを開始および停止します。DIRECT-OUTPUTは、ダイレクトアクセスオープニングへの出力データチャネルの結び付けと解除を明示的に制御します。</t>
+        <t indent="0" pn="section-8.10-3">direct-handleは必須の引数で、output-handleは省略可能です。</t>
+        <t indent="0" pn="section-8.10-4">output-handleを指定した場合、それは、（output-handleで示される）出力データチャネルを、direct-handleで指定されたダイレクトアクセスオープニングに結び付けることの要求です。指定された出力データチャネルは空いていなければなりません。サーバーはデータチャネルを結び付け、そのコネクションからデータを受け入れてオープニングに書き込み始めます。</t>
+        <t indent="0" pn="section-8.10-5">output-handleを省略した場合、これはチャネルの結び付けを解除し、進行中の出力転送を終了することの要求です。</t>
+      </section>
+      <section anchor="directory-command" numbered="true" removeInRFC="false" toc="include" pn="section-8.11">
+        <name slugifiedName="name-directory-command">DIRECTORYコマンド</name>
+        <artwork name="" type="" align="left" alt="" pn="section-8.11-1"><![CDATA[
+Command:  (DIRECTORY tid input-handle pathname control-keywords
+           properties)
+
+Response: (DIRECTORY tid)
+]]></artwork>
+        <t indent="0" pn="section-8.11-2">DIRECTORYは、論理的に関連するファイル、ディレクトリー、リンクのグループについて、その識別情報と属性を含むディレクトリーの一覧を返します。コマンドが成功すると、要求された情報を含む1つのトークンリストがinput-handleで指定されたデータチャネルを介して送られ、その後そのデータチャネルは双方によって暗黙的に解放されます&lt;2&gt;。トークンリストの形式の詳細は、セクション8.11.1「NFILEのDIRECTORYデータ形式」を参照してください。</t>
+        <t indent="0" pn="section-8.11-3">pathnameは、記述の対象となるファイルを指定します。これは、サーバーホストの完全なパス名構文で書かれた文字列です。セクション7.4「ファイルとディレクトリーのパス名引数の構文」を参照してください。</t>
+        <t indent="0" pn="section-8.11-4">pathnameには一般に、一致する可能性のあるファイル名を記述する、オペレーティングシステム固有の形式のワイルドカード文字が含まれます。ほとんどのオペレーティングシステムには、そのようなパス名を受け付け、そのパス名に一致するすべてのファイルについての情報を返す機能があります。パス名のディレクトリー部分やデバイス部分でのワイルドカードによる（複数の可能性がある）一致を許すオペレーティングシステムもあれば、許さないものもあります。ワイルドカードによる一致（またはある種のワイルドカードによる一致）を許さないシステム上のサーバーが、ワイルドカードを与えられたときに何を期待されるかについては、現時点では明確な取り決めはありません。</t>
+        <t indent="0" pn="section-8.11-5">propertiesは、プロパティーの名前であるキーワードのトークンリストです。propertiesを省略した場合、または空のトークンリストとして指定した場合、サーバーはすべてのプロパティーを送ります。プロパティーを指定した場合、ユーザーはサーバーにそれらのプロパティーだけを送るよう要求していることになります。</t>
+        <t indent="0" pn="section-8.11-6">DIRECTORYのcontrol-keywords引数</t>
+        <t indent="0" pn="section-8.11-7">control-keywordsは、キーワードのトークンリストです。control-keywordsは、サーバーマシン上でのDIRECTORYコマンドの動作に影響を与えます。以下のオプションの一部は、返すデータを（何らかのフィルターによって）制限するようサーバーに要求しますが、サーバーが要求されたよりも多くの情報を返してもエラーになることはありません。</t>
+        <t indent="0" pn="section-8.11-8">次のキーワードが認識されます。</t>
+        <dl newline="true" spacing="normal" indent="3" pn="section-8.11-9">
+          <dt pn="section-8.11-9.1">DELETED</dt>
+          <dd pn="section-8.11-9.2">ソフト削除されたファイルをディレクトリーの一覧に含めます。このオプションがない場合、そのようなファイルを含めてはいけません。そのようなファイルは、プロパティーの中でDELETEDプロパティーが「真」と示されています。ソフト削除をサポートしていないシステムでは、DELETEDは無視されます。</dd>
+          <dt pn="section-8.11-9.3">DIRECTORIES-ONLY</dt>
+          <dd pn="section-8.11-9.4">
+            <t indent="0" pn="section-8.11-9.4.1">このオプションは、DIRECTORYの意味をかなり大きく変えます。通常、サーバーは、パス名が指定されたパス名に一致するすべてのファイル、ディレクトリー、リンクについての情報を返します。つまり、一覧に載せる各ファイル、ディレクトリー、リンクについて、そのディレクトリー名が指定されたパス名の（ワイルドカードを含む可能性がある）ディレクトリー名に一致し、ファイル名が指定されたパス名のファイル名に一致し、以下同様でなければなりません。</t>
+            <t indent="0" pn="section-8.11-9.4.2">DIRECTORIES-ONLYが指定された場合、サーバーはディレクトリーだけを一覧に載せます。ただし、パス名が指定されたパス名に一致するディレクトリーではなく、ディレクトリーのパス名として表したパス名が、指定されたパス名の（ワイルドカードを含む可能性がある）ディレクトリー部分に一致するディレクトリーです。このことは、OPENコマンドのdirection引数として指定できるPROBE-DIRECTORYキーワードの説明で論じています。セクション8.20「OPENコマンド」を参照してください。</t>
+            <t indent="0" pn="section-8.11-9.4.3">この種の動作をネイティブにサポートしていないホスト上のサーバーが、DIRECTORIES-ONLYと、ディレクトリー部分にワイルドカードを含むパス名を与えられたときにどうすべきかは、まだ確立されていません。</t>
+          </dd>
+          <dt pn="section-8.11-9.5">FAST</dt>
+          <dd pn="section-8.11-9.6">対象となるファイルのプロパティーを一切一覧に載せないことで、操作とデータ送信を高速化します。つまり、truenameだけが返されます。</dd>
+          <dt pn="section-8.11-9.7">NO-EXTRA-INFO</dt>
+          <dd pn="section-8.11-9.8">一般に取得がより難しいか、より高くつくプロパティーを一覧に載せないようサーバーに指定します。これにより通常、デフォルトの世代数や抹消日に関する情報のような、ディレクトリー固有のプロパティーが一覧から除かれます。</dd>
+          <dt pn="section-8.11-9.9">SORTED</dt>
+          <dd pn="section-8.11-9.10">ディレクトリーの一覧をソートさせます。ソートは、ディレクトリー、ファイル名、ファイルタイプ、ファイルバージョン（バージョン番号の昇順）の順に、アルファベット順で行います。</dd>
+        </dl>
+        <section anchor="nfile-directory-data-format" numbered="true" removeInRFC="false" toc="include" pn="section-8.11.1">
+          <name slugifiedName="name-nfile-directory-data-format">NFILEのDIRECTORYデータ形式</name>
+          <t indent="0" pn="section-8.11.1-1">NFILEのDIRECTORYコマンドが正常に完了すると、要求されたディレクトリーの情報を含む1つのトークンリストが、DIRECTORYコマンドのinput-handle引数で指定されたデータチャネル上で送られます。このセクションでは、その1つのトークンリストの形式を説明し、DIRECTORYのproperties引数についてさらに詳しく述べます。</t>
+          <t indent="0" pn="section-8.11.1-2">このトークンリストはトップレベルトークンリストなので、TOP-LEVEL-LIST-BEGINとTOP-LEVEL-LIST-ENDで区切られます。トップレベルトークンリストは、埋め込みトークンリストを含みます。最初の埋め込みトークンリストは、空のトークンリストと、それに続く、特定のファイルではなくファイルシステム全体のプロパティー情報を記述するプロパティー/値のペアを含みます。NFILEは、ファイルシステムの1つのプロパティーが存在することを要求します。DISK-SPACE-DESCRIPTIONは、そのシステムで利用可能な空きファイル領域の量を記述する文字列です。それに続く埋め込みトークンリストは、ファイルのパス名と、それに続くそのファイルのプロパティーを記述するプロパティー/値のペアを含みます。</t>
+          <t indent="0" pn="section-8.11.1-3">次の例は、2つのファイルについてDIRECTORYが返すトップレベルトークンリストの形式を示しています。サーバーは各ファイルについて複数のプロパティー/値のペアを返すことが想定されており、返すペアの数に制約はありません。この例では、ファイルシステムについて2つのプロパティー/値のペアが返され、最初のファイルについて2つのペアが、2番目のファイルについて1つのペアだけが返されています。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-8.11.1-4"><![CDATA[
+TOP-LEVEL-LIST-BEGIN
+LIST-BEGIN       - first embedded token list starts
+LIST-BEGIN       - an empty embedded token list starts
+LIST-END         - the empty embedded token list ends
+prop1 value1     - property/value pairs of file system
+prop2 value2
+LIST-END
+LIST-BEGIN
+pathname1        - pathname of the first file
+prop1 value1     - property/value pairs of first file
+prop2 value2
+LIST-END
+LIST-BEGIN
+pathname2        - pathname of the second file
+prop1 value1     - property/value pairs of second file
+LIST-END
+TOP-LEVEL-LIST-END
+]]></artwork>
+          <t indent="0" pn="section-8.11.1-5">次の例は、TOP-LEVEL-LIST-BEGINとTOP-LEVEL-LIST-ENDを丸括弧で、LIST-BEGINとLIST-ENDを角括弧でそれぞれ表すことで、トップレベルトークンリストの構造を示すためのものです。例の中の字下げ、空白、改行はトークンリストの一部ではなく、トークンリストの構造をわかりやすくするためにここで使っているものです。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-8.11.1-6"><![CDATA[
+([   [ ]    prop1 value1 prop2 value2]
+ [pathname1 prop1 value1 prop2 value2]
+ [pathname2 prop1 value1])
+]]></artwork>
+          <t indent="0" pn="section-8.11.1-7">パス名は、サーバーホストの完全なパス名構文で書かれた文字列です。セクション7.4「ファイルとディレクトリーのパス名引数の構文」を参照してください。</t>
+          <t indent="0" pn="section-8.11.1-8">ファイルのプロパティー/値のペアについての詳細は、セクション7.5「NFILEのファイルプロパティー/値のペアの形式」を参照してください。</t>
+        </section>
+      </section>
+      <section anchor="disable-capabilities-command" numbered="true" removeInRFC="false" toc="include" pn="section-8.12">
+        <name slugifiedName="name-disable-capabilities-command">DISABLE-CAPABILITIESコマンド</name>
+        <artwork name="" type="" align="left" alt="" pn="section-8.12-1"><![CDATA[
+Command:  (DISABLE-CAPABILITIES tid capability)
+
+Response: (DISABLE-CAPABILITIES tid cap-1 success-1
+               cap-2 success-2 cap-3 success-3 ...)
+]]></artwork>
+        <t indent="0" pn="section-8.12-2">DISABLE-CAPABILITIESは、サーバーマシン上のアクセス能力を無効にさせます。capabilityは、無効にする能力の名前を示す文字列です。能力の意味は、オペレーティングシステムに依存します。</t>
+        <t indent="0" pn="section-8.12-3">戻り値cap-1、cap-2などは、能力の名前を示す文字列です。cap-1で示される能力が正常に無効になった場合、対応するsuccess-1はブール値の真として返されます。そうでなければ、空のトークンリストになります。</t>
+        <t indent="0" pn="section-8.12-4">ユーザーが無効にするよう指定できる能力は1つだけですが、その特定の能力を無効にした結果、関連するほかの能力も無効になることが考えられます。そのため、コマンド応答には複数の能力についての情報が含まれることがあります。</t>
+      </section>
+      <section anchor="enable-capabilities-command" numbered="true" removeInRFC="false" toc="include" pn="section-8.13">
+        <name slugifiedName="name-enable-capabilities-command">ENABLE-CAPABILITIESコマンド</name>
+        <artwork name="" type="" align="left" alt="" pn="section-8.13-1"><![CDATA[
+Command:  (ENABLE-CAPABILITIES tid capability password)}
+
+Response: (ENABLE-CAPABILITIES tid cap-1 success-1
+           cap-2 success-2 cap-3 success-3 ...)
+]]></artwork>
+        <t indent="0" pn="section-8.13-2">ENABLE-CAPABILITIESは、サーバーマシン上のアクセス能力を有効にさせます。password引数は省略可能で、その特定の能力を有効にするために必要な場合にだけ含めるべきです。passwordとcapabilityはどちらも文字列です。能力の意味は、オペレーティングシステムに依存します。</t>
+        <t indent="0" pn="section-8.13-3">戻り値cap-1、cap-2などは、能力の名前を示す文字列です。cap-1で示される能力が正常に有効になった場合、対応するsuccess-1はブール値の真として返されます。そうでなければ、空のトークンリストになります。</t>
+        <t indent="0" pn="section-8.13-4">ユーザーが有効にするよう指定できる能力は1つだけですが、その特定の能力を有効にした結果、関連するほかの能力も有効になることが考えられます。そのため、コマンド応答には複数の能力についての情報が含まれることがあります。</t>
+      </section>
+      <section anchor="expunge-command" numbered="true" removeInRFC="false" toc="include" pn="section-8.14">
+        <name slugifiedName="name-expunge-command">EXPUNGEコマンド</name>
+        <artwork name="" type="" align="left" alt="" pn="section-8.14-1"><![CDATA[
+Command:  (EXPUNGE tid directory-pathname)
+
+Response: (EXPUNGE tid server-storage-units-freed)
+]]></artwork>
+        <t indent="0" pn="section-8.14-2">EXPUNGEは、pathnameで指定されたディレクトリーを抹消させます。抹消とは、ソフト削除されたファイルをすべて恒久的に取り除くことを意味します。</t>
+        <t indent="0" pn="section-8.14-3">ソフト削除をサポートしていないファイルシステムでは、このコマンドは無視されます。成功のコマンド応答は送られますが、ファイルシステムに対しては何も行われません。この場合、戻り値number-of-server-storage-units-freedは省略すべきです。</t>
+        <t indent="0" pn="section-8.14-4">directory-pathnameは、ディレクトリーのパス名の形式で書かれた必須の文字列引数です。これは、ファイルではなく、サーバーのファイルシステム上のディレクトリーを指さなければなりません。セクション7.4「ファイルとディレクトリーのパス名引数の構文」を参照してください。</t>
+        <t indent="0" pn="section-8.14-5">戻り値server-storage-units-freedは、回収されたレコード、ブロック、その他サーバーホストのシステムでファイルの記憶領域を測るのに使われる単位の数を示す整数です。解放された記憶単位の数をサーバーが知らない場合は、この戻り値を省略すべきです。</t>
+        <t indent="0" pn="section-8.14-6">このプロトコルは、directory-pathnameが本当にディレクトリーとしてのパス名なのか、抹消するファイルのワイルドカードを含むパス名なのかを定めていません。このプロトコルは、パス名のディレクトリー部分で（多数のディレクトリーを抹消する暗黙的な要求を表す）ワイルドカードを許すのか、あるいはそのサポートを必須とするのかを定めていません。</t>
+      </section>
+      <section anchor="filepos-command" numbered="true" removeInRFC="false" toc="include" pn="section-8.15">
+        <name slugifiedName="name-filepos-command">FILEPOSコマンド</name>
+        <artwork name="" type="" align="left" alt="" pn="section-8.15-1"><![CDATA[
+Command:  (FILEPOS tid handle position resync-uid)
+
+Response: (FILEPOS tid)
+]]></artwork>
+        <t indent="0" pn="section-8.15-2">FILEPOSは、ファイルアクセスポインターを、ファイルの先頭からの相対的な位置に設定します。FILEPOSは、次に転送するデータのバイトの位置を示すために使います。</t>
+        <t indent="0" pn="section-8.15-3">handleは、影響を受けるファイルを示します。handleは、データストリームオープニングの場合はデータチャネルハンドル、ダイレクトアクセスオープニングの場合はダイレクトファイル識別子でなければなりません。handleとpositionはどちらも必須の引数です。</t>
+        <t indent="0" pn="section-8.15-4">positionは、ファイルアクセスポインターをファイル内のどの位置に再設定するかを示す整数です。positionは、現在使用中のバイトサイズに従ったバイト番号か、文字オープニングの場合は文字数のどちらかです。位置0はファイルの先頭です。文字オープニングの場合、positionはNFILE文字セットの単位ではなく、サーバー単位で測ります。</t>
+        <t indent="0" pn="section-8.15-5">FILEPOSコマンドを入力データチャネル（つまり、現在サーバーからユーザーへデータを送っているデータチャネル）に対して出した場合、新しいデータの開始位置を識別するために、FILEPOSが完了した後で、影響を受けたデータチャネルを再同期しなければなりません。resync-uidは、データチャネルの再同期に関連付けられた一意な識別子で、この対話の中で一意です。handleが入力ハンドルの場合はresync-uidを指定しなければなりませんが、それ以外の場合は指定しません。再同期手順についての詳細は、セクション9.2「NFILEのデータコネクションの再同期」を参照してください。</t>
+        <t indent="0" pn="section-8.15-6">出力の場合、ユーザーは、データがもうないことを、出力データチャネル上で何らかの方法でサーバーに示さなければなりません。そのためにユーザー側はキーワードトークンEOFを送ります。その制御トークンを受信すると、サーバーは、指定された位置に従ってファイルポインターを設定する必要があります。新しいファイル位置が確定すると、サーバーは新しいファイル位置でデータの受け入れを再開します。</t>
+        <t indent="0" pn="section-8.15-7">ほとんどの場合、データストリームオープニングでFILEPOSを繰り返し使うよりも、ダイレクトアクセスモードの転送を使うほうが便利で効率的です。</t>
+        <t indent="0" pn="section-8.15-8">一方のマシンがSymbolicsのコンピューターで、もう一方がそうでない場合、外部ホスト上の文字指向のファイルのファイル位置を設定しようとすることには固有の問題があります。たとえば、文字セットの変換を行わなければなりません。セクション6「NFILE文字セット」を参照してください。これらの難しさのため、将来は文字ファイルに対するFILEPOSがサポートされなくなるかもしれません。バイナリーファイルについては、FILEPOSに問題はありません。</t>
+        <section anchor="implementation-hint-for-filepos-command" numbered="true" removeInRFC="false" toc="include" pn="section-8.15.1">
+          <name slugifiedName="name-implementation-hint-for-filepos-command">FILEPOSコマンドの実装上のヒント</name>
+          <t indent="0" pn="section-8.15.1-1">（制御コネクションのハンドラーによる）このコマンドのサーバーでの処理では、再同期手順が完了するのを待とうとしてはいけません。ユーザーが、FILEPOSコマンドを送ってから、マークと再同期識別子を読み取るまでの間に中断する可能性があります。そのような状況では、サーバー側で再同期識別子を送る側が、出力で無期限にブロックされたままになるおそれがあります。</t>
+          <t indent="0" pn="section-8.15.1-2">上で述べたブロック状態からデータチャネルを抜け出させることができるのは、制御コネクション上で受信する2つのコマンド、つまりabort-pをブール値の真として指定したCLOSEと、RESYNCHRONIZE-DATA-CHANNELだけです。したがって、制御コネクションは、データチャネルが再同期手順を終えるのを待ってはいけません。この待機は、代わりにデータチャネルを管理するプロセスが行うべきです。</t>
+        </section>
+      </section>
+      <section anchor="finish-command" numbered="true" removeInRFC="false" toc="include" pn="section-8.16">
+        <name slugifiedName="name-finish-command">FINISHコマンド</name>
+        <artwork name="" type="" align="left" alt="" pn="section-8.16-1"><![CDATA[
+Command:  (FINISH tid handle)
+
+Response: (FINISH tid truename binary-p other-properties)
+]]></artwork>
+        <t indent="0" pn="section-8.16-2">FINISHは、ファイルをクローズし、ファイル位置ポインターを保存したままただちに再オープンして、それ以降の入出力のためにオープンしたままにします。可能であれば、実装は、ほかのプロセスがファイルにアクセスできないように、クローズとオープンを不可分な操作で行うべきです。</t>
+        <t indent="0" pn="section-8.16-3">引数、結果、およびそれらの意味は、CLOSEコマンドのものと同一です。セクション8.3「CLOSEコマンド」を参照してください。FINISHにはハンドルが必要で、その意味はCLOSEコマンドのハンドルと同じです。</t>
+        <t indent="0" pn="section-8.16-4">出力の場合、ダイレクトモードとデータストリームモードのどちらのオープニングでも、サーバーはすべてのバッファーを書き出し、ファイルのバイト数を設定します。ユーザーは、データの終わりに達したことを示すために、データチャネル上でキーワードトークンEOFを送ります。サーバーは、FINISHコマンドが完了した後のいつシステムやサーバーがクラッシュしても、後から見ればこのコマンドによってファイルがクローズされたかのように見える状態にファイルを置きます。しかし、ファイルはこの時点ではクローズされた状態にはなっておらず、それ以降の入出力操作のためにオープンされたままです。FINISHは信頼性のための機能です。</t>
+        <t indent="0" pn="section-8.16-5">入力の場合、FINISHにはあまり意味がありませんが、有効です。Symbolicsのネイティブなファイルシステム（LMFS）は、出力ファイルに対するFINISHを、実質的にクローズの処理を一通り行いながらも追記のためにファイルをオープンしたままにする内部操作によって実装しています。</t>
+        <t indent="0" pn="section-8.16-6">FINISHのエラー</t>
+        <t indent="0" pn="section-8.16-7">サーバーは、ユーザーが送ったすべてのビットを最後の1ビットまでディスクに書き込んだ後、ファイルをクローズする前に、handleで指定されたデータチャネルを調べて、そのチャネル上で非同期エラーが未解決になっていないかを確認します。つまりサーバーは、非同期エラーをユーザーに送ったにもかかわらず、ユーザーがまだCONTINUEコマンドで応答していないかどうかを判断しなければなりません。そうであれば、サーバーはファイルをFINISHできないので、チャネル上でエラーが保留中であることを示すコマンドエラー応答を送らなければなりません。適切な3文字のエラーコードはEPCです。セクション10「NFILEのエラーと通知」を参照してください。</t>
+      </section>
+      <section anchor="home-directory-command" numbered="true" removeInRFC="false" toc="include" pn="section-8.17">
+        <name slugifiedName="name-home-directory-command">HOME-DIRECTORYコマンド</name>
+        <artwork name="" type="" align="left" alt="" pn="section-8.17-1"><![CDATA[
+Command:  (HOME-DIRECTORY tid user)
+
+Response: (HOME-DIRECTORY tid directory-pathname)
+]]></artwork>
+        <t indent="0" pn="section-8.17-2">HOME-DIRECTORYは、指定されたユーザーの、サーバーマシン上のホームディレクトリーの完全なパス名を返します。</t>
+        <t indent="0" pn="section-8.17-3">userは、サーバーのオペレーティングシステム上でユーザーのログイン名として認識できる文字列であるべきです。directory-pathnameは、ディレクトリーのパス名の形式で書かれた文字列です。セクション7.4「ファイルとディレクトリーのパス名引数の構文」を参照してください。</t>
+      </section>
+      <section anchor="login-command" numbered="true" removeInRFC="false" toc="include" pn="section-8.18">
+        <name slugifiedName="name-login-command">LOGINコマンド</name>
+        <artwork name="" type="" align="left" alt="" pn="section-8.18-1"><![CDATA[
+Command:  (LOGIN tid user password FILE-SYSTEM USER-VERSION)
+
+Response: (LOGIN tid keyword/value-pairs)
+]]></artwork>
+        <t indent="0" pn="section-8.18-2">LOGINは、指定されたユーザーを、必要であればパスワードを使って、サーバーマシンにログインさせます。userとpasswordはどちらも文字列引数です。userは必須で、passwordは省略可能です。パスワードの省略は、指定されたユーザーがパスワードなしでログインすることをホストが許している場合に有効です。オペレーティングシステムとサーバーによっては、ホスト上でプログラム（この場合はNFILEサーバープログラム）を実行するためにログインが必要な場合があります。LOGINはユーザーの識別情報を確立し、オペレーティングシステムは現在のセッションの間、それを使ってファイルの作成者を定め、ファイルのアクセス権を判断します。</t>
+        <t indent="0" pn="section-8.18-3">サーバーは、LOGINコマンドが成功していない場合、LOGIN以外のすべてのコマンドをエラーで拒否することもできます。こうすることを推奨します。多くのオペレーティングシステムは、ログイン機能をユーザープログラムとは異なるプロセスや環境（あるいはその両方）で実行します。特別なログイン環境で動作するNFILEサーバーの部分は、LOGINコマンドしか処理できないということも考えられます。これが、NFILEにLOGINコマンドがある理由です。</t>
+        <t indent="0" pn="section-8.18-4">FILE-SYSTEMとUSER-VERSIONは、省略可能なキーワード/値のペアです。FILE-SYSTEMキーワード/値のペアは、このセッションで後続のすべてのコマンドを向けるファイルシステムの識別情報を選択します。この引数が意味を持つのは、サーバーホストマシンが複数のファイルシステムを持ち、対象とするファイルシステムが、ユーザーがそのホストとの対話を開始したときに得られるデフォルトのファイルシステム以外のものである場合だけです。FILE-SYSTEM引数は任意のトークンリストです。サーバーがそれを認識できない場合、サーバーは適切なコマンドエラー応答を返します。</t>
+        <t indent="0" pn="section-8.18-5">現在、FILE-SYSTEMの唯一の用途は、Symbolicsのサーバーにおいて、デフォルトであるLMFSの代わりにフロントエンドプロセッサーのホストの1つを選択することです。この場合、トークンリストの最初の要素はキーワードFEPで、トークンリストの2番目の要素は、希望するFEPのディスクユニット番号を示す整数です。サーバーがそのようなファイルシステムが存在しないことを見つけた場合、サーバーは「no file system」（ファイルシステムがない）を意味する3文字のコードNFSを含むコマンドエラー応答を返します。セクション10「NFILEのエラーと通知」を参照してください。</t>
+        <t indent="0" pn="section-8.18-6">ユーザーは、省略可能なUSER-VERSIONキーワード/値のペアを含めることで、自分が実行しているNFILEのバージョンをサーバーに伝えます。USER-VERSIONに関連付けられる値は、文字列、整数、トークンリストのいずれでもかまいません。この文書は、NFILEのユーザーバージョン2とサーバーバージョン2を記述しています。</t>
+        <t indent="0" pn="section-8.18-7">ユーザーバージョンの表現を受信すると、サーバーは、その特定のバージョンを扱うためにいくつかのパラメーターを調整することも、ユーザーバージョンを単にまったく無視することもできます。現在、リリースされているNFILEのバージョンは、ユーザーバージョン2とサーバーバージョン2だけです。</t>
+        <t indent="0" pn="section-8.18-8">LOGINの戻り値：keyword/value-pairs</t>
+        <t indent="0" pn="section-8.18-9">keyword/value-pairsは、キーワードとそれに続く値からなるトークンリストです。サーバーは、次のキーワードとその値のいずれか、またはすべてを含めます。これらはすべて省略可能です。次のキーワードが認識されます。</t>
+        <dl newline="true" spacing="normal" indent="3" pn="section-8.18-10">
+          <dt pn="section-8.18-10.1">NAME</dt>
+          <dd pn="section-8.18-10.2">NAMEに関連付けられる値は、サーバーホストの用語でユーザーの識別情報を示す文字列です。</dd>
+          <dt pn="section-8.18-10.3">PERSONAL-NAME</dt>
+          <dd pn="section-8.18-10.4">PERSONAL-NAMEに関連付けられる値は、ユーザーの個人名を姓を先にして表す文字列です。たとえば、"McGillicuddy, Aloysius X."です。</dd>
+          <dt pn="section-8.18-10.5">HOMEDIR-PATHNAME</dt>
+          <dd pn="section-8.18-10.6">HOMEDIR-PATHNAMEに関連付けられる値は、ディレクトリーとしてのパス名の形式で書かれた、ユーザーのホームディレクトリーを示す文字列です。セクション7.4「ファイルとディレクトリーのパス名引数の構文」を参照してください。</dd>
+          <dt pn="section-8.18-10.7">GROUP-AFFILIATION</dt>
+          <dd pn="section-8.18-10.8">GROUP-AFFILIATIONに関連付けられる値は、グループという概念が当てはまる場合に、ユーザーが所属するグループを示す文字列です。</dd>
+          <dt pn="section-8.18-10.9">SERVER-VERSION</dt>
+          <dd pn="section-8.18-10.10">SERVER-VERSIONに関連付けられる値は、文字列、整数、トークンリストのいずれでもかまいません。この値は、サーバーが実行しているバージョンを表します。サーバーバージョンを受信すると、ユーザーは、その特定のバージョンを扱うためにいくつかのパラメーターを調整すること、そのバージョンを受け入れること、コネクションをクローズすることのいずれかを行えます。現在、リリースされているNFILEのバージョンは、ユーザーバージョン2とサーバーバージョン2だけです。</dd>
+          <dt pn="section-8.18-10.11">PROPERTY-INDEX-TABLE</dt>
+          <dd pn="section-8.18-10.12">PROPERTY-INDEX-TABLEに関連付けられる値は、キーワードのトークンリストです。この戻り値により、サーバーは、自分のファイルシステムでどのファイルプロパティーが意味を持つかをユーザーに知らせることができます。PROPERTY-INDEX-TABLEのキーワードは、DIRECTORYコマンド（指定した1つ以上のディレクトリーのファイルプロパティーに関する情報を求めるユーザーの要求）で使えます。サーバーは、あるファイルプロパティーのPROPERTY-INDEX-TABLEにおけるインデックスである整数を与えることで、そのプロパティーを指定できます。これにより、ディレクトリーの一覧を送る際のデータ量が減ります。PROPERTY-INDEX-TABLEの最初の要素のインデックスは0です。セクション8.11「DIRECTORYコマンド」を参照してください。</dd>
+        </dl>
+      </section>
+      <section anchor="multiple-file-plists-command" numbered="true" removeInRFC="false" toc="include" pn="section-8.19">
+        <name slugifiedName="name-multiple-file-plists-command">MULTIPLE-FILE-PLISTSコマンド</name>
+        <artwork name="" type="" align="left" alt="" pn="section-8.19-1"><![CDATA[
+Command:  (MULTIPLE-FILE-PLISTS tid input-handle paths
+           characters properties)
+
+Response: (MULTIPLE-FILE-PLISTS tid)
+]]></artwork>
+        <t indent="0" pn="section-8.19-2">MULTIPLE-FILE-PLISTSは、1つ以上のファイルのファイルプロパティー情報を返します。サーバーは、その情報をデータ構造（形式はこのセクションの後のほうで説明します）に入れて、指定されたinput-handle上で送ります。pathsは、ユーザーが関心を持つパス名からなる埋め込みトークンリストです。このリストの各パス名は、サーバーホストの完全なパス名構文で書かれた文字列です。DIRECTORYコマンドとは異なり、これらのパス名ではワイルドカードは許されません。セクション7.4「ファイルとディレクトリーのパス名引数の構文」を参照してください。</t>
+        <t indent="0" pn="section-8.19-3">charactersは、ブール値の真（各ファイルが文字ファイルであることを示します）、空のトークンリスト（各ファイルがバイナリーファイルであることを示します）、キーワードDEFAULTのいずれかです。DEFAULTは、ファイルが文字ファイルかバイナリーファイルかをサーバー自身が判断することを示します。DEFAULTキーワードの意味についての詳細は、セクション8.20「OPENコマンド」を参照してください。charactersの値は、一部のサーバーにおけるファイルの長さの捉え方に影響することがあります。</t>
+        <t indent="0" pn="section-8.19-4">propertiesは、ユーザーが返してほしいプロパティーを示すキーワードのトークンリストです。サーバーは常に、properties引数で要求されたものより多くのプロパティーを返してかまいません。propertiesを空のトークンリストとして指定した場合、サーバーはそのファイルについて既知のすべてのプロパティーを送るべきです。</t>
+        <t indent="0" pn="section-8.19-5">サーバーは、要求された情報をできる限り多く、指定されたinput-handle上で送ります。情報は、要素からなるトップレベルトークンリストに含まれます。各要素は指定されたパス名に対応し、返すトークンリストでは元のパスリストの順序を保たなければなりません。対応するファイル、またはそれを含むいずれかのディレクトリーが存在しない場合、要素は空のトークンリストになります。見つかったファイルに対応する要素は、truenameとそれに続く任意のプロパティーからなるリストです。プロパティーはキーワード/値のペアです。truenameは、サーバーホストの完全なパス名構文で書かれた文字列です。</t>
+        <t indent="0" pn="section-8.19-6">次の例では、TOP-LEVEL-LIST-BEGINとTOP-LEVEL-LIST-ENDを丸括弧で、LIST-BEGINとLIST-ENDを角括弧で示しています。</t>
+        <t indent="0" pn="section-8.19-7">たとえば、ユーザーが次のようなパスリスト引数を指定したとします。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-8.19-8"><![CDATA[
+[file1 file2 file3]
+]]></artwork>
+        <t indent="0" pn="section-8.19-9">サーバーはfile1とfile3を見つけられませんでしたが、file2は見つけ、file2の長さと作成者がわかりました。サーバーが送るトップレベルトークンリストは次のとおりです。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-8.19-10"><![CDATA[
+( [] [ truename-of-file2 LENGTH 381 AUTHOR williams ] [] )
+]]></artwork>
+        <t indent="0" pn="section-8.19-11">ファイルのプロパティーと値の表し方についての詳細は、セクション7.5「NFILEのファイルプロパティー/値のペアの形式」を参照してください。</t>
+      </section>
+      <section anchor="open-command" numbered="true" removeInRFC="false" toc="include" pn="section-8.20">
+        <name slugifiedName="name-open-command">OPENコマンド</name>
+        <artwork name="" type="" align="left" alt="" pn="section-8.20-1"><![CDATA[
+Command:  (OPEN tid handle pathname direction binary-p
+             TEMPORARY RAW SUPER-IMAGE DELETED PRESERVE-DATES
+             SUBMIT DIRECT-FILE-ID ESTIMATED-LENGTH BYTE-SIZE
+             IF-EXISTS IF-DOES-NOT-EXIST)
+
+Response: (OPEN tid truename binary-p other-properties)
+]]></artwork>
+        <t indent="0" pn="section-8.20-2">OPENは、サーバーホストにおいて、読み取り、書き込み、またはダイレクトアクセスのためにファイルをオープンします。これは一般に、ホストのファイルシステムにファイルへのアクセスを求め、その後のファイルへの高速なアクセスのためにファイル番号やポインターなどの値を得ることを意味します。これを「オープニング」と呼びます。セクション5「NFILEのファイルオープンモード」を参照してください。</t>
+        <t indent="0" pn="section-8.20-3">OPENコマンドの構文は、NFILEのコマンドの中で最も複雑です。OPENコマンドには、必須の引数、1つの省略可能な引数、多数の省略可能なキーワード/値のペアがあります。OPENコマンドのこれらの各部分の構文の詳細は、セクション7「この文書で使う規則」を参照してください。</t>
+        <t indent="0" pn="section-8.20-4">pathname、direction、binary-pは必須の引数です。handleは省略可能な引数で、指定するか、その位置に空のトークンリストを置いて明示的に省略するかのどちらかでなければなりません。</t>
+        <t indent="0" pn="section-8.20-5">OPENコマンドには多数の省略可能なキーワード/値のペアがあり、これらはOPEN操作に対するサーバーのファイルシステムへの概念上の引数を表します。サポートされているすべてのOPENの省略可能なキーワードの詳しい説明を以下に示します。</t>
+        <t indent="0" pn="section-8.20-6">OPENの戻り値は、オープニングが成功したときに、オープンしたファイルについての情報を反映します。プローブ型オープニングの場合、この情報は、指定されたファイル（またはリンク、ディレクトリー）が存在し、アクセス可能であれば、そのファイル（またはリンク、ディレクトリー）が実際にはオープンされていなくても返されます。OPENの戻り値の詳細は、セクション8.20.2「NFILEのOPEN応答の戻り値」を参照してください。</t>
+        <t indent="0" pn="section-8.20-7">OPENのpathname引数</t>
+        <t indent="0" pn="section-8.20-8">pathnameは、オープンするファイルを指定する必須の引数です。pathnameは、サーバーホストの完全なパス名構文で書かれた文字列です。セクション7.4「ファイルとディレクトリーのパス名引数の構文」を参照してください。</t>
+        <t indent="0" pn="section-8.20-9">一部の目的（たとえば、OPENのdirection引数をPROBE-DIRECTORYとして指定した場合）では、このパス名で指定されたディレクトリーだけが使われます。セクション8.20.1「NFILEのOPENの省略可能なキーワード/値のペア」を参照してください。</t>
+        <t indent="0" pn="section-8.20-10">OPENのhandle引数</t>
+        <t indent="0" pn="section-8.20-11">OPENコマンドのhandle引数は、転送に使うデータチャネルを指定します。このセッションの後続のコマンドは、同じハンドルを使ってこのオープニングを指定します。handleが、存在していて空いており、使う前に再同期を必要としないデータチャネルを指すようにするのは、ユーザー側の責任です。プローブ型オープニングを望む場合（つまり、directionをPROBE、PROBE-DIRECTORY、PROBE-LINKのいずれかとして指定する場合）、またはダイレクトアクセスオープニングを要求する場合（つまり、DIRECT-FILE-IDを指定する場合）を除き、ハンドルを指定しなければなりません。これらの場合には、handleに空のトークンリストを指定します。</t>
+        <t indent="0" pn="section-8.20-12">OPENのdirection引数</t>
+        <t indent="0" pn="section-8.20-13">direction引数は、INPUT、OUTPUT、IO、PROBE、PROBE-DIRECTORY、PROBE-LINKのいずれかのキーワードとして指定しなければなりません。directionのキーワードの意味は次のとおりです。</t>
+        <dl newline="true" spacing="normal" indent="3" pn="section-8.20-14">
+          <dt pn="section-8.20-14.1">INPUT</dt>
+          <dd pn="section-8.20-14.2">ファイルを入力用（サーバーからユーザーへの転送）にオープンすることを指定します。ダイレクトアクセスオープニングを要求するには、DIRECT-FILE-IDの値を指定します。DIRECT-FILE-IDを指定しない場合、オープニングはデータストリームオープニングになります。</dd>
+          <dt pn="section-8.20-14.3">OUTPUT</dt>
+          <dd pn="section-8.20-14.4">ファイルを出力用（ユーザーからサーバーへの転送）にオープンすることを指定します。ダイレクトアクセスオープニングを要求するには、DIRECT-FILE-IDの値を指定します。DIRECT-FILE-IDを指定しない場合、オープニングはデータストリームオープニングになります。</dd>
+          <dt pn="section-8.20-14.5">IO</dt>
+          <dd pn="section-8.20-14.6">ファイルに対して入力と出力を交互に行うことを指定します。これはダイレクトアクセスモードでのみ意味を持ちます。DIRECT-FILE-IDも指定しなければなりません。セクション8.20.1「NFILEのOPENの省略可能なキーワード/値のペア」を参照してください。</dd>
+        </dl>
+        <t indent="0" pn="section-8.20-15">directionをPROBE、PROBE-LINK、PROBE-DIRECTORYのいずれかとして指定した場合、そのオープニングはプローブ型オープニングであるといいます。プローブ型オープニングでは、DIRECT-FILE-IDオプションは無意味であり、エラーになります。プローブ型オープニングでは、ファイルハンドルを空のトークンリストとして指定しなければなりません。</t>
+        <dl newline="true" spacing="normal" indent="3" pn="section-8.20-16">
+          <dt pn="section-8.20-16.1">PROBE</dt>
+          <dd pn="section-8.20-16.2">ファイルをまったくオープンせず、単に存在を確認することを指定します。ファイルが存在しないかアクセスできない場合、エラーの示し方と動作は、INPUTのオープニングで示されるものと同一です。ファイルが存在する場合、成功のコマンド応答には、ファイルをINPUT用にオープンした場合と同じ情報が含まれます。それがリンクであれば、リンクをたどってリンク先に至ります。</dd>
+          <dt pn="section-8.20-16.3">PROBE-LINK</dt>
+          <dd pn="section-8.20-16.4">PROBEと同様ですが、1つ違いがあります。PROBE-LINKは、パス名がリンクを指していることがわかった場合に、そのリンクをたどらず、リンクそのものについての情報を返すことを指定します。</dd>
+          <dt pn="section-8.20-16.5">PROBE-DIRECTORY</dt>
+          <dd pn="section-8.20-16.6">PROBE-DIRECTORYは、pathname引数で指定されたディレクトリーについての情報を要求します。PROBE-DIRECTORYの場合、pathname引数は情報を要求するディレクトリーを指します。それ以外のすべての場合、pathnameはオープンするファイルを指します。pathnameにファイル名とファイルタイプが含まれている場合、PROBE-DIRECTORYのオープニングでは、それらが構文的に有効である限り、パス名のその部分は無視されます。</dd>
+        </dl>
+        <t indent="0" pn="section-8.20-17">OPENのbinary-p引数</t>
+        <t indent="0" pn="section-8.20-18">binary-pの値は、サーバーがファイルをオープンするモードに影響し、また、文字セットの変換を行わなければならないかどうかをサーバーに知らせます。</t>
+        <t indent="0" pn="section-8.20-19">binary-pを空のトークンリストとして指定した場合、そのオープニングは文字オープニングであるといいます。サーバーは、自身のネイティブな文字セットとNFILE文字セットの間で文字セットの変換を行います。データは、8ビットのバイトごとに1文字ずつ、データコネクションを介して転送されます。セクション6「NFILE文字セット」を参照してください。</t>
+        <t indent="0" pn="section-8.20-20">binary-pをブール値の真として指定した場合、そのオープニングはバイナリーオープニングであるといいます。ユーザー側はBYTE-SIZEオプションでバイトサイズを指定します。指定しない場合、デフォルトのバイトサイズは16ビットです。バイトサイズが9未満の場合、ファイルのデータは1バイトずつ転送されます。バイトサイズが9以上の場合、サーバーはファイルの各バイトを、下位を先にした2つの8ビットのバイトとして転送します。</t>
+        <t indent="0" pn="section-8.20-21">binary-pは、キーワードDEFAULTとして指定することもできます。DEFAULTは、バイナリーデータと文字データのどちらとして転送するかをサーバー自身が判断することを指定します。DEFAULTは入力のオープニングでのみ意味を持ち、OUTPUT、IO、プローブ型のオープニングではエラーになります。ファイルが本来バイナリーか文字かという性質を保持しているファイルシステムでは、サーバーは、pathnameで指定されたファイルについてどちらが当てはまるかをファイルシステムに問い合わせるだけです。</t>
+        <t indent="0" pn="section-8.20-22">binary-pをDEFAULTとして指定した場合、この情報を保持していないファイルシステムでは、サーバーは、ファイルの最初の2つの16ビットのバイトに対して、Symbolicsのオブジェクトファイルであるかどうかの発見的な検査を行う必要があります。ファイルがSymbolicsのオブジェクトファイルであると判断された場合、サーバーはBYTE-SIZEを16としてBINARYのオープニングを行います。そうでなければ、CHARACTERのオープニングを行います。</t>
+        <t indent="0" pn="section-8.20-23">検査の詳細は次のとおりです。最初の16ビットのバイトが8進数の170023で、2番目の16ビットのバイトが8進数で0から77まで（両端を含む）の任意の数であれば、そのファイルはSymbolicsのオブジェクトファイルであると認識されます。それ以外の場合は、そうではありません。</t>
+        <section anchor="nfile-open-optional-keyword/value-pairs" numbered="true" removeInRFC="false" toc="include" pn="section-8.20.1">
+          <name slugifiedName="name-nfile-open-optional-keyword/value-pairs">NFILEのOPENの省略可能なキーワード/値のペア</name>
+          <t indent="0" pn="section-8.20.1-1">OPENコマンドには、OPEN操作に対するファイルシステムへの概念上の引数を表す、多数の省略可能なキーワード/値のペアがあります。</t>
+          <t indent="0" pn="section-8.20.1-2">次のオプションはよく使われます。</t>
+          <dl newline="true" spacing="normal" indent="3" pn="section-8.20.1-3">
+            <dt pn="section-8.20.1-3.1">BYTE-SIZE</dt>
+            <dd pn="section-8.20.1-3.2">
+              <t indent="0" pn="section-8.20.1-3.2.1">後に1から16まで（両端を含む）の整数、または空のトークンリストが続かなければなりません。BYTE-SIZEはバイナリーオープニングでのみ意味を持ちます。プローブ型オープニングでは、BYTE-SIZEを無視してかまいません。文字オープニングではBYTE-SIZEを完全に省略してかまいませんが、指定する場合は後に空のトークンリストが続かなければなりません。binary-pをDEFAULTとして指定した場合、BYTE-SIZEは完全に省略するか、後に空のトークンリストを続けることができます。</t>
+              <t indent="0" pn="section-8.20.1-3.2.2">バイナリーオープニングを要求し、BYTE-SIZEを指定しない場合、出力のオープニングでは16とみなされます。入力のバイナリーオープニングでは、デフォルトは、ホストのファイルシステムが保存しているそのファイルのバイトサイズです（バイトサイズをネイティブにサポートしているホストの場合）。バイトサイズをネイティブにサポートしていないファイルシステムでは、バイナリー入力でのデフォルトのバイトサイズは16です。</t>
+              <t indent="0" pn="section-8.20.1-3.2.3">各ファイル固有のバイトサイズを保持しているファイルシステムでは、サーバーは、ファイルのオープンの処理を行う適切なオペレーティングシステムのインターフェイスにこの数値を渡すべきです。それ以外のオペレーティングシステムでは、あるバイトサイズで書き込んだファイルは、そのバイトサイズで読み取ったときに同じバイトを同じ順序で生成しなければなりません。この場合、サーバーやホストのオペレーティングシステムは、この規則に従う任意のパッキング方式を選んでかまいません。</t>
+              <t indent="0" pn="section-8.20.1-3.2.4">バイトサイズをサポートしていないオペレーティングシステムは、現在のプロトコルのユーザー側から書き込まれたバイナリーファイルを正しく読み戻せることを保証しなければなりません。ただし、サーバーは、サーバーホストのワードのすべてのビットにアクセスでき、ホストのネイティブなソフトウェアが使うほかのパッキング方式とも整合するパッキング方式を選んでかまいません。</t>
+              <t indent="0" pn="section-8.20.1-3.2.5">たとえば、Multicsは36ビットのワードと9ビットのバイトをサポートしています。MulticsのNFILEサーバーに適したパッキング方式は次のとおりです。</t>
+              <table align="center" pn="table-6">
+                <thead>
+                  <tr>
+                    <th align="left" colspan="1" rowspan="1">バイトサイズ</th>
+                    <th align="left" colspan="1" rowspan="1">パッキング方式</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td align="left" colspan="1" rowspan="1">7、8、9ビット</td>
+                    <td align="left" colspan="1" rowspan="1">36ビットのワードあたり4つ</td>
+                  </tr>
+                  <tr>
+                    <td align="left" colspan="1" rowspan="1">10、11、12ビット</td>
+                    <td align="left" colspan="1" rowspan="1">36ビットのワードあたり3つ</td>
+                  </tr>
+                  <tr>
+                    <td align="left" colspan="1" rowspan="1">13、14、15、16ビット</td>
+                    <td align="left" colspan="1" rowspan="1">36ビットのワードあたり2つ</td>
+                  </tr>
+                </tbody>
+              </table>
+              <t indent="0" pn="section-8.20.1-3.2.7">表の最初のパッキング方式では、Multicsのネイティブな文字指向のソフトウェアが、各論理バイトに順にアクセスできます。最後のパッキング方式では、Symbolicsの各バイトがハーフワードに収まり、アクセスしやすく、8進表現で見てもわかりやすくなります。最大のデータ転送速度を達成し、Multicsのワードのすべてのビットにアクセスするには、バイトサイズとして12を指定しなければなりません。</t>
+            </dd>
+            <dt pn="section-8.20.1-3.3">DELETED</dt>
+            <dd pn="section-8.20.1-3.4">
+              <t indent="0" pn="section-8.20.1-3.4.1">ブール値の真として指定した場合、DELETEDは、「削除された」ファイルを「削除」されていないかのように扱うことを指定します。DELETEDは、ファイルの「ソフト削除」とその後の「削除の取り消し」をサポートしているオペレーティングシステムでのみ意味を持ちます。ほかのオペレーティングシステムは、このオプションを無視しなければなりません。通常、削除されたファイルはOPEN操作からは見えませんが、このオプションによって見えるようになります。</t>
+              <t indent="0" pn="section-8.20.1-3.4.2">DELETEDの後に空のトークンリストを続けることもでき、これはDELETEDキーワード/値のペアを完全に省略した場合と同じ効果を持ちます。出力のオープニングでは、DELETEDは無意味であり、指定するとエラーになります。</t>
+            </dd>
+            <dt pn="section-8.20.1-3.5">DIRECT-FILE-ID</dt>
+            <dd pn="section-8.20.1-3.6">DIRECT-FILE-IDを指定した場合、そのオープニングがダイレクトアクセスモードのオープニングであることを示します。指定しない場合、オープニングはデータストリームオープニングになります。DIRECT-FILE-IDの値は、ユーザーが生成する文字列で、この対話でDIRECT-FILE-IDとしてまだ使われておらず、どのデータチャネルも指していないものです。DIRECT-FILE-IDは、ダイレクトアクセスオープニングの一意な識別子です。これは、データチャネルではなくオープニングを識別するすべての操作に使います。ファイルハンドルがデータストリームオープニングを識別するのに使われるのと同じように、DIRECT-FILE-IDはダイレクトアクセスオープニングを識別するのに使われます。PROPERTIES、CLOSE、RENAMEの各コマンドは、このようにDIRECT-FILE-IDを使います。ダイレクトアクセスオープニングに適用できるNFILEのコマンドのうち、DIRECT-FILE-IDを使わず、代わりにデータチャネルハンドルを使うものは2つ（ABORTとCONTINUE）だけです。</dd>
+            <dt pn="section-8.20.1-3.7">PRESERVE-DATES</dt>
+            <dd pn="section-8.20.1-3.8">
+              <t indent="0" pn="section-8.20.1-3.8.1">ブール値の真として指定した場合、PRESERVE-DATESは、オペレーティングシステムがファイルの「参照日時」または「使用日時」を更新しないようにサーバーが試みることを指定します。これは入力のオープニングでのみ意味を持ち、それ以外ではエラーになります。</t>
+              <t indent="0" pn="section-8.20.1-3.8.2">Symbolicsのオペレーティングシステムは、エディターのView Fileのような操作でこのオプションを使います。そこでは、ユーザーはファイルを「読んだ」のではなく、単に「眺めた」だけであると主張したいからです。参照日時をサポートしていないオペレーティングシステムや、ユーザーが参照日時を修正したりその更新を抑止したりすることをサポートしていないオペレーティングシステムのサーバーは、このオプションを無視しなければなりません。</t>
+            </dd>
+            <dt pn="section-8.20.1-3.9">ESTIMATED-LENGTH</dt>
+            <dd pn="section-8.20.1-3.10">ESTIMATED-LENGTHの値は、転送するファイルの長さの見積もりを示す整数です。このオプションは、出力のオープニングでのみ意味を持ち、許されます。ESTIMATED-LENGTHにより、ユーザー側はファイルがどのくらいの長さになるかをサーバーのファイルシステムに示唆できます。これは、ファイルやファイルマップを事前に割り当てなければならないファイルシステムや、ファイルを最初にオープンする時点でこの情報を知ることで性能上の利益が得られるファイルシステムにとって有用です。この見積もりは、指定する場合でも正確である必要はありません。これが有用でない、または関心がないサーバーは無視します。見積もりの単位は、文字オープニングでは文字、バイナリーオープニングでは合意したバイトサイズのバイトです。文字の単位は可能であればサーバー単位にすべきですが、これは見積もりにすぎないので、NFILEの文字単位でもかまいません。セクション6「NFILE文字セット」を参照してください。</dd>
+            <dt pn="section-8.20.1-3.11">IF-EXISTS</dt>
+            <dd pn="section-8.20.1-3.12">
+              <t indent="0" pn="section-8.20.1-3.12.1">出力のオープニングでのみ意味を持ちます。それ以外では無視されますが、エラーとはみなされません。IF-EXISTSの値は、指定された名前のファイルがすでに存在する場合に取る動作を指定するキーワードです。値の意味はCommon Lispの仕様に由来しており、完全を期すためにここで繰り返します。ファイルがまだ存在しない場合、IF-EXISTSオプションとその値は無視されます。</t>
+              <t indent="0" pn="section-8.20.1-3.12.2">ユーザー側がIF-EXISTSオプションを与えない場合、指定された名前のファイルがすでに存在するときに取る動作は、ファイルシステムがファイルのバージョンをサポートしているかどうかによって決まります。サポートしている場合、デフォルトはERROR（ファイルのパス名で明示的なバージョンが与えられている場合）またはNEW-VERSION（ファイルのパス名のバージョンが最新のバージョンである場合）です。バージョンをサポートしていないファイルシステムでは、デフォルトはSUPERSEDEです。これらの動作は以下で説明します。</t>
+              <t indent="0" pn="section-8.20.1-3.12.3">IF-EXISTSは、ファイルを上書きしたりファイルに追記したりするための仕組みを提供します。IF-EXISTSのデフォルトの設定では、出力のオープニングのたびに新しいファイルが作成されます。</t>
+              <t indent="0" pn="section-8.20.1-3.12.4">ソフト削除をサポートしているオペレーティングシステムは、作成しようとするファイルと同じ名前（および、該当する場合は同じタイプとバージョン）の「削除された」ファイルがすでに存在する場合に、異なる動作を取ることができます。Symbolicsのファイルシステム（LMFS）は、そうするよう求められていなくても、実質的にSUPERSEDEを使います。ほかのサーバーやファイルシステムも同様にすることを強く勧めます。推奨される動作は、SUPERSEDE、RENAME、RENAME-AND-DELETEより弱いIF-EXISTSオプションが指定されている場合や暗黙に適用される場合でも、削除されたファイルが（特定のバージョン番号を持つ）ファイルの作成の成功を妨げないようにすることです。</t>
+              <t indent="0" pn="section-8.20.1-3.12.5">取りうる値とその意味は次のとおりです。</t>
+              <dl newline="true" spacing="normal" indent="3" pn="section-8.20.1-3.12.6">
+                <dt pn="section-8.20.1-3.12.6.1">ERROR</dt>
+                <dd pn="section-8.20.1-3.12.6.2">エラーを報告します。</dd>
+                <dt pn="section-8.20.1-3.12.6.3">NEW-VERSION</dt>
+                <dd pn="section-8.20.1-3.12.6.4">同じファイル名で、より大きなバージョン番号を持つ新しいファイルを作成します。ファイル名のバージョン部分が最新（newest）の場合は、これがデフォルトです。バージョン番号のないファイルシステムは、これを実質的にSUPERSEDEとして扱うことで実装できます。</dd>
+                <dt pn="section-8.20.1-3.12.6.5">RENAME</dt>
+                <dd pn="section-8.20.1-3.12.6.6">既存のファイルを別の名前に変更してから、指定された名前で新しいファイルを作成します。ほとんどのファイルシステムでは、この名前の変更はクローズが成功した時点で行われます。</dd>
+                <dt pn="section-8.20.1-3.12.6.7">RENAME-AND-DELETE</dt>
+                <dd pn="section-8.20.1-3.12.6.8">既存のファイルを別の名前に変更してから削除します（ただし、削除と抹消を区別するシステムでは、抹消はしません）。その後、指定された名前で新しいファイルを作成します。ほとんどのファイルシステムでは、この名前の変更はクローズが成功した時点で行われます。</dd>
+                <dt pn="section-8.20.1-3.12.6.9">OVERWRITE</dt>
+                <dd pn="section-8.20.1-3.12.6.10">そのオープニングに対する出力操作は、既存のファイルを破壊的に変更します。新しいデータはファイルの先頭から古いデータを置き換えます。ただし、オープン時にファイルが長さ0に切り詰められることはありません。</dd>
+                <dt pn="section-8.20.1-3.12.6.11">TRUNCATE</dt>
+                <dd pn="section-8.20.1-3.12.6.12">そのオープニングに対する出力操作は、既存のファイルを破壊的に変更します。ファイルポインターは最初にファイルの先頭に置かれます。その時点で、TRUNCATEはファイルを長さ0に切り詰め、ファイルが占めていたディスク領域を解放します。</dd>
+                <dt pn="section-8.20.1-3.12.6.13">APPEND</dt>
+                <dd pn="section-8.20.1-3.12.6.14">そのオープニングに対する出力操作は、既存のファイルを破壊的に変更します。新しいデータは、ファイルの現在の末尾に置かれます。</dd>
+                <dt pn="section-8.20.1-3.12.6.15">SUPERSEDE</dt>
+                <dd pn="section-8.20.1-3.12.6.16">
+                  <t indent="0" pn="section-8.20.1-3.12.6.16.1">既存のファイルを置き換えます。これは、古いファイルが取り除かれるか、削除されて抹消されることを意味します。新しいファイルがその代わりになります。可能であれば、ファイルシステムは、ファイルが中断クローズされる可能性に備えて、新しいファイルがクローズされるまで古いファイルを破棄しません。SUPERSEDEは、より大きなバージョン番号を持つファイル名ではなく、古いファイルと同じ名前の新しいファイルを作成するという点で、NEW-VERSIONと異なります。</t>
+                  <t indent="0" pn="section-8.20.1-3.12.6.16.2">サーバーがこれらの動作の一部を実装できない場合にどうしてよいかについては、現在のところ標準はありません。</t>
+                </dd>
+              </dl>
+            </dd>
+            <dt pn="section-8.20.1-3.13">IF-DOES-NOT-EXIST</dt>
+            <dd pn="section-8.20.1-3.14">
+              <t indent="0" pn="section-8.20.1-3.14.1">入力のオープニングでは意味を持ち、プローブ型オープニングでは決して意味を持たず、出力のオープニングでは意味を持つことがあります。IF-DOES-NOT-EXISTは、ファイルがまだ存在しない場合に取る動作を指定する値トークンを取ります。IF-EXISTSと同様に、これはCommon Lispから派生したものです。デフォルトは次のとおりです。プローブ型オープニングまたは読み取りのオープニングの場合、あるいはIF-EXISTSオプションがOVERWRITE、TRUNCATE、APPENDのいずれかとして指定されている場合、デフォルトはERRORです。それ以外の場合、デフォルトはCREATEです。</t>
+              <t indent="0" pn="section-8.20.1-3.14.2">IF-DOES-NOT-EXISTの値は次のとおりです。</t>
+              <dl newline="true" spacing="normal" indent="3" pn="section-8.20.1-3.14.3">
+                <dt pn="section-8.20.1-3.14.3.1">ERROR</dt>
+                <dd pn="section-8.20.1-3.14.3.2">エラーを報告します。</dd>
+                <dt pn="section-8.20.1-3.14.3.3">CREATE</dt>
+                <dd pn="section-8.20.1-3.14.3.4">指定された名前で空のファイルを作成し、その後はファイルがすでに存在していたかのように処理を進めます。</dd>
+              </dl>
+            </dd>
+          </dl>
+          <t indent="0" pn="section-8.20.1-4">次の省略可能なキーワード/値のペアは、使われるとしてもまれです。</t>
+          <dl newline="true" spacing="normal" indent="3" pn="section-8.20.1-5">
+            <dt pn="section-8.20.1-5.1">RAW</dt>
+            <dd pn="section-8.20.1-5.2">ブール値の真として指定した場合、RAWは、文字セットの変換を行わず、文字を検査せずにそのまま転送することを指定します。このオプションは文字オープニングでのみ意味を持ち、それ以外ではエラーになります。プローブ型オープニングでRAWをブール値の真として指定することもエラーです。RAWの後に空のトークンリストを続けることもでき、これはRAWキーワード/値のペアを完全に省略した場合と同じ効果を持ちます。付録B「RAW変換モード」を参照してください。</dd>
+            <dt pn="section-8.20.1-5.3">SUPER-IMAGE</dt>
+            <dd pn="section-8.20.1-5.4">
+              <t indent="0" pn="section-8.20.1-5.4.1">ブール値の真として指定した場合、SUPER-IMAGEは、Ruboutによるクォートを行わないことを指定します。この操作は文字オープニングでのみ意味を持ち、それ以外ではエラーになります。プローブ型オープニングでもエラーになります。SUPER-IMAGEの後に空のトークンリストを続けることもでき、これはSUPER-IMAGEキーワード/値のペアを完全に省略した場合と同じ効果を持ちます。</t>
+              <t indent="0" pn="section-8.20.1-5.4.2">SUPER-IMAGEモードは、ASCIIのRubout文字がこのプロトコルのためのエスケープではなく、ファイルの内容の重要な一部であるような文字ファイルを、サーバーに読み書きさせます。ただし、ほかの変換はやはり行わなければなりません。付録C「SUPER-IMAGE変換モード」を参照してください。</t>
+            </dd>
+            <dt pn="section-8.20.1-5.5">TEMPORARY</dt>
+            <dd pn="section-8.20.1-5.6">TOPS-20のサーバーだけが使います。TEMPORARYは、GTJFNでGJ%TMPを使うことを指示します。これは主にファイルを書き込むときに有用で、外部のオペレーティングシステムがそのファイルを一時的なものとして扱うことを示します。このオプションの意味合いについての詳細は、TOPS-20の文書を参照してください。ほかのサーバーはこれを無視してかまいません。このオプションは、入力やプローブ型のオープニングでは無意味であり、エラーになります。TEMPORARYの後に空のトークンリストを続けることもでき、これはTEMPORARYキーワード/値のペアを完全に省略した場合と同じ効果を持ちます。</dd>
+            <dt pn="section-8.20.1-5.7">SUBMIT</dt>
+            <dd pn="section-8.20.1-5.8">SUBMITは出力でのみ意味を持ちます。ブール値の真として指定した場合、SUBMITは、ファイルをクローズした後に、書き込んでいるファイルの内容をジョブとしてオペレーティングシステムに投入するようサーバーに指示します。VMSは、SUBMITを手軽にサポートできるオペレーティングシステムの一例です。SUBMITの後に空のトークンリストを続けることもでき、これはSUBMITキーワード/値のペアを完全に省略した場合と同じ効果を持ちます。このオプションを実装していないサーバーは、ファイルをオペレーティングシステムに投入するよう要求された場合、エラー応答を返すべきです。</dd>
+          </dl>
+        </section>
+        <section anchor="nfile-open-response-return-values" numbered="true" removeInRFC="false" toc="include" pn="section-8.20.2">
+          <name slugifiedName="name-nfile-open-response-return-values">NFILEのOPEN応答の戻り値</name>
+          <t indent="0" pn="section-8.20.2-1">OPEN操作が成功した結果は、コマンド応答で報告されます。OPEN応答の形式の仕様は次のとおりです。</t>
+          <t indent="0" pn="section-8.20.2-2">応答形式：</t>
+          <artwork name="" type="" align="left" alt="" pn="section-8.20.2-3"><![CDATA[
+(OPEN tid truename binary-p other-properties)
+]]></artwork>
+          <t indent="0" pn="section-8.20.2-4">OPENとCLOSEの戻り値は構文的に同一ですが、その値はオープンからクローズまでの間に変わることがあります。</t>
+          <t indent="0" pn="section-8.20.2-5">truenameは、サーバーホストの完全なパス名構文でファイルのパス名を表す文字列です。これは、サーバーがファイルをオープンした後に、オペレーティングシステムへの何らかの要求によって判断すべきものです。その要求は、「このJFN、ファイル番号、ポインターなどに対応するファイルはどれか？」といった形式になります。オペレーティングシステムがバージョン番号をサポートしている場合、この文字列には常に明示的なバージョン番号が含まれます。また、常にディレクトリー名、ファイル名などが含まれます。</t>
+          <t indent="0" pn="section-8.20.2-6">オペレーティングシステムによっては、出力ファイルのtruenameがクローズするまでわからないことがあります。この特定の場合には、OPEN応答のパス名に明示的なバージョン番号を含めなくてもかまいません。そのようなシステムでは、ファイルをオープンしたときのtruenameは、クローズした後のtruenameとは異なります。</t>
+          <t indent="0" pn="section-8.20.2-7">戻り値binary-pは、オープニングがバイナリーオープニングか文字オープニングかを示します。バイナリーオープニングではbinary-pはブール値の真として返され、文字オープニングでは空のトークンリストになります。</t>
+          <t indent="0" pn="section-8.20.2-8">other-propertiesは、キーワード/値のペアのリストです。other-propertiesには、CREATION-DATEとLENGTHが含まれていなければなりません。サーバーのオペレーティングシステムにsfileの作成者を判断する手軽な仕組みがある場合は、AUTHORを含めるべきです。ここで説明するほかのプロパティーは、必要に応じて含めてかまいません。</t>
+          <dl newline="true" spacing="normal" indent="3" pn="section-8.20.2-9">
+            <dt pn="section-8.20.2-9.1">AUTHOR</dt>
+            <dd pn="section-8.20.2-9.2">AUTHORの値は、ファイルの作成者の名前を表す文字列です。これは何らかのユーザー識別子で、その形式はシステム固有です。CREATION-DATE（後述）と同様に、AUTHORは、ファイルの現在のデータ内容を論理的に決定した者を表すものであり、必ずしも実際にファイルを作成した主体を表すわけではありません。</dd>
+            <dt pn="section-8.20.2-9.3">BYTE-SIZE</dt>
+            <dd pn="section-8.20.2-9.4">BYTE-SIZEオプションについて説明した規則によって合意したバイトサイズです。BYTE-SIZEの値は整数です。BYTE-SIZEの影響の詳細は、セクション8.20.1「NFILEのOPENの省略可能なキーワード/値のペア」を参照してください。このパラメーターはBINARYのオープニングでのみ意味を持ちます。ただし、other-propertiesのリストでFILEPOSを返す場合は、文字オープニングであってもBYTE-SIZEも含めるべきです。</dd>
+            <dt pn="section-8.20.2-9.5">CREATION-DATE</dt>
+            <dd pn="section-8.20.2-9.6">
+              <t indent="0" pn="section-8.20.2-9.6.1">ファイルの作成日時です。日時はUniversal Time形式で表します。これは、時刻を1900年1月1日午前0時（GMT）からの秒数として測るものです。作成日時は、必ずしもファイルシステムがファイルのディレクトリーエントリーやレコードを作成した時刻を意味するわけではありません。ファイルの変更やファイルへの追記をサポートしているシステムでは、通常はファイルの変更日時です。作成日時は、アプリケーションプログラムがファイルのビット数やバイト数を設定した日時を意味することもあります。</t>
+              <t indent="0" pn="section-8.20.2-9.6.2">ある種のファイルシステムは、ユーザーが設定できる値（CREATION-DATE）をサポートしています。ユーザーはこれを任意の時刻に設定して、このファイルの内容がずっと以前に別のコンピューター上で別の誰かによって書かれたことを示すことができます。ユーザーがこの値を設定していない場合、そのデフォルト値は、誰かが最後にファイルの情報を変更した時刻です。出力ファイルに対するOPEN応答におけるこの値は、ユーザー側では無視されますが、それでも存在していなければなりません。</t>
+              <t indent="0" pn="section-8.20.2-9.6.3">Symbolicsのコンピューターシステムのソフトウェアは、この値を、特定のファイル名、タイプ、バージョンについてのファイル内容の一意な識別子として使い、ファイルについてこの値を最後に記録して以来、ファイルが変更されていないことを確かめます。</t>
+            </dd>
+            <dt pn="section-8.20.2-9.7">FILEPOS</dt>
+            <dd pn="section-8.20.2-9.8">論理ファイルポインターの位置を、オープニングの種類に応じて文字数またはバイト数で示す整数です。これは、入力のオープニングと、新しいファイルを作成する出力のオープニングでは常に0です。既存のファイルに追記する出力のオープニングでは、FILEPOSは、そのとき実際にファイル内にある文字数またはバイト数（該当するほう）です。文字オープニングでは、この数はサーバー単位で測ります。セクション6「NFILE文字セット」を参照してください。</dd>
+            <dt pn="section-8.20.2-9.9">LENGTH</dt>
+            <dd pn="section-8.20.2-9.10">ファイルの長さを、文字オープニングでは文字数で、バイナリーオープニングでは合意したサイズのバイト数で報告する整数です。出力のオープニングでは、既存のファイルに追記する場合であっても、LENGTHは0として報告すべきです。サーバーが文字オープニングの長さを知っているのは通常サーバー単位でだけなので、長さはサーバー単位で報告します。</dd>
+          </dl>
+        </section>
+      </section>
+      <section anchor="properties-command" numbered="true" removeInRFC="false" toc="include" pn="section-8.21">
+        <name slugifiedName="name-properties-command">PROPERTIESコマンド</name>
+        <artwork name="" type="" align="left" alt="" pn="section-8.21-1"><![CDATA[
+Command:  (PROPERTIES tid handle pathname control-keywords
+properties)
+
+Response: (PROPERTIES tid property-element settable-properties)
+]]></artwork>
+        <t indent="0" pn="section-8.21-2">PROPERTIESは、1つのファイルについてのプロパティー情報を要求します。ファイルは、pathname引数とhandle引数のどちらか一方で識別し、両方では識別しません。pathnameを指定する場合、それはサーバーホストの完全なパス名構文で書かれた文字列です。セクション7.4「ファイルとディレクトリーのパス名引数の構文」を参照してください。</t>
+        <t indent="0" pn="section-8.21-3">handleを指定する場合、その値はオープニングを識別する文字列で、それによって暗黙的にファイルを識別します。ダイレクトアクセスモードのオープニングでは、handleはダイレクトファイル識別子でなければなりません。</t>
+        <t indent="0" pn="section-8.21-4">control-keywordsは、現在の設計では予約されています。ただし、これは必須の引数であり、空のトークンリストとして指定しなければなりません。NFILEの仕様にこれが存在するのは、将来の拡張を可能にするためです。将来は、control-keywordsの値が一覧表示のモードに影響するかもしれません。</t>
+        <t indent="0" pn="section-8.21-5">propertiesは、ユーザーが返してほしいプロパティーを示すキーワードのトークンリストです。（コマンドの引数では、プロパティーインデックステーブル（Property Index Table）へのインデックスのような整数でプロパティーを指定することはできません。）ファイルのプロパティーに関連するキーワードの一覧は、セクション7.5「NFILEのファイルプロパティー/値のペアの形式」を参照してください。</t>
+        <t indent="0" pn="section-8.21-6">サーバーは常に、properties引数で要求されたものより多くのプロパティーを返してかまいません。propertiesを空のトークンリストとして指定した場合、サーバーはそのファイルについて既知のすべてのプロパティーを送ります。</t>
+        <t indent="0" pn="section-8.21-7">PROPERTIESコマンドの応答</t>
+        <t indent="0" pn="section-8.21-8">サーバーは、指定されたファイルのプロパティー情報をコマンド応答で返します。PROPERTIESコマンドはデータチャネルを一切使いません。指定されたファイルが存在しないかアクセスできない場合、サーバーはエラーを通知し、コマンドエラー応答に適切な3文字のエラーコードを含めます。セクション10「NFILEのエラーと通知」を参照してください。</t>
+        <t indent="0" pn="section-8.21-9">戻り値property-elementはトークンリストです。そのトークンリストの最初の要素は、サーバーホストの完全なパス名構文で書かれたファイルのパス名です。property-elementトークンリストのそれに続く要素は、プロパティー/値のペアです。サーバーは複数のプロパティー/値のペアを返すことが想定されており、ペアの数に制約はありません。ファイルのプロパティーとそれに関連する値についての詳細は、セクション7.5「NFILEのファイルプロパティー/値のペアの形式」を参照してください。</t>
+        <t indent="0" pn="section-8.21-10">戻り値settable-propertiesは、キーワードのトークンリストです。キーワードの数に制約はありません。（settable-propertiesでは、ファイルのプロパティーを示すのに整数は使えないことに注意してください。代わりにキーワードを使います。）settable-propertiesで指定される各キーワードは、サーバーが設定可能とみなすプロパティーを識別します。サーバーは、設定可能と報告したプロパティーを変更する仕組みを暗黙的に保証しています。ユーザーは、CHANGE-PROPERTIESコマンドを使って、このファイルの設定可能なプロパティーのどれでも変更できます。セクション8.2「CHANGE-PROPERTIESコマンド」を参照してください。</t>
+        <t indent="0" pn="section-8.21-11">次の例は、PROPERTIESコマンドの応答の形式を示しています。プロパティー/値のペアとキーワードの数に制約はないことを思い出してください。この例では、2つのプロパティー/値のペアと、3つのsettable-propertiesのキーワードが返されています。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-8.21-12"><![CDATA[
+TOP-LEVEL-LIST-BEGIN
+PROPERTIES         - name of the command
+tid                - transaction identifier
+LIST-BEGIN
+pathname of file
+prop1 value1       - file's property/value pairs
+prop2 value2
+LIST-END
+LIST-BEGIN
+keyword-1          - file's settable properties
+keyword-2
+keyword-3
+LIST-END
+TOP-LEVEL-LIST-END
+]]></artwork>
+        <t indent="0" pn="section-8.21-13">次の例は、TOP-LEVEL-LIST-BEGINとTOP-LEVEL-LIST-ENDを丸括弧で、LIST-BEGINとLIST-ENDを角括弧で表すことで、トップレベルトークンリストの構造をよりわかりやすく示すためのものです。例の中の字下げと改行はトークンリストの一部ではなく、トークンリストの構造をわかりやすくするためにここで使っているものです。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-8.21-14"><![CDATA[
+(PROPERTIES tid [ pathname prop1 value1 prop2 value2 ...]
+                [ keyword1 keyword2 keyword3 ... ]
+]]></artwork>
+      </section>
+      <section anchor="read-command" numbered="true" removeInRFC="false" toc="include" pn="section-8.22">
+        <name slugifiedName="name-read-command">READコマンド</name>
+        <artwork name="" type="" align="left" alt="" pn="section-8.22-1"><![CDATA[
+Command: (READ tid direct-file-id input-handle count FILEPOS)
+
+Response: (READ tid)
+]]></artwork>
+        <t indent="0" pn="section-8.22-2">READは、ダイレクトアクセスオープニングに対する入力データの流れを要求します。direct-file-idは、ファイルをオープンするときに与えたDIRECT-FILE-ID引数と同じもので、文字やバイトを転送する元のオープニングを指定します。input-handleは、サーバーからユーザーへのデータ転送にどのデータチャネルを使うかを指定します。そのデータチャネルは、すでに確立されているべきであり、解除されていてはならず、現在使用中であってはなりません。</t>
+        <t indent="0" pn="section-8.22-3">countは、何バイト（または、該当する場合はNFILEの文字数）を読み取るかを指定する整数です。countは空のトークンリストとして指定することもでき、その場合はファイルの終わりまで読み取ることを意味します。ユーザーが空のトークンリストを指定した場合や、ファイルに残っているバイト数より大きいcountを指定した場合、サーバーはファイルの終わりを示すためにキーワードEOFを送ります。</t>
+        <t indent="0" pn="section-8.22-4">FILEPOSは、省略可能なキーワード/値のペアです。キーワードFILEPOSを指定する場合、その後に整数が続かなければなりません。データを転送する前に、オープニングはFILEPOSの値で指定された位置に設定されます。位置は、文字オープニングではサーバー単位で、バイナリーオープニングではバイナリーのバイト単位で測ります。セクション「FILEPOS NFILEコマンド」を参照してください。</t>
+        <t indent="0" pn="section-8.22-5">READコマンドを受信すると、サーバーはデータチャネルをオープニングに結び付け、ただちにデータの転送を始めます。サーバーは、すべてのデータを転送し終えると停止します。サーバーは、要求された最後のバイトを送った後、データチャネルの結び付けを解除し、ほかの用途に使えるよう解放します。ユーザー側は、最後のバイトを処理したら、そのデータチャネルを別のデータ転送に再利用できるとみなします。</t>
+      </section>
+      <section anchor="rename-command" numbered="true" removeInRFC="false" toc="include" pn="section-8.23">
+        <name slugifiedName="name-rename-command">RENAMEコマンド</name>
+        <artwork name="" type="" align="left" alt="" pn="section-8.23-1"><![CDATA[
+Command:  (RENAME tid handle pathname to-pathname)
+
+Response: (RENAME tid from-pathname to-pathname)
+]]></artwork>
+        <t indent="0" pn="section-8.23-2">RENAMEは、ファイルに新しい名前を付けるようサーバーに要求します。これは、システムのネイティブな名前変更操作に対するNFILEのインターフェイスであり、システム固有の意味や制約をすべてそのまま伴います。</t>
+        <t indent="0" pn="section-8.23-3">新しい名前を付けるファイルは、ハンドルとパス名のどちらか一方（両方ではありません）で指定します。引数to-pathnameは、その新しい名前を指定します。戻り値from-pathnameはファイルの元の完全な名前を、to-pathnameはファイルの新しい完全な名前を示します。バージョン番号をサポートしているシステムでは、戻り値のバージョン番号が、RENAMEに与えた引数の値と異なることがあります。</t>
+        <t indent="0" pn="section-8.23-4">引数pathnameとto-pathname、および戻り値from-pathnameとto-pathnameは、サーバーホストの完全なパス名構文で書かれた文字列です。セクション7.4「ファイルとディレクトリーのパス名引数の構文」を参照してください。</t>
+        <t indent="0" pn="section-8.23-5">名前を変更するファイルをパス名で指定した場合、ファイルの名前はただちに変更すべきです。ファイルをハンドルで指定した場合は、クローズ時までファイルの名前の変更を待ってもかまいません。</t>
+        <t indent="0" pn="section-8.23-6">オペレーティングシステムによっては、ディレクトリー内でしか名前を変更できないものがあります。それでも、RENAMEのto-pathnameは完全に指定しなければなりません。そのようなシステムのサーバーは、ディレクトリーをまたぐ名前変更の試みを検査して拒否しなければなりません。</t>
+      </section>
+      <section anchor="resynchronize-data-channel-command" numbered="true" removeInRFC="false" toc="include" pn="section-8.24">
+        <name slugifiedName="name-resynchronize-data-channel-command">RESYNCHRONIZE-DATA-CHANNELコマンド</name>
+        <t indent="0" pn="section-8.24-1">このコマンドのコマンドと応答の形式は、handle引数が入力データチャネルと出力データチャネルのどちらを示すかによって異なります。</t>
+        <t indent="0" pn="section-8.24-2">入力ハンドルの場合：</t>
+        <artwork name="" type="" align="left" alt="" pn="section-8.24-3"><![CDATA[
+Command:  (RESYNCHRONIZE-DATA-CHANNEL tid handle)
+
+Response: (RESYNCHRONIZE-DATA-CHANNEL tid identifier)
+]]></artwork>
+        <t indent="0" pn="section-8.24-4">出力ハンドルの場合：</t>
+        <artwork name="" type="" align="left" alt="" pn="section-8.24-5"><![CDATA[
+Command:  (RESYNCHRONIZE-DATA-CHANNEL tid handle identifier)
+
+Response: (RESYNCHRONIZE-DATA-CHANNEL tid)
+]]></artwork>
+        <t indent="0" pn="section-8.24-6">RESYNCHRONIZE-DATA-CHANNELは、handleで指定された安全でないデータチャネル上で、ユーザーとサーバーの間の所定の手順を開始します。再同期手順は、データチャネルから不要なデータを取り除き、データチャネルを再びデータを転送できる安全な状態に戻します。</t>
+        <t indent="0" pn="section-8.24-7">RESYNCHRONIZE-DATA-CHANNELの引数はすべて必須です。</t>
+        <t indent="0" pn="section-8.24-8">ユーザーとサーバーがデータチャネルの再同期をどのように連携して行うかの詳しい説明は、セクション9.2「NFILEのデータコネクションの再同期」を参照してください。</t>
+        <section anchor="implementation-hints-for-resynchronize-data-channel-command" numbered="true" removeInRFC="false" toc="include" pn="section-8.24.1">
+          <name slugifiedName="name-implementation-hints-for-resynchronize-data-channel-command">RESYNCHRONIZE-DATA-CHANNELコマンドの実装上のヒント</name>
+          <t indent="0" pn="section-8.24.1-1">一般に、ユーザーとサーバーはどちらも、送信単位（transmission）が中断されうることを踏まえて実装すべきです。つまり、受信側は、送信単位全体を正常に受信し終えるまで、その送信単位に基づいて行動しない（つまり、何らかの動作や副作用を起こさない）よう注意しなければなりません。これにより、送信単位が部分的に送られた後で中断が起こる可能性から、ユーザープログラムが守られます。</t>
+          <t indent="0" pn="section-8.24.1-2">出力データチャネルの再同期</t>
+          <t indent="0" pn="section-8.24.1-3">サーバーは、ループして読み取る処理を論理データプロセスに振り分けたいと考えるでしょう。制御コネクションのハンドラーの中で再同期識別子をループして読み取るのは、現実的な選択肢ではありません。ユーザー側が（たとえばユーザーによる中断のために）再同期識別子を送り損なうと、制御コネクションのハンドラーはこのループから決して抜け出せなくなるからです。</t>
+          <t indent="0" pn="section-8.24.1-4">ユーザー側は、制御コネクションのハンドラーへのコマンドを先に送るべきでしょうか、それともマークと識別子を先に送るべきでしょうか？</t>
+          <t indent="0" pn="section-8.24.1-5">マークを先に送るのは問題があります。相手側のデータチャネルが、それを読み取っていないかもしれないからです（制御コネクションのハンドラーからまだそう指示されていないためです）。そうなると、ユーザーが出力でブロックされ、RESYNCHRONIZE-DATA-CHANNELコマンドを送れなくなるおそれがあります。</t>
+          <t indent="0" pn="section-8.24.1-6">一方、制御コネクションのハンドラーへのコマンドを先に送るには、ユーザー側が、そのコマンドを送ってからその応答を受信するまでの間に、マークと識別子を送れる必要があります。マークと識別子が正常に受信されるまで、応答は決して返ってきません。ユーザーの実装では、「コマンドを送って応答を待つ」サブルーチンが使えないコマンドとして、この1つの場合に対応しなければなりません。</t>
+          <t indent="0" pn="section-8.24.1-7">入力データチャネルの再同期</t>
+          <t indent="0" pn="section-8.24.1-8">サーバーの制御プロセスは、マークを送るようデータプロセスに振り分けるべきであり、ユーザーによる中断のためにデータプロセスが出力でブロックされることがないよう、待つべきではありません。制御プロセスは、データプロセスをそのブロックから抜け出させるかもしれないコマンドを受信する可能性に備えて、コマンドループに戻らなければなりません。</t>
+        </section>
+      </section>
+      <section anchor="undata-connection-command" numbered="true" removeInRFC="false" toc="include" pn="section-8.25">
+        <name slugifiedName="name-undata-connection-command">UNDATA-CONNECTIONコマンド</name>
+        <artwork name="" type="" align="left" alt="" pn="section-8.25-1"><![CDATA[
+Command:  (UNDATA-CONNECTION tid input-handle output-handle)
+
+Response: (UNDATA-CONNECTION tid)
+]]></artwork>
+        <t indent="0" pn="section-8.25-2">UNDATA-CONNECTIONは、ユーザー側からデータコネクションを明示的に解除します。ユーザー側は、自身の判断でデータコネクションを解除することができます。プロトコルの中でデータコネクションの解除が必須となる箇所は、セッションの終わり（そこでは暗黙的に解除されます）を除いてありません。</t>
+        <t indent="0" pn="section-8.25-3">解除するデータコネクションは、input-handle引数とoutput-handle引数で指定されたものです。これら2つのハンドルは、同じデータコネクションを指していなければなりません。</t>
+        <t indent="0" pn="section-8.25-4">いずれかのチャネルが動作中であるデータコネクションを明示的に解除することは許されません。制御コネクションの切断によってセッションが終了した場合、すべてのファイルハンドルは無意味になり、サーバーは、自身が知っているすべてのデータコネクションをクローズし、対話中にユーザーのためにオープンしたすべてのファイルを中断クローズしなければなりません。</t>
+        <t indent="0" pn="section-8.25-5">Symbolicsの実装では、ユーザー側は、長い時間（たとえば20分ほど）使われていないデータコネクションを解除します。</t>
+        <t indent="0" pn="section-8.25-6">データコネクションについての詳細は、セクション4「NFILEの制御コネクションとデータコネクション」を参照してください。</t>
+      </section>
+    </section>
+    <section anchor="nfile-resynchronization-procedure" numbered="true" removeInRFC="false" toc="include" pn="section-9">
+      <name slugifiedName="name-nfile-resynchronization-procedure">NFILEの再同期手順</name>
+      <t indent="0" pn="section-9-1">通常、ユーザー側は制御コネクションを介してサーバー側にNFILEのコマンドを送り、サーバー側はユーザーのすべてのコマンドに応答し、ファイルのデータはデータチャネルを介して送られます。このセクションでは、何かが通常の流れを乱したときに行われる再同期手順を説明します。</t>
+      <t indent="0" pn="section-9-2">まず、サーバー側がデータの送受信中に中断した場合、2つのホストの間のコネクションを救うためにできることはありません。制御コネクションと、このコネクションに関連付けられたすべてのデータチャネルは切断されます。これが起こることは、あったとしてもまれです。</t>
+      <t indent="0" pn="section-9-3">ユーザー側がファイル操作（コマンドまたはデータ転送）を中断することは珍しくありません。Symbolicsのコンピューターでは、ユーザーはCONTROL-ABORTを押すことでこれを行えます。どのようなファイルプロトコルにおいても重要な点は、ユーザー側がファイル操作を中断した状況をどう扱うかです。</t>
+      <t indent="0" pn="section-9-4">NFILEのユーザー側は、ユーザー側での中断に対して、ただちにコネクションを安全でないとマークすることで対処します。制御コネクションが安全でない場合、再び使う前に再同期しなければなりません。データチャネルも安全でないとマークされることがあり、その場合もそれ以上使う前に再同期しなければなりません。再同期処理は、コネクション（制御コネクションかデータコネクションかを問いません）から、もはや不要になったデータのバイトを取り除き、チャネルを再び使えるようにきれいにします。</t>
+      <t indent="0" pn="section-9-5">再同期手順はやや複雑ですが、本当に必要なものです。関心のある方のために、設計についての簡単な議論を注&lt;3&gt;に含めています。</t>
+      <section anchor="nfile-control-connection-resynchronization" numbered="true" removeInRFC="false" toc="include" pn="section-9.1">
+        <name slugifiedName="name-nfile-control-connection-resynchronization">NFILEの制御コネクションの再同期</name>
+        <t indent="0" pn="section-9.1-1">NFILEは、安全でない制御コネクションについて、それ以上使う前に再同期手順を経ることを要求します。したがって、再同期は、制御コネクションが安全でないとマークされた直後に必ず行われるとは限りません。ユーザー側は、制御コネクション上で別の操作を試みるときに、制御コネクションの再同期を開始します。</t>
+        <t indent="0" pn="section-9.1-2">「マーク」は、マーク付きバイトストリームの文脈で定義されます。セクション12.1「マーク付きバイトストリームについての議論」を参照してください。</t>
+        <t indent="0" pn="section-9.1-3">ユーザー側の手順：制御コネクションの再同期</t>
+        <ol type="1" spacing="normal" indent="adaptive" start="1" pn="section-9.1-4">
+          <li pn="section-9.1-4.1" derivedCounter="1.">ユーザー側は、制御コネクションを介してサーバーにマークを送ります。</li>
+          <li pn="section-9.1-4.2" derivedCounter="2.">ユーザー側は、ASCII文字のUSER-RESYNC-DUMMYを（データトークンとして）サーバーに送ります。</li>
+          <li pn="section-9.1-4.3" derivedCounter="3.">ユーザー側は、2つ目のマークをサーバーに送ります。</li>
+          <li pn="section-9.1-4.4" derivedCounter="4.">ユーザー側は、制御コネクションを（トークンリストのレベルで）安全であると宣言します。</li>
+          <li pn="section-9.1-4.5" derivedCounter="5.">ユーザー側は、一意なデータトークンを生成してサーバーに送ります。</li>
+          <li pn="section-9.1-4.6" derivedCounter="6.">その後、ユーザー側は、マークとそれに続く一意なデータトークンを検出するのを待ちます。ユーザー側は、目的の一致が見つかるまで、すべてのトークンとマークを読み取って破棄します。</li>
+        </ol>
+        <t indent="0" pn="section-9.1-5">ユーザー側がマークと一意なデータトークンを検出すると、制御コネクションは完全に再同期され、再び使えるようになります。</t>
+        <t indent="0" pn="section-9.1-6">サーバー側の手順：制御コネクションの再同期</t>
+        <ol type="1" spacing="normal" indent="adaptive" start="1" pn="section-9.1-7">
+          <li pn="section-9.1-7.1" derivedCounter="1.">サーバー側はマークを検出します。これにより、サーバーは、制御コネクションが安全でないこと、そして再同期が進行中であることに気付きます。</li>
+          <li pn="section-9.1-7.2" derivedCounter="2.">サーバーは、2つ目のマークとそれに続くトークンを検出するまで、ユーザー側から届くデータを読み続けます。</li>
+          <li pn="section-9.1-7.3" derivedCounter="3.">サーバーは、マークに続くトークンがUSER-RESYNC-DUMMYであるかどうかを確認します。このまれな状況は、再同期そのものの途中でユーザーが中断した場合に起こります。そうであれば、サーバー側はUSER-RESYNC-DUMMYトークンを破棄します。制御コネクションはまだ安全でなく、ユーザー側は再同期手順をやり直すので、サーバー側は再び手順2から始めます。</li>
+          <li pn="section-9.1-7.4" derivedCounter="4.">
+            <t indent="0" pn="section-9.1-7.4.1">マークに続くトークンがUSER-RESYNC-DUMMYでない場合（これが想定される状況です）、サーバーは、ユーザー側が生成した一意なデータトークンである1つのデータトークンを受信しているはずです。</t>
+            <ol type="a" spacing="normal" indent="adaptive" start="1" pn="section-9.1-7.4.2">
+              <li pn="section-9.1-7.4.2.1" derivedCounter="a.">サーバーは、ユーザー側にマークを送ります。</li>
+              <li pn="section-9.1-7.4.2.2" derivedCounter="b.">サーバーは、制御コネクションを（トークンリストのレベルで）安全であると宣言します。</li>
+              <li pn="section-9.1-7.4.2.3" derivedCounter="c.">サーバーは、一意なデータトークンをユーザー側に送ります。</li>
+            </ol>
+          </li>
+          <li pn="section-9.1-7.5" derivedCounter="5.">サーバーが、マークに続いて、USER-RESYNC-DUMMYでも1つのデータトークンでもないものを検出した場合、プロトコルエラーが発生しています。</li>
+        </ol>
+      </section>
+      <section anchor="nfile-data-connection-resynchronization" numbered="true" removeInRFC="false" toc="include" pn="section-9.2">
+        <name slugifiedName="name-nfile-data-connection-resynchronization">NFILEのデータコネクションの再同期</name>
+        <t indent="0" pn="section-9.2-1">NFILEのデータチャネルの再同期手順は、NFILEの制御コネクションの再同期と似ています。どちらの手順も、安全でない状態を知らせるマークと、その後の2つ目のマークとそれに続く一意な識別子に基づいています。2つの手順の重要な違いの1つは、それらが行われる状況です。制御コネクションが安全でない状態になるのは、制御コネクションの入出力操作中にユーザーが中断した場合だけです。データチャネルは、より多くの状況で安全でなくなります。</t>
+        <ul spacing="normal" bare="false" empty="false" indent="3" pn="section-9.2-2">
+          <li pn="section-9.2-2.1">データチャネルを割り当てたり割り当てを解除したりするファイルプロトコルの操作中に、ユーザーによる中断が起こった場合です。これは、データチャネルが安全でなくなる最も一般的な原因です。</li>
+          <li pn="section-9.2-2.2">サーバーが、データの送信を終えていないオープン中のファイルを指定する（abort-pをブール値の真として指定した）CLOSEコマンドを受信した場合です。つまり、ファイルの読み取りが中断された場合です。</li>
+          <li pn="section-9.2-2.3">ABORTコマンドが発行され、データチャネルが安全でなくなった場合です。</li>
+          <li pn="section-9.2-2.4">FILEPOSコマンドが発行され、入力データチャネルが安全でなくなった場合です。</li>
+        </ul>
+        <t indent="0" pn="section-9.2-3">再同期は、中断された操作による不要なデータをデータチャネルから取り除き、データチャネルを既知の状態にします。データチャネルの再同期手順は、ユーザー側が制御コネクションを介してRESYNCHRONIZE-DATA-CHANNELコマンドを出したときに開始されます。</t>
+        <t indent="0" pn="section-9.2-4">次の方針は、応答時間を改善するために使えますが、NFILEプロトコルで必須ではありません。ユーザー側は、まず再同期を必要としない空いたデータチャネルを使おうとしたうえで、そのデータチャネルが必要な場合にのみ再同期を開始できます。また、ユーザー側は、安全でないすべてのデータチャネルを定期的に再同期できます。</t>
+        <t indent="0" pn="section-9.2-5">RESYNCHRONIZE-DATA-CHANNELコマンドを出す際に、ユーザー側はどのデータチャネルを再同期すべきかを示します。データチャネルは単方向なので、データチャネルの方向（入力か出力か）に応じて、ユーザー側とサーバー側のどちらかが再同期のデータを送ります。これは、再同期のデータが常にユーザー側から送られる制御コネクションの再同期とのもう1つの違いです。入力データチャネルの再同期手順は、出力データチャネルの手順とは異なります。</t>
+        <t indent="0" pn="section-9.2-6">入力データチャネルの再同期</t>
+        <ol type="1" spacing="normal" indent="adaptive" start="1" pn="section-9.2-7">
+          <li pn="section-9.2-7.1" derivedCounter="1.">ユーザー側は、再同期するデータチャネルのハンドルという1つの引数だけを付けて、制御コネクション上でRESYNCHRONIZE-DATA-CHANNELコマンドを出します。</li>
+          <li pn="section-9.2-7.2" derivedCounter="2.">データチャネルのサーバー側は、一意な識別子を生成し、そのデータトークンを通常のコマンド応答に入れてユーザー側に送ります。</li>
+          <li pn="section-9.2-7.3" derivedCounter="3.">サーバー側は、データチャネルを介してマークを送ります。</li>
+          <li pn="section-9.2-7.4" derivedCounter="4.">サーバー側は、データチャネルを介して一意な識別子のトークンを送ります。</li>
+          <li pn="section-9.2-7.5" derivedCounter="5.">ユーザー側は、マークとそれに続く一意な識別子のトークンを検出するまで読み取ります。これで再同期は完了します。データチャネルはもはや安全でない状態ではありません。</li>
+        </ol>
+        <t indent="0" pn="section-9.2-8">出力データチャネルの再同期</t>
+        <ol type="1" spacing="normal" indent="adaptive" start="1" pn="section-9.2-9">
+          <li pn="section-9.2-9.1" derivedCounter="1.">ユーザー側は、再同期するデータチャネルのハンドルと、いま生成した一意な識別子という2つの引数を付けて、制御コネクション上でRESYNCHRONIZE-DATA-CHANNELコマンドを出します。</li>
+          <li pn="section-9.2-9.2" derivedCounter="2.">データチャネルのユーザー側は、マークを送ります。</li>
+          <li pn="section-9.2-9.3" derivedCounter="3.">データチャネルのユーザー側は、ダミーの識別子トークンを送ります。ダミーの識別子は、サーバーが一意な識別子と解釈しえない任意のトークンでかまいません。1つの案は、データトークンDUMMY-IDENTIFIERです。</li>
+          <li pn="section-9.2-9.4" derivedCounter="4.">データチャネルのサーバー側は、RESYNCHRONIZE-DATA-CHANNELコマンドによって、再同期が進行中であることを知らされています。サーバー側はここでデータを読み取り、最初のマークを探します。</li>
+          <li pn="section-9.2-9.5" derivedCounter="5.">サーバー側は、最初のマークとダミーの識別子を読み取って破棄します。</li>
+          <li pn="section-9.2-9.6" derivedCounter="6.">ユーザー側は、2つ目のマークを送ります。</li>
+          <li pn="section-9.2-9.7" derivedCounter="7.">ユーザー側は、一意な識別子を送ります。</li>
+          <li pn="section-9.2-9.8" derivedCounter="8.">サーバー側は、マークとそれに続く一意な識別子を認識し、再同期が完了します。データチャネルはもはや安全でない状態ではありません。</li>
+        </ol>
+      </section>
+    </section>
+    <section anchor="nfile-errors-and-notifications" numbered="true" removeInRFC="false" toc="include" pn="section-10">
+      <name slugifiedName="name-nfile-errors-and-notifications">NFILEのエラーと通知</name>
+      <t indent="0" pn="section-10-1">NFILEは、コマンド応答エラーと非同期エラーという2種類のエラーを認識します。エラーに加えて、NFILEは通知をサポートしています。</t>
+      <t indent="0" pn="section-10-2">コマンド応答エラー：</t>
+      <ul spacing="normal" bare="false" empty="false" indent="3" pn="section-10-3">
+        <li pn="section-10-3.1">コマンドの正常な完了を妨げたエラーを表します。そのようなエラーが発生した場合、通常のコマンド応答の代わりにコマンド応答エラーが送られます。</li>
+        <li pn="section-10-3.2">通常の操作で頻繁に発生します。</li>
+      </ul>
+      <t indent="0" pn="section-10-4">非同期エラー：</t>
+      <ul spacing="normal" bare="false" empty="false" indent="3" pn="section-10-5">
+        <li pn="section-10-5.1">特定のコマンドには関係しません。</li>
+        <li pn="section-10-5.2">エラーを起こしたデータチャネルに関連付けられます。</li>
+        <li pn="section-10-5.3">通常、ディスク領域や割り当ての不足、読み取れないディスクレコードなど、転送における問題を示します。</li>
+        <li pn="section-10-5.4">通常の操作ではまれにしか発生しません。</li>
+      </ul>
+      <t indent="0" pn="section-10-6">通知：</t>
+      <ul spacing="normal" bare="false" empty="false" indent="3" pn="section-10-7">
+        <li pn="section-10-7.1">エラーには関連付けられません。</li>
+        <li pn="section-10-7.2">サーバーの判断で送られます。</li>
+        <li pn="section-10-7.3">システムが停止するという警告など、一般的な情報を提供します。</li>
+      </ul>
+      <section anchor="notifications-from-the-nfile-server" numbered="true" removeInRFC="false" toc="include" pn="section-10.1">
+        <name slugifiedName="name-notifications-from-the-nfile-server">NFILEサーバーからの通知</name>
+        <t indent="0" pn="section-10.1-1">NFILEサーバーは、制御コネクションを介してユーザー側に非同期の通知を送ることができます。通知のテキストには、サーバーのオペレーティングシステムがまもなく停止するという警告など、NFILEを使っている人にとって関心のある情報が含まれます。通知は、サーバーがほかに何も送っていないときであれば、いつでもサーバー側から届く可能性があります。</t>
+        <t indent="0" pn="section-10.1-2">NFILEの通知の形式は次のとおりです。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-10.1-3"><![CDATA[
+(NOTIFICATION "" text)
+]]></artwork>
+        <t indent="0" pn="section-10.1-4">空文字列""は、トランザクション識別子の代わりです。通知はサーバーが開始するものであり、ユーザー側が開始したどのトランザクションにも関連付けられません。</t>
+      </section>
+      <section anchor="nfile-command-response-errors" numbered="true" removeInRFC="false" toc="include" pn="section-10.2">
+        <name slugifiedName="name-nfile-command-response-errors">NFILEのコマンド応答エラー</name>
+        <t indent="0" pn="section-10.2-1">エラーによってNFILEのコマンドが正常に完了できない場合、通常のコマンド応答の代わりにコマンド応答エラーが送られます。通常のコマンド応答は成功を示し、コマンド応答エラーはコマンドの失敗を示します。</t>
+        <t indent="0" pn="section-10.2-2">NFILEのコマンド応答エラーは、サーバーからユーザーへ制御コネクションを介して、次の形式のトップレベルトークンリストとして送られます。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-10.2-3"><![CDATA[
+(ERROR tid three-letter-code error-vars message)
+]]></artwork>
+        <t indent="0" pn="section-10.2-4">ERRORはキーワードです。tidは、このエラーに遭遇したコマンドのトランザクション識別子です。引数three-letter-code、error-vars、messageはすべて必須です。</t>
+        <t indent="0" pn="section-10.2-5">three-letter-codeは、どのような種類のエラーに遭遇したかの情報を提供します。3文字のコードとその意味の表については、セクション10.4「NFILEの3文字のエラーコード」を参照してください。</t>
+        <t indent="0" pn="section-10.2-6">messageは、プロトコルの人間のユーザーに表示される文字列です。</t>
+        <t indent="0" pn="section-10.2-7">error-varsは、キーワード/値のリストです。取りうるキーワードは、PATHNAME、OPERATION、NEW-PATHNAMEの3つです。エラーを送る前に、サーバーはエラーの種類を調べ、いずれかのキーワードの値を容易に判断できるかどうかを確認します。判断できる場合、サーバーはそのキーワード/値のペアをエラーに含めます。判断できない場合、そのキーワード/値のペアは省略されます。OPERATIONに関連付けられる値は、失敗したNFILEのコマンドの名前を示すキーワードです。PATHNAMEとNEW-PATHNAMEに関連付けられる値は、サーバーホストの完全なパス名構文で書かれた文字列です。</t>
+        <t indent="0" pn="section-10.2-8">たとえば、階層的なディレクトリーを持つファイルシステム上のサーバーが、ファイルを含むディレクトリーが存在しないためにファイルにアクセスできなかったとします。コマンドエラー応答では、コマンドの引数として指定された完全なパス名ではなく、存在しなかった最初のディレクトリー階層を示すためにPATHNAMEキーワードを使います。これにより、ユーザー側は、そうしなければ知りえなかった貴重な情報を得られます。</t>
+      </section>
+      <section anchor="nfile-asynchronous-errors" numbered="true" removeInRFC="false" toc="include" pn="section-10.3">
+        <name slugifiedName="name-nfile-asynchronous-errors">NFILEの非同期エラー</name>
+        <t indent="0" pn="section-10.3-1">データチャネルのプロセスが、どちらの方向であれエラー状態に遭遇した場合、サーバーは非同期エラー記述を送ります。非同期エラー記述は、トップレベルトークンリストからなります。通常、非同期エラーは、ディスク領域や割り当ての不足、読み取れないディスクレコードなど、転送におけるエラー状態を示します。</t>
+        <t indent="0" pn="section-10.3-2">非同期エラー記述の形式は次のとおりです。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-10.3-3"><![CDATA[
+(ASYNC-ERROR handle three-letter-code error-vars message)
+]]></artwork>
+        <t indent="0" pn="section-10.3-4">ASYNC-ERRORはキーワードです。handle引数は、エラーを起こしたデータチャネルを識別します。引数three-letter-code、error-vars、messageはすべて必須です。それらの意味は、NFILEのコマンドエラー応答の場合と同じです。セクション10.2「NFILEのコマンド応答エラー」を参照してください。</t>
+        <t indent="0" pn="section-10.3-5">サーバーが入力データチャネル上で非同期エラーを検出した場合、サーバーはそのデータチャネル自体の上で非同期エラー記述を送ります。出力データチャネル上で非同期エラーが発生した場合、非同期エラー記述は制御コネクション上で送られます。</t>
+        <t indent="0" pn="section-10.3-6">一部の非同期エラーは再開可能です。この文脈で再開可能とは、操作の再開を試みることに意味があるということです。再開可能なエラーの一例は、空き領域のないファイルシステムにファイルを書き込もうとした場合です。サーバー側は、error-varsリストの先頭にキーワードRESTARTABLEとそれに関連付けられた値であるブール値の真を付け加えることで、非同期エラーが再開可能かどうかを示します。再開可能なエラーから処理を進めるには、ユーザー側は制御コネクションを介してCONTINUEコマンドを送ります。</t>
+        <t indent="0" pn="section-10.3-7">入力と出力のどちらであれ、非同期エラーが発生すると、サーバー側のデータチャネルは「非同期エラー未解決」状態になります。サーバーがその状態から抜け出す方法は2つあり、CONTINUEコマンドを受信するか、abort-p引数をブール値の真として指定したCLOSEコマンドを受信するかのどちらかです。</t>
+        <t indent="0" pn="section-10.3-8">通常のCLOSE（中断クローズではないもの）では、サーバー側は、クローズを要求されたチャネルを調べます。非同期エラー記述がそのデータチャネル上で送られたものの、まだCONTINUEで処理されていない場合、サーバー側はチャネルをクローズせず、コマンドエラー応答を送ります。非同期エラーが保留中のチャネルに対してFINISHコマンドを受信した場合も同じことが起こります。どちらの場合も、コマンドエラー応答に含まれる3文字のコードは、Error Pending on Channel（チャネル上でエラーが保留中）を表すEPCです。</t>
+      </section>
+      <section anchor="nfile-three-letter-error-codes" numbered="true" removeInRFC="false" toc="include" pn="section-10.4">
+        <name slugifiedName="name-nfile-three-letter-error-codes">NFILEの3文字のエラーコード</name>
+        <t indent="0" pn="section-10.4-1">通常、サーバーのオペレーティングシステムは、発生したエラーについて何らかの説明を提供します。NFILEには、その情報をユーザー側に伝える仕組みがあります。エラーを検出すると、NFILEサーバーは、そのエラーを最もよく表す3文字のコードを選ぶことで、エラーを特徴付けるべきです。3文字のコードは、サーバーからユーザーへのコマンド応答エラーと非同期エラーの両方のメッセージにおける引数です。</t>
+        <t indent="0" pn="section-10.4-2">NFILEの3文字のコードのそれぞれは、何らかのシステムエラーを表します。このコードの集合により、すべてのオペレーティングシステムが1つのエラー報告の仕組みを使えます。オペレーティングシステムによっては、一部のエラー状態に決して遭遇しないものもあります。</t>
+        <t indent="0" pn="section-10.4-3">エラーによっては、論理的に2つのエラーコードに当てはまるものがあります。たとえば、ファイルが見つからなかったためにサーバーがファイルを削除できなかったとします。このエラーは、CDF（Cannot Delete File）とFNF（File Not Found）のどちらとも考えられます。この場合、File Not Foundのほうが、Cannot Delete Fileよりも具体的で価値のある情報を与えます。このプロトコルでは、エラーが発生したときに複数のエラーコードを報告することは許されないので、サーバーは、オペレーティングシステムから得られる情報に基づいて、最も適切なエラーコードを選ばなければなりません。</t>
+        <t indent="0" pn="section-10.4-4">3文字のコードの集合は次のとおりです。</t>
+        <dl newline="true" spacing="normal" indent="3" pn="section-10.4-5">
+          <dt pn="section-10.4-5.1">ACC</dt>
+          <dd pn="section-10.4-5.2">アクセスエラー（Access error）です。保護違反のエラーを示します。</dd>
+          <dt pn="section-10.4-5.3">ATD</dt>
+          <dd pn="section-10.4-5.4">ディレクトリーへの不正なアクセス（Incorrect access to directory）です。ディレクトリーに対するユーザーのアクセス権がこの種のアクセスを許可していなかったため、ディレクトリーにアクセスできませんでした。</dd>
+          <dt pn="section-10.4-5.5">ATF</dt>
+          <dd pn="section-10.4-5.6">ファイルへの不正なアクセス（Incorrect access to file）です。ファイルに対するユーザーのアクセス権がこの種のアクセスを許可していなかったため、ファイルにアクセスできませんでした。</dd>
+          <dt pn="section-10.4-5.7">BUG</dt>
+          <dd pn="section-10.4-5.8">ファイルシステムのバグ（File system bug）です。これには、サーバーが検出したものと、ホストのファイルシステムが検出したもののすべてのプロトコル違反が含まれます。</dd>
+          <dt pn="section-10.4-5.9">CCD</dt>
+          <dd pn="section-10.4-5.10">ディレクトリーを作成できません（Cannot create directory）。ディレクトリーを作成しようとしてエラーが発生しました。</dd>
+          <dt pn="section-10.4-5.11">CDF</dt>
+          <dd pn="section-10.4-5.12">ファイルを削除できません（Cannot delete file）。ファイルを削除できないとファイルシステムが報告しました。</dd>
+          <dt pn="section-10.4-5.13">CCL</dt>
+          <dd pn="section-10.4-5.14">リンクを作成できません（Cannot create link）。リンクを作成しようとしてエラーが発生しました。</dd>
+          <dt pn="section-10.4-5.15">CIR</dt>
+          <dd pn="section-10.4-5.16">循環リンク（Circular link）です。最終的に自分自身へリンクが戻ってくるリンクを指すパス名に対して、操作が試みられました。</dd>
+          <dt pn="section-10.4-5.17">CRF</dt>
+          <dd pn="section-10.4-5.18">ファイルの名前を変更できません（Cannot rename file）。ファイルの名前を変更しようとしてエラーが発生しました。</dd>
+          <dt pn="section-10.4-5.19">CSP</dt>
+          <dd pn="section-10.4-5.20">プロパティーを設定できません（Cannot set property）。ファイルのプロパティーを変更しようとしてエラーが発生しました。これは、ファイルシステムだけが設定を許されているプロパティーや、この種のファイルシステムでは定義されていないプロパティーを設定しようとしたことを意味する場合があります。</dd>
+          <dt pn="section-10.4-5.21">DAE</dt>
+          <dd pn="section-10.4-5.22">ディレクトリーがすでに存在します（Directory already exists）。この名前のディレクトリーまたはファイルがすでに存在するため、ディレクトリーを作成できませんでした。</dd>
+          <dt pn="section-10.4-5.23">DAT</dt>
+          <dd pn="section-10.4-5.24">データエラー（Data error）です。ファイルシステムに読み取れないデータが含まれています。これは、ハードウェアが検出したデータエラーや、ファイルシステム内の矛盾したデータを意味する場合があります。</dd>
+          <dt pn="section-10.4-5.25">DEV</dt>
+          <dd pn="section-10.4-5.26">デバイスが見つかりません（Device not found）。ファイルのデバイスが見つからないか、存在しません。</dd>
+          <dt pn="section-10.4-5.27">DND</dt>
+          <dd pn="section-10.4-5.28">「Do Not Delete」（削除禁止）フラグが設定されています。「Do Not Delete」フラグが付いているファイルを削除しようとしました。</dd>
+          <dt pn="section-10.4-5.29">DNE</dt>
+          <dd pn="section-10.4-5.30">ディレクトリーが空ではありません（Directory not empty）。空でないディレクトリーの不正な削除が試みられました。</dd>
+          <dt pn="section-10.4-5.31">DNF</dt>
+          <dd pn="section-10.4-5.32">ディレクトリーが見つかりません（Directory not found）。ディレクトリーが見つからないか、存在しません。これは特に、対象を含むディレクトリーを指します。ディレクトリーにアクセスしようとしていて、アクセスしようとしているディレクトリーそのものが見つからない場合は、代わりにFNF（File Not Found）を示すべきです。</dd>
+          <dt pn="section-10.4-5.33">EPC</dt>
+          <dd pn="section-10.4-5.34">チャネル上でエラーが保留中です（Error pending on channel）。チャネルをクローズまたはFINISHしようとしましたが、サーバーはチャネルをクローズできません。</dd>
+          <dt pn="section-10.4-5.35">FAE</dt>
+          <dd pn="section-10.4-5.36">ファイルがすでに存在します（File already exists）。この名前のファイルまたはディレクトリーがすでに存在するため、ファイルを作成できませんでした。</dd>
+          <dt pn="section-10.4-5.37">FNF</dt>
+          <dd pn="section-10.4-5.38">ファイルが見つかりません（File not found）。ファイルを含むディレクトリーの中にファイルが見つかりませんでした。TOPS-20とTENEXの「no such file type」（そのようなファイルタイプはない）エラーと「no such file version」（そのようなファイルバージョンはない）エラーも、この状態として報告すべきです。</dd>
+          <dt pn="section-10.4-5.39">FOO</dt>
+          <dd pn="section-10.4-5.40">ファイルが出力用にオープンされています（File open for output）。すでに出力用にオープンされているファイルをオープンしようとしました。</dd>
+          <dt pn="section-10.4-5.41">FOR</dt>
+          <dd pn="section-10.4-5.42">ファイル位置が範囲外です（Filepos out of range）。ファイルポインターをファイルの終わりの位置より先、または負の位置に設定しようとしました。</dd>
+          <dt pn="section-10.4-5.43">FTB</dt>
+          <dd pn="section-10.4-5.44">ファイルが大きすぎます（File too big）。ファイルが、ファイルシステムがサポートする最大のファイルサイズより大きいです。</dd>
+          <dt pn="section-10.4-5.45">HNA</dt>
+          <dd pn="section-10.4-5.46">ホストが利用できません（Host not available）。ファイルサーバーまたはファイルシステムが、意図的にユーザーへのサービスを拒否しています。これはネットワークコネクションが失敗したことを意味するのではなく、ファイルシステムが明示的に利用できないことを意味します。</dd>
+          <dt pn="section-10.4-5.47">IBS</dt>
+          <dd pn="section-10.4-5.48">無効なバイトサイズ（Invalid byte size）です。「byte size」オプションの値が有効ではありませんでした。</dd>
+          <dt pn="section-10.4-5.49">ICO</dt>
+          <dd pn="section-10.4-5.50">矛盾するオプション（Inconsistent options）です。この操作で与えられたオプションの一部が、ほかのオプションと矛盾しています。</dd>
+          <dt pn="section-10.4-5.51">IOD</dt>
+          <dd pn="section-10.4-5.52">ディレクトリーに対する無効な操作（Invalid operation for directory）です。指定された操作はディレクトリーに対しては無効であり、与えられたパス名は、ファイルとしてのディレクトリーのパス名の形式でディレクトリーを指定しています。</dd>
+          <dt pn="section-10.4-5.53">IOL</dt>
+          <dd pn="section-10.4-5.54">リンクに対する無効な操作（Invalid operation for link）です。指定された操作はリンクに対しては無効であり、このパス名はリンクの名前です。</dd>
+          <dt pn="section-10.4-5.55">IP?</dt>
+          <dd pn="section-10.4-5.56">無効なパスワード（Invalid password）です。指定されたパスワードは無効でした。</dd>
+          <dt pn="section-10.4-5.57">IPS</dt>
+          <dd pn="section-10.4-5.58">無効なパス名の構文（Invalid pathname syntax）です。これには、パス名の構文が無効であるすべてのエラーが含まれます。</dd>
+          <dt pn="section-10.4-5.59">IPV</dt>
+          <dd pn="section-10.4-5.60">無効なプロパティーの値（Invalid property value）です。プロパティーに与えられた新しい値が無効です。</dd>
+          <dt pn="section-10.4-5.61">IWC</dt>
+          <dd pn="section-10.4-5.62">無効なワイルドカード（Invalid wildcard）です。パス名が、有効なワイルドカードを含むパス名ではありません。</dd>
+          <dt pn="section-10.4-5.63">LCK</dt>
+          <dd pn="section-10.4-5.64">ファイルがロックされています（File locked）。ファイルはロックされています。おそらくほかのプロセスが使用中であるため、アクセスできません。</dd>
+          <dt pn="section-10.4-5.65">LIP</dt>
+          <dd pn="section-10.4-5.66">ログインの問題（Login problems）です。ファイルシステムにログインしようとしているときに問題が発生しました。</dd>
+          <dt pn="section-10.4-5.67">MSC</dt>
+          <dd pn="section-10.4-5.68">その他の問題（Miscellaneous problems）です。</dd>
+          <dt pn="section-10.4-5.69">NAV</dt>
+          <dd pn="section-10.4-5.70">利用できません（Not available）。ファイルまたはデバイスは存在しますが、利用できません。典型的には、ディスクパックがドライブにマウントされていない、ドライブが壊れている、といった場合です。問題を解決するにはおそらくオペレーターの介入が必要ですが、問題が解決した後で操作を再試行すれば成功する見込みが高いです。</dd>
+          <dt pn="section-10.4-5.71">NER</dt>
+          <dd pn="section-10.4-5.72">資源が足りません（Not enough resources）。たとえば、オープンしているファイルやネットワークコネクションの数に関するシステムの上限に達しています。</dd>
+          <dt pn="section-10.4-5.73">NET</dt>
+          <dd pn="section-10.4-5.74">ネットワークの問題（Network problem）です。ファイルサーバーが、新しいデータコネクションを作成しようとしたり、ほかのネットワーク操作を行おうとしたりして何らかの問題に遭遇し、それを行えませんでした。</dd>
+          <dt pn="section-10.4-5.75">NFS</dt>
+          <dd pn="section-10.4-5.76">ファイルシステムがありません（No file system）。ファイルシステムが利用できませんでした。たとえば、このホストにはファイルシステムがない、何らかの理由でこのホストのファイルシステムを初期化できないかアクセスできない、あるいはファイルシステムがそもそも存在しない、といった場合です。</dd>
+          <dt pn="section-10.4-5.77">NLI</dt>
+          <dd pn="section-10.4-5.78">ログインしていません（Not logged in）。ログインする前にファイル操作が試みられました。通常、ファイルシステムのインターフェイスは、どのような操作を行う前にも必ずログインしますが、この問題は、ログインが中断された特定の珍しい場合に起こることがあります。</dd>
+          <dt pn="section-10.4-5.79">NMR</dt>
+          <dd pn="section-10.4-5.80">
+            <t indent="0" pn="section-10.4-5.80.1">これ以上の空きがありません（No more room）。ファイルシステムの空き領域がありません。これは、次のいずれかを意味する場合があります。</t>
+            <ul spacing="normal" bare="false" empty="false" indent="3" pn="section-10.4-5.80.2">
+              <li pn="section-10.4-5.80.2.1">ファイルシステム全体がいっぱいです。</li>
+              <li pn="section-10.4-5.80.2.2">関係する特定のボリュームがいっぱいです。</li>
+              <li pn="section-10.4-5.80.2.3">関係する特定のディレクトリーがいっぱいです。</li>
+              <li pn="section-10.4-5.80.2.4">ユーザーに割り当てられたクォータを超えています。</li>
+            </ul>
+          </dd>
+          <dt pn="section-10.4-5.81">RAD</dt>
+          <dd pn="section-10.4-5.82">ディレクトリーをまたぐ名前の変更（Rename across directories）です。元のパス名と変更先のパス名のデバイスまたはディレクトリーが同じではありませんが、このファイルシステムでは同じである必要があります。</dd>
+          <dt pn="section-10.4-5.83">REF</dt>
+          <dd pn="section-10.4-5.84">既存のファイルへの名前の変更（Rename to existing file）です。名前変更操作の変更先の名前が、すでに存在するファイルの名前です。</dd>
+          <dt pn="section-10.4-5.85">UKC</dt>
+          <dd pn="section-10.4-5.86">不明な操作（Unknown operation）です。サポートされていないファイルシステムの操作か、サポートされていないコマンドが試みられました。</dd>
+          <dt pn="section-10.4-5.87">UKP</dt>
+          <dd pn="section-10.4-5.88">不明なプロパティー（Unknown property）です。そのプロパティーは不明です。</dd>
+          <dt pn="section-10.4-5.89">UNK</dt>
+          <dd pn="section-10.4-5.90">不明なユーザー（Unknown user）です。指定されたユーザー名は、このホストでは不明です。</dd>
+          <dt pn="section-10.4-5.91">UUO</dt>
+          <dd pn="section-10.4-5.92">実装されていないオプション（Unimplemented option）です。コマンドに対するオプションが実装されていません。</dd>
+          <dt pn="section-10.4-5.93">WKF</dt>
+          <dd pn="section-10.4-5.94">ファイルの種類が誤っています（Wrong kind of file）。これには、ファイル、ディレクトリー、リンクに対して無効な操作が試みられたエラーが含まれます。</dd>
+          <dt pn="section-10.4-5.95">WNA</dt>
+          <dd pn="section-10.4-5.96">ワイルドカードは許されていません（Wildcard not allowed）。</dd>
+        </dl>
+      </section>
+    </section>
+    <section anchor="token-list-transport-layer" numbered="true" removeInRFC="false" toc="include" pn="section-11">
+      <name slugifiedName="name-token-list-transport-layer">トークンリストトランスポート層</name>
+      <t indent="0" pn="section-11-1">目的：トークンリストトランスポート層は、リストのような単純な構造を持つデータの送信を容易にするプロトコルです。</t>
+      <section anchor="introduction-to-the-token-list-transport-layer" numbered="true" removeInRFC="false" toc="include" pn="section-11.1">
+        <name slugifiedName="name-introduction-to-the-token-list-transport-layer">トークンリストトランスポート層の紹介</name>
+        <t indent="0" pn="section-11.1-1">トークンリストトランスポート層は、汎用のプロトコルです。トークンリストトランスポート層は、その下位のストリームを通じて「トークン」を送ります。各トークンは通常、文字列や整数のような単純な値を表します。</t>
+        <t indent="0" pn="section-11.1-2">トークンは「トークンリスト」にまとめることができます。リストの開始点と終了点を示すために、特別なトークンが用意されています。トークンリストトランスポート層は、ほかのリストに含まれない「トップレベルトークンリスト」と、ほかのリストに含まれる「埋め込みトークンリスト」を区別します。リストを使うことで、クライアントプロトコルのコマンドやコマンド応答のような構造化されたレコードを送るのが便利になります。トップレベルトークンリストは堅牢性をもたらします。</t>
+        <t indent="0" pn="section-11.1-3">トークンリストトランスポート層は、別々ではあるものの関連する2つの主題、つまり「トークンリストストリーム」と「トークンリストデータストリーム」を含む総称です。トークンリストストリームは、送信する情報をトークンとリストに容易にまとめられるアプリケーションでよく使われます。トークンリストデータストリームは、単なる文字やバイトの並びであるファイルのデータのように、トークンとリストに容易に構造化できない大量のデータを送信するのにより適しています。</t>
+        <t indent="0" pn="section-11.1-4">次の表は、トークンリストストリームとトークンリストデータストリームの主な違いを示しています。</t>
+        <table align="center" pn="table-7">
+          <thead>
+            <tr>
+              <th align="left" colspan="1" rowspan="1"/>
+              <th align="left" colspan="1" rowspan="1">トークンリストデータストリーム</th>
+              <th align="left" colspan="1" rowspan="1">トークンリストストリーム</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">基盤：</td>
+              <td align="left" colspan="1" rowspan="1">トークンリストストリーム</td>
+              <td align="left" colspan="1" rowspan="1">マーク付きバイトストリーム</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">送信するもの：</td>
+              <td align="left" colspan="1" rowspan="1">ストリームデータ</td>
+              <td align="left" colspan="1" rowspan="1">トークン、トークンリスト</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">使用例：</td>
+              <td align="left" colspan="1" rowspan="1">NFILEのデータチャネル</td>
+              <td align="left" colspan="1" rowspan="1">NFILEの制御コネクション</td>
+            </tr>
+          </tbody>
+        </table>
+        <t indent="0" pn="section-11.1-6">NFILEはトークンリストトランスポート層を使っており、その有用性を示す優れた例となっています。NFILEのコマンドとコマンド応答は、制御コネクションを介してトークンリストストリームで送られます。ファイルのデータは、各データチャネルを介してトークンリストデータストリームで送られます。</t>
+      </section>
+      <section anchor="token-list-stream" numbered="true" removeInRFC="false" toc="include" pn="section-11.2">
+        <name slugifiedName="name-token-list-stream">トークンリストストリーム</name>
+        <section anchor="types-of-tokens-and-token-lists" numbered="true" removeInRFC="false" toc="include" pn="section-11.2.1">
+          <name slugifiedName="name-types-of-tokens-and-token-lists">トークンとトークンリストの種類</name>
+          <t indent="0" pn="section-11.2.1-1">トークンリストの文書中のすべての数値は10進表記で表しています。バイトの長さは8ビットです。</t>
+          <t indent="0" pn="section-11.2.1-2">トークンの種類</t>
+          <t indent="0" pn="section-11.2.1-3">トークンには次の種類があります。</t>
+          <ol type="1" spacing="normal" indent="adaptive" start="1" pn="section-11.2.1-4">
+            <li pn="section-11.2.1-4.1" derivedCounter="1.">
+              <t indent="0" pn="section-11.2.1-4.1.1">アトミックトークン。</t>
+              <t indent="0" pn="section-11.2.1-4.1.2">アトミックトークンには、次の下位の種類があります。</t>
+              <ul spacing="normal" bare="false" empty="false" indent="3" pn="section-11.2.1-4.1.3">
+                <li pn="section-11.2.1-4.1.3.1">
+                  <t indent="0" pn="section-11.2.1-4.1.3.1.1">データトークン。データトークンは、事実上無限の最大長を持つバイトの並びからなります。文脈によって、データトークンは文字列を表すこともあれば、ほかの任意のデータであることもあります。</t>
+                  <t indent="0" pn="section-11.2.1-4.1.3.1.2">トークンリストストリームでは、各データトークンの前に、そのバイト単位の長さの表現が置かれます。</t>
+                  <t indent="0" pn="section-11.2.1-4.1.3.1.3">長さが200バイト未満のデータトークンの前には、そのバイト単位の長さを含む1バイトが置かれます。つまり、34バイトのデータトークンの前には、値34の1バイトが置かれます。</t>
+                  <t indent="0" pn="section-11.2.1-4.1.3.1.4">200バイト以上のデータトークンの前には、PUNCTUATION-LONGと呼ばれる値201のバイトが置かれます。201の後には、続くデータトークンの長さを含む4バイトの長さの数値（最下位バイトが先）が来ます。</t>
+                </li>
+                <li pn="section-11.2.1-4.1.3.2">
+                  <t indent="0" pn="section-11.2.1-4.1.3.2.1">数値トークン。負でない2進整数を表現し符号化するバイトの並びです。有効な最大の整数は2^63 - 1です。</t>
+                  <t indent="0" pn="section-11.2.1-4.1.3.2.2">数値トークンは、短整数（256未満）か長整数（256以上）のどちらかです。短整数の前には、PUNCTUATION-SHORT-INTEGERと呼ばれる値206のバイトが置かれます。</t>
+                  <t indent="0" pn="section-11.2.1-4.1.3.2.3">長整数は、値207のPUNCTUATION-LONG-INTEGERで始まります。その後に、長整数の（バイト単位の）長さを含む1バイトが続きます。その次に、整数そのものが最下位バイトを先にして来ます。</t>
+                </li>
+                <li pn="section-11.2.1-4.1.3.3">
+                  <t indent="0" pn="section-11.2.1-4.1.3.3.1">キーワードトークン。実装されたプロトコルの名前付きの識別子を表現し符号化するバイトの並びです。キーワードトークンは、クライアントプロトコルが名前を伝えるために使います。キーワードトークンの意味は、その名前にしかありません。</t>
+                  <t indent="0" pn="section-11.2.1-4.1.3.3.2">各キーワードの前には、PUNCTUATION-KEYWORDと呼ばれる値208のバイトが置かれます。PUNCTUATION-KEYWORDに続くデータトークンは、キーワードの名前を文字列として表します。文字は大文字の標準ASCIIです。</t>
+                </li>
+                <li pn="section-11.2.1-4.1.3.4">ブール値の真。ブール値の真の値を表す特別なトークンです。このトークンはBOOLEAN-TRUTHと呼ばれ、値は209です&lt;4&gt;。</li>
+              </ul>
+            </li>
+            <li pn="section-11.2.1-4.2" derivedCounter="2.">
+              <t indent="0" pn="section-11.2.1-4.2.1">制御トークン。</t>
+              <t indent="0" pn="section-11.2.1-4.2.2">トークンリストストリームは、トークンリストを区切る4つの制御トークンと、1つの詰め物トークンをサポートしています。</t>
+              <table align="center" pn="table-8">
+                <tbody>
+                  <tr>
+                    <td align="left" colspan="1" rowspan="1">TOP-LEVEL-LIST-BEGIN</td>
+                    <td align="left" colspan="1" rowspan="1">202</td>
+                    <td align="left" colspan="1" rowspan="1">この制御トークンは、各トップレベルトークンリストの先頭に現れます。</td>
+                  </tr>
+                  <tr>
+                    <td align="left" colspan="1" rowspan="1">TOP-LEVEL-LIST-END</td>
+                    <td align="left" colspan="1" rowspan="1">203</td>
+                    <td align="left" colspan="1" rowspan="1">この制御トークンは、各トップレベルトークンリストの末尾に現れます。</td>
+                  </tr>
+                  <tr>
+                    <td align="left" colspan="1" rowspan="1">LIST-BEGIN</td>
+                    <td align="left" colspan="1" rowspan="1">204</td>
+                    <td align="left" colspan="1" rowspan="1">この制御トークンは、各埋め込みトークンリストの先頭に現れます。</td>
+                  </tr>
+                  <tr>
+                    <td align="left" colspan="1" rowspan="1">LIST-END</td>
+                    <td align="left" colspan="1" rowspan="1">205</td>
+                    <td align="left" colspan="1" rowspan="1">この制御トークンは、各埋め込みトークンリストの末尾に現れます。</td>
+                  </tr>
+                  <tr>
+                    <td align="left" colspan="1" rowspan="1">PUNCTUATION-PAD</td>
+                    <td align="left" colspan="1" rowspan="1">200</td>
+                    <td align="left" colspan="1" rowspan="1">この詰め物トークンは、トークンリストストリームによって無視されるべきです。バッファーを埋めるために送ることができます。</td>
+                  </tr>
+                </tbody>
+              </table>
+            </li>
+          </ol>
+          <t indent="0" pn="section-11.2.1-5">トークンリスト</t>
+          <t indent="0" pn="section-11.2.1-6">トークンリストは、アトミックトークンまたはトークンリストの並びからなります。トークンリストは、トークンリストを区切る制御トークンで始まり、終わります。トークンリストには3つの種類があります。</t>
+          <ol type="1" spacing="normal" indent="adaptive" start="1" pn="section-11.2.1-7">
+            <li pn="section-11.2.1-7.1" derivedCounter="1.">
+              <t indent="0" pn="section-11.2.1-7.1.1">トップレベルトークンリスト。</t>
+              <t indent="0" pn="section-11.2.1-7.1.2">トップレベルトークンリストは、TOP-LEVEL-LIST-BEGINで始まり、TOP-LEVEL-LIST-ENDで終わります。トップレベルトークンリストは、ほかのリストには含まれません。</t>
+            </li>
+            <li pn="section-11.2.1-7.2" derivedCounter="2.">
+              <t indent="0" pn="section-11.2.1-7.2.1">埋め込みトークンリスト。</t>
+              <t indent="0" pn="section-11.2.1-7.2.2">これらのトークンリストは、ほかのトークンリストの内部に現れます。LIST-BEGINで始まり、LIST-ENDで終わります。</t>
+            </li>
+            <li pn="section-11.2.1-7.3" derivedCounter="3.">
+              <t indent="0" pn="section-11.2.1-7.3.1">空のトークンリスト。</t>
+              <t indent="0" pn="section-11.2.1-7.3.2">これは、埋め込みトークンリストの特別な例です。文脈によって、空のトークンリストはブール値の偽を表します。埋め込みの空のトークンリストは、LIST-BEGINの直後にLIST-ENDが続くことで構成されます。トップレベルの空のトークンリストは、TOP-LEVEL-LIST-BEGINの直後にTOP-LEVEL-LIST-ENDが続くことで構成されます。</t>
+            </li>
+          </ol>
+        </section>
+        <section anchor="token-list-stream-example" numbered="true" removeInRFC="false" toc="include" pn="section-11.2.2">
+          <name slugifiedName="name-token-list-stream-example">トークンリストストリームの例</name>
+          <t indent="0" pn="section-11.2.2-1">このセクションには、トークンリストストリーム上に現れうるデータの例を載せています。この例は、NFILEのDELETEコマンドを符号化したトップレベルトークンリストです。</t>
+          <t indent="0" pn="section-11.2.2-2">DELETEコマンドは、TOP-LEVEL-LIST-BEGIN、キーワードDELETE、トランザクション識別子を含むデータトークン、LIST-BEGIN、LIST-END、削除するファイルのパス名を含むデータトークン、TOP-LEVEL-LIST-ENDという部分から構成されます。この例では、トランザクション識別子としてt105を、パス名として/usr/max/tempを使います。</t>
+          <t indent="0" pn="section-11.2.2-3">このセクションのすべての数値は10進表記で表しています。</t>
+          <t indent="0" pn="section-11.2.2-4">コマンドの各部分を順に示します。</t>
+          <ol type="1" spacing="normal" indent="adaptive" start="1" pn="section-11.2.2-5">
+            <li pn="section-11.2.2-5.1" derivedCounter="1.">TOP-LEVEL-LIST-BEGIN</li>
+            <li pn="section-11.2.2-5.2" derivedCounter="2.">名前がDELETEであるキーワードトークン</li>
+            <li pn="section-11.2.2-5.3" derivedCounter="3.">文字t105を含むデータトークン</li>
+            <li pn="section-11.2.2-5.4" derivedCounter="4.">LIST-BEGIN</li>
+            <li pn="section-11.2.2-5.5" derivedCounter="5.">LIST-END</li>
+            <li pn="section-11.2.2-5.6" derivedCounter="6.">文字/usr/max/tempを含むデータトークン</li>
+            <li pn="section-11.2.2-5.7" derivedCounter="7.">TOP-LEVEL-LIST-END</li>
+          </ol>
+          <t indent="0" pn="section-11.2.2-6">では、コマンドの各部分を、トークンリストストリームを通じて送信されるバイトに変換してみましょう。</t>
+          <ol type="1" spacing="normal" indent="adaptive" start="1" pn="section-11.2.2-7">
+            <li pn="section-11.2.2-7.1" derivedCounter="1.">
+              <t indent="0" pn="section-11.2.2-7.1.1">TOP-LEVEL-LIST-BEGIN</t>
+              <artwork name="" type="" align="left" alt="" pn="section-11.2.2-7.1.2"><![CDATA[
+202     represents TOP-LEVEL-LIST-BEGIN
+]]></artwork>
+            </li>
+            <li pn="section-11.2.2-7.2" derivedCounter="2.">
+              <t indent="0" pn="section-11.2.2-7.2.1">名前がDELETEであるキーワードトークン。</t>
+              <t indent="0" pn="section-11.2.2-7.2.2">キーワードトークンは、PUNCTUATION-KEYWORDで始まります。これはトークンリストストリームでは208というバイトで表されます。</t>
+              <t indent="0" pn="section-11.2.2-7.2.3">その後に、文字列"DELETE"を含むデータトークンが続きます。長さが200バイト未満のデータトークンは、そのバイト単位の長さを含む1バイトで始まります。このデータトークンの長さは6バイトです。</t>
+              <t indent="0" pn="section-11.2.2-7.2.4">データトークンは、文字列DELETEの各文字の標準ASCII文字セットでの表現へと続きます。</t>
+              <artwork name="" type="" align="left" alt="" pn="section-11.2.2-7.2.5"><![CDATA[
+208     represents PUNCTUATION-KEYWORD
+006     represents the length of this data token
+068     represents "D"
+069     represents "E"
+076     represents "L"
+069     represents "E"
+084     represents "T"
+069     represents "E"
+]]></artwork>
+            </li>
+            <li pn="section-11.2.2-7.3" derivedCounter="3.">
+              <t indent="0" pn="section-11.2.2-7.3.1">文字t105を含むデータトークン</t>
+              <t indent="0" pn="section-11.2.2-7.3.2">このデータトークンは、そのバイト単位の長さ（4）で始まり、文字列の各文字のNFILE文字セットでの表現へと続きます。</t>
+              <artwork name="" type="" align="left" alt="" pn="section-11.2.2-7.3.3"><![CDATA[
+004     represents the length of this data token
+116     represents "t"
+049     represents "1"
+048     represents "0"
+053     represents "5"
+]]></artwork>
+            </li>
+            <li pn="section-11.2.2-7.4" derivedCounter="4.">
+              <t indent="0" pn="section-11.2.2-7.4.1">LIST-BEGIN</t>
+              <artwork name="" type="" align="left" alt="" pn="section-11.2.2-7.4.2"><![CDATA[
+204     represents LIST-BEGIN
+]]></artwork>
+            </li>
+            <li pn="section-11.2.2-7.5" derivedCounter="5.">
+              <t indent="0" pn="section-11.2.2-7.5.1">LIST-END</t>
+              <artwork name="" type="" align="left" alt="" pn="section-11.2.2-7.5.2"><![CDATA[
+205     represents LIST-END
+]]></artwork>
+            </li>
+            <li pn="section-11.2.2-7.6" derivedCounter="6.">
+              <t indent="0" pn="section-11.2.2-7.6.1">文字/usr/max/tempを含むデータトークン</t>
+              <artwork name="" type="" align="left" alt="" pn="section-11.2.2-7.6.2"><![CDATA[
+013     represents length of this data token
+047     represents "/"
+117     represents "u"
+115     represents "s"
+114     represents "r"
+047     represents "/"
+109     represents "m"
+097     represents "a"
+120     represents "x"
+047     represents "/"
+116     represents "t"
+101     represents "e"
+109     represents "m"
+112     represents "p"
+]]></artwork>
+            </li>
+            <li pn="section-11.2.2-7.7" derivedCounter="7.">
+              <t indent="0" pn="section-11.2.2-7.7.1">TOP-LEVEL-LIST-END</t>
+              <artwork name="" type="" align="left" alt="" pn="section-11.2.2-7.7.2"><![CDATA[
+203     represents TOP-LEVEL-LIST-END
+]]></artwork>
+            </li>
+          </ol>
+        </section>
+        <section anchor="mapping-of-lisp-objects-to-token-list-stream-representation" numbered="true" removeInRFC="false" toc="include" pn="section-11.2.3">
+          <name slugifiedName="name-mapping-of-lisp-objects-to-token-list-stream-representation">Lispオブジェクトのトークンリストストリーム表現への対応付け</name>
+          <t indent="0" pn="section-11.2.3-1">トークンリストストリームに対するSymbolicsのインターフェイスは、下位のマーク付きバイトストリームを通じてLispオブジェクトを送り、反対側でLispオブジェクトを生成します。すべてのLispオブジェクトをこの方法で送れるわけではありません。たとえば、リスト以外の複合オブジェクトは扱いません。適切なたとえは、印字表現を介したリスト構造の送信と再構築です。送ることのできるオブジェクトの種類とその表現は次のとおりです。</t>
+          <ul spacing="normal" bare="false" empty="false" indent="3" pn="section-11.2.3-2">
+            <li pn="section-11.2.3-2.1">Lispの文字列は、NFILE文字セットのデータトークンとして表されます。送れるのは8ビットの文字列だけです&lt;5&gt;。</li>
+            <li pn="section-11.2.3-2.2">キーワードシンボルは、キーワードトークンとして表されます。キーワードシンボルとして識別でき、再構築できますが、送られるのはその名前だけです。プロパティーや束縛などは送られません。</li>
+            <li pn="section-11.2.3-2.3">Tは、BOOLEAN-TRUTHとして表されます。</li>
+            <li pn="section-11.2.3-2.4">NILは、空のトークンリストとして表されます。</li>
+            <li pn="section-11.2.3-2.5">リストは、トークンリストとして表されます。循環リストは送れません。NILと空のリストの間のあいまいさに関連する脚注については、セクション11.2.1「トークンとトークンリストの種類」を参照してください。</li>
+            <li pn="section-11.2.3-2.6">整数は、数値トークンとして表されます。送れるのは2^63未満の負でない整数だけです。</li>
+          </ul>
+        </section>
+        <section anchor="aborting-and-the-token-list-stream" numbered="true" removeInRFC="false" toc="include" pn="section-11.2.4">
+          <name slugifiedName="name-aborting-and-the-token-list-stream">中断とトークンリストストリーム</name>
+          <t indent="0" pn="section-11.2.4-1">トークンリストストリームは、その基盤となっているマーク付きバイトストリームの中断管理方針の恩恵を受けます。この恩恵を十分に生かすには、トークンリストストリームのどの実装も、いくつかの簡単な規則に従わなければなりません。</t>
+          <t indent="0" pn="section-11.2.4-2">「送信単位（transmission）」という用語は、アトミックトークンか、完全なトップレベルトークンリストのどちらかを意味します。送信単位は、制御トークンTOP-LEVEL-BEGINで始まり、TOP-LEVEL-ENDで終わります。トップレベルトークンリストは、埋め込みトークンリストを含むことができます。</t>
+          <t indent="0" pn="section-11.2.4-3">トークンリストストリームに書き込むインターフェイスは、送信単位全体の表現を書き込めなければなりません。このインターフェイスが呼び出されたときは、実質的にトークンリストストリームをロックし、送信単位全体が符号化されて送られるまで、ほかのプロセスからのアクセスを排除しなければなりません。</t>
+          <t indent="0" pn="section-11.2.4-4">ストリームがロックされている間に送信が中断された場合、ストリームは「安全でない」状態になります。ストリームが安全でない間にデータを送ろうとすると、エラーが通知されます。アプリケーションとトークンリストストリームは、再同期を起こし、トークンリストストリームを再び使えるようにするために、マークを送らなければなりません。読み取り側は、このマークに遭遇すると、使用中のクライアントプロトコルに従って自身を再同期します。</t>
+          <t indent="0" pn="section-11.2.4-5">同様に、トークンリストストリームから読み取るインターフェイスは、送信単位全体を読み取れなければなりません。このインターフェイスが呼び出されたときは、ストリームをロックし、送信単位全体が読み取られるまで、ほかのプロセスからのアクセスを排除しなければなりません。</t>
+          <t indent="0" pn="section-11.2.4-6">ストリームがロックされている間に読み取りが中断された場合、ストリームは安全でない状態になります。この安全でない状態から抜け出す唯一の方法は、マークを受信することです。ストリームが安全でないときに、それに対して行える唯一の有効な操作は、「マークに遭遇するまですべてのトークンを読み取って破棄し、そのマークを読み取って破棄し、ストリームが再び安全であると宣言する」ことです。</t>
+          <t indent="0" pn="section-11.2.4-7">クライアントプロトコルによっては、マークを受信すると、読み取り側がさらにマークを読み取ることがあります。NFILEはトークンリストストリームの再同期を実装しており、その有用な例となっています。セクション9.1「NFILEの制御コネクションの再同期」を参照してください。</t>
+          <t indent="0" pn="section-11.2.4-8">Symbolicsの実装は、2つのマーク処理プリミティブを次のように提供しています。</t>
+          <ol type="1" spacing="normal" indent="adaptive" start="1" pn="section-11.2.4-9">
+            <li pn="section-11.2.4-9.1" derivedCounter="1.">マークを前に置いてトークン（またはリスト）を送ります。ストリームが（出力側で）安全でない状態にあるとき、これは（クローズを除いて）許される唯一の出力操作です。</li>
+            <li pn="section-11.2.4-9.2" derivedCounter="2.">マークまで読み進め、マークに続くトークン（またはリスト）を読み取ります。ストリームが（入力側で）安全でない状態にあるとき、これは（クローズを除いて）許される唯一の入力操作です。</li>
+          </ol>
+        </section>
+      </section>
+      <section anchor="token-list-data-stream" numbered="true" removeInRFC="false" toc="include" pn="section-11.3">
+        <name slugifiedName="name-token-list-data-stream">トークンリストデータストリーム</name>
+        <t indent="0" pn="section-11.3-1">トークンリストデータストリームは、トークンリストストリームを通じてストリームデータを送信するための機能です。トークンリストデータストリームは、送信するデータに次のプロトコルを課します。</t>
+        <ul spacing="normal" bare="false" empty="false" indent="3" pn="section-11.3-2">
+          <li pn="section-11.3-2.1">データは、トークンリストに含まれない単独のデータトークンの形式で送られます。</li>
+          <li pn="section-11.3-2.2">キーワードトークンEOFは、データの終わりに達したことを示します。</li>
+          <li pn="section-11.3-2.3">トークンリストを、トークンリストデータストリームを通じて送信できます。</li>
+          <li pn="section-11.3-2.4">データトークンとキーワードトークンEOF以外の単独トークンは送れません。</li>
+          <li pn="section-11.3-2.5">データトークンの間の境界に意味はありません。データは、マークを例外とする可能性はありますが、連続したストリームとみなされます。</li>
+        </ul>
+        <t indent="0" pn="section-11.3-3">トークンリストデータストリームは、ファイルのデータを送るのに最も適しています。その典型的な使い方は、大量のデータトークンと、ときおりトークンリストを送ることだと想定されています（ただし必須ではありません）。設計意図は、例外的な状況を示すためにアプリケーションプログラムがトークンリストを使うというものでした。</t>
+        <t indent="0" pn="section-11.3-4">データトークン、キーワードトークンEOF、トークンリストは、トークンリストストリームの文書で定義されています。セクション11.2.1「トークンとトークンリストの種類」を参照してください。</t>
+        <t indent="0" pn="section-11.3-5">NFILEファイルプロトコルは、トークンリストデータストリームの使い方の良い例です。NFILEは、トークンリストデータストリームを通じてファイルのデータを送ります。NFILEの各データチャネルはトークンリストデータストリームです。ファイルの読み取り中のディスクエラーのようなエラーは、トークンリストとしてトークンリストデータストリームを通じて伝えられます。</t>
+      </section>
+    </section>
+    <section anchor="byte-stream-with-mark" numbered="true" removeInRFC="false" toc="include" pn="section-12">
+      <name slugifiedName="name-byte-stream-with-mark">マーク付きバイトストリーム</name>
+      <t indent="0" pn="section-12-1">目的：マーク付きバイトストリームは、プログラムが中断された場合に帯域外の信号を送信できることを保証する、単純なプロトコル層です。マーク付きバイトストリームは、ユーザープログラムの中断に直面してもエンドツーエンドでストリームの一貫性を提供するように設計されています。</t>
+      <section anchor="discussion-of-byte-stream-with-mark" numbered="true" removeInRFC="false" toc="include" pn="section-12.1">
+        <name slugifiedName="name-discussion-of-byte-stream-with-mark">マーク付きバイトストリームについての議論</name>
+        <t indent="0" pn="section-12.1-1">はじめに</t>
+        <t indent="0" pn="section-12.1-2">マーク付きバイトストリームは、「マーク」と呼ばれる1つの帯域外（ただし順序外ではない）の信号を持つ、信頼性のある双方向のバイトストリームです。マーク付きバイトストリームの設計は、受信側で常にマークを認識できることを保証します。マーク付きバイトストリームは下位のストリームの上に構築されており、そのストリームは8ビットのバイトの送信をサポートしていなければなりません。マーク付きバイトストリームは、TCPとChaosの上で動作するように実装されています。マークは、この2つのプロトコルで異なる方法で実装されています。</t>
+        <t indent="0" pn="section-12.1-3">マークは、通常の操作を妨げる何かが起こったときに、ストリームを再同期するために使います。たとえば、マーク付きバイトストリームを介してデータを送っているアプリケーション層が、そのデータを送っている途中で中断することがあります。回復は、マークを送ることで行います。</t>
+        <t indent="0" pn="section-12.1-4">この文書の文脈では、「中断」を次のように定義します。プログラムの現在の実行を中断するとは、その実行を停止して放棄し、決して完了させないことを意味します。実行の状態を表すデータは、取り消しできない形で破棄されます。</t>
+        <t indent="0" pn="section-12.1-5">使用例</t>
+        <t indent="0" pn="section-12.1-6">マーク付きバイトストリームは、NFILEの下位にあるプロトコル層です。NFILEは、マーク付きバイトストリームで実装されたマークを使って、同期が失われた制御コネクションやデータチャネルを再同期します。NFILEがストリームを再同期するためにマークをどう使うかの説明は、セクション9「NFILEの再同期手順」を参照してください。</t>
+        <t indent="0" pn="section-12.1-7">Chaosnet上のマーク付きバイトストリーム</t>
+        <t indent="0" pn="section-12.1-8">Chaosnetでは、マークは、オペコード201（8進）を持つパケットによって認識されます。マークパケットにはデータがないので、パケットのデータ部分は無視されます。マーク付きバイトストリームは、すべてのデータをオペコード200（8進）を持つパケットで送信します。</t>
+        <t indent="0" pn="section-12.1-9">オペコードを持つパケットをサポートする別の（Chaos以外の）ストリームの上にマーク付きバイトストリームを実装する場合、推奨される実装は、マーク用のオペコードを予約することです。</t>
+        <t indent="0" pn="section-12.1-10">TCP上のマーク付きバイトストリーム：レコードモード</t>
+        <t indent="0" pn="section-12.1-11">マーク付きバイトストリームの目的は、マークを常にあいまいさなく識別できることを保証することです。そのため、TCP（および、ネイティブにパケットを実装していないすべてのトランスポート層）では、ストリームに単純なレコードストリームを課します。レコードの境界は、マークが現れうる位置を区別するためだけに役立ちます。レコードは、最上位バイトを先にした2バイトのバイト数と、それに続くその数のバイトのデータからなります。バイト数0はマークとして認識されます。</t>
+        <t indent="0" pn="section-12.1-12">送信側と受信側はどちらも、レコードの境界の完全性を厳密に維持しなければなりません。ストリームへの書き込み側は、その数のデータバイトを後に続けずにバイト数を出力してはいけません。同様に、ストリームの読み取り側は、バイト数を読み取った後は、それらのバイトがアプリケーション層から要求されているかどうかにかかわらず、カプセル化されたストリームからその数のバイトを読み取ることを事実上約束したことになります。</t>
+        <t indent="0" pn="section-12.1-13">レコードの完全性の維持</t>
+        <t indent="0" pn="section-12.1-14">この小節では、Chaos以外のネットワークでレコードの完全性を維持することを扱います。Chaosはネイティブにパケットを実装しているので、Chaosネットワーク上ではレコードの完全性を維持するための特別な注意は必要ありません。</t>
+        <t indent="0" pn="section-12.1-15">ここで論じる設計はレコードの完全性を保証します。データの完全性は、下位のストリームが保証しなければなりません。</t>
+        <t indent="0" pn="section-12.1-16">TCP（および、ネイティブにパケットを実装していないほかのトランスポート層）上のマーク付きバイトストリームの基本的な設計は、明確に区切られ、バイト数が付けられたレコードを、カプセル化されたストリームの自然なレコードに入れることで、レコードの完全性を保つというものです。したがって、外側のストリームがカプセル化されたストリームにバッファー1つ分のファイルのデータを要求するとき、外側のストリームは、そのストリームの1つの完全で欠けのないレコードを、バイト数も含めて収めたバッファーを受け取ることを期待します。</t>
+        <t indent="0" pn="section-12.1-17">オペレーティングシステムごとにネットワークの実装がさまざまであるため、カプセル化されたストリームを実装するソフトウェアは、マーク付きバイトストリームの実装に欠けのないレコードのバッファーを提供できないかもしれません。たとえば、書き込み側のストリームが、受信側のシステムで利用可能なバッファーよりもずっと長いレコードを書き込んでいる可能性があります。この場合、カプセル化されたストリームからの読み取り要求は、マーク付きバイトストリームのレコード全体に満たないバッファーやデータ量を返します。したがって、マーク付きバイトストリームの実装の入力サブルーチンは、この（より小さい）バッファーの、マーク付きバイトストリームの完全なレコードに満たない領域を返さなければなりません。それでも、マーク付きバイトストリームは、マーク付きバイトストリームの各レコードの最初のそのようなバッファーから、マーク付きバイトストリームの完全なレコードのバイト数を取り出し、後続の構成要素のバッファーを読み取るにつれてこのバイト数を維持し更新しなければなりません。</t>
+        <t indent="0" pn="section-12.1-18">この場合、マーク付きバイトストリームから読み取っているプログラムがデータの読み取り中に中断したときは、マーク付きバイトストリームの実装は、このように分割されたマーク付きバイトストリームのレコードの残りのバッファーを読み続けなければなりません。</t>
+        <t indent="0" pn="section-12.1-19">ユーザー側のプログラムは、中断が起こったことを判断しており、次のマークまで（そのマークも含めて）読み進めるようマーク付きバイトストリームに要求します。マーク付きバイトストリームはレコードの一部を処理しているので、いま読み取っているレコードの残りのバッファーを破棄しなければなりません。</t>
+      </section>
+      <section anchor="byte-stream-with-mark-abortable-states" numbered="true" removeInRFC="false" toc="include" pn="section-12.2">
+        <name slugifiedName="name-byte-stream-with-mark-abortable-states">マーク付きバイトストリームの中断可能な状態</name>
+        <t indent="0" pn="section-12.2-1">マーク付きバイトストリームは、ユーザープログラムの中断に直面してもエンドツーエンドでストリームの一貫性を提供するように設計されています。このセクションでは、ユーザープログラムの中断と、マーク付きバイトストリームがそれをどう扱うかを説明します。この文書の文脈では、「中断」を次のように定義します。プログラムの現在の実行を中断するとは、その実行を停止して放棄し、決して完了させないことを意味します。実行の状態を表すデータは、取り消しできない形で破棄されます。</t>
+        <t indent="0" pn="section-12.2-2">ユーザープログラムの中断と入出力ストリーム</t>
+        <t indent="0" pn="section-12.2-3">入出力ストリームを操作するコードの実行を中断することは、一般に重大な問題を引き起こします。ストリームは静的なデータオブジェクトであり、何度も繰り返し使われることを意図しているので、ストリームを操作するルーチンの実行を中断すると、ストリームが矛盾した使用できない状態に置かれることがあります。</t>
+        <t indent="0" pn="section-12.2-4">多くのオペレーティングシステムは、ストリームの大部分を、システムやネットワークの障害を除けば中断の影響を受けないスーパーバイザーやエグゼクティブプログラムの範囲内で操作することで、この問題を解決しています。それでも、スーパーバイザーの境界の外でストリームを実装する必要性は依然として存在します。さらに、Symbolicsのコンピューター環境にはスーパーバイザーやエグゼクティブプログラムがないため、あらゆる場所で中断の影響を受けます。</t>
+        <t indent="0" pn="section-12.2-5">マーク付きバイトストリームによるユーザープログラムの中断の扱い</t>
+        <t indent="0" pn="section-12.2-6">マーク付きバイトストリームは、それを使うプログラムの中断の影響をほとんど受けないように設計されています。その設計は、ストリームが取りうるすべての状態と、それぞれの状態においてストリームを使うプログラムが中断した場合の影響についての注意深い分析に基づいています。このセクションでは、その分析を示します。</t>
+        <t indent="0" pn="section-12.2-7">「送信単位（transmission）」とは、アプリケーション層がマーク付きバイトストリームを通じて送るユーザーデータのまとまりで、その開始が認識されればその終わりが明確に定まるものです。たとえば、トークンリストストリームは、マーク付きバイトストリームを使うとき、トークンリストを送ります。TOP-LEVEL-LIST-BEGINが送られた場合、それを含む送信単位は、対応するTOP-LEVEL-LIST-ENDが読み取られるまで完了したとはみなされません。セクション11「トークンリストトランスポート層」を参照してください。</t>
+        <t indent="0" pn="section-12.2-8">中断が起こったときにストリームが取りうる状態は、次の場合です。</t>
+        <ol type="1" spacing="normal" indent="adaptive" start="1" pn="section-12.2-9">
+          <li pn="section-12.2-9.1" derivedCounter="1.">
+            <t indent="0" pn="section-12.2-9.1.1">ユーザープログラムがストリームを操作していないときに中断が起こる場合。</t>
+            <t indent="0" pn="section-12.2-9.1.2">この場合は何の問題もありません。</t>
+          </li>
+          <li pn="section-12.2-9.2" derivedCounter="2.">
+            <t indent="0" pn="section-12.2-9.2.1">送信単位が部分的に送られた後、パケットまたはレコードの境界で中断が起こる場合。</t>
+            <t indent="0" pn="section-12.2-9.2.2">これは、その送信単位が完全に正常に送られたことを示すデータがまだ送られていないことを意味します。</t>
+            <t indent="0" pn="section-12.2-9.2.3">マーク付きバイトストリームの状態には一貫性がありますが、アプリケーション層の状態には一貫性がありません。アプリケーション層は、送信単位を組み立てて送るコードの実行が実際に中断されたことを判断し、マークによる再同期を開始しなければなりません。</t>
+            <t indent="0" pn="section-12.2-9.2.4">受信側は、送信単位全体を正常に受信し終えるまで、その送信単位に基づいて行動しない（つまり、何らかの動作や副作用を起こさない）よう注意しなければなりません。これにより、送信単位が部分的に送られた後で中断が起こる可能性から、ユーザープログラムが守られます。</t>
+          </li>
+          <li pn="section-12.2-9.3" derivedCounter="3.">
+            <t indent="0" pn="section-12.2-9.3.1">レコードの送信中または受信中に中断が起こる場合。</t>
+            <t indent="0" pn="section-12.2-9.3.2">これは、この仕組みにとって最も脆弱な状態です。パケット指向の媒体ではこの場合は起こらず、次の場合に包含されます。</t>
+            <t indent="0" pn="section-12.2-9.3.3">この場合には、この時間窓の範囲を最小化し、この状況が検出されたときにコネクションを切断することで対処します。関係するオペレーティングシステムに応じて、割り込みを禁止する仕組み、補助的なプロセスやタスク、その他の技法を使って、この時間窓を最小化できます。</t>
+            <t indent="0" pn="section-12.2-9.3.4">バッファー付きのストリームでは、入出力の待機を一貫性のある状態で行えるので、実際のカプセル化されたストリームを操作する時間を最小化できます。バッファーなしのストリームでは、この時間窓の中で多くの時間を費やすことがあります。バッファーなしのストリームは極めてまれであると想定されます。それでも、マーク付きバイトストリームの実装はこの場合を検出しなければなりません。</t>
+          </li>
+          <li pn="section-12.2-9.4" derivedCounter="4.">
+            <t indent="0" pn="section-12.2-9.4.1">最下位の下位ストリームの基本単位（パケット、バッファー、バイト）の送信中または受信中に中断が起こる場合。</t>
+            <t indent="0" pn="section-12.2-9.4.2">予期しないときに待機することはありえないので、この場合には通常、カプセル化されたストリームを実装するコードの中で、割り込みの禁止やその他の形式のマスキングによって対処します。</t>
+          </li>
+        </ol>
+      </section>
+    </section>
+    <section anchor="possible-future-extensions" numbered="true" removeInRFC="false" toc="include" pn="section-13">
+      <name slugifiedName="name-possible-future-extensions">将来の拡張の可能性</name>
+      <t indent="0" pn="section-13-1">NFILEは、クライアントのニーズが増えたり、異なるニーズを持つ新しいクライアントが現れたりするのに合わせて拡張できるように設計されています。その設計は意図的に汎用的なものですが、現在のところは、Symbolics Genera 7.0オペレーティングシステムのニーズを満たしています。ほかのオペレーティングシステムのユーザーが有用な新機能を見つければ、それをNFILEに追加できるでしょう。このセクションでは、NFILEの設計が意図的に拡張に対応しているいくつかの領域を示します。</t>
+      <ul spacing="normal" bare="false" empty="false" indent="3" pn="section-13-2">
+        <li pn="section-13-2.1">NFILEプロトコルは、あらかじめ取り決めた番号を使うのではなく、コマンドと応答をテキストとして符号化します。そのため、中央のレジストリーから新しい番号を取得しなくても、新しいコマンドと応答を追加できます。</li>
+        <li pn="section-13-2.2">トークンリストトランスポート層は、ネットワークプロトコルの値を送信する部分に対して、汎用的な基盤を提供します。実際、Symbolicsでは、NFILE以外のプロトコルにも使われています。トークンリストトランスポート層は、現在サポートしているもの以外の種類の値の送信をサポートするように、手軽に拡張できるでしょう。</li>
+        <li pn="section-13-2.3">ファイル転送に使う文字セットを、ネゴシエーション可能にすることができるでしょう。</li>
+        <li pn="section-13-2.4">コマンドの文字セットを、ネゴシエーション可能にすることができるでしょう。現在はネゴシエーションの手順はありませんが、追加することはできるでしょう。</li>
+        <li pn="section-13-2.5">レコードファイルやデータベースなど、より複雑なファイル編成へのサポートを強化することができるでしょう。これは、ダイレクトアクセスモードの機能の拡張になりえます。</li>
+        <li pn="section-13-2.6">現在、LOGINコマンドにより、ユーザー側は自身が実行しているNFILEのバージョンをサーバーに知らせることができます。この機能がNFILEに含まれているのは、新しい拡張されたバージョンが実装された後も、サーバーがプロトコルの古いバージョンを引き続きサポートできるようにするためです。ただし、サーバーがそのバージョンをどう活用できるかについては、現在の仕様はややあいまいです。</li>
+        <li pn="section-13-2.7">NFILEは、下位のプロトコルとしてTCPやChaosを使うことに限定されていません。NFILEは、8ビットのバイトの信頼性のある送信と複数のコネクションをサポートする、任意のバイトストリームプロトコルの上に構築できます。</li>
+      </ul>
+      <t indent="0" pn="section-13-3">将来の拡張の可能性に加えて、NFILEの既知の制限について触れておきたいと思います。</t>
+      <t indent="0" pn="section-13-4">現在、NFILEは1つのセッションに複数のコネクションを必要とします。つまり、制御コネクションはデータコネクションとは別でなければなりません。NFILEを電話回線で使う場合、この要件は不便な制約となります。NFILEと通信媒体の間の層として多重化方式を実装することは可能です。</t>
+    </section>
+  </middle>
+  <back>
+    <section anchor="appendix-a" numbered="true" removeInRFC="false" toc="include" pn="section-appendix.a">
+      <name slugifiedName="name-normal-translation-mode">NORMAL変換モード</name>
+      <t indent="0" pn="section-appendix.a-1">NORMAL変換モードは、次のことを保証します。</t>
+      <ul spacing="normal" bare="false" empty="false" indent="3" pn="section-appendix.a-2">
+        <li pn="section-appendix.a-2.1">NFILE文字セットの文字を含むファイルは、どのNFILEサーバーに書き込んでも、そのまま（同じ文字を含んだ状態で）読み戻すことができます。</li>
+        <li pn="section-appendix.a-2.2">NFILEによって書き込まれたファイルは、NFILEの拡張文字を含んでいない限り、サーバーのオペレーティングシステムにとって「異質な」ものに見えるべきではありません。つまり、NFILE文字セットのうち標準ASCII文字に限られた部分集合（95個の印字文字と、復帰、改行、改ページ、後退、抹消、タブのネイティブな表現）だけを使うサーバーのファイルは、読み書きが可能であり、その結果は、サーバーの文字で存在するのと同じデータをNFILEの文字で表したものになります。</li>
+      </ul>
+      <t indent="0" pn="section-appendix.a-3">このセクションでは、文字コードの値を示すすべての数値は8進数として解釈します。「x in c1..c2」という表記は、「c1 &lt;= x &lt;= c2であるようなすべての文字コードxについて」を意味します。</t>
+      <t indent="0" pn="section-appendix.a-4">NFILE文字セットは、標準ASCIIを拡張したものです。95個のASCII印字文字は、NFILE文字セットでも同じ数値コードを持ちます。次の表に示すように、5つのASCII非印字文字にはNFILE文字セットに対応するものがあります。NFILE文字セットには、ASCIIで通常使われる復帰と改行の並びではなく、単一のReturn文字があります。NFILE文字セットには、次の表に示す5つ以外のASCII制御文字は含まれませんが、ASCIIに対応するもののない印字文字や書式文字がいくつか追加で含まれています。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-appendix.a-5"><![CDATA[
+                    NFILE     Standard ASCII
+
+Rubout:             207       177
+Backspace:          210       10
+Tab:                211       11
+Linefeed:           212       12
+Page:               214       14
+]]></artwork>
+      <t indent="0" pn="section-appendix.a-6">NFILEのReturn文字のコードは215であることに注意してください。この文字は「次の行に進む」ことを含みます。これは、行が「復帰（carriage return）」と「改行（line feed）」という文字の組で終わるPDP-10のASCIIで使われる慣例との顕著な違いです。</t>
+      <t indent="0" pn="section-appendix.a-7">UNIXサーバーへのNORMAL変換</t>
+      <t indent="0" pn="section-appendix.a-8">この表に示す変換は、UNIXサーバーや、ASCII文字を格納するのに8ビットのバイトを使うほかのサーバーでの使用に適しています。8ビットのバイトを持つマシンは通常、追加のNFILE文字を文字セットの上半分に置きます。</t>
+      <t indent="0" pn="section-appendix.a-9">表1. NFILEの文字からUNIXの文字への変換</t>
+      <artwork name="" type="" align="left" alt="" pn="section-appendix.a-10"><![CDATA[
+NFILE character       UNIX character
+
+x in 000..007         x
+x in 010..015         x + 200
+x in 016..176         x
+177                   377
+x in 200..207         x
+x in 210..211         x - 200
+212                   015
+x in 213..214         x - 200
+215                   012
+x in 216..376         x
+377                   177
+]]></artwork>
+      <t indent="0" pn="section-appendix.a-11">表2. UNIXの文字からNFILEの文字への変換</t>
+      <artwork name="" type="" align="left" alt="" pn="section-appendix.a-12"><![CDATA[
+UNIX character        NFILE character
+
+x in 000..007         x
+x in 010..011         x + 200
+012                   215
+x in 013..014         x + 200
+015                   212
+x in 016..176         x
+177                   377
+x in 200..207         x
+x in 210..215         x - 200
+x in 216..376         x
+377                   177
+]]></artwork>
+      <t indent="0" pn="section-appendix.a-13">PDP-10ファミリーのサーバーへのNORMAL変換</t>
+      <t indent="0" pn="section-appendix.a-14">この表に示す変換は、PDP-10ファミリーのサーバーや、ASCII文字を格納するのに7ビットのバイトを使うほかのサーバーでの使用に適しています。PDP-10では、CRLFの並び、つまり015 012が改行を表します。</t>
+      <t indent="0" pn="section-appendix.a-15">7ビットのバイトを持つマシンでのこの変換の仕組みは、RUBOUT文字（8進コード177）をエスケープ文字として使うことです。</t>
+      <t indent="0" pn="section-appendix.a-16">表3. NFILEからPDP-10の文字への変換</t>
+      <artwork name="" type="" align="left" alt="" pn="section-appendix.a-17"><![CDATA[
+NFILE character       PDP-10 character(s)
+
+x in 000..007         x
+x in 010..012         177 x
+013                   013
+x in 014..015         177 x
+x in 016..176         x
+177                   177 177
+x in 200..207         177 x - 200
+x in 210..212         x - 200
+213                   177 013
+214                   014
+215                   015 012
+x in 216..376         177 x - 200
+377                   no corresponding code
+]]></artwork>
+      <t indent="0" pn="section-appendix.a-18">これらの表は最初はわかりにくく見えるかもしれませんが、理解しやすくなるような一般的な規則がいくつかあります。まず、000..177の範囲のNFILEの文字は一般にそれ自身として表され、200..377のxは一般に177とそれに続くx - 200として表されます。つまり、177は、後半の200個のNFILEの文字をクォートするために使われます。177は377よりも有用で一般的な文字であると判断されたため、177 177は177を意味し、PDP-10のASCII文字で377を表す方法はありません。NFILE文字セットでは、書式制御文字は標準ASCIIに対して200だけ上にずれた位置にあります。このことから、210（後退）を表す望ましい方法が010であり、010が177 010になる理由がわかります。同じ理由付けが、211（タブ）、212（改行）、214（改ページ）、215（Return）にも当てはまります。</t>
+      <t indent="0" pn="section-appendix.a-19">Return文字には、さらに特別な注意が必要です。これは、システム依存の「新しい行の開始」の表現を対応付けたものです。NFILEのReturn（215）は、一部のASCIIシステムにおける015 012（CRLF）と等価です。NFILE文字セットには、新しい行に進まない復帰</t>
+      <t indent="0" pn="section-appendix.a-20">表4. PDP-10の文字からNFILEの文字への変換</t>
+      <artwork name="" type="" align="left" alt="" pn="section-appendix.a-21"><![CDATA[
+PDP-10 character      NFILE character
+
+x in 000..007         x
+x in 010..012         x + 200
+013                   013
+014                   214
+015 012               215
+015 not-012           115
+x in 016..176         x
+177 x in 000..007     x + 200
+177 x in 010..012     x
+177 013               213
+177 x in 014..015     x
+177 x in 016..176     x + 200
+177 177               177
+]]></artwork>
+      <t indent="0" pn="section-appendix.a-22">の表現がないので、サーバーのファイルにそれがある場合は、ほかの何かに変換しなければなりません。したがって、ASCII文字をNFILEの文字に変換する際には、015とそれに続く012は215になります。単独のCRは、便宜的に1つのM（115）に変換されます。</t>
+    </section>
+    <section anchor="appendix-b" numbered="true" removeInRFC="false" toc="include" pn="section-appendix.b">
+      <name slugifiedName="name-raw-translation-mode">RAW変換モード</name>
+      <t indent="0" pn="section-appendix.b-1">RAWモードは、変換を行うべきでないことを意味します。RAWモードでは、サーバーのオペレーティングシステムは、ファイルを文字ファイルとして扱い、文字ファイルに適したのと同じデータ書式を使うべきですが、文字コードの実際のバイナリー値を転送します。</t>
+    </section>
+    <section anchor="appendix-c" numbered="true" removeInRFC="false" toc="include" pn="section-appendix.c">
+      <name slugifiedName="name-super-image-translation-mode">SUPER-IMAGE変換モード</name>
+      <t indent="0" pn="section-appendix.c-1">SUPER-IMAGEモードは、PDP-10ファミリーのマシンだけが使うことを意図しています。これは主に、システム依存の拡張の例として含めています。8ビットのバイトを持つサーバーマシンは、SUPER-IMAGEモードをNORMALモードと同じように扱うべきです。</t>
+      <t indent="0" pn="section-appendix.c-2">このセクションでは、文字コードの値を示すすべての数値は8進数として解釈します。「x in c1..c2」という表記は、「c1 &lt;= x &lt;= c2であるようなすべての文字コードxについて」を意味します。</t>
+      <t indent="0" pn="section-appendix.c-3">SUPER-IMAGEモードは、177の文字をエスケープ文字として使うことを抑止します。文字の変換は、1つの例外を除いて、NORMALモードと同じように行うべきです。177で始まる2文字の並びを検出した場合、177はまったく出力すべきではありません。</t>
+      <t indent="0" pn="section-appendix.c-4">このセクションでは、文字コードの値を示すすべての数値は8進数として解釈します。SUPER-IMAGEモードは、PDP-10のマシンだけが使うことを意図しています。</t>
+      <t indent="0" pn="section-appendix.c-5">SUPER-IMAGEは、クォートのためにRuboutを使うことを抑止します。つまり、NORMAL変換表のPDP-10の文字の列で177で始まる各項目について、NFILEの文字では177が取り除かれます。</t>
+      <t indent="0" pn="section-appendix.c-6">表5. NFILEからASCIIへのSUPER-IMAGE変換</t>
+      <artwork name="" type="" align="left" alt="" pn="section-appendix.c-7"><![CDATA[
+NFILE character   PDP-10 character(s)
+
+x in 000..177     x
+x in 200..214     <x - 200>
+215               015 012
+x in 216..376     <x - 200>
+377               no corresponding code
+]]></artwork>
+      <t indent="0" pn="section-appendix.c-8">表6. ASCIIからNFILEへのSUPER-IMAGE変換</t>
+      <artwork name="" type="" align="left" alt="" pn="section-appendix.c-9"><![CDATA[
+PDP-10 character  NFILE character
+
+x in 000..007     x
+x in 010..012     x + 200
+013               013
+014               214
+015 012           215
+015 not-012       115
+x in <016..176>   x
+177               177
+]]></artwork>
+    </section>
+    <section anchor="notes" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-1">
+      <name slugifiedName="name-notes">注</name>
+      <ol type="1" spacing="normal" indent="adaptive" start="1" pn="section-unnumbered-1-1">
+        <li pn="section-unnumbered-1-1.1" derivedCounter="1.">NFILEがNFILE文字セットの使用を要求していることは、Symbolics以外のマシンにとっての欠点であると認識されています。NFILEの有用な拡張は、文字セットをネゴシエーション可能にする規定でしょう。</li>
+        <li pn="section-unnumbered-1-1.2" derivedCounter="2.">実装上の注意：制御コネクションが別のコマンドを処理できるようになる前に解放を行うよう注意しなければなりません。そうしないと、制御コネクションは、データチャネルが使用中であると誤って示されていることに気付くかもしれません。</li>
+        <li pn="section-unnumbered-1-1.3" derivedCounter="3.">Symbolicsのオペレーティングシステムには、ユーザー側がサーバー側を待っているときはいつでも、ユーザーによる中断が起こりうるという方針があります。このユーザー側の待機は、応答を待っている場合、ネットワーク入力の読み取りの途中で待っている場合、ネットワーク出力の送信の途中で待っている場合など、どのような文脈でも起こりえます。したがって、「ハングした」状態はありません。</li>
+        <li pn="section-unnumbered-1-1.4" derivedCounter="4.">トークンリストトランスポート層は、ブール値の真を示す特別なトークンを提供していますが、ブール値の偽を示す対応するトークンは提供していないことに注意してください。NFILEは、ブール値の偽を示すために空のトークンリストを使います。この非対称性の歴史的な理由は、Lisp言語が、空のリストと、伝統的にブール値の偽を意味するのに使われるNILとを区別できないことです。ブール値の偽と空のトークンリストの両方を使える柔軟性を許すと、その2つを区別できないオペレーティングシステムにとって問題が生じるでしょう。プロトコルのこの側面は、Lisp言語への譲歩であると認識されています。残念な結果として、オペレーティングシステムがブール値の偽と空のリストを区別することが許されなくなっています。</li>
+        <li pn="section-unnumbered-1-1.5" derivedCounter="5.">いわゆる「ファット文字列（fat string）」は送れません。</li>
+      </ol>
+    </section>
+  </back>
+</rfc>

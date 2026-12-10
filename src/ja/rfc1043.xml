@@ -1,0 +1,794 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" number="1043" updates="732" symRefs="true" tocDepth="3" tocInclude="true" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc1043" rel="alternate"/>
+  <front>
+    <title>Telnetのデータ入力端末オプション：DODIISの実装</title>
+    <seriesInfo name="RFC" value="1043" stream="IETF"/>
+    <author fullname="A. Yasuda" initials="A." surname="Yasuda">
+      <organization showOnFrontPage="true">Defense Intelligence Agency</organization>
+      <address/>
+    </author>
+    <author fullname="T. Thompson" initials="T." surname="Thompson">
+      <organization showOnFrontPage="true">Defense Intelligence Agency</organization>
+      <address/>
+    </author>
+    <date year="1988" month="February"/>
+    <abstract pn="section-abstract">
+    </abstract>
+    <boilerplate>
+      <section anchor="status-of-memo" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.1">
+        <name slugifiedName="name-status-of-this-memo">このメモのステータス</name>
+        <t indent="0" pn="section-boilerplate.1.1">このRFCは、インターネットコミュニティーのために、TELNETデータ入力端末（DET）オプション - DODIISの実装についてのプロトコル案を提案するものです。この仕様は、RFC-732のDETオプションの仕様と互換性があることを意図しています。改善のための議論や提案を歓迎します。このメモの配布は無制限です。</t>
+      </section>
+    </boilerplate>
+  </front>
+  <middle>
+    <section anchor="introduction" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-1">
+      <name slugifiedName="name-introduction">はじめに</name>
+      <t indent="0" pn="section-unnumbered-1-1">1980年代初頭に、国防情報局（Defense Intelligence Agency、DIA）は、パケット交換ネットワークを介してフルスクリーンのアプリケーションにアクセスするためのTELNETの機能を開発する作業に着手しました。この取り組みは、RFC 732に基づいてTELNETプロトコルの中にデータ入力端末（Data Entry Terminal、DET）オプションを実装することで成功を収めました。これらのDETオプションは、IAS、MVS、OS86、UNIXの各オペレーティングシステムで実装されています。VMとVMSのオペレーティングシステム向けのDETオプションも開発中です。</t>
+      <t indent="0" pn="section-unnumbered-1-2">国防総省情報システム（Department of Defense Intelligence Information System、DODIIS）は、国防データネットワーク（Defense Data Network、DDN）を通信バックボーン（具体的にはSCINET/DSNET-3）として利用する、異種のコンピューターシステムとリモート端末の連合体です。</t>
+      <t indent="0" pn="section-unnumbered-1-3">DETオプションの仕様を実装する理由はデータベースアプリケーションのインターフェイスに基づくものでしたが、フルスクリーンのTELNETを使用することで、ネットワーク上でより高い効率を達成する方法が得られます。ARPANET上の端末からホストへのアプリケーションのほとんどは、文字エコー型のTELNETです。これは、キーボードで1文字押すたびに、TCP/IPヘッダーにホストへ送る文字を加えたデータグラムが生成され、ホストが同様のデータグラムをエコーバックするので、時間の面でもネットワークの利用の面でもコストがかかります。DODIISのコミュニティーでは、プログラマーはフルスクリーンのアプリケーションを実装することが強く推奨されます。1行単位は許容されますが、文字単位のリモートエコーモードは推奨されません。</t>
+      <t indent="0" pn="section-unnumbered-1-4">このRFCは、最終的な形でSCINET上に実装される予定です。暫定期間中は、「DODIIS TELNET Network Virtual Data Entry Terminal (NVDET) Option Specification」（DIA、1983年4月）が実装されます。</t>
+      <t indent="0" pn="section-unnumbered-1-5">TELNET NVDETプロトコルの文書では、数値を10進数で表すという規則を採用しています。データフィールドは左から右に記述し、最上位のオクテットを左に、最下位のオクテットを右に置きます。</t>
+      <t indent="0" pn="section-unnumbered-1-6">この文書で記述するデータの送信順序は、オクテットのレベルで定めます。図がオクテットのグループを示しているときはいつでも、それらのオクテットの送信順序は、英語で読む通常の順序です。たとえば、次の図では、オクテットは番号の順に送信されます。</t>
+      <figure anchor="figure-1" align="left" suppress-title="false" pn="figure-1">
+        <name slugifiedName="name-transmission-order-of-bytes">バイトの送信順序</name>
+        <artwork name="" type="" align="left" alt="" pn="section-unnumbered-1-7.1"><![CDATA[
+    0                   1                   2                   3
+    0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1
+   +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+   |       1       |       2       |       3       |       4       |
+   +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+   |       5       |       6       |       7       |       8       |
+   +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+   |       9       |      10       |      11       |      12       |
+   +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+]]></artwork>
+      </figure>
+      <t indent="0" pn="section-unnumbered-1-8">オクテットが数値を表すときはいつでも、図の最も左のビットが上位、つまり最上位のビットです。すなわち、0と付されたビットが最上位ビットです。たとえば、次の図は値170（10進数）を表します。</t>
+      <figure anchor="figure-2" align="left" suppress-title="false" pn="figure-2">
+        <name slugifiedName="name-significance-of-bits">ビットの重み</name>
+        <artwork name="" type="" align="left" alt="" pn="section-unnumbered-1-9.1"><![CDATA[
+    0 1 2 3 4 5 6 7
+   +-+-+-+-+-+-+-+-+
+   |1 0 1 0 1 0 1 0|
+   +-+-+-+-+-+-+-+-+
+]]></artwork>
+      </figure>
+      <t indent="0" pn="section-unnumbered-1-10">同様に、複数オクテットのフィールドが数値を表すときはいつでも、フィールド全体の最も左のビットが最上位ビットです。複数オクテットの数量を送信するときは、最上位のオクテットを最初に送信します。</t>
+    </section>
+    <section anchor="command-name-and-option-code" numbered="true" removeInRFC="false" toc="include" pn="section-1">
+      <name slugifiedName="name-command-name-and-option-code">コマンド名とオプションコード</name>
+      <artwork name="" type="" align="left" alt="" pn="section-1-1"><![CDATA[
+DET         20
+]]></artwork>
+    </section>
+    <section anchor="command-meanings" numbered="true" removeInRFC="false" toc="include" pn="section-2">
+      <name slugifiedName="name-command-meanings">コマンドの意味</name>
+      <dl newline="true" spacing="normal" indent="3" pn="section-2-1">
+        <dt pn="section-2-1.1">IAC WILL DET</dt>
+        <dd pn="section-2-1.2">このコマンドの送信者は、セッションのやり取りを制御するためのデータ入力端末（DET）サブコマンドの送受信を開始する許可を要求する（REQUESTS）か、その送受信を開始することに同意します（AGREES）。</dd>
+        <dt pn="section-2-1.3">IAC WONT DET</dt>
+        <dd pn="section-2-1.4">コネクションがすでにDETモードで動作している場合、このコマンドの送信者は、コネクションがDETモードでの動作を停止し、TELNET NVTモードでの動作を開始することを求めます（DEMANDS）。コネクションがDETモードで動作していない場合、送信者はDETモードでの動作を開始することを拒否します（REFUSES）。両方の当事者がTELNETの仕様（TELNET SPECIFICATION、MIL-STD-1782）の記述どおりにデータを解釈しているとき、コネクションはTELNET NVTモードで動作しています。</dd>
+        <dt pn="section-2-1.5">IAC DO DET</dt>
+        <dd pn="section-2-1.6">このコマンドの送信者は、セッションのやり取りを制御するためのデータ入力端末（DET）サブコマンドの送受信を開始する許可を要求する（REQUESTS）か、その送受信を開始することに同意します（AGREES）。</dd>
+        <dt pn="section-2-1.7">IAC DONT DET</dt>
+        <dd pn="section-2-1.8">コネクションがすでにDETモードで動作している場合、このコマンドの送信者は、コネクションがDETモードでの動作を停止し、TELNET NVTモードでの動作を開始することを求めます（DEMANDS）。コネクションがDETモードで動作していない場合、送信者はDETモードでの動作を開始することを拒否します（REFUSES）。両方の当事者がTELNETの仕様（TELNET SPECIFICATION、MIL-STD-1782）の記述どおりにデータを解釈しているとき、コネクションはTELNET NVTモードで動作しています。</dd>
+      </dl>
+      <t indent="0" pn="section-2-2">DODIISにおけるDETオプションの実装は、セクション2の残りの部分で説明するサブコマンドを使用します。DODIISのDETモデルとDETサブコマンドの使い方の説明は、セクション5にあります。</t>
+      <section anchor="facilities-subcommands" numbered="false" removeInRFC="false" toc="include" pn="section-2.1">
+        <name slugifiedName="name-facilities-subcommands">ファシリティーサブコマンド</name>
+        <t indent="0" pn="section-2.1-1">ファシリティーサブコマンドは、DETのファシリティー（サブコマンドと属性）をネゴシエートするために使用されます。ファシリティーサブコマンドは、送信者がサポートするDETのファシリティーを示します。ファシリティーのネゴシエーションは、端末が自分の提供するファシリティーを示し、アプリケーションが自分の希望するファシリティーを示すものと見なせます。ファシリティーマップのビットには、右から0始まりで番号が付けられます。したがって、ビット2がセットされていれば、そのフィールドの値は10進数で4になります。</t>
+        <dl newline="true" spacing="normal" indent="3" pn="section-2.1-2">
+          <dt pn="section-2.1-2.1">IAC SB DET EDIT-FACILITIES &lt;facility map&gt; IAC SE</dt>
+          <dd pn="section-2.1-2.2">
+            <t indent="0" pn="section-2.1-2.2.1">サブコマンドコード：1</t>
+            <t indent="0" pn="section-2.1-2.2.2">このサブコマンドは、送信者がサポートする編集ファシリティーを示します。&lt;facility map&gt;パラメーターは、次のフラグを含む1つの8ビットバイトです。</t>
+            <artwork name="" type="" align="left" alt="" pn="section-2.1-2.2.3"><![CDATA[
+Bits 5-7        Reserved
+Bit  4          Read Cursor
+Bits 0-3        Reserved
+]]></artwork>
+            <t indent="0" pn="section-2.1-2.2.4">ここで、</t>
+            <t indent="3" pn="section-2.1-2.2.5">Read-Cursorビットがセットされている場合、送信者はREAD-CURSORサブコマンドとCURSOR-POSITIONサブコマンドをサポートします。</t>
+            <t indent="3" pn="section-2.1-2.2.6">予約ビットは、DODIISの実装では定義されていない編集ファシリティーを表します。そのため、説明は示しません。関連する編集ファシリティーをサポートしないことを示すために、予約ビットは0にしなければなりません。</t>
+          </dd>
+          <dt pn="section-2.1-2.3">IAC SB DET ERASE-FACILITIES &lt;facility map&gt; IAC SE</dt>
+          <dd pn="section-2.1-2.4">
+            <t indent="0" pn="section-2.1-2.4.1">サブコマンドコード：2</t>
+            <t indent="0" pn="section-2.1-2.4.2">このサブコマンドは、送信者がサポートする消去ファシリティーを示します。&lt;facility map&gt;パラメーターは、フラグを含む1つの8ビットバイトです。DODIISの実装では消去ファシリティーが定義されていないので、説明は示しません。ERASE-FACILITIESサブコマンドはDETの最小限の実装の一部であり、そのために含まれています。DODISIの実装者は、0にしたファシリティーマップでこのサブコマンドを送信することで、消去ファシリティーをサポートしないことを宣言しなければなりません。</t>
+          </dd>
+          <dt pn="section-2.1-2.5">IAC SB DET TRANSMIT-FACILITIES &lt;facility map&gt; IAC SE</dt>
+          <dd pn="section-2.1-2.6">
+            <t indent="0" pn="section-2.1-2.6.1">サブコマンドコード：3</t>
+            <t indent="0" pn="section-2.1-2.6.2">このサブコマンドは、送信者がサポートする送信ファシリティーを示します。&lt;facility map&gt;パラメーターは、次のフラグを含む1つの8ビットバイトです。</t>
+            <artwork name="" type="" align="left" alt="" pn="section-2.1-2.6.3"><![CDATA[
+Bits 6-7        Reserved
+Bit  5          Data Transmit
+Bits 0-4        Reserved
+]]></artwork>
+            <t indent="0" pn="section-2.1-2.6.4">ここで、</t>
+            <t indent="3" pn="section-2.1-2.6.5">Data-Transmitビットがセットされている場合、送信者はDATA-TRANSMITサブコマンドをサポートします。</t>
+            <t indent="3" pn="section-2.1-2.6.6">予約ビットは、DODIISの実装では定義されていない送信ファシリティーを表します。そのため、説明は示しません。関連する送信ファシリティーをサポートしないことを示すために、予約ビットは0にしなければなりません。</t>
+          </dd>
+          <dt pn="section-2.1-2.7">IAC SB DET FORMAT-FACILITIES &lt;facility map&gt; IAC SE</dt>
+          <dd pn="section-2.1-2.8">
+            <t indent="0" pn="section-2.1-2.8.1">サブコマンドコード：4</t>
+            <t indent="0" pn="section-2.1-2.8.2">このサブコマンドは、送信者がサポートするフォーマットファシリティーを示します。&lt;facility map&gt;パラメーターは2つの8ビットバイトで、次のものを含みます。</t>
+            <artwork name="" type="" align="left" alt="" pn="section-2.1-2.8.3"><![CDATA[
+Byte 0
+   Bit  7       Function Key
+   Bit  6       Modified
+   Bit  5       Field Selection
+   Bit  4       Repeat
+   Bit  3       Blinking
+   Bit  2       Reverse Video
+   Bit  1       Right Justification
+   Bit  0       Reserved
+
+Byte 1
+   Bit  7       Reserved for color
+   Bit  6       Reserved
+   Bit  5       Protection
+   Bit  4       Alphabetic-Only
+   Bit  3       Numeric-Only
+   Bits 0-2     Intensity
+]]></artwork>
+            <t indent="0" pn="section-2.1-2.8.4">ここで、</t>
+            <t indent="3" pn="section-2.1-2.8.5">Function-Keyビットがセットされている場合、送信者はFUNCTION-KEYサブコマンドとENABLE-FUNCTION-KEYサブコマンドをサポートします。</t>
+            <t indent="3" pn="section-2.1-2.8.6">Modifiedビットがセットされている場合、送信者はFORMAT-DATAサブコマンドのModified属性とTRANSMIT-MODIFIEDサブコマンドをサポートします。</t>
+            <t indent="3" pn="section-2.1-2.8.7">Field-Selectionビットがセットされている場合、送信者はFORMAT-DATAサブコマンドのSelectable属性とSELECTED-FIELDサブコマンドをサポートします。</t>
+            <t indent="3" pn="section-2.1-2.8.8">Repeatビットがセットされている場合、送信者はREPEATサブコマンドをサポートします。</t>
+            <t indent="3" pn="section-2.1-2.8.9">Blinkingビットがセットされている場合、送信者は、文字列を表示するときに点滅させることでその文字列を強調する機能を要求または提供します。（FORMAT-DATAサブコマンドを参照してください。）</t>
+            <t indent="3" pn="section-2.1-2.8.10">Reverse-Videoビットがセットされている場合、送信者は、「ビデオイメージを反転させる」ことで文字列を強調する機能を要求または提供します。文字が通常は明るい背景に暗い文字として表示される場合、それを反転して暗い背景に明るい文字として表示し、またその逆も同様です。（FORMAT-DATAサブコマンドを参照してください。）</t>
+            <t indent="3" pn="section-2.1-2.8.11">Right-Justificationビットがセットされている場合、送信者は、フィールドに入力されたデータをそのフィールド内で右詰めにする機能を要求または提供します。（FORMAT-DATAサブコマンドを参照してください。）</t>
+            <t indent="3" pn="section-2.1-2.8.12">Protectionビットがセットされている場合、送信者は、DETの画面に表示される特定のフィールドをユーザーによる変更から保護する機能を要求または提供し、ERASE-UNPROTECTED、FIELD-SEPARATOR、TRANSMIT-UNPROTECTEDの各サブコマンドをサポートします。（FORMAT-DATAサブコマンドを参照してください。）</t>
+            <t indent="3" pn="section-2.1-2.8.13">Alphabetic-Onlyビットがセットされている場合、送信者は、DETのユーザーが特定のフィールドに英字データしか入力できないように制限する機能を要求または提供します。（FORMAT-DATAサブコマンドを参照してください。）</t>
+            <t indent="3" pn="section-2.1-2.8.14">Numeric-Onlyビットがセットされている場合、送信者は、DETのユーザーが特定のフィールドに数値データしか入力できないように制限する機能を要求または提供します。（FORMAT-DATAサブコマンドを参照してください。）</t>
+            <t indent="3" pn="section-2.1-2.8.15">Intensityパラメーターは3ビット幅で、送信者がデータの表示用に要求または提供する、目に見える輝度のレベル数を示す正の2進整数として解釈されます。（FORMAT-DATAサブコマンドを参照してください。）</t>
+            <t indent="3" pn="section-2.1-2.8.16">予約ビットは、DODIISの実装では定義されていないフォーマットファシリティーを表します。そのため、説明は示しません。関連するフォーマットファシリティーをサポートしないことを示すために、予約ビットは0にしなければなりません。</t>
+          </dd>
+        </dl>
+      </section>
+      <section anchor="edit-subcommands" numbered="false" removeInRFC="false" toc="include" pn="section-2.2">
+        <name slugifiedName="name-edit-subcommands">編集サブコマンド</name>
+        <t indent="0" pn="section-2.2-1">編集サブコマンドは、DETの画面上でカーソルを位置付けるために、アプリケーションによって送信されます。</t>
+        <dl newline="true" spacing="normal" indent="3" pn="section-2.2-2">
+          <dt pn="section-2.2-2.1">IAC SB DET MOVE-CURSOR &lt;x&gt;&lt;y&gt; IAC SE</dt>
+          <dd pn="section-2.2-2.2">
+            <t indent="0" pn="section-2.2-2.2.1">サブコマンドコード：5</t>
+            <t indent="0" pn="section-2.2-2.2.2">このサブコマンドは、DETのカーソルを画面上の位置(x,y)に位置付けます。&lt;x&gt;パラメーターと&lt;y&gt;パラメーターは正の8ビット2進整数で、それぞれDETの画面上の位置の文字位置と行位置を表します。xの値は0からM-1までの範囲です。ここで、MはDETの画面の幅（文字数）です。yの値は0からN-1までの範囲です。ここで、NはDETの画面の長さ（行数）です。</t>
+          </dd>
+          <dt pn="section-2.2-2.3">IAC SB DET HOME-CURSOR IAC SE</dt>
+          <dd pn="section-2.2-2.4">
+            <t indent="0" pn="section-2.2-2.4.1">サブコマンドコード：12</t>
+            <t indent="0" pn="section-2.2-2.4.2">このサブコマンドは、カーソルをDETの画面のアドレス(0,0)に位置付けます。これは、x=0かつy=0としたMOVE-CURSORサブコマンドと等価です。</t>
+          </dd>
+        </dl>
+      </section>
+      <section anchor="transmit-subcommands" numbered="false" removeInRFC="false" toc="include" pn="section-2.3">
+        <name slugifiedName="name-transmit-subcommands">送信サブコマンド</name>
+        <t indent="0" pn="section-2.3-1">送信サブコマンドは、DETにデータを要求するためにアプリケーションによって送信されるか、DETから返されるデータを識別するために端末によって送信されます。</t>
+        <dl newline="true" spacing="normal" indent="3" pn="section-2.3-2">
+          <dt pn="section-2.3-2.1">IAC SB DET READ-CURSOR IAC SE</dt>
+          <dd pn="section-2.3-2.2">
+            <t indent="0" pn="section-2.3-2.2.1">サブコマンドコード：17</t>
+            <t indent="0" pn="section-2.3-2.2.2">このサブコマンドは、DETのカーソル位置を返すよう要求します。このサブコマンドを使用するには、ファシリティーのネゴシエーションが必要です。EDITFACILITIESサブコマンドのRead-Cursorビットを参照してください。</t>
+          </dd>
+          <dt pn="section-2.3-2.3">IAC SB DET CURSOR-POSITION &lt;x&gt;&lt;y&gt; IAC SE</dt>
+          <dd pn="section-2.3-2.4">
+            <t indent="0" pn="section-2.3-2.4.1">サブコマンドコード：18</t>
+            <t indent="0" pn="section-2.3-2.4.2">このサブコマンドは、READCURSORサブコマンドへの応答としてカーソル位置を返します。&lt;x&gt;パラメーターと&lt;y&gt;パラメーターは、カーソルの位置を表す8ビットの2進整数です。&lt;x&gt;パラメーターと&lt;y&gt;パラメーターは正の8ビット2進整数で、それぞれDETの画面上の位置の文字位置と行位置を表します。xの値は0からM-1までの範囲です。ここで、MはDETの画面の幅（文字数）です。yの値は0からN-1までの範囲です。ここで、NはDETの画面の長さ（行数）です。このサブコマンドを使用するには、ファシリティーのネゴシエーションが必要です。EDIT-FACILITIESサブコマンドのRead-Cursorビットを参照してください。</t>
+          </dd>
+          <dt pn="section-2.3-2.5">IAC SB DET TRANSMIT-SCREEN IAC SE</dt>
+          <dd pn="section-2.3-2.6">
+            <t indent="0" pn="section-2.3-2.6.1">サブコマンドコード：20</t>
+            <t indent="0" pn="section-2.3-2.6.2">このサブコマンドは、カーソル位置(0,0)から始まる、DETの画面上のすべての文字を返すよう要求します。M×N文字（MはDETの画面の幅（文字数）、NはDETの画面の長さ（行数））が返され、書き込まれていない領域（定義されたフィールドの間の領域）の文字ごとにSPACE文字が返されます。フィールドを区切ったり識別したりするためのFIELD-SEPARATORサブコマンドとDATA-TRANSMITサブコマンドは必要ありません。</t>
+          </dd>
+          <dt pn="section-2.3-2.7">IAC SB DET TRANSMIT-UNPROTECTED IAC SE</dt>
+          <dd pn="section-2.3-2.8">
+            <t indent="0" pn="section-2.3-2.8.1">サブコマンドコード：21</t>
+            <t indent="0" pn="section-2.3-2.8.2">このサブコマンドは、非保護フィールド内のすべての文字を返すよう要求します。このサブコマンドを使用するには、ファシリティーのネゴシエーションが必要です。FORMAT-FACILITIESサブコマンドのProtectionビットを参照してください。</t>
+          </dd>
+          <dt pn="section-2.3-2.9">IAC SB DET TRANSMIT-MODIFIED IAC SE</dt>
+          <dd pn="section-2.3-2.10">
+            <t indent="0" pn="section-2.3-2.10.1">サブコマンドコード：27</t>
+            <t indent="0" pn="section-2.3-2.10.2">このサブコマンドは、変更されたフィールド内のすべての文字を返すよう要求します。変更されたフィールドとは、Modified属性がセットされたフィールド（FORMAT-DATAサブコマンドを参照）と、ユーザーによって実際に変更されたフィールドです。このサブコマンドを使用するには、ファシリティーのネゴシエーションが必要です。FORMAT-FACILITIESサブコマンドのModifiedビットを参照してください。</t>
+          </dd>
+          <dt pn="section-2.3-2.11">IAC SB DET DATA-TRANSMIT &lt;x&gt;&lt;y&gt; IAC SE</dt>
+          <dd pn="section-2.3-2.12">
+            <t indent="0" pn="section-2.3-2.12.1">サブコマンドコード：28</t>
+            <t indent="0" pn="section-2.3-2.12.2">このサブコマンドは、TRANSMIT-MODIFIEDサブコマンドへの応答として返されるフィールドを識別します。&lt;x&gt;パラメーターと&lt;y&gt;パラメーターは正の8ビット2進整数で、DATA-TRANSMITサブコマンドの後に続くフィールドのカーソル位置を示します。このサブコマンドは、送信の最初のフィールドの前に置き、後続のフィールドをFIELD-SEPARATORサブコマンドで区切ってもよいですし、各フィールドの前に置いてもかまいません。このサブコマンドを使用するには、ファシリティーのネゴシエーションが必要です。TRANSMIT-FACILITIESサブコマンドのData-Transmitビットを参照してください。</t>
+          </dd>
+        </dl>
+      </section>
+      <section anchor="erase-subcommands" numbered="false" removeInRFC="false" toc="include" pn="section-2.4">
+        <name slugifiedName="name-erase-subcommands">消去サブコマンド</name>
+        <t indent="0" pn="section-2.4-1">消去サブコマンドは、DETの画面全体、またはDETの画面の選択された領域を消去するために、アプリケーションによって使用されます。消去操作を行う際には、消去される文字はSPACE文字に置き換えられます。</t>
+        <dl newline="true" spacing="normal" indent="3" pn="section-2.4-2">
+          <dt pn="section-2.4-2.1">IAC SB DET ERASE-SCREEN IAC SE</dt>
+          <dd pn="section-2.4-2.2">
+            <t indent="0" pn="section-2.4-2.2.1">サブコマンドコード：29</t>
+            <t indent="0" pn="section-2.4-2.2.2">このサブコマンドは、DETの画面からすべての文字を消去します。すべてのフィールドは、その属性にかかわらず削除されます。操作後のカーソル位置は(0,0)です。保護属性がネゴシエートされている場合、消去された画面には保護されたSPACE文字が入ります。</t>
+          </dd>
+          <dt pn="section-2.4-2.3">IAC SB DET ERASE-UNPROTECTED IAC SE</dt>
+          <dd pn="section-2.4-2.4">
+            <t indent="0" pn="section-2.4-2.4.1">サブコマンドコード：35</t>
+            <t indent="0" pn="section-2.4-2.4.2">このサブコマンドは、DETの画面の非保護フィールド内のすべての文字を消去します。このサブコマンドはフィールドの内容をSPACE文字に置き換えます。フィールドの属性とサイズは変更されません。操作後のカーソル位置は、最初の非保護フィールドの先頭、または非保護フィールドがない場合は(0,0)です。このサブコマンドを使用するには、ファシリティーのネゴシエーションが必要です。FORMAT-FACILITIESサブコマンドのProtectionビットを参照してください。</t>
+          </dd>
+        </dl>
+      </section>
+      <section anchor="format-subcommands" numbered="false" removeInRFC="false" toc="include" pn="section-2.5">
+        <name slugifiedName="name-format-subcommands">フォーマットサブコマンド</name>
+        <t indent="0" pn="section-2.5-1">フォーマットサブコマンドは、フォームのフィールドを定義するためにアプリケーションによって使用され、DETから送られるフィールドを区切るために端末によって使用されます。</t>
+        <dl newline="true" spacing="normal" indent="3" pn="section-2.5-2">
+          <dt pn="section-2.5-2.1">IAC SB DET FORMAT-DATA &lt;format map&gt;&lt;count&gt; IAC SE</dt>
+          <dd pn="section-2.5-2.2">
+            <t indent="0" pn="section-2.5-2.2.1">サブコマンドコード：36</t>
+            <t indent="0" pn="section-2.5-2.2.2">このサブコマンドは、DETのフィールドの属性とサイズを定義します。&lt;format map&gt;パラメーターはフィールドの属性を定義し、&lt;count&gt;パラメーターはフィールドのサイズを定義します。フィールドは、このサブコマンドが処理される時点のカーソルの位置から始まります。データストリーム中の次の&lt;count&gt;個のデータ文字が、このフィールドを埋めます。</t>
+            <t indent="0" pn="section-2.5-2.2.3">&lt;format map&gt;パラメーターは2つの8ビットバイトで、次のものを含みます。</t>
+            <artwork name="" type="" align="left" alt="" pn="section-2.5-2.2.4"><![CDATA[
+Byte 0
+   Bit  7             Blinking
+   Bit  6             Reverse Video
+   Bit  5             Right Justification
+   Bits 3-4           Protection
+   Bits 0-2           Intensity
+
+Byte 1
+   Bits 5-7           Reserved
+   Bits 2-4           Reserved for color
+   Bit  1             Modified
+   Bit  0             Selectable
+]]></artwork>
+            <t indent="0" pn="section-2.5-2.2.5">ここで、</t>
+            <t indent="3" pn="section-2.5-2.2.6">Blinkingビットがセットされている場合、受信者は、後続の&lt;count&gt;文字のフィールドにBlinking属性を適用すべきです。</t>
+            <t indent="3" pn="section-2.5-2.2.7">Reverse Videoビットがセットされている場合、受信者は、後続の&lt;count&gt;文字のフィールドを反転表示すべきです。</t>
+            <t indent="3" pn="section-2.5-2.2.8">Right Justificationビットがセットされている場合、ユーザーがフィールドに入力した文字は右詰めにすべきです。</t>
+            <t indent="3" pn="section-2.5-2.2.9">Protection属性は2ビット幅で、次の値をとることができます。</t>
+            <dl newline="false" spacing="normal" indent="5" pn="section-2.5-2.2.10">
+              <dt pn="section-2.5-2.2.10.1">0</dt>
+              <dd pn="section-2.5-2.2.10.2">保護なし。有効な任意のDETデータ文字をフィールドに入力できます。</dd>
+              <dt pn="section-2.5-2.2.10.3">1</dt>
+              <dd pn="section-2.5-2.2.10.4">保護。フィールドにはどのデータも入力できません。</dd>
+              <dt pn="section-2.5-2.2.10.5">2</dt>
+              <dd pn="section-2.5-2.2.10.6">英字のみ。英字（A-Zとa-z）またはスペース文字だけをフィールドに入力できます。</dd>
+              <dt pn="section-2.5-2.2.10.7">3</dt>
+              <dd pn="section-2.5-2.2.10.8">数字のみ。数字（0-9）、プラス記号（+）、マイナス記号（-）、小数点（.）、またはスペース文字だけをフィールドに入力できます。</dd>
+            </dl>
+            <t indent="3" pn="section-2.5-2.2.11">Intensity属性は3ビット幅で、&lt;count&gt;文字幅のフィールド内の文字、またはそのフィールドに入力される文字を表示する際に使用する明るさを示します。利用可能な、目に見える輝度レベルの数は、FORMAT-FACILITYサブコマンドを使用してネゴシエート済みであるべきです。値0は、明るさをオフにすべきであること、つまりフィールド内の文字やフィールドに入力される文字を表示すべきでないことを示します。値1-7は相対的な明るさを示します。これらの値を利用可能な輝度レベルに対応付ける正確なアルゴリズムは、実装者に任されます。</t>
+            <t indent="3" pn="section-2.5-2.2.12">Modifiedビットがセットされている場合、そのフィールドは変更されたものと見なされ、ユーザーが変更したフィールドとともに返されます。</t>
+            <t indent="3" pn="section-2.5-2.2.13">Selectableビットがセットされている場合、そのフィールドは、DETのフィールド選択デバイスを使用したフィールド選択の候補になります。</t>
+            <t indent="0" pn="section-2.5-2.2.14">&lt;count&gt;パラメーターは2バイトで、フィールドのサイズを定義する正の16ビット2進整数として解釈すべきです。上位ビットが最初に送信されます。FORMAT-DATAサブコマンドのカウントの範囲外のデータは、デフォルトのフィールド属性（点滅なし、反転表示なし、寄せなし、保護なし、変更なし、選択不可、目に見える輝度）で表示すべきです。フィールドの最小サイズは1文字です。フィールドの最大サイズは、フィールドの開始位置と、画面の終わりまたは次のフィールドの開始位置によって決まります。</t>
+            <t indent="0" pn="section-2.5-2.2.15">フィールド属性を使用するには、ファシリティーのネゴシエーションが必要です。FORMAT-FACILITIESサブコマンドを参照してください。</t>
+          </dd>
+          <dt pn="section-2.5-2.3">IAC SB DET REPEAT &lt;count&gt;&lt;char&gt; IAC SE</dt>
+          <dd pn="section-2.5-2.4">
+            <t indent="0" pn="section-2.5-2.4.1">サブコマンドコード：37</t>
+            <t indent="0" pn="section-2.5-2.4.2">このサブコマンドは、同一文字の並びを、その文字と繰り返し回数として符号化することで、DETのデータの圧縮を可能にします。&lt;count&gt;パラメーターは正の8ビット2進整数です。&lt;char&gt;パラメーターは有効なDETデータ文字です。このサブコマンドを使用するには、ファシリティーのネゴシエーションが必要です。FORMAT-FACILITIESサブコマンドのRepeatビットを参照してください。</t>
+          </dd>
+          <dt pn="section-2.5-2.5">IAC SB DET FIELD-SEPARATOR IAC SE</dt>
+          <dd pn="section-2.5-2.6">
+            <t indent="0" pn="section-2.5-2.6.1">サブコマンドコード：39</t>
+            <t indent="0" pn="section-2.5-2.6.2">このサブコマンドは、TRANSMIT-MODIFIEDサブコマンドまたはTRANSMIT-UNPROTECTEDサブコマンドへの応答としてDETが返すフィールドを区切ります。このサブコマンドを使用するには、ファシリティーのネゴシエーションが必要です。FORMAT-FACILITIESサブコマンドのProtectionビットを参照してください。</t>
+          </dd>
+        </dl>
+      </section>
+      <section anchor="miscellaneous-subcommands" numbered="false" removeInRFC="false" toc="include" pn="section-2.6">
+        <name slugifiedName="name-miscellaneous-subcommands">その他のサブコマンド</name>
+        <dl newline="true" spacing="normal" indent="3" pn="section-2.6-1">
+          <dt pn="section-2.6-1.1">IAC SB DET FUNCTION-KEY &lt;code&gt; IAC SE</dt>
+          <dd pn="section-2.6-1.2">
+            <t indent="0" pn="section-2.6-1.2.1">サブコマンドコード：40</t>
+            <t indent="0" pn="section-2.6-1.2.2">このサブコマンドは、ユーザーが入力したファンクションキーのコードを送信します。&lt;code&gt;パラメーターは、入力された仮想ファンクションキーを識別する1バイトです。ファンクションキーの&lt;code&gt;の値は0から255までの範囲です。このサブコマンドは、ENABLE-FUNCTION-KEYサブコマンドと組み合わせて使用されます。このサブコマンドを使用するには、ファシリティーのネゴシエーションが必要です。FORMAT-FACILITIESサブコマンドのFunction-Keyビットを参照してください。</t>
+          </dd>
+          <dt pn="section-2.6-1.3">IAC SB DET ERROR &lt;cmd&gt;&lt;error code&gt; IAC SE</dt>
+          <dd pn="section-2.6-1.4">
+            <t indent="0" pn="section-2.6-1.4.1">サブコマンドコード：41</t>
+            <t indent="0" pn="section-2.6-1.4.2">このサブコマンドにより、DETオプションの実装は、自分が検出したエラーを対応するTELNETプロセスに報告できます。&lt;cmd&gt;パラメーターは、エラーの原因となったサブコマンドのサブコマンドコードを含む1バイトです。&lt;error code&gt;パラメーターは、DETのエラーコードを含む1バイトです。（DETのエラーコードについては付録2を参照してください。）</t>
+            <t indent="0" pn="section-2.6-1.4.3">エラーは検出されたときに報告すべきです。ただし、実装は、エラーとなったサブコマンドやデータの意図を実行するよう試みるべきです。</t>
+          </dd>
+          <dt pn="section-2.6-1.5">IAC SB DET START-OUT-OF-CONTEXT-DATA IAC SE</dt>
+          <dd pn="section-2.6-1.6">
+            <t indent="0" pn="section-2.6-1.6.1">サブコマンドコード：42</t>
+            <t indent="0" pn="section-2.6-1.6.2">このサブコマンドは、コンテキスト外データの前に置かれます。このサブコマンドの後、END-OUT-OF-CONTEXT-DATAサブコマンドの前にあるデータは、現在のフォームの一部ではありません（NOT）。コンテキスト外データはNVTモードのデータとして解釈すべきであり（つまり、復帰文字や改行文字を含む可能性があります）、時機を逸せず、かつ非破壊的な方法で表示すべきです。</t>
+          </dd>
+          <dt pn="section-2.6-1.7">IAC SB DET END-OUT-OF-CONTEXT-DATA IAC SE</dt>
+          <dd pn="section-2.6-1.8">
+            <t indent="0" pn="section-2.6-1.8.1">サブコマンドコード：43</t>
+            <t indent="0" pn="section-2.6-1.8.2">このサブコマンドは、コンテキスト外データの終わりを示します。</t>
+          </dd>
+          <dt pn="section-2.6-1.9">IAC SB DET ENABLE-FUNCTION-KEYS &lt;key-map&gt;IAC SE</dt>
+          <dd pn="section-2.6-1.10">
+            <t indent="0" pn="section-2.6-1.10.1">サブコマンドコード：44</t>
+            <t indent="0" pn="section-2.6-1.10.2">このサブコマンドは、仮想ファンクションキーを有効化（または無効化）し、ファンクションキーが選択されたときにアプリケーションが必要とするデータを示します。&lt;key-map&gt;パラメーターは可変長のバイト列です。各バイトは4つのビットペアを含み、各ビットペアは1つのファンクションキーを表します。最初のバイトはファンクションキー0から3を表し、2番目のバイトはファンクションキー4から7を表し、以下同様です。ビットペアの値とその意味は次のとおりです。</t>
+            <dl newline="false" spacing="normal" indent="3" pn="section-2.6-1.10.3">
+              <dt pn="section-2.6-1.10.3.1">0</dt>
+              <dd pn="section-2.6-1.10.3.2">仮想ファンクションキーは無効です（つまり、ロックされています）。</dd>
+              <dt pn="section-2.6-1.10.3.3">1</dt>
+              <dd pn="section-2.6-1.10.3.4">仮想ファンクションキーは有効です。ファンクションキーが選択されたときには、FUNCTION-KEYサブコマンドだけが返されます。</dd>
+              <dt pn="section-2.6-1.10.3.5">2</dt>
+              <dd pn="section-2.6-1.10.3.6">仮想ファンクションキーは有効です。ファンクションキーが選択されたときには、要求されたすべての画面データとカーソル位置の両方またはどちらか、およびFUNCTION-KEYサブコマンドが返されます。</dd>
+              <dt pn="section-2.6-1.10.3.7">3</dt>
+              <dd pn="section-2.6-1.10.3.8">未定義です。</dd>
+            </dl>
+            <t indent="0" pn="section-2.6-1.10.4">ビットマップで明示的に表されていないファンクションキーは無効です（つまり、ビットペアの値が0であると見なされます）。</t>
+            <t indent="0" pn="section-2.6-1.10.5">このサブコマンドを使用するには、ファシリティーのネゴシエーションが必要です。FORMAT-FACILITIESサブコマンドのFunction-Keyビットを参照してください。</t>
+          </dd>
+          <dt pn="section-2.6-1.11">IAC SB DET SELECTED-FIELD &lt;x&gt;&lt;y&gt; IAC SE</dt>
+          <dd pn="section-2.6-1.12">
+            <t indent="0" pn="section-2.6-1.12.1">サブコマンドコード：45</t>
+            <t indent="0" pn="section-2.6-1.12.2">このサブコマンドは、ユーザーが選択したフィールドを識別します。&lt;x&gt;パラメーターと&lt;y&gt;パラメーターは、選択可能なフィールドの中から選択された文字のカーソル位置です（FORMAT-DATAサブコマンドのSelectable属性を参照してください）。このサブコマンドを使用するには、ネゴシエーションが必要です。FORMAT-FACILITIESサブコマンドのField-Selectionビットを参照してください。</t>
+          </dd>
+        </dl>
+      </section>
+    </section>
+    <section anchor="default-and-minimal-implementation" numbered="true" removeInRFC="false" toc="include" pn="section-3">
+      <name slugifiedName="name-default-and-minimal-implementation">デフォルトと最小限の実装</name>
+      <section anchor="default" numbered="false" removeInRFC="false" toc="include" pn="section-3.1">
+        <name slugifiedName="name-default">デフォルト</name>
+        <dl newline="true" spacing="normal" indent="3" pn="section-3.1-1">
+          <dt pn="section-3.1-1.1">WONT DET -- DONT DET</dt>
+          <dd pn="section-3.1-1.2">DETオプションをネゴシエートできない場合、コネクションはDETモードでは動作しません。</dd>
+        </dl>
+      </section>
+      <section anchor="minimal-det-implementation" numbered="false" removeInRFC="false" toc="include" pn="section-3.2">
+        <name slugifiedName="name-minimal-det-implementation">DETの最小限の実装</name>
+        <t indent="0" pn="section-3.2-1">DETの最小限の実装は、事前のネゴシエーションなしで使用できるすべてのDETサブコマンドからなります。これらのサブコマンドは次のとおりです。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-3.2-2"><![CDATA[
+EDIT-FACILITIES
+ERASE-FACILITIES
+TRANSMIT-FACILITIES
+FORMAT-FACILITIES
+MOVE-CURSOR
+HOME-CURSOR
+ERASE-SCREEN
+TRANSMIT-SCREEN
+FORMAT-DATA
+ERROR
+START-OUT-OF-CONTEXT-DATA
+END-OUT-OF-CONTEXT-DATA
+]]></artwork>
+      </section>
+      <section anchor="dodiis-det-implementation-requirements" numbered="false" removeInRFC="false" toc="include" pn="section-3.3">
+        <name slugifiedName="name-dodiis-det-implementation-requirements">DODIISにおけるDETの実装要件</name>
+        <t indent="0" pn="section-3.3-1">DETの最小限の実装のサブコマンドのセットは、DODIISの端末とDODIISのアプリケーションとの間のフォームのやり取りをサポートするには十分な幅がありません。そのため、DODIISにおけるDETオプションの実装は、追加のDETサブコマンドをサポートしなければなりません。</t>
+        <t indent="0" pn="section-3.3-2">DODIISの端末（ユーザーホスト）の実装は、セクション2に含まれるすべてのDETサブコマンドに加えて、端末のハードウェアがサポートするDET属性と、ソフトウェアで容易にエミュレートできる任意のDET属性を実装し、サポートしなければなりません。DODIISのアプリケーション（サーバーホスト）の実装は、そのアプリケーションが必要とするDETサブコマンドと属性を実装し、サポートしなければなりません。</t>
+        <t indent="0" pn="section-3.3-3">DODIISの実装に対する推奨事項を、次の表に示します。DODIISの実装者は、推奨されるサポートを提供しないと相互運用性が制限される可能性があることに注意してください。</t>
+        <table align="center" pn="table-1">
+          <name slugifiedName="name-recommended-det-support-levels-for">DODIISの実装に推奨されるDETのサポートレベル</name>
+          <thead>
+            <tr>
+              <th align="left" colspan="1" rowspan="1">DETサブコマンド</th>
+              <th align="left" colspan="1" rowspan="1">ユーザーホストのサポートレベル</th>
+              <th align="left" colspan="1" rowspan="1">サーバーホストのサポートレベル</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">EDIT-FACILITIES</td>
+              <td align="left" colspan="1" rowspan="1">send &amp; receive</td>
+              <td align="left" colspan="1" rowspan="1">send &amp; receive</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">ERASE-FACILITIES</td>
+              <td align="left" colspan="1" rowspan="1">send &amp; receive</td>
+              <td align="left" colspan="1" rowspan="1">send &amp; receive</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">TRANSMIT-FACILITIES</td>
+              <td align="left" colspan="1" rowspan="1">send &amp; receive</td>
+              <td align="left" colspan="1" rowspan="1">send &amp; receive</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">FORMAT-FACILITIES</td>
+              <td align="left" colspan="1" rowspan="1">send &amp; receive</td>
+              <td align="left" colspan="1" rowspan="1">send &amp; receive</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">REPEAT</td>
+              <td align="left" colspan="1" rowspan="1">send &amp; receive</td>
+              <td align="left" colspan="1" rowspan="1">send &amp; receive</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">ERROR</td>
+              <td align="left" colspan="1" rowspan="1">send &amp; receive</td>
+              <td align="left" colspan="1" rowspan="1">send &amp; receive</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">MOVE-CURSOR</td>
+              <td align="left" colspan="1" rowspan="1">receive only</td>
+              <td align="left" colspan="1" rowspan="1">send only</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">HOME-CURSOR</td>
+              <td align="left" colspan="1" rowspan="1">receive only</td>
+              <td align="left" colspan="1" rowspan="1">send only</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">READ-CURSOR</td>
+              <td align="left" colspan="1" rowspan="1">receive only</td>
+              <td align="left" colspan="1" rowspan="1">send only</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">TRANSMIT-SCREEN</td>
+              <td align="left" colspan="1" rowspan="1">receive only</td>
+              <td align="left" colspan="1" rowspan="1">send only</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">TRANSMIT-UNPROTECTED</td>
+              <td align="left" colspan="1" rowspan="1">receive only</td>
+              <td align="left" colspan="1" rowspan="1">send only</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">TRANSMIT-MODIFIED</td>
+              <td align="left" colspan="1" rowspan="1">receive only</td>
+              <td align="left" colspan="1" rowspan="1">send only</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">ERASE-SCREEN</td>
+              <td align="left" colspan="1" rowspan="1">receive only</td>
+              <td align="left" colspan="1" rowspan="1">send only</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">ERASE-UNPROTECTED</td>
+              <td align="left" colspan="1" rowspan="1">receive only</td>
+              <td align="left" colspan="1" rowspan="1">send only</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">FORMAT-DATA</td>
+              <td align="left" colspan="1" rowspan="1">receive only</td>
+              <td align="left" colspan="1" rowspan="1">send only</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">START-OUT-OF-CONTEXT-DATA</td>
+              <td align="left" colspan="1" rowspan="1">receive only</td>
+              <td align="left" colspan="1" rowspan="1">send only</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">END-OUT-OF-CONTEXT-DATA</td>
+              <td align="left" colspan="1" rowspan="1">receive only</td>
+              <td align="left" colspan="1" rowspan="1">send only</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">ENABLE-FUNCTION-KEYS</td>
+              <td align="left" colspan="1" rowspan="1">receive only</td>
+              <td align="left" colspan="1" rowspan="1">send only</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">CURSOR-POSITION</td>
+              <td align="left" colspan="1" rowspan="1">send only</td>
+              <td align="left" colspan="1" rowspan="1">receive only</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">DATA-TRANSMIT</td>
+              <td align="left" colspan="1" rowspan="1">send only</td>
+              <td align="left" colspan="1" rowspan="1">receive only</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">FIELD-SEPARATOR</td>
+              <td align="left" colspan="1" rowspan="1">send only</td>
+              <td align="left" colspan="1" rowspan="1">receive only</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">FUNCTION-KEY</td>
+              <td align="left" colspan="1" rowspan="1">send only</td>
+              <td align="left" colspan="1" rowspan="1">receive only</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">SELECTED-FIELD</td>
+              <td align="left" colspan="1" rowspan="1">send only</td>
+              <td align="left" colspan="1" rowspan="1">receive only</td>
+            </tr>
+            <tr>
+              <th align="left" colspan="3" rowspan="1">DET属性</th>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">点滅（Blinking）</td>
+              <td align="left" colspan="1" rowspan="1">(1)</td>
+              <td align="left" colspan="1" rowspan="1">(2)</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">反転表示（Reverse video）</td>
+              <td align="left" colspan="1" rowspan="1">(1)</td>
+              <td align="left" colspan="1" rowspan="1">(2)</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">右詰め（Right justification）</td>
+              <td align="left" colspan="1" rowspan="1">(1)</td>
+              <td align="left" colspan="1" rowspan="1">(2)</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">保護（Protection）</td>
+              <td align="left" colspan="1" rowspan="1">required</td>
+              <td align="left" colspan="1" rowspan="1">(2)</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">英字のみの保護（Alphabetic-only protection）</td>
+              <td align="left" colspan="1" rowspan="1">(1)</td>
+              <td align="left" colspan="1" rowspan="1">(2)</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">数字のみの保護（Numeric-only protection）</td>
+              <td align="left" colspan="1" rowspan="1">(1)</td>
+              <td align="left" colspan="1" rowspan="1">(2)</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">輝度レベル &gt; 1</td>
+              <td align="left" colspan="1" rowspan="1">(1)</td>
+              <td align="left" colspan="1" rowspan="1">(2)</td>
+            </tr>
+            <tr>
+              <th align="left" colspan="3" rowspan="1">その他</th>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">ページサイズ（行数）</td>
+              <td align="left" colspan="1" rowspan="1">24-48</td>
+              <td align="left" colspan="1" rowspan="1"></td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">行サイズ（文字数）</td>
+              <td align="left" colspan="1" rowspan="1">80</td>
+              <td align="left" colspan="1" rowspan="1"></td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">ファンクションキー（個数）</td>
+              <td align="left" colspan="1" rowspan="1">64</td>
+              <td align="left" colspan="1" rowspan="1"></td>
+            </tr>
+          </tbody>
+        </table>
+        <dl newline="false" spacing="compact" indent="6" pn="section-3.3-5">
+          <dt pn="section-3.3-5.1">(1)</dt>
+          <dd pn="section-3.3-5.2">端末のハードウェアがサポートしている場合に実装します。</dd>
+          <dt pn="section-3.3-5.3">(2)</dt>
+          <dd pn="section-3.3-5.4">アプリケーションが必要とする場合に実装します。</dd>
+        </dl>
+      </section>
+    </section>
+    <section anchor="motivation-for-the-option" numbered="true" removeInRFC="false" toc="include" pn="section-4">
+      <name slugifiedName="name-motivation-for-the-option">このオプションの動機</name>
+      <t indent="0" pn="section-4-1">1981年に、TELNETのDETオプション（RFC 732）が、DODIISのフォームアプリケーションとDODIISのフォーム端末との間のやり取りをサポートするプロトコルとして選定されました。その意図は、フォームアプリケーションを持つDODIISのホストと端末との間で高度な相互運用性を促進することでした。それ以来、DETオプションは、DODIISのコミュニティー内のいくつかの独立した組織によって実装されてきており、現在も実装が進められています。</t>
+      <t indent="0" pn="section-4-2">独立して開発されたDETオプションの実装が互いに相互運用できないかもしれないという懸念から、DODIISの実装者たちは、DODIISの実装要件を明らかにし、相互運用性に影響する実装上の問題を解決するために会合を開きました。</t>
+      <t indent="0" pn="section-4-3">この文書は、DODIISの実装者たちの合意事項と推奨事項を示そうとするものです。</t>
+    </section>
+    <section anchor="description-and-implementation-rules" numbered="true" removeInRFC="false" toc="include" pn="section-5">
+      <name slugifiedName="name-description-and-implementation-rules">説明と実装規則</name>
+      <section anchor="the-dodiis-det-model" numbered="false" removeInRFC="false" toc="include" pn="section-5.1">
+        <name slugifiedName="name-the-dodiis-det-model">DODIISのDETモデル</name>
+        <t indent="0" pn="section-5.1-1">DODIISのDETの概念モデルは、次のものを備えた、半二重のフォーム指向のデバイスです。</t>
+        <ol spacing="normal" type="a" indent="adaptive" start="1" pn="section-5.1-2">
+          <li pn="section-5.1-2.1" derivedCounter="a.">保護されたデータと非保護のデータ（フォーム）を表示するための長方形の画面と、点滅、反転表示、最大7段階の表示輝度レベルをサポートする省略可能な機能。</li>
+          <li pn="section-5.1-2.2" derivedCounter="b.">フォームの非保護フィールドを編集し、変更されたフィールドを返すためのキーボードと内蔵の仕組み。</li>
+          <li pn="section-5.1-2.3" derivedCounter="c.">アプリケーションがキーごとに有効化および無効化できるファンクションキー。</li>
+          <li pn="section-5.1-2.4" derivedCounter="d.">適切に識別された「選択可能な」フィールド内の文字をユーザーが選択できるようにする、ライトペンに似たフィールド選択デバイス。</li>
+        </ol>
+        <t indent="0" pn="section-5.1-3">DODIISのDETの画面のデフォルトのサイズは、80文字と24行です。これらのデフォルト値は、Output Line WidthオプションとOutput Page Sizeオプションを使用したネゴシエーションによって変更できます。当事者がネゴシエーションによって画面サイズについて合意できない場合は、デフォルト値が使用されます。合意により、DODIISの端末（ユーザーホスト）におけるDETの実装は、24〜48行のページサイズをサポートします。</t>
+        <t indent="0" pn="section-5.1-4">DETの画面上の次の書き込み位置(x,y)は、カーソルと呼ばれる特殊な表示文字によって示されます。ここで、xは行上の文字の位置、yはDETの画面上の行の位置です。xの値は、0（行の最も左の文字位置）からM-1までの範囲です。ここで、Mは行の長さです。yの値は、0（画面の最も上の行）からN-1までの範囲です。ここで、Nはページの長さです。カーソルは、すでに表示されている文字を乱すことなく、DETの画面上の任意の位置に移動できます。</t>
+        <t indent="0" pn="section-5.1-5">DETのフォームの有効なフィールドデータは、10進数で32から126までの範囲の表示可能なASCII文字コードと、文字7「BELL」です。</t>
+      </section>
+      <section anchor="negotiating-the-det-option" numbered="false" removeInRFC="false" toc="include" pn="section-5.2">
+        <name slugifiedName="name-negotiating-the-det-option">DETオプションのネゴシエーション</name>
+        <t indent="0" pn="section-5.2-1">DETオプションは、どちらかの当事者がDETオプションの使用を要求し（REQUESTS）、もう一方の当事者がその使用に同意する（AGREES）ことでネゴシエートされます。DETオプションは、DO DETとWILL DETを送信することで要求され、WILL DETとDO DETを送信することで受け入れられます。（TELNETのネゴシエーションの精神に従い、DETオプションはコネクションの両方向についてネゴシエートしなければなりません。）</t>
+        <t indent="0" pn="section-5.2-2">いくつかのTELNETオプションは、DETオプションと競合します。そのため、DETオプションがネゴシエートされるときには、次のTELNETオプションを拒否（または明示的に終了）すべきです：Echo、Suppress Go-Ahead、Binary。（Suppress Go-Aheadは、DODIISのTELNETコネクションが最初に確立されたときのデフォルトの状態です。）</t>
+      </section>
+      <section anchor="det-facilities-negotiation" numbered="false" removeInRFC="false" toc="include" pn="section-5.3">
+        <name slugifiedName="name-det-facilities-negotiation">DETファシリティーのネゴシエーション</name>
+        <t indent="0" pn="section-5.3-1">DETオプションのすべての実装は、セクション3で説明したDETの最小限の実装をサポートする必要があります。さらに、DODIISの実装は、DODIISの実装要件に合致するサブコマンドと属性をサポートする必要があります。これらの追加のDETファシリティーを使用する前に、実装は、それらを使用する許可を通信相手とネゴシエートしなければなりません。</t>
+        <t indent="0" pn="section-5.3-2">4つのファシリティーサブコマンド（EDIT-FACILITIES、ERASE-FACILITIES、TRANSMIT-FACILITIES、FORMAT-FACILITIES）は、DETのサブコマンドと属性をネゴシエートするために使用されます。このネゴシエーションはファシリティーサブコマンドの交換からなり、端末（ユーザーホスト）が自分の提供するファシリティーを示し、アプリケーションプログラム（サーバーホスト）が自分の希望するファシリティーを示すものと見なせます。双方がサポートする（したがって使用できる）ファシリティーは、送信したファシリティーマップと受信したファシリティーマップの論理積をとることで求められます。（輝度属性については、送信した輝度レベルの数と受信した輝度レベルの数のうち小さいほうが使用されます。）実装は、現在合意されているサブコマンドと属性のセットを記録しなければなりません。ファシリティーサブコマンドをさらに交換することなく使用できるのは、そのセットに反映されているサブコマンドと属性だけです。</t>
+        <t indent="0" pn="section-5.3-3">終わらないネゴシエーションのループを避けるよう注意する限り、どちらかの当事者または両方の当事者が、混乱なくファシリティーのネゴシエーションを開始できます。具体的には、ファシリティーサブコマンドを送信してネゴシエーションを開始した場合は、自分がネゴシエーションを開始したことを覚えておかなければなりません。ファシリティーサブコマンドを受信したとき、自分がネゴシエーションを開始していた場合は応答は必要なく、ネゴシエーションは完了します。自分がネゴシエーションを開始していなかった場合は、適切なファシリティーサブコマンドを要求者に送信して応答しなければなりません。（ファシリティーを1クラスずつネゴシエートする必要はないこと、また誰がネゴシエーションを開始したかの認識はファシリティーサブコマンドごとに保持しなければならないことに注意してください。）</t>
+        <t indent="0" pn="section-5.3-4">ファシリティーサブコマンドに応答するTELNET実装は、応答する前にマップの論理積を計算する必要はありません。自分がサポートするそのクラスのすべてのファシリティーを示すファシリティーマップで、できるだけ速やかに応答すべきです。両方の当事者が同じ方法でサポートされるサブコマンドと属性のセットを計算するので、混乱は生じません。両方の当事者が省略可能なサブコマンドと属性の使用に合意しなければなりませんが、どちらの当事者も、適切なファシリティーサブコマンドを送信するだけで、いつでもその使用を無効にできることに注意してください。さらに、ファシリティーをいつ送信できるかについての制約はありません。</t>
+        <aside pn="section-5.3-5">
+          <t indent="0" pn="section-5.3-5.1">注意：</t>
+          <t indent="0" pn="section-5.3-5.2">すべてのファシリティーマップには予約ビットが含まれています。ファシリティーマップを送信するときは、関連するファシリティーをサポートしないこと、あるいは知らないことを示すために、これらの予約ビットを0にしなければなりません。予約ビットは将来定義される可能性があります。</t>
+        </aside>
+      </section>
+      <section anchor="general-det-interaction" numbered="false" removeInRFC="false" toc="include" pn="section-5.4">
+        <name slugifiedName="name-general-det-interaction">DETの一般的なやり取り</name>
+        <t indent="0" pn="section-5.4-1">一般的なやり取りでは、アプリケーションの実装は、フォームを構築し、希望するオプションをネゴシエートし、必要な応答を指示し、TELNETのGO-AHEADを送信します。GO-AHEADは、フォームの構築が完了し、ユーザーが応答できるようにDETのキーボードのロックを解除してよいことを知らせます。</t>
+        <t indent="0" pn="section-5.4-2">ユーザーは通常、フォームの非保護領域を編集して「form-complete」を知らせる、ファンクションキーを入力する、フィールドを選択する、またはこれらを組み合わせて行うことで応答します。いずれの場合も、端末の実装は、ユーザーの応答を示すDETサブコマンドを送信し、GO-AHEADを返します。GO-AHEADは、ユーザーの応答の終わりを知らせます。</t>
+        <t indent="0" pn="section-5.4-3">ユーザーが編集したフォームは仮想画面上に残るので、アプリケーションはフォームを変更することでやり取りを続けられます。</t>
+      </section>
+      <section anchor="form-construction" numbered="false" removeInRFC="false" toc="include" pn="section-5.5">
+        <name slugifiedName="name-form-construction">フォームの構築</name>
+        <t indent="0" pn="section-5.5-1">アプリケーションの実装は、消去された画面上で、フォームの各フィールドを定義することでフォームを構築します。DETのフィールドは、その開始カーソル位置、サイズ、属性、内容（データ）によって定義されます。</t>
+        <t indent="0" pn="section-5.5-2">フィールドの開始カーソル位置は、そのフィールドの最初の文字のカーソル位置です。カーソルは、MOVE-CURSORサブコマンドによって明示的に位置付けることも、フィールドデータや他のDETサブコマンド（たとえば、ERASESCREENやERASE-UNPROTECTED）によって暗黙的に位置付けることもできます。</t>
+        <t indent="0" pn="section-5.5-3">フィールドのサイズ、属性、内容は、FORMAT-DATAサブコマンドとそれに続くフィールドデータを使用して定義できます。あるいは、デフォルトの属性を持つフィールドを、フィールドデータだけを使用して定義することもできます。この場合、フィールドのサイズはデータ文字列の長さです。データ文字列は、GO-AHEAD、またはREPEATサブコマンドを除く任意のDETサブコマンドによって終了します。</t>
+        <t indent="0" pn="section-5.5-4">一部の組み合わせは端末のハードウェアでサポートされない可能性があるとしても、フィールドに適用できる属性の組み合わせに制約はありません。端末の実装は、「妥当な」属性の組み合わせでフィールドを表示すべきです。「サポートされていないフォーマット属性の組み合わせ」が検出されたときに返される可能性のあるエラーコードがあります。そのエラーに対してアプリケーションが何をすべきかは明確ではありません。いずれにせよ、この状況によってセッションの終了を引き起こすべきではありません。</t>
+        <t indent="0" pn="section-5.5-5">フィールドの内容（データ）は、印字可能なASCII文字と「BELL」（10進数でコード32から126と7）に制限されます。復帰、改行、タブなどを適切なDETサブコマンドに正しく変換するのは、アプリケーションの実装の責任です。</t>
+        <t indent="0" pn="section-5.5-6">画面に含めることのできるフィールドの最大数は、文字数で表した画面のサイズ（1行あたりの文字数と1画面あたりの行数の積）です。</t>
+        <t indent="0" pn="section-5.5-7">フィールドは重なってはなりません。つまり、新しいフィールドが、以前に定義されたフィールドの中で始まったり終わったりしてはなりません。ただし、フィールドの属性や内容を変更するためにフィールドを上書きすることは許可されます。</t>
+        <t indent="0" pn="section-5.5-8">フォームを構築する順序（たとえば、左から右へ、上から下へ）に制約はありません。端末の実装は、任意の順序を処理できるよう準備しておかなければなりません。実行中のタスクの状況の更新を表示し続けるアプリケーションに対応するため、端末の実装は、データが到着したらすぐに表示することが推奨されます。</t>
+        <t indent="0" pn="section-5.5-9">ユーザーが編集したフォームをアプリケーションが変更する場合、アプリケーションは、ユーザーがどこにカーソルを置いたままにしたかについて何も仮定せずに、カーソルを正しく位置付けなければなりません。さらに、既存のフィールドを正確に上書きしなければなりません。</t>
+        <t indent="0" pn="section-5.5-10">フォームの構築が完了したら、アプリケーションは、適切な送信サブコマンドを送信することで、自分の応答要件を示します。データを要求するためにTRANSMIT-SCREEN、TRANSMIT-UNPROTECTED、またはTRANSMIT-MODIFIEDを送信すること、カーソル位置を要求するためにREAD-CURSORを送信することの両方またはどちらかができます。ユーザーホストとサーバーホストの間で送信されるデータの量を最小限にするため、可能な限りTRANSMIT-MODIFIEDを使用すべきです。</t>
+      </section>
+      <section anchor="form-response" numbered="false" removeInRFC="false" toc="include" pn="section-5.6">
+        <name slugifiedName="name-form-response">フォームの応答</name>
+        <t indent="0" pn="section-5.6-1">フォームの応答は、ユーザーが「form-complete」を知らせたとき、または有効なファンクションキーを入力したときに、端末の実装によって生成されます。返されるデータは、送信サブコマンドを通じてアプリケーションによって決定されます。送信サブコマンドが送信されなかった場合は、Modified属性とProtection属性を使用して、暗黙の送信サブコマンドを決定します。Modified属性がネゴシエートされている場合は、TRANSMIT-MODIFIEDを想定します。Protection属性はネゴシエートされているがModifiedはネゴシエートされていない場合は、TRANSMITUNPROTECTEDを想定します。どちらもネゴシエートされていない場合は、TRANSMITSCREENを想定します。（その意図は、有効なDET属性が許す最小量のデータを返すことで、送信の効率を達成することです。）</t>
+        <aside pn="section-5.6-2">
+          <t indent="0" pn="section-5.6-2.1">注意：</t>
+          <t indent="0" pn="section-5.6-2.2">TRANSMIT-MODIFIEDの場合、端末の実装は、端末のユーザーが実際に変更したフィールドに加えて、Modified属性が付けられたすべてのフィールドを返さなければなりません。</t>
+        </aside>
+        <t indent="0" pn="section-5.6-3">返されるフィールドは、DATATRANSMITサブコマンドとFIELD-SEPARATORサブコマンドの両方またはどちらかを使用して識別され、区切られます。DATA-TRANSMITサブコマンドは、その後に続くフィールドのカーソルアドレスを示し、フィールドを返す順序に制約はありません。FIELD-SEPARATORサブコマンドは、左から右へ、上から下へというフィールドの順序を伝えます。これらのサブコマンドのいずれも前に置かれていないデータは、フォームの最初の非保護フィールドであると想定されます。FIELD-SEPARATORの後にFIELD-SEPARATORが続く場合は、フィールドが変更されておらず、返されなかったことを示します。</t>
+        <t indent="0" pn="section-5.6-4">Numeric-only属性やAlphabetic-only属性によって別途制限されていない限り、非保護フィールドに入力されるデータは、印字可能なASCII文字と「BELL」（10進数でコード32から126と7）に制限されます。それ以外の文字は許可されません。</t>
+      </section>
+      <section anchor="function-keys" numbered="false" removeInRFC="false" toc="include" pn="section-5.7">
+        <name slugifiedName="name-function-keys">ファンクションキー</name>
+        <t indent="0" pn="section-5.7-1">一般的な合意により、DODIISの端末の実装は64個のファンクションキー（キーの値0から63）をサポートします。ファンクションキーをアプリケーションの機能に対応付けることに関する情報はアプリケーションの責任であり、ユーザー向けの文書の形で端末のユーザーに提供すべきです。</t>
+        <t indent="0" pn="section-5.7-2">アプリケーションは、ENABLEFUNCTION-KEYサブコマンドを送信することで、ファンクションキーを有効化および無効化し、自分のフォームの応答の要件を示します。端末の実装は、ENABLE-FUNCTION-KEYのビットマップで受信した情報に基づいて、ファンクションキーの選択を検証します。有効なファンクションキーが入力されると、端末は、フォームの応答（ビットマップで指示されている場合）、FUNCTION-KEYサブコマンド、GO-AHEADを返します。</t>
+        <t indent="0" pn="section-5.7-3">仮想ファンクションキーはDETの仮想キーボードの一部であり、アプリケーションがGO-AHEADを持っているときは「ロック」されています。ファンクションキーが入力されると端末はGO-AHEADを送信するので、ファンクションキーを入力すると、GO-AHEADが返されるまですべてのファンクションキーが「再ロック」されます。</t>
+      </section>
+      <section anchor="field-selection" numbered="false" removeInRFC="false" toc="include" pn="section-5.8">
+        <name slugifiedName="name-field-selection">フィールドの選択</name>
+        <t indent="0" pn="section-5.8-1">Selectable属性を持つフィールド内の任意の文字が、選択の候補になります。選択が行われると、端末は、選択された文字位置を識別するSELECTED-FIELDサブコマンドを返します。複数の選択が許可されますが、選択の順序は保持する必要はありません。フィールドの選択によってGO-AHEADが送信されることはありません。GO-AHEADは、ファンクションキーの入力や「form-complete」の指示など、ユーザーによる別の操作の結果として送信しなければなりません。アプリケーションがGO-AHEADを持っているときは、フィールドの選択は無効です。</t>
+      </section>
+      <section anchor="out-of-context-data" numbered="false" removeInRFC="false" toc="include" pn="section-5.9">
+        <name slugifiedName="name-out-of-context-data">コンテキスト外データ</name>
+        <t indent="0" pn="section-5.9-1">コンテキスト外データのサブコマンドは、明らかにフォームのやり取りのコンテキストにないデータを識別します。これは、DETの仮想画面を乱したり、フォームのやり取りのコンテキストを変えたりすることなく、ARE-YOU-THEREの応答やホストからの通知メッセージをユーザーに送るための便利な仕組みです。</t>
+        <t indent="0" pn="section-5.9-2">アプリケーションは、コンテキスト外データをいつでも送信できます。そのデータの前にはSTART-OUT-OF-CONTEXT-DATAサブコマンドを置かなければならず、データの直後にはEND-OUT-OF-CONTEXT-DATAサブコマンドを続けなければなりません。コンテキスト外データは、整形を容易にするために復帰と改行を含むべきです。ほとんどの端末の実装はデータを表示する前にバッファリングしなければならないので、送信者は送信するデータの量を制限すべきです。端末の実装は、時機を逸せずにデータをユーザーに表示すべきです。データは表示専用であり、ユーザーの応答は必要なく、ユーザーが応答するための仕組みもありません。</t>
+      </section>
+      <section anchor="line-discipline" numbered="false" removeInRFC="false" toc="include" pn="section-5.10">
+        <name slugifiedName="name-line-discipline">ラインディシプリン</name>
+        <t indent="0" pn="section-5.10-1">DETとラインディシプリン（GO-AHEADを使用したコネクションの制御）の話題は、いくらか混乱を招きます。GO-AHEADとDETオプションには、次の規則が適用されます。</t>
+        <ul empty="true" spacing="normal" bare="false" indent="3" pn="section-5.10-2">
+          <li pn="section-5.10-2.1">DETがネゴシエートされると、アプリケーションがGO-AHEADを持っているものとします。GO-AHEADが暗黙的に渡されることはなく、常に明示的に渡されます。</li>
+          <li pn="section-5.10-2.2">アプリケーションがGO-AHEADを持っているとき、端末の実装はTELNETコマンド（INTERRUPT-PROCESS、ABORT-OUTPUT、BREAK、ARE-YOU-THERE）を送信できます。それ以外は有効ではありません。</li>
+          <li pn="section-5.10-2.3">端末がGO-AHEADを持っているとき、アプリケーションは、コンテキスト外データ、または保護されたフィールドを更新するためのMOVE-CURSORサブコマンドとFORMAT-DATAサブコマンドを送信できます。それ以外は有効ではありません。（端末の実装は、コンテキスト外データとフィールドの更新を、都合がつき次第表示しなければなりません。）</li>
+          <li pn="section-5.10-2.4">端末の実装は、有効なファンクションキーまたは「form-complete」が入力されると、端末のユーザーのそれ以上の操作なしにGO-AHEADを送信します。</li>
+        </ul>
+        <t indent="0" pn="section-5.10-3">端末のユーザーはGO-AHEADをアプリケーションに返すために明示的な操作をしなければならないので、ユーザーがGO-AHEADを持っているのに、アプリケーションが新しいフォームを表示するためにGO-AHEADを必要とするという事態が起こります。（これは、ユーザーがINTERRUPT PROCESSを入力したときに最も起こりやすいです。）そのような事態が起きたときは、アプリケーションは、ユーザーに「form-complete」を入力するよう求めるコンテキスト外メッセージを送信すべきです。ユーザーが協力すれば、アプリケーションは関連するフォームの応答を無視し、フォームを表示するためにコネクションの制御を取り戻せます。</t>
+        <t indent="0" pn="section-5.10-4">ここで説明するラインディシプリンは、MIL-STD-1782でNVTについて説明されているものよりも厳格です。これらの規則は、DETモードで動作しているときにだけ適用されます。それ以外のときは、MIL-STD-1782の記述が適用されます。この区別は、DETを実装していないTELNETの実装との相互運用性を確保するために必要です。</t>
+      </section>
+      <section anchor="standard-telnet-control-functions" numbered="false" removeInRFC="false" toc="include" pn="section-5.11">
+        <name slugifiedName="name-standard-telnet-control-functions">標準のTELNET制御機能</name>
+        <t indent="0" pn="section-5.11-1">TELNETの制御機能であるERASE CHARACTERとERASE LINEは必要ではなく（NOT required）、DETモードでは送信すべきではありません。</t>
+      </section>
+      <section anchor="other-implementation-notes" numbered="false" removeInRFC="false" toc="include" pn="section-5.12">
+        <name slugifiedName="name-other-implementation-notes">その他の実装上の注意</name>
+        <ol spacing="normal" type="a" indent="adaptive" start="1" pn="section-5.12-1">
+          <li pn="section-5.12-1.1" derivedCounter="a.">DODIISのDETの概念モデルは、文字エディターや基本的なスクロール型のアプリケーションをサポートしません。</li>
+          <li pn="section-5.12-1.2" derivedCounter="b.">DETサブコマンドのパラメーター（たとえば、ファシリティーマップ）はIAC文字の値をとる可能性があり、正しく解釈されるためにはその値を二重にしなければならないことに、実装者は注意してください。</li>
+          <li pn="section-5.12-1.3" derivedCounter="c.">堅牢性の原則：「送信するものについては保守的に、他者から受け入れるものについては寛容に。」</li>
+        </ol>
+      </section>
+    </section>
+    <section anchor="appendix-1-det-opcodes-and-subcommand-syntax" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-2">
+      <name slugifiedName="name-appendix-1-det-opcodes-and-subcommand-syntax">付録1 - DETのオペコードとサブコマンドの構文</name>
+      <table align="center" pn="table-2">
+        <thead>
+          <tr>
+            <th align="right" colspan="1" rowspan="1">オペコード</th>
+            <th align="left" colspan="1" rowspan="1">サブコマンドの構文</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td align="right" colspan="1" rowspan="1">1</td>
+            <td align="left" colspan="1" rowspan="1">EDIT-FACILITIES &lt;facility map&gt;</td>
+          </tr>
+          <tr>
+            <td align="right" colspan="1" rowspan="1">2</td>
+            <td align="left" colspan="1" rowspan="1">ERASE-FACILITIES &lt;facility map&gt;</td>
+          </tr>
+          <tr>
+            <td align="right" colspan="1" rowspan="1">3</td>
+            <td align="left" colspan="1" rowspan="1">TRANSMIT-FACILITIES &lt;facility map&gt;</td>
+          </tr>
+          <tr>
+            <td align="right" colspan="1" rowspan="1">4</td>
+            <td align="left" colspan="1" rowspan="1">FORMAT-FACILITIES &lt;facility map 1&gt;&lt;facility map 2&gt;</td>
+          </tr>
+          <tr>
+            <td align="right" colspan="1" rowspan="1">5</td>
+            <td align="left" colspan="1" rowspan="1">MOVE-CURSOR &lt;x&gt;&lt;y&gt;</td>
+          </tr>
+          <tr>
+            <td align="right" colspan="1" rowspan="1">12</td>
+            <td align="left" colspan="1" rowspan="1">HOME-CURSOR</td>
+          </tr>
+          <tr>
+            <td align="right" colspan="1" rowspan="1">17</td>
+            <td align="left" colspan="1" rowspan="1">READ-CURSOR</td>
+          </tr>
+          <tr>
+            <td align="right" colspan="1" rowspan="1">18</td>
+            <td align="left" colspan="1" rowspan="1">CURSOR-POSITION &lt;x&gt;&lt;y&gt;</td>
+          </tr>
+          <tr>
+            <td align="right" colspan="1" rowspan="1">20</td>
+            <td align="left" colspan="1" rowspan="1">TRANSMIT-SCREEN</td>
+          </tr>
+          <tr>
+            <td align="right" colspan="1" rowspan="1">21</td>
+            <td align="left" colspan="1" rowspan="1">TRANSMIT-UNPROTECTED</td>
+          </tr>
+          <tr>
+            <td align="right" colspan="1" rowspan="1">27</td>
+            <td align="left" colspan="1" rowspan="1">TRANSMIT-MODIFIED</td>
+          </tr>
+          <tr>
+            <td align="right" colspan="1" rowspan="1">28</td>
+            <td align="left" colspan="1" rowspan="1">DATA-TRANSMIT &lt;x&gt;&lt;y&gt;</td>
+          </tr>
+          <tr>
+            <td align="right" colspan="1" rowspan="1">29</td>
+            <td align="left" colspan="1" rowspan="1">ERASE-SCREEN</td>
+          </tr>
+          <tr>
+            <td align="right" colspan="1" rowspan="1">35</td>
+            <td align="left" colspan="1" rowspan="1">ERASE-UNPROTECTED</td>
+          </tr>
+          <tr>
+            <td align="right" colspan="1" rowspan="1">36</td>
+            <td align="left" colspan="1" rowspan="1">FORMAT-DATA &lt;format map&gt;&lt;count&gt;</td>
+          </tr>
+          <tr>
+            <td align="right" colspan="1" rowspan="1">37</td>
+            <td align="left" colspan="1" rowspan="1">REPEAT &lt;count&gt;&lt;character&gt;</td>
+          </tr>
+          <tr>
+            <td align="right" colspan="1" rowspan="1">39</td>
+            <td align="left" colspan="1" rowspan="1">FIELD-SEPARATOR</td>
+          </tr>
+          <tr>
+            <td align="right" colspan="1" rowspan="1">40</td>
+            <td align="left" colspan="1" rowspan="1">FUNCTION-KEY &lt;code&gt;</td>
+          </tr>
+          <tr>
+            <td align="right" colspan="1" rowspan="1">41</td>
+            <td align="left" colspan="1" rowspan="1">ERROR &lt;cmd&gt;&lt;error code&gt;</td>
+          </tr>
+          <tr>
+            <td align="right" colspan="1" rowspan="1">42</td>
+            <td align="left" colspan="1" rowspan="1">START-OUT-OF-CONTEXT-DATA</td>
+          </tr>
+          <tr>
+            <td align="right" colspan="1" rowspan="1">43</td>
+            <td align="left" colspan="1" rowspan="1">END-OUT-OF-CONTEXT-DATA</td>
+          </tr>
+          <tr>
+            <td align="right" colspan="1" rowspan="1">44</td>
+            <td align="left" colspan="1" rowspan="1">ENABLE-FUNCTION-KEYS &lt;key-map&gt;</td>
+          </tr>
+          <tr>
+            <td align="right" colspan="1" rowspan="1">45</td>
+            <td align="left" colspan="1" rowspan="1">SELECTED-FIELD &lt;x&gt;&lt;y&gt;</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+    <section anchor="appendix-2-det-error-codes" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-3">
+      <name slugifiedName="name-appendix-2-det-error-codes">付録2 - DETのエラーコード</name>
+      <dl newline="false" spacing="normal" indent="9" pn="section-unnumbered-3-1">
+        <dt pn="section-unnumbered-3-1.1">1</dt>
+        <dd pn="section-unnumbered-3-1.2">事前にネゴシエートされていないファシリティー。</dd>
+        <dt pn="section-unnumbered-3-1.3">2</dt>
+        <dd pn="section-unnumbered-3-1.4">不正なサブコマンドコード。</dd>
+        <dt pn="section-unnumbered-3-1.5">3</dt>
+        <dd pn="section-unnumbered-3-1.6">カーソルアドレスが範囲外。</dd>
+        <dt pn="section-unnumbered-3-1.7">4</dt>
+        <dd pn="section-unnumbered-3-1.8">未定義のFUNCTION-KEYの値。</dd>
+        <dt pn="section-unnumbered-3-1.9">5</dt>
+        <dd pn="section-unnumbered-3-1.10">許容できる行幅をネゴシエートできません。</dd>
+        <dt pn="section-unnumbered-3-1.11">6</dt>
+        <dd pn="section-unnumbered-3-1.12">許容できるページ長をネゴシエートできません。</dd>
+        <dt pn="section-unnumbered-3-1.13">7</dt>
+        <dd pn="section-unnumbered-3-1.14">サブコマンド中の不正なパラメーター。</dd>
+        <dt pn="section-unnumbered-3-1.15">8</dt>
+        <dd pn="section-unnumbered-3-1.16">サブコマンドの解析中の構文エラー。</dd>
+        <dt pn="section-unnumbered-3-1.17">9</dt>
+        <dd pn="section-unnumbered-3-1.18">サブコマンド中のパラメーターが多すぎます。</dd>
+        <dt pn="section-unnumbered-3-1.19">10</dt>
+        <dd pn="section-unnumbered-3-1.20">サブコマンド中のパラメーターが少なすぎます。</dd>
+        <dt pn="section-unnumbered-3-1.21">11</dt>
+        <dd pn="section-unnumbered-3-1.22">未定義のパラメーター値。</dd>
+        <dt pn="section-unnumbered-3-1.23">12</dt>
+        <dd pn="section-unnumbered-3-1.24">サポートされていないフォーマット属性の組み合わせ。</dd>
+        <dt pn="section-unnumbered-3-1.25">13</dt>
+        <dd pn="section-unnumbered-3-1.26">無効なフィールド - 重なりが検出されました。</dd>
+      </dl>
+    </section>
+  </middle>
+  <back>
+  </back>
+</rfc>

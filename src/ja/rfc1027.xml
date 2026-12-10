@@ -1,0 +1,159 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" number="1027" symRefs="true" tocDepth="3" tocInclude="true" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc1027" rel="alternate"/>
+  <front>
+    <title>透過的サブネットゲートウェイを実装するためのARPの使用</title>
+    <seriesInfo name="RFC" value="1027" stream="IETF"/>
+    <author fullname="Smoot Carl-Mitchell" initials="S." surname="Carl-Mitchell">
+      <organization showOnFrontPage="true">Texas Internet Consulting</organization>
+      <address/>
+    </author>
+    <author fullname="John S. Quarterman" initials="J. S." surname="Quarterman">
+      <organization showOnFrontPage="true">Texas Internet Consulting</organization>
+      <address/>
+    </author>
+    <date year="1987" month="October"/>
+    <abstract pn="section-abstract">
+    </abstract>
+    <boilerplate>
+      <section anchor="status-of-memo" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.1">
+        <name slugifiedName="name-status-of-this-memo">このメモのステータス</name>
+        <t indent="0" pn="section-boilerplate.1.1">このRFCは、接続されたサブネット上のホストがサブネットの存在を意識することなく通信できるようにするために、サブネットゲートウェイがイーサネットアドレス解決プロトコル（ARP）を使用する方法を、「プロキシーARP（Proxy ARP）」<xref target="ref-6" format="default" sectionFormat="of" derivedContent="6"/>の技法を用いて説明します。これは、RFC-950<xref target="ref-1" format="default" sectionFormat="of" derivedContent="1"/>、RFC-922<xref target="ref-2" format="default" sectionFormat="of" derivedContent="2"/>、RFC-826<xref target="ref-3" format="default" sectionFormat="of" derivedContent="3"/>に基づいており、RFC-925<xref target="ref-4" format="default" sectionFormat="of" derivedContent="4"/>の機構の制限されたサブセットです。このメモの配布は無制限です。</t>
+      </section>
+    </boilerplate>
+  </front>
+  <middle>
+    <section anchor="acknowledgment" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-1">
+      <name slugifiedName="name-acknowledgment">謝辞</name>
+      <t indent="0" pn="section-unnumbered-1-1">このメモで説明する作業は、著者らがテキサス大学オースティン校のコンピューターサイエンス学科に雇用されていた間に行われました。</t>
+    </section>
+    <section anchor="introduction" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-2">
+      <name slugifiedName="name-introduction">はじめに</name>
+      <t indent="0" pn="section-unnumbered-2-1">このメモの目的は、プロキシーARPの技法を用いた透過的サブネットARPゲートウェイの実装を詳しく説明することです。広く使われているこの技法を文書化することを意図しています。</t>
+    </section>
+    <section anchor="motivation" numbered="true" removeInRFC="false" toc="include" pn="section-1">
+      <name slugifiedName="name-motivation">動機</name>
+      <t indent="0" pn="section-1-1">テキサス大学オースティン校のイーサネットは、10を超える建物を接続する大規模な設備です。現在、100台を超えるホストが接続されています<xref target="ref-5" format="default" sectionFormat="of" derivedContent="5"/>。イーサネットの規模とそれが扱うトラフィックの量のため、リピーターを使ってイーサネットを1つにまとめることはできません。サブネットの使用は、ネットワークをより小さな別々の単位に分割するための魅力的な代替手段となりました。</t>
+      <t indent="0" pn="section-1-2">これはまさに、RFC-950で説明されているインターネットのサブネットが想定している状況です。残念ながら、多くのベンダーはまだサブネットを実装しておらず、ローカルネットワーク上のホストで動作している6種類を超えるさまざまなオペレーティングシステムを改修するのは現実的ではありませんでした。</t>
+      <t indent="0" pn="section-1-3">そのため、ホストからサブネットの存在を隠す方法が強く望まれていました。すべてのローカルエリアネットワークがARPをサポートしていたので、ARPに基づく方法（一般に「プロキシーARP」または「ARPハック」として知られています）が選ばれました。このメモでは、「サブネット」という用語が出てきたときは常に「RFC-950のサブネット方式」を前提とします。</t>
+    </section>
+    <section anchor="design" numbered="true" removeInRFC="false" toc="include" pn="section-2">
+      <name slugifiedName="name-design">設計</name>
+      <section anchor="basic-method" numbered="true" removeInRFC="false" toc="include" pn="section-2.1">
+        <name slugifiedName="name-basic-method">基本的な方法</name>
+        <t indent="0" pn="section-2.1-1">ARPをサポートするネットワークでは、ホストA（送信元）がホストB（ターゲット）のIPアドレスに対応するネットワークアドレスを求めるARPリクエストをブロードキャストすると、ホストBはそのIPアドレスを自分自身のものと認識し、ポイントツーポイントのARP応答を送信します。ホストAは、応答の中にあるIPアドレスからネットワークアドレスへの対応付けをローカルキャッシュに保持し、以降のホストBとの通信にそれを使用します。</t>
+        <t indent="0" pn="section-2.1-2">ホストAとホストBが異なる物理ネットワーク上にある場合、ホストBはホストAからのARPブロードキャストリクエストを受信せず、それに応答できません。しかし、ホストAの物理ネットワークがゲートウェイによってホストBの物理ネットワークに接続されている場合、ゲートウェイはホストAからのARPリクエストを見ることになります。サブネット番号が物理ネットワークに対応するようにしてあると仮定すると、ゲートウェイは、そのリクエストが要求元ホストとは異なる物理ネットワーク上にあるホストに対するものであることもわかります。そこでゲートウェイは、ホストBのネットワークアドレスはゲートウェイ自身のネットワークアドレスであると言って、ホストBの代わりに応答できます。ホストAはこの応答を見てキャッシュし、以後ホストB宛てのIPパケットをゲートウェイに送信します。ゲートウェイは、通常のIPルーティング機構によって、そのようなパケットをホストBに転送します。ゲートウェイはホストBの代理人として動作しており、それがこの技法が「プロキシーARP」と呼ばれる理由です。私たちは、これを透過的サブネットゲートウェイ、またはARPサブネットゲートウェイと呼ぶことにします。</t>
+        <t indent="0" pn="section-2.1-3">ホストBがホストAからのトラフィックに応答するときは、同じアルゴリズムが逆向きに起こります。つまり、ホストBのネットワークに接続されたゲートウェイがホストAのネットワークアドレスを求めるリクエストに応答し、ホストBはホストA宛てのIPパケットをゲートウェイに送信します。ホストAとホストBの物理ネットワークが同じゲートウェイに接続されている必要はありません。必要なのは、それらのネットワークがゲートウェイから到達可能であることだけです。</t>
+        <t indent="0" pn="section-2.1-4">この手法では、ARPのサブネット処理はすべてARPサブネットゲートウェイで行われます。送信元ホストとターゲットホストでは、通常のARPプロトコルやルーティングに変更を加える必要はありません。ホストの観点からはサブネットは存在せず、それらの物理ネットワークは単に1つの大きなIPネットワークです。ホストがサブネットの実装を持っている場合、システムが正しく動作するためには、そのネットワークマスクを、サブネットのビットを除いたIPネットワーク番号だけを覆うように設定しなければなりません。</t>
+      </section>
+      <section anchor="routing" numbered="true" removeInRFC="false" toc="include" pn="section-2.2">
+        <name slugifiedName="name-routing">ルーティング</name>
+        <t indent="0" pn="section-2.2-1">サブネットの実装の一部として、ルーティングテーブルの要素には、必要に応じて、サブネットマスクで指定されたとおりにIPネットワーク番号とサブネットのビットの両方を含むネットワーク番号が入ることが想定されています。ARPリクエストを見たとき、ARPサブネットゲートウェイは、通常のルーティングテーブルを調べることで、ターゲットホストへの経路を知っているかどうかを判断できます。外部のIPネットワークに到達しようとする試みを早い段階で排除すれば（後述の健全性チェックを参照）、この時点に到達するのはローカルIPネットワーク上のアドレスに対するリクエストだけになります。ここでは、同じIPネットワークのすべてのサブネットに同じネットワークマスクが適用されると仮定します。そうすれば、ARPリクエストが到着したネットワークインターフェイスのネットワークマスクをターゲットIPアドレスに適用して、ルーティングテーブルで検索するネットワーク部分を得ることができます。</t>
+        <t indent="0" pn="section-2.2-2">4.3BSDでは（そしておそらくほかのオペレーティングシステムでも）、デフォルト経路が使用できます。このデフォルト経路は、ほかに経路が見つからないときにパケットを転送する宛先のアドレスを指定します。ARPリクエストのターゲットホストへの経路を確認するときは、デフォルト経路を使用してはいけません。デフォルト経路を使用すると、確認は常に成功してしまいます。しかし、デフォルト経路で指定されたホストは、サブネットのルーティングについて知らない可能性が高く（通常はインターネットゲートウェイであるため）、したがってそこに送信されたパケットはおそらく失われます。ルーティングの検索方法におけるこの特別な場合が、ルーティング機構に必要な唯一の実装の変更です。</t>
+        <t indent="0" pn="section-2.2-3">リクエストを受信したネットワークインターフェイスと、ターゲットへの経路が通るネットワークインターフェイスが同じである場合、ゲートウェイは応答してはいけません。この場合、ターゲットホストがゲートウェイと同じ物理ネットワーク上にある（したがってホストが自分で応答すべきである）か、このゲートウェイが目的のネットワークへの最も直接的な経路上にない、つまり、同じ物理ネットワーク上に、より直接的な経路上にある別のゲートウェイがあって、その別のゲートウェイが応答すべきであるかのどちらかです。</t>
+        <t indent="0" pn="section-2.2-4">RFC-925<xref target="ref-4" format="default" sectionFormat="of" derivedContent="4"/>は、プロキシーARPとゲートウェイ内のルーティングキャッシュを使用した、動的なサブネットルーティングのための汎用的な機構を説明しています。私たちの技法はRFC-925の制限されたサブセットであり、管理上決定される静的なサブネット経路を使用します。その結果、私たちの透過的サブネットゲートウェイは、新たなネットワークルーティングテーブルのエントリーもARPキャッシュのエントリーも必要としません。影響を受けるテーブルは、ホスト内のARPキャッシュだけです。</t>
+        <t indent="0" pn="section-2.2-5">私たちの実装では、ゲートウェイ内のサブネットルーティングテーブルを適切に管理することで、ルーティングループを防いでいます。</t>
+      </section>
+      <section anchor="multiple-gateways" numbered="true" removeInRFC="false" toc="include" pn="section-2.3">
+        <name slugifiedName="name-multiple-gateways">複数のゲートウェイ</name>
+        <t indent="0" pn="section-2.3-1">管理が最も簡単なサブネットの構成は、ループを持ちえない木構造です。しかし、信頼性やトラフィックの収容のために、2つの物理ネットワークの間に複数のゲートウェイ（または経路）を持つことが望ましい場合もあります。ARPサブネットゲートウェイはそのような状況でも使用できます。複数のゲートウェイがARP応答を返したとしても、要求元ホストは最初に受信したARP応答を使用します。2つのゲートウェイがほかの点で同様であれば、最も負荷の軽いほうが先に応答する可能性が高いので、これは初歩的な負荷分散のサービスにさえなりえます。</t>
+        <t indent="0" pn="section-2.3-2">より複雑な機構をゲートウェイ間プロトコルの形で構築することもでき、IPゲートウェイの間で一般にゲートウェイ間プロトコルが必要であるのと同じように、多数のサブネットとゲートウェイを持つネットワークではそれが必要になるのは間違いないでしょう。</t>
+      </section>
+      <section anchor="sanity-checks" numbered="true" removeInRFC="false" toc="include" pn="section-2.4">
+        <name slugifiedName="name-sanity-checks">健全性チェック</name>
+        <t indent="0" pn="section-2.4-1">ネットワークとゲートウェイの管理者は、すべてのサブネットゲートウェイのマシンでネットワークマスクを同じに保つよう注意しなければなりません。最もよくある誤りは、サブネットの実装を持たないホストのネットワークマスクをサブネット番号を含むように設定することです。これにより、そのホストは、自分のローカルサブネット上にないホストへパケットを送信しようとしなくなります。そのホストはサブネットへのルーティング方法を知らないので、ルーティングテーブルを調整しても役に立ちません。</t>
+        <t indent="0" pn="section-2.4-2">ARPリクエストの送信元ホストとターゲットホストのIPネットワークが異なる場合、ARPサブネットゲートウェイの実装は応答すべきではありません。これは、ARPサブネットゲートウェイが外部のIPネットワークに到達するために使われ、その結果IPゲートウェイが提供するセキュリティーチェックが迂回される可能性があるのを防ぐためです。</t>
+        <t indent="0" pn="section-2.4-3">ARPリクエストの送信元とターゲットの物理ネットワークが同じである場合、ARPサブネットゲートウェイの実装は応答してはいけません。この場合、ターゲットホストはおそらく送信元ホストと同じ物理ネットワーク上にあって自分で応答できるか、ターゲットホストがゲートウェイから見て送信元ホストと同じ方向にあってそのARP応答がループを引き起こすかのどちらかです。</t>
+        <t indent="0" pn="section-2.4-4">ブロードキャストアドレスに対するARPリクエストには、送信元アドレスや関係する物理ネットワークにかかわらず、一切応答してはいけません。この状況でゲートウェイがARP応答を返すと、元の送信元に、ブロードキャストアドレスへ実際のトラフィックを送信するよう促すことになります。これは、ネットワーク上のすべてのホストがそのようなトラフィックに応答し、ネットワークの「メルトダウン」を引き起こす「チェルノブイリ効果」につながる可能性があります。</t>
+      </section>
+      <section anchor="multiple-logical-subnets-per-physical-network" numbered="true" removeInRFC="false" toc="include" pn="section-2.5">
+        <name slugifiedName="name-multiple-logical-subnets-per-physical-network">物理ネットワークごとの複数の論理サブネット</name>
+        <t indent="0" pn="section-2.5-1">サブネット番号を割り当てる最も単純な方法は、物理ネットワークと1対1に対応させることです。しかし、1つの物理ネットワークに複数の論理サブネットを持たせることが非常に役立つ状況もあります。よくある状況の1つは、一群のワークステーションをそれら専用の物理ネットワークに置く予定だが、その新しい物理ネットワークへのゲートウェイをまず試験する必要がある場合です（ゲートウェイが使用できないときはリピーターを使うかもしれません）。物理ネットワークごとに1つのサブネットという規則を強制すると、ゲートウェイを試験するたびにワークステーションのアドレスを変更しなければなりません。ワークステーションがまだ古い物理ネットワーク上にある間に新しいサブネット番号を使ってアドレスを割り当てることができれば、それ以上アドレスを変更する必要はありません。</t>
+        <t indent="0" pn="section-2.5-2">1つの物理ネットワークに複数のサブネットを持たせられるようにするために、ARPサブネットゲートウェイは、ARPリクエストに応答すべきときを判断するのに、サブネット番号ではなく物理ネットワークインターフェイスを使用しなければなりません。つまり、送信元のネットワークインターフェイスがターゲットのネットワークインターフェイスと異なるときにだけ、プロキシーARPの応答を送信すべきです。さらに、これらの「幻の」サブネットに対する適切なルーティングテーブルのエントリーを、サブネットゲートウェイのルーティングテーブルに追加しなければなりません。</t>
+      </section>
+      <section anchor="broadcast-addresses" numbered="true" removeInRFC="false" toc="include" pn="section-2.6">
+        <name slugifiedName="name-broadcast-addresses">ブロードキャストアドレス</name>
+        <t indent="0" pn="section-2.6-1">IPブロードキャストアドレスには、主IPネットワークへの指向性ブロードキャストとサブネットブロードキャストの2種類があります。IPネットワークブロードキャストアドレスは、ネットワーク番号と、アドレスの残りの部分（ローカル部）に入るよく知られた値からなります。IPサブネットブロードキャストも同様ですが、IPネットワーク番号とサブネット番号のビットの両方が含まれる点が異なります。RFC-922はローカル部にすべて1を使うことを標準化しましたが、それ以前には、すべて1とすべて0という2つの慣習が使われていました。たとえば、4.2BSDはすべて0を使用し、4.3BSDはすべて1を使用します。そのため、IPの指向性ブロードキャストアドレスには、多くのネットワークで現在もまだ使われている4つの種類があります。</t>
+        <t indent="0" pn="section-2.6-2">透過的なサブネット化では、サブネットゲートウェイは、サブネットブロードキャストアドレス（例：128.83.138.255）を使用してIPブロードキャストを発行してはいけません。そのブロードキャストを受信した物理ネットワーク上のホストは、サブネットを有効にしていない（またはサブネットの実装を持っていない）ので、そのようなアドレスをブロードキャストアドレスとして理解しません。実際、4.2BSDのホストは（サブネットの実装の有無にかかわらず）、ローカル部がすべて1のアドレスを代わりに特定のホストのアドレスとして扱い、パケットを転送しようとします。そのようなターゲットホストは存在しないので、転送するホストのARPテーブルにはエントリーがなく、そのホストはターゲットホストを求めるARPリクエストを生成します。これにより、1分に1回パケットをブロードキャストするrwhoプログラムを実行している4.3BSDのゲートウェイが、ローカル物理ネットワーク上のすべての4.2BSDのホストに同時にARPリクエストを生成させるというシナリオ（実際に観測されたもの）が生じます。ローカル部がすべて0であってもすべて1であっても、どのサブネットブロードキャストアドレスでも同じ問題が起こります。</t>
+        <t indent="0" pn="section-2.6-3">したがって、サブネットを理解しないホストがいるネットワークのサブネットゲートウェイは、サブネットブロードキャストアドレスを使用しないよう注意しなければなりません。代わりに、IPネットワークへの指向性ブロードキャストアドレスを使用しなければなりません。</t>
+        <t indent="0" pn="section-2.6-4">最後に、古いソフトウェアを実行している多くのホストは、依然として旧式のすべて0のIPネットワークブロードキャストアドレスを使用している（そして期待している）ので、ゲートウェイはブロードキャストアドレスをその形式（例：128.83.0.0）で送出しなければなりません。ローカル部がすべて1の重複パケット（例：128.83.255.255）も送信するのは安全かもしれません。すべて1のローカルネットワークブロードキャストアドレス255.255.255.255が悪影響を引き起こすかどうかは明らかではありませんが、古いソフトウェアを実行している多くのホストでは、それが認識されない可能性が非常に高いです。</t>
+      </section>
+    </section>
+    <section anchor="implementation-in-4.3bsd" numbered="true" removeInRFC="false" toc="include" pn="section-3">
+      <name slugifiedName="name-implementation-in-4.3bsd">4.3BSDでの実装</name>
+      <t indent="0" pn="section-3-1">ARPを使用するサブネットゲートウェイは、多くの異なる人々によって実装されてきました。このメモで説明する特定の方法は、最初は4.2BSDで、後付けしたベータテスト版の4.3BSDのサブネットのコードの上に実装され、その後、配布された4.3BSDのソースへのアドオンとして再実装されました。ここでは後者の実装を説明します。</t>
+      <t indent="0" pn="section-3-2">サブネットARPゲートウェイ機能のための新しいカーネルコードの大部分は、汎用のイーサネットインターフェイスモジュールnetinet/if_ether.cにあります。それは、in_arpinput内の8行からなり、いくつかの簡単なチェック（送信元インターフェイスでこの機能が有効になっていること、および送信元アドレスとターゲットアドレスが異なるサブネット上にあることを確認する）を行い、さらなるチェックのために新しいルーチンif_subarpを呼び出し、すべてのチェックが成功したらARP応答を組み立てます。このコードはARPリクエストを受信したときにだけ到達し、送信元インターフェイスでこの機能が有効になっていなければ何もしません。そのため、この追加によってゲートウェイの性能はほとんど低下しないはずです。（要求元ホストの性能も後者の場合と同様になるはずです。そこでの唯一の違いはARPキャッシュとルーティングテーブルの効率の違いだからです。）</t>
+      <t indent="0" pn="section-3-3">ルーチンif_subarp（約60行）は、送信元アドレスとターゲットアドレスが同じIPネットワーク上にあること、およびターゲットアドレスが4種類の指向性ブロードキャストアドレスのいずれでもないことを確認します。次に、目的のサブネットを持つネットワークインターフェイスを見つけるか、ルーティングテーブルを調べることによって、ターゲットへの経路を見つけようとします。ターゲットにつながるネットワークインターフェイスが見つかったとしても、応答を送信するには、そのインターフェイスでARPゲートウェイが有効になっていて、かつターゲットと送信元のインターフェイスが異なっていなければなりません。</t>
+      <t indent="0" pn="section-3-4">ファイルnetinet/route.cには、静的なルーティングエントリー構造体の定義が追加され、メインのルーティングテーブル検索ルーチンrtallocには約8行の修正が加えられています。これは、その構造体へのポインター（if_subarpから渡された場合）を、このルーティングチェックではデフォルト経路を使用しないという指示として認識するためです。このルーチンは、IPやほかの高レベルプロトコルの処理を駆動する内部のソフトウェア割り込みからだけでなく、ネットワークインターフェイスの割り込みからも呼び出されるようになったので、内側のルーティング検索チェックの周りのプロセッサー優先レベル（クリティカルセクションの保護）がより高い値に変更されています。このようにプロセッサー優先度を上げると、ルーティングチェックが多い場合にカーネル全体がいくらか遅くなることも考えられますが、クリティカルセクションは高速なので、その影響は小さいはずです。</t>
+      <t indent="0" pn="section-3-5">重要なカーネルの修正は、netinet/ip_output.c内のルーチンip_outputに追加された約15行です。これは、ゲートウェイから発信されるパケット内のサブネットブロードキャストアドレスをIPネットワークブロードキャストアドレスに変更して、サブネットのコードを持たない（またはサブネットを無視するようにネットワークマスクを設定した）ホストがそれをブロードキャストアドレスとして認識できるようにします。このコード部分は、送出インターフェイスでARPゲートウェイが有効になっている場合にだけ使用され、サブネットブロードキャストアドレスにだけ影響します。</t>
+      <t indent="0" pn="section-3-6">IPアドレスから（サブネット番号を除いた）IPネットワーク番号を返すために、約15行の新しいルーチンin_mainnetofがnetinet/in.cに追加されています。これはif_subarpとip_outputから呼び出されます。</t>
+      <t indent="0" pn="section-3-7">2つのカーネルパラメーターファイルにはそれぞれ1行が追加されています。net/if.hには、サブネットARPゲートウェイが有効かどうかを示すネットワークインターフェイス構造体のビットの定義があり、netinet/in.hはin_mainnetofを参照します。</t>
+      <t indent="0" pn="section-3-8">これらの約110行のカーネルソースの追加に加えて、ユーザーレベルの修正が1つあります。ネットワークインターフェイスのアドレスとネットワークマスクを設定するために使われるコマンドifconfigのソースには、インターフェイスごとにサブネットARPゲートウェイ機能をオンまたはオフにできるように4行が追加されています。これは、そのコマンドのマニュアルの項目に新たに11行で記述されています。</t>
+    </section>
+    <section anchor="availability" numbered="true" removeInRFC="false" toc="include" pn="section-4">
+      <name slugifiedName="name-availability">入手方法</name>
+      <t indent="0" pn="section-4-1">4.3BSDの実装は現在、sally.utexas.eduから匿名FTP（ログインはanonymous、パスワードはguest）でpub/subarpとして入手できます。これは、1986年9月に配布された4.3BSDのソースに対する4.3BSDの「diff -c」のリストです。</t>
+      <t indent="0" pn="section-4-2">この実装は4.3BSDの配布物本体には含まれませんでした。U.C. BerkeleyのCSRGが、そうするとベンダーがRFC-950に従ってサブネットを実装する動機を減らすことになると考えたためです。著者らも同意見です。それでも、透過的サブネットARPゲートウェイの使用が不可欠な状況もあります。</t>
+    </section>
+  </middle>
+  <back>
+    <references anchor="references" pn="section-5">
+      <name slugifiedName="name-references">参考文献</name>
+      <reference anchor="ref-1" quoteTitle="true" derivedAnchor="1">
+        <front>
+          <title>Internet Standard Subnetting Procedure</title>
+          <author fullname="J. Mogul" initials="J." surname="Mogul"/>
+          <author fullname="J. Postel" initials="J." surname="Postel"/>
+          <date year="1985" month="August"/>
+        </front>
+        <seriesInfo name="RFC" value="950"/>
+        <refcontent>Stanford University and USC/Information Sciences Institute</refcontent>
+      </reference>
+      <reference anchor="ref-2" quoteTitle="true" derivedAnchor="2">
+        <front>
+          <title>Broadcasting Internet Datagrams in the Presence of Subnets</title>
+          <author fullname="J. Mogul" initials="J." surname="Mogul"/>
+          <date year="1984" month="October"/>
+        </front>
+        <seriesInfo name="RFC" value="922"/>
+        <refcontent>Computer Science Department, Stanford University</refcontent>
+      </reference>
+      <reference anchor="ref-3" quoteTitle="true" derivedAnchor="3">
+        <front>
+          <title>An Ethernet Address Resolution Protocol or Converting Network Protocol Addresses to 48-bit Ethernet Addresses for Transmission on Ethernet Hardware</title>
+          <author fullname="D. Plummer" initials="D." surname="Plummer"/>
+          <date year="1982" month="November"/>
+        </front>
+        <seriesInfo name="RFC" value="826"/>
+        <refcontent>Symbolics</refcontent>
+      </reference>
+      <reference anchor="ref-4" quoteTitle="true" derivedAnchor="4">
+        <front>
+          <title>Multi-LAN Address Resolution</title>
+          <author fullname="J. Postel" initials="J." surname="Postel"/>
+          <date year="1984" month="October"/>
+        </front>
+        <seriesInfo name="RFC" value="925"/>
+        <refcontent>USC/Information Sciences Institute</refcontent>
+      </reference>
+      <reference anchor="ref-5" quoteTitle="true" derivedAnchor="5">
+        <front>
+          <title>Nameservers in a Campus Domain</title>
+          <author fullname="S. Carl-Mitchell" initials="S." surname="Carl-Mitchell"/>
+          <author fullname="J. S. Quarterman" initials="J. S." surname="Quarterman"/>
+        </front>
+        <refcontent>SIGCUE Outlook, Vol.19, No.1/2, pp.78-88, ACM SIG Computer Uses in Education, P.O. Box 64145, Baltimore, MD 21264, Spring/Summer 1986</refcontent>
+      </reference>
+      <reference anchor="ref-6" quoteTitle="true" derivedAnchor="6">
+        <front>
+          <title>Requirements for Internet Gateways</title>
+          <author fullname="R. Braden" initials="R." surname="Braden"/>
+          <author fullname="J. Postel" initials="J." surname="Postel"/>
+          <date year="1987" month="June"/>
+        </front>
+        <seriesInfo name="RFC" value="1009"/>
+        <refcontent>USC/Information Sciences Institute</refcontent>
+      </reference>
+    </references>
+  </back>
+</rfc>

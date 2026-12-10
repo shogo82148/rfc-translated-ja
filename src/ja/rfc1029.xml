@@ -1,0 +1,459 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" number="1029" symRefs="true" tocDepth="3" tocInclude="true" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc1029" rel="alternate"/>
+  <front>
+    <title>EthernetのマルチLANシステムのための、より耐障害性の高いアドレス解決のアプローチ</title>
+    <seriesInfo name="RFC" value="1029" stream="IETF"/>
+    <author fullname="G. Parr" initials="G." surname="Parr">
+      <organization showOnFrontPage="true">University of Ulster</organization>
+      <address/>
+    </author>
+    <date year="1988" month="May"/>
+    <abstract pn="section-abstract">
+      <t indent="0" pn="section-abstract-1">プロトコルPを実行している送信ホストSが、Pのルーティングメカニズムを通じて、IEEE 802.3に準拠する10Mbit Ethernetケーブルの接続された部分のどこかにある目標ホストTに送信したいと判断したとします。実際にEthernetパケットを送信するには、48ビットのEthernet／ハードウェアアドレスを生成しなければなりません。プロトコルPの中でホストに割り当てられたアドレスは、対応するEthernetアドレスと常に互換性があるとは限りません（アドレス空間のバイト順序や値が異なるためです）。プロトコルPのアドレス空間におけるホストのアドレスを48ビットのEthernetアドレスに変換するテーブルを構築するのに必要な情報を、動的に配布できるようにするプロトコルを示します。そのようなプロトコルが透過的ブリッジや汎用ホストに存在できるだけの柔軟性を持つように、拡張を組み込んでいます。マルチLAN環境においてブリッジがホストのリブート状態を検出する能力についても、特にチャネル帯域幅への影響を強調しながら議論します。プロトコルのメカニズムの動作を説明するために、インターネットプロトコル（IP）<xref target="ref-6" format="default" sectionFormat="of" derivedContent="6"/>、<xref target="ref-8" format="default" sectionFormat="of" derivedContent="8"/>を基準として使います。第1部ではアドレス解決を紹介し、第2部ではリブートを検出するプロセスについて議論します。</t>
+    </abstract>
+    <boilerplate>
+      <section anchor="status-of-memo" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.1">
+        <name slugifiedName="name-status-of-this-memo">このメモのステータス</name>
+        <t indent="0" pn="section-boilerplate.1.1">このメモでは、EthernetのマルチLANシステムにおいて、近隣ホストのアドレスパラメーターの変化を検出して開示するための、ブリッジプロトコルの拡張について議論します。この問題は、キャンパスや商業機関で相互接続されたシステムが大きくなるにつれて、ますます頻繁に現れるようになっています。このRFCは、インターネットコミュニティーに対してプロトコルの拡張を提案し、議論と改善のための提案を求めるものです。このメモの配布は無制限です。</t>
+      </section>
+    </boilerplate>
+  </front>
+  <middle>
+    <section anchor="definitions" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-1">
+      <name slugifiedName="name-definitions">定義</name>
+      <dl newline="false" spacing="compact" indent="3" pn="section-unnumbered-1-1">
+        <dt pn="section-unnumbered-1-1.1">CATENET</dt>
+        <dd pn="section-unnumbered-1-1.2">相互に結ばれたIPネットワークの集まり</dd>
+        <dt pn="section-unnumbered-1-1.3">IP</dt>
+        <dd pn="section-unnumbered-1-1.4">インターネットプロトコル</dd>
+      </dl>
+    </section>
+    <section anchor="part-1" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-2">
+      <name slugifiedName="name-part-1">第1部</name>
+      <section anchor="introduction" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-2.1">
+        <name slugifiedName="name-introduction">はじめに</name>
+        <t indent="0" pn="section-unnumbered-2.1-1">Ethernetでは、すべてのパケットがブロードキャストされますが、ハードウェアインターフェイスは、明示的なハードウェアブロードキャストアドレスか、このインターフェイスの個別のハードウェアアドレスのどちらかを持つパケットだけを選択します。これら2つのアドレスのどちらも持たないパケットは、インターフェイスによって拒否され、ホストソフトウェアには渡されません。これにより、ホストソフトウェアがパケットを調べて拒否しなければならないという、本来なら無駄になる多大な労力が省かれます。もしインターフェイスハードウェアが、ホストソフトウェアに渡すパケットをプロトコルアドレスによって選択するのであれば、プロトコルアドレスからEthernetアドレスへの変換はまったく必要ないでしょう。各ホストが調べなければならないパケットの数を最小限に抑え、特に不要な検査を減らすことは非常に重要ですが、ハードウェアブロードキャストアドレスの使用は、それが他に類のない利点をもたらす状況に限定すべきです。新しいローカルネットワークを設計するのであれば、アドレス変換の必要性をなくせるかもしれませんが、既存のネットワークという現実の世界では、アドレス変換は非常に重要な目的を果たしています。ブロードキャストハードウェアアドレスのまれな使い方のうち、Ethernet上のほかのホストに処理負荷をまったくかけないものは、ホストが自分のパケットの大部分を交換するために、特定の個別のハードウェアアドレスを使うのに必要な情報を得る場合です。</t>
+      </section>
+      <section anchor="reasoning-behind-address-resolution" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-2.2">
+        <name slugifiedName="name-reasoning-behind-address-resolution">アドレス解決の根拠</name>
+        <t indent="0" pn="section-unnumbered-2.2-1">論理的なホストアドレスから物理的なEthernetアドレスに変換するプロセスはアドレス解決（ADDRESS RESOLUTION）と呼ばれており、容易にインターフェイスでき、同時に移植性も保てる方法についての研究を促してきました。</t>
+        <t indent="0" pn="section-unnumbered-2.2-2">LANインターフェイスコントローラーの製造者が製造時に一意の48ビットアドレスを割り当てるため、Ethernetは物理ケーブル上で48ビットのアドレスを必要とします<xref target="ref-11" format="default" sectionFormat="of" derivedContent="11"/>。もちろん、ネットワーク管理者は、上位レベルで宛先を識別するのにこのアドレスを使うことに煩わされたくありません。むしろ、自分の管理下にあるホストに論理的な名前を割り当て、何らかの下位レベルのプロトコルに解決処理を行わせたいと考えます。これらの論理的なプロトコルアドレスのほとんどは48ビットの長さではなく、48ビットのアドレス空間と何らかの関係があるとも限りません。</t>
+        <t indent="0" pn="section-unnumbered-2.2-3">たとえば、IPアドレスは32ビットのアドレス空間を持つため<xref target="ref-6" format="default" sectionFormat="of" derivedContent="6"/>、&lt;PROTOCOLTYPE,PROTOCOL-ADDRESS&gt;の組と48ビットのEthernetアドレスとの対応を動的に配布する必要が生じます。</t>
+      </section>
+      <section anchor="example-arp-operation" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-2.3">
+        <name slugifiedName="name-example-arp-operation">ARPの動作例</name>
+        <t indent="0" pn="section-unnumbered-2.3-1">ここでは、RFC-826<xref target="ref-5" format="default" sectionFormat="of" derivedContent="5"/>で定義されているARPの動作を振り返ります。ホストXとYが同じEthernetケーブル上に存在するとします。両者は物理的なEthernetアドレスEA(X)とEA(Y)、DoD InternetアドレスIPA(X)とIPA(Y)を持ちます。InternetのEthernetタイプをET(IP)とします。ホストXはアプリケーションを開始し、遅かれ早かれホストYにInternetパケットを送りたくなります。ホストXはYのInternetアドレス、すなわち(IPA(Y))を知っており、IPA(Y)と話したいことを下位レベルに伝えます。下位レベルは続いて、&lt;ET(IP),IPA(Y)&gt;を48ビットのEthernetアドレスに変換するためにARPモジュール（ARM）に問い合わせますが、XはこれまでYと話したことがないので、この情報を変換キャッシュ（TC）に持っていません。そこでInternetパケットを破棄し（またはキューに入れ）、次の内容で新しいアドレス解決パケットを作成します。</t>
+        <table align="center" pn="table-1">
+          <thead>
+            <tr>
+              <th align="left" colspan="1" rowspan="1">パケットフィールド</th>
+              <th align="left" colspan="1" rowspan="1">割り当てる値</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">HRDTYP</td>
+              <td align="left" colspan="1" rowspan="1">ETHERNET</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">PROTYP</td>
+              <td align="left" colspan="1" rowspan="1">ET(IP)</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">HRDLEN</td>
+              <td align="left" colspan="1" rowspan="1">length (EA(X))</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">PROTLEN</td>
+              <td align="left" colspan="1" rowspan="1">length (IPA(X))</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">ARPOPC</td>
+              <td align="left" colspan="1" rowspan="1">REQUEST</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">SOURCE HWR</td>
+              <td align="left" colspan="1" rowspan="1">EA(X)</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">SOURCE PROT</td>
+              <td align="left" colspan="1" rowspan="1">IPA(X)</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">TARGET HWR</td>
+              <td align="left" colspan="1" rowspan="1">不明</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">TARGET PROT</td>
+              <td align="left" colspan="1" rowspan="1">IPA(Y)</td>
+            </tr>
+          </tbody>
+        </table>
+        <t indent="0" pn="section-unnumbered-2.3-3">次に、このパケットを接続ケーブル上のすべてのホストにブロードキャストします。ホストYはこのパケットを受け取り、ハードウェアタイプ（Ethernet）を理解できること、示されたプロトコル（Internet）を話すこと、そしてパケットが自分宛て、つまりTARGET PROTOCOL ADDRESS = IPA(Y)であることを判断します。Yは、既存のエントリーを置き換えて、&lt;ET(IP),IPA(X)がEA(X)に変換されるという情報を登録します。次に、これがARREQパケットであることを知るので、フィールドを入れ替え、新しい送信者EthernetアドレスフィールドSOURCE HARDWARE ADDRESSにEA(Y)を、TARGET HARDWARE ADDRESSとしてEA(X)を、TARGET PROTOCOL ADDRESSとしてIPA(X)を、SOURCE PROTOCOL ADDRESSとしてIPA(Y)を置き、オペコードをREPLYに設定します。そしてパケットは、直接ルーティングのアドレス情報とともにEA(X)に送られます。こうして、YはXへの送り方を知りましたが、XはまだEA(Y)を知りません。XはYからARREPパケットを受け取ると、そのアドレス情報を変換キャッシュに入れ（ET(IP),IPA(Y)&gt;--&gt;EA(Y)）、それがREPLYであることに気付いて、パケットを破棄します（つまり、動的パケットバッファーを解放します）。しかし、元のInternetモジュールのパケットがキューに入れられていたなら、それにアクセスして、変換キャッシュから完全なアドレス情報を与えることができたでしょう。あるいは、それが破棄されていたなら、上位レベルは次の試行で成功し、Internetパケットはただちに送信されたでしょう。</t>
+      </section>
+      <section anchor="obtaining-greater-networking-range" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-2.4">
+        <name slugifiedName="name-obtaining-greater-networking-range">より広いネットワーク範囲の獲得</name>
+        <t indent="0" pn="section-unnumbered-2.4-1">大規模なマルチユーザーネットワークを、より小さく管理しやすいネットワークに分割することで得られる利点はたくさんあります。そうした利点には、データセキュリティー、ネットワーク全体の信頼性、性能の向上があり、最も明白なものとして、より広いネットワーク範囲は言うまでもありません。一部のネットワーク技術では、電気的な制限のため、ケーブル長が一定の範囲を超えないよう規定されていることがあります。ブリッジを設置することで、この制限は実質的になくなります。重要な考慮事項は、ブリッジによって生じる遅延が、各LAN／サブネットで動作しているプロトコルのタイムアウトに与える影響です。範囲の拡大から最大限の利益を得るには、タイムアウトの上限を注意深く分析しなければならないでしょう。Ethernetの場合、次のシステムパラメーターが存在します<xref target="ref-11" format="default" sectionFormat="of" derivedContent="11"/>、<xref target="ref-12" format="default" sectionFormat="of" derivedContent="12"/>。</t>
+        <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-unnumbered-2.4-2">
+          <li pn="section-unnumbered-2.4-2.1">バスの帯域幅は10Mbit/sです</li>
+          <li pn="section-unnumbered-2.4-2.2">ノード間の最大ケーブル長は1500 mです</li>
+          <li pn="section-unnumbered-2.4-2.3">ポイントツーポイントリンクの最大ケーブル長は1000 mです</li>
+          <li pn="section-unnumbered-2.4-2.4">2つのノード間のリピーターの最大数は2です</li>
+          <li pn="section-unnumbered-2.4-2.5">最悪の場合のエンドツーエンドのバス伝搬遅延は22.5 usです</li>
+          <li pn="section-unnumbered-2.4-2.6">衝突後のジャム時間は32bitです</li>
+          <li pn="section-unnumbered-2.4-2.7">最小フレーム間時間は9.6 usです</li>
+          <li pn="section-unnumbered-2.4-2.8">スロットサイズは512 bit = 51.2 usです</li>
+        </ul>
+        <t indent="0" pn="section-unnumbered-2.4-3">サブネット化する決定が下されたら、その結果できたサブLANは、それらを結ぶブリッジを入れ、サブネットの集まりを1つのネットワークのように見せるプロトコルを提供することで接続できます。ブリッジが「リピーター」機能を提供するという基本的な考え方は、この用途では十分ではないでしょう。さらに、ブリッジは、目標ホストのプロトコルアドレスに基づいてリモートネットワーク宛てのパケットを選択できるように、さらなる「知能」を持たなければならないでしょう。それにより、受け入れられないパケットを不必要に転送するのを防ぎます。この手順が守られなければ、リモートネットワークのチャネル帯域幅はパケットであふれ、ローカルの有効なトラフィックがバックオフし、それぞれのネットワークの効率が急速に低下するでしょう。</t>
+        <t indent="0" pn="section-unnumbered-2.4-4">ブリッジの動作にとって根本的な問題の1つは、特定のホストがどのLANにインターフェイスしているかをブリッジがどのように発見するかです。システム内にLANが2つしかなければ、それぞれがブリッジで専用のキャッシュを持ち、特定のインターフェイスでパケットを受信したときに、送信元ホストのアドレスパラメーターをそれぞれのLANのキャッシュに登録します。しかし、マルチLAN環境を考えると、手順はより複雑になります。</t>
+        <figure align="left" suppress-title="false" pn="figure-1">
+          <name slugifiedName="name-a-multi-lan-topology">マルチLANトポロジー</name>
+          <artwork name="" type="" align="left" alt="" pn="section-unnumbered-2.4-5.1"><![CDATA[
+___
+ |
+ |-----h3
+ |                                            E4
+ |-----hq                            |-----------------------|
+ |                _                             |        |
+ |-----hx        | | B1                         |        |
+ |---------------| |                            |        |
+ |-----h1        |_|                            |        |
+ |                |     h19                     |        |      ______
+ |                |    |                       | |        -----|______|  B4
+ |                |    |                       | | B3              |
+ |-----he       |-------------------| E2       |_|                 |
+ |                    |                         |                  |
+ |-----h5             |                         |                  |
+ |                    |                         |                  |
+ |                   ---                ---     |                  |
+---                  | |                 |-------                  |
+E1                   | | B2              |                         |
+                     | |-----------------|                         |
+                     ---                 |                         |
+                                         |          |---------------------
+                                        ---                              |
+                                         E3                              |
+                                                                         |
+]]></artwork>
+        </figure>
+        <t indent="0" pn="section-unnumbered-2.4-6">通常の構成では、B3またはB4がE4でパケットを受信するたびに、両者ともE4インターフェイスのキャッシュを更新します。加えて、E4に到着するパケットのうち、E1、E2、E3から来たものと、実際にE4で発生したものとをB4が区別できるようにする方法を提供しなければなりません。これは、パケットを送信元がリモートかローカルかで分類し、それに応じて処理できるようにするためです。最も明白な解決策は、各ブリッジが代理（AGENT）として動作し、リモートネットワークにカスケードするパケットを元の送信元アドレスのままカスケードするのではなく、そのパケットの送信元として自分のアドレスを差し込むことです。ブリッジは起動時に、ローカルに接続されたすべてのホスト／デバイスに対して、それぞれのローカルネットワークのプロトコルアドレスを返すよう求めるブロードキャストリクエストを発行できます。その後この情報を受信したら、ブリッジは各インターフェイスのキャッシュを更新でき、そうすれば今後の操作を行うための基盤を持つことになります。</t>
+        <t indent="0" pn="section-unnumbered-2.4-7">この自動的な手順の代わりに、ブリッジソフトウェアへの手作業による介入を許可し、ネットワーク管理者がそれを起動して、各LANインターフェイスに接続されたホストのアドレスを入力できるようにする方法もあります。</t>
+        <t indent="0" pn="section-unnumbered-2.4-8">では、ブリッジが起動時にLANアドレスの初期状態を得る手段を提供したとして、ブリッジは、ローカルに接続されたシステムへの新しいホストの到着と、リモートの送信元から送られて隣接するブリッジによってカスケードされた送信とを、どのように区別するのでしょうか？この問題を解決するために、現在2つのアプローチ、すなわち明示的サブネットと透過的サブネットが検討されています<xref target="ref-4" format="default" sectionFormat="of" derivedContent="4"/>、<xref target="ref-7" format="default" sectionFormat="of" derivedContent="7"/>、<xref target="ref-9" format="default" sectionFormat="of" derivedContent="9"/>、<xref target="ref-14" format="default" sectionFormat="of" derivedContent="14"/>。</t>
+        <t indent="0" pn="section-unnumbered-2.4-9">明示的サブネットのアプローチでは、システム内でのホストの位置が重要です。プロトコルスイートにおけるホストのアドレスは、ホストがどのサブネットにインターフェイスしているかを反映します。したがって、プロトコルのアドレス空間は&lt;network,subnet,host&gt;という3レベルの階層に分割されます。インターネット内では、5つのアドレス区分、つまりクラスA、B、C、D、Eが運用されています<xref target="ref-10" format="default" sectionFormat="of" derivedContent="10"/>。クラスDとEは、マルチキャスティンググループの管理に使われるアドレス指定技術に関するもので、ここでは議論しません。このような構造では、各インターフェイスにアドレスマスクを用意して、受信したパケットの送信元アドレスフィールドを調べ、このLANのアドレスマスクと比較できます。そうすることで、実際に検証される要素はサブネットアドレスです。マスク操作が成功すれば、送信元はこのLAN上に存在するはずであり、そうでなければリモートにあるはずです。</t>
+        <t indent="0" pn="section-unnumbered-2.4-10">透過的方式では、新たに起動したホストが最初に「話す」とき、そのホストは（おそらくBOOTSTRAP<xref target="ref-1" format="default" sectionFormat="of" derivedContent="1"/>、RARP<xref target="ref-2" format="default" sectionFormat="of" derivedContent="2"/>、ARP<xref target="ref-5" format="default" sectionFormat="of" derivedContent="5"/>を使って）アドレス情報を探しています。したがって、ブリッジはこれらのそれぞれのリクエストを検出し、アドレスパラメーターに対して操作を行える立場にあります。透過的サブネット化における現在のアプローチでは、そうしたリクエストがブリッジによって隣接するLANにカスケードされる前に、そのブリッジが自分のインターフェイスのアドレスパラメーターを送信元アドレスフィールドに入れ、代理（AGENT）として動作します。したがって、このブリッジは、リモートのブリッジアドレスから到着するパケットか、ローカルのパケットのどちらかを「見る」ことになります。ホストが最初に起動したときに行うRARP／ARPの動作により、ネットワーク上で受信した上位レベルのパケットのうち、ブリッジアドレスを持たず、そのLANのキャッシュにマッピングもないものは、リモートからのものとみなすことができます。</t>
+        <t indent="0" pn="section-unnumbered-2.4-11">現在、もともとPostelが記述した透過的サブネットの提案<xref target="ref-7" format="default" sectionFormat="of" derivedContent="7"/>に向かう動きがあります。これは主に、異なるベンダーによる互換性のない実装という実際上の問題と、明示的方式のアドレス空間がシステムの変化への適応性に課す制約（クラスCのアドレスは明示的方式には十分な柔軟性がありません）によるものです。また、この論文の著者は、ブリッジが採用している代理の手法には、動的な環境においてその動作に悪影響を及ぼす欠点がありうると考えています。たとえば、ブリッジ自体が移設されたりクラッシュしたりする場合や、ブリッジにおける「Agent For Who」キャッシュの管理においてです。ループ解決や障害後の自己安定化（SelfStabilization）が対処すべきブリッジの問題である以上、それらの満足のいく解決は、代理の手法をなくすことによって後押しされるだろうと強く感じています<xref target="ref-13" format="default" sectionFormat="of" derivedContent="13"/>。</t>
+      </section>
+      <section anchor="bridge-operations" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-2.5">
+        <name slugifiedName="name-bridge-operations">ブリッジの動作</name>
+        <t indent="0" pn="section-unnumbered-2.5-1">図1を参照して、処理中のある段階で[E1H3]が[E2H19]と通信したいとします。[E1H3]は自分の変換キャッシュから[E2H19]のInternetアドレスを知りますが、[E2H19]がまったく異なるサブネット上に存在するという知識は必要としません。[E1H3]はパケットを送信するためにInternetモジュールを呼び出します。詳しく述べたように、変換を得ようとして、ARMに制御を渡す通常の手順が行われます。[E1H3]と[E2H19]がこれまでに話したことがないとすると、[E1H3]のARMは最初の試みではアドレスを解決できません。</t>
+        <t indent="0" pn="section-unnumbered-2.5-2">このような場合、ARREQパケットが組み立てられ、ネットワーク[E1]上のすべてのホストにブロードキャストされます。パケットはケーブルを伝わり、最終的に（B1）のブリッジアドレス解決モジュール（BARM）に拾われ、BARMはそのリクエストに介入すべきかどうかを判断します。目標がリモートであると判断された場合（つまり、ローカルキャッシュに一致するものがない場合）、BARMはグローバル変換キャッシュ（GTC）を調べて、&lt;protocol,[E2H19]&gt;のエントリーがあるかどうかを判断します。ブリッジでマッピングが得られれば、ブロードキャストのREQUESTパケットをリモートネットワーク[E2]にカスケードする必要はありません。したがって、GTCのエントリーは最新のアドレス情報を反映していると仮定されます。こうして一致するものが得られたら、元のARREQパケットのバッファーを必要に応じて改変し、ブリッジのハードウェアインターフェイスIFE1を介して[E1H3]に直接返します。</t>
+        <t indent="0" pn="section-unnumbered-2.5-3">一方、ブリッジのGTCに[E2H19]の情報がなければ、BARMは次の手順を実行しなければならないでしょう。</t>
+        <ol spacing="normal" type="1" indent="adaptive" start="1" pn="section-unnumbered-2.5-4">
+          <li pn="section-unnumbered-2.5-4.1">[E1H3]からの現在のARREQを破棄します。</li>
+          <li pn="section-unnumbered-2.5-4.2">ブリッジの送信元アドレスを使って自身のARREQを作成し、元の[E1H3]のARREQパケットからtarget_internet_addrをコピーします。</li>
+          <li pn="section-unnumbered-2.5-4.3">ネットワークインターフェイスIFE2を介してネットワークE2上でARREQをブロードキャストし、REPLYを待つタイムアウトに入ります。</li>
+        </ol>
+        <t indent="0" pn="section-unnumbered-2.5-5">このタイムアウト期間が満了した場合、BARMの制御のもとで何回かの再試行が許されます。あるいは、タイムアウト間隔内にREPLYを受信したら、BARMはGTCを更新します。次に[E1H3]のARMが別のARREQを送信しようとしますが、今度はBARMのGTCでマッピングが得られ、適切なREPLYが返されます。</t>
+        <t indent="0" pn="section-unnumbered-2.5-6">第1部では、アドレス解決の振る舞いについての現在の技術水準を説明しました。第2部では、検討をさらに進めて、EthernetのマルチLANシステムにおいてホストがリブートするというより深刻な問題と、そのような変化がARPキャッシュやルーティングテーブルに保持された状態情報の完全性に与える影響を扱います。</t>
+      </section>
+    </section>
+    <section anchor="part-2" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-3">
+      <name slugifiedName="name-part-2">第2部</name>
+      <section anchor="the-capture-of-reboots" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-3.1">
+        <name slugifiedName="name-the-capture-of-reboots">リブートの捕捉</name>
+        <t indent="0" pn="section-unnumbered-3.1-1">アドレス解決パケットはブロードキャストされるため、透過的ブリッジを含め、接続ケーブル上のすべてのホストがそれを受け取り、それが何であるかを判断します。図1を参照すると、E1上のホストが同じ物理的なether上の仲間のホストと通信したい場合も十分ありえます。したがって、Hxが同じether上のHwと話したいが、これまでに話したことがなければ、Hxは通常の方法でアドレス解決パケットをブロードキャストします。ブリッジもまた、通り過ぎるパケットを「見る」ので、そうするのを防ぐ何らかの方法がない限り、上で説明したように動作します。問題がローカルで解決されるのであれば、ブリッジがARMを呼び出して処理時間を浪費する意味はありません。</t>
+        <t indent="0" pn="section-unnumbered-3.1-2">ところが、H1がH5と通信したい場合もありえます。ただし、H5がこれまで誰とも話したことがない（つまり「休止」していた）場合、H1はARREQを発行します。H5は以前の会話からローカルアドレスキャッシュに登録されていないので、ブリッジはH5がローカルであることを知りません。すべてのネットワーク／サブネットにARREQをブロードキャストするのを避けるために、この問題を回避する1つの方法は、ブリッジの起動時にローカルキャッシュの内容を設定しておくことです。そうすれば、ブリッジは介入しないことをすでに知っていることになります。したがって、（2つのネットワークを持つ）ブリッジが、特定のIP宛先アドレスがインターフェイス1のローカルキャッシュにないことに気付いた場合、GTCを調べてマッピングをスキャンしなければならないでしょう。インターフェイス2でマッピングが得られなければ、次の2つの可能性のどちらかがあります。</t>
+        <ol spacing="normal" type="1" indent="adaptive" start="1" pn="section-unnumbered-3.1-3">
+          <li pn="section-unnumbered-3.1-3.1">目標ホストはローカルに存在しません</li>
+          <li pn="section-unnumbered-3.1-3.2">キャッシュが壊れています（このような事態は無視できるほどまれなはずです！）</li>
+        </ol>
+        <t indent="0" pn="section-unnumbered-3.1-4">各変換キャッシュが、ネットワークの自身の領域に関する最新のアドレス情報を持っていると仮定すると、この例では、ブリッジがGTCでマッピングを得られなければ、ホストはE1とE2から見てリモートに存在するはずだと思われます。</t>
+        <t indent="0" pn="section-unnumbered-3.1-5">このような結論は、ホストがある特定のハードウェアインターフェイスから抜かれて別のハードウェアインターフェイスに差し込まれる場合や、ホストのユーザーの変更によって論理名が別のインターフェイスに再割り当てされる場合を無視しています。これらの事象はどちらも、E2上でアクセスされていたホストに起こりえます。それはリブート（REBOOT）が起きたことを意味するでしょう。</t>
+        <t indent="0" pn="section-unnumbered-3.1-6">これらの可能性を見越すと、ローカルキャッシュは不可欠です。通常の動作では、ブリッジは、あるネットワークから受信して別のネットワーク宛てのIPパケットを処理して転送します。ブリッジはARREQを受け取ると、まずGTCでマッピングを探してから、元のARREQを破棄して自身のARREQをリモートネットワークに送信します。いずれにせよ、ブリッジは、目標アドレスがローカルかリモートかを判断できるように、受信インターフェイスのローカルキャッシュのエントリーを常に調べます。ブリッジは、最初にローカルキャッシュをスキャンするとき、送信元IPアドレスをキーとしてスキャンします。マッピングが得られなければ、次に同じキーでGTCをスキャンします。そこでマッピングが得られた場合、ブリッジは、以前に削除されたか破損していた送信元IPをローカルキャッシュに挿入するだけです。</t>
+        <t indent="0" pn="section-unnumbered-3.1-7">しかし、送信元IPがそれぞれのローカルキャッシュに存在する場合は、GTCの対応するエントリーを調べて、送信元Ethernetアドレスの妥当性も検証すべきです。そこで&lt;protocol,source_prot_addr&gt;をキーとしてGTCのスキャンが行われます。マッピングが得られたら、対応する&lt;et_addr&gt;をパケットヘッダー内の送信元Ethernetアドレスと照合すべきです。アドレスが一致しなければ、ハードウェアリブート状態（つまり、EthernetのIDの変化）を発見したことになります。一方、&lt;protocol,source_prot_addr&gt;によるGTCのスキャンでマッピングが得られなかった場合、ブリッジはパケットヘッダー内の現在のEthernetアドレスでGTCをスキャンします。これでマッピングが得られたら、プロトコルリブート状態（つまり、論理IDの変化）が検出されたことになります。</t>
+        <t indent="0" pn="section-unnumbered-3.1-8">次のセクションでは、これらの形の「リブート」が意味することについて議論します。</t>
+      </section>
+      <section anchor="reboot-scenario" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-3.2">
+        <name slugifiedName="name-reboot-scenario">リブートのシナリオ</name>
+        <t indent="0" pn="section-unnumbered-3.2-1">通常の動作では、パケットは、完全なInternetパケット、ブロードキャストされるARREQ、直接送られるARREPのいずれかとして、何事もなく各サブネットを通過します。各サブネットに接続されたブリッジは、接続されたインターフェイスを通過するすべてのパケットを「聞き」、「見る」ことになります。各インターフェイスにローカルキャッシュが存在するので、ブリッジは介入するかどうかを判断できます。一般的な状況では、Catenet上の各ホストは、観測したすべてのパケットについての&lt;protocol,source_prot_addr,source_et_addr&gt;のエントリーを含む変換キャッシュを持っています。これらのエントリーの大部分は、ブロードキャストされたARREQパケットの処理と、REPLYパケットの受信によるものでしょう。前述のとおり、ブリッジは各サブネットインターフェイスに付随して、プロトコルアドレスのエントリーを含むキャッシュを持っています。</t>
+        <t indent="0" pn="section-unnumbered-3.2-2">ブリッジのグローバル変換キャッシュ（GTC）の中には、認識された有効なホストに関するすべての&lt;protocol,source_prot_addr,source_hrd_addr&gt;の3つ組のエントリーがあります。図1に示したようなCatenetをつないだばかりだと仮定すると、電源投入時には、どのステーションも近隣についての知識を持っていません。ブリッジが透過的であり続けるのであれば、各ホストの変換キャッシュは完全に空です。存在するアドレス情報は、ブリッジのローカルキャッシュに格納されたプロトコルアドレスだけです。</t>
+        <t indent="0" pn="section-unnumbered-3.2-3">その後、ホストはアプリケーションを実行し始め、互いに通信しようとします。最初のARREQがそれぞれのサブネット上でブロードキャストされ、サブネットへのブリッジのインターフェイスを含むすべてのホストがそれを受け取り、その詳細を格納します。たとえば、HxがHqに対するARREQを発行した場合、その必要がないので（Hqでリブートが起きていなければ）、ブリッジは介入しません。しかし、HxがHzと話したい場合、B1は、それぞれのARREQ内の目標IPがIFE1のローカルキャッシュに存在しないと判断するので、Hwの&lt;protocol,target_prot_addr&gt;をキーとしてGTCを調べます。</t>
+        <t indent="0" pn="section-unnumbered-3.2-4">任意のパケットの送信元ではタイムアウトのメカニズムが動作していると仮定します。加えて、ブリッジは、異なる送信元からのARREQが同じ目標に対してカスケードされるのを防ぐために、現在探索中のホストの「探索リスト」に目標アドレスを入れてもよいでしょう。このような条件のもとでは、Hxは元のARREQを再発行するかもしれませんが、ブリッジが送信したARREQにホストHwが応答するまで無視されます。</t>
+      </section>
+      <section anchor="normal-running-state" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-3.3">
+        <name slugifiedName="name-normal-running-state">通常の稼働状態</name>
+        <t indent="0" pn="section-unnumbered-3.3-1">いくつかのARPが発行されたとすると、IPパケットは完全なアドレス情報を持ってCatenetを通過し始めます。ここでも、ブリッジはすべてのパケットを「見る」ことになります。状況をもう一歩進めて、Catenetをまたいでいくつかの会話が行われたと仮定すると、関係するホストの変換キャッシュには、会話を行った相手のホストの&lt;protocol,target_prot_addr,target_hrd_addr&gt;の3つ組に関するエントリーがあることになります。ブリッジもまた、自身がカスケードしたパケットについての詳細をGTCに持っています。</t>
+        <t indent="0" pn="section-unnumbered-3.3-2">ホストが移設された場合、そのホストが物理的に移動するときに自身の変換キャッシュを消去するとすれば、そのホストから開始されたコネクションは引き続き動作します。しかし、その後Catenet上のほかのホストからそのホストに対して開始されたコネクションは、そのホストについての古い変換を破棄すべきだと知る特段の理由がありません。理想的には、48ビットのEthernetアドレスは一意で永久に固定されているはずです。</t>
+      </section>
+      <section anchor="recognition-of-these-reboot-conditions" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-3.4">
+        <name slugifiedName="name-recognition-of-these-reboot-conditions">これらのリブート状態の認識</name>
+        <t indent="0" pn="section-unnumbered-3.4-1">図1を参照して、何らかの理由で&lt;E1He&gt;のハードウェアインターフェイスに障害が発生したとします。その結果、新たに取得したハードウェアアドレスを持つ新しいインターフェイスが取り付けられます。&lt;E1He&gt;の電源が入ると、その変換キャッシュの以前の内容は消去されており、ローカルのホストアドレスもリモートのホストアドレスも覚えていません。そのため、&lt;E1He&gt;は必要とするホストに対してARREQを発行し始めます。&lt;E1He&gt;が最初のARREQを送信するときは、それを「HELLO PACKET」と呼ぶこともできるでしょう。サブネット上の全員がそのパケットを受け取り、関連する情報を各自の変換キャッシュに格納できるからです。ホスト内では、古い&lt;protocol,source_prot_addr&gt;の組でマッピングが見つかり、パケットヘッダーの現在の&lt;et_addr&gt;が、変換キャッシュに登録されている内容を置き換えます。</t>
+        <t indent="0" pn="section-unnumbered-3.4-2">この時点で、エントリーを持つ各ホストがハードウェアリブートの状況を認識し、それぞれブロードキャストのリブートパケットでサブネットに知らせるのは簡単でしょう。しかし、そのような手順を許すと、ブロードキャスト媒体上で極めて非効率になり、長期的に得られるかもしれない性能の向上を大きく上回る悪影響があるでしょう。いずれにせよ、ARREQがブロードキャストされるという事実からすれば、サブネット上のすべてのステーションがリブートを認識します。考慮すべき重要な点は、そのようなリブートが、リモートから開始されるその後の会話に与える影響です。冗長な送信が、リブートした目標へ向かう途中のホストの処理時間を占有する前に、それを阻止できるでしょうか？これらの困難をどのように解決するかは、Catenet構成で得られる性能のレベルにとって決定的に重要です。ホストがシステムにリブートを知らせるのは最適ではないので、それはブリッジに任されます。ブリッジは、パケットを受信するたびに、それがIPであれARPであれ、パケットヘッダー内の送信元アドレスパラメーターを調べ、それらと自身のキャッシュのエントリーとの間の不一致を検出しようとします。3つの異なる可能性、すなわち48ビットのハードウェアアドレスだけの違い、プロトコルアドレスの違い、そして2つともまったく新しいアドレスである場合があります。不一致が発見されたら、適切な情報を含む「REBOOT」パケットが構築されてすべてのリモートインターフェイスに発行され、ブリッジはGTCを、汎用ホストはARPキャッシュを更新できるようになります。</t>
+        <t indent="0" pn="section-unnumbered-3.4-3">リブートパケットの構造は図2に示すとおりです。</t>
+        <figure align="left" suppress-title="false" pn="figure-2">
+          <name slugifiedName="name-reboot-packet">リブートパケット</name>
+          <artwork name="" type="" align="left" alt="" pn="section-unnumbered-3.4-4.1"><![CDATA[
+ 0                   1                   2                   3
+ 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+| P A C K E T     O P C O D E   |REB OPC|      S O U R C E      |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|        H A R D W A R E            A D D R E S S               |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|       S O U R C E   P R O T O C O L     A D D R E S S         |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|     M U L T I C A S T   T A R G E T    H A R D W A R E        |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|    A D D R E S S      |   M U L T I C A S T     T A R G E T   |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|   P R O T O C O L     |
++-+-+-+-+-+-+-+-+-+-+-+-+
+
+       ---------> NEXT FOLLOWS A VARIANT FIELD ON REBOOT  OPCODE
+
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|  O L D         S O U R C E        H A R D W A R E             |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|  A D D R E S S        |
++-+-+-+-+-+-+-+-+-+-+-+-+
+
+ OR
+
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|  O L D     S O U R C E    P R O T O C O L      A D D R E S S  |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+]]></artwork>
+        </figure>
+        <t indent="0" pn="section-unnumbered-3.4-5">次の定義が適用されます。</t>
+        <table align="center" pn="table-2">
+          <thead>
+            <tr>
+              <th align="left" colspan="1" rowspan="1">パケットフィールド</th>
+              <th align="left" colspan="1" rowspan="1">値</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">OPCODE</td>
+              <td align="left" colspan="1" rowspan="1">REBOOT</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">REBOOT OPCODE</td>
+              <td align="left" colspan="1" rowspan="1">HARDWARE</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">REBOOT OPCODE</td>
+              <td align="left" colspan="1" rowspan="1">PROTOCOL</td>
+            </tr>
+          </tbody>
+        </table>
+        <t indent="0" pn="section-unnumbered-3.4-7">すると、形式は次のようになります。</t>
+        <ul bare="false" empty="true" indent="3" spacing="normal" pn="section-unnumbered-3.4-8">
+          <li pn="section-unnumbered-3.4-8.1">宛先を表す48ビットのブロードキャストEthernetアドレス</li>
+          <li pn="section-unnumbered-3.4-8.2">送信元ブリッジの48ビットのEthernetアドレス</li>
+          <li pn="section-unnumbered-3.4-8.3">16ビットのプロトコルタイプ = PACKET OPCODE - REBOOT</li>
+        </ul>
+        <t indent="0" pn="section-unnumbered-3.4-9">完全性とエラーチェックのために、Ethernetとプロトコルのアドレス空間におけるアドレスの長さを指定するフィールドを持つと有利かもしれません。したがって、リブートパケットの構造は次のものを含みます。</t>
+        <table align="center" pn="table-3">
+          <thead>
+            <tr>
+              <th align="left" colspan="1" rowspan="1">フィールド</th>
+              <th align="left" colspan="1" rowspan="1">フィールドサイズ</th>
+              <th align="left" colspan="1" rowspan="1">説明</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">HRDLEN</td>
+              <td align="left" colspan="1" rowspan="1">4ビット</td>
+              <td align="left" colspan="1" rowspan="1">Ethernetアドレスのバイト長</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">PROTLEN</td>
+              <td align="left" colspan="1" rowspan="1">4ビット</td>
+              <td align="left" colspan="1" rowspan="1">プロトコルアドレスのバイト長</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">SOURCE PROTOCOL ADDRESS</td>
+              <td align="left" colspan="1" rowspan="1">32ビット</td>
+              <td align="left" colspan="1" rowspan="1">ホストの現在のプロトコルアドレス</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">TARGET PROTOCOL ADDRESS</td>
+              <td align="left" colspan="1" rowspan="1">32ビット</td>
+              <td align="left" colspan="1" rowspan="1">ブロードキャストの目標プロトコルアドレス</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">REBOOT OPCODE</td>
+              <td align="left" colspan="1" rowspan="1">4ビット</td>
+              <td align="left" colspan="1" rowspan="1">PROTOCOLかHARDWAREのどちらか</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">PROTOCOLの場合</td>
+              <td align="left" colspan="1" rowspan="1">32ビット</td>
+              <td align="left" colspan="1" rowspan="1">古いプロトコルアドレス</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">それ以外の場合はHARDWARE</td>
+              <td align="left" colspan="1" rowspan="1">48ビット</td>
+              <td align="left" colspan="1" rowspan="1">古いハードウェアアドレス</td>
+            </tr>
+          </tbody>
+        </table>
+        <t indent="0" pn="section-unnumbered-3.4-11">示したように、REBOOT-OPCODEに応じて、構造は48ビットの古いハードウェアアドレスか32ビットの古いプロトコルアドレスのどちらかで続きます。可変のパケット構造を選んだのは、パケットのサイズを、それぞれの状況で本当に必要なフィールドだけに切り詰めるためです。このリブートパケットの構造から、そのようなパケットを生成するプロセスを考えることができます。ブリッジのアルゴリズムがリブートを検出したら、関連するアドレス情報を含むリブートパケットの構造を作成し、続いてそれを、リモートのサブネットにアクセスするインターフェイスでマルチキャストすべきです。どのインターフェイスがローカルで、どれがリモートかという判断は、パケットを受信するたびに自動的に解決できます。このパケット転送に関しては、ブリッジの受信インターフェイスがローカルになり、ほかのすべてはリモートとしてタグ付けされます。</t>
+        <t indent="0" pn="section-unnumbered-3.4-12">こうして、リブートから見てリモートのサブネット上にあるホストは、ブリッジがその状況を検出するとただちに知らされます。図1に示したCatenet構成では、これにより、各ホストがパケットを受信するたびに、その中の変換キャッシュが更新されることになります。たとえば、&lt;E4Hw&gt;がハードウェアに関してリブートした場合、B3がこの出来事を検出します。サブネットE1、E2、E3がこの出来事に気付く理由はありません。通常の動作では、B3は&lt;E4Hw&gt;から発行された最初のARREQからリブートを認識します。このリブート検出機能により、B3はE1、E2、E3上のホストに知らせる立場になります。そこでB3は、E3とのインターフェイスを介してリブートパケットを作成して発行できます。B3がそれを受け取ると、自身のキャッシュを更新し、続いてパケットをE2にカスケードし、そこからB1を介してE1に渡されます。</t>
+      </section>
+      <section anchor="arguments-for-reboot-packets" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-3.5">
+        <name slugifiedName="name-arguments-for-reboot-packets">リブートパケットを支持する論拠</name>
+        <t indent="0" pn="section-unnumbered-3.5-1">リブートパケットを導入することで、Catenetシステム内で達成可能な帯域幅が向上すると想定されます。正しく機能している構成では、「死んだ」ホストにアドレスを指定するという問題はもはや存在しなくなります。変換キャッシュは、利用可能な最新のアドレス情報を手元に持つことになり、それは運用中のルーティング戦略の性能の向上にも役立つはずです。「死んだ」ホスト宛てのパケットを何重にも冗長に処理することは避けられます。これを、リブートパケットを1回マルチキャストすることに伴う処理と比べると、システムに提示される長期的なトラフィックに関しては、後者が最も経済的に実行可能であると予想されます。</t>
+      </section>
+    </section>
+    <section anchor="conclusion" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-4">
+      <name slugifiedName="name-conclusion">結論</name>
+      <t indent="0" pn="section-unnumbered-4-1">インターネットのネットワークでは、リブートがますます一般的になっているようです。多くのサイトではパーソナルコンピューター（PC）を端末として使っており、セッションを終える典型的な方法は電源を切ることです！この種のマシンでマルチタスクのオペレーティングシステムの人気が高まるにつれて、特にPCがディスクレスであったり、何らかの分散ファイルシステムに参加していたりする場合には、問題が起こりやすくなります。Ethernetを使う通信ネットワークにおける正しいアドレス指定の重要性を考えると、ここで説明したリブートのメカニズムは、変換キャッシュに格納されうるプロトコル／ネットワークアドレスのマッピングの正確さと妥当性を向上させるのに役立つと期待されます。この点で、シミュレーションによって、無効なトラフィックの量が減少し、ホスト、ブリッジ、サーバーのいずれにも利益があることが示されると期待されます。同様に、ルーティングポリシーの是認も期待され、冗長な／古くなったパケットが阻止されるので、Catenet全体で利用可能なチャネル帯域幅の効率的な利用も向上すると期待されます。こうして、「有効な」パケットに対するCatenetのスループットが実質的に向上し、したがってエンドユーザーに提供されるサービスのレベルが高まります。</t>
+      <t indent="0" pn="section-unnumbered-4-2">提案した方式がブリッジ／ゲートウェイにおけるパケット処理コードの変更を伴うことは明らかです。覚えておくべき点は、より大規模で複雑なEthernetのマルチLANシステムがますます好意的に受け入れられていることです。最近、Ethernetの伝送媒体として余っている電話ケーブルを利用するようになったことは、設置コストの削減につながるほかなく、それによって大規模な企業ビルなどでEthernetがより魅力的なものになります。ホストアドレスの再割り当ての確率は、接続される物理システムの数、（理由が何であれ）コンポーネントの故障率、リソースの移設、そして従業員の規模と離職率（つまり、ある部屋から別の部屋へ移動する人々）に比例して増加すると考えるのが妥当です。現在、この方式のもとで結果として生じるトラフィックパターンを分析するためのシミュレーション実験を開発しており、この方式の採用が必須となるしきい値を明らかにしたいと考えています。</t>
+      <t indent="0" pn="section-unnumbered-4-3">加えて、著者は現在、この問題の範囲を広げて、ブリッジ自体のリブートや移設も扱おうとしています。これにはループ解決、負荷分散、重複パケットの抑制といった現象が関わります。その結果として、スパニングツリーアルゴリズムに従うものよりも「軽量」な自己安定化（Self-Stabilizationg）ブリッジプロトコルが生まれると想定しています。</t>
+      <t indent="0" pn="section-unnumbered-4-4">著者は、このRFCに対するフィードバック／コメントをいただけるとありがたく思います。私のネットワークアドレスはCBAD13%UCVAX.ULSTER.AC.UK@CUNYVM.CUNY.EDUです。</t>
+    </section>
+    <section anchor="acknowledgements" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-5">
+      <name slugifiedName="name-acknowledgements">謝辞</name>
+      <t indent="0" pn="section-unnumbered-5-1">著者は、Computing Science DepartmentのPiotr Bielkowitz氏（指導教員）からいただいた助力とコメント、そしてこの論文の最初の草稿を「Pagemaker」で丹念に準備してくれたRaymond Robinson氏が費やした時間に感謝します。Information SystemsのM. W. A. Smith博士にも、その支援に感謝します。最後に、この研究はDepartment of Education for Northern Irelandからの助成金の支援を受けており、著者はこれに深く感謝しています。</t>
+    </section>
+  </middle>
+  <back>
+    <references anchor="references" pn="section-unnumbered-6">
+      <name slugifiedName="name-references">参考文献</name>
+      <reference anchor="ref-1" quoteTitle="true" derivedAnchor="1">
+        <front>
+          <title>Bootstrap Protocol</title>
+          <author fullname="Bill Croft" initials="B." surname="Croft"/>
+          <author fullname="John Gilmore" initials="J." surname="Gilmore"/>
+          <date year="1985" month="September"/>
+        </front>
+        <seriesInfo name="RFC" value="951"/>
+        <refcontent>Stanford University</refcontent>
+      </reference>
+      <reference anchor="ref-2" quoteTitle="true" derivedAnchor="2">
+        <front>
+          <title>A Reverse Address Resolution Protocol</title>
+          <author fullname="Finlayson" surname="Finlayson"/>
+          <author fullname="Mann" surname="Mann"/>
+          <author fullname="Mogul" surname="Mogul"/>
+          <author fullname="Theimer" surname="Theimer"/>
+          <date year="1984" month="June"/>
+        </front>
+        <seriesInfo name="RFC" value="903"/>
+        <refcontent>Computer Science Dept, Stanford University</refcontent>
+      </reference>
+      <reference anchor="ref-3" quoteTitle="true" derivedAnchor="3">
+        <front>
+          <title>ARP Information Communique</title>
+          <author fullname="Alan Lorimer" initials="A." surname="Lorimer"/>
+          <author fullname="Jim Reid" initials="J." surname="Reid"/>
+          <date year="1987"/>
+        </front>
+        <refcontent>Computer Science Dept, Strathclyde University</refcontent>
+      </reference>
+      <reference anchor="ref-4" quoteTitle="true" derivedAnchor="4">
+        <front>
+          <title>Internet Subnets</title>
+          <author fullname="Jeffrey Mogul" initials="J." surname="Mogul"/>
+          <date year="1984" month="October"/>
+        </front>
+        <seriesInfo name="RFC" value="917"/>
+        <refcontent>Computer Science Dept, Stanford University</refcontent>
+      </reference>
+      <reference anchor="ref-5" quoteTitle="true" derivedAnchor="5">
+        <front>
+          <title>An Ethernet Address Resolution Protocol</title>
+          <author fullname="David Plummer" initials="D." surname="Plummer"/>
+          <date year="1982" month="November"/>
+        </front>
+        <seriesInfo name="RFC" value="826"/>
+        <refcontent>MIT</refcontent>
+      </reference>
+      <reference anchor="ref-6" quoteTitle="true" derivedAnchor="6">
+        <front>
+          <title>DARPA Internet Program Protocol Specification</title>
+          <author fullname="Jon Postel" initials="J." surname="Postel"/>
+          <date year="1981" month="September"/>
+        </front>
+        <seriesInfo name="RFC" value="791"/>
+        <refcontent>USC/Information Sciences Institute</refcontent>
+      </reference>
+      <reference anchor="ref-7" quoteTitle="true" derivedAnchor="7">
+        <front>
+          <title>Multi-LAN Address Resolution</title>
+          <author fullname="Jon Postel" initials="J." surname="Postel"/>
+          <date year="1984" month="October"/>
+        </front>
+        <seriesInfo name="RFC" value="925"/>
+        <refcontent>USC/Information Sciences Institute</refcontent>
+      </reference>
+      <reference anchor="ref-8" quoteTitle="true" derivedAnchor="8">
+        <front>
+          <title>The ARPA Internet Protocol</title>
+          <author fullname="Jon Postel" initials="J." surname="Postel"/>
+          <author fullname="Carl Sunshine" initials="C." surname="Sunshine"/>
+          <author fullname="Danny Cohen" initials="D." surname="Cohen"/>
+          <date year="1981"/>
+        </front>
+        <refcontent>Computer Networks, no. 5, pp. 261-271</refcontent>
+      </reference>
+      <reference anchor="ref-9" quoteTitle="true" derivedAnchor="9">
+        <front>
+          <title>Internet Standard Subnetting Procedure</title>
+          <author fullname="Jon Postel" initials="J." surname="Postel"/>
+          <author fullname="Jeff Mogul" initials="J." surname="Mogul"/>
+          <date year="1985" month="August"/>
+        </front>
+        <seriesInfo name="RFC" value="950"/>
+        <refcontent>USC/Information Sciences Institute and Stanford University</refcontent>
+      </reference>
+      <reference anchor="ref-10" quoteTitle="true" derivedAnchor="10">
+        <front>
+          <title>Assigned Numbers</title>
+          <author fullname="Joyce Reynolds" initials="J." surname="Reynolds"/>
+          <author fullname="Jon Postel" initials="J." surname="Postel"/>
+          <date year="1987" month="May"/>
+        </front>
+        <seriesInfo name="RFC" value="1010"/>
+        <refcontent>USC/Information Sciences Institute</refcontent>
+      </reference>
+      <reference anchor="ref-11" quoteTitle="true" derivedAnchor="11">
+        <front>
+          <title>The Ethernet: a local area network, data link layer and physical layer specification</title>
+          <author/>
+        </front>
+        <refcontent>Version 1.0 DEC, Intel and Xerox Corporations, USA 30 September 1980)</refcontent>
+      </reference>
+      <reference anchor="ref-12" quoteTitle="true" derivedAnchor="12">
+        <front>
+          <title>Simulation model of an Ethernet</title>
+          <author fullname="H.D. Hughes" initials="H.D." surname="Hughes"/>
+          <author fullname="L. Li" initials="L." surname="Li"/>
+          <date year="1982" month="December"/>
+        </front>
+        <refcontent>Computer Performance, Vol 3, no. 4</refcontent>
+      </reference>
+      <reference anchor="ref-13" quoteTitle="true" derivedAnchor="13">
+        <front>
+          <title>Address Resolution For An Intelligent Filtering Bridge Running On A Subnetted Ethernet System</title>
+          <author fullname="Gerald P. Parr" initials="G.P." surname="Parr"/>
+        </front>
+        <refcontent>ACM SIGCOMM Computer Communication Review, (July/August 1987), vol. 17, no. 3</refcontent>
+      </reference>
+      <reference anchor="ref-14" quoteTitle="true" derivedAnchor="14">
+        <front>
+          <title>Using ARP to Implement Transparent Subnet Gateways</title>
+          <author fullname="Smoot Carl-Mitchell" initials="S." surname="Carl-Mitchell"/>
+          <author fullname="John S. Quarterman" initials="J.S." surname="Quarterman"/>
+          <date year="1987" month="October"/>
+        </front>
+        <seriesInfo name="RFC" value="1027"/>
+        <refcontent>Texas Internet Consulting</refcontent>
+      </reference>
+    </references>
+  </back>
+</rfc>

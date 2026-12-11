@@ -1,0 +1,646 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" number="1071" symRefs="true" tocDepth="3" tocInclude="true" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc1071" rel="alternate"/>
+  <front>
+    <title>インターネットチェックサムの計算</title>
+    <seriesInfo name="RFC" value="1071" stream="IETF"/>
+    <author fullname="R. Braden" initials="R." surname="Braden">
+      <organization showOnFrontPage="true">ISI</organization>
+      <address/>
+    </author>
+    <author fullname="D. Borman" initials="D." surname="Borman">
+      <organization showOnFrontPage="true">Cray Research</organization>
+      <address/>
+    </author>
+    <author fullname="C. Partridge" initials="C." surname="Partridge">
+      <organization showOnFrontPage="true">BBN Laboratories</organization>
+      <address/>
+    </author>
+    <date year="1988" month="September"/>
+    <abstract pn="section-abstract">
+    </abstract>
+    <boilerplate>
+      <section anchor="status-of-memo" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.1">
+        <name slugifiedName="name-status-of-this-memo">このメモのステータス</name>
+        <t indent="0" pn="section-boilerplate.1.1">このメモは、インターネットチェックサムを効率よく計算するための手法とアルゴリズムをまとめたものです。これは標準ではなく、有用な実装手法を集めたものです。このメモの配布は無制限です。</t>
+      </section>
+    </boilerplate>
+  </front>
+  <middle>
+    <section anchor="introduction" numbered="true" removeInRFC="false" toc="include" pn="section-1">
+      <name slugifiedName="name-introduction">はじめに</name>
+      <t indent="0" pn="section-1-1">このメモでは、標準のインターネットプロトコルであるIP、UDP、TCPで使われるインターネットチェックサムを効率よく計算する方法について論じます。</t>
+      <t indent="0" pn="section-1-2">チェックサムを効率よく実装することは、良好な性能を得るうえで非常に重要です。実装技術の進歩によってプロトコル処理のほかの部分が効率化されるにつれて、チェックサムの計算は、たとえばTCPの性能を制限する要因の1つになります。通常は、マシンに依存したあらゆる技巧を駆使して、チェックサムのルーチンを注意深く手作りするのが適切です。TCPのデータ1バイトあたり1マイクロ秒のほんの一部でも、全体としては大幅なCPU時間の節約になりえます。</t>
+      <t indent="0" pn="section-1-3">概要を述べると、インターネットチェックサムのアルゴリズムは非常に単純です。</t>
+      <ol spacing="normal" type="(%d)" indent="adaptive" start="1" pn="section-1-4">
+        <li pn="section-1-4.1">チェックサムを計算する対象の隣り合ったオクテットを組にして16ビットの整数を作り、これらの16ビット整数の1の補数和を求めます。</li>
+        <li pn="section-1-4.2">チェックサムを生成するには、チェックサムフィールド自体をクリアし、対象のオクテットについて16ビットの1の補数和を計算し、この和の1の補数をチェックサムフィールドに格納します。</li>
+        <li pn="section-1-4.3">チェックサムを検査するには、チェックサムフィールドを含む同じオクテットの集合について1の補数和を計算します。結果がすべて1のビット（1の補数演算での-0）であれば、検査は成功です。</li>
+      </ol>
+      <t indent="0" pn="section-1-5">オクテットの並びA, B, C, D, ... , Y, Zについてチェックサムを計算するとします。aとbをバイトとして、16ビット整数a*256+bを[a,b]と表記すると、これらのバイトの16ビットの1の補数和は次のいずれかで与えられます。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-1-6"><![CDATA[
+[A,B] +' [C,D] +' ... +' [Y,Z]              [1]
+]]></artwork>
+      <artwork name="" type="" align="left" alt="" pn="section-1-7"><![CDATA[
+[A,B] +' [C,D] +' ... +' [Z,0]              [2]
+]]></artwork>
+      <t indent="0" pn="section-1-8">ここで+'は1の補数加算を表します。これらの場合はそれぞれ、バイト数が偶数の場合と奇数の場合に対応します。</t>
+      <t indent="0" pn="section-1-9">2の補数のマシンでは、1の補数和は「循環桁上げ（end around carry）」によって計算しなければなりません。つまり、最上位ビットからのあふれを最下位ビットに加えます。下の例を参照してください。</t>
+      <t indent="0" pn="section-1-10">セクション2では、このチェックサムの計算を高速化するのに利用できる性質を調べます。セクション3には、最も重要な実装手法の数値例をいくつか示します。最後にセクション4には、一般的なさまざまな種類のCPU向けの具体的なアルゴリズムの例を示します。このセクションにアルゴリズムを提供してくれたVan JacobsonとCharley Klineに感謝します。</t>
+      <t indent="0" pn="section-1-11">インターネットチェックサムの性質は、もともとBill PlummerによってIEN-45「Checksum Function Design」で論じられました。IEN-45はあまり広く入手できないので、このRFCに拡張付録として収録します。</t>
+    </section>
+    <section anchor="calculating-the-checksum" numbered="true" removeInRFC="false" toc="include" pn="section-2">
+      <name slugifiedName="name-calculating-the-checksum">チェックサムの計算</name>
+      <t indent="0" pn="section-2-1">この単純なチェックサムには、これから論じるように、計算を高速化するのに利用できるすばらしい数学的性質がいくつもあります。</t>
+      <dl newline="true" spacing="normal" pn="section-2-2">
+        <dt pn="section-2-2.1">(A)可換性と結合性</dt>
+        <dd pn="section-2-2.2">
+          <t indent="0" pn="section-2-2.2.1">バイトの偶数/奇数の割り当てを守る限り、和はどの順序で計算してもよく、また任意にグループに分割できます。</t>
+          <t indent="0" pn="section-2-2.2.2">たとえば、和[1]は次のように分割できます。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-2-2.2.3"><![CDATA[
+( [A,B] +' [C,D] +' ... +' [J,0] )
+
+       +' ( [0,K] +' ... +' [Y,Z] )               [3]
+]]></artwork>
+        </dd>
+        <dt pn="section-2-2.3">(B)バイトオーダーからの独立性</dt>
+        <dd pn="section-2-2.4">
+          <t indent="0" pn="section-2-2.4.1">16ビット整数の和は、どちらのバイトオーダーでも計算できます。したがって、バイトを入れ替えた次の和を計算すると、</t>
+          <artwork name="" type="" align="left" alt="" pn="section-2-2.4.2"><![CDATA[
+[B,A] +' [D,C] +' ... +' [Z,Y]                   [4]
+]]></artwork>
+          <t indent="0" pn="section-2-2.4.3">結果は[1]と同じになります。ただし、和のバイトは入れ替わっています！これがなぜかを理解するには、どちらの順序でも桁上がりが同じであることに注目してください。ビット15からビット0へ、そしてビット7からビット8への桁上がりです。言い換えると、一貫してバイトを入れ替えることは、単に和の中のビットを回転させるだけで、ビットの内部的な順序には影響しません。</t>
+          <t indent="0" pn="section-2-2.4.4">したがって、和は、基盤となるハードウェアのバイトオーダー（「ビッグエンディアン」か「リトルエンディアン」か）にかかわらず、まったく同じ方法で計算できます。たとえば、ネットワーク（「ビッグエンディアン」）順でメモリーに格納されたデータを合計する「リトルエンディアン」のマシンを考えます。各16ビットワードを取り出すとバイトが入れ替わり、結果として和[4]が得られます。しかし、その結果をメモリーに書き戻すと、和はネットワークバイトオーダーに戻ります。</t>
+          <t indent="0" pn="section-2-2.4.5">バイトの入れ替えは、境界の整列の問題を扱うために明示的に使うこともできます。たとえば、[3]の2番目のグループは、その起点が奇数か偶数かを気にせずに、次のように計算できます。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-2-2.4.6"><![CDATA[
+[K,L] +' ... +' [Z,0]
+]]></artwork>
+          <t indent="0" pn="section-2-2.4.7">ただし、これは、この和のバイトを入れ替えてから1番目のグループに加える場合です。下の例を参照してください。</t>
+        </dd>
+        <dt pn="section-2-2.5">(C)並列加算</dt>
+        <dd pn="section-2-2.6">
+          <t indent="0" pn="section-2-2.6.1">ワードサイズが16ビットの倍数であるマシンでは、さらに効率的な実装を作ることができます。加算は結合的なので、整数をメッセージ内に現れる順序で合計する必要はありません。その代わりに、より大きなワードサイズを利用して「並列に」加算できます。</t>
+          <t indent="0" pn="section-2-2.6.2">チェックサムを並列に計算するには、マシン本来のワードサイズを使ってメッセージの1の補数加算を行うだけです。たとえば、32ビットのマシンでは、[A,B,C,D]+'...のように一度に4バイトずつ加算できます。和を計算し終えたら、16ビットの区分どうしを加算して長い和を16ビットに「折りたたみ」ます。16ビットの加算のたびに新たな循環桁上げが生じることがあり、それも加えなければなりません。</t>
+          <t indent="0" pn="section-2-2.6.3">さらに、ここでもバイトオーダーは問題になりません。代わりに32ビットワードを[D,C,B,A]+'...や[B,A,D,C]+'...のように合計し、そのあとで最終的な16ビットの和のバイトを必要に応じて入れ替えてもかまいません。下の例を参照してください。偶数番目のデータバイトをすべて和の一方のバイトに集め、奇数番目のデータバイトをすべて和のもう一方のバイトに集める置換であれば、どれでも許されます。</t>
+        </dd>
+      </dl>
+      <t indent="0" pn="section-2-3">チェックサムの計算を高速化するのに利用できるコーディング手法はほかにもあります。</t>
+      <dl newline="true" spacing="normal" pn="section-2-4">
+        <dt pn="section-2-4.1">(1)桁上がりの遅延</dt>
+        <dd pn="section-2-4.2">
+          <t indent="0" pn="section-2-4.2.1">マシンによっては、循環桁上げの加算を主な加算ループが終わるまで遅らせたほうが効率がよいことがあります。</t>
+          <t indent="0" pn="section-2-4.2.2">1つの方法は、16ビットワードを32ビットのアキュムレーターで合計することです。そうすると、あふれは上位16ビットにたまります。この方法では通常、桁上がりを検出する命令を使わずに済みますが、32ビットの区分を加算する場合の2倍の回数の加算が必要になります。どちらが速いかは、ハードウェアアーキテクチャーの詳細によります。</t>
+        </dd>
+        <dt pn="section-2-4.3">(2)ループの展開</dt>
+        <dd pn="section-2-4.4">
+          <t indent="0" pn="section-2-4.4.1">ループのオーバーヘッドを減らすために、内側の加算ループを「展開」して、1回のループの周回の中で一連の加算命令を繰り返すと役立つことがよくあります。この手法は、プログラムのロジックをかなり複雑にすることがあるものの、大幅な節約になることがよくあります。</t>
+        </dd>
+        <dt pn="section-2-4.5">(3)データのコピーとの組み合わせ</dt>
+        <dd pn="section-2-4.6">
+          <t indent="0" pn="section-2-4.6.1">チェックサムの計算と同様に、データをあるメモリー位置から別の位置にコピーするのにも、バイトあたりのオーバーヘッドがかかります。どちらの場合も、ボトルネックは本質的にメモリーバス、つまりデータをどれだけ速く取り出せるかです。一部のマシン（特に比較的低速で単純なマイクロコンピューター）では、メモリー間のコピーとチェックサムの計算を組み合わせ、両方のためにデータを一度だけ取り出すようにすることで、オーバーヘッドを大幅に減らすことができます。</t>
+        </dd>
+        <dt pn="section-2-4.7">(4)差分更新</dt>
+        <dd pn="section-2-4.8">
+          <t indent="0" pn="section-2-4.8.1">最後に、ヘッダーフィールドが1つ更新されたときに、チェックサム全体の再計算を避けられることがあります。最もよく知られた例は、ゲートウェイがIPヘッダーのTTLフィールドを変更する場合ですが、ほかにも例があります（たとえば、ソースルートを更新する場合）。これらの場合には、メッセージやデータグラムを走査せずにチェックサムを更新できます。</t>
+          <t indent="0" pn="section-2-4.8.2">チェックサムを更新するには、変更された16ビット整数の差分を加えるだけです。これがうまくいく理由を理解するには、すべての16ビット整数には加法の逆元があり、加算は結合的であることに注目してください。このことから、元の値m、新しい値m'、古いチェックサムCが与えられたとき、新しいチェックサムC'は次のようになります。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-2-4.8.3"><![CDATA[
+C' = C + (-m) + m' = C + (m' - m)
+]]></artwork>
+        </dd>
+      </dl>
+    </section>
+    <section anchor="numerical-examples" numbered="true" removeInRFC="false" toc="include" pn="section-3">
+      <name slugifiedName="name-numerical-examples">数値例</name>
+      <t indent="0" pn="section-3-1">ここでは、2の補数のマシンで単純な1の補数和を計算する具体的な例を示します。これらの例では、同じ和を、1バイトずつ、通常の順序と入れ替えた順序の16ビットワードずつ、そして3通りの異なる順序で一度に32ビットずつ計算しています。数値はすべて16進数です。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-3-2"><![CDATA[
+          Byte-by-byte    "Normal"  Swapped
+                            Order    Order
+
+Byte 0/1:    00   01        0001      0100
+Byte 2/3:    f2   03        f203      03f2
+Byte 4/5:    f4   f5        f4f5      f5f4
+Byte 6/7:    f6   f7        f6f7      f7f6
+            ---  ---       -----     -----
+Sum1:       2dc  1f0       2ddf0     1f2dc
+
+             dc   f0        ddf0      f2dc
+Carrys:       1    2           2         1
+             --   --        ----      ----
+Sum2:        dd   f2        ddf2      f2dd
+
+Final Swap:  dd   f2        ddf2      ddf2
+]]></artwork>
+      <artwork name="" type="" align="left" alt="" pn="section-3-3"><![CDATA[
+Byte 0/1/2/3:  0001f203     010003f2       03f20100
+Byte 4/5/6/7:  f4f5f6f7     f5f4f7f6       f7f6f5f4
+               --------     --------       --------
+Sum1:         0f4f7e8fa    0f6f4fbe8      0fbe8f6f4
+
+Carries:              0            0              0
+
+Top half:          f4f7         f6f4           fbe8
+Bottom half:       e8fa         fbe8           f6f4
+                  -----        -----          -----
+Sum2:             1ddf1        1f2dc          1f2dc
+
+                   ddf1         f2dc           f2dc
+Carrys:               1            1              1
+                   ----         ----           ----
+Sum3:              ddf2         f2dd           f2dd
+
+Final Swap:        ddf2         ddf2           ddf2
+]]></artwork>
+      <t indent="0" pn="section-3-4">最後に、和を2つのグループに分け、2番目のグループが奇数の境界から始まる例を示します。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-3-5"><![CDATA[
+           Byte-by-byte    Normal
+                            Order
+
+Byte 0/1:    00   01        0001
+Byte 2/ :    f2  (00)       f200
+            ---  ---       -----
+Sum1:        f2   01        f201
+
+Byte 4/5:    03   f4        03f4
+Byte 6/7:    f5   f6        f5f6
+Byte 8/:     f7  (00)       f700
+            ---  ---       -----
+Sum2:                      1f0ea
+
+Sum2:                       f0ea
+Carry:                         1
+                           -----
+Sum3:                       f0eb
+
+Sum1:                       f201
+Sum3 byte swapped:          ebf0
+                           -----
+Sum4:                      1ddf1
+
+Sum4:                       ddf1
+Carry:                         1
+                           -----
+Sum5:                       ddf2
+]]></artwork>
+    </section>
+    <section anchor="implementation-examples" numbered="true" removeInRFC="false" toc="include" pn="section-4">
+      <name slugifiedName="name-implementation-examples">実装例</name>
+      <t indent="0" pn="section-4-1">このセクションでは、さまざまなCPUで効率的であることがわかっているインターネットチェックサムの実装アルゴリズムの例を示します。いずれの場合も、環境に関するコード（たとえば、サブルーチンの連係）や特殊な場合のためのコードは含めず、アルゴリズムの中核部分を示します。</t>
+      <section anchor="c" numbered="true" removeInRFC="false" toc="include" pn="section-4.1">
+        <name slugifiedName="name-c">&quot;C&quot;</name>
+        <t indent="0" pn="section-4.1-1">次の「C」のコードのアルゴリズムは、32ビットのアキュムレーターで一度に16ビットずつ合計する内側のループでチェックサムを計算します。</t>
+        <sourcecode type="c" markers="false" pn="section-4.1-2"><![CDATA[
+in 6
+    {
+        /* 位置"addr"から始まる"count"バイトの
+         *         インターネットチェックサムを計算する
+         */
+    register long sum = 0;
+
+     while( count > 1 )  {
+        /*  ここが内側のループ */
+            sum += * (unsigned short) addr++;
+            count -= 2;
+    }
+
+        /*  残りのバイトがあれば加える */
+    if( count > 0 )
+            sum += * (unsigned char *) addr;
+
+        /*  32ビットの和を16ビットに折りたたむ */
+    while (sum>>16)
+        sum = (sum & 0xffff) + (sum >> 16);
+
+    checksum = ~sum;
+}
+]]></sourcecode>
+      </section>
+      <section anchor="motorola-68020" numbered="true" removeInRFC="false" toc="include" pn="section-4.2">
+        <name slugifiedName="name-motorola-68020">Motorola 68020</name>
+        <t indent="0" pn="section-4.2-1">次のアルゴリズムは、Motorola 68020チップ用のアセンブラー言語で書かれています。このアルゴリズムは一度に32ビットずつ合計し、ループを16回分展開しています。わかりやすくするために、長さが4の倍数でない場合に最後のフルワードを加えるロジックは省略しました。結果はレジスターd0に残ります。</t>
+        <t indent="0" pn="section-4.2-2">クロック20MHzで、このルーチンはランダムなデータを合計して134 usec/kBと測定されました。このアルゴリズムはVan Jacobsonが開発しました。</t>
+        <sourcecode type="" markers="false" pn="section-4.2-3"><![CDATA[
+    movl    d1,d2
+    lsrl    #6,d1       | count/64 = ループの周回数
+    andl    #0x3c,d2    | 次にチャンクの端数を求める
+    negl    d2
+    andb    #0xf,cc     | X（拡張キャリーフラグ）をクリアする
+
+    jmp     pc@(2$-.-2:b,d2)  | ループの中へジャンプする
+
+1$:     | 内側のループの開始...
+
+    movl    a0@+,d2     |  32ビットワードを取り出す
+    addxl   d2,d0       |    ワード + 直前の桁上がりを加算する
+    movl    a0@+,d2     |  32ビットワードを取り出す
+    addxl   d2,d0       |    ワード + 直前の桁上がりを加算する
+
+        | ... さらに14回の繰り返し
+2$:
+    dbra    d1,1$   | (注意: dbraはXに影響しない)
+
+    movl    d0,d1   | 32ビットの和を16ビットに折りたたむ
+    swap    d1      | (注意: swapはXに影響しない)
+    addxw   d1,d0
+    jcc     3$
+    addw    #1,d0
+3$:
+    andl    #0xffff,d0
+]]></sourcecode>
+      </section>
+      <section anchor="cray" numbered="true" removeInRFC="false" toc="include" pn="section-4.3">
+        <name slugifiedName="name-cray">Cray</name>
+        <t indent="0" pn="section-4.3-1">Cray CPU用のアセンブラー言語による次の例は、Charley Klineが提供したものです。この例は、チェックサムの計算をベクトル演算として実装し、32ビットを基本の加算単位として一度に最大512バイトを合計します。わかりやすくするために、この例では短いブロックに関する多くの詳細を省略しています。</t>
+        <t indent="0" pn="section-4.3-2">レジスターA1は、チェックサムを計算するメモリーの512バイトのブロックのアドレスを保持します。まず、データの2つのコピーを2つのベクトルレジスターにロードします。一方は右に32ビットだけベクトルシフトし、もう一方は32ビットのマスクとベクトルANDを取ります。次に、2つのベクトルを加算します。これらの演算はすべてチェインするので、1クロックサイクルごとに1つの結果が得られます。次に、各要素をスカラーレジスターに加算するループで、結果のベクトルを1つにまとめます。最後に、循環桁上げを行い、結果を16ビットに折りたたみます。</t>
+        <sourcecode type="" markers="false" pn="section-4.3-3"><![CDATA[
+      EBM
+      A0      A1
+      VL      64            全長のベクトルを使う
+      S1      <32           右から32ビットのマスクを作る
+      A2      32
+      V1      ,A0,1            パケットをV1にロードする
+      V2      S1&V1            右側の32ビットをV2に作る
+      V3      V1>A2            左側の32ビットをV3に作る
+      V1      V2+V3            2つを加算する
+      A2      63            スカラーにまとめる準備をする
+      S1      0
+      S4      <16           右から16ビットのマスクを作る
+      A4      16
+CK$LOOP S2    V1,A2
+      A2      A2-1
+      A0      A2
+      S1      S1+S2
+      JAN     CK$LOOP
+      S2      S1&S4           右側の16ビットをS2に作る
+      S1      S1>A4           左側の16ビットをS1に作る
+      S1      S1+S2
+      S2      S1&S4           右側の16ビットをS2に作る
+      S1      S1>A4           左側の16ビットをS1に作る
+      S1      S1+S2
+      S1      #S1            1の補数を取る
+      CMR            この時点でS1にチェックサムが入っている
+]]></sourcecode>
+      </section>
+      <section anchor="ibm-370" numbered="true" removeInRFC="false" toc="include" pn="section-4.4">
+        <name slugifiedName="name-ibm-370">IBM 370</name>
+        <t indent="0" pn="section-4.4-1">IBM 370 CPU用のアセンブラー言語による次の例は、データを一度に4バイトずつ合計します。わかりやすくするために、長さが4の倍数でない場合に最後のフルワードを加えるロジックと、必要に応じてバイトを反転するロジックは省略しました。結果はレジスターRCARRYに残ります。</t>
+        <t indent="0" pn="section-4.4-2">このコードは、すべてのビットが1のデータを合計したとき、IBM 3090 CPUで27 usec/KBと計時されました。手間をかけて加数をワード境界にそろえれば（先頭と末尾の両方で特殊な場合の処理が必要になり、奇数バイトから始まることを補うために必要に応じてバイトの入れ替えも必要になります）、この時間は24.3 usec/KBに短縮されます。</t>
+        <sourcecode type="" markers="false" pn="section-4.4-3"><![CDATA[
+*      レジスターRADDRとRCOUNTには、チェックサムを計算する
+*              ブロックのアドレスと長さが入っている
+*
+*      (RCARRY, RSUM)は偶数/奇数のレジスター対でなければならない
+*      (RCOUNT, RMOD)は偶数/奇数のレジスター対でなければならない
+*
+CHECKSUM  SR    RSUM,RSUM       作業用レジスターをクリアする
+          SR    RCARRY,RCARRY
+          LA    RONE,1          定数1を設定する
+*
+          SRDA  RCOUNT,6        Count/64をRCOUNTへ
+          AR    RCOUNT,RONE       +1 = ループの回数
+          SRL   RMOD,26         端数のチャンクのサイズをRMODへ
+          AR    RADDR,R3        ループの途中へのジャンプを
+          S     RADDR,=F(64)      補うようにaddrを調整する
+          SRL   RMOD,1          (RMOD/4)*2はハーフワードのインデックス
+          LH    RMOD,DOPEVEC9(RMOD) オフセットには魔法のドープベクトルを使い、
+          B     LOOP(RMOD)          ループの中へジャンプする...
+*
+*             内側のループ:
+*
+LOOP      AL    RSUM,0(,RADDR)   フルワードを論理加算する
+          BC    12,*+6             桁上がりがなければ分岐する
+          AR    RCARRY,RONE        循環桁上げの1を加える
+          AL    RSUM,4(,RADDR)   フルワードを論理加算する
+          BC    12,*+6             桁上がりがなければ分岐する
+          AR    RCARRY,RONE        循環桁上げの1を加える
+*
+*                    ... さらに14回の繰り返し ...
+*
+          A     RADDR,=F'64'    アドレスのポインターを増やす
+          BCT   RCOUNT,LOOP     カウントで分岐する
+ *
+ *            桁上がりを和に加え、16ビットに折りたたむ
+ *
+          ALR   RCARRY,RSUM      SUMとCARRYのワードを加算し
+          BC    12,*+6              桁上がりを処理する
+          AR    RCARRY,RONE
+          SRDL  RCARRY,16        32ビットの和を
+          SRL   RSUM,16            16ビットに折りたたむ
+          ALR   RCARRY,RSUM
+          C     RCARRY,=X'0000FFFF' 最後の桁上がりが
+          BNH   DONE                     あれば処理する
+          S     RCARRY,=X'0000FFFF'
+DONE      X     RCARRY,=X'0000FFFF' 1の補数
+]]></sourcecode>
+      </section>
+    </section>
+    <section anchor="tcp-checksum-function-design" numbered="false" removeInRFC="false" toc="include" pn="section-5">
+      <name slugifiedName="name-tcp-checksum-function-design">TCPチェックサム関数の設計</name>
+      <artwork name="" type="" align="left" alt="" pn="section-5-1"><![CDATA[
+IEN 45
+Section 2.4.4.5
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                  TCP Checksum Function Design
+
+
+
+                       William W. Plummer
+
+
+                  Bolt Beranek and Newman, Inc.
+                        50 Moulton Street
+                      Cambridge MA   02138
+
+
+                           5 June 1978
+]]></artwork>
+      <section anchor="ien-introduction" numbered="false" removeInRFC="false" toc="include" pn="section-5.1">
+        <name slugifiedName="name-1-introduction">1.はじめに</name>
+        <t indent="0" pn="section-5.1-1">チェックサムは、伝送中に生じた誤りを検出できるようにパケットに含められます。TCP[<xref target="ref-1" format="none" sectionFormat="of" derivedContent="">1</xref>,<xref target="ref-9" format="none" sectionFormat="of" derivedContent="">9</xref>]のようなインターネットプロトコルでは、パケットがPacket Radio Network<xref target="ref-2" format="default" sectionFormat="of" derivedContent="2"/>やAtlantic Satellite Network<xref target="ref-3" format="default" sectionFormat="of" derivedContent="3"/>のような無線ネットワークを通過しなければならないことがあり、そこではパケットが破損することがあるので、これは特に重要です。インターネットプロトコル（たとえば、リアルタイムの音声伝送のためのもの）は、ある程度の伝送誤りを許容でき、前方誤り訂正の手法や、場合によってはチェックサムをまったく使わないほうがよいこともあります。この論文では、必要とされる信頼性のある配送を再送によって実現する、TCPのようなプロトコルのためのチェックサム関数に焦点を当てます。</t>
+        <t indent="0" pn="section-5.1-2">受信したメッセージでチェックサムが正しく見えても、そのメッセージにはまだ検出されていない誤りが含まれている可能性があります。その確率は2**(-C)で抑えられます。ここでCはチェックサムのビット数です。誤りは、伝送誤りだけでなく、ハードウェア（およびソフトウェア）の誤動作からも生じます。ハードウェアに起因する誤りは通常、よく知られたいくつかの形で現れるので、チェックサム関数の設計ではこれを考慮に入れることが望まれます。理想的には、「一般的なハードウェア障害」の種類の誤りは1つも見逃されないことです。</t>
+        <t indent="0" pn="section-5.1-3">現在のチェックサム関数がうまく扱える障害の例として、ネットワークインターフェイス（またはI/Oバス、メモリーチャネルなど）でビットを拾ってしまう場合があります。これにより、チェックサムは必ず不正になります。現在の関数が不十分である例として、ネットワークインターフェイスで制御信号が機能しなくなり、インターフェイスが実際のデータの代わりにゼロを格納する場合を考えます。これらの「すべてゼロ」のメッセージは、有効なチェックサムを持つように見えます。ARPANETインターフェイス<xref target="ref-4" format="default" sectionFormat="of" derivedContent="4"/>の「There's Your Bit」線上のノイズは、余分に入力されたビットによってチェックサムがデータと同じように乱される（つまり、シフトされる）可能性があるので、検出されないかもしれません。</t>
+        <t indent="0" pn="section-5.1-4">検出されない誤りを含むメッセージがときどき上位のプロトコル層に渡されることはありますが、それらはその層では意味をなさない可能性が高いです。TCPの場合、そのようなメッセージのほとんどは無視されますが、中にはコネクションの中断を引き起こすものもありえます。壊れたデータは、それ自体がチェックサムの方式を持つかもしれない、TCPより上のプロトコル層の問題とみなすこともできます。</t>
+        <t indent="0" pn="section-5.1-5">この論文は、TCPやその他のいくつかのインターネットプロトコルのための新しいチェックサム関数を設計する最初のステップです。現在の関数のいくつかの有用な性質を明らかにします。可能であれば、これらの性質は新しい関数でも保持されるべきです。もっともらしいチェックサムの方式をいくつか調べます。そのうち、検討に値するほど単純だと思われるのは「積符号（product code）」だけです。</t>
+      </section>
+      <section anchor="the-current-tcp-checksum-function" numbered="false" removeInRFC="false" toc="include" pn="section-5.2">
+        <name slugifiedName="name-2-the-current-tcp-checksum-function">2.現在のTCPチェックサム関数</name>
+        <t indent="0" pn="section-5.2-1">現在の関数は、PDP-11のような16ビットマシン向けですが、ほかのマシン（たとえば、PDP-10）でも容易に計算できます。パケットは16ビットバイトの列とみなされ、チェックサム関数はそれらのバイトの1の補数和（循環桁上げ付きの加算）です。TCPヘッダーのチェックサムフィールドに格納されるのは、この和の1の補数です。チェックサムの値を計算する前に、送信者はパケットのチェックサムフィールドにゼロを置きます。パケットの受信者が計算したチェックサムの値がゼロであれば、そのパケットは有効であるとみなされます。これは、チェックサムフィールドの「負の」数が、パケットの残りの部分の寄与をちょうど打ち消すことによるものです。</t>
+        <t indent="0" pn="section-5.2-2">与えられたパケットに対して実際にチェックサム関数を評価することの難しさを無視すれば、上で述べたチェックサムの使い方は非常に単純ですが、これはチェックサムの演算子（1の補数加算。以下では「+」と表します）にいくつかの性質を仮定しています。</t>
+        <dl newline="false" spacing="normal" indent="8" pn="section-5.2-3">
+          <dt pn="section-5.2-3.1">(P1)</dt>
+          <dd pn="section-5.2-3.2">+は可換です。したがって、16ビットバイトを「加算」する順序は重要ではありません。</dd>
+          <dt pn="section-5.2-3.3">(P2)</dt>
+          <dd pn="section-5.2-3.4">+には少なくとも1つの単位元があります（現在の関数には+0と-0の2つがあります）。これにより、送信者は値を計算する前にパケットのチェックサムフィールドにゼロを置くことで、チェックサム関数を計算できます。</dd>
+          <dt pn="section-5.2-3.5">(P3)</dt>
+          <dd pn="section-5.2-3.6">+には逆元があります。したがって、受信者はチェックサム関数を評価し、ゼロを期待できます。</dd>
+          <dt pn="section-5.2-3.7">(P4)</dt>
+          <dd pn="section-5.2-3.8">+は結合的です。これにより、チェックサムフィールドをパケット内のどこにでも置くことができ、16ビットバイトを順に走査できます。</dd>
+        </dl>
+        <t indent="0" pn="section-5.2-4">数学的には、16ビットの数の集合上の二項演算「+」のこれらの性質は、アーベル群<xref target="ref-5" format="default" sectionFormat="of" derivedContent="5"/>を成します。もちろん、アーベル群は数多くありますが、そのすべてがチェックサムの演算子として使うのに満足できるわけではありません。（PDP-11の命令セットですぐに使える別の演算子で、これらの性質をすべて備えたものに排他的論理和がありますが、XORはほかの理由で満足できません。）</t>
+        <t indent="0" pn="section-5.2-5">厳密ではありませんが、将来のどのようなチェックサム方式でも保持されなければならないもう1つの性質は次のとおりです。</t>
+        <dl newline="false" spacing="normal" indent="8" pn="section-5.2-6">
+          <dt pn="section-5.2-6.1">(P5)</dt>
+          <dd pn="section-5.2-6.2">+は、さまざまなマシンで、限られた記憶容量で高速に計算できます。</dd>
+        </dl>
+        <t indent="0" pn="section-5.2-7">現在の関数はこの点で非常に優れています。PDP-11では、内側のループは次のようになります。</t>
+        <sourcecode type="" markers="false" pn="section-5.2-8"><![CDATA[
+LOOP:   ADD (R1)+,R0    ; 次の16ビットバイトを加算する
+        ADC R0          ; 桁上がりを循環させる
+        SOB R2,LOOP     ; パケット全体をループする
+]]></sourcecode>
+        <artwork name="" type="" align="left" alt="" pn="section-5.2-9"><![CDATA[
+( 4 memory cycles per 16-bit byte )
+]]></artwork>
+        <t indent="0" pn="section-5.2-10">PDP-10では、性質P1-4をさらに活用して、1回のループで2つの16ビットバイトを処理します。</t>
+        <sourcecode type="" markers="false" pn="section-5.2-11"><![CDATA[
+LOOP: ILDB THIS,PTR   ; 16ビットバイトを2つ取得する
+      ADD SUM,THIS    ; 現在の和に加算する
+      JUMPGE SUM,CHKSU2  ; 桁上がりが8回未満ならジャンプする
+      LDB THIS,[POINT 20,SUM,19] ; 左の16ビットと桁上がりを取得する
+      ANDI SUM,177777 ; ここでは下位16ビットだけを残す
+      ADD SUM,THIS    ; 桁上がりを折り込む
+CHKSU2: SOJG COUNT,LOOP ; パケット全体をループする
+]]></sourcecode>
+        <artwork name="" type="" align="left" alt="" pn="section-5.2-12"><![CDATA[
+( 3.1 memory cycles per 16-bit byte )
+]]></artwork>
+        <t indent="0" pn="section-5.2-13">上のループの「余分な」命令は、桁上がりを循環させることで、2の補数のADD命令を1の補数の加算に変換するために必要です。1の補数演算は、すべてのビット位置の誤りに等しく敏感なので、2の補数より優れています。2の補数の加算を使うと、最上位ビットのチャネルで偶数個の1が落ちても（または拾われても）、チェックサムの値に影響しません。単純な排他的論理和はよく使われますが、どのビットチャネルでも偶数個の脱落（拾い込み）を許してしまいます。ある種の加算のほうが単純な排他的論理和より好ましいのは、まさにこの性質のためです。PDP-10で使われるRIM10B紙テープ形式<xref target="ref-10" format="default" sectionFormat="of" derivedContent="10"/>は、ローダープログラムのための領域が極めて限られているので、2の補数の加算を使います。</t>
+        <t indent="0" pn="section-5.2-14">現在のチェックサム方式のもう1つの性質は次のとおりです。</t>
+        <dl newline="false" spacing="normal" indent="8" pn="section-5.2-15">
+          <dt pn="section-5.2-15.1">(P6)</dt>
+          <dd pn="section-5.2-15.2">チェックサムをパケットに加えても、情報バイトは変わりません。Peterson<xref target="ref-6" format="default" sectionFormat="of" derivedContent="6"/>はこれを「組織（systematic）」符号と呼んでいます。</dd>
+        </dl>
+        <t indent="0" pn="section-5.2-16">この性質により、ゲートウェイマシンのような中間のコンピューターは、パケットを最初に復号しなくても、フィールド（つまり、インターネット宛先アドレス）に基づいて処理を行えます。誤り訂正に使われる巡回冗長検査（Cyclical Redundancy Check）も組織的ではありません。しかし、CRCのほとんどの用途は訂正よりも誤り検出を重視する傾向にあり、その結果、メッセージを変更せずに送り、CRCの検査ビットを末尾に付加することができます。ARPANETのIMPとVery Distant Host Interface<xref target="ref-4" format="default" sectionFormat="of" derivedContent="4"/>で使われる24ビットのCRCや、800および6250ビット/インチの磁気テープのANSI標準（<xref target="ref-11" format="default" sectionFormat="of" derivedContent="11"/>で説明されています）は、この方式を使っています。</t>
+        <t indent="0" pn="section-5.2-17">上位のプロトコルの動作は、無効かもしれないパケットに対してゲートウェイが行うどのような処理の影響も（設計上）受けないことに注意してください。ゲートウェイが受信パケットのチェックサムを検証することは許されていますが、チェックサムがプロトコル固有の機能である場合、一般にゲートウェイはその方法を知りません。</t>
+        <t indent="0" pn="section-5.2-18">現在のチェックサム方式の最後の性質は、実際にはP1とP4の帰結であり、次のとおりです。</t>
+        <dl newline="false" spacing="normal" indent="8" pn="section-5.2-19">
+          <dt pn="section-5.2-19.1">(P7)</dt>
+          <dd pn="section-5.2-19.2">チェックサムは差分的に変更できます。</dd>
+        </dl>
+        <t indent="0" pn="section-5.2-20">この性質により、中間のゲートウェイは、パケットに情報（たとえば、タイムスタンプ）を追加し、パケットのチェックサムフィールドに適切な変更を「加える」ことができます。チェックサムは完全には再計算されていないので、依然としてエンドツーエンドであることに注意してください。</t>
+      </section>
+      <section anchor="product-codes" numbered="false" removeInRFC="false" toc="include" pn="section-5.3">
+        <name slugifiedName="name-3-product-codes">3.積符号</name>
+        <t indent="0" pn="section-5.3-1">ある種の「積符号（product code）」は、チェックサムの目的に役立つ可能性があります。以下は、TCPの文脈での積符号の簡単な説明です。より一般的な扱いは、Avizienis<xref target="ref-7" format="default" sectionFormat="of" derivedContent="7"/>や、おそらくほかのより新しい研究にあります。</t>
+        <t indent="0" pn="section-5.3-2">この符号化の基本的な概念は、送信するメッセージ（パケット）を、元の送信元メッセージを変換し、いくつかの「検査」ビットを加えることで作るというものです。これを読み取って（場合によっては異なる）変換を適用することで、受信者は元のメッセージを再構成し、それが伝送中に破損したかどうかを判断できます。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-5.3-3"><![CDATA[
+ Mo              Ms              Mr
+
+-----           -----           -----
+| A |  code     | 7 |   decode  | A |
+| B |    ==>    | 1 |     ==>   | B |
+| C |           | 4 |           | C |
+-----           |...|           -----
+                | 2 | check     plus "valid" flag
+                ----- info
+
+Original        Sent            Reconstructed
+]]></artwork>
+        <t indent="0" pn="section-5.3-4">積符号では、変換はMs = K * Moです。つまり、送信されるメッセージは、単に元のメッセージMoとよく知られた何らかの定数Kの積です。復号するには、受信したMsをKで割ります。MrをMoと同じものとみなせるのであれば、商としてMrが、余りとして0が得られます。</t>
+        <t indent="0" pn="section-5.3-5">最初の問題は、「検査係数（check factor）」であるKに「良い」値を選ぶことです。Kは、メッセージを表現するために選んだ基数と互いに素でなければなりません。（例：Kを誤って8に選んだ2進のメッセージ。この場合、MsはMoの末尾に3つのゼロを付け加えただけのものになります。8で割る受信者にとってメッセージが不正に見えるのは、誤りがその3ビットのいずれかで生じた場合だけです。）</t>
+        <t indent="0" pn="section-5.3-6">TCPでは、基数Rを2**16に選びます。つまり、すべての16ビットバイト（PDP-11ではワード）を大きな数の1桁とみなし、その数をメッセージとします。したがって、次のようになります。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-5.3-7"><![CDATA[
+Mo =  SIGMA [ Bi * (R**i)]   ,   Bi is i-th byte
+     i=0 to N
+
+Ms = K * Mo
+]]></artwork>
+        <t indent="0" pn="section-5.3-8">Msの1桁を破損させると、ある基数位置jについてMs' = Ms +or- C*(R**j)となります。受信者はMs'/K = Mo +or- C(R**j)/Kを計算します。RとKは互いに素なので、C*(R**j)がKのちょうど倍数になることはありません。したがって、割り算の結果はゼロでない余りになり、Ms'がMsの破損したものであることを示します。後でわかるように、Kの良い選択は(R**b - 1)です。ここでbは「検査長（check length）」であり、メッセージ内の桁（つまり、16ビットバイト）の並びに影響するバースト誤りをどの程度検出できるかを制御します。実際にはbを1に選ぶので、算術演算が単純になるようにKは2**16 - 1になります。これは、15ビット以下のバーストがすべて検出されることを意味します。<xref target="ref-7" format="default" sectionFormat="of" derivedContent="7"/>によると、このbの選択により、検出されない重み2の誤りの割合は次の式で表されます。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-5.3-9"><![CDATA[
+f =  16(k-1)/[32(16k-3) + (6/k)]  where k is the message length.
+]]></artwork>
+        <t indent="0" pn="section-5.3-10">大きなメッセージでは、kが無限大に近づくにつれて、fは3.125パーセントに近づきます。</t>
+        <t indent="0" pn="section-5.3-11">多倍長の乗算と除算は、通常、非常に複雑な演算です。特に、単精度の乗算・除算命令すら持たないことが多い小さなマシンではそうです。その例外がまさにここで扱っている場合、つまりワード長が16ビットのマシンで係数が2**16 - 1である場合です。その理由は次の恒等式によります。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-5.3-12"><![CDATA[
+Q*(R**j)  =  Q, mod (R-1)     0 <= Q < R
+]]></artwork>
+        <t indent="0" pn="section-5.3-13">つまり、選んだ基数の任意の桁Q（0, 1, ... R-1）に基数の任意のべき乗を掛けたものは、基数から1を引いた数で割ると余りがQになります。</t>
+        <t indent="0" pn="section-5.3-14">例：10進数ではR = 10です。Q = 6を選びます。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-5.3-15"><![CDATA[
+             6  =   0 * 9  +  6  =  6, mod 9
+            60  =   6 * 9  +  6  =  6, mod 9
+           600  =  66 * 9  +  6  =  6, mod 9   etc.
+
+More to the point, rem(31415/9) = rem((30000+1000+400+10+5)/9)
+   = (3 mod 9) + (1 mod 9) + (4 mod 9) + (1 mod 9) + (5 mod 9)
+   = (3+1+4+1+5) mod 9
+   = 14 mod 9
+   = 5
+]]></artwork>
+        <t indent="0" pn="section-5.3-16">したがって、ある数を基数から1を引いた数で割った余りは、その数の桁を合計するだけで求められます。TCPの場合の基数は2**16に、検査係数は2**16 - 1に選ばれているので、（PDP-11上で）桁上がりを循環させながらすべての16ビットワードを合計することで、メッセージをすばやく検査できます。結果がゼロであれば、メッセージは有効とみなせます。したがって、積符号化されたメッセージの検査は、現在のTCPチェックサムとまったく同じ複雑さです！</t>
+        <t indent="0" pn="section-5.3-17">Msを作るには、送信者は多倍長の「数」Moに2**16 - 1を掛けなければなりません。つまり、Ms = (2**16)Mo - Moです。これは、Moを1ワード分の精度だけシフトしてMoを引くことで行います。桁上がりは桁の間で伝播しなければなりませんが、関心があるのは現在の桁だけなので、1の補数演算を使います。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-5.3-18"><![CDATA[
+(2**16)Mo =  Mo0 + Mo1 + Mo2 + ... + MoX +  0
+    -  Mo =    - ( Mo0 + Mo1 + ......... + MoX)
+---------    ----------------------------------
+   Ms     =  Ms0 + Ms1 + ...             - MoX
+]]></artwork>
+        <t indent="0" pn="section-5.3-19">この関数を実装するPDP-11のループは、次のようになるでしょう。</t>
+        <sourcecode type="" markers="false" pn="section-5.3-20"><![CDATA[
+LOOP:   MOV -2(R2),R0   ; (2**16)Moの次のバイト
+        SBC R0          ; 直前のSUBからの桁上がりを伝播させる
+        SUB (R2)+,R0    ; Moのバイトを減算する
+        MOV R0,(R3)+    ; Msに格納する
+        SOB R1,LOOP     ; メッセージ全体をループする
+                        ; 16ビットバイトあたり8メモリーサイクル
+]]></sourcecode>
+        <t indent="0" pn="section-5.3-21">この符号は組織的ではないので、符号化の手順はその場では行われないことに注意してください。一般に、元のコピーMoは、再送のために送信者が保持しておかなければならず、したがって読み取り可能なままでなければなりません。そのため、MOV R0,(R3)+が必要であり、これがループあたり8メモリーサイクルのうち2サイクルを占めます。</t>
+        <t indent="0" pn="section-5.3-22">Ms &lt; (2**16)Moなので、符号化の手順によってメッセージにはちょうど1つの16ビットワードが加わります。この追加の16ビットはメッセージの末尾に置かれますが、送信の直前にTCPヘッダー内の定められた位置に移すことができます。受信者は、メッセージを復号する前に、これを元に戻してMsを標準の形式に戻さなければなりません。</t>
+        <t indent="0" pn="section-5.3-23">メッセージを完全に復号するための受信者のコードは、次のことに注目すれば推測できます。Ms内のどのワードも、Moの連続する2つのワードの差から直前のワードからの桁上がりを引いたものを含んでおり、最下位のワードはMoの最下位ワードの符号を反転したものを含んでいます。したがって、Mrの最下位（つまり、最も右の）ワードは、単にMsの最下位バイトの符号を反転したものです。Mrの次のワードは、Msの次のワードに、計算したばかりのMrのワードと、その直前の計算からの桁上がりを加えたものです。</t>
+        <t indent="0" pn="section-5.3-24">すべてゼロのメッセージが宛先に渡されるのを防ぐために、手順を少し改良する必要があります。そのようなメッセージは、Ms'/K = 0/K = 0で余りが0になるので、有効なチェックサムを持つように見えます。改良は、符号化をMs = K*Mo + Cとすることです。ここでCは何らかの任意の、よく知られた定数です。この定数を加えるにはメッセージをもう一度走査する必要がありますが、桁上がりの伝播が止まりしだい終了できるので、通常は非常に短くなります。ほとんどの場合、C = 1を選べば十分です。</t>
+        <t indent="0" pn="section-5.3-25">積符号のチェックサムは、望ましい性質P1 - P7の観点から評価しなければなりません。積符号のチェックサムの計算や検証には2倍のマシンサイクルを消費することが示されています（P5は満たされるか？）。</t>
+        <t indent="0" pn="section-5.3-26">この符号は組織的ではありませんが、メッセージを復号せずにチェックサムをすばやく検証できます。インターネット宛先アドレスがパケットの最下位の端（積符号の計算が始まるところ）にあれば、ゲートウェイはメッセージ全体を復号しなくても、このフィールドを見るのに十分な部分だけを復号できます。したがって、P6は少なくとも部分的には満たされます。代数的な性質P1からP4は満たされませんが、これに対処するのに必要な計算はわずかです。前述のように、メッセージの形式を整え直す必要があります。</t>
+        <t indent="0" pn="section-5.3-27">手順はいくぶん込み入っていますが、積符号のチェックサムは追加されたワードに対応するよう差分更新できるので、P7は満たされます。元のメッセージに2つの半分H1とH2があるとします。したがって、Mo = H1*(R**j) + H2です。タイムスタンプのワードをこれらの半分の間に挿入して、変更後のMo' = H1*(R**(j+1)) + T*(R**j) + H2を作ります。KはR-1に選ばれているので、送信されるメッセージはMs' = Mo'(R-1)です。すると、次のようになります。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-5.3-28"><![CDATA[
+Ms' =  Ms*R + T(R-1)(R**j) + P2((R-1)**2)
+
+    =  Ms*R + T*(R**(j+1))  + T*(R**j) + P2*(R**2) - 2*P2*R - P2
+]]></artwork>
+        <t indent="0" pn="section-5.3-29">RはPDP-11のワードサイズである2**16であることを思い出すと、Rを掛けることは、メモリー内で1ワード下にコピーすることを意味します。したがって、Ms'の最初の項は、単に変更されていないメッセージを1ワード下にコピーしたものです。次の項は、新しいデータTを、作成中のMs'の(j+1)番目のワードから加えたものです。Tを加えたあとは桁上がりを伝播させるだけであり、それも桁上がりが生じなくなりしだい止められるので、ここでの加算はかなり簡単です。ほかの項も同様に扱えます。</t>
+      </section>
+      <section anchor="more-complicated-codes" numbered="false" removeInRFC="false" toc="include" pn="section-5.4">
+        <name slugifiedName="name-4-more-complicated-codes">4.より複雑な符号</name>
+        <t indent="0" pn="section-5.4-1">誤り検出・訂正符号については豊富な理論があります。Peterson<xref target="ref-6" format="default" sectionFormat="of" derivedContent="6"/>は優れた参考文献です。これらの「CRC」方式のほとんどは、排他的論理和で構成されたフィードバックネットワークを持つシフトレジスターを使って実装するように設計されています。そのような論理回路をプログラムでシミュレートするのは、何らかのプログラミング上の技巧が見つからない限り、遅すぎて役に立ちません。</t>
+        <t indent="0" pn="section-5.4-2">そのような技巧の1つがKirstein<xref target="ref-8" format="default" sectionFormat="of" derivedContent="8"/>によって提案されています。基本的には、現在のシフトレジスターの状態の数ビット（4ビットまたは8ビット）を入力ストリーム（Moから）のビットと組み合わせ、その結果を表へのインデックスとして使います。この表から、新しいシフトレジスターの状態と、符号が組織的でない場合には出力ストリーム（Ms）のビットが得られます。4ビットのバイトを使って特に「良い」CRC関数を試験的に符号化したところ、この手法は現在のチェックサム関数の約4倍遅いことがわかりました。これはPDP-10とPDP-11の両方のマシンで当てはまりました。上に挙げた望ましい性質のうち、CRC方式が満たすのはP3（逆元を持つ）とP6（組織的である）だけです。パケット内でのチェックサムフィールドの配置が重要であり、CRCは差分的に変更できません。</t>
+        <t indent="0" pn="section-5.4-3">符号理論の大部分は2進符号を扱っていますが、qが素数のべき乗であれば、アルファベットがq個の記号を含む場合でも理論の大部分は成り立ちます。たとえば、qを2**16とすれば、理論の多くをワード単位で役立てられるはずです。</t>
+      </section>
+      <section anchor="outboard-processing" numbered="false" removeInRFC="false" toc="include" pn="section-5.5">
+        <name slugifiedName="name-5-outboard-processing">5.外付け処理</name>
+        <t indent="0" pn="section-5.5-1">込み入ったチェックサムの計算のような機能が大量の処理を必要とする場合、1つの解決策は、その処理を外付けプロセッサーに移すことです。こうすれば、「メッセージの符号化」と「メッセージの復号」は、メインのホストプロセッサーに負担をかけない単一の命令になります。Digital Equipment CorporationのVAX/780コンピューターは、CRCを生成・検査するための特別なハードウェアを備えています<xref target="ref-13" format="default" sectionFormat="of" derivedContent="13"/>。一般に、これはあまり良い解決策ではありません。TCPメッセージを使う異なるホストマシンごとに、そのようなプロセッサーを作らなければならないからです。</t>
+        <t indent="0" pn="section-5.5-2">大きなホストのゲートウェイ機能を、すべて「インターネットフロントエンドマシン（Internet Frontend Machine）」で実行することも考えられます。このマシンは、ネットワークから、または接続されたホスト内のインターネットプロトコルモジュールから受信したパケットを転送し、インターネットフラグメントをセグメントに再組み立てしてホストに渡す役割を担います。このマシンのもう1つの機能は、ホストに渡されるセグメントがフロントエンドを出る時点で有効であるとわかるように、チェックサムを検査することです。フロントエンドではコンピューターのサイクルは安価でかつ利用可能であると想定されるので、これは妥当に思えます。</t>
+        <t indent="0" pn="section-5.5-3">フロントエンドでチェックサムを検証しようとすることの問題は、チェックサムのエンドツーエンドの性質を損なうことです。どちらかと言えば、これこそがTCPチェックサムの最も強力な特徴です！ホストとフロントエンドの間のリンクをエンドツーエンドのチェックサムで保護する方法があります。このリンクを保護するための、独立した小さなプロトコルを開発しなければなりません。ネットワークから受信したパケットを検証したあと、フロントエンドは「あなた宛てのインターネットセグメントです。#123と呼んでください」と言ってそれをホストに渡します。ホストはこのセグメントを保存し、「#123としてもらったのはこれです。これで正しいですか？」と言ってコピーをフロントエンドに送り返します。次にフロントエンドは、最初の送信とワード単位で比較し、ホストに「もう一度#123を送ります」または「確かに#123を正しく受け取りました。さらに処理するために適切なモジュールに渡してください」と伝えます。</t>
+        <t indent="0" pn="section-5.5-4">ホストとフロントエンドの間のリンクを通るメッセージのヘッダーは、どの機能が実行されているかやメッセージの参照番号などの情報が信頼できるように、おそらくかなり強力なチェックサムで保護されるでしょう。これらのヘッダーは非常に短く、おそらく16ビットだけなので、チェックサムをかなり強力にできます。もちろん、メッセージの大部分はチェックサムで保護されません。</t>
+        <t indent="0" pn="section-5.5-5">この方式でホストの計算負荷が減る理由は、エンドツーエンドのチェックサムを使ってメッセージを検証するために必要なことが、メッセージをフロントエンドマシンに送り返すことだけだからです。PDP-10の場合、これに必要なのは、インターネットメッセージの16ビットバイトあたりわずか0.5メモリーサイクルと、必要な転送を設定するための少数のプロセッサーサイクルだけです。</t>
+      </section>
+      <section anchor="conclusions" numbered="false" removeInRFC="false" toc="include" pn="section-5.6">
+        <name slugifiedName="name-6-conclusions">6.結論</name>
+        <t indent="0" pn="section-5.6-1">チェックサム関数には序列があります。1番目の最も単純なものはチェックサムをまったく使わないことで、誤りの検出も訂正もできません。2番目は、受信者が検査する定数を送ることです。これも極めて弱いものです。3番目に、データの排他的論理和を送ることもできます。XORは生成と検査にかかるコンピューター時間が最小ですが、良いチェックサムではありません。データの2の補数和はいくぶん良く、計算にかかるコンピューター時間も増えません。5番目は1の補数和で、現在TCPで使われているものです。これはコンピューター時間の点でわずかにコストが高くなります。次の段階は積符号です。積符号は1の補数和と強く関連しており、使うにはさらに多くのコンピューター時間がかかり、一般的なハードウェア障害に対してやや強い保護を提供しますが、好ましくない性質もいくつかあります。その次は、検査目的にだけ使う本物のCRC多項式符号です。これはプログラムで実装するには非常にコストがかかります。最後に、完全なCRCの誤り訂正・検出方式を使うこともできます。</t>
+        <t indent="0" pn="section-5.6-2">TCPとインターネットのアプリケーションには、積符号の方式は実行可能です。主な欠点は、メッセージを転送できるようにするために、中間のゲートウェイがメッセージを（少なくとも部分的に）復号しなければならないことです。改良されたチェックサムとして積符号が選ばれない場合は、既存の方式に多少の変更を加えることも可能かもしれません。たとえば、M.I.T. Project MACの人工知能研究所のPDP-6/10グループが紙テープに使った「加算と回転（add and rotate）」関数<xref target="ref-12" format="default" sectionFormat="of" derivedContent="12"/>は、それが現在の方式より優れていること、そしてさまざまなマシンで効率よく計算できることが証明できれば、役に立つかもしれません。</t>
+      </section>
+      <references anchor="references" pn="section-5.7">
+        <name slugifiedName="name-references">参考文献</name>
+        <reference anchor="ref-1" quoteTitle="true" derivedAnchor="1">
+          <front>
+            <title>A Protocol for Packet Network Communications</title>
+            <author fullname="V.G. Cerf" initials="V.G." surname="Cerf"/>
+            <author fullname="Robert E. Kahn" initials="R. E." surname="Kahn"/>
+            <date year="1974" month="May"/>
+          </front>
+          <refcontent>IEEE Transactions on Communications, vol. COM-22, No. 5</refcontent>
+        </reference>
+        <reference anchor="ref-2" quoteTitle="true" derivedAnchor="2">
+          <front>
+            <title>The Organization of Computer Resources into a Packet Radio Network</title>
+            <author fullname="Robert E. Kahn" initials="R. E." surname="Kahn"/>
+            <date year="1977" month="January"/>
+          </front>
+          <refcontent>IEEE Transactions on Communications, vol. COM-25, no. 1, pp. 169-178</refcontent>
+        </reference>
+        <reference anchor="ref-3" quoteTitle="true" derivedAnchor="3">
+          <front>
+            <title>CPODA - A Demand Assignment Protocol for SatNet</title>
+            <author fullname="Irwin Jacobs, et al." initials="" surname="Jacobs, Irwin, et al."/>
+            <date year="1977" month="September"/>
+          </front>
+          <refcontent>Fifth Data Communications Symposium, September 27-9, 1977, Snowbird, Utah</refcontent>
+        </reference>
+        <reference anchor="ref-4" quoteTitle="true" derivedAnchor="4">
+          <front>
+            <title>Specifications for the Interconnection of a Host and an IMP</title>
+            <author><organization showOnFrontPage="true">Bolt Beranek and Newman, Inc.</organization></author>
+            <date year="1976" month="January"/>
+          </front>
+          <refcontent>Report 1822, January 1976 edition</refcontent>
+        </reference>
+        <reference anchor="ref-5" quoteTitle="true" derivedAnchor="5">
+          <front>
+            <title>Elements of Abstract Algebra</title>
+            <author fullname="Richard A. Dean" initials="R. A." surname="Dean"/>
+            <date year="1966"/>
+          </front>
+          <refcontent>John Wyley and Sons, Inc.</refcontent>
+        </reference>
+        <reference anchor="ref-6" quoteTitle="true" derivedAnchor="6">
+          <front>
+            <title>Error Correcting Codes</title>
+            <author fullname="W. Wesley Peterson" initials="W. W." surname="Peterson"/>
+            <date year="1968"/>
+          </front>
+          <refcontent>M.I.T. Press Cambridge MA, 4th edition</refcontent>
+        </reference>
+        <reference anchor="ref-7" quoteTitle="true" derivedAnchor="7">
+          <front>
+            <title>A Study of the Effectiveness of Fault-Detecting Codes for Binary Arithmetic</title>
+            <author fullname="Algirdas Avizienis" initials="A." surname="Avizienis"/>
+            <date year="1965" month="September"/>
+          </front>
+          <refcontent>Jet Propulsion Laboratory Technical Report No. 32-711, September 1, 1965</refcontent>
+        </reference>
+        <reference anchor="ref-8" quoteTitle="false" derivedAnchor="8">
+          <front>
+            <title>private communication</title>
+            <author fullname="Peter Kirstein" initials="P." surname="Kirstein"/>
+            <date/>
+          </front>
+        </reference>
+        <reference anchor="ref-9" quoteTitle="true" derivedAnchor="9">
+          <front>
+            <title>Specification of Internetwork Transmission Control Program Version 3</title>
+            <author fullname="V. G. Cerf" initials="V. G." surname="Cerf"/>
+            <author fullname="Jonathan B. Postel" initials="J. B." surname="Postel"/>
+            <date year="1978" month="January"/>
+          </front>
+          <refcontent>University of Southern California Information Sciences Institute</refcontent>
+        </reference>
+        <reference anchor="ref-10" quoteTitle="true" derivedAnchor="10">
+          <front>
+            <title>PDP-10 Reference Handbook</title>
+            <author><organization showOnFrontPage="true">Digital Equipment Corporation</organization></author>
+            <date year="1970"/>
+          </front>
+          <refcontent>pp. 114-5</refcontent>
+        </reference>
+        <reference anchor="ref-11" quoteTitle="true" derivedAnchor="11">
+          <front>
+            <title>Understanding Cyclic Redundancy Codes</title>
+            <author fullname="Robert Swanson" initials="R." surname="Swanson"/>
+            <date year="1975" month="November"/>
+          </front>
+          <refcontent>Computer Design, pp. 93-99</refcontent>
+        </reference>
+        <reference anchor="ref-12" quoteTitle="false" derivedAnchor="12">
+          <front>
+            <title>private communication</title>
+            <author fullname="Robert C. Clements" initials="R. C." surname="Clements"/>
+            <date/>
+          </front>
+        </reference>
+        <reference anchor="ref-13" quoteTitle="true" derivedAnchor="13">
+          <front>
+            <title>Advanced Minicomputer Designed by Team Evaluation of Hardware/Software Tradeoffs</title>
+            <author fullname="Peter F. Conklin" initials="P. F." surname="Conklin"/>
+            <author fullname="David P. Rodgers" initials="D. P." surname="Rodgers"/>
+            <date year="1978" month="April"/>
+          </front>
+          <refcontent>Computer Design, pp. 136-7</refcontent>
+        </reference>
+      </references>
+    </section>
+  </middle>
+  <back>
+  </back>
+</rfc>

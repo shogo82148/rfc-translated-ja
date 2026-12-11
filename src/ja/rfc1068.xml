@@ -1,0 +1,720 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" number="1068" symRefs="true" tocDepth="3" tocInclude="true" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc1068" rel="alternate"/>
+  <front>
+    <title>バックグラウンドファイル転送プログラム（BFTP）</title>
+    <seriesInfo name="RFC" value="1068" stream="IETF"/>
+    <author fullname="A. DeSchon" initials="A." surname="DeSchon">
+      <organization showOnFrontPage="true">ISI</organization>
+      <address/>
+    </author>
+    <author fullname="R. Braden" initials="R." surname="Braden">
+      <organization showOnFrontPage="true">ISI</organization>
+      <address/>
+    </author>
+    <date year="1988" month="August"/>
+    <abstract pn="section-abstract">
+    </abstract>
+    <boilerplate>
+      <section anchor="status-of-memo" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.1">
+        <name slugifiedName="name-status-of-this-memo">このメモのステータス</name>
+        <t indent="0" pn="section-boilerplate.1.1">このメモは、FTPの第三者転送モデルの上に構築された、インターネットのバックグラウンドファイル転送サービスについて説明します。新しいプロトコルは関係しません。このメモの目的は、インターネットの新しいサービス形態についての議論を促すことです。このメモの配布は無制限です。</t>
+      </section>
+    </boilerplate>
+  </front>
+  <middle>
+    <section anchor="introduction" numbered="true" removeInRFC="false" toc="include" pn="section-1">
+      <name slugifiedName="name-introduction">はじめに</name>
+      <t indent="0" pn="section-1-1">さまざまな理由から、インターネットにおけるファイル転送は、一般に対話的な、つまり「フォアグラウンド」のサービスとして実装されてきました。つまり、ユーザーは適切なローカルのFTPユーザーインターフェイスプログラムを対話的なコマンドとして実行し、ファイル転送がリアルタイムに行われるよう要求します。何らかの理由で転送が完了しなかった場合、ユーザーは転送リクエストを出し直さなければなりません。フォアグラウンドのファイル転送は、実装が比較的簡単です（キューイングや安定記憶装置にまつわる微妙な問題がありません）。そして、ネットワーキングの初期には、インターネット／ARPANETの負荷が軽く、それなりに信頼できたので、フォアグラウンドのファイル転送は優れたサービスを提供していました。</t>
+      <t indent="0" pn="section-1-2">最近では、インターネットは、特に利用のピーク時に、輻輳や長い遅延にますます見舞われるようになっています。さらに、世界のより多くの部分が相互接続されるにつれて、ホスト、ゲートウェイ、ネットワークの計画的な停止や計画外の停止のために、ユーザーがフォアグラウンドでファイルをうまく転送するのが難しくなることがあります。</t>
+      <t indent="0" pn="section-1-3">ファイル転送を非同期に（つまり「バックグラウンド」で）実行すると、ファイル転送が行われる時点で人間のユーザーが直接関与する必要がなくなるので、これらの問題のいくつかが解決されます。バックグラウンドのファイル転送サービスには、2つの構成要素が必要です。必要な転送を記述するパラメーターを収集するユーザーインターフェイスプログラムと、それらの転送を実行するファイル転送制御（FTC）デーモンです。</t>
+      <t indent="0" pn="section-1-4">バックグラウンドのファイル転送には、ユーザーにとって潜在的な利点がいくつもあります。</t>
+      <dl newline="true" spacing="normal" indent="5" pn="section-1-5">
+        <dt pn="section-1-5.1">待つ必要がない</dt>
+        <dd pn="section-1-5.2">ユーザーは、大きな転送を要求したあと、何らかの共通のチャネル（たとえば、電子メール）を通じて通知メッセージが届くまで、その転送を放っておくことができます。</dd>
+        <dt pn="section-1-5.3">エンドツーエンドの信頼性</dt>
+        <dd pn="section-1-5.4">FTCデーモンは、転送が成功するか永続的に失敗するまで、転送を繰り返し試みることができます。これにより、ある期間に送信元ホストや宛先ホストがダウンしていたり、インターネットの接続性が悪かったりしても、ファイルを信頼性の高い方法でエンドツーエンドに配送できます。</dd>
+        <dt pn="section-1-5.5">複数ファイルの配送</dt>
+        <dd pn="section-1-5.6">バックグラウンドのファイル転送がインターネットで受け入れられるためには、何らかの「付加価値」サービスを含める必要があるかもしれません。そのようなサービスの1つは、すべてのホストに対する複数ファイル転送機能の実装でしょう。そのような機能はRFC-959で示唆されており（「NLST」の説明を参照してください）、一部のユーザーFTPプログラムで実装されています。</dd>
+        <dt pn="section-1-5.7">配送の延期</dt>
+        <dd pn="section-1-5.8">ユーザーは、大きな転送をオフピークの時間帯まで延期したいと思うかもしれません。これは、インターネットの一部が課金やトラフィックに基づくコスト回収の仕組みを採用するようになると、重要になるかもしれません。</dd>
+      </dl>
+      <t indent="0" pn="section-1-6">バックグラウンドのファイル転送には、人間工学上の深刻な問題があります。ユーザーがパラメーターの入力を誤っても、その誤りがずっと後になるまで明らかにならないかもしれないのです。これは、ユーザーをひどく苛立たせる原因になりえます。この問題を避けるため、ユーザーインターフェイスプログラムは、できるだけ多くのパラメーターについて、入力された時点でその正しさを検証すべきです。もちろん、パラメーターの適用先であるリモートホストに現在到達できない場合は、このようなパラメーターのフォアグラウンドでの検証はできません。</t>
+      <t indent="0" pn="section-1-7">現在のインターネットにおけるバックグラウンドのファイル転送の有用性を探るため、私たちは、Background File Transfer Program、すなわちBFTPと呼ぶファイル移動サービスを実装しました。</t>
+      <t indent="0" pn="section-1-8">セクション2ではBFTPについて説明し、セクション3では私たちの経験と結論を示します。付録には、BFTPのユーザーインターフェイス言語に関する詳細な情報、プログラムの構成の説明、および実行スクリプトの例が含まれています。</t>
+    </section>
+    <section anchor="background-file-transfer-program" numbered="true" removeInRFC="false" toc="include" pn="section-2">
+      <name slugifiedName="name-background-file-transfer-program">バックグラウンドファイル転送プログラム</name>
+      <section anchor="general-model" numbered="true" removeInRFC="false" toc="include" pn="section-2.1">
+        <name slugifiedName="name-general-model">一般モデル</name>
+        <t indent="0" pn="section-2.1-1">現在のBFTPの設計では、ユーザーインターフェイスプログラムとFTCデーモンプログラムは同じホスト上で実行されなければなりません。このホストをBFTP制御ホストと呼びます。</t>
+        <t indent="0" pn="section-2.1-2">BFTPユーザーは、ユーザーインターフェイスプログラムを通じて、送信元ホストSから宛先ホストDへファイルを転送するのに必要なすべてのパラメーターを指定します。ここで、SとDはBFTP制御ホストと異なっていてもかまいません。これらのパラメーターには次のものが含まれます。</t>
+        <ul spacing="normal" bare="false" empty="false" indent="3" pn="section-2.1-3">
+          <li pn="section-2.1-3.1">SとDのホスト名</li>
+          <li pn="section-2.1-3.2">SとDのホストでのログイン名とパスワード</li>
+          <li pn="section-2.1-3.3">SとDのファイル名（および、省略可能なディレクトリー）</li>
+        </ul>
+        <t indent="0" pn="section-2.1-4">ユーザーは、省略可能な制御パラメーターをいくつか指定することもできます。</t>
+        <ul spacing="normal" bare="false" empty="false" indent="3" pn="section-2.1-5">
+          <li pn="section-2.1-5.1">送信元ファイルの処理方法：送信元ファイルをコピーする、移動する（つまり、コピーして削除する）、または単に削除する、のいずれかです。デフォルトはコピーです。</li>
+          <li pn="section-2.1-5.2">宛先ファイルの操作：作成／置換、追記、または一意な宛先ファイルの作成のいずれかです。デフォルトは作成／置換（「STOR」）です。</li>
+          <li pn="section-2.1-5.3">FTPパラメーター：SとDのホストでのFTPのタイプ、モード、構造のパラメーターのいずれかを明示的に設定します。</li>
+          <li pn="section-2.1-5.4">複数転送：「ワイルドカード」によるマッチングを有効にして、複数の転送を行います。</li>
+          <li pn="section-2.1-5.5">開始時刻：転送を最初に試みる時刻を設定します。デフォルトは「now」（つまり、リクエストがFTCデーモン向けのキューに入れられたらすぐに最初の試行を行うこと）です。</li>
+        </ul>
+        <t indent="0" pn="section-2.1-6">最後に、ユーザーは完了通知メッセージの送り先となるメールボックスを指定し、リクエストをFTCデーモンのキューに「投入」します。その後、ユーザーはBFTPユーザーインターフェイスプログラムを終了できます。</t>
+        <t indent="0" pn="section-2.1-7">転送が永続的に失敗した場合、FTCデーモンはユーザーのメールボックスに通知メッセージを送ります。一時的な障害（たとえば、TCPコネクションの切断）の場合、FTCデーモンはその障害をログに記録し、何らかのタイムアウト期間の後で転送を再試行します。この再試行のサイクルは、転送が成功するか、指定された最大試行回数に達するまで繰り返されます。どちらの場合も、その後、ユーザーのメールボックスに通知メッセージが送られます。</t>
+        <t indent="0" pn="section-2.1-8">ユーザーは、BFTPユーザーインターフェイスプログラムに再び入り、リクエストとともに定義したキーを指定して、リクエストの現在のステータスを表示することで、転送の進捗を確認できます。その後、ユーザーはリクエストを取り消すことも、キューに残しておくこともできます。</t>
+        <t indent="0" pn="section-2.1-9">BFTPプログラムにはサーバーTelnetモジュールが含まれているので、BFTPのウェルノウンポート（152）へのTelnetコネクションを介して到達できる、リモートからアクセス可能なサービスとして実行できます。これにより、任意のインターネットホスト上のユーザーは、BFTPをローカルで実行するのではなく、BFTPサービスホストのポート152へのTelnetコネクションを開くことで、バックグラウンドのファイル転送を行えます。もちろん、ユーザーは、BFTPをサポートしていて、自分がログイン権限を持っている任意のホスト上で、ローカルのBFTPユーザーインターフェイスプログラムを直接実行することもできます。</t>
+        <t indent="0" pn="section-2.1-10">次のセクションでは、BFTPが転送を行うために標準的なFTPサーバーをどのように使うかを論じ、その次のセクションではBFTPのユーザーインターフェイスを取り上げます。</t>
+      </section>
+      <section anchor="file-transfer-mechanics-for-bftp" numbered="true" removeInRFC="false" toc="include" pn="section-2.2">
+        <name slugifiedName="name-file-transfer-mechanics-for-bftp">BFTPのファイル転送の仕組み</name>
+        <t indent="0" pn="section-2.2-1">BFTPは、インターネットのファイル転送プロトコル<xref target="RFC-959" format="default" sectionFormat="of" derivedContent="RFC-959"/>に組み込まれている「第三者（third party）」モデル、すなわち「サーバー間（Server-Server）」モデルを利用します。したがって、FTCデーモンは、送信元ホストSと宛先ホストD上の既存のFTPサーバーへのFTP制御コネクションを開き、目的のファイルをSからDへ転送するようそれらのサーバーに指示します。SとDのホストは、FTPサーバーをサポートする任意の2つのインターネットホストでかまいません（ただし、少なくとも一方はFTPの「PASV」コマンドをサポートしていなければなりません）。この手法により、インターネット全体に対するバックグラウンドのファイル転送機能を非常に低いコストで実装できます。</t>
+        <t indent="0" pn="section-2.2-2">図1は、BFTPの動作モデルを示しています。BFTP制御ホストは、必ずしもSやDと同じではないことに注意してください。図2は、典型的なサーバー間のファイル転送操作で使われるFTPコマンドのやり取りを示しています。これは、RFC-959のセクション7に示されているユーザー・サーバー間のFTPのシナリオと比べることができます。</t>
+        <t indent="0" pn="section-2.2-3">BFTPは、インターネット内の任意の2つのホスト間でファイルを転送するよう求められる可能性があるので、特定のホストが実装しているサブセットだけでなく、RFC-959で定義されているすべてのファイルタイプと転送モードをサポートしなければなりません。</t>
+        <t indent="0" pn="section-2.2-4">BFTPは、次の標準的な手法を使って、1つのリクエストでファイルの集合を転送することをサポートしています。</t>
+        <ol type="(%d)" spacing="normal" indent="adaptive" start="1" pn="section-2.2-5">
+          <li pn="section-2.2-5.1" derivedCounter="(1)">送信元ホストSにNLSTコマンドを送り、「ワイルドカード」文字を含むパス名を指定します。応答には、マッチした送信元ファイル名のリストが含まれます。</li>
+          <li pn="section-2.2-5.2" derivedCounter="(2)">このリストの各ファイルについて、個別の転送操作を実行します。それぞれの場合の宛先ファイル名は、送信元ファイル名と同じであると想定します。そのため、これらの名前はDの命名規則と互換性がある必要があります。</li>
+        </ol>
+        <t indent="0" pn="section-2.2-6">通常は、SとDでの転送の作業ディレクトリーを指定する必要があるので、ファイル名はそれぞれのシステムで単純な、構造を持たない名前になります。</t>
+        <t indent="0" pn="section-2.2-7">この手法は、送信元ホストSのワイルドカードによるマッチング機能に依存しています。より汎用的な実装では、送信元ホストからファイル名の完全なリストを取得し、たとえば正規表現のマッチャーを使って、FTCデーモンでマッチングを行うでしょう。もう1つの有用な拡張は、複数のリクエストに対して適切な宛先パス名を生成するための、汎用的なパターンマッチングによるファイル名変換機能（たとえば、4.3BSD版のFTPに含まれているようなもの）でしょう。</t>
+        <figure anchor="figure-1" align="left" suppress-title="false" pn="figure-1">
+          <name slugifiedName="name-bftp-model-of-operation">BFTPの動作モデル</name>
+          <artwork name="" type="" align="left" alt="" pn="section-2.2-8.1"><![CDATA[
+               ---------                        Remote
+              |  BFTP   |      (telnet)      o    User
+Local         | Network | <---------------- -|-
+User  o       | Server  |                   / \
+     -|-       ---------
+     / \  |       |
+          |       |
+          |       |
+          v       v
+         -----------  (Submit    +---+
+        | BFTP User |  request)  |---| Request
+        | Interface | ---------> |---| Queue
+         -----------             |---|
+                 .               +---+
+                  .              /
+                   .            /
+       (foreground  .          / (try/retry
+         request--   .        /   request)
+         see 2.3)     v      v
+                      --------                 +---+
+                     |  FTC   | -------------> |   |  User
+                     | Daemon |     Notify     |   | Mailbox
+                      --------      Message    +---+
+                     /        \
+                    /   FTP    \
+                   /   Control  \
+                  /  Connections \
+         HOST S  v                v  HOST D
+          --------                --------
+         |  FTP   | ===========> |  FTP   |
+         | Server |  file        | Server |
+          --------    transfer    --------
+]]></artwork>
+        </figure>
+        <figure anchor="figure-2" align="left" suppress-title="false" pn="figure-2">
+          <name slugifiedName="name-server-server-file-transfer">サーバー間のファイル転送</name>
+          <artwork name="" type="" align="left" alt="" pn="section-2.2-9.1"><![CDATA[
+    Server FTP            BFTP Daemon             Server FTP
+      HOST S                HOST C                  HOST D
+     ----------           -----------             ----------
+
+                <-------- Open TCP Ctrl conn
+                     Open TCP Ctrl conn -------->
+
+                <-------- (log in)
+(login confirm.) -------->
+                               (log in) -------->
+                                       <-------- (login confirm.)
+
+                <-------- TYPE, STRU, MODE, CWD
+ (confirmations) -------->
+                  TYPE, STRU, MODE, CWD -------->
+                                       <-------- (confirmations)
+
+                <--------  PASV command
+    PASV confirm -------->
+                           PORT command -------->
+                                       <-------- PORT confirm
+
+                            RETR file   -------->
+                <--------   STOR file
+                <------------------------------ Open TCP Data conn
+                <------------------------------ Send file
+                <------------------------------ Close Data conn
+                                      <-------- RETR confirm
+    STOR confirm -------->
+
+                <-------- QUIT command
+                          QUIT command -------->
+ Close Ctrl conn -------->
+
+                                      <-------- Close Ctrl conn
+]]></artwork>
+        </figure>
+        <t indent="0" pn="section-2.2-10">BFTPが現在利用しているサーバーFTPのコマンド<xref target="RFC-959" format="default" sectionFormat="of" derivedContent="RFC-959"/>は、USER、PASS、ACCT、PASV、PORT、RETR、STOR、STOU、CWD、NLST、MODE、STRU、TYPE、QUITです。</t>
+        <t indent="0" pn="section-2.2-11">FTCデーモンは、特定のコマンドをサポートしていないFTPサーバーに対しては、それを回避して動作しようとします。たとえば、サーバーが省略可能なコマンド「CWD」をサポートしていない場合、FTCデーモンは送信元ディレクトリー名と送信元ファイル名を使って完全なパス名を組み立てようとします。ただし、2つのホストのうち少なくとも一方がFTPのパッシブ（PASV）コマンドをサポートしている必要があります。多くのFTPサーバー実装はこのコマンドをサポートしていますが、一部（特に4.2BSDのFTP）はサポートしていません。PASVコマンドは、RFC-959では公式に省略可能なものとして挙げられていました。</t>
+      </section>
+      <section anchor="reliable-delivery" numbered="true" removeInRFC="false" toc="include" pn="section-2.3">
+        <name slugifiedName="name-reliable-delivery">信頼性のある配送</name>
+        <t indent="0" pn="section-2.3-1">BFTPの信頼性のある配送の機能は、TCPのようなトランスポートプロトコルにおける信頼性のある配送に似ています。どちらも成功するまで配送を繰り返し試みることに依存しており、どちらの場合も、オーバーヘッドと応答性の悪さのバランスをとるために、再試行間隔の選択にはある程度の注意が必要です。</t>
+        <t indent="0" pn="section-2.3-2">人間はせっかちですが、そのせっかちさにも限度があります。ファイルを「すぐに」転送できなければ、人間は別の作業に移ります。典型的には、待つ時間が長くなるほど、転送の緊急度は低くなる傾向があります。そのため、BFTPのFTCデーモンは、各転送リクエストを非常に短い再試行間隔（たとえば10分）で開始し、その後の再試行ごとにこの間隔を2倍にしていき、最大間隔（たとえば4時間）に達するまで続けます。これは本質的にイーサネットの指数バックオフアルゴリズムであり、TCPなどのトランスポートプロトコルでも使われています。ただし、BFTPとTCPでは、このアルゴリズムを使う根拠がまったく異なります。</t>
+        <t indent="0" pn="section-2.3-3">複数転送のリクエストについて、信頼性のある伝送の意味も定義しなければなりません。たとえば、パス名中のワイルドカード文字によって選択されるファイルの集合は、明確に定義されていません。リクエストが保留されている間に、ファイルが作成されたり削除されたりして、集合が変わるかもしれません。さらに、複数転送全体を単一のアトミックな操作とみなすのは不合理です。ファイルの集合の転送が途中で失敗したとします。アトミックな操作にするには、集合全体の次の再試行までの間、転送に成功していたファイルを削除しなければならないでしょう。これはばかげたほど非効率であり、不可能かもしれません（削除要求を出すべき時点で通信経路が切れているかもしれないからです）。</t>
+        <t indent="0" pn="section-2.3-4">BFTPは、これらの問題に次のように対処しています。</t>
+        <ul spacing="normal" bare="false" empty="false" indent="3" pn="section-2.3-5">
+          <li pn="section-2.3-5.1">複数ファイルの操作では、FTCデーモンは、最初に成功したNLSTコマンドが返したファイル名のリストを、リクエストキューのエントリーに保存します。この名前のリストによって転送の送信元ファイルの集合が決まり、後から集合に追加されることはありません。</li>
+          <li pn="section-2.3-5.2">FTCデーモンは、転送ステータスのポインターを管理します。再試行のサイクルごとに、まだ転送に成功していないファイルだけを転送しようとします。</li>
+          <li pn="section-2.3-5.3">リクエストは、個々のファイル転送がすべて成功したとき、永続的な障害が発生したとき、または再試行の上限に達したときに完了します。</li>
+          <li pn="section-2.3-5.4">ユーザーへの通知メッセージには、複数のファイルそれぞれのステータスが列挙されます。</li>
+        </ul>
+      </section>
+      <section anchor="bftp-user-interface" numbered="true" removeInRFC="false" toc="include" pn="section-2.4">
+        <name slugifiedName="name-bftp-user-interface">BFTPのユーザーインターフェイス</name>
+        <t indent="0" pn="section-2.4-1">BFTPの目的は、ファイル転送の処理を簡単にし、信頼性の負担をBFTP制御ホストに負わせることです。私たちは、TOPS-20オペレーティングシステムのユーザーインターフェイスに似た趣の、「ユーザーフレンドリー」なコマンドインターフェイスをBFTPに提供しようとしました。このインターフェイスは、すべてのコマンドについて、豊富なプロンプト表示、デフォルト値の提示、ヘルプ機能を提供します。</t>
+        <t indent="0" pn="section-2.4-2">すべてのBFTPコマンドの一覧を得るには、ユーザーはBFTPのメインプロンプト（「BFTP&gt;」）で「?&lt;Return&gt;」と入力します。「help&lt;Return&gt;」や「explain&lt;Return&gt;」と入力すると、段階的に詳しい説明資料が表示されます。特定のコマンドの情報を得るには、「help &lt;command name&gt;&lt;Return&gt;」と入力します。'quit'または'exit'コマンドでBFTPを終了します。コマンド名とサブコマンド名は、その文脈で一意になる最短の文字列まで省略できます。あるいは、&lt;Return&gt;を入力して、部分的な名前を自動的に補完させることもできます。</t>
+        <t indent="0" pn="section-2.4-3">BFTPユーザーの通常の手順は、目的の転送を定義するパラメーターを一通り設定してから、リクエストをFTCデーモンに投入することです。ユーザーに最大限の柔軟性を与えるため、BFTPは3つの投入モードをサポートしています。</t>
+        <dl newline="true" spacing="normal" indent="5" pn="section-2.4-4">
+          <dt pn="section-2.4-4.1">バックグラウンド操作</dt>
+          <dd pn="section-2.4-4.2">信頼性のあるバックグラウンドのファイル転送を要求するには、ユーザーはFTCデーモンに対してBFTPの'submit'コマンドを発行します。</dd>
+          <dt pn="section-2.4-4.3">フォアグラウンドでの検証、バックグラウンド操作</dt>
+          <dd pn="section-2.4-4.4">
+            <t indent="0" pn="section-2.4-4.4.1">BFTPの'verify'コマンドを使うと、ファイル転送のパラメーターが有効であることを確かめられます。このコマンドにより、BFTPは送信元と宛先の両方のホスト上のFTPサーバーに（可能であれば）接続し、両方にログインし、FTPパラメーターを検証し、指定された送信元ファイルが存在することを検証します。</t>
+            <t indent="0" pn="section-2.4-4.4.2">'verify'コマンドが正常に完了したら、ユーザーは'submit'コマンドを発行して、実際のファイル転送をスケジュールできます。</t>
+          </dd>
+          <dt pn="section-2.4-4.5">フォアグラウンド操作</dt>
+          <dd pn="section-2.4-4.6">BFTPの'transfer'コマンドは、指定された第三者転送をフォアグラウンドモードで実行します。これは、図1でキューを迂回している点線の経路で示されています。</dd>
+        </dl>
+        <t indent="0" pn="section-2.4-5">パラメーターを設定する最も簡単な方法は、'prompt'コマンドを発行することです。このコマンドは、ほとんどの転送に必要な基本的なパラメーターをすべて入力するようユーザーに促します。ある種の特殊なパラメーターは、'set'コマンドで設定しなければなりません（詳細は付録Bを参照してください）。</t>
+        <t indent="0" pn="section-2.4-6">パラメーターを入力するときは、次の制御文字を使えます。</t>
+        <dl newline="false" spacing="normal" indent="5" pn="section-2.4-7">
+          <dt pn="section-2.4-7.1">?</dt>
+          <dd pn="section-2.4-7.2">そのパラメーターのヘルプテキストを表示して、その意味、選択肢、デフォルトを示し、その後そのパラメーターの入力を再び促します。</dd>
+          <dt pn="section-2.4-7.3">&lt;ESC&gt;</dt>
+          <dd pn="section-2.4-7.4">このパラメーターのデフォルト値（または最後に設定された値）を表示します。ユーザーは、&lt;Return&gt;を入力してこのデフォルトを受け入れるか、Control-Wでそれを消去して別の値を入力し、続けて&lt;Return&gt;を入力して入力した値を受け入れることができます。</dd>
+          <dt pn="section-2.4-7.5">&lt;Control-W&gt;</dt>
+          <dd pn="section-2.4-7.6">現在のパラメーターに対して入力された値または表示された値を消去します。</dd>
+          <dt pn="section-2.4-7.7">&lt;Return&gt;</dt>
+          <dd pn="section-2.4-7.8">このパラメーターに対して表示されている値を受け入れ、次のパラメーターがあればそこへ進みます。ユーザーが値を入力しておらず、&lt;ESC&gt;でデフォルトを表示してもいない場合、&lt;Return&gt;はデフォルトを表示してから、それを受け入れます。</dd>
+        </dl>
+        <t indent="0" pn="section-2.4-8">ユーザーが以前のリクエストに関するステータス情報を得たり、さらには以前のリクエストを取り消したりする手段を提供することは重要です。しかし、これらの機能、特に取り消しは、何らかのユーザー認証によって制御されなければなりません。私たちは、BFTPのインスタンスごとにユーザー認証データベースを構築したり、BFTP自体へのログインを必須にしたりしたくはありませんでした。また、インターネット全体で使えるユーザー認証の仕組みはありません。妥協策として、私たちは次の弱い認証の仕組みを採用しました。</t>
+        <ul spacing="normal" bare="false" empty="false" indent="3" pn="section-2.4-9">
+          <li pn="section-2.4-9.1">'submit'コマンドを発行すると、「キーワード」と呼ばれる文字列の入力をユーザーに求め、そのキーワードがリクエストとともに記録されます。</li>
+          <li pn="section-2.4-9.2">このキーワードは、後で'find'コマンドの引数として入力できます。'find'コマンドは、キーワードが一致するすべてのリクエストのステータスを表示します。</li>
+          <li pn="section-2.4-9.3">同様に、キーワードを使って、対応するリクエストを取り消すことができます。</li>
+        </ul>
+        <t indent="0" pn="section-2.4-10">もちろん、2人の異なるユーザーがたまたま同じキーワードを選んだ場合、この方式では、互いのリクエストを偶発的な取り消しや悪意のある取り消しから守れません。ただし、取り消しが行われた時点で通知メッセージが送られます。</t>
+        <t indent="0" pn="section-2.4-11">一連の似たリクエストを行うには、ユーザーは、リクエストごとに、前のリクエストと異なる個々のパラメーターだけを変更してから、新たに'submit'コマンドを発行するだけで済みます。BFTPに熟練した人向けの近道として、'prompt'が設定する各パラメーター（および'time'）を個別に設定するコマンドがあります。より単純ですが手間のかかる手順は、'prompt'コマンドを使って現在のパラメーターを順にたどり、変更が必要なパラメーターを入力し直し、それ以外の各パラメーターについては&lt;ESC&gt;&lt;return&gt;という操作で前の値を保持するというものです。特定のパラメーターの入力で犯した誤りを訂正するのにも、同じ手順を使えます。</t>
+        <t indent="0" pn="section-2.4-12">すべてのBFTPパラメーターの現在の設定は、いつでも'status'コマンドで表示できます。また、'clear'コマンドはすべてのパラメーターを初期値に戻します。最後に、'request'コマンドを使うと、ユーザーは現在のパラメーターの集合をファイルに保存したり、以前に保存したファイルからパラメーターを復元したりできます。</t>
+        <t indent="0" pn="section-2.4-13">Sunワークステーションで使うためのウィンドウベースのBFTPユーザーインターフェイスもあり、付録Aで説明しています。BFTPコマンドの完全な一覧は付録Bに示します。</t>
+      </section>
+    </section>
+    <section anchor="experience-and-conclusions" numbered="true" removeInRFC="false" toc="include" pn="section-3">
+      <name slugifiedName="name-experience-and-conclusions">経験と結論</name>
+      <t indent="0" pn="section-3-1">BFTPは、数か月前からISIのユーザーに提供されています。ユーザーからは、BFTPを使うことの利点がいくつか報告されています。</t>
+      <ol type="(%c)" spacing="normal" indent="adaptive" start="1" pn="section-3-2">
+        <li pn="section-3-2.1" derivedCounter="(a)">一部のユーザーは、普段使っているフォアグラウンドのFTPのユーザーインターフェイスよりも、BFTPのプロンプト形式を好みます。</li>
+        <li pn="section-3-2.2" derivedCounter="(b)">BFTPの「verify」コマンドを使うと、ユーザーは、転送全体が行われるのを待たずに、ホスト名、パスワード、ファイル名が正しいことを検証できます。</li>
+        <li pn="section-3-2.3" derivedCounter="(c)">結果はメールシステムを通じて返されるので、端末回線、電話回線、さらにはウィンドウさえも占有せずに転送を行えます。</li>
+      </ol>
+      <t indent="0" pn="section-3-3">BFTPはさまざまなサーバーFTP実装と通信できなければなりませんが、私たちは、これらのサーバーでサポートされているコマンド、エラー処理、タイミングに大きなばらつきがあることを観察しました。私たちが遭遇した問題の一部を次に示します。</t>
+      <ol type="(%d)" spacing="normal" indent="adaptive" start="1" pn="section-3-4">
+        <li pn="section-3-4.1" derivedCounter="(1)">一部のシステム（たとえば、4.2BSD）はPASVコマンドをサポートしていません。</li>
+        <li pn="section-3-4.2" derivedCounter="(2)">4.2/3BSDのシステムは、NLSTコマンドに対して標準でない応答を返します。完全なパス名のリストを返す代わりに、ディレクトリー名の後にファイルのリストが続くという、その場しのぎの形式を使います。</li>
+        <li pn="section-3-4.3" derivedCounter="(3)">4.2/3BSDのシステムは、TCPコネクションの切断などの通信障害の結果として、「永続的否定完了応答」（5xxのFTP応答コード）を返すことがあります。RFC-959によれば、適切な応答は「一時的否定完了応答」（4xxのFTP応答コード）であり、これならBFTPに転送を再試行すべきであることが伝わります。</li>
+        <li pn="section-3-4.4" derivedCounter="(4)">いくつかのサーバーは、不正な形式の応答を返します。その一例は、存在しないファイル名に対するNLSTコマンドへの4.2/3BSDの応答で、数値の応答コードが前に付いていないエラー文字列です。</li>
+      </ol>
+      <t indent="0" pn="section-3-5">実際に起きた問題を診断するために、FTCデーモンと2つのFTPサーバーの間のやり取りの完全な記録があると非常に役立つことがわかりました。この記録は保存され、現在は常に、ユーザーにメールで送られる通知メッセージに含まれます（例については付録Dを参照してください）。このプログラムの経験を積むにつれて、転送の詳細の一部はこのログから省かれるかもしれません。</t>
+      <t indent="0" pn="section-3-6">モジュール間で共有されるライブラリールーチンを使っているので、追加のユーザーインターフェイスプログラムを実装するのは比較的簡単です。私たちは現在、SunView環境で動作するBFTPのウィンドウ版である「bftptool」を試験的に使っており、これについては付録Aで説明しています。有用かもしれない追加のインターフェイスとしては、次のものがあります。</t>
+      <ul spacing="normal" bare="false" empty="false" indent="3" pn="section-3-7">
+        <li pn="section-3-7.1">シェルスクリプトや「Makefiles」で使うためのコマンドラインインターフェイス</li>
+        <li pn="section-3-7.2">さまざまなプログラムからBFTPを簡単に呼び出せるようにする、より汎用的なライブラリーインターフェイス</li>
+        <li pn="section-3-7.3">追加のフルスクリーンのフォームベースのインターフェイス、たとえばX-Windowシステム環境で動作するツール</li>
+      </ul>
+      <t indent="0" pn="section-3-8">最後に、BFTPは、次の未解決のプロトコル上の問題が解決されれば恩恵を受けるでしょう。</t>
+      <ul spacing="normal" bare="false" empty="false" indent="3" pn="section-3-9">
+        <li pn="section-3-9.1">現在、インターネット全体でのユーザー認証のための規定は存在しません。BFTPの文脈では、これは、ファイル転送に必要なパスワードがBFTPのリクエストファイルに含まれていなければならないことを意味します。これらのパスワードのセキュリティーは、BFTP制御ホスト上のファイルシステムのセキュリティーの限界に左右されます。匿名ファイル転送は部分的な解決策になりますが、より汎用的で長期的な解決策が必要です。</li>
+        <li pn="section-3-9.2">
+          <t indent="0" pn="section-3-9.2.1">インターネット内の実際のファイルシステムの多様性に対処するための、より良い仕組みが必要です。</t>
+          <t indent="0" pn="section-3-9.2.2">たとえば、デーモンが各ホストのファイルシステムの区切り文字の規約を知ることができるように、FTPプロトコルを拡張することが考えられます。これにより、BFTPでより柔軟で強力な複数ファイル機能を実現できるかもしれません。たとえば、これにはディレクトリーのサブツリーの自動転送を含めることができるでしょう。</t>
+        </li>
+      </ul>
+    </section>
+  </middle>
+  <back>
+    <references anchor="references" pn="section-4">
+      <name slugifiedName="name-references">参考文献</name>
+      <reference anchor="RFC-959" quoteTitle="true" derivedAnchor="RFC-959">
+        <front>
+          <title>File Transfer Protocol (FTP)</title>
+          <author fullname="J. Postel" initials="J." surname="Postel"/>
+          <author fullname="J. Reynolds" initials="J." surname="Reynolds"/>
+          <date year="1985" month="October"/>
+        </front>
+        <seriesInfo name="RFC" value="959"/>
+        <refcontent>USC/Information Sciences Institute</refcontent>
+      </reference>
+    </references>
+    <section anchor="bftp-implementation-structure" numbered="true" removeInRFC="false" toc="include" pn="section-appendix.a">
+      <name slugifiedName="name-bftp-implementation-structure">BFTPの実装構造</name>
+      <t indent="0" pn="section-appendix.a-1">BFTPは、Sun OS 3.4（4.2BSDベース）を実行するSunワークステーションと、4.3BSDを実行するVAXの両方で実装されています。プログラムモジュールは、ローカルのユーザーインターフェイスプログラム「bftp」、インターネットサーバープログラム「bftpd」、FTCデーモン「fts」です。BFTPは、UNIXのバッチジョブ機能である「at」コマンドを使って、リクエストを投入し、デーモンを実行します。追加のユーザーインターフェイスプログラムである「bftptool」がSun OS 3.4向けに用意されており、SunView環境で動作します。</t>
+      <t indent="0" pn="section-appendix.a-2">BFTPは、その状態を一連の制御ファイル（リクエストファイル、コマンドファイル、メッセージファイル）に保持します。これらのファイルは、「bftp」を実行しているプロセスの環境に指定されたホームディレクトリーに格納されます。ユーザーが「bftp」を直接実行している場合、これは通常そのユーザーのホームディレクトリーです。ユーザーがBFTPサービスホスト上のウェルノウンポート152にTelnetで接続した場合、「bftp」は「bftpd」によって（間接的には「inetd」によって）起動されます。その結果、制御ファイルは、「inetd」が起動されたときのユーザーID（通常は「root」）が所有することになり、最上位のディレクトリー「/」に格納されます。ただし、BFTPのもとでは、すべてのユーザーファイルはFTPサーバーによって書き込まれ、FTPサーバーはオペレーティングシステムのアクセス制御の規約を強制すると想定されていることに注意してください。したがって、BFTPがシステムの完全性を損なう危険をもたらすことはありません。</t>
+      <section anchor="user-interface-program" numbered="true" removeInRFC="false" toc="include" pn="section-appendix.a.1">
+        <name slugifiedName="name-user-interface-program">ユーザーインターフェイスプログラム</name>
+        <t indent="0" pn="section-appendix.a.1-1">BFTPユーザーインターフェイスプログラム「bftp」は、UNIXシェルから直接実行できます。プログラムが起動されると、プロンプト「BFTP&gt;」が表示され、コマンドを入力できるようになります。これらのコマンドについては付録Bで詳しく説明します。</t>
+      </section>
+      <section anchor="tool-style-user-interface-program" numbered="true" removeInRFC="false" toc="include" pn="section-appendix.a.2">
+        <name slugifiedName="name-tool-style-user-interface-program">ツール形式のユーザーインターフェイスプログラム</name>
+        <t indent="0" pn="section-appendix.a.2-1">BFTPユーザーインターフェイスプログラム「bftptool」は、SunワークステーションのSunView環境のシェルウィンドウから起動できます。BFTPのコマンドは、マウスの左ボタンで選択できます。さまざまなファイル転送パラメーターはフォーム形式のインターフェイスに表示され、デフォルト値や多肢選択形式のパラメーター値はメニューから入力できます。このフォーム形式のインターフェイスプログラムの利点は、すべてのファイル転送パラメーターを同時に見ることができ、どのパラメーター値が互いに排他的になりうるかをユーザーが感覚的につかめることです。</t>
+        <t indent="0" pn="section-appendix.a.2-2">ヘルプ情報は、画面上のマウスポインターをコマンドやパラメーターの上に置き、マウスの中央ボタンをクリックすることで、テキストサブウィンドウに表示できます。（ヘルプ情報を表示するための標準的な仕組みは、現在のところSunViewパッケージには含まれていません。）</t>
+        <t indent="0" pn="section-appendix.a.2-3">「bftptool」で使われるコマンドは、大部分が付録Bで説明するコマンドと非常によく似ています。リクエストの投入とFTCデーモンの実行は、「bftp」と「bftptool」のインターフェイスプログラムで同一です。</t>
+      </section>
+      <section anchor="internet-server" numbered="true" removeInRFC="false" toc="include" pn="section-appendix.a.3">
+        <name slugifiedName="name-internet-server">インターネットサーバー</name>
+        <t indent="0" pn="section-appendix.a.3-1">インターネットサーバープログラム「bftpd」は、ウェルノウンポートへのTelnetコネクションを開くことで呼び出すことができ、ログインを必要としません。「bftpd」プログラムは、BSD4.xの標準的なウェルノウンポートのディスパッチャーである「inetd」のもとで動作します。BFTPのウェルノウンポートに対するSYNが到着すると、「bftpd」はTCPコネクションを開き、Telnetのネゴシエーションを行います。その後、制御をユーザーインターフェイス「bftp」に渡し、ユーザーがファイル転送リクエストを入力できるようにします。</t>
+      </section>
+      <section anchor="bftp-server-daemon" numbered="true" removeInRFC="false" toc="include" pn="section-appendix.a.4">
+        <name slugifiedName="name-bftp-server-daemon">BFTPサーバーデーモン</name>
+        <t indent="0" pn="section-appendix.a.4-1">BFTPのファイル転送制御デーモンプログラムの名前は「fts」（「File Transfer Service」の略）です。このモジュールには、図1と図2に示したFTPのサーバー間モデルを使って、実際に単一のファイル転送操作を行わせるコードが含まれています。このモジュールは「fts &lt;request-file&gt;」というコマンドで呼び出されます。&lt;request-file&gt;には、ファイル転送に必要なパラメーターがASCII形式で、改行で区切って含まれています。このようなリクエストファイルは、ユーザーインターフェイスプログラム「bftp」で作成できます。</t>
+        <t indent="0" pn="section-appendix.a.4-2">BFTPの開発の副産物として、「fts」は、「bftp」プログラムとは独立して実行できる、サーバー間のFTPドライバーになっています。ファイル転送で使われるパラメーターはリクエストファイルから読み込まれます。リクエストファイルは、モジュール間で共有できるライブラリールーチンを介して作成され、アクセスされます。これは、プログラムの制御下でFTPを実行するのに使えるでしょう。</t>
+      </section>
+    </section>
+    <section anchor="bftp-command-summary" numbered="true" removeInRFC="false" toc="include" pn="section-appendix.b">
+      <name slugifiedName="name-bftp-command-summary">BFTPコマンドの概要</name>
+      <section anchor="special-editing-characters" numbered="true" removeInRFC="false" toc="include" pn="section-appendix.b.1">
+        <name slugifiedName="name-special-editing-characters">特殊な編集文字</name>
+        <t indent="0" pn="section-appendix.b.1-1">「bftp」プログラムでは、コマンドの単語、サブコマンド、パラメーターのフィールドに対する特殊な編集文字は次のとおりです。</t>
+        <dl newline="false" spacing="compact" indent="12" pn="section-appendix.b.1-2">
+          <dt pn="section-appendix.b.1-2.1">&lt;return&gt;</dt>
+          <dd pn="section-appendix.b.1-2.2">現在のコマンド／フィールドを受け入れます。</dd>
+          <dt pn="section-appendix.b.1-2.3">&lt;escape&gt;</dt>
+          <dd pn="section-appendix.b.1-2.4">現在のコマンド／フィールドを補完するか、デフォルトを表示します。</dd>
+          <dt pn="section-appendix.b.1-2.5">&lt;space&gt;</dt>
+          <dd pn="section-appendix.b.1-2.6">現在のコマンドを補完して区切ります。</dd>
+          <dt pn="section-appendix.b.1-2.7">&lt;delete&gt;</dt>
+          <dd pn="section-appendix.b.1-2.8">最後の文字を消去します。</dd>
+          <dt pn="section-appendix.b.1-2.9">control-L</dt>
+          <dd pn="section-appendix.b.1-2.10">画面を再描画します。</dd>
+          <dt pn="section-appendix.b.1-2.11">control-R</dt>
+          <dd pn="section-appendix.b.1-2.12">行を再描画します。</dd>
+          <dt pn="section-appendix.b.1-2.13">control-U</dt>
+          <dd pn="section-appendix.b.1-2.14">行を消去します。</dd>
+          <dt pn="section-appendix.b.1-2.15">control-W</dt>
+          <dd pn="section-appendix.b.1-2.16">現在のトークンを消去します。</dd>
+          <dt pn="section-appendix.b.1-2.17">?</dt>
+          <dd pn="section-appendix.b.1-2.18">有効な選択肢を一覧表示します。</dd>
+        </dl>
+      </section>
+      <section anchor="bftp-commands" numbered="true" removeInRFC="false" toc="include" pn="section-appendix.b.2">
+        <name slugifiedName="name-bftp-commands">BFTPコマンド</name>
+        <t indent="0" pn="section-appendix.b.2-1">付録Bの残りの部分は、BFTPコマンドの一覧です。各コマンドの後には復帰（carriage-return）を続けるべきです。各コマンドの構文の説明では、角括弧「[]」は、サブコマンド、または「|」文字で区切られた可能なサブコマンドのリストを示すために使われます。山括弧「&lt;&gt;」は、選択肢が多すぎて列挙できないパラメーターの説明を示すために使われます。たとえば「&lt;host name/number&gt;」です。</t>
+        <section anchor="clear-command" numbered="true" removeInRFC="false" toc="include" pn="section-appendix.b.2.1">
+          <name slugifiedName="name-clear-command">Clearコマンド</name>
+          <t indent="0" pn="section-appendix.b.2.1-1">すべてのパラメーターをデフォルト値に戻します。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-appendix.b.2.1-2"><![CDATA[
+clear
+]]></artwork>
+        </section>
+        <section anchor="destination-commands" numbered="true" removeInRFC="false" toc="include" pn="section-appendix.b.2.2">
+          <name slugifiedName="name-destination-commands">Destinationコマンド</name>
+          <t indent="0" pn="section-appendix.b.2.2-1">宛先ディレクトリーを設定します。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-appendix.b.2.2-2"><![CDATA[
+ddir <directory name>
+]]></artwork>
+          <t indent="0" pn="section-appendix.b.2.2-3">宛先ファイル名を設定します。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-appendix.b.2.2-4"><![CDATA[
+dfile <file name>
+]]></artwork>
+          <t indent="0" pn="section-appendix.b.2.2-5">宛先のホスト、ユーザー、パスワードを設定します。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-appendix.b.2.2-6"><![CDATA[
+dhost <host name/number> <login> <password>
+]]></artwork>
+        </section>
+        <section anchor="explain-command" numbered="true" removeInRFC="false" toc="include" pn="section-appendix.b.2.3">
+          <name slugifiedName="name-explain-command">Explainコマンド</name>
+          <t indent="0" pn="section-appendix.b.2.3-1">BFTPの使い方の短い説明を表示します。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-appendix.b.2.3-2"><![CDATA[
+explain
+]]></artwork>
+        </section>
+        <section anchor="find-command" numbered="true" removeInRFC="false" toc="include" pn="section-appendix.b.2.4">
+          <name slugifiedName="name-find-command">Findコマンド</name>
+          <t indent="0" pn="section-appendix.b.2.4-1">以前のリクエストを検索して表示します。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-appendix.b.2.4-2"><![CDATA[
+find
+]]></artwork>
+          <t indent="0" pn="section-appendix.b.2.4-3">BFTPは、リクエストIDの入力を求めます。リクエストIDは、リクエストを最初に投入したときに表示されます。リクエストIDの例は「bftp583101774」です。BFTPは、リクエストのキーワードの入力も求めます。キーワードは、リクエストを最初に投入したときにユーザーが決めたものです。キーワードを指定しなかった場合は、&lt;CR&gt;を入力すべきです。リクエストIDが入力されなかった場合、BFTPはキーワードが一致するすべてのリクエストを表示します。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-appendix.b.2.4-4"><![CDATA[
+RequestID (optional): <bftp-request-id>
+RequestKeyword: <keyword>
+]]></artwork>
+          <t indent="0" pn="section-appendix.b.2.4-5">BFTPは、一致するリクエストの概要を表示した後、そのリクエストを変更するか、取り消すかを尋ねます。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-appendix.b.2.4-6"><![CDATA[
+Do you wish to change this request? [yes | no]
+Do you wish to cancel this request? [yes | no]
+]]></artwork>
+          <t indent="0" pn="section-appendix.b.2.4-7">リクエストを変更するとユーザーが答えた場合、BFTPはパラメーターを読み込み、既存のリクエストを取り消します。この時点で、ユーザーは必要な変更を加え、「submit」コマンドを使ってリクエストをキューに入れ直すことができます。この時点で、新しいリクエストIDが割り当てられて表示されます。</t>
+          <t indent="0" pn="section-appendix.b.2.4-8">めったに起こらない、あるいはまったく起こらないかもしれませんが、特に都合の悪い瞬間にシステムがクラッシュする（またはBFTPプログラムが中断される）と、キューに入っていないリクエストが残る可能性があります。「find」コマンドがそのようなリクエストを見つけると、次の警告を表示します。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-appendix.b.2.4-9"><![CDATA[
+Your request is NOT currently queued.
+]]></artwork>
+          <t indent="0" pn="section-appendix.b.2.4-10">この場合は、次の手順でリクエストを読み込んで再投入できます。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-appendix.b.2.4-11"><![CDATA[
+Your request is NOT currently queued.
+Do you wish to change this request? yes
+
+  (BFTP displays the parameters that have been read in.)
+
+Previous request canceled.
+Use the 'submit' command to submit a new request.
+]]></artwork>
+        </section>
+        <section anchor="help-command" numbered="true" removeInRFC="false" toc="include" pn="section-appendix.b.2.5">
+          <name slugifiedName="name-help-command">Helpコマンド</name>
+          <t indent="0" pn="section-appendix.b.2.5-1">ローカルのヘルプ情報を表示します。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-appendix.b.2.5-2"><![CDATA[
+help
+help <command>
+]]></artwork>
+        </section>
+        <section anchor="quit-command" numbered="true" removeInRFC="false" toc="include" pn="section-appendix.b.2.6">
+          <name slugifiedName="name-quit-command">Quitコマンド</name>
+          <t indent="0" pn="section-appendix.b.2.6-1">パラメーターを消去し、BFTPプログラムを終了します。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-appendix.b.2.6-2"><![CDATA[
+quit
+]]></artwork>
+        </section>
+        <section anchor="prompt-command" numbered="true" removeInRFC="false" toc="include" pn="section-appendix.b.2.7">
+          <name slugifiedName="name-prompt-command">Promptコマンド</name>
+          <t indent="0" pn="section-appendix.b.2.7-1">よく使われるパラメーターの入力を促します。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-appendix.b.2.7-2"><![CDATA[
+prompt
+]]></artwork>
+          <t indent="0" pn="section-appendix.b.2.7-3">BFTPが入力を促すパラメーターは次のとおりです。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-appendix.b.2.7-4"><![CDATA[
+      copy/move/delete: [copy | move | delete]
+      ascii/ebcdic/image/local:
+            [ascii|ebcdic] [nonprint|telnet|carriage-control]
+or
+            [image]
+or
+            [local] <byte size>
+]]></artwork>
+          <t indent="0" pn="section-appendix.b.2.7-5">（追加の情報については「set type」を参照してください）</t>
+          <artwork name="" type="" align="left" alt="" pn="section-appendix.b.2.7-6"><![CDATA[
+Source --
+    Host: <host name/number>
+    User: <login>
+    Password: <password>
+    Dir: <directory including a delimiter, e.g., "/" or ">">
+         (either an absolute path, or relative to the login)
+    File: <file name>
+
+Destination --
+    Host: <host name/number>
+    User: <login>
+    Password: <password>
+    Dir: <directory>
+    File: <file name>
+]]></artwork>
+          <t indent="0" pn="section-appendix.b.2.7-7">入力の促しが完了すると、すべてのパラメーターの現在の値が表示されます。入力を促されなかったパラメーターはデフォルト値で初期化され、「set」コマンドで変更できます。</t>
+        </section>
+        <section anchor="request-commands" numbered="true" removeInRFC="false" toc="include" pn="section-appendix.b.2.8">
+          <name slugifiedName="name-request-commands">Requestコマンド</name>
+          <t indent="0" pn="section-appendix.b.2.8-1">requestコマンドを使うと、ユーザーはBFTPパラメーターの集合を、将来使うために「request-file」に保存できます。利用可能なすべてのrequest-fileを一覧表示したり、request-fileを読み込んだり、書き込んだり、削除したりするためのサブコマンドが用意されています。すべてのrequest-fileはユーザーのホームディレクトリーに格納されます。そのため、ユーザーがポート152にTelnetで接続してBFTPにアクセスしている場合、この機能は利用できません。</t>
+          <t indent="0" pn="section-appendix.b.2.8-2">リクエストファイル「bftp-save.name」を削除します。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-appendix.b.2.8-3"><![CDATA[
+request delete <name>
+]]></artwork>
+          <t indent="0" pn="section-appendix.b.2.8-4">すべてのbftp-saveファイルを一覧表示します。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-appendix.b.2.8-5"><![CDATA[
+request list
+]]></artwork>
+          <t indent="0" pn="section-appendix.b.2.8-6">リクエストファイルを現在のリクエストとして読み込みます。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-appendix.b.2.8-7"><![CDATA[
+request load <name>
+]]></artwork>
+          <t indent="0" pn="section-appendix.b.2.8-8">現在のリクエストを「bftp-save.name」という名前のファイルに保存します。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-appendix.b.2.8-9"><![CDATA[
+request store <name>
+]]></artwork>
+        </section>
+        <section anchor="set-commands" numbered="true" removeInRFC="false" toc="include" pn="section-appendix.b.2.9">
+          <name slugifiedName="name-set-commands">Setコマンド</name>
+          <t indent="0" pn="section-appendix.b.2.9-1">「set」コマンドは複雑なサブコマンド構造を持ち、あまり使われないFTPパラメーターの多くを設定するのに使われます。「set」のサブコマンドは次のとおりです。</t>
+          <t indent="0" pn="section-appendix.b.2.9-2">送信元／宛先のログインのアカウントを設定します。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-appendix.b.2.9-3"><![CDATA[
+set account [source | destination] <account string>
+]]></artwork>
+          <t indent="0" pn="section-appendix.b.2.9-4">trueに設定すると、宛先ファイルに追記します。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-appendix.b.2.9-5"><![CDATA[
+set append [true | false]
+]]></artwork>
+          <t indent="0" pn="section-appendix.b.2.9-6">送信元ファイルは、宛先のファイル名にコピーされます。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-appendix.b.2.9-7"><![CDATA[
+set copy
+]]></artwork>
+          <t indent="0" pn="section-appendix.b.2.9-8">送信元ファイルは、ファイルが移動またはコピーされた後に削除されます。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-appendix.b.2.9-9"><![CDATA[
+set delete
+]]></artwork>
+          <t indent="0" pn="section-appendix.b.2.9-10">結果を返す先のメールボックスを設定します。メールボックスは、標準的なインターネットの形式（たとえば、「deschon@isi.edu」）であるべきです。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-appendix.b.2.9-11"><![CDATA[
+set mailbox <mailbox string>
+]]></artwork>
+          <t indent="0" pn="section-appendix.b.2.9-12">FTPの転送モードを設定します。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-appendix.b.2.9-13"><![CDATA[
+set mode [stream | block | compress]
+]]></artwork>
+          <t indent="0" pn="section-appendix.b.2.9-14">送信元ファイルは、コピーされた後に削除されます。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-appendix.b.2.9-15"><![CDATA[
+set move
+]]></artwork>
+          <t indent="0" pn="section-appendix.b.2.9-16">trueに設定すると、複数のファイルを転送します。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-appendix.b.2.9-17"><![CDATA[
+set multiple [true | false]
+]]></artwork>
+          <t indent="0" pn="section-appendix.b.2.9-18">送信元／宛先のFTPコネクションのポートを設定します。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-appendix.b.2.9-19"><![CDATA[
+set port [source | destination] <port number>
+]]></artwork>
+          <t indent="0" pn="section-appendix.b.2.9-20">FTPの構造を設定します。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-appendix.b.2.9-21"><![CDATA[
+set structure [file | record | page]
+]]></artwork>
+          <t indent="0" pn="section-appendix.b.2.9-22">FTPのタイプと、フォーマット／バイトサイズのパラメーターを設定します。通常のテキストファイルはたいてい「ascii」であり、「binary」ファイルは「image」ファイルと同じであることが多いことに注意してください。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-appendix.b.2.9-23"><![CDATA[
+      set type [ascii|ebcdic] [nonprint|telnet|carriage-control]
+or
+      set type [image]
+or
+      set type [local] <byte size>
+]]></artwork>
+          <t indent="0" pn="section-appendix.b.2.9-24">STOUコマンドを使う場合は、trueに設定します。宛先ホストがSTOUコマンドをサポートしている場合、ファイルは一意なファイル名を持つファイルに格納されます。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-appendix.b.2.9-25"><![CDATA[
+set unique [true | false]
+]]></artwork>
+          <t indent="0" pn="section-appendix.b.2.9-26">trueに設定すると、「verify」コマンドと「transfer」コマンドでFTPのやり取りをすべて表示します。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-appendix.b.2.9-27"><![CDATA[
+set verbose [true | false]
+]]></artwork>
+        </section>
+        <section anchor="source-commands" numbered="true" removeInRFC="false" toc="include" pn="section-appendix.b.2.10">
+          <name slugifiedName="name-source-commands">Sourceコマンド</name>
+          <t indent="0" pn="section-appendix.b.2.10-1">送信元ディレクトリーを設定します。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-appendix.b.2.10-2"><![CDATA[
+sdir <directory name>
+]]></artwork>
+          <t indent="0" pn="section-appendix.b.2.10-3">送信元ファイル名を設定します。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-appendix.b.2.10-4"><![CDATA[
+sfile <file name>
+]]></artwork>
+          <t indent="0" pn="section-appendix.b.2.10-5">送信元のホスト、ユーザー、パスワードを設定します。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-appendix.b.2.10-6"><![CDATA[
+shost <host name/number> <login> <password>
+]]></artwork>
+        </section>
+        <section anchor="status-command" numbered="true" removeInRFC="false" toc="include" pn="section-appendix.b.2.11">
+          <name slugifiedName="name-status-command">Statusコマンド</name>
+          <t indent="0" pn="section-appendix.b.2.11-1">現在のパラメーター値を表示します。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-appendix.b.2.11-2"><![CDATA[
+status
+]]></artwork>
+        </section>
+        <section anchor="submit-command" numbered="true" removeInRFC="false" toc="include" pn="section-appendix.b.2.12">
+          <name slugifiedName="name-submit-command">Submitコマンド</name>
+          <t indent="0" pn="section-appendix.b.2.12-1">バックグラウンドFTPのために、現在のリクエストを投入します。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-appendix.b.2.12-2"><![CDATA[
+submit
+]]></artwork>
+          <t indent="0" pn="section-appendix.b.2.12-3">BFTPは、次の情報の入力を求めます。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-appendix.b.2.12-4"><![CDATA[
+StartTime: <date and/or time>
+ReturnMailbox: <internet mailbox>
+RequestKeyword: <made-up keyword>
+]]></artwork>
+        </section>
+        <section anchor="time-command" numbered="true" removeInRFC="false" toc="include" pn="section-appendix.b.2.13">
+          <name slugifiedName="name-time-command">Timeコマンド</name>
+          <t indent="0" pn="section-appendix.b.2.13-1">開始時刻、最初の再試行間隔、最大試行回数を設定します。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-appendix.b.2.13-2"><![CDATA[
+time <date and/or time> <minutes between tries>
+     <maximum number of tries>
+]]></artwork>
+        </section>
+        <section anchor="transfer-command" numbered="true" removeInRFC="false" toc="include" pn="section-appendix.b.2.14">
+          <name slugifiedName="name-transfer-command">Transferコマンド</name>
+          <t indent="0" pn="section-appendix.b.2.14-1">現在のリクエストをフォアグラウンドで実行します。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-appendix.b.2.14-2"><![CDATA[
+transfer
+]]></artwork>
+        </section>
+        <section anchor="verify-command" numbered="true" removeInRFC="false" toc="include" pn="section-appendix.b.2.15">
+          <name slugifiedName="name-verify-command">Verifyコマンド</name>
+          <t indent="0" pn="section-appendix.b.2.15-1">今すぐ接続して、パラメーターを確認します。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-appendix.b.2.15-2"><![CDATA[
+verify
+]]></artwork>
+        </section>
+      </section>
+    </section>
+    <section anchor="example-bftp-user-script" numbered="true" removeInRFC="false" toc="include" pn="section-appendix.c">
+      <name slugifiedName="name-example-bftp-user-script">BFTPのユーザースクリプトの例</name>
+      <artwork name="" type="" align="left" alt="" pn="section-appendix.c-1"><![CDATA[
+deschon.isi.edu 1% telnet hobgoblin.isi.edu 152
+Trying 128.9.0.42 ...
+Connected to hobgoblin.isi.edu.
+Escape character is '^]'.
+
+BFTP Server (hobgoblin.isi.edu)
+
+Background File Transfer: For help, type '?', 'help', or 'explain'.
+
+BFTP> prompt
+
+Copy/Move/Delete: copy
+
+Source --
+    Host: deschon.isi.edu
+    User: deschon
+    Password:
+    Dir: ./
+    File: foo*
+
+Destination --
+    Host: venera.isi.edu
+    User: deschon
+    Password:
+    Dir: ./temp/
+    File: foo*
+
+StartTime: Tue Oct  6 10:14:43 1987 (interval) 60 (tries) 5
+ReturnMailbox: deschon@isi.edu
+RequestPassword:
+
+BFTP> set multiple true
+BFTP> status
+    Request type: COPY
+
+    Source --
+        Host: 'deschon.isi.edu'
+        User: 'deschon'
+        Pass: SET
+        Acct: ''
+        Dir: './'
+        File: 'foo*'
+        Port: 21
+
+    Destination --
+        Host: 'venera.isi.edu'
+
+        User: 'deschon'
+        Pass: SET
+        Acct: ''
+        Dir: './temp/'
+        File:'foo*'
+        Port: 21
+
+    Structure: file, Mode: stream, Type: ascii, Format: nonprint
+    Multiple matching: TRUE
+    Return mailbox: 'deschon@isi.edu', Password: SET
+    Remaining tries: 5, Retry interval: 60 minutes
+
+    Start after Tue Oct  6 10:14:43 1987.
+
+BFTP> submit
+Checking parameters...
+
+Request bftp560538880 submitted to run at 10:14 Oct 6.
+
+BFTP> quit
+bye
+Connection closed by foreign host.
+deschon.isi.edu 2%
+]]></artwork>
+    </section>
+    <section anchor="sample-bftp-notification-message" numbered="true" removeInRFC="false" toc="include" pn="section-appendix.d">
+      <name slugifiedName="name-sample-bftp-notification-message">BFTPの通知メッセージの例</name>
+      <artwork name="" type="" align="left" alt="" pn="section-appendix.d-1"><![CDATA[
+Received-Date: Tue, 6 Oct 87 10:15:52 PDT
+Date: Tue, 6 Oct 87 10:15:47 PDT
+From: root (Operator)
+Posted-Date: Tue, 6 Oct 87 10:15:47 PDT
+To: deschon
+Subject: BFTP Results: bftp560538880
+
+Request bftp560538880 submitted to run at 10:14 Oct 6.
+
+  Tue Oct  6 10:15:22 1987: starting...
+
+    Request type: COPY
+    Source: deschon.isi.edu-deschon-XXX--21-./-foo*
+    Destination: venera.isi.edu-deschon-XXX--21-./temp/-
+    Stru: F, Mode: S, Type: A N, Creation: STOR
+    Multiple matching: TRUE
+    Return mailbox: 'deschon@isi.edu', Password: SET
+    Remaining tries: 5, Retry interval: 60 minutes
+
+Connect to: deschon.isi.edu, 21
+deschon.isi.edu ==> 220 deschon.isi.edu FTP server (Version 4.7
+                        Sun Sep 14 12:44:57 PDT 1986) ready.
+Connect to: venera.isi.edu, 21
+venera.isi.edu ==> 220 venera.isi.edu FTP server (Version 4.107
+                        Thu Mar 19 20:54:37 PST 1987) ready.
+deschon.isi.edu <== USER deschon
+deschon.isi.edu ==> 331 Password required for deschon.
+deschon.isi.edu <== PASS XXX
+deschon.isi.edu ==> 230 User deschon logged in.
+venera.isi.edu <== USER deschon
+venera.isi.edu ==> 331 Password required for deschon.
+venera.isi.edu <== PASS XXX
+venera.isi.edu ==> 230 User deschon logged in.
+deschon.isi.edu <== CWD ./
+deschon.isi.edu ==> 200 CWD command okay.
+venera.isi.edu <== CWD ./temp/
+venera.isi.edu ==> 250 CWD command successful.
+deschon.isi.edu <== PORT 128,9,1,56,4,106
+deschon.isi.edu ==> 200 PORT command okay.
+deschon.isi.edu <== NLST foo*
+deschon.isi.edu ==> 150 Opening data connection for /bin/ls
+                        (128.9.1.56,1130) (0 bytes).
+deschon.isi.edu ==> 226 Transfer complete.
+deschon.isi.edu <== PASV
+deschon.isi.edu ==> 502 PASV command not implemented.
+venera.isi.edu <== PASV
+
+venera.isi.edu ==> 227 Entering Passive Mode (128,9,0,32,6,200)
+deschon.isi.edu <== PORT 128,9,0,32,6,200
+deschon.isi.edu ==> 200 PORT command okay.
+deschon.isi.edu <== RETR foo
+venera.isi.edu <== STOR foo
+deschon.isi.edu ==> 150 Opening data connection for foo
+                        (128.9.0.32,1736) (0 bytes).
+deschon.isi.edu ==> 226 Transfer complete.
+venera.isi.edu ==> 150 Openning data connection for foo
+                        (128.9.1.56,20).
+venera.isi.edu ==> 226 Transfer complete.
+venera.isi.edu <== PASV
+venera.isi.edu ==> 227 Entering Passive Mode (128,9,0,32,6,201)
+deschon.isi.edu <== PORT 128,9,0,32,6,201
+deschon.isi.edu ==> 200 PORT command okay.
+deschon.isi.edu <== RETR foo1
+venera.isi.edu <== STOR foo1
+deschon.isi.edu ==> 150 Opening data connection for foo1
+                        (128.9.0.32,1737) (4 bytes).
+deschon.isi.edu ==> 226 Transfer complete.
+venera.isi.edu ==> 150 Openning data connection for foo1
+                        (128.9.1.56,20).
+venera.isi.edu ==> 226 Transfer complete.
+deschon.isi.edu <== QUIT
+venera.isi.edu <== QUIT
+
+  Tue Oct  6 10:15:39 1987: completed successfully.
+]]></artwork>
+    </section>
+  </back>
+</rfc>

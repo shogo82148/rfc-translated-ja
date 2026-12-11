@@ -1,0 +1,390 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" number="1072" symRefs="true" tocDepth="3" tocInclude="true" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc1072" rel="alternate"/>
+  <front>
+    <title>長遅延パスのためのTCP拡張</title>
+    <seriesInfo name="RFC" value="1072" stream="IETF"/>
+    <author fullname="V. Jacobson" initials="V." surname="Jacobson">
+      <organization showOnFrontPage="true">LBL</organization>
+      <address/>
+    </author>
+    <author fullname="R. Braden" initials="R." surname="Braden">
+      <organization showOnFrontPage="true">ISI</organization>
+      <address/>
+    </author>
+    <date year="1988" month="October"/>
+    <abstract pn="section-abstract">
+    </abstract>
+    <boilerplate>
+      <section anchor="status-of-memo" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.1">
+        <name slugifiedName="name-status-of-this-memo">このメモのステータス</name>
+        <t indent="0" pn="section-boilerplate.1.1">このメモは、帯域幅*遅延積が大きいパス上で効率的に動作できるようにするための、TCPプロトコルに対する一連の拡張を提案します。これらの拡張は、現時点ではインターネット標準として提案されているものではありません。そうではなく、トランスポートプロトコルの性能に関するさらなる実験と研究の基礎となることを意図しています。このメモの配布は無制限です。</t>
+      </section>
+    </boilerplate>
+  </front>
+  <middle>
+    <section anchor="introduction" numbered="true" removeInRFC="false" toc="include" pn="section-1">
+      <name slugifiedName="name-introduction">はじめに</name>
+      <t indent="0" pn="section-1-1">TCPの性能に関する最近の研究により、TCPは、800 Mbit/secのI/Oチャネルから300 bit/secのダイヤルアップモデムまで、さまざまなインターネットパス上で良好に動作できることが示されています<xref target="Jacobson88" format="default" sectionFormat="of" derivedContent="Jacobson88"/>。しかし、ある1つの伝送領域、すなわち帯域幅が大きく往復遅延が長いパスについては、TCPの性能に根本的なボトルネックが依然として存在します。重要なパラメーターは、帯域幅（ビット毎秒）と往復遅延（秒単位のRTT）の積です。この積は「パイプを満たす」のに必要なビット数、すなわちパイプラインを満杯に保つためにTCPが扱わなければならない、確認応答されていないデータの量です。TCPの性能の問題は、この積が大きい場合、たとえば10**5ビットを大幅に超える場合に生じます。この領域で動作するインターネットパスを「長く太いパイプ（long, fat pipe）」と呼び、このパスを含むネットワークを「LFN」（「エレファン(ト)（elephan(t)）」と発音します）と呼ぶことにします。</t>
+      <t indent="0" pn="section-1-2">大容量のパケット衛星チャネル（たとえば、DARPAのWideband Net）はLFNです。たとえば、T1速度の衛星チャネルの帯域幅*遅延積は10**6ビット以上です。これは、それぞれ1200バイトの、確認応答待ちのTCPセグメント100個に相当します！将来の地上の光ファイバーパスとして提案されているものもLFNの部類に入ります。たとえば、DS3の帯域幅（45Mbps）で大陸横断の遅延が30 msの場合も、10**6ビットを超えます。</t>
+      <t indent="0" pn="section-1-3">巧妙なアルゴリズムだけでは、LFN上で良好なTCP性能は得られません。実際にプロトコルを拡張する必要があるでしょう。このRFCは、この目的のための一連のTCP拡張を提案します。</t>
+      <t indent="0" pn="section-1-4">LFNパス上の現在のTCPには、3つの根本的な問題があります。</t>
+      <ol spacing="normal" type="(%d)" indent="adaptive" start="1" pn="section-1-5">
+        <li pn="section-1-5.1">
+          <t indent="0" pn="section-1-5.1.1">ウィンドウサイズの制限</t>
+          <t indent="0" pn="section-1-5.1.2">TCPヘッダーは、受信ウィンドウのサイズを送信者に通知するために16ビットのフィールドを使用します。したがって、使用できる最大のウィンドウは2**16 = 65Kバイトです。（実際には、一部のTCP実装は、符号なしの算術演算を行っていないため、2**15を超えるウィンドウで「壊れ」ます）。</t>
+          <t indent="0" pn="section-1-5.1.3">この問題を回避するために、2**16より大きいウィンドウを可能にする新しいTCPオプションを提案します。このオプションは暗黙のスケール係数を定義します。この係数をTCPヘッダー内にあるウィンドウサイズの値に乗じることで、真のウィンドウサイズを得ます。</t>
+        </li>
+        <li pn="section-1-5.2">
+          <t indent="0" pn="section-1-5.2.1">累積的な確認応答</t>
+          <t indent="0" pn="section-1-5.2.2">LFNでは、どのようなパケット損失であっても、スループットに壊滅的な影響を与えることがあります。この影響は、TCPの単純な累積的確認応答によって増幅されます。セグメントが失われるたびに、送信するTCPは（最終的に）タイムアウトし、失われたセグメントを再送します。しかし、送信するTCPは、受信者に到達したものの、ウィンドウの左端になかったためにキューに入れられたかもしれないセグメントについての情報を持たないため、それらのセグメントを不必要に再送せざるを得ないことがあります。</t>
+          <t indent="0" pn="section-1-5.2.3">選択的確認応答を実装するTCP拡張を提案します。選択的確認応答を送ることで、データの受信者は、正常に到着したすべてのセグメントについて送信者に知らせることができます。そのため、送信者は実際に失われたセグメントだけを再送すれば済みます。</t>
+          <t indent="0" pn="section-1-5.2.4">選択的確認応答は、いくつかの実験的なインターネットプロトコル、つまりVMTP<xref target="Cheriton88" format="default" sectionFormat="of" derivedContent="Cheriton88"/>、NETBLT<xref target="Clark87" format="default" sectionFormat="of" derivedContent="Clark87"/>、RDP<xref target="Velten84" format="default" sectionFormat="of" derivedContent="Velten84"/>に取り入れられてきました。選択的確認応答を支持する経験的な証拠もいくつかあります。RDPを使った簡単な実験では、損失が多く遅延の大きいインターネットパス上で選択的確認応答の機能を無効にすると、再送されるセグメントの数が大幅に増えることが示されました<xref target="Partridge87" format="default" sectionFormat="of" derivedContent="Partridge87"/>。ISOトランスポートプロトコルTP4に単純な形の選択的確認応答を追加したシミュレーション研究でも、性能改善の見込みが示されました<xref target="NBS85" format="default" sectionFormat="of" derivedContent="NBS85"/>。</t>
+        </li>
+        <li pn="section-1-5.3">
+          <t indent="0" pn="section-1-5.3.1">往復時間の計時</t>
+          <t indent="0" pn="section-1-5.3.2">TCPは、RTT、すなわちセグメントを送信してからそれに対する確認応答を受信するまでの時間間隔を計測し、平均RTTの小さな倍数以内に確認応答されないセグメントを再送することによって、信頼性のあるデータ配送を実現しています。経験から、変化するトラフィックの状況に適応するには正確で最新のRTT推定値が必要であり、それがなければ、混雑したネットワークは「輻輳崩壊（congestion collapse）」として知られる不安定な状態に陥ることがわかっています<xref target="Nagle84" format="default" sectionFormat="of" derivedContent="Nagle84"/>。</t>
+          <t indent="0" pn="section-1-5.3.3">TCPセグメントが再送時に再パケット化されることがあるためでもあり、TCPの累積的な確認応答に起因する複雑さのためでもありますが、一部の実装では、セグメントのRTTの計測にかなりの量の計算が必要になることがあります。この計算を最小限にするため、一部の実装はウィンドウごとに1つのセグメントだけを計時します。これは、小さなウィンドウ（たとえば、4～8セグメントのArpanetのウィンドウ）ではRTTの十分な近似値をもたらしますが、LFN（たとえば、100セグメントのWideband Networkのウィンドウ）では、許容できないほど不正確なRTT推定値になります。</t>
+          <t indent="0" pn="section-1-5.3.4">エラーがある場合、問題はさらに悪化します。Zhang<xref target="Zhang86" format="default" sectionFormat="of" derivedContent="Zhang86"/>、Jain<xref target="Jain86" format="default" sectionFormat="of" derivedContent="Jain86"/>、Karn<xref target="Karn87" format="default" sectionFormat="of" derivedContent="Karn87"/>は、再送されたセグメントを推定に含めると、信頼できるRTT推定値を蓄積できないことを示しました。再送の前にはウィンドウいっぱいのデータが送信されているため、次のRTTのサンプルを取得できるようになる前に、そのウィンドウ内のすべてのセグメントがACKされなければなりません。これは、RTTの計測の間隔に少なくともウィンドウ1つ分の時間が追加されることを意味します。さらに、エラー率がデータのウィンドウ1つあたり1つに近づくと（たとえば、Wideband Netではビットあたり10**-6のエラー）、RTTの計測値を得ることは事実上不可能になります。</t>
+          <t indent="0" pn="section-1-5.3.5">各セグメントが自身のタイムスタンプを運べるようにするTCPの「echo」オプションを提案します。これにより、再送を含むすべてのセグメントを、無視できるほどの計算コストで計時できるようになります。</t>
+        </li>
+      </ol>
+      <t indent="0" pn="section-1-6">新しいTCPオプションを設計する際には、既存の実装との相互運用性に細心の注意を払わなければなりません。現在までに定義されている唯一のTCPオプションは「初期オプション（initial option）」、すなわちSYNセグメントにのみ現れてよいオプションです。ほとんどの実装は、SYNセグメント内の理解できないオプションを適切に無視すると思われるため、新しい初期オプションは問題を引き起こさないはずです。一方で、予期しない非初期オプションを受信すると、一部のTCPがクラッシュするおそれがあると私たちは懸念しています。</t>
+      <t indent="0" pn="section-1-7">そのため、私たちが提案する各拡張では、初期オプションの交換によって双方がその拡張を理解していることが示された場合にのみ、非初期オプションを送信してよいことにします。この方法により、TCPは、コネクションのオープン時に、自身が送信するTCPヘッダーの大きさを判断することもできます。</t>
+    </section>
+    <section anchor="tcp-window-scale-option" numbered="true" removeInRFC="false" toc="include" pn="section-2">
+      <name slugifiedName="name-tcp-window-scale-option">TCPウィンドウスケールオプション</name>
+      <t indent="0" pn="section-2-1">ウィンドウスケール係数を実装する明白な方法は、ウィンドウを指定する任意のセグメントに含めることができる新しいTCPオプションを定義することでしょう。受信者はそれをすべての確認応答セグメントに含め、送信者はそれを解釈します。残念ながら、この単純な方法はうまくいきません。送信者は受信者の現在のスケール係数を確実に知る必要がありますが、確認応答セグメント内のTCPオプションは確実には配送されません（ACKがたまたまデータにピギーバックされている場合を除きます）。</t>
+      <t indent="0" pn="section-2-2">しかし、SYNセグメントは常に確実に送信されるため、各側は初期TCPオプションで自身のウィンドウスケール係数を伝えればよいと考えられます。この方法には欠点があります。スケールはコネクションのオープン時に確立しなければならず、その後は変更できないのです。しかし、他の代替案ははるかに複雑になるため、Window Scaleと呼ぶ新しい初期オプションを提案します。</t>
+      <section anchor="window-scale-option" numbered="true" removeInRFC="false" toc="include" pn="section-2.1">
+        <name slugifiedName="name-window-scale-option">Window Scaleオプション</name>
+        <t indent="0" pn="section-2.1-1">この3バイトのオプションは、TCPが、(1)送信と受信の両方のウィンドウスケーリングを行う準備ができていることを示すため、および(2)自身の受信ウィンドウに適用するスケール係数を伝えるために、SYNセグメントで送信できます。スケール係数は、2のべき乗として対数的に符号化されます（おそらくバイナリーシフトで実装されることになるでしょう）。</t>
+        <t indent="0" pn="section-2.1-2">注：SYNセグメント自体のウィンドウがスケーリングされることはありません。</t>
+        <t indent="0" pn="section-2.1-3">TCP Window Scaleオプション：</t>
+        <t indent="0" pn="section-2.1-4">Kind: 3</t>
+        <artwork name="" type="" align="left" alt="" pn="section-2.1-5"><![CDATA[
+       +---------+---------+---------+
+       | Kind=3  |Length=3 |shift.cnt|
+       +---------+---------+---------+
+]]></artwork>
+        <t indent="0" pn="section-2.1-6">ここでshift.cntは、受信者が真の受信ウィンドウの値を右シフトして、TCPヘッダーで送信する16ビットの値にスケーリングする際のビット数です（このスケーリングについては後述します）。shift.cntの値はゼロでもかまいません（スケーリングを申し出つつ、受信ウィンドウには1というスケール係数を適用することになります）。</t>
+        <t indent="0" pn="section-2.1-7">このオプションは申し出であって、約束ではありません。どちらの方向でウィンドウスケーリングを有効にする場合でも、双方がSYNセグメントでWindow Scaleオプションを送信しなければなりません。</t>
+      </section>
+      <section anchor="using-the-window-scale-option" numbered="true" removeInRFC="false" toc="include" pn="section-2.2">
+        <name slugifiedName="name-using-the-window-scale-option">Window Scaleオプションの使用</name>
+        <t indent="0" pn="section-2.2-1">ウィンドウスケーリングのモデル実装を、RFC-793<xref target="Postel81" format="default" sectionFormat="of" derivedContent="Postel81"/>の表記を用いて次に示します。</t>
+        <ul spacing="normal" bare="false" empty="false" indent="3" pn="section-2.2-2">
+          <li pn="section-2.2-2.1">コネクション状態ブロック内、およびすべてのシーケンス空間の計算における送信ウィンドウ（SND.WND）と受信ウィンドウ（RCV.WND）のサイズを、16ビットから32ビットに拡張します。</li>
+          <li pn="section-2.2-2.2">2つのウィンドウシフト数、snd.scaleとrcv.scaleをコネクション状態に追加します。これらは、それぞれ入ってくるウィンドウと出ていくウィンドウに適用されるシフト数です。正確なアルゴリズムを以下に示します。</li>
+          <li pn="section-2.2-2.3">送出するすべてのSYNセグメントは、TCPが自身の受信ウィンドウに使用したい値shift.cnt = Rを含むWindow Scaleオプションを付けて送信されます。</li>
+          <li pn="section-2.2-2.4">snd.scaleとrcv.scaleはゼロに初期化され、受信したSYNセグメントの処理中にのみ変更されます。SYNセグメントがshift.cnt = SのWindow Scaleオプションを含んでいれば、snd.scaleをSに、rcv.scaleをRに設定します。そうでなければ、snd.scaleとrcv.scaleはどちらもゼロのままにします。</li>
+          <li pn="section-2.2-2.5">
+            <t indent="0" pn="section-2.2-2.5.1">SYNセグメントを除き、受信するすべてのセグメントのヘッダー内のウィンドウフィールド（SEG.WND）は、SND.WNDを更新する前にsnd.scaleビットだけ左シフトされます。</t>
+            <artwork name="" type="" align="left" alt="" pn="section-2.2-2.5.2"><![CDATA[
+   SND.WND = SEG.WND << snd.scale
+]]></artwork>
+            <t indent="0" pn="section-2.2-2.5.3">（RFC793のその他の条件が満たされていることを前提とし、左シフトには「C」の表記「&lt;&lt;」を使用しています）。</t>
+          </li>
+          <li pn="section-2.2-2.6">
+            <t indent="0" pn="section-2.2-2.6.1">SYNセグメントを除き、送出するすべてのセグメントのウィンドウフィールド（SEG.WND）は、rcv.scaleビットだけ右シフトされたものになります。</t>
+            <artwork name="" type="" align="left" alt="" pn="section-2.2-2.6.2"><![CDATA[
+   SEG.WND = RCV.WND >> rcv.scale.
+]]></artwork>
+          </li>
+        </ul>
+        <t indent="0" pn="section-2.2-3">TCPは、データセグメントのシーケンス番号がウィンドウの左端から2**31バイト以内にあるかどうかを調べることで、そのセグメントが「古い」か「新しい」かを判断します。範囲内になければ、そのデータは「古い」ものとして破棄されます。新しいデータが誤って古いとみなされたり、その逆が起きたりしないようにするには、送信者のウィンドウの左端が、受信者のウィンドウの右端から少なくとも2**31離れている必要があります。送信者の右端と受信者の左端についても同様です。送信者と受信者のどちらのウィンドウでも右端と左端の差はウィンドウサイズであり、また送信者と受信者のウィンドウのずれは最大でもウィンドウサイズであるため、上記の制約から、最大ウィンドウサイズの2倍が2**31未満でなければならないこと、つまり次のことが導かれます。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-2.2-4"><![CDATA[
+     max window < 2**30
+]]></artwork>
+        <t indent="0" pn="section-2.2-5">最大ウィンドウは、2**S（Sはスケーリングのシフト数）と、最大で2**16 - 1（スケーリングされていない最大のウィンドウ）の値との積であるため、S &lt;= 14であれば、最大ウィンドウが2*30未満であることが保証されます。したがって、シフト数は14に制限しなければなりません。（これにより、2**30 = 1 Gバイトのウィンドウが可能になります。）14を超えるshift.cntの値を持つWindow Scaleオプションを受信した場合、TCPはそのエラーをログに記録したうえで、指定された値ではなく14を使用すべきです。</t>
+      </section>
+    </section>
+    <section anchor="tcp-selective-acknowledgment-options" numbered="true" removeInRFC="false" toc="include" pn="section-3">
+      <name slugifiedName="name-tcp-selective-acknowledgment-options">TCP選択的確認応答オプション</name>
+      <t indent="0" pn="section-3-1">TCPプロトコルへの影響を最小限にするため、選択的確認応答の拡張は2つの新しいTCPオプションの形をとります。1つ目は有効化のためのオプション「SACK-permitted」で、コネクションが確立したらSACKオプションを使用してよいことを示すために、SYNセグメントで送信できます。もう1つはSACKオプションそのもので、SACK-permittedによって許可が与えられたら、確立したコネクション上で送信できます。</t>
+      <t indent="0" pn="section-3-2">SACKオプションは、データを受信しているTCPから、そのデータを送信しているTCPに送られるセグメントに含めるものです。これらのTCPを、それぞれデータ受信者、データ送信者と呼ぶことにします。ここでは特定の単方向のデータフローを考えます。同じコネクション上を逆方向に流れるデータは、独立して扱うことができます。</t>
+      <section anchor="sack-permitted-option" numbered="true" removeInRFC="false" toc="include" pn="section-3.1">
+        <name slugifiedName="name-sack-permitted-option">SACK-Permittedオプション</name>
+        <t indent="0" pn="section-3.1-1">この2バイトのオプションは、コネクションがオープンしたらSACKオプションを受信する（そしておそらく処理する）ように拡張されたTCPが、SYNで送信できます。</t>
+        <t indent="0" pn="section-3.1-2">TCP Sack-Permittedオプション：</t>
+        <t indent="0" pn="section-3.1-3">Kind: 4</t>
+        <artwork name="" type="" align="left" alt="" pn="section-3.1-4"><![CDATA[
+       +---------+---------+
+       | Kind=4  | Length=2|
+       +---------+---------+
+]]></artwork>
+      </section>
+      <section anchor="sack-option" numbered="true" removeInRFC="false" toc="include" pn="section-3.2">
+        <name slugifiedName="name-sack-option">SACKオプション</name>
+        <t indent="0" pn="section-3.2-1">SACKオプションは、確立したコネクション上で拡張された確認応答情報を伝えるために使用するものです。具体的には、データ受信者が、受信してキューに入れた不連続なデータブロックをデータ送信者に知らせるために送信します。データ受信者は、これらのブロックの間にあるシーケンス空間の隙間を埋めるデータを、後の再送で受信するのを待っています。その時点で、データ受信者は、TCPヘッダーのAcknowledgment Numberフィールドでウィンドウの左端を進めることにより、通常どおりデータに確認応答します。</t>
+        <t indent="0" pn="section-3.2-2">SACKオプションはAcknowledgment Numberフィールドの意味を変えないことを理解することが重要です。このフィールドの値は引き続きウィンドウの左端、すなわち完全に受信したデータの最後のシーケンス番号の1バイト先を示します。SACKオプションは助言的なものです。それが無視されても、TCPの確認応答はプロトコルで規定されているとおりに機能し続けます。</t>
+        <t indent="0" pn="section-3.2-3">しかし、SACKは、データ送信者が再送を最適化するために使用できる追加情報を提供します。TCPのデータ受信者は、キューに入っていて確認応答されていないデータがあるときはいつでも、確認応答セグメントにSACKオプションを含めることができます。もちろん、SACKオプションを送信できるのは、TCPがそのコネクションのSYNセグメントでSACK-permittedオプションを受信している場合だけです。</t>
+        <t indent="0" pn="section-3.2-4">TCP SACKオプション：</t>
+        <t indent="0" pn="section-3.2-5">Kind: 5</t>
+        <t indent="0" pn="section-3.2-6">Length: 可変</t>
+        <artwork name="" type="" align="left" alt="" pn="section-3.2-7"><![CDATA[
+ +--------+--------+--------+--------+--------+--------+...---+
+ | Kind=5 | Length | Relative Origin |   Block Size    |      |
+ +--------+--------+--------+--------+--------+--------+...---+
+]]></artwork>
+        <t indent="0" pn="section-3.2-8">このオプションは、ウィンドウ内で受信されてキューに入れられたデータが占める、連続したシーケンス空間のブロックのリストを含みます。各ブロックは連続していて、孤立しています。つまり、ブロックのすぐ下のオクテット</t>
+        <artwork name="" type="" align="left" alt="" pn="section-3.2-9"><![CDATA[
+       Acknowledgment Number + Relative Origin -1,
+]]></artwork>
+        <t indent="0" pn="section-3.2-10">と、ブロックのすぐ上のオクテット</t>
+        <artwork name="" type="" align="left" alt="" pn="section-3.2-11"><![CDATA[
+       Acknowledgment Number + Relative Origin + Block Size,
+]]></artwork>
+        <t indent="0" pn="section-3.2-12">は受信されていません。</t>
+        <t indent="0" pn="section-3.2-13">受信者でキューに入っている連続したデータの各ブロックは、SACKオプション内で2つの16ビット整数によって定義されます。</t>
+        <ul spacing="normal" bare="false" empty="false" indent="3" pn="section-3.2-14">
+          <li pn="section-3.2-14.1">
+            <t indent="0" pn="section-3.2-14.1.1">Relative Origin</t>
+            <t indent="0" pn="section-3.2-14.1.2">これは、TCPヘッダーのAcknowledgment Numberフィールドを基準とした（すなわち、データ受信者のウィンドウの左端を基準とした）、このブロックの最初のシーケンス番号です。</t>
+          </li>
+          <li pn="section-3.2-14.2">
+            <t indent="0" pn="section-3.2-14.2.1">Block Size</t>
+            <t indent="0" pn="section-3.2-14.2.2">これは、この連続したデータのブロックのサイズをオクテット単位で表したものです。</t>
+          </li>
+        </ul>
+        <t indent="0" pn="section-3.2-15">n個のブロックを指定するSACKオプションの長さは4*n+2オクテットになるため、TCPオプションに使用できる44バイトで最大10個のブロックを指定できます。もちろん、他のTCPオプションが導入されれば、それらとこの44バイトを奪い合うことになり、特定のセグメントでは10という上限が小さくなることがあります。</t>
+        <t indent="0" pn="section-3.2-16">1つのSACKオプション内でブロックが現れる順序についての要件はありません。</t>
+        <aside pn="section-3.2-17">
+          <t indent="0" pn="section-3.2-17.1">注：ブロックを順序付けるよう要求すれば、送信者側でわずかに効率的なアルゴリズムが可能になります。しかし、これは重要な最適化ではないと思われます。</t>
+        </aside>
+      </section>
+      <section anchor="sack-with-window-scaling" numbered="true" removeInRFC="false" toc="include" pn="section-3.3">
+        <name slugifiedName="name-sack-with-window-scaling">ウィンドウスケーリングを伴うSACK</name>
+        <t indent="0" pn="section-3.3-1">ウィンドウスケーリングが有効な場合、ブロックの起点と長さを定義するSACKオプションのフィールドには、16ビットでは足りないことがあります。これに対処する方法は2つ考えられます。</t>
+        <ol spacing="normal" type="(%d)" indent="adaptive" start="1" pn="section-3.3-2">
+          <li pn="section-3.3-2.1">SACKの起点と長さのフィールドを24ビットまたは32ビットに拡張します。</li>
+          <li pn="section-3.3-2.2">ウィンドウと同じ係数でSACKのフィールドをスケーリングします。</li>
+        </ol>
+        <t indent="0" pn="section-3.3-3">1つ目の代替案では、SACKオプションに含めることができるブロックの数が大幅に減ってしまいます。そのため、私たちは2つ目の代替案、つまりウィンドウと同様にSACK情報もスケーリングすることを選びました。</t>
+        <t indent="0" pn="section-3.3-4">SACK情報をスケーリングすると、ある程度の精度の低下が生じます。SACKオプションは、起点と長さがウィンドウスケール係数rcv.scaleの倍数であるような、キューに入ったデータブロックを報告しなければならないためです。報告されるこれらのブロックは、キューに入っている実際のデータのブロックと等しいか、それより小さくなければなりません。</t>
+        <t indent="0" pn="section-3.3-5">具体的には、受信者が、シーケンス番号L, L+1, ... L+N-1を占める、キューに入った連続したデータのブロックを持っており、ウィンドウスケール係数がS = rcv.scaleであるとします。このとき、SACKオプションで報告される対応するブロックは次のようになります。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-3.3-6"><![CDATA[
+   Relative Origin = int((L+S-1)/S)
+
+   Block Size = int((L+N)/S) - (Relative Origin)
+]]></artwork>
+        <t indent="0" pn="section-3.3-7">ここで、関数int(x)は、xに含まれる最大の整数を返します。</t>
+        <t indent="0" pn="section-3.3-8">結果として生じる精度の低下は、送信者にとって深刻な問題ではありません。データを送信するTCPが再送キュー内のすべてのセグメントの境界を把握していれば、一般に、不正確なSACKデータから、どのセグメント全体を再送する必要がないかを推測できます。これがうまくいかないのはSが最大セグメントサイズより大きい場合だけであり、その場合は一部のセグメントが不必要に再送されることがあります。送信するTCPが送信したセグメントの境界を把握していない場合でも、スケーリングされたSACKの値が不正確であることによる影響は、不要なシーケンス空間をわずかに再送することだけです。平均すると、データ送信者は、受信したSACKごとにシーケンス空間のJ*Sバイトを不必要に再送することになります。ここで、JはSACKで報告されたブロックの数、Sはsnd.scaleです。</t>
+      </section>
+      <section anchor="sack-option-examples" numbered="true" removeInRFC="false" toc="include" pn="section-3.4">
+        <name slugifiedName="name-sack-option-examples">SACKオプションの例</name>
+        <t indent="0" pn="section-3.4-1">ウィンドウの左端が5000で、データ送信者が、それぞれ500データバイトを含む8個のセグメントをバーストで送信するとします。特に指定しない限り、スケール係数はS = 1とします。</t>
+        <dl newline="true" spacing="normal" indent="3" pn="section-3.4-2">
+          <dt pn="section-3.4-2.1">ケース1：最初の4つのセグメントは受信されますが、最後の4つは破棄されます。</dt>
+          <dd pn="section-3.4-2.2">データ受信者は、シーケンス番号7000を確認応答する通常のTCP ACKセグメントを、SACKオプションなしで返します。</dd>
+          <dt pn="section-3.4-2.3">ケース2：最初のセグメントは破棄されますが、残りの7つは受信されます。</dt>
+          <dd pn="section-3.4-2.4">
+            <t indent="0" pn="section-3.4-2.4.1">データ受信者は、シーケンス番号5000を確認応答し、キューに入ったデータの1つのブロックを指定するSACKオプションを含むTCP ACKセグメントを返します。</t>
+            <artwork name="" type="" align="left" alt="" pn="section-3.4-2.4.2"><![CDATA[
+        Relative Origin = 500;  Block Size = 3500
+]]></artwork>
+          </dd>
+          <dt pn="section-3.4-2.5">ケース3：2番目、4番目、6番目、8番目（最後）のセグメントが破棄されます。</dt>
+          <dd pn="section-3.4-2.6">
+            <t indent="0" pn="section-3.4-2.6.1">データ受信者は、シーケンス番号5500を確認応答し、3つのブロックを指定するSACKオプションを含むTCP ACKセグメントを返します。</t>
+            <artwork name="" type="" align="left" alt="" pn="section-3.4-2.6.2"><![CDATA[
+        Relative Origin =  500;  Block Size = 500
+        Relative Origin = 1500;  Block Size = 500
+        Relative Origin = 2500;  Block Size = 500
+]]></artwork>
+          </dd>
+          <dt pn="section-3.4-2.7">ケース4：スケール係数がS = 16であることを除き、ケース3と同じです。</dt>
+          <dd pn="section-3.4-2.8">
+            <t indent="0" pn="section-3.4-2.8.1">SACKオプションは、スケーリングされた3つのブロックを指定することになります。</t>
+            <artwork name="" type="" align="left" alt="" pn="section-3.4-2.8.2"><![CDATA[
+        Relative Origin =   32;  Block Size = 30
+        Relative Origin =   94;  Block Size = 31
+        Relative Origin =  157;  Block Size = 30
+]]></artwork>
+            <t indent="0" pn="section-3.4-2.8.3">報告されるこれら3つのブロックのシーケンス番号は、それぞれ512から991、1504から1999、2512から2992です。</t>
+          </dd>
+        </dl>
+      </section>
+      <section anchor="generating-the-sack-option" numbered="true" removeInRFC="false" toc="include" pn="section-3.5">
+        <name slugifiedName="name-generating-the-sack-option">SACKオプションの生成</name>
+        <t indent="0" pn="section-3.5-1">データ受信者は、それより前のデータが欠落しているためにユーザーに渡しても確認応答してもいない有効なセグメントのキューを維持しており、このキューは開始シーケンス番号の順に並んでいるとします。SACKオプションの計算は、このキューを1回たどるだけで行えます。連続したシーケンス空間を占めるセグメントは1つのSACKブロックにまとめられ、シーケンス空間の各隙間（ウィンドウの右端で終わる隙間を除きます）が、新しいSACKブロックを開始するきっかけになります。このアルゴリズムで10個より多いブロックが定義される場合、オプションに含めることができるのは最初の10個だけです。</t>
+      </section>
+      <section anchor="interpreting-the-sack-option" numbered="true" removeInRFC="false" toc="include" pn="section-3.6">
+        <name slugifiedName="name-interpreting-the-sack-option">SACKオプションの解釈</name>
+        <t indent="0" pn="section-3.6-1">データ送信者は、送信したがまだ確認応答されていないセグメントをシーケンス番号の順に含む再送キューを持っていると仮定します。データ送信者が再送の前に再パケット化を行う場合、受信したSACKオプション内のブロックの境界が、再送キュー内のセグメントの境界と一致しないことがあります。しかし、これは送信者にとって深刻な困難にはなりません。</t>
+        <t indent="0" pn="section-3.6-2">再送キュー内の各セグメントに、その特定のセグメントが完全に確認応答されたことを示すために使用する（新しい）フラグビット「ACK'd」があるとします。セグメントが最初に送信されるとき、そのセグメントはACK'dビットがオフの状態で再送キューに入れられます。その後（受信したSACKオプションを処理した結果として）ACK'dビットがオンになった場合、データ送信者は、それ以降の再送でこのセグメントをスキップします。ただし、ウィンドウの左端がそのセグメントを越えて進むまでは、そのセグメントはキューから取り除かれず、そのバッファーも解放されません。</t>
+        <t indent="0" pn="section-3.6-3">SACKオプションを含む確認応答セグメントが到着すると、データ送信者は、選択的に確認応答されたセグメントのACK'dビットをオンにします。より具体的には、データ送信者は、SACKオプション内の各ブロックについて、そのブロック内に完全に含まれる、再送キュー内のすべてのセグメントのACK'dフラグをオンにします。これに必要なのは、単純なシーケンス番号の比較です。</t>
+      </section>
+    </section>
+    <section anchor="tcp-echo-options" numbered="true" removeInRFC="false" toc="include" pn="section-4">
+      <name slugifiedName="name-tcp-echo-options">TCPエコーオプション</name>
+      <t indent="0" pn="section-4-1">セグメントのRTTを計測する簡単な方法は、次のようなものでしょう。送信者がセグメントにタイムスタンプを入れ、受信者が対応するACKセグメントでそのタイムスタンプを返します。ACKセグメントが送信者に到着したとき、現在時刻とタイムスタンプの差がRTTです。この計時方法を実装するには、受信者は、送信者のセグメントから選ばれたデータ（タイムスタンプ）を単に反射する、つまりエコーするだけで済みます。この考え方が、「TCP Echo」オプションと「TCP Echo Reply」オプションの基礎です。</t>
+      <section anchor="tcp-echo-and-tcp-echo-reply-options" numbered="true" removeInRFC="false" toc="include" pn="section-4.1">
+        <name slugifiedName="name-tcp-echo-and-tcp-echo-reply-options">TCP EchoオプションとTCP Echo Replyオプション</name>
+        <t indent="0" pn="section-4.1-1">TCP Echoオプション：</t>
+        <t indent="0" pn="section-4.1-2">Kind: 6</t>
+        <t indent="0" pn="section-4.1-3">Length: 6</t>
+        <artwork name="" type="" align="left" alt="" pn="section-4.1-4"><![CDATA[
+    +--------+--------+--------+--------+--------+--------+
+    | Kind=6 | Length |   4 bytes of info to be echoed    |
+    +--------+--------+--------+--------+--------+--------+
+]]></artwork>
+        <t indent="0" pn="section-4.1-5">このオプションは、受信するTCPが後続のTCP Echo Replyオプション（後述）で送り返すことができる、4バイトの情報を運びます。TCPは任意のセグメントでTCP Echoオプションを送信できますが、それはそのコネクションのSYNセグメントでTCP Echoオプションを受信した場合に限ります。</t>
+        <t indent="0" pn="section-4.1-6">TCP echoオプションをRTTの計測に使用する場合、このオプションはデータセグメントに含められ、4バイトの情報は、送信者にとって都合のよい任意の形式で、そのデータセグメントが送信された時刻を表します。</t>
+        <t indent="0" pn="section-4.1-7">TCP Echo Replyオプション：</t>
+        <t indent="0" pn="section-4.1-8">Kind: 7</t>
+        <t indent="0" pn="section-4.1-9">Length: 6</t>
+        <artwork name="" type="" align="left" alt="" pn="section-4.1-10"><![CDATA[
+    +--------+--------+--------+--------+--------+--------+
+    | Kind=7 | Length |    4 bytes of echoed info         |
+    +--------+--------+--------+--------+--------+--------+
+]]></artwork>
+        <t indent="0" pn="section-4.1-11">4バイトの情報を含むTCP Echoオプションを受信したTCPは、TCP Echo Replyオプションでそれと同じバイトを返します。</t>
+        <t indent="0" pn="section-4.1-12">このTCP Echo Replyオプションは、次に送信されるセグメント（たとえば、ACKセグメント）で返さなければなりません。応答セグメントを送信する前に複数のEchoオプションを受信した場合、TCPは、エコーするオプションを1つだけ選び、他は無視しなければなりません。具体的には、最も古いシーケンス番号を持つ最も新しいセグメントを選ばなければなりません（次のセクションを参照してください）。</t>
+        <t indent="0" pn="section-4.1-13">TCP EchoオプションとEcho Replyオプションを使用するには、TCPは、自身のSYNセグメントでTCP Echoオプションを送信し、かつ相手のTCPからのSYNセグメントでTCP Echoオプションを受信しなければなりません。TCP EchoオプションやEcho Replyオプションを実装していないTCPは、受信したTCP Echoオプションを単に無視しなければなりません。しかし、TCPは、自身のSYNセグメントにTCP Echoオプションを含めていない限り、非SYNセグメントでこれらのオプションのいずれかを受信することはないはずです。</t>
+      </section>
+      <section anchor="using-the-echo-options" numbered="true" removeInRFC="false" toc="include" pn="section-4.2">
+        <name slugifiedName="name-using-the-echo-options">Echoオプションの使用</name>
+        <t indent="0" pn="section-4.2-1">Echo/Echo ReplyオプションをRTTの計測に使用したい場合、データセグメントとACKセグメントが1対1に対応していないときに受信者が何をするかを定義しなければなりません。受信者に保持される状態（すなわち、処理されていないEchoオプションの数）を最小限にしたいと仮定すると、受信者がACKとACKの間に記憶するEchoの情報値を、高々1つにする計画を立てることができます。考慮すべき状況は3つあります。</t>
+        <ol spacing="normal" type="(%C)" indent="adaptive" start="1" pn="section-4.2-2">
+          <li pn="section-4.2-2.1">
+            <t indent="0" pn="section-4.2-2.1.1">遅延ACK</t>
+            <t indent="0" pn="section-4.2-2.1.2">多くのTCPは、短い時間間隔内に到着したセグメントのグループのうち、K番目ごとのセグメントだけに確認応答します。この方針は一般に「遅延ACK（delayed ACK's）」として知られています。データ送信者のTCPは、遅延ACKによる追加の時間を含めた実効的なRTTを計測しなければなりません。そうしないと、不必要に再送することになります。したがって、遅延ACKが使用されている場合、受信者は、確認応答されていない最も早いセグメントのEchoオプションの情報で応答すべきです。</t>
+          </li>
+          <li pn="section-4.2-2.2">
+            <t indent="0" pn="section-4.2-2.2.1">シーケンス空間の穴（セグメントが失われた場合）</t>
+            <t indent="0" pn="section-4.2-2.2.2">送信者はウィンドウが満たされるまで送信を続け、受信者はこれらの順序が乱れたセグメントが到着するにつれて（たとえば、SACK情報のため、または「高速再送（fast retransmit）」を助けるために）ACKを生成していることがあります。Echo Replyオプションは、最近送信されたいずれかのセグメントのRTTを送信者に伝えます（ACKには穴のシーケンス番号しか含められないため、送信者はそれがどのセグメントかを判断できないかもしれませんが、それは問題ではありません）。損失が輻輳によるものであった場合、これらのRTTは輻輳直後のネットワークの特性を反映しているため、送信者にとって特に価値がある可能性があります。</t>
+          </li>
+          <li pn="section-4.2-2.3">
+            <t indent="0" pn="section-4.2-2.3.1">シーケンス空間の埋められた穴</t>
+            <t indent="0" pn="section-4.2-2.3.2">穴を埋めるセグメントは、ネットワーク特性の最新の計測値を表します。一方、それより前のセグメントから計算されたRTTには、送信者の再送タイムアウトが含まれている可能性が高く、送信者の平均RTT推定値を大きく偏らせてしまいます。</t>
+          </li>
+        </ol>
+        <t indent="0" pn="section-4.2-3">ケース(A)は、受信者が、確認応答されていない最も古いセグメントのEchoオプションの情報を記憶して返すべきであることを示唆しています。ケース(B)と(C)は、そのオプションが確認応答されていない最も新しいセグメントのものであるべきことを示唆しています。3つのケースすべてに対応するアルゴリズムは、前述のとおり、受信者が、最も古いシーケンス番号を持つ最も新しいセグメントのEchoオプションの情報を返すというものです。</t>
+        <t indent="0" pn="section-4.2-4">これらのオプションのモデル実装は次のとおりです。</t>
+        <ol spacing="normal" type="(%d)" indent="adaptive" start="1" pn="section-4.2-5">
+          <li pn="section-4.2-5.1">
+            <t indent="0" pn="section-4.2-5.1.1">受信者の実装</t>
+            <t indent="0" pn="section-4.2-5.1.2">Echoオプションのデータ用の32ビットのスロットrcv.echodataを、スロットに何かが入っているかどうかを示すフラグrcv.echopresentとともに、受信者のコネクション状態に追加します。受信者は、セグメントを生成するときにrcv.echopresentを調べ、それがセットされていれば、rcv.echodataを含むecho-replyオプションを送出するセグメントに追加し、その後rcv.echopresentをクリアします。</t>
+            <t indent="0" pn="section-4.2-5.1.3">到着したセグメントがウィンドウ内にあり、echoオプションを含んでいる場合、受信者はrcv.echopresentを調べます。それがセットされていなければ、echoオプションの値をrcv.echodataにコピーし、rcv.echopresentをセットします。rcv.echopresentがすでにセットされていれば、受信者は、そのセグメントがウィンドウの左端にあるかどうかを調べます。左端にあれば、そのセグメントのechoオプションの値をrcv.echodataにコピーします（これは上記の状況(C)です）。そうでなければ、そのセグメントのechoオプションは無視されます。</t>
+          </li>
+          <li pn="section-4.2-5.2">
+            <t indent="0" pn="section-4.2-5.2.1">送信者の実装</t>
+            <t indent="0" pn="section-4.2-5.2.2">送信者のコネクション状態には、1つのフラグビットsnd.echoallowedを追加します。snd.echoallowedがセットされている場合、またはセグメントがSYNを含む場合、送信者は、送出するすべてのセグメントにTCP Echoオプション（おそらく、送信者にとって都合のよい何らかの単位で現在時刻を含みます）を自由に追加できます。</t>
+            <t indent="0" pn="section-4.2-5.2.3">TCP Echoオプションを含むSYNを受信した場合は、snd.echoallowedをセットすべきです（おそらく、このオプションを実装しているホストは、SYNセグメントの計時にそれを使おうとするでしょう）。</t>
+          </li>
+        </ol>
+      </section>
+    </section>
+    <section anchor="conclusions-and-acknowledgments" numbered="true" removeInRFC="false" toc="include" pn="section-5">
+      <name slugifiedName="name-conclusions-and-acknowledgments">結論と謝辞</name>
+      <t indent="0" pn="section-5-1">私たちは、帯域幅*遅延積の大きいパス上で効率的に動作できるようにするために、スケーリングされたウィンドウ、選択的確認応答、往復時間の計時のための5つの新しいTCPオプションを提案しました。これらの拡張は、拡張を実装していないTCPとも互換性を保って相互に動作できるように設計されています。</t>
+      <t indent="0" pn="section-5-2">Window Scaleオプションは、もともとUSAF/DCAのMike St. Johnsによって提案されました。このオプションの現在の形は、Van Jacobsonが提案したより煩雑な方式を受けて、UC BerkeleyのMike Karelsが提案したものです。FGAN（西ドイツ）のGerd Belingは、SACKオプションの最初の定義を提供しました。</t>
+      <t indent="0" pn="section-5-3">3つのオプションはすべて、End-to-End Task Forceでの議論を通じて発展してきました。著者らは、助言と励ましをいただいたTask Forceの他のメンバーに感謝します。</t>
+    </section>
+  </middle>
+  <back>
+    <references anchor="references" pn="section-6">
+      <name slugifiedName="name-references">参考文献</name>
+      <reference anchor="Cheriton88" quoteTitle="true" derivedAnchor="Cheriton88">
+        <front>
+          <title>VMTP: Versatile Message Transaction Protocol</title>
+          <author fullname="D. Cheriton" initials="D." surname="Cheriton"/>
+          <date year="1988" month="February"/>
+        </front>
+        <seriesInfo name="RFC" value="1045"/>
+        <refcontent>Stanford University</refcontent>
+      </reference>
+      <reference anchor="Jain86" quoteTitle="true" derivedAnchor="Jain86">
+        <front>
+          <title>Divergence of Timeout Algorithms for Packet Retransmissions</title>
+          <author fullname="R. Jain" initials="R." surname="Jain"/>
+          <date year="1986" month="March"/>
+        </front>
+        <refcontent>Proc. Fifth Phoenix Conf. on Comp. and Comm., Scottsdale, Arizona</refcontent>
+      </reference>
+      <reference anchor="Karn87" quoteTitle="true" derivedAnchor="Karn87">
+        <front>
+          <title>Estimating Round-Trip Times in Reliable Transport Protocols</title>
+          <author fullname="P. Karn" initials="P." surname="Karn"/>
+          <author fullname="C. Partridge" initials="C." surname="Partridge"/>
+          <date year="1987" month="August"/>
+        </front>
+        <refcontent>Proc. SIGCOMM '87, Stowe, VT</refcontent>
+      </reference>
+      <reference anchor="Clark87" quoteTitle="true" derivedAnchor="Clark87">
+        <front>
+          <title>NETBLT: A Bulk Data Transfer Protocol</title>
+          <author fullname="D. Clark" initials="D." surname="Clark"/>
+          <author fullname="M. Lambert" initials="M." surname="Lambert"/>
+          <author fullname="L. Zhang" initials="L." surname="Zhang"/>
+          <date year="1987" month="March"/>
+        </front>
+        <seriesInfo name="RFC" value="998"/>
+        <refcontent>MIT</refcontent>
+      </reference>
+      <reference anchor="Nagle84" quoteTitle="true" derivedAnchor="Nagle84">
+        <front>
+          <title>Congestion Control in IP/TCP Internetworks</title>
+          <author fullname="J. Nagle" initials="J." surname="Nagle"/>
+          <date year="1984" month="January"/>
+        </front>
+        <seriesInfo name="RFC" value="896"/>
+        <refcontent>FACC</refcontent>
+      </reference>
+      <reference anchor="NBS85" quoteTitle="true" derivedAnchor="NBS85">
+        <front>
+          <title>Performance Improvements for ISO Transport</title>
+          <author fullname="R. Colella" initials="R." surname="Colella"/>
+          <author fullname="R. Aronoff" initials="R." surname="Aronoff"/>
+          <author fullname="K. Mills" initials="K." surname="Mills"/>
+          <date year="1985" month="September"/>
+        </front>
+        <refcontent>Ninth Data Comm Symposium, published in ACM SIGCOMM Comp Comm Review, vol. 15, no. 5</refcontent>
+      </reference>
+      <reference anchor="Partridge87" quoteTitle="true" derivedAnchor="Partridge87">
+        <front>
+          <title>Private Communication</title>
+          <author fullname="C. Partridge" initials="C." surname="Partridge"/>
+          <date year="1987" month="February"/>
+        </front>
+      </reference>
+      <reference anchor="Postel81" quoteTitle="true" derivedAnchor="Postel81">
+        <front>
+          <title>Transmission Control Protocol - DARPA Internet Program Protocol Specification</title>
+          <author fullname="J. Postel" initials="J." surname="Postel"/>
+          <date year="1981" month="September"/>
+        </front>
+        <seriesInfo name="RFC" value="793"/>
+        <refcontent>DARPA</refcontent>
+      </reference>
+      <reference anchor="Velten84" quoteTitle="true" derivedAnchor="Velten84">
+        <front>
+          <title>Reliable Data Protocol</title>
+          <author fullname="D. Velten" initials="D." surname="Velten"/>
+          <author fullname="R. Hinden" initials="R." surname="Hinden"/>
+          <author fullname="J. Sax" initials="J." surname="Sax"/>
+          <date year="1984" month="July"/>
+        </front>
+        <seriesInfo name="RFC" value="908"/>
+        <refcontent>BBN</refcontent>
+      </reference>
+      <reference anchor="Jacobson88" quoteTitle="true" derivedAnchor="Jacobson88">
+        <front>
+          <title>Congestion Avoidance and Control</title>
+          <author fullname="V. Jacobson" initials="V." surname="Jacobson"/>
+          <date year="1988" month="August"/>
+        </front>
+        <refcontent>to be presented at SIGCOMM '88, Stanford, CA.</refcontent>
+      </reference>
+      <reference anchor="Zhang86" quoteTitle="true" derivedAnchor="Zhang86">
+        <front>
+          <title>Why TCP Timers Don't Work Well</title>
+          <author fullname="L. Zhang" initials="L." surname="Zhang"/>
+          <date year="1986" month="August"/>
+        </front>
+        <refcontent>Proc. SIGCOMM '86, Stowe, Vt.</refcontent>
+      </reference>
+    </references>
+  </back>
+</rfc>

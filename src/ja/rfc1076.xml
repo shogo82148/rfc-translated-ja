@@ -1,0 +1,1263 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" obsoletes="1023" indexInclude="true" number="1076" symRefs="true" tocDepth="3" tocInclude="true" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc1076" rel="alternate"/>
+  <front>
+    <title>HEMSの監視制御言語</title>
+    <seriesInfo name="RFC" value="1076" stream="IETF"/>
+    <author fullname="G. Trewitt" initials="G." surname="Trewitt">
+      <organization showOnFrontPage="true">Stanford University</organization>
+      <address/>
+    </author>
+    <author fullname="C. Partridge" initials="C." surname="Partridge">
+      <organization showOnFrontPage="true">BBN/NNSC</organization>
+      <address/>
+    </author>
+    <date year="1988" month="November"/>
+  </front>
+  <middle>
+    <section anchor="status-of-this-memo" numbered="true" removeInRFC="false" toc="include" pn="section-1">
+      <name slugifiedName="name-status-of-this-memo">このメモのステータス</name>
+      <t indent="0" pn="section-1-1">このRFCは、ネットワークエンティティーの監視と制御のためのクエリー言語を規定します。このRFCはRFC-1023を置き換えるもので、クエリー言語を拡張し、根底にある問題についてより多くの議論を提供します。</t>
+      <t indent="0" pn="section-1-2">この言語は、RFC-1021とRFC-1022で説明されている高レベルエンティティー監視システム（HEMS）の構成要素です。このメモを読む際には、これらのRFCも参照するとよいでしょう。RFC-1024には、このシステムで使用される番号と構造の詳細な割り当てが記載されています。RFC-1024のうち、クエリー言語の構造を定義している部分は、このメモの定義によって置き換えられます。このメモは、ISOのデータ符号化標準であるASN.1の知識を前提としています。</t>
+      <t indent="0" pn="section-1-3">このメモの配布は無制限です。</t>
+    </section>
+    <section anchor="introduction" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-1">
+      <name slugifiedName="name-introduction">はじめに</name>
+      <t indent="0" pn="section-unnumbered-1-1">このRFCは、ネットワークエンティティーを管理するための、汎用的でありながら効率的な監視制御言語の設計を規定します。エンティティー内のデータは階層としてモデル化され、個々の項目にはツリーのルートからのパスを与えることで名前が付けられます。ほとんどの項目は読み取り専用ですが、制御操作を行うために「設定（set）」できるものもあります。リクエストとレスポンスはどちらも、ISO ASN.1のデータ符号化規則を使用して表現されます。</t>
+    </section>
+    <section anchor="overview-and-scope" numbered="true" removeInRFC="false" toc="include" pn="section-2">
+      <name slugifiedName="name-overview-and-scope">概要と範囲</name>
+      <t indent="0" pn="section-2-1">このメモで使用する監視と制御の基本モデルは、クエリーが監視対象エンティティーに送信され、そのエンティティーがレスポンスを返送するというものです。クエリーという用語はデータベースでの意味で使用しています。つまり、クエリーは情報を要求することも、データを変更することも、その両方を行うこともあります。ここではゲートウェイ指向の例を使用しますが、このクエリー・レスポンスのメカニズムは任意のIPエンティティーに適用できることを理解しておいてください。</t>
+      <t indent="0" pn="section-2-2">特に、SMTP [RFC-821]やFTP [RFC-959]のような対話的な「会話（conversation）」という概念はありません。クエリーはそれ自体で完結した完全なリクエストであり、完全なレスポンスを引き出します。</t>
+      <t indent="0" pn="section-2-3">クエリー言語を設計するために、私たちはクエリーによって取得されるデータのモデルを定義する必要がありました。そのためには、データについてある程度理解し、データについていくつかの仮定を置く必要がありました。結果として、データの型や大きさにほとんど制限を課さない、かなり柔軟なデータモデルになりました。</t>
+      <t indent="0" pn="section-2-4">可能な限り、特定の機能や定義につながった設計上の決定や仮定について、その動機を示します。全体にかかわる重要な考慮事項と仮定には、次のようなものがあります。</t>
+      <ul spacing="normal" bare="false" empty="false" indent="3" pn="section-2-5">
+        <li pn="section-2-5.1">クエリープロセッサーは、監視対象エンティティーにかける計算の負担をできるだけ小さくすべきです。</li>
+        <li pn="section-2-5.2">監視対象エンティティーがクエリー全体を保存する必要があるべきではありません。クエリー言語のいかなる部分も、実装がクエリーをその場で処理し、クエリーをまだ読み取って解析している間にレスポンスの一部を生成できることを妨げるべきではありません。大量のデータをバッファーする必要が生じるようなほかの制約があるかもしれませんが、クエリー言語の設計がその1つであってはなりません。</li>
+        <li pn="section-2-5.3">監視対象エンティティー内のクエリープロセッサーにオクテット列を運ぶ何らかのメカニズムと、クエリーを行ったエンティティーにオクテット列を返す何らかのメカニズムが存在することを前提とします。HEMSでは、これはHEMPとその下位のトランスポート層によって提供されます。ただし、クエリー言語の設計はこれらの詳細から独立しており、ほかのプロトコルに接ぎ木することもできます。</li>
+        <li pn="section-2-5.4">データモデルは、データに便利に名前を付けられるように、データの編成を提供しなければなりません。</li>
+        <li pn="section-2-5.5">監視対象のデータの多くは、テーブルに含まれます。ほかのテーブルを含むテーブルもあります。クエリー言語は、このようなテーブルを扱えるべきです。</li>
+        <li pn="section-2-5.6">クエリー言語にはデータ削減（data reduction）の機能を設けません。データの選択（たとえば、特定のテーブルエントリーだけを取得すること）の機能は設けますが、平均の計算のような、データを処理するための汎用的な機能は設けません。</li>
+        <li pn="section-2-5.7">1つの監視センターが多数の（おそらくは異種の）ホストに対してクエリーを行うことがあるため、すべてのホストに送信できる汎用的なクエリーを書き、そのクエリーによって各ホストから入手可能な限りの情報を引き出せるようにしなければなりません。つまり、存在しないデータを要求したというだけでクエリーが中止されてはなりません。</li>
+      </ul>
+      <t indent="0" pn="section-2-6">私たちが意図的に置かなかった仮定もいくつかあります。</t>
+      <ul spacing="normal" bare="false" empty="false" indent="3" pn="section-2-7">
+        <li pn="section-2-7.1">クエリーを処理する際にどの程度の並行性を許すかの選択は、実装に任されます。データベースの一部だけをロックすることで、デッドロックを防ぎつつ良好な並行性を実現できるはずです。</li>
+        <li pn="section-2-7.2">この仕様は、ASN.1の「確定長（definite）」形式と「不定長（indefinite）」形式の使用については何も述べません。この使用法については、現在ISOコミュニティーでいくらか議論があります。実装者は、ASN.1仕様の推奨事項に留意してください。</li>
+      </ul>
+      <t indent="0" pn="section-2-8">HEMSに関連するほかのRFCは次のとおりです。</t>
+      <dl newline="false" spacing="compact" indent="16" pn="section-2-9">
+        <dt pn="section-2-9.1">RFC-1021</dt>
+        <dd pn="section-2-9.2">概要</dd>
+        <dt pn="section-2-9.3">RFC-1022</dt>
+        <dd pn="section-2-9.4">トランスポートプロトコルとメッセージのカプセル化</dd>
+        <dt pn="section-2-9.5">RFC-1024</dt>
+        <dd pn="section-2-9.6">正確なデータ定義</dd>
+      </dl>
+      <t indent="0" pn="section-2-10">このレポートの残りの部分は、次のように構成されています。</t>
+      <dl newline="false" spacing="normal" indent="16" pn="section-2-11">
+        <dt pn="section-2-11.1">セクション3</dt>
+        <dd pn="section-2-11.2">データモデルとクエリープロセッサーの動作の簡単な概要を示します。</dd>
+        <dt pn="section-2-11.3">セクション4</dt>
+        <dd pn="section-2-11.4">クエリーとレスポンスに使用する符号化と、このレポートでそれらを表すために使用する表記を説明します。</dd>
+        <dt pn="section-2-11.5">セクション5</dt>
+        <dd pn="section-2-11.6">監視対象エンティティー内でデータがどのように編成されているかと、クエリープロセッサーが提供するデータのビューを説明します。</dd>
+        <dt pn="section-2-11.7">セクション6</dt>
+        <dd pn="section-2-11.8">クエリープロセッサーに入力として与えられる基本的なデータ型を説明します。</dd>
+        <dt pn="section-2-11.9">セクション7</dt>
+        <dd pn="section-2-11.10">クエリーへの応答がどのように構成されるかを説明します。</dd>
+        <dt pn="section-2-11.11">セクション8</dt>
+        <dd pn="section-2-11.12">クエリー言語で利用可能な操作を説明します。</dd>
+        <dt pn="section-2-11.13">セクション9</dt>
+        <dd pn="section-2-11.14">ツリー内のデータの集合をどのように拡張できるかを説明します。</dd>
+        <dt pn="section-2-11.15">セクション10</dt>
+        <dd pn="section-2-11.16">認可の問題がクエリーの実行にどのように影響するかを説明します。</dd>
+        <dt pn="section-2-11.17">セクション11</dt>
+        <dd pn="section-2-11.18">エラーがどのように報告されるかと、エラーがクエリーの処理に与える影響を説明します。</dd>
+        <dt pn="section-2-11.19">付録I</dt>
+        <dd pn="section-2-11.20">クエリープロセッサーが使用するデータ型の正確なASN.1定義を示します。</dd>
+        <dt pn="section-2-11.21">付録II</dt>
+        <dd pn="section-2-11.22">クエリープロセッサーの中核部分についての詳しい実装のヒントを示します。</dd>
+      </dl>
+    </section>
+    <section anchor="overview-of-query-processor-operation" numbered="true" removeInRFC="false" toc="include" pn="section-3">
+      <name slugifiedName="name-overview-of-query-processor-operation">クエリープロセッサーの動作の概要</name>
+      <t indent="0" pn="section-3-1">このセクションでは、後のセクションの枠組みを示すために、クエリープロセッサーの動作の概要を説明します。</t>
+      <t indent="0" pn="section-3-2">クエリー言語は、管理可能なデータをツリーとしてモデル化します。ツリーの各枝は、プロトコルの異なる層など、エンティティーの異なる側面を表します。サブツリーはさらに分割され、データに追加の構造を与えます。ツリーの葉には実際のデータが含まれます。</t>
+      <t indent="0" pn="section-3-3">このようなデータ表現を前提とすると、クエリープロセッサーの仕事は、このツリーを走査して、クエリーで指定されたデータを取得（または変更）することです。クエリーは、ツリー内を移動するための命令と、名前を付けたデータを取得（または変更）するための命令から成ります。クエリーの結果は、クエリープロセッサーが訪れたツリーの部分の正確な写しです。</t>
+      <t indent="0" pn="section-3-4">クエリープロセッサーは非常に単純です。理解するのは8つのコマンドだけで、そのほとんどは同じ構造を共有しています。クエリープロセッサーを、クエリー内のコマンドに導かれてツリー内を歩き回るオートマトンと考えるとわかりやすいでしょう。クエリープロセッサーは移動しながら、走査したツリー構造をクエリーの結果にコピーします。クエリーによって要求されたデータも、結果にコピーされます。クエリーによって変更されたデータは、変更が行われた後に結果にコピーされます。</t>
+    </section>
+    <section anchor="encoding-of-queries-and-responses" numbered="true" removeInRFC="false" toc="include" pn="section-4">
+      <name slugifiedName="name-encoding-of-queries-and-responses">クエリーとレスポンスの符号化</name>
+      <t indent="0" pn="section-4-1">クエリーとレスポンスはどちらも、ISO標準ASN.1（Abstract Syntax Notation 1）で定義された表現を使用して符号化されます。ASN.1は、データを&lt;tag,length,contents&gt;の3つ組の並びとして表現し、それらはオクテットのストリームとして符号化されます。データの組は、配列やレコードのような構造化データを表すために再帰的に入れ子にできます。完全な説明については、ISO標準IS 8824とIS 8825を参照してください。これらの文書の入手方法については、付録を参照してください。</t>
+      <section anchor="notation-used-in-this-proposal" numbered="true" removeInRFC="false" toc="include" pn="section-4.1">
+        <name slugifiedName="name-notation-used-in-this-proposal">この提案で使用する表記</name>
+        <t indent="0" pn="section-4.1-1">このメモで使用する表記はASN.1で使用されるものに似ていますが、より形式張らず、小さく、（願わくは）読みやすいものです。&lt;tag,length,contents&gt;の組を「データオブジェクト（data object）」と呼びます。このRFCでは、オブジェクトの長さの詳細は気にしません。長さは実際のASN.1符号化には存在しますが、ここでの例では省略します。</t>
+        <t indent="0" pn="section-4.1-2">整数やオクテット文字列のように、ASN.1の内部構造を持たないデータオブジェクトは、「単純型（simple type）」または「単純オブジェクト（simple object）」と呼びます。ほかのASN.1データオブジェクトから構成されるオブジェクトは、「複合型（composite type）」または「複合オブジェクト（composite object）」と呼びます。</t>
+        <t indent="0" pn="section-4.1-3">次の表記</t>
+        <artwork name="" type="" align="left" alt="" pn="section-4.1-4"><![CDATA[
+ID(value)
+]]></artwork>
+        <t indent="0" pn="section-4.1-5">は、タグが「ID」で、与えられた値を持つ単純オブジェクトを表します。複合オブジェクトは、次のように表されます。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-4.1-6"><![CDATA[
+ID{ ... contents ... }
+]]></artwork>
+        <t indent="0" pn="section-4.1-7">ここで、contentsはデータオブジェクトの並びです。contentsには単純型と構造化型の両方が含まれ得るので、構造は完全に再帰的です。</t>
+        <t indent="0" pn="section-4.1-8">単純型と複合型の違いは、ASN.1における「コンストラクター（constructor）」ビットの意味に近いものです。ここでの用途では、この区別は表現ではなくデータの意味に基づいて行います。したがって、OctetStringはASN.1では構造化形式と非構造化形式のどちらを使用しても表現できますが、概念的には内部構造を持たない単純型であり、常に次のように書きます。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-4.1-9"><![CDATA[
+ID("some arbitrary string")
+]]></artwork>
+        <t indent="0" pn="section-4.1-10">このRFCでは、そのように書きます。</t>
+        <t indent="0" pn="section-4.1-11">型を指定する必要はあるものの値は与えない状況があります。たとえば、データの名前を参照する場合です。この状況では同じ表記を使用しますが、次のように値を省略します。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-4.1-12"><![CDATA[
+ID   or  ID()   or   ID{}
+]]></artwork>
+        <t indent="0" pn="section-4.1-13">このようなオブジェクトは長さがゼロで、内容を持ちません。後の2つの形式は、単純データと複合データを区別する場合に使用しますが、違いは単に表記上のものであり、表現は同じです。</t>
+        <t indent="0" pn="section-4.1-14">ASN.1は、タグの4つの「クラス（class）」を区別します。ユニバーサル（universal）、アプリケーション固有（application-specific）、コンテキスト依存（context-dependent）、予約（reserved）です。HEMSとこのクエリー言語は、最初の3つを使用します。ユニバーサルタグは、ASN.1標準とその追補で一般的な型のために割り当てられ、ASN.1を使用するどのアプリケーションでも理解されます。アプリケーション固有タグは、その範囲が特定のアプリケーションに限定されます。これらは、派生データ型のような、どのコンテキストでも認識できなければならない「ウェルノウン（well-known）」識別子に使用されます。最後に、コンテキスト依存タグは、出現する場所によって意味が決まるオブジェクトに使用されます。データを識別するタグのほとんどは、コンテキスト依存です。</t>
+      </section>
+    </section>
+    <section anchor="data-organization" numbered="true" removeInRFC="false" toc="include" pn="section-5">
+      <name slugifiedName="name-data-organization">データの編成</name>
+      <t indent="0" pn="section-5-1">監視対象エンティティー内のデータは、階層としてモデル化されます。実装は内部でデータを階層として編成する必要はありませんが、クエリー言語を通じてデータのこのビューを提供しなければなりません。階層は、次の操作に役立つ構造を提供します。</t>
+      <dl newline="false" spacing="normal" indent="16" pn="section-5-2">
+        <dt pn="section-5-2.1">編成</dt>
+        <dd pn="section-5-2.2">階層により、関連するデータを自然な方法でまとめることができます。</dd>
+        <dt pn="section-5-2.3">命名</dt>
+        <dd pn="section-5-2.4">データの名前は、単にルートから対象のデータまでのパスです。</dd>
+        <dt pn="section-5-2.5">ASN.1への対応付け</dt>
+        <dd pn="section-5-2.6">ASN.1は、サブツリー全体を包む封筒として「コンストラクター（constructor）」型を使用することで、階層を容易に表現できます。</dd>
+        <dt pn="section-5-2.7">効率的な表現</dt>
+        <dd pn="section-5-2.8">階層構造はコンパクトであり、高速に走査できます。</dd>
+        <dt pn="section-5-2.9">安全なロック</dt>
+        <dd pn="section-5-2.10">階層の一部をロックする必要がある場合（たとえば、更新を行うとき）、サブツリー全体のロックを、デッドロックの危険なしに効率的かつ安全に行えます。</dd>
+      </dl>
+      <t indent="0" pn="section-5-3">この構造全体を指すために、「データツリー（data tree）」という用語を使用します。この内部モデルは、外部のASN.1表現からは完全に独立していることに注意してください。ほかの適切な表現であれば何でも構いません。効率のために、ASN.1タグとノードの（内部の）名前とを1対1に対応付けています。ほかのどの外部表現でも、同じことができるでしょう。</t>
+      <t indent="0" pn="section-5-4">階層内の各ノードは、その構成部分の名前を持たなければなりません。通常、名前は「input errors」のようなASCII文字列であると考えるところですが、実際の名前は単なるASN.1タグです。このような名前は小さな整数（通常は30未満）であるため、監視対象エンティティーが内部表現へ容易に対応付けることができます。</t>
+      <t indent="0" pn="section-5-5">階層内の内部ノードを意味する用語として、「辞書（dictionary）」を使用します。リーフノードには実際のデータが含まれます。辞書には、リーフノードとほかの辞書の両方を含めることができます。</t>
+      <section anchor="example-data-tree" numbered="true" removeInRFC="false" toc="include" pn="section-5.1">
+        <name slugifiedName="name-example-data-tree">データツリーの例</name>
+        <t indent="0" pn="section-5.1-1">以下は、複数のネットワークインターフェイスを持ち、IPルーティングを行うエンティティーにおける、階層の編成の一例です。エンティティー内のデータの正確な編成は、RFC-1024で規定されています。この骨格だけのデータツリーを、このRFC全体を通じてクエリーの例で使用します。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-5.1-2"><![CDATA[
+System {
+        name                            -- host name
+        clock-msec                      -- msec since boot
+        interfaces                      -- # of interfaces
+        memory
+        }
+Interfaces {                            -- one per interface
+        InterfaceData{ address, mtu, netMask, ARP{...}, ... }
+        InterfaceData{ address, mtu, netMask, ARP{...}, ... }
+                        :
+        }
+IPRouting {
+        Entry{ ip-addr, interface, cost, ... }
+        Entry{ ip-addr, interface, cost, ... }
+                        :
+        }
+]]></artwork>
+        <t indent="3" pn="section-5.1-3">この階層には、3つのトップレベルの辞書（System、Interfaces、IPRouting）と、ほかに3種類の辞書（InterfaceData、Entry、ARP）があり、それぞれに複数のインスタンスがあります。</t>
+        <t indent="3" pn="section-5.1-4">このエンティティーにおける時計の「名前」は、次のようになります。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-5.1-5"><![CDATA[
+system{ clock-msec }
+]]></artwork>
+        <t indent="3" pn="section-5.1-6">また、ルーティングテーブルのエントリーのIPアドレスの名前は、次のようになります。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-5.1-7"><![CDATA[
+IPRouting{ Entry{ ip-addr } }.
+]]></artwork>
+        <t indent="3" pn="section-5.1-8">1つのASN.1オブジェクトで、複数のデータに名前を付けることができます。システム情報の集まり全体には、次のように名前が付けられます。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-5.1-9"><![CDATA[
+system
+]]></artwork>
+        <t indent="3" pn="section-5.1-10">また、ルーティングテーブルのIPアドレスとコストの名前は、次のようになります。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-5.1-11"><![CDATA[
+IPRouting{ Entry{ ip-addr, cost } }.
+]]></artwork>
+      </section>
+      <section anchor="arrays" numbered="true" removeInRFC="false" toc="include" pn="section-5.2">
+        <name slugifiedName="name-arrays">配列</name>
+        <t indent="0" pn="section-5.2-1">辞書には、同一の型を持つオブジェクトのテーブルの基礎として使用される下位型が1つあります。このような辞書を配列（array）と呼びます。上の例では、インターフェイス、ルーティングテーブル、ARPテーブルの辞書はすべて配列です。</t>
+        <t indent="0" pn="section-5.2-2">上の例では、「ip-addr」と「cost」のフィールドに名前が付けられています。実際には、これらの名前はルーティングテーブルの「すべての」エントリーのフィールド値を指しています。この名前は、どのルーティングテーブルエントリーを意図しているのかを指定しません（し、指定できません）。この曖昧さは、データがテーブルに編成されている場合には必ず問題になります。このようなテーブルに意味のあるインデックス（たとえば「ルーティングテーブルのエントリー#1」）があれば、問題はないでしょう。残念ながら、通常そのようなインデックスはありません。この問題を解決するには、データの内容の一部に基づいてデータにアクセスする必要があります。セクション8.6で説明するフィルターが、このメカニズムを提供します。</t>
+        <t indent="0" pn="section-5.2-3">配列と単なる辞書との主な違いは、配列には1種類の項目しか含めることができないのに対し、辞書には一般に多くの異なる種類の項目が含まれるという点です。たとえば、辞書IPRouting（これは配列です）には、Entry型の項目だけが含まれます。</t>
+        <t indent="0" pn="section-5.2-4">これらのオブジェクトが外部から配列やテーブルとして見えるからといって、実装においてオブジェクトの線形リストとして表現されているわけではありません。内部ではたとえばハッシュテーブルのような別の形式で格納されていたとしても、同じ型のオブジェクトの集まりはすべて配列として見えます。</t>
+      </section>
+    </section>
+    <section anchor="components-of-a-query" numbered="true" removeInRFC="false" toc="include" pn="section-6">
+      <name slugifiedName="name-components-of-a-query">クエリーの構成要素</name>
+      <t indent="0" pn="section-6-1">HEMSのクエリーはASN.1オブジェクトの並びから成り、単純なスタックベースのインタープリターによって解釈されます。[クエリー言語はスタックマシンの操作として定義していますが、この言語は実装がスタックマシンを使用することを要求しません。スタックマシンはよく理解されたモデルであり、実装も容易です。]1つのASN.1タグは、操作コード用に予約されています。それ以外のタグはすべて、最終的に何らかの操作で使用されるデータを示します。これらのオブジェクトは、受信されるとスタックにプッシュされます。オペコードは即座に実行され、スタックから項目を取り除いたり、スタックに項目を追加したりすることがあります。ASN.1自体がタグを提供するため、受信したASN.1オブジェクトをクエリーインタープリターで使用できるようにするために必要な処理はごくわずかです。</t>
+      <t indent="0" pn="section-6-2">クエリー内の各ASN.1オブジェクトは、次のいずれかのカテゴリーに当てはまります。</t>
+      <dl newline="false" spacing="normal" indent="10" pn="section-6-3">
+        <dt pn="section-6-3.1">オペコード</dt>
+        <dd pn="section-6-3.2">
+          <t indent="0" pn="section-6-3.2.1">オペコードは、クエリーインタープリターに動作の実行を指示します。オペコードについては、セクション8で詳しく説明します。オペコードは、その値によって操作が決まるアプリケーション固有の型で表現されます。</t>
+        </dd>
+        <dt pn="section-6-3.3">テンプレート</dt>
+        <dd pn="section-6-3.4">
+          <t indent="0" pn="section-6-3.4.1">データツリー内の1つ以上の項目に名前を付けるオブジェクトです。名前を付けられる項目は、単純な項目（リーフノード）か、辞書全体のいずれかです。辞書全体の場合は、その辞書の「下にある」サブツリー全体を指すものと理解されます。テンプレートは、データツリーから取得する特定のデータを選択するために使用されます。テンプレートは、何に名前を付けているかに応じて、単純な場合も構造化されている場合もあります。テンプレートはデータに名前を付けるだけで、値を含みません。したがって、テンプレート内のリーフオブジェクトはすべて長さがゼロになります。</t>
+          <t indent="0" pn="section-6-3.4.2">ごく単純なテンプレートの例は次のとおりです。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-6-3.4.3"><![CDATA[
+name()   or   System{}
+]]></artwork>
+          <t indent="0" pn="section-6-3.4.4">これらはそれぞれ、長さがゼロの1つのASN.1データオブジェクトにすぎません。1つ目は「System」辞書内の1つのデータ項目に名前を付け（そのため、そのコンテキストで現れなければなりません）、2つ目は「System」辞書全体に名前を付けます。次のようなより複雑なテンプレートは、</t>
+          <artwork name="" type="" align="left" alt="" pn="section-6-3.4.5"><![CDATA[
+Interfaces{ InterfaceData{ address, netMask, ARP } }
+]]></artwork>
+          <t indent="0" pn="section-6-3.4.6">2つの単純データ項目と1つの辞書に名前を付け、Interfaces配列内の「InterfaceData」のすべての出現について反復されます。</t>
+        </dd>
+        <dt pn="section-6-3.5">パス</dt>
+        <dd pn="section-6-3.6">
+          <t indent="0" pn="section-6-3.6.1">パスは、ツリー内の単一のノードだけに名前を付けるテンプレートの特別な場合です。パスは、辞書ツリーを下っていく経路を指定し、辞書ツリー内のちょうど1つのノードに名前を付けます。</t>
+        </dd>
+        <dt pn="section-6-3.7">値</dt>
+        <dd pn="section-6-3.8">
+          <t indent="0" pn="section-6-3.8.1">クエリー内で必要なとき（たとえば、データツリー内の値を変更するとき）に、データの値を与えるために使用されます。値は、値が埋められたテンプレート、またはデータツリーの一部のASN.1表現のどちらとしても考えることができます。</t>
+        </dd>
+        <dt pn="section-6-3.9">フィルター</dt>
+        <dd pn="section-6-3.10">
+          <t indent="0" pn="section-6-3.10.1">特定の辞書のコンテキストで実行でき、その辞書内の項目を選択するかどうかを決めるために使用されるブール式です。式は、「equal」、「greater-or-equal」、「less-or-equal」、「present」というプリミティブから成り、これらが「and」、「or」、「not」で結合されることもあります。（セクション8.6を参照してください。）</t>
+        </dd>
+      </dl>
+      <t indent="0" pn="section-6-4">値、パス、テンプレートは、通常はコンテキスト依存クラスの名前を持ちます。例外はいくつかの特別な場合で、これらはアプリケーション固有クラスにあります。</t>
+    </section>
+    <section anchor="reply-to-a-query" numbered="true" removeInRFC="false" toc="include" pn="section-7">
+      <name slugifiedName="name-reply-to-a-query">クエリーへの応答</name>
+      <t indent="0" pn="section-7-1">監視側エンティティーに返されるデータは、ASN.1データ項目の並びです。概念的には、応答はデータツリーの部分集合であり、どの部分を含めるかはクエリーが選択します。これはデータ取得のリクエストでは厳密に当てはまり、データ変更のリクエストでも本質的に当てはまります。データ変更の場合、応答には変更された後のデータが含まれます。重要な点は、応答内のデータは、クエリーが実行された直後のデータツリーの状態を表すということです。</t>
+      <t indent="0" pn="section-7-2">データの順序は、クエリー言語の操作の順序と、これらの操作に入力として与えられるテンプレートと値の中のデータ項目の順序によって決まります。クエリーが、次のような2つのテンプレートを与えることで、データツリー内の2つのトップレベル辞書からデータを要求した場合、</t>
+      <artwork name="" type="" align="left" alt="" pn="section-7-3"><![CDATA[
+System{ name, interfaces }
+Interfaces{
+        InterfaceData { address, netMask, mtu }
+        }
+]]></artwork>
+      <t indent="0" pn="section-7-4">レスポンスは次のように2つのASN.1データオブジェクトから成ります。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-7-5"><![CDATA[
+System {
+        name("system name"),
+        interfaces(2)
+        }
+Interfaces {
+        InterfaceData { address(36.8.0.1),
+                        netMask(FFFF0000),
+                        mtu(1500)
+                        }
+        InterfaceData { address(10.1.0.1),
+                        mtu(1008),
+                        netMask(FF000000)
+                        }
+        }
+]]></artwork>
+      <t indent="0" pn="section-7-6">わずかな例外を除き、階層内の各データ項目には、コンテキスト固有のASN.1型空間で名前が付けられます。このため、返されるオブジェクトは完全修飾されていなければなりません。たとえば、エンティティーの名前は常に、「System」のASN.1オブジェクトの中にカプセル化されて返されなければなりません。そうでなければ、返されたオブジェクトが「System」辞書内の「name」なのか、「interfaces」辞書内の「address」なのかを区別する方法がありません（この場合、「name」と「address」に同じ整数がASN.1タグとして割り当てられていると仮定しています）。</t>
+      <t indent="0" pn="section-7-7">データを完全修飾することで、受信側でのデータの復号が単純になり、タグをローカルに選択できるようになります。ルーティングテーブル内のタグの定義が、インターフェイス内のタグの定義と衝突することはありません。したがって、名前の割り当てを行う人々が受ける制約は少なくなります。さらに、識別子のほとんどはかなり小さな整数になります。ASN.1では30までのタグ番号を1オクテットのタグフィールドに収められるので、これは利点です。それより大きな番号には2つ目のオクテットが必要です。</t>
+      <t indent="0" pn="section-7-8">存在しないデータが要求された場合、その原因がタグが定義されていないことであっても、実装がそのデータを提供していないこと（データが省略可能な場合など）であっても、レスポンスには空のASN.1オブジェクトが含まれます。タグはクエリー内と同じで、オブジェクトの長さはゼロになります。</t>
+      <t indent="0" pn="section-7-9">要求されたデータが存在するものの、クエリーの呼び出し元にそれにアクセスする認可がない場合にも、同じレスポンスが返されます。認可メカニズムについての詳しい議論は、セクション10を参照してください。</t>
+      <t indent="0" pn="section-7-10">これにより、クエリーを受信するすべてのエンティティーでデータが定義または実装されているかどうかを気にせずに、完全に汎用的なクエリーを組み立てることができます。入手可能なデータはすべて返され、そうでなければクエリーの処理を終了させてしまうかもしれないエラーは発生しません。</t>
+    </section>
+    <section anchor="query-language" numbered="true" removeInRFC="false" toc="include" pn="section-8">
+      <name slugifiedName="name-query-language">クエリー言語</name>
+      <t indent="0" pn="section-8-1">クエリー言語は、有用なクエリーを書くのに十分な表現力を持ちながら、実装が容易なほど単純になるように設計されています。ゲートウェイのような重要なノードであるかもしれない監視対象エンティティーに負担をかけないように、クエリープロセッサーはできるだけ単純かつ高速であるべきです。</t>
+      <t indent="0" pn="section-8-2">クエリーは、私たちが「言語」と呼ぶものを使用して柔軟な方法で組み立てられますが、これはプログラミング言語ではありません。データに対して作用する操作はありますが、プログラミング言語のほかの機能のほとんどは存在しません。特に、次のとおりです。</t>
+      <ul spacing="normal" bare="false" empty="false" indent="3" pn="section-8-3">
+        <li pn="section-8-3.1">プログラムはクエリープロセッサーに保存されません。</li>
+        <li pn="section-8-3.2">一時記憶の唯一の形態は、深さの限られたスタックです。</li>
+        <li pn="section-8-3.3">サブルーチンはありません。</li>
+        <li pn="section-8-3.4">言語に定義された明示的な制御構造はありません。</li>
+      </ul>
+      <t indent="0" pn="section-8-4">言語の中心的な要素はスタックです。スタックには、クエリーから取り出されたテンプレート（したがってパス）、値、フィルターを入れることができます。さらに、データツリーの辞書（したがって配列）を入れることもできます。クエリーの開始時には、スタックにはルート辞書という1つの項目が入っています。</t>
+      <t indent="0" pn="section-8-5">全体の動作は、入力ストリームからASN.1オブジェクトを読み取ることから成ります。オペコードでないオブジェクトはすべて、読み取られるとすぐにスタックにプッシュされます。各オペコードは即座に実行され、スタックから項目を取り除いたり、ASN.1オブジェクトを生成して出力ストリームに送ったり、スタックに項目を残したりすることがあります。各入力オブジェクトは即座に処理されるため、クエリーをまだ受信している間に、レスポンスの一部が生成されることがあります。</t>
+      <t indent="0" pn="section-8-6">以下の説明では、演算子名は大文字で表記し、その前にスタックから使用する引数を、その後にスタックに残される結果を置きます。たとえば、次のとおりです。</t>
+      <dl newline="false" spacing="normal" indent="10" pn="section-8-7">
+        <dt pn="section-8-7.1">OP</dt>
+        <dd pn="section-8-7.2">
+          <artwork name="" type="" align="left" alt="" pn="section-8-7.2.1"><![CDATA[
+a b   OP   a t
+]]></artwork>
+          <t indent="0" pn="section-8-7.2.2">これは、OP演算子が&lt;a&gt;と&lt;b&gt;をスタックから取り出し、&lt;t&gt;をスタックに残すことを意味します。クエリー言語の演算子のほとんどは、後で使用するために最初のオペランド（この例では&lt;a&gt;）をスタックに残します。</t>
+        </dd>
+      </dl>
+      <t indent="0" pn="section-8-8">&lt;a&gt;と&lt;b&gt;の両方が（前の操作で計算されたのではなく）クエリーの一部として受信された場合、クエリーのこの部分は次の並びから成っていたことになります。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-8-9"><![CDATA[
+<a>
+<b>
+OP
+]]></artwork>
+      <t indent="0" pn="section-8-10">したがって、ほかのスタックベースの言語と同様に、引数と演算子は後置記法の順序で、つまり演算子をそのオペランドの後に置いて提示しなければなりません。</t>
+      <t indent="0" pn="section-8-11">以下は、クエリー言語で定義されているすべての演算子の要約です。演算子のほとんどは、いくつかの異なるオペランドの組を取ることができ、オペランドの型に基づいて異なる振る舞いをします。詳細と例は後で示します。</t>
+      <dl newline="false" spacing="normal" indent="10" pn="section-8-12">
+        <dt pn="section-8-12.1">BEGIN</dt>
+        <dd pn="section-8-12.2">
+          <artwork name="" type="" align="left" alt="" pn="section-8-12.2.1"><![CDATA[
+       dict1 path   BEGIN   dict1 dict
+array path filter   BEGIN   array dict
+]]></artwork>
+          <t indent="0" pn="section-8-12.2.2">データツリー内を下に移動し、後続の操作のためのコンテキストを確立します。</t>
+        </dd>
+        <dt pn="section-8-12.3">END</dt>
+        <dd pn="section-8-12.4">
+          <artwork name="" type="" align="left" alt="" pn="section-8-12.4.1"><![CDATA[
+dict   END   --
+]]></artwork>
+          <t indent="0" pn="section-8-12.4.2">直近のBEGINを取り消します。</t>
+        </dd>
+        <dt pn="section-8-12.5">GET</dt>
+        <dd pn="section-8-12.6">
+          <artwork name="" type="" align="left" alt="" pn="section-8-12.6.1"><![CDATA[
+                 dict   GET   dict
+        dict template   GET   dict
+array template filter   GET   array
+]]></artwork>
+          <t indent="0" pn="section-8-12.6.2">データツリーからデータを取得します。</t>
+        </dd>
+        <dt pn="section-8-12.7">GET-ATTRIBUTES</dt>
+        <dd pn="section-8-12.8">
+          <artwork name="" type="" align="left" alt="" pn="section-8-12.8.1"><![CDATA[
+                 dict   GET-ATTRIBUTES   dict
+        dict template   GET-ATTRIBUTES   dict
+array template filter   GET-ATTRIBUTES   array
+]]></artwork>
+          <t indent="0" pn="section-8-12.8.2">データツリー内のデータについての属性情報を取得します。</t>
+        </dd>
+        <dt pn="section-8-12.9">GET-RANGE</dt>
+        <dd pn="section-8-12.10">
+          <artwork name="" type="" align="left" alt="" pn="section-8-12.10.1"><![CDATA[
+dict path start length   GET-RANGE   dict
+]]></artwork>
+          <t indent="0" pn="section-8-12.10.2">OctetStringの部分範囲を取得します。メモリーの読み取りに使用されます。</t>
+        </dd>
+        <dt pn="section-8-12.11">SET</dt>
+        <dd pn="section-8-12.12">
+          <artwork name="" type="" align="left" alt="" pn="section-8-12.12.1"><![CDATA[
+        dict value   SET   dict
+array value filter   SET   array
+]]></artwork>
+          <t indent="0" pn="section-8-12.12.2">データツリー内の値を変更します。その際、制御機能を実行することもあります。</t>
+        </dd>
+        <dt pn="section-8-12.13">CREATE</dt>
+        <dd pn="section-8-12.14">
+          <artwork name="" type="" align="left" alt="" pn="section-8-12.14.1"><![CDATA[
+array value   CREATE   dict
+]]></artwork>
+          <t indent="0" pn="section-8-12.14.2">新しいテーブルエントリーを作成します。</t>
+        </dd>
+        <dt pn="section-8-12.15">DELETE</dt>
+        <dd pn="section-8-12.16">
+          <artwork name="" type="" align="left" alt="" pn="section-8-12.16.1"><![CDATA[
+array filter   DELETE   array
+]]></artwork>
+          <t indent="0" pn="section-8-12.16.2">テーブルエントリーを削除します。</t>
+        </dd>
+      </dl>
+      <t indent="0" pn="section-8-13">これらの演算子は、不正なクエリーレスポンスを生成することが不可能になるように定義されています。レスポンスはデータツリーの一部分（または複数の部分）のスナップショットであるはずなので、実際にツリー内にあるデータだけをレスポンスに入れることが重要です。言語の2つの特徴が、これを保証するのに役立ちます。</t>
+      <ul spacing="normal" bare="false" empty="false" indent="3" pn="section-8-14">
+        <li pn="section-8-14.1">データは、（GET-*によって）ツリーから直接レスポンスに入れられます。データがツリーからスタックに移り、それからレスポンスに入ることはありません。</li>
+        <li pn="section-8-14.2">スタック上の辞書はすべて、初期のルート辞書から派生したものです。辞書を操作する操作（BEGINとEND）は、ツリー内の新しい位置でレスポンスも更新します。</li>
+      </ul>
+      <section anchor="moving-around-in-the-data-tree" numbered="true" removeInRFC="false" toc="include" pn="section-8.1">
+        <name slugifiedName="name-moving-around-in-the-data-tree">データツリー内の移動</name>
+        <t indent="0" pn="section-8.1-1">データツリーにおける最初の参照点はルートです。つまり、演算子はツリーのルートから始めてデータに名前を付けます。ツリー内の別の辞書に移動して、その地点からデータに名前を付けられると便利です。BEGIN演算子はツリー内を下に移動し、ENDは対応するものがない最後のBEGINを取り消します。</t>
+        <t indent="0" pn="section-8.1-2">BEGINは2つの目的で使用されます。</t>
+        <ul spacing="normal" bare="false" empty="false" indent="3" pn="section-8.1-3">
+          <li pn="section-8.1-3.1">対象のデータに近い辞書に移動することで、（ルートからの）完全な名前を与える場合よりもデータの名前を短くできます。</li>
+          <li pn="section-8.1-3.2">フィルター付きの操作が動作するコンテキストを確立するために使用されます。フィルターについてはセクション8.6で説明します。</li>
+        </ul>
+        <dl newline="false" spacing="normal" indent="10" pn="section-8.1-4">
+          <dt pn="section-8.1-4.1">BEGIN</dt>
+          <dd pn="section-8.1-4.2">
+            <artwork name="" type="" align="left" alt="" pn="section-8.1-4.2.1"><![CDATA[
+dict1 path   BEGIN    dict1 dict
+]]></artwork>
+            <t indent="0" pn="section-8.1-4.2.2">&lt;dict1&gt;から始めて、&lt;path&gt;に沿って辞書を下にたどります。&lt;path&gt;によって名前が付けられた最終的な辞書をスタックにプッシュします。&lt;path&gt;は（リーフノードではなく）辞書に名前を付けていなければなりません。同時に、新しい辞書に対応するASN.1オブジェクトの先頭のオクテットを生成します。「不定長（indefinite length）」表現を使用するか、「確定長（definite length）」形式を使用して後で戻って長さを埋めるかの選択は、実装に任されます。</t>
+          </dd>
+          <dt pn="section-8.1-4.3">END</dt>
+          <dd pn="section-8.1-4.4">
+            <artwork name="" type="" align="left" alt="" pn="section-8.1-4.4.1"><![CDATA[
+dict   END   --
+]]></artwork>
+            <t indent="0" pn="section-8.1-4.4.2">&lt;dict&gt;をスタックからポップし、対応するBEGINによって開始された開いているASN.1オブジェクトを終了します。BEGINと対にしなければなりません。END操作がルート辞書をスタックからポップした場合、クエリーは終了します。</t>
+          </dd>
+        </dl>
+        <t indent="0" pn="section-8.1-5">&lt;path&gt;は通常の辞書を指していなければなりません。そのいずれかの部分が存在しないノードを参照している場合、リーフノードを指している場合、または配列型の辞書の内部にあるノードを参照している場合、それはエラーであり、クエリーは即座に終了します。</t>
+        <t indent="0" pn="section-8.1-6">フィルター引数を取る別の形式のBEGINについては、後で説明します。</t>
+      </section>
+      <section anchor="retrieving-data" numbered="true" removeInRFC="false" toc="include" pn="section-8.2">
+        <name slugifiedName="name-retrieving-data">データの取得</name>
+        <t indent="0" pn="section-8.2-1">すべてのデータ取得操作が従う基本モデルは、テンプレートを受け取り、テンプレートのリーフノードを適切なデータ値で埋めるというものです。</t>
+        <dl newline="false" spacing="normal" indent="10" pn="section-8.2-2">
+          <dt pn="section-8.2-2.1">GET</dt>
+          <dd pn="section-8.2-2.2">
+            <artwork name="" type="" align="left" alt="" pn="section-8.2-2.2.1"><![CDATA[
+dict template   GET   dict
+]]></artwork>
+            <t indent="0" pn="section-8.2-2.2.2">与えられたテンプレートと同じ「形状」を持ち、各ノードに値が埋められたASN.1オブジェクトを出力します。&lt;template&gt;の最初のASN.1タグは、&lt;dict&gt;内のオブジェクトを参照しているべきです。&lt;template&gt;のどこかで辞書のタグが与えられた場合、その辞書の内容全体がレスポンスに出力されます。テンプレート内の項目のうち、&lt;dictionary&gt;（またはその構成要素）にないものは、長さがゼロのオブジェクトとして表現されます。</t>
+            <artwork name="" type="" align="left" alt="" pn="section-8.2-2.2.3"><![CDATA[
+dict   GET   dict
+]]></artwork>
+            <t indent="0" pn="section-8.2-2.2.4">テンプレートがない場合は、辞書内のすべての項目を取得します。これは、辞書内のすべての項目を列挙したテンプレートを与えることと同等です。</t>
+          </dd>
+        </dl>
+        <t indent="0" pn="section-8.2-3">フィルター引数を取る別の形式のGETについては、後で説明します。</t>
+        <t indent="0" pn="section-8.2-4">以下は、BEGIN演算子を使用してデータツリーをTCP辞書まで下に移動し、次にGET演算子を使用してTCPのStats辞書から5つのデータ値を取得する例です。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-8.2-5"><![CDATA[
+IPTransport{ TCP } BEGIN
+Stats{ octetsIn, octetsOut, inputPkts, outputPkts, badtag } GET
+END
+]]></artwork>
+        <t indent="0" pn="section-8.2-6">これは次のような結果を返すかもしれません。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-8.2-7"><![CDATA[
+IPTransport{ TCP
+    Stats{ octetsIn(13255), octetsOut(82323),
+           inputPkts(9213), outputPkts(12425), badtag() }
+}
+]]></artwork>
+        <t indent="0" pn="section-8.2-8">「badtag」は未定義のタグ値です。これには値が返されず、関連付けられたデータ値がないことが示されます。</t>
+      </section>
+      <section anchor="data-attributes" numbered="true" removeInRFC="false" toc="include" pn="section-8.3">
+        <name slugifiedName="name-data-attributes">データ属性</name>
+        <t indent="0" pn="section-8.3-1">ASN.1はデータの構造と構文を「自己記述」しますが、データが何を意味するかについての情報は何も与えません。たとえば、生のデータを見れば、ある項目が[context 5]型で4オクテットの長さであることはわかります。それでは、データをどのように解釈すべきか（これは整数なのか、IPアドレスなのか、4文字の文字列なのか）や、データが何を意味するか（何のIPアドレスなのか）はわかりません。ASN.1の用語でデータが「タグ付け（tagged）」されていたとしても、それでわかるのは基本型（たとえば、IPアドレスやカウンター）だけで、意味はわかりません。</t>
+        <t indent="0" pn="section-8.3-2">ほとんどの場合、この情報はRFC-1024から得られます。RFC-1024は、ASN.1タグとその正確な意味を定義しています。拡張が行われている場合、その拡張についての文書を入手できないことがあります。（拡張についてはセクション9で説明します。）</t>
+        <t indent="0" pn="section-8.3-3">GET-ATTRIBUTES演算子はGET演算子に似ていますが、データそのものではなく、データを説明する属性の集合を返します。この情報は、人間がデータの意味を理解し、高度なアプリケーションがデータを適切に扱えるようにするのに十分であることを意図しています。そのようなアプリケーションは、属性情報を使用して、データをディスプレイ上で整形したり、あるサンプルから別のサンプルを差し引くことが適切かどうかを判断したりできます。</t>
+        <t indent="0" pn="section-8.3-4">属性の中には、人間がデータの性質を理解するのを助け、データに意味のあるラベルを付けるためのテキストによる説明もあります。標準データについての詳しい説明は、RFC-1024で定義されているため、省略可能です。拡張については、たとえユーザーマニュアルに記載されていても、完全な説明が入手可能でなければなりません。ネットワークが故障しているとき、ネットワークの火消し役（firefighters）が最新のマニュアルを手元に持っているとは限りません。</t>
+        <t indent="0" pn="section-8.3-5">属性の形式は、データ自体の形式ほど単純ではありません。データのタグを使用することはできません。それではデータ自体とまったく同じに見えてしまうからです。形式は次のとおりです。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-8.3-6"><![CDATA[
+Attributes ::= [APPLICATION 3] IMPLICIT SEQUENCE {
+        tagASN1         [0] IMPLICIT INTEGER,
+        valueFormat     [1] IMPLICIT INTEGER,
+        longDesc        [2] IMPLICIT IA5String OPTIONAL,
+        shortDesc       [3] IMPLICIT IA5String OPTIONAL,
+        unitsDesc       [4] IMPLICIT IA5String OPTIONAL,
+        precision       [5] IMPLICIT INTEGER OPTIONAL,
+        properties      [6] IMPLICIT BITSTRING OPTIONAL,
+        valueSet        [7] IMPLICIT SET OF valueDesc OPTIONAL
+        }
+]]></artwork>
+        <t indent="0" pn="section-8.3-7">GET-ATTRIBUTES演算子はGET演算子に似ています。主な違いは、テンプレート内で名前が付けられた辞書が、サブツリー全体のデータを引き出さないという点です。</t>
+        <dl newline="false" spacing="normal" indent="10" pn="section-8.3-8">
+          <dt pn="section-8.3-8.1">GET-ATTRIBUTES</dt>
+          <dd pn="section-8.3-8.2">
+            <artwork name="" type="" align="left" alt="" pn="section-8.3-8.2.1"><![CDATA[
+dict template   GET-ATTRIBUTES   dict
+]]></artwork>
+            <t indent="0" pn="section-8.3-8.2.2">&lt;template&gt;で名前が付けられた各オブジェクトについて、ASN.1のAttributesオブジェクトを1つずつ出力します。それぞれについて、tagASN1フィールドにはテンプレートの対応するタグが設定されます。残りのフィールドは、そのデータオブジェクトに応じて適切に設定されます。テンプレート内の項目のうち、&lt;dictionary&gt;（またはその構成要素）にないものは、valueFormatがNULLで、ほかの説明的な情報を持たないAttributesオブジェクトを引き出します。</t>
+          </dd>
+          <dt pn="section-8.3-8.3">または</dt>
+          <dd pn="section-8.3-8.4">
+            <artwork name="" type="" align="left" alt="" pn="section-8.3-8.4.1"><![CDATA[
+dict   GET-ATTRIBUTES   dict
+]]></artwork>
+            <t indent="0" pn="section-8.3-8.4.2">テンプレートがない場合は、辞書内のすべての項目についてAttributeオブジェクトを出力します。これは、辞書内のすべての項目を列挙したテンプレートを与えることと同等です。これにより、辞書の内容の完全な一覧を得ることができます。</t>
+          </dd>
+        </dl>
+        <t indent="0" pn="section-8.3-9">フィルター引数を取る別の形式のGET-ATTRIBUTESについては、後で説明します。</t>
+        <t indent="0" pn="section-8.3-10">以下は、GET-ATTRIBUTES演算子を使用して、System辞書内の3つのオブジェクトの属性を要求する例です。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-8.3-11"><![CDATA[
+System{ name, badtag, clock-msec } GET-ATTRIBUTES
+]]></artwork>
+        <t indent="0" pn="section-8.3-12">「badtag」は何らかの未知のタグです。結果は次のようになるでしょう。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-8.3-13"><![CDATA[
+System{
+        Attributes{
+                tagASN1(name),
+                valueFormat(IA5String),
+                longDesc("The primary hostname."),
+                shortDesc("hostname")
+        },
+        Attributes{
+                tagASN1(badtag), valueFormat(NULL)
+        }
+        Attributes{
+                tagASN1(clock-msec),
+                valueFormat(Integer),
+                longDesc("milliseconds since boot"),
+                shortDesc("uptime"), unitsDesc("ms")
+                precision(4294967296),
+                properties(1)
+        }
+]]></artwork>
+        <t indent="0" pn="section-8.3-14">この例では、「name」と「clock-msec」は、2つのデータ項目のASN.1タグを表す整数値であることに注意してください。「badtag」は、このコンテキストでは対応する名前を持たない整数値です。</t>
+        <t indent="0" pn="section-8.3-15">結果に含まれるAttributes項目の数は、常にテンプレート内のオブジェクトの数とちょうど同じになります。エンティティーに存在しない項目のAttributesオブジェクトは、valueFormatがNULLになり、省略可能な要素は1つも現れません。</t>
+        <t indent="3" pn="section-8.3-16">[はるかにすっきりした方法は、対象のデータ項目のサブコンポーネントとして属性を格納することでしょう。たとえば、次のようにリクエストすると、</t>
+        <artwork name="" type="" align="left" alt="" pn="section-8.3-17"><![CDATA[
+    System{ clock-msec }  GET
+]]></artwork>
+        <t indent="3" pn="section-8.3-18">通常は単にデータの値を取得します。ツリーをさらに1階層下まで求めると、今度はその属性を取得します。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-8.3-19"><![CDATA[
+    System{ clock-msec{ shortDesc, unitsDesc }  GET
+]]></artwork>
+        <t indent="3" pn="section-8.3-20">これで、名前を指定した属性を取得します。（属性はアプリケーション固有のタグで名前が付けられます。）残念ながら、ASN.1にはこの種の編成を記述するための表記がありません。そのため、GET-ATTRIBUTES演算子を使わざるを得ません。しかし、よりすっきりした編成が可能であったなら、この決定は違ったものになっていたでしょう。]</t>
+      </section>
+      <section anchor="examining-memory" numbered="true" removeInRFC="false" toc="include" pn="section-8.4">
+        <name slugifiedName="name-examining-memory">メモリーの調査</name>
+        <t indent="0" pn="section-8.4-1">エンティティー内のこれらすべての情報にシンボルでアクセスできるとしても、リモートデバッグ操作のように、非常に低いレベルまで降りてメモリーを調べる必要がある場合もあるでしょう。これまでに概説した構成要素は、メモリーを調べられるように容易に拡張できます。</t>
+        <t indent="0" pn="section-8.4-2">メモリーは、ASN.1ではOctetStringとして表現される、データツリー内の通常のオブジェクトとしてモデル化されます。さまざまなアドレッシングアーキテクチャーが存在するため、内部のメモリーモデルからOctetStringへの変換は非常にマシン依存です。唯一単純なのは、1バイトが8ビットのバイトアドレス方式のマシンの場合です。</t>
+        <t indent="0" pn="section-8.4-3">エンティティー内の各アドレス空間は、1つの「memory」データ項目で表されます。アドレス空間が1つの状況では、この辞書はおそらく「System」辞書の中にあるでしょう。各プロセスが独自のアドレス空間を持つ場合は、プロセスごとに「memory」項目が1つ存在するかもしれません。繰り返しになりますが、これは非常にマシン依存です。</t>
+        <t indent="0" pn="section-8.4-4">GET-RANGE演算子は主にメモリーの内容を取得する目的で提供されていますが、基本型がOctetStringである任意のオブジェクトに使用できます。</t>
+        <dl newline="false" spacing="normal" indent="10" pn="section-8.4-5">
+          <dt pn="section-8.4-5.1">GET-RANGE</dt>
+          <dd pn="section-8.4-5.2">
+            <artwork name="" type="" align="left" alt="" pn="section-8.4-5.2.1"><![CDATA[
+dict path start length   GET-RANGE   dict
+]]></artwork>
+            <t indent="0" pn="section-8.4-5.2.2">OctetStringの要素を&lt;start&gt;から&lt;length&gt;個取得します。&lt;start&gt;と&lt;length&gt;はどちらもASN.1のINTEGER型です。&lt;path&gt;は、&lt;dict&gt;から始めて、メモリーまたはほかの何らかのOctetStringを表すノードを指定していなければなりません。</t>
+          </dd>
+        </dl>
+        <t indent="0" pn="section-8.4-6">1つのメモリー位置を表すのに複数のオクテットが必要な場合があるため、返されるデータの長さは&lt;length&gt;オクテットになるとは限りません。</t>
+        <t indent="0" pn="section-8.4-7">データツリー内のメモリー項目は、辞書の内容全体が要求されたときに自動的には返されないという点で特別です。たとえば、メモリーが「System」辞書の一部である場合、次のクエリーは、</t>
+        <artwork name="" type="" align="left" alt="" pn="section-8.4-8"><![CDATA[
+System GET
+]]></artwork>
+        <t indent="0" pn="section-8.4-9">System辞書の内容全体を出力しますが、memory項目は出力しません。</t>
+      </section>
+      <section anchor="control-operations-modifying-the-data-tree" numbered="true" removeInRFC="false" toc="include" pn="section-8.5">
+        <name slugifiedName="name-control-operations-modifying-the-data-tree">制御操作：データツリーの変更</name>
+        <t indent="0" pn="section-8.5-1">これまでに定義した演算子はすべて、エンティティー内のデータを取得することしかできません。GET演算子で使用されるテンプレート引数を値に置き換えることで、エンティティー内のデータを変更できます。データツリー内で変更できる項目はごくわずかです。変更できるものはRFC-1024に記載されています。</t>
+        <t indent="0" pn="section-8.5-2">データツリー内の値は、設定パラメーターの変更やルーティングテーブルへのパッチなどのために変更できます。インターフェイスを「down」や「up」にするなどの制御機能は、通常、値の変更には直接対応しません。このような場合、ツリー内の項目を、値が代入されたときに任意の副作用を持つように定義できます。そして、制御操作は、この項目を適切なコマンドコードに「設定する」ことで行います。このような項目の値を読み取ると、現在のステータスが返されるかもしれません。繰り返しになりますが、このようなデータツリー項目の詳細はRFC-1024に記載されています。</t>
+        <t indent="0" pn="section-8.5-3">この「仮想的なコマンド・ステータスレジスター」モデルは非常に強力であり、実装によって必要な制御を何でも提供できるように拡張できます。このモデルには、制御機能がデータツリー内の制御対象オブジェクトに関連付けられるという利点があります。さらに、制御機能をサポートするために追加の言語機能は必要なく、取得するデータを特定するために使用するのと同じ操作が、何を制御するかを記述するために使用されます。</t>
+        <t indent="0" pn="section-8.5-4">すべての制御操作とデータ変更操作について、データ取得に使用される「空欄を埋める」モデルが拡張されます。操作へのレスポンスは、操作が実行された後の、データツリーの影響を受けた部分になります。したがって、通常の実行では、SETとCREATEは引数として与えられたオブジェクトを返し、DELETEは何も返しません（影響を受けた部分が削除されたからです）。</t>
+        <dl newline="false" spacing="normal" indent="10" pn="section-8.5-5">
+          <dt pn="section-8.5-5.1">SET</dt>
+          <dd pn="section-8.5-5.2">
+            <artwork name="" type="" align="left" alt="" pn="section-8.5-5.2.1"><![CDATA[
+dict value   SET   dict
+]]></artwork>
+            <t indent="0" pn="section-8.5-5.2.2">エンティティー内のデータの値を、&lt;value&gt;で与えられた値に設定します。結果は、SETの後のデータの値になります。設定できない項目を設定しようとしてもエラーにはなりませんが、応答内の結果が送信したものとは異なるものになります。</t>
+          </dd>
+          <dt pn="section-8.5-5.3">CREATE</dt>
+          <dd pn="section-8.5-5.4">
+            <artwork name="" type="" align="left" alt="" pn="section-8.5-5.4.1"><![CDATA[
+array value   CREATE   dict
+]]></artwork>
+            <t indent="0" pn="section-8.5-5.4.2">&lt;array&gt;に新しいエントリーを挿入します。文脈によっては、何が有効な&lt;value&gt;であるかについて厳しい制限がある場合があります。結果は、&lt;array&gt;に実際に追加された項目になります。1回のCREATE操作で追加できる項目は1つだけであることに注意してください。</t>
+          </dd>
+          <dt pn="section-8.5-5.5">DELETE</dt>
+          <dd pn="section-8.5-5.6">
+            <artwork name="" type="" align="left" alt="" pn="section-8.5-5.6.1"><![CDATA[
+array filter   DELETE   array
+]]></artwork>
+            <t indent="0" pn="section-8.5-5.6.2">&lt;filter&gt;に一致する&lt;array&gt;内のエントリーを削除します。フィルターについては、この文書の後半で説明します。通常、レスポンスにはデータ項目は生成されませんが、フィルターに一致した項目のいずれかを削除できなかった場合は、それらがレスポンスで返されます。</t>
+          </dd>
+        </dl>
+        <t indent="0" pn="section-8.5-6">フィルター引数を取る別の形式のSETについては、後で説明します。</t>
+        <t indent="0" pn="section-8.5-7">以下は、SETを使用してエンティティー内のインターフェイスの数を変更しようとする例です。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-8.5-8"><![CDATA[
+System{ interfaces(5) } SET
+]]></artwork>
+        <t indent="0" pn="section-8.5-9">これは設定可能なパラメーターではないので、結果は次のようになり、</t>
+        <artwork name="" type="" align="left" alt="" pn="section-8.5-10"><![CDATA[
+System{ interfaces(2) }
+]]></artwork>
+        <t indent="0" pn="section-8.5-11">古い値が返されます。</t>
+        <t indent="0" pn="section-8.5-12">以下は、CREATEを使用して、ネットワーク128.89.0.0用のルーティングテーブルエントリーを追加する例です。</t>
+        <sourcecode type="" markers="false" pn="section-8.5-13"><![CDATA[
+IPRouting BEGIN                   -- 辞書を取得
+Entries{ DestAddr(128.89.0.0), ... }    -- 挿入するエントリー
+CREATE
+END                                 -- 辞書の処理を終了
+]]></sourcecode>
+        <t indent="0" pn="section-8.5-14">結果は、追加されたものになります。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-8.5-15"><![CDATA[
+IPRouting{ Entries{ DestAddr(128.89.0.0), ... } }
+]]></artwork>
+        <t indent="0" pn="section-8.5-16">これらの演算子のレスポンス内の結果は、レスポンスの全体的なモデルと一貫しています。つまり、レスポンスには、クエリーが実行された直後のツリー内のデータの部分集合が含まれます。</t>
+        <t indent="0" pn="section-8.5-17">CREATEとDELETEは配列に対してのみ動作し、しかもそのために特に意図された配列に対してのみ動作することに注意してください。たとえば、ルーティングテーブルやARPテーブル（どちらも配列です）に対してエントリーを追加したり削除したりすることは十分に合理的です。しかし、「Interfaces」辞書でエントリーを追加したり削除したりすることは意味がありません。その配列の内容はハードウェアによって決まるからです。データツリー内の各配列について、CREATEとDELETEが有効かどうかはRFC-1024に示されています。</t>
+        <t indent="0" pn="section-8.5-18">CREATEとDELETEは、配列以外のコンテキストでは常に無効です。監視対象のデータに対するDELETEを許した場合、削除されたデータは世界中の誰からも監視できなくなります。逆に、任意の辞書エントリーをCREATEできた場合、そのようなエントリーに何らかの意味を与える方法がありません。データがあったとしても、そのデータを監視対象エンティティーの動作に結び付けるものは何もありません。[作成と削除は、実装にもかなりの複雑さを加えることになります。それらがなければ、データツリーを表すデータ構造はすべて、前述のような動的なテーブル（エントリーを追加・削除するメカニズムがすでに備わっています）を除いて、本質的に静的だからです。]</t>
+      </section>
+      <section anchor="associative-data-access-filters" numbered="true" removeInRFC="false" toc="include" pn="section-8.6">
+        <name slugifiedName="name-associative-data-access-filters">連想的なデータアクセス：フィルター</name>
+        <t indent="0" pn="section-8.6-1">先に触れた問題で、まだ扱っていないものが1つあります。配列データを扱うとき、配列のエントリー内の何らかの値に基づいて1つ以上のエントリーをどのように指定すればよいでしょうか。複数のインターフェイスがある状況を考えてみましょう。データは次のように編成されているかもしれません。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-8.6-2"><![CDATA[
+Interfaces {                            -- one per interface
+        InterfaceData { address, mtu, netMask, ARP{...}, ... }
+        InterfaceData { address, mtu, netMask, ARP{...}, ... }
+                        :
+        }
+]]></artwork>
+        <t indent="0" pn="section-8.6-3">1つのインターフェイスについての情報だけが必要な場合（おそらく、各インターフェイスについてのデータが膨大だからです）、それに名前を付ける何らかの方法が必要です。1つの方法としては、単にインターフェイスに番号を振り、目的のインターフェイスを次のように参照することが考えられます。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-8.6-4"><![CDATA[
+InterfaceData(3)
+]]></artwork>
+        <t indent="0" pn="section-8.6-5">これで3番目のインターフェイスを参照します。</t>
+        <t indent="0" pn="section-8.6-6">しかし、インターフェイス番号は時間とともに、たとえば再起動のたびに変わる可能性があるため、これでは十分ではありません。ルーティングテーブルやTCPコネクションなど、多くの要素を持つ配列を扱う場合はさらに悪くなります。実際、大きく変化する配列のほうがおそらく一般的なケースです。この文脈ではインデックス付けがあまり役に立たないため、言語にはインデックス付けのための汎用的なメカニズムは用意されていません。</t>
+        <t indent="0" pn="section-8.6-7">より良い方式は、IPアドレスなど、オブジェクトに含まれる何らかの値に基づいてオブジェクトを選択することです。クエリー言語は、演算子が操作の対象とする特定のテーブルエントリーを選択するためにフィルターを使用します。演算子BEGIN、GET、GET-ATTRIBUTES、SET、DELETEは、フィルターに一致するエントリーに操作を限定するフィルター引数を取ることができます。</t>
+        <t indent="0" pn="section-8.6-8">フィルターは、配列の各要素について実行されるブール式です。配列のエントリーがフィルターに「一致」した場合（つまり、フィルターが「真」の結果を生じた場合）、そのエントリーが操作で使用されます。フィルター式は非常に制限されています。配列の要素に含まれるデータしか比較できず、比較の相手は定数だけです。比較はAND、OR、NOT演算子で結合できます。</t>
+        <t indent="0" pn="section-8.6-9">フィルターのASN.1定義は次のとおりです。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-8.6-10"><![CDATA[
+Filter          ::= [APPLICATION 2] CHOICE {
+                        present         [0] DataPath,
+                        equal           [1] DataValue,
+                        greaterOrEqual  [2] DataValue,
+                        lessOrEqual     [3] DataValue,
+                        and             [4] SEQUENCE OF Filter,
+                        or              [5] SEQUENCE OF Filter,
+                        not             [6] Filter
+                        }
+
+DataPath        ::= ANY                 -- Path with no value
+
+DataValue       ::= ANY                 -- Single data value
+]]></artwork>
+        <t indent="0" pn="section-8.6-11">この定義は、ISOの監視プロトコル（CMIP）で使用されるフィルターに似ており、その仕様から派生したものです。</t>
+        <t indent="0" pn="section-8.6-12">「DataPath」は単一のデータ項目の名前であり、「DataValue」は単一のデータ項目の値です。3つの比較はすべて「data OP constant」の形式です。ここで、「data」はツリーからの値、「constant」はフィルター式からの値、「OP」はequal、greater-than-or-equal、less-than-or-equalのいずれかです。最後の操作である「present」は、名前が付けられた項目がデータツリー内に存在するかどうかを検査します。その性質上、値を必要としないので、パスだけを与えれば済みます。</t>
+        <t indent="0" pn="section-8.6-13">以下は、IPアドレスが10.1.0.1であるInterfaceに一致するフィルターの例です。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-8.6-14"><![CDATA[
+Filter{ equal{ address(10.0.0.51) } }
+]]></artwork>
+        <t indent="0" pn="section-8.6-15">比較するデータの名前は、「InterfaceData」辞書からの相対であることに注意してください。</t>
+        <t indent="0" pn="section-8.6-16">各演算子は、フィルター引数を与えられた場合、最初の引数として配列（1種類の項目だけを含む辞書）を取ります。現在の例では、これは「Interfaces」になります。その中の項目はすべて「InterfaceData」型です。このタグを「反復タグ（iteration tag）」と呼びます。</t>
+        <t indent="0" pn="section-8.6-17">フィルター付きの操作を使用する前に、BEGINを使用して配列（辞書）をスタックの最上部に置き、それをフィルターが反復するコンテキストとして確立しなければなりません。そうすると、フィルター付きの操作の一般的な動作は次のようになります。</t>
+        <ol spacing="normal" type="1" indent="adaptive" start="1" pn="section-8.6-18">
+          <li pn="section-8.6-18.1" derivedCounter="1.">配列内の項目について反復します。</li>
+          <li pn="section-8.6-18.2" derivedCounter="2.">配列内の各要素について、フィルターを実行します。</li>
+          <li pn="section-8.6-18.3" derivedCounter="3.">フィルターが成功した場合、一致した要素に対して、テンプレート/値/パスを操作への入力として使用し、要求された操作（GET/SETなど）を行います。この時点で、操作の実行はフィルターなしの場合と同じです。</li>
+        </ol>
+        <t indent="0" pn="section-8.6-19">これは動作のモデルです。実際の実装では、関係する特定のテーブル（配列）で利用できるあらゆる検索技法を活用してかまいません。</t>
+        <t indent="0" pn="section-8.6-20">したがって、フィルター付きの操作には3つの入力があります。</t>
+        <ol spacing="normal" type="1" indent="adaptive" start="1" pn="section-8.6-21">
+          <li pn="section-8.6-21.1" derivedCounter="1.">スタック上の「現在の辞書」です。これは検索される配列型の辞書であり、以前のBEGINによって設定されます。</li>
+          <li pn="section-8.6-21.2" derivedCounter="2.">配列内の各項目を検査するためのフィルターです。フィルター内で言及される各パスまたは値は、配列内の項目が現在の辞書であるかのように、その項目のコンテキストで名前を付けなければなりません。たとえば、フィルター付きの操作が「Interfaces」配列内の「InterfaceData」項目の集合について反復する場合、フィルター内の各値またはパスは、「address」のような、「InterfaceData」辞書内の項目に名前を付けるべきです。</li>
+          <li pn="section-8.6-21.3" derivedCounter="3.">実行される操作に関連付けられたテンプレート、パス、または値です。この中の先頭のASN.1タグは、反復タグと一致しなければなりません。フィルターが「Interfaces」辞書を検索している現在の例では、テンプレート/タグ/値の最初のタグは「InterfaceData」でなければなりません。</li>
+        </ol>
+        <t indent="0" pn="section-8.6-22">フィルターを引数として取る演算子は次のとおりです。</t>
+        <dl newline="false" spacing="normal" indent="10" pn="section-8.6-23">
+          <dt pn="section-8.6-23.1">BEGIN</dt>
+          <dd pn="section-8.6-23.2">
+            <artwork name="" type="" align="left" alt="" pn="section-8.6-23.2.1"><![CDATA[
+array path filter   BEGIN   array dict
+]]></artwork>
+            <t indent="0" pn="section-8.6-23.2.2">&lt;filter&gt;に一致する辞書を&lt;array&gt;内で見つけます。それを&lt;path&gt;の開始点として使用し、&lt;path&gt;に対応する辞書をスタックにプッシュします。複数の辞書が&lt;filter&gt;に一致する場合は、一致したもののどれを使用してもかまいません。この仕様は、どのように選択するかを規定しません。少なくとも1つの辞書が一致しなければなりません。一致するものがない場合はエラーです。（複数一致した場合もエラーにすべきかもしれません。それを判断するには実際の経験が必要です。）</t>
+          </dd>
+          <dt pn="section-8.6-23.3">GET</dt>
+          <dd pn="section-8.6-23.4">
+            <artwork name="" type="" align="left" alt="" pn="section-8.6-23.4.1"><![CDATA[
+array template filter   GET   array
+]]></artwork>
+            <t indent="0" pn="section-8.6-23.4.2">&lt;filter&gt;に一致する&lt;array&gt;内の各項目について、テンプレートをデータツリーの値で埋め、結果を出力します。&lt;template&gt;の最初のタグは、反復タグと等しくなければなりません。一致した項目の選択された部分が、フィルターなしのGET操作とまったく同じように、&lt;template&gt;に基づいて出力されます。</t>
+          </dd>
+          <dt pn="section-8.6-23.5">GET-ATTRIBUTES</dt>
+          <dd pn="section-8.6-23.6">
+            <artwork name="" type="" align="left" alt="" pn="section-8.6-23.6.1"><![CDATA[
+array template filter   GET-ATTRIBUTES   array
+]]></artwork>
+            <t indent="0" pn="section-8.6-23.6.2">データ値ではなく属性を出力する点を除き、GETと同じです。</t>
+          </dd>
+          <dt pn="section-8.6-23.7">SET</dt>
+          <dd pn="section-8.6-23.8">
+            <artwork name="" type="" align="left" alt="" pn="section-8.6-23.8.1"><![CDATA[
+array value filter   SET   array
+]]></artwork>
+            <t indent="0" pn="section-8.6-23.8.2">値を取得するのではなく、&lt;value&gt;内の値を設定する点を除き、GETと同じです。フィルターが配列内の複数の項目に一致した場合は、データツリー内の複数の値が変更されます。</t>
+          </dd>
+          <dt pn="section-8.6-23.9">DELETE</dt>
+          <dd pn="section-8.6-23.10">
+            <artwork name="" type="" align="left" alt="" pn="section-8.6-23.10.1"><![CDATA[
+array filter   DELETE   array
+]]></artwork>
+            <t indent="0" pn="section-8.6-23.10.2">&lt;filter&gt;に一致する&lt;array&gt;内のエントリーを削除します。</t>
+          </dd>
+        </dl>
+        <t indent="0" pn="section-8.6-24">フィルターの実行についての注意事項は次のとおりです。</t>
+        <ul spacing="normal" bare="false" empty="false" indent="3" pn="section-8.6-25">
+          <li pn="section-8.6-25.1">式は、間順（inorder）のツリー走査によって実行されます。</li>
+          <li pn="section-8.6-25.2">フィルターの操作はすべてGETと比較なので、フィルターの実行に副作用はありません。そのため、実装は、結果を生成するのに必要な分だけフィルターを実行してかまいません（たとえば、最初の比較が偽であるとわかった場合は、ANDの残りを実行しないなど）。</li>
+          <li pn="section-8.6-25.3">フィルターがデータツリーにないデータ項目を検査することはエラーではありません。この状況では、比較は単に失敗します（偽になります）。つまり、フィルターは、省略可能なデータを比較しようとする前に、その存在を検査する必要はありません。</li>
+        </ul>
+        <t indent="0" pn="section-8.6-26">以下は、IPアドレス10.0.0.51を持つインターフェイスの入力パケット数と出力パケット数を取得するために、フィルタリングをどのように使用するかの例です。</t>
+        <sourcecode type="" markers="false" pn="section-8.6-27"><![CDATA[
+Interfaces BEGIN                      -- 辞書
+InterfaceData{ pktsIn, pktsOut }      -- テンプレート
+Filter{ equal{ address(10.0.0.51) } }
+GET
+END                                   -- 辞書の処理を終了
+]]></sourcecode>
+        <t indent="0" pn="section-8.6-28">返される値は次のようなものになるでしょう。</t>
+        <sourcecode type="" markers="false" pn="section-8.6-29"><![CDATA[
+Interfaces{                             -- BEGIN
+  InterfaceData{ pktsIn(1345134), pktsOut(1023729) }
+                                        -- GET
+}                                       -- END
+]]></sourcecode>
+        <t indent="0" pn="section-8.6-30">注記は、レスポンスのどの部分がクエリー内のどの演算子によって生成されたかを示しています。</t>
+        <t indent="0" pn="section-8.6-31">以下は、別のテーブルの中に含まれるテーブルにアクセスする例です。IPアドレス36.8.0.1のインターフェイスのARPテーブルにアクセスし、IPアドレス36.8.0.23のホストのARPエントリー全体を取得したいとします。ARPテーブル内の単一のエントリーを（フィルター付きのGETを使用して）取得するには、BEGINを使用してARPテーブルまで下りなければなりません。ARPテーブルはInterfaces辞書（配列）の中に含まれているので、フィルター付きのBEGINを使用しなければなりません。</t>
+        <sourcecode type="" markers="false" pn="section-8.6-32"><![CDATA[
+Interfaces BEGIN                        -- 辞書
+InterfaceData{ ARP }                    -- パス
+Filter{ equal{ address(36.8.0.1) } }    -- フィルター
+BEGIN                                   -- フィルター付きBEGIN
+-- ここで38.0.0.1のARPテーブル内。38.8.0.23のエントリーを取得。
+addrMap                                 -- エントリー全体
+Filter{ equal{ ipAddr(36.8.0.23) } }    -- フィルター
+GET                                     -- フィルター付きGET
+END
+END
+]]></sourcecode>
+        <t indent="0" pn="section-8.6-33">結果は次のようになります。</t>
+        <sourcecode type="" markers="false" pn="section-8.6-34"><![CDATA[
+Interfaces{                             -- 1つ目のBEGIN
+  InterfaceData{ ARP{                   -- 2つ目のBEGIN
+    addrMap{ ipAddr(36.8.0.23), physAddr(..) } -- GETから
+  } }                                   -- 1つ目のEND
+}                                       -- 2つ目のEND
+]]></sourcecode>
+        <t indent="0" pn="section-8.6-35">出力のどの部分がクエリーのどの部分によって生成されたかに注目してください。</t>
+        <t indent="0" pn="section-8.6-36">以下は、IPアドレス10.0.0.51を持つインターフェイスのステータスを「down」に変更して停止させるために、SET演算子をどのように使用するかの例です。</t>
+        <sourcecode type="" markers="false" pn="section-8.6-37"><![CDATA[
+Interfaces BEGIN                    -- 辞書を取得
+Interface{ Status(down) }           -- 設定する値
+Filter{ equal{ IP-addr(10.0.0.51) } }
+SET
+END
+]]></sourcecode>
+        <t indent="0" pn="section-8.6-38">SETが成功した場合、結果は次のようになります。</t>
+        <sourcecode type="" markers="false" pn="section-8.6-39"><![CDATA[
+Interfaces{                             -- BEGIN
+    Interface{ Status(down) }           -- SETから
+}                                       -- END
+]]></sourcecode>
+      </section>
+      <section anchor="terminating-a-query" numbered="true" removeInRFC="false" toc="include" pn="section-8.7">
+        <name slugifiedName="name-terminating-a-query">クエリーの終了</name>
+        <t indent="0" pn="section-8.7-1">インタープリターが処理するASN.1オブジェクトがなくなると、クエリーは暗黙のうちに終了します。完全に正しい形式のクエリーであれば、インタープリターは開始時の状態に戻っているはずです。つまり、スタックにはルート辞書だけが載っており、結果内のASN.1オブジェクトはすべて終了しているはずです。</t>
+        <t indent="0" pn="section-8.7-2">結果内に（クエリーでENDを省いたために）まだ「開いている」ASN.1オブジェクトがある場合は、十分な数のENDが与えられたかのように、それらが閉じられます。この状態は、スタック上にルート辞書以外の辞書が存在することによって示されます。</t>
+        <t indent="0" pn="section-8.7-3">ルート辞書をスタックからポップすることになる余分なENDを受信した場合、クエリーは即座に終了します。エラーは生成されません。</t>
+      </section>
+    </section>
+    <section anchor="extending-the-set-of-values" numbered="true" removeInRFC="false" toc="include" pn="section-9">
+      <name slugifiedName="name-extending-the-set-of-values">値の集合の拡張</name>
+      <t indent="0" pn="section-9-1">クエリー言語が理解する値の集合を拡張するには、2つの方法があります。1つ目は、データとその意味を登録して、ASN.1タグを割り当ててもらう方法です。この方法は、そのデータの仕様を誰もが使用できるようにするので、推奨される方法です。</t>
+      <t indent="0" pn="section-9-2">2つ目の方法は、VendorSpecificアプリケーション型を使用して、ベンダー固有のデータを「包む」方法です。実装がRFC-1024にないデータを定義する場合は常に、ベンダー固有のデータを含む辞書にラベルを付けるために「VendorSpecific」タグを使用すべきです。たとえば、あるベンダーが、インターフェイスに関連付けられたデータを持っているものの、それが標準の番号を割り当ててもらうには風変わりすぎる場合、そのベンダーは代わりにデータを次のように表現できます。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-9-3"><![CDATA[
+interfaces {
+        interface {
+                in-pkts, out-pkts, ...
+                VendorSpecific { ephemeris, declination }
+                }
+        }
+]]></artwork>
+      <t indent="0" pn="section-9-4">この場合、ephemerisとdeclinationは、ベンダーが非標準データのために割り当てた2つのコンテキスト依存のタグに対応します。</t>
+      <t indent="0" pn="section-9-5">ベンダー固有の方法を選択した場合、プライベートなデータは、GET-ATTRIBUTES演算子を通じて入手可能な説明を持た<bcp14>なければなりません（MUST）</bcp14>。このような説明の能力があっても、可能であれば標準の番号を割り当ててもらうことが推奨される方法です。</t>
+    </section>
+    <section anchor="authorization" numbered="true" removeInRFC="false" toc="include" pn="section-10">
+      <name slugifiedName="name-authorization">認可</name>
+      <t indent="0" pn="section-10-1">この仕様は、どのような種類の認可システムを使用するか（そもそも使用するかどうか）を規定しません。システムによって必要とするメカニズム（認可レベル、ケイパビリティーの集合など）は異なるかもしれませんし、認可をまったく気にしないシステムもあるかもしれません。認可システムがクエリーに与える唯一の影響は、ツリー内のどのデータ項目を取得または変更できるかを制限することです。</t>
+      <t indent="0" pn="section-10-2">したがって、保護を扱う明示的なクエリー言語の機能はありません。代わりに、保護メカニズムは暗黙的であり、データの一部を（GETに対して）見えなくしたり、（SETに対して）書き込めなくしたりすることがあります。</t>
+      <ul spacing="normal" bare="false" empty="false" indent="3" pn="section-10-3">
+        <li pn="section-10-3.1">各クエリーは、その環境（HEMSとHEMPヘッダー）によって決まる何らかの認可レベルまたはケイパビリティーの集合で実行されます。</li>
+        <li pn="section-10-3.2">データツリー内の各データ項目には、クエリーの認可がその項目へのアクセスを許可すべきかどうかを判断する何らかの検査が関連付けられています。</li>
+      </ul>
+      <t indent="0" pn="section-10-4">認可の検査は、情報を取得する（GET、GET-ATTRIBUTES、GET-RANGE）か変更する（SET、CREATE、DELETE）クエリー言語の操作にのみ適用されます。認可システムは、BEGINとENDの動作に影響を与えてはなりません。特に、認可によって辞書全体を隠してはなりません。そうすると、そのような辞書に対するBEGINが失敗し、クエリー全体が終了してしまうからです。</t>
+    </section>
+    <section anchor="errors" numbered="true" removeInRFC="false" toc="include" pn="section-11">
+      <name slugifiedName="name-errors">エラー</name>
+      <t indent="0" pn="section-11-1">特定の情報が要求されたものの入手できない場合は、ASN.1の長さを0にすることで「値なし（no-value）」として返されます。</t>
+      <t indent="0" pn="section-11-2">スタックの最上部に不適切な引数がある、パスが辞書を指していないときにBEGINを実行しようとする、などのそれ以外の種類のエラーがある場合は、ERRORオブジェクトが出力されます。</t>
+      <t indent="0" pn="section-11-3">このオブジェクトの内容は、エラーの正確な性質を特定します。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-11-4"><![CDATA[
+Error ::= [APPLICATION 0] IMPLICIT SEQUENCE {
+        errorCode       INTEGER,
+        errorInstance   INTEGER,
+        errorOffset     INTEGER
+        errorDescription IA5String,
+        errorOp         INTEGER,
+        }
+]]></artwork>
+      <t indent="0" pn="section-11-5">errorCodeはエラーが何であったかを特定し、errorInstanceは、エラーが発生した場所をより正確に示す実装依存のコードです。errorOffsetは、エラーが発生したクエリー内の位置です。操作が実行中であった場合、errorOpにはその操作コードが入り、そうでなければゼロが入ります。errorDescriptionは、エラーについて何らかの説明を与える、表示可能なテキスト文字列です。少なくともerrorCodeを説明しますが、errorInstanceが示す詳細を与えることもあります。すべてのフィールドの詳しい定義は、付録I.2に示します。</t>
+      <t indent="0" pn="section-11-6">エラーが発生した時点で、終了していないASN.1オブジェクトが処理途中で複数存在することがあるため、それぞれを終了させなければなりません。終了していない各オブジェクトは、ERRORオブジェクトのコピーで閉じられます。このオブジェクトに使用されている長さの符号化の種類に応じて、これは長さの値を埋めること（確定長形式）か、2つのゼロオクテットを出力すること（不定長形式）になります。すべてのオブジェクトが終了した後、ERRORオブジェクトの最後のコピーが出力されます。この構造により、受信側の解釈のあらゆるレベルでエラーに確実に気付くことができます。</t>
+      <t indent="0" pn="section-11-7">まとめると、ASN.1オブジェクトが生成される前にエラーが発生した場合、結果は単に次のようになります。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-11-8"><![CDATA[
+error{...}
+]]></artwork>
+      <t indent="0" pn="section-11-9">エラーが発生したときにいくつかのASN.1オブジェクトが終了していなかった場合、結果は次のようになるでしょう。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-11-10"><![CDATA[
+interfaces{
+     interface { name(...) type(...) error{...} }
+     error{...}
+     }
+error{...}
+]]></artwork>
+      <t indent="0" pn="section-11-11">ERRORと似た（または同じ）形式を持ち、SET/CREATE/DELETEを試みたものの操作が拒否された場合など、致命的でない「エラー」が発生したときにレスポンスに注釈を付けるために使用される「WARNING」オブジェクトを定義することも可能でしょう。しかし、これは複雑さを増すことになるため、単純さを優先して省きました。</t>
+    </section>
+    <section anchor="appendix-i" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-2">
+      <name slugifiedName="name-i-asn1-descriptions-of-query-language-components">I. クエリー言語の構成要素のASN.1記述</name>
+      <t indent="0" pn="section-unnumbered-2-1">クエリーは、次のようにASN.1オブジェクトの並びから成ります。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-2-2"><![CDATA[
+Query := IMPLICIT SEQUENCE of QueryElement;
+
+QueryElement ::= CHOICE {
+        Operation,
+        Filter,
+        Template,
+        Path,
+        InputValue
+        }
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-2-3">OperationとFilterは後で定義します。その他は次のとおりです。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-2-4"><![CDATA[
+Template        ::= any
+Path            ::= any
+InputValue      ::= any
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-2-5">これら3つはすべて似ていますが、構造に対する制限が異なります。</t>
+      <dl newline="false" spacing="normal" indent="16" pn="section-unnumbered-2-6">
+        <dt pn="section-unnumbered-2-6.1">Template</dt>
+        <dd pn="section-unnumbered-2-6.2">ツリーの一部分を指定し、1つ以上の値に名前を付けますが、値は含みません。</dd>
+        <dt pn="section-unnumbered-2-6.3">Path</dt>
+        <dd pn="section-unnumbered-2-6.4">ツリー内のある地点から別の地点への単一のパスを指定し、ちょうど1つの値に名前を付けますが、値は含みません。</dd>
+        <dt pn="section-unnumbered-2-6.5">InputValue</dt>
+        <dd pn="section-unnumbered-2-6.6">クエリー言語の演算子が使用する値を与えます。</dd>
+      </dl>
+      <t indent="0" pn="section-unnumbered-2-7">クエリーのレスポンスは、次のようにASN.1オブジェクトの並びから成ります。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-2-8"><![CDATA[
+Response := IMPLICIT SEQUENCE of ResponseElement;
+
+ResponseElement ::= CHOICE {
+        ResultValue,
+        Error
+        }
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-2-9">Errorは後で定義します。その他は次のとおりです。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-2-10"><![CDATA[
+ResultValue     ::= any
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-2-11">ResultValueは、上のTemplateに似ています。</t>
+      <dl newline="false" spacing="normal" indent="16" pn="section-unnumbered-2-12">
+        <dt pn="section-unnumbered-2-12.1">ResultValue</dt>
+        <dd pn="section-unnumbered-2-12.2">ツリーの一部分を指定し、1つ以上の値に名前を付け、それらの値を含みます。</dd>
+      </dl>
+      <t indent="0" pn="section-unnumbered-2-13">これらの区別については、セクション6で詳しく説明しています。</t>
+      <section anchor="operation-codes" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-2.1">
+        <name slugifiedName="name-i1-operation-codes">I.1操作コード</name>
+        <t indent="0" pn="section-unnumbered-2.1-1">操作コードはすべて、単一のアプリケーション固有の型で符号化され、その値によって実行される操作が決まります。定義は次のとおりです。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-unnumbered-2.1-2"><![CDATA[
+Operation ::= [APPLICATION 1] IMPLICIT INTEGER {
+        reserved(0),
+        begin(1),
+        end(2),
+        get(3),
+        get-attributes(4),
+        get-range(5),
+        set(6),
+        create(7),
+        delete(8)
+        }
+]]></artwork>
+      </section>
+      <section anchor="error-returns" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-2.2">
+        <name slugifiedName="name-i2-error-returns">I.2エラーの返却</name>
+        <t indent="0" pn="section-unnumbered-2.2-1">Errorオブジェクトは、クエリーの処理中にエラーが発生したときに、応答の中で返されます。このオブジェクトの定義は、HEMPのプロトコルエラーの構造の定義に似ていることに注意してください。エラーコードは、両者のコード空間が区別されるように選ばれています。これは、エラーメッセージの処理を容易にすることを意図しています。詳しくはセクション11を参照してください。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-unnumbered-2.2-2"><![CDATA[
+Error ::= [APPLICATION 0] IMPLICIT SEQUENCE {
+        errorCode       INTEGER,
+        errorInstance   INTEGER,
+        errorOffset     INTEGER
+        errorDescription IA5String,
+        errorOp         INTEGER,
+        }
+]]></artwork>
+        <t indent="0" pn="section-unnumbered-2.2-3">フィールドは次のように定義されます。</t>
+        <dl newline="false" spacing="normal" indent="16" pn="section-unnumbered-2.2-4">
+          <dt pn="section-unnumbered-2.2-4.1">errorCode</dt>
+          <dd pn="section-unnumbered-2.2-4.2">エラーの一般的な原因を特定します。</dd>
+          <dt pn="section-unnumbered-2.2-4.3">errorInstance</dt>
+          <dd pn="section-unnumbered-2.2-4.4">エラーがクエリープロセッサー内のどこで発生したかをより正確に示す、実装依存のコードです。これは、内部エラーが報告される場合に最も役立ちます。</dd>
+          <dt pn="section-unnumbered-2.2-4.5">errorOffset</dt>
+          <dd pn="section-unnumbered-2.2-4.6">エラーが検出されたクエリー内の位置です。クエリーの最初のオクテットをゼロ番とします。</dd>
+          <dt pn="section-unnumbered-2.2-4.7">errorOp</dt>
+          <dd pn="section-unnumbered-2.2-4.8">操作が実行中であった場合はその操作コードが入り、そうでなければゼロが入ります。</dd>
+          <dt pn="section-unnumbered-2.2-4.9">errorDescription</dt>
+          <dd pn="section-unnumbered-2.2-4.10">エラーについて何らかの説明を与える、表示可能なテキスト文字列です。少なくともerrorCodeを説明しますが、errorInstanceが示す詳細を与えることもあります。</dd>
+        </dl>
+        <t indent="0" pn="section-unnumbered-2.2-5">特定の操作の実行に関連するエラーもあれば、クエリーインタープリターの全体的な動作に関連するエラーもあります。errorCodeは2つのグループに分けられます。</t>
+        <t indent="0" pn="section-unnumbered-2.2-6">1つ目のグループは、インタープリターの全体的な動作を扱います。「不明な操作（unknown operation）」を除き、これらはerrorOpを設定しません。</t>
+        <dl newline="false" spacing="normal" indent="16" pn="section-unnumbered-2.2-7">
+          <dt pn="section-unnumbered-2.2-7.1">100</dt>
+          <dd pn="section-unnumbered-2.2-7.2">
+            <t indent="0" pn="section-unnumbered-2.2-7.2.1">その他のエラー。</t>
+            <t indent="0" pn="section-unnumbered-2.2-7.2.2">以下に挙げられていない任意のエラーです。</t>
+          </dd>
+          <dt pn="section-unnumbered-2.2-7.3">101</dt>
+          <dd pn="section-unnumbered-2.2-7.4">
+            <t indent="0" pn="section-unnumbered-2.2-7.4.1">形式エラー。</t>
+            <t indent="0" pn="section-unnumbered-2.2-7.4.2">入力ストリームの形式にエラーが検出され、クエリーをそれ以上解釈できません。</t>
+          </dd>
+          <dt pn="section-unnumbered-2.2-7.5">102</dt>
+          <dd pn="section-unnumbered-2.2-7.6">
+            <t indent="0" pn="section-unnumbered-2.2-7.6.1">システムエラー。</t>
+            <t indent="0" pn="section-unnumbered-2.2-7.6.2">クエリープロセッサーが、内部エラーのために何らかの形で失敗しました。</t>
+          </dd>
+          <dt pn="section-unnumbered-2.2-7.7">103</dt>
+          <dd pn="section-unnumbered-2.2-7.8">
+            <t indent="0" pn="section-unnumbered-2.2-7.8.1">スタックオーバーフロー。</t>
+            <t indent="0" pn="section-unnumbered-2.2-7.8.2">スタックにプッシュされた項目が多すぎます。</t>
+          </dd>
+          <dt pn="section-unnumbered-2.2-7.9">104</dt>
+          <dd pn="section-unnumbered-2.2-7.10">
+            <t indent="0" pn="section-unnumbered-2.2-7.10.1">不明な操作。</t>
+            <t indent="0" pn="section-unnumbered-2.2-7.10.2">操作コードが不正です。errorOpが設定されます。</t>
+          </dd>
+        </dl>
+        <t indent="0" pn="section-unnumbered-2.2-8">2つ目のグループは、特定の操作の実行に関連するエラーです。これらについては、errorOpが常に設定されます。</t>
+        <dl newline="false" spacing="normal" indent="16" pn="section-unnumbered-2.2-9">
+          <dt pn="section-unnumbered-2.2-9.1">200</dt>
+          <dd pn="section-unnumbered-2.2-9.2">
+            <t indent="0" pn="section-unnumbered-2.2-9.2.1">その他の操作エラー。</t>
+            <t indent="0" pn="section-unnumbered-2.2-9.2.2">操作に関連する、以下に挙げられていない任意のエラーです。</t>
+          </dd>
+          <dt pn="section-unnumbered-2.2-9.3">201</dt>
+          <dd pn="section-unnumbered-2.2-9.4">
+            <t indent="0" pn="section-unnumbered-2.2-9.4.1">スタックアンダーフロー。</t>
+            <t indent="0" pn="section-unnumbered-2.2-9.4.2">操作はスタック上にある数のオペランドがあることを期待していましたが、スタック上の項目はそれより少ない数でした。</t>
+          </dd>
+          <dt pn="section-unnumbered-2.2-9.5">202</dt>
+          <dd pn="section-unnumbered-2.2-9.6">
+            <t indent="0" pn="section-unnumbered-2.2-9.6.1">オペランドエラー。</t>
+            <t indent="0" pn="section-unnumbered-2.2-9.6.2">操作はスタック上に特定の型のオペランドがあることを期待していましたが、別のものがありました。</t>
+          </dd>
+          <dt pn="section-unnumbered-2.2-9.7">203</dt>
+          <dd pn="section-unnumbered-2.2-9.8">
+            <t indent="0" pn="section-unnumbered-2.2-9.8.1">BEGINに対する不正なパス。</t>
+            <t indent="0" pn="section-unnumbered-2.2-9.8.2">パス内のある要素が存在しなかったため、BEGINに与えられたパスは不正でした。</t>
+          </dd>
+          <dt pn="section-unnumbered-2.2-9.9">204</dt>
+          <dd pn="section-unnumbered-2.2-9.10">
+            <t indent="0" pn="section-unnumbered-2.2-9.10.1">BEGINに対する辞書以外のノード。</t>
+            <t indent="0" pn="section-unnumbered-2.2-9.10.2">与えられたノードが辞書ではなくリーフノードだったため、BEGINに与えられたパスは不正でした。</t>
+          </dd>
+          <dt pn="section-unnumbered-2.2-9.11">205</dt>
+          <dd pn="section-unnumbered-2.2-9.12">
+            <t indent="0" pn="section-unnumbered-2.2-9.12.1">配列要素に対するBEGIN。</t>
+            <t indent="0" pn="section-unnumbered-2.2-9.12.2">パスが配列要素を指定しました。パスは単一の一意なノードを指していなければなりません。フィルター付きのBEGINを使用すべきでした。</t>
+          </dd>
+          <dt pn="section-unnumbered-2.2-9.13">206</dt>
+          <dd pn="section-unnumbered-2.2-9.14">
+            <t indent="0" pn="section-unnumbered-2.2-9.14.1">BEGINに対する空のフィルター。</t>
+            <t indent="0" pn="section-unnumbered-2.2-9.14.2">BEGINのフィルターが、どの配列要素にも一致しませんでした。</t>
+          </dd>
+          <dt pn="section-unnumbered-2.2-9.15">207</dt>
+          <dd pn="section-unnumbered-2.2-9.16">
+            <t indent="0" pn="section-unnumbered-2.2-9.16.1">配列以外に対するフィルター付きの操作。</t>
+            <t indent="0" pn="section-unnumbered-2.2-9.16.2">通常の辞書に対してフィルター付きの操作が試みられました。フィルターは配列に対してのみ使用できます。</t>
+          </dd>
+          <dt pn="section-unnumbered-2.2-9.17">208</dt>
+          <dd pn="section-unnumbered-2.2-9.18">
+            <t indent="0" pn="section-unnumbered-2.2-9.18.1">インデックスが範囲外。</t>
+            <t indent="0" pn="section-unnumbered-2.2-9.18.2">GET-RANGE操作の開始アドレスまたは長さが、与えられたオブジェクトの範囲の外に出ました。</t>
+          </dd>
+          <dt pn="section-unnumbered-2.2-9.19">209</dt>
+          <dd pn="section-unnumbered-2.2-9.20">
+            <t indent="0" pn="section-unnumbered-2.2-9.20.1">GET-RANGEに対する不正なオブジェクト。</t>
+            <t indent="0" pn="section-unnumbered-2.2-9.20.2">GET-RANGEは、基本型がOctetStringであるオブジェクトにのみ適用できます。</t>
+          </dd>
+        </dl>
+        <t indent="0" pn="section-unnumbered-2.2-10">この一覧はおそらく完全ではなく、実装経験に基づいて拡張する必要があるでしょう。</t>
+      </section>
+      <section anchor="filters" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-2.3">
+        <name slugifiedName="name-i3-filters">I.3フィルター</name>
+        <t indent="0" pn="section-unnumbered-2.3-1">多くの操作は、配列内の要素の中から選択するためにフィルター引数を取ることができます。これらについてはセクション8.6で説明しています。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-unnumbered-2.3-2"><![CDATA[
+ Filter          ::= [APPLICATION 2] CHOICE {
+                        present         [0] DataPath,
+                        equal           [1] DataValue,
+                        greaterOrEqual  [2] DataValue,
+                        lessOrEqual     [3] DataValue,
+                        and             [4] SEQUENCE OF Filter,
+                        or              [5] SEQUENCE OF Filter,
+                        not             [6] Filter
+                        }
+
+DataPath        ::= ANY                 -- Path with no value
+
+DataValue       ::= ANY                 -- Single data value
+]]></artwork>
+        <t indent="0" pn="section-unnumbered-2.3-3">フィルターは、そのASN.1構造を間順に走査することによって実行されます。</t>
+        <t indent="0" pn="section-unnumbered-2.3-4">基本的なフィルター操作は次のとおりです。</t>
+        <dl newline="false" spacing="normal" indent="16" pn="section-unnumbered-2.3-5">
+          <dt pn="section-unnumbered-2.3-5.1">present</dt>
+          <dd pn="section-unnumbered-2.3-5.2">データツリー内に特定のデータ項目が存在するかどうかを検査します。</dd>
+          <dt pn="section-unnumbered-2.3-5.3">equal</dt>
+          <dd pn="section-unnumbered-2.3-5.4">名前が付けられたデータ項目が、与えられた値と等しいかどうかを検査します。</dd>
+          <dt pn="section-unnumbered-2.3-5.5">greaterOrEqual</dt>
+          <dd pn="section-unnumbered-2.3-5.6">名前が付けられたデータ項目が、与えられた値以上であるかどうかを検査します。</dd>
+          <dt pn="section-unnumbered-2.3-5.7">lessOrEqual</dt>
+          <dd pn="section-unnumbered-2.3-5.8">名前が付けられたデータ項目が、与えられた値以下であるかどうかを検査します。</dd>
+        </dl>
+        <t indent="0" pn="section-unnumbered-2.3-6">これらは、「and」、「or」、「not」演算子と組み合わせて、任意のブール式を形成できます。「and」演算子と「or」演算子は、任意の数の項を取ります。項は、式の結果が確定する時点までしか評価されません（つまり、「and」の項の値が偽になるか、「or」の項の値が真になるまでです）。</t>
+      </section>
+      <section anchor="attributes" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-2.4">
+        <name slugifiedName="name-i4-attributes">I.4属性</name>
+        <t indent="0" pn="section-unnumbered-2.4-1">1つ以上のAttributes構造が、GET-ATTRIBUTES演算子によって返されます。この構造は、データツリー内の項目についての説明的な情報を提供します。セクション8.3の議論を参照してください。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-unnumbered-2.4-2"><![CDATA[
+Attributes ::= [APPLICATION 3] IMPLICIT SEQUENCE {
+        tagASN1         [0] IMPLICIT INTEGER,
+        valueFormat     [1] IMPLICIT INTEGER,
+        longDesc        [2] IMPLICIT IA5String OPTIONAL,
+        shortDesc       [3] IMPLICIT IA5String OPTIONAL,
+        unitsDesc       [4] IMPLICIT IA5String OPTIONAL,
+        precision       [5] IMPLICIT INTEGER OPTIONAL,
+        properties      [6] IMPLICIT BITSTRING OPTIONAL,
+        valueSet        [7] IMPLICIT SET OF valueDesc OPTIONAL
+        }
+valueDesc ::= IMPLICIT SEQUENCE {
+        value           [0] ANY,        -- Single data value
+        desc            [1] IA5String
+        }
+]]></artwork>
+        <t indent="0" pn="section-unnumbered-2.4-3">さまざまな属性の意味を以下に示します。</t>
+        <dl newline="false" spacing="normal" indent="16" pn="section-unnumbered-2.4-4">
+          <dt pn="section-unnumbered-2.4-4.1">tagASN1</dt>
+          <dd pn="section-unnumbered-2.4-4.2">
+            <t indent="0" pn="section-unnumbered-2.4-4.2.1">このオブジェクトのASN.1タグです。この属性は必須です。</t>
+          </dd>
+          <dt pn="section-unnumbered-2.4-4.3">valueFormat</dt>
+          <dd pn="section-unnumbered-2.4-4.4">
+            <t indent="0" pn="section-unnumbered-2.4-4.4.1">オブジェクトの基礎となるASN.1型です（たとえば、SEQUENCE、OCTETSTRING、Counter）。これは単なるタグ番号ではなく、ASN.1オブジェクトに現れるとおりのタグ全体です。そのため、クラスを含みます。クラスはUNIVERSALかAPPLICATIONのいずれかであるべきです。これを受信するアプリケーションは、コンストラクタービットを無視すべきです。この属性は必須です。</t>
+          </dd>
+          <dt pn="section-unnumbered-2.4-4.5">longDesc</dt>
+          <dd pn="section-unnumbered-2.4-4.6">
+            <t indent="0" pn="section-unnumbered-2.4-4.6.1">オブジェクトを完全に定義する、長くなる可能性のあるテキストによる説明です。この属性は、このメモで定義されたオブジェクトでは省略可能であり、エンティティー固有のオブジェクトでは必須です。</t>
+          </dd>
+          <dt pn="section-unnumbered-2.4-4.7">shortDesc</dt>
+          <dd pn="section-unnumbered-2.4-4.8">
+            <t indent="0" pn="section-unnumbered-2.4-4.8.1">ディスプレイ上で値にラベルを付けるのに適した、15文字未満の短いニーモニック文字列です。この属性は省略可能です。</t>
+          </dd>
+          <dt pn="section-unnumbered-2.4-4.9">unitsDesc</dt>
+          <dd pn="section-unnumbered-2.4-4.10">
+            <t indent="0" pn="section-unnumbered-2.4-4.10.1">整数値について、その値が測定される単位を示すために使用される短い文字列です（たとえば「ms」、「sec」、「pkts」など）。この属性は省略可能です。</t>
+          </dd>
+          <dt pn="section-unnumbered-2.4-4.11">precision</dt>
+          <dd pn="section-unnumbered-2.4-4.12">
+            <t indent="0" pn="section-unnumbered-2.4-4.12.1">Counterオブジェクトについて、そのCounterがロールオーバーする値です。すべてのCounterオブジェクトで必須です。</t>
+          </dd>
+          <dt pn="section-unnumbered-2.4-4.13">properties</dt>
+          <dd pn="section-unnumbered-2.4-4.14">
+            <t indent="0" pn="section-unnumbered-2.4-4.14.1">オブジェクトのブール型の性質を表すビット列です。ビットがオンであれば、オブジェクトはその性質を持ちます。この属性は省略可能です。現在定義されているビットは次のとおりです。</t>
+            <dl newline="false" spacing="normal" indent="4" pn="section-unnumbered-2.4-4.14.2">
+              <dt pn="section-unnumbered-2.4-4.14.2.1">0</dt>
+              <dd pn="section-unnumbered-2.4-4.14.2.2">真の場合、このオブジェクトの2つの値の差には意味があります。たとえば、パケット数の変化には常に意味があり、常に情報を伝えます。この場合、0ビットが設定されます。一方、キューの長さの2つの読み取り値の差は無意味かもしれません。</dd>
+              <dt pn="section-unnumbered-2.4-4.14.2.3">1</dt>
+              <dd pn="section-unnumbered-2.4-4.14.2.4">真の場合、値をSET、CREATE、DELETEで変更できます。CREATEとDELETEが適用できるかどうかは、オブジェクトが配列内にあるかどうかによります。</dd>
+              <dt pn="section-unnumbered-2.4-4.14.2.5">2</dt>
+              <dd pn="section-unnumbered-2.4-4.14.2.6">真の場合、オブジェクトは辞書であり、それに対してBEGINを使用できます。偽の場合、オブジェクトはデータツリー内のリーフノードです。</dd>
+              <dt pn="section-unnumbered-2.4-4.14.2.7">3</dt>
+              <dd pn="section-unnumbered-2.4-4.14.2.8">真の場合、オブジェクトは配列型の辞書であり、それを走査するためにフィルターを使用できます。（ビット2も真になります。）</dd>
+            </dl>
+          </dd>
+          <dt pn="section-unnumbered-2.4-4.15">valueSet</dt>
+          <dd pn="section-unnumbered-2.4-4.16">
+            <t indent="0" pn="section-unnumbered-2.4-4.16.1">ASN.1のCHOICE型（列挙型）として定義されたデータについて、データオブジェクトが取り得る値のそれぞれに対する説明を与えます。各valueDescは&lt;value,description&gt;の組です。この情報は、制御項目にとって特に重要です。制御項目はVendorSpecific辞書に現れる可能性が非常に高く、それはまさに説明的な情報が必要とされる状況だからです。</t>
+          </dd>
+        </dl>
+      </section>
+      <section anchor="vendorspecific" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-2.5">
+        <name slugifiedName="name-i5-vendorspecific">I.5 VendorSpecific</name>
+        <t indent="0" pn="section-unnumbered-2.5-1">セクション9の議論を参照してください。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-unnumbered-2.5-2"><![CDATA[
+VendorSpecific          ::= [APPLICATION 4] IMPLICIT SET
+                                of ANY
+]]></artwork>
+      </section>
+    </section>
+    <section anchor="appendix-ii" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-3">
+      <name slugifiedName="name-ii-implementation-hints">II. 実装のヒント</name>
+      <t indent="0" pn="section-unnumbered-3-1">実装を定義することは通常RFCの趣旨ではありませんが、著者らは、いくつかの提案がクエリー言語の実装者にとって役立つと考えています。この一覧は完全であることを意図したものではなく、クエリープロセッサーを効率的に実装する方法について著者らが思い描いていることのヒントを示すためのものにすぎません。</t>
+      <ul spacing="normal" bare="false" empty="false" indent="3" pn="section-unnumbered-3-2">
+        <li pn="section-unnumbered-3-2.1">スタックの深さは非常に限られていることを理解しておいてください。クエリー言語の性質上、スタックに積まれるのは、（引数のための）約4つのエントリーとツリーの深さの分（ツリーの階層ごとに最大1つのBEGIN）だけです。これはスタックのエントリーにして約12個となり、控えめな要件です。</li>
+        <li pn="section-unnumbered-3-2.2">スタックは抽象概念です。辞書などをコピーするのではなく、ポインターで実装すべきです。</li>
+        <li pn="section-unnumbered-3-2.3">オブジェクト指向のアプローチを取れば、実装はかなり容易になるはずです。データ項目の「形状」の変更（初期には必ず発生します）も容易になるでしょう。</li>
+        <li pn="section-unnumbered-3-2.4">オブジェクトが理解する必要がある「メッセージ」は、ごくわずかです。ツリー内の各ノードに、各基本操作（GET、SETなど）のアクションルーチンへのポインターを関連付けておくことで、共通のルーチン（たとえば、アドレスXにある長整数を出力する）を共有でき、特別なルーチン（たとえば、インターフェイスXのインターフェイス状態を設定する）を共通の枠組みの中で実装できます。上位のレベルは、どのようなデータを扱っているかについて何も知る必要がありません。</li>
+        <li pn="section-unnumbered-3-2.5">興味深いオブジェクトのほとんどは辞書であり、それぞれ、データへのポインターと、GET、SET、フィルタリングなどの特定の操作を実行するためのプロシージャーの「フック」を使用して実装できます。</li>
+        <li pn="section-unnumbered-3-2.6">最も難しいのは、実際には、詳細な監視を念頭に置いて設計されていない既存のTCP/IP実装からデータを抽出することです。UNIXカーネルとやり取りするクエリープロセッサーは、ルーティングテーブルのような、より複雑な構造の一部を抽出するために、多くのシステムコールを行わなければならないでしょう。容易な監視を目標の1つとして設計されたシステムであれば、これはそれほど問題にならないはずです。</li>
+      </ul>
+      <section anchor="a-skeletal-implementation" numbered="false" removeInRFC="false" toc="exclude" pn="section-unnumbered-3.1">
+        <name slugifiedName="name-a-skeletal-implementation">骨格だけの実装</name>
+        <t indent="0" pn="section-unnumbered-3.1-1">このセクションでは、クエリープロセッサーの中核部分のかなり詳細な例を示します。このコードはテストされておらず、クエリープロセッサーの実装のいくつかの側面に、力ずくではなく巧みに取り組む方法についてのアイデアを実装者に与えることだけを意図しています。</t>
+        <t indent="0" pn="section-unnumbered-3.1-2">提案するアーキテクチャーは、各辞書に「traverse」ルーチンを関連付け、その辞書に対して何らかの操作を行う必要があるときにそれを呼び出すというものです。ほとんどのノードは同じ走査ルーチンを共有しますが、配列の辞書は通常、必要な特別な検索メカニズムについて知っているルーチンを持ちます。</t>
+        <t indent="0" pn="section-unnumbered-3.1-3">辞書以外のノードは、「action」と「compare」という2つのルーチンを持ちます。これらはそれぞれ、クエリー言語の操作とフィルターの比較を実装します。ほとんどのノードはこれらのルーチンを共有します。</t>
+        <t indent="0" pn="section-unnumbered-3.1-4">たとえば、32ビット整数に対してクエリー言語の操作を行う「action」ルーチンが1つあり、16ビット整数に対して動作する別のルーチンがある、といった具合になるべきです。</t>
+        <t indent="0" pn="section-unnumbered-3.1-5">走査プロシージャーは、次のような引数を取ります。</t>
+        <sourcecode type="c" markers="false" pn="section-unnumbered-3.1-6"><![CDATA[
+traverse(node, mask, op, filter)
+        Treenode        node;   /* ツリー内の汎用ノード */
+        ASN             mask;   /* 内部のASN.1形式 */
+        enum opset      op;     /* 何をするか */
+        Filter          filter; /* フィルターがなければゼロ */
+
+enum opset { begin, get, set, create, delete, geta,
+                c_le, c_ge, c_eq, c_exist };
+]]></sourcecode>
+        <t indent="0" pn="section-unnumbered-3.1-7">走査プロシージャーは、辞書内で何かを行わなければならないときに必ず呼び出されます。引数は次のとおりです。</t>
+        <dl newline="false" spacing="normal" indent="16" pn="section-unnumbered-3.1-8">
+          <dt pn="section-unnumbered-3.1-8.1">node</dt>
+          <dd pn="section-unnumbered-3.1-8.2">現在の辞書です。</dd>
+          <dt pn="section-unnumbered-3.1-8.3">mask</dt>
+          <dd pn="section-unnumbered-3.1-8.4">実行される操作に応じて、テンプレート、パス、値のいずれかです。このオブジェクトのトップレベルの識別子は、&lt;node&gt;のコンテキストで検索されます。</dd>
+          <dt pn="section-unnumbered-3.1-8.5">op</dt>
+          <dd pn="section-unnumbered-3.1-8.6">実行される操作であり、基本操作のいずれかか、フィルター操作のいずれかです。</dd>
+          <dt pn="section-unnumbered-3.1-8.7">filter</dt>
+          <dd pn="section-unnumbered-3.1-8.8">適用されるフィルターであり、ない場合はゼロです。&lt;op&gt;がフィルター比較操作である場合は、フィルターはありません。</dd>
+        </dl>
+        <t indent="0" pn="section-unnumbered-3.1-9">一般的な考え方は、ノードに関連付けられた走査プロシージャーが、このサブツリー内の移動方法についての知識をすべてその中に符号化しているというものです。この知識がコード化されるのはここだけになることが望まれます。以下は、「標準」の走査プロシージャーの骨格であり、大部分はCで書かれています。</t>
+        <t indent="0" pn="section-unnumbered-3.1-10">クエリープロセッサーが「GET」操作を実行する必要がある場合は、単に次のように呼び出します。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-unnumbered-3.1-11"><![CDATA[
+traverse(current, template, GET, 0)
+]]></artwork>
+        <t indent="0" pn="section-unnumbered-3.1-12">この例についての注意事項は次のとおりです。</t>
+        <ul spacing="normal" bare="false" empty="false" indent="3" pn="section-unnumbered-3.1-13">
+          <li pn="section-unnumbered-3.1-13.1">この走査ルーチンは、クエリー言語の操作（GET、SETなど）と低レベルのフィルター操作のどちらも処理します。2種類の操作に対して別々のルーチンを定義することもできますが、それらの処理の多くは同じです。</li>
+          <li pn="section-unnumbered-3.1-13.2">辞書ノードには&lt;traversal&gt;プロシージャーが定義されています。</li>
+          <li pn="section-unnumbered-3.1-13.3">リーフノードには、GET、SET、GET-ATTRIBUTES、CREATE、DELETEを実装する&lt;action&gt;プロシージャーと、低レベルのフィルター比較を行う&lt;compare&gt;プロシージャーがあります。</li>
+          <li pn="section-unnumbered-3.1-13.4">汎用ルーチンでは、filter引数は使用されません。汎用ルーチンは配列の辞書には使用されず、フィルターを使用するのは配列の辞書だけだからです。</li>
+          <li pn="section-unnumbered-3.1-13.5">ASN型は、トップレベルのタグとサブコンポーネントのリストを含みます。</li>
+          <li pn="section-unnumbered-3.1-13.6">size(mask)はASN.1オブジェクトを受け取り、その中にいくつのサブ項目があるかを返します。ゼロは、これが単純オブジェクトであることを意味します。</li>
+          <li pn="section-unnumbered-3.1-13.7">lookup(node, tag)は、与えられた（ツリーの）ノード内でタグを検索し、そのノードへのポインターを返します。そのノード内にタグが存在しない場合は、特別なノード「NullItem」へのポインターが返されます。NullItemはリーフノードのように見え、存在しないデータに対して正しい動作を行うプロシージャーを持ちます。</li>
+          <li pn="section-unnumbered-3.1-13.8">この例は、適切なエラー処理もASN.1の生成も行いません。どちらも、このルーチンに追加のコードを必要とします。</li>
+        </ul>
+        <sourcecode type="c" markers="false" pn="section-unnumbered-3.1-14"><![CDATA[
+/*
+ *  op = GET/SETなどの場合の戻り値:
+ *              エラーならtrue、そうでなければfalse。
+ *  opがフィルター操作の場合の戻り値:
+ *              比較の結果。
+ */
+int std_traverse(node, mask, op, filter)
+    Treenode    node;   /* 現在のノード */
+    ASN         mask;   /* 内部のASN.1形式 */
+    enum opset  op;     /* 何をするか */
+    Filter      filter; /* このルーチンでは未使用 */
+{
+    ASN         item;
+    Treenode    target;
+    boolean     rv = false;
+    extern Treenode NullItem;
+
+    if (filter != null) {
+        error(...);
+        return true;
+    }
+
+    target = lookup(node, mask.tag);
+
+    /*  テンプレート/パス/値のリーフにいる。  */
+    if (size(mask) == 0)
+        switch (op)
+        {
+        case BEGIN:
+            /*  存在しないノード、またはリーフノード  */
+            if (target == NullItem || target.traverse == 0) {
+                error(...);
+                return true;
+                }
+            else {
+                begin(node, mask.tag);
+                return false;
+                }
+
+        case GET:       case SET:       case GETA:
+        case GETR:      case CREATE:    case DELETE:
+            /*  マスク内のリーフはディレクトリー全体を指定する。
+                GETの場合は、サブツリー全体を走査する。  */
+            if (target.traverse)
+                if (op == GET) {
+                    foreach subnode in target
+                        /*  メモリーをGETしないよう検査が必要。  */
+                        rv |= (*target.traverse)
+                                (target, subnode.tag, op, 0);
+                    return rv;
+                }
+                else if (op == SET)     /*  何もしない  */
+                    return false;
+                else if (op != GETA) {
+                    error(...);
+                    return true;
+                }
+            /*  マスクとツリーの両方でリーフにいる。
+                単に操作を実行する。
+            */
+            else {
+                if (op == BEGIN) {  /*  リーフではBEGINできない  */
+                    error(...);
+                    return true;
+                else
+                    return (*target.action)(target, mask, op);
+                }
+            }  /* else */
+
+        default:        /*  比較演算。  */
+            return (*target.compare)(target, mask, op);
+        }  /* switch */
+
+    /*  ここに来るのはmaskが構造を持つ場合だけ。  */
+
+    /*  BEGINでは複数の対象を持てない  */
+    if (op == BEGIN && size(mask) != 1) {
+        error(...);
+        return true;
+    }
+    /*  単一のフィルター操作でも同様。  */
+    if (op is comparison && size(mask) != 1) {
+        error(...);
+        return false;
+    }
+    /*  mask内の構成要素について反復  */
+    foreach item in mask
+    {
+        if (target.traverse)    /*  サブツリーを走査。  */
+            rv |= (*component.traverse)(component, item, op, 0);
+        else                    /*  ようやくリーフノード。  */
+            if (op is comparison)
+                return (*target.compare)(target, mask, op);
+            else
+                return (*target.action)(target, mask, op);
+    } /* foreach */
+
+    return rv;
+}  /* std_traverse */
+]]></sourcecode>
+        <t indent="0" pn="section-unnumbered-3.1-15">以下は、配列型の辞書の走査プロシージャーの、むき出しの骨格です。</t>
+        <sourcecode type="c" markers="false" pn="section-unnumbered-3.1-16"><![CDATA[
+int array_traverse(node, mask, op, filter)
+    Treenode    node;   /* 現在のノード */
+    ASN         mask;   /* 内部のASN.1形式 */
+    enum opset  op;     /* 何をするか */
+    Filter      filter; /* このルーチンでは未使用 */
+{
+    Treenode    target;
+    boolean     rv = false;
+    extern Treenode NullItem;
+
+    /*  そのキーは見つからなかった。  */
+    if (mask.tag != this array's iteration tag)
+        return false;
+
+    if (op == BEGIN && filter == null) {
+        error(...);
+        return 1;
+    }
+
+    /*  このループの実装が最大の工夫どころ！  */
+    /*  BEGINでは最初にフィルターが成功した後で停止する必要がある。  */
+    foreach target in node {
+        if (filter == null ||           /*  フィルターがないか、 */
+            ExecFilter(target, filter)) /* フィルターが成功すれば  */
+            rv |= (target.traverse*)(target, mask, op, 0);
+    }
+}  /* array_traverse */
+]]></sourcecode>
+        <t indent="0" pn="section-unnumbered-3.1-17">C++、Modula、Adaのようなオブジェクト指向プログラミング言語は、この実装スタイルによく適しています。ただし、CやPascalのような従来の言語を使用することにも、特に困難はないはずです。</t>
+      </section>
+    </section>
+    <section anchor="appendix-iii" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-4">
+      <name slugifiedName="name-iii-obtaining-a-copy-of-the-asn1-specification">III. ASN.1仕様のコピーの入手</name>
+      <t indent="0" pn="section-unnumbered-4-1">ISO標準ASN.1（Abstract Syntax Notation 1）のコピーは、次の入手先から入手できます。これは2つの部分から成り、両方が必要です。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-4-2"><![CDATA[
+IS 8824 -- Specification (meaning, notation)
+IS 8825 -- Encoding Rules (representation)
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-4-3">入手先は次のとおりです。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-4-4"><![CDATA[
+Omnicom Inc.
+115 Park St, S.E.          (new address as of March, 1987)
+Vienna, VA  22180
+(703) 281-1135
+]]></artwork>
+    </section>
+  </middle>
+  <back>
+  </back>
+</rfc>

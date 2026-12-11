@@ -1,0 +1,719 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" number="1075" symRefs="true" tocDepth="3" tocInclude="true" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc1075" rel="alternate"/>
+  <front>
+    <title>距離ベクトルマルチキャストルーティングプロトコル</title>
+    <seriesInfo name="RFC" value="1075" stream="IETF"/>
+    <author fullname="D. Waitzman" initials="D." surname="Waitzman">
+      <organization showOnFrontPage="true">BBN STC</organization>
+      <address/>
+    </author>
+    <author fullname="C. Partridge" initials="C." surname="Partridge">
+      <organization showOnFrontPage="true">BBN STC</organization>
+      <address/>
+    </author>
+    <author fullname="S. Deering" initials="S." surname="Deering">
+      <organization showOnFrontPage="true">Stanford University</organization>
+      <address/>
+    </author>
+    <date year="1988" month="November"/>
+  </front>
+  <middle>
+    <section anchor="status-of-this-memo" numbered="true" removeInRFC="false" toc="include" pn="section-1">
+      <name slugifiedName="name-status-of-this-memo">このメモのステータス</name>
+      <t indent="0" pn="section-1-1">このRFCは、インターネットを通じてマルチキャストデータグラムをルーティングするための、距離ベクトル方式のルーティングプロトコルを記述します。これはルーティング情報プロトコル（RIP）<xref target="ref-1" format="default" sectionFormat="of" derivedContent="1"/>から派生したもので、RFC-1054で記述されているマルチキャストを実装します。これは実験的なプロトコルであり、現時点ではその実装は推奨されません。このメモの配布は無制限です。</t>
+    </section>
+    <section anchor="introduction" numbered="true" removeInRFC="false" toc="include" pn="section-2">
+      <name slugifiedName="name-introduction">はじめに</name>
+      <t indent="0" pn="section-2-1">IPネットワーク上でマルチキャストを行うためのドラフト標準はすでに存在します<xref target="ref-2" format="default" sectionFormat="of" derivedContent="2"/>が、インターネットワークでのマルチキャストをサポートするルーティングプロトコルは利用できません。このメモでは、インターネットワークでのマルチキャストを実装する、DVMRPという名前の実験的なルーティングプロトコルを記述します。DVMRPは、RIP<xref target="ref-1" format="default" sectionFormat="of" derivedContent="1"/>の機能の多くと、Deering<xref target="ref-3" format="default" sectionFormat="of" derivedContent="3"/>が記述した切り詰め型リバースパスブロードキャスティング（Truncated Reverse Path Broadcasting、TRPB）アルゴリズムを組み合わせたものです。</t>
+      <t indent="0" pn="section-2-2">DVMRPは「内部ゲートウェイプロトコル」であり、自律システム内での使用には適していますが、異なる自律システム間での使用には適していません。DVMRPは、現在のところマルチキャストでないデータグラムのルーティングに使用するようには開発されていないため、マルチキャストとユニキャストの両方のデータグラムをルーティングするルーターは、2つの別々のルーティングプロセスを実行しなければなりません。DVMRPは容易に拡張できるように設計されており、ユニキャストデータグラムをルーティングするように拡張することも可能です。</t>
+      <t indent="0" pn="section-2-3">DVMRPは、<xref target="ref-3" format="default" sectionFormat="of" derivedContent="3"/>のアルゴリズムを実験するために開発されました。開発の出発点としてRIPを使用したのは、実装が利用可能であり、また距離ベクトルアルゴリズムはリンクステートアルゴリズム<xref target="ref-4" format="default" sectionFormat="of" derivedContent="4"/>と比べて単純だからです。さらに、マルチキャストをサポートしていないネットワークを越えて実験を行えるように、「トンネリング」と呼ばれる仕組みを開発しました。</t>
+      <t indent="0" pn="section-2-4">マルチキャスト転送アルゴリズムでは、ルーティング情報に基づいてツリーを構築する必要があります。このツリーの構築には、RIPが提供するように設計されているよりも多くの状態情報が必要となるため、DVMRPはところどころでRIPよりもはるかに複雑になっています。必要な状態の多くをすでに保持しているリンクステートアルゴリズムのほうが、インターネットのマルチキャストのルーティングと転送のよりよい基盤となるかもしれません。</t>
+      <t indent="0" pn="section-2-5">DVMRPは、非常に重要な1点においてRIPと異なります。RIPは、特定の宛先へデータグラムをルーティングし、転送するという観点で考えます。DVMRPの目的は、マルチキャストデータグラムの送信元への戻りの経路を把握しておくことです。DVMRPの説明をRIPとより一貫させるために、より適切な「送信元（source）」の代わりに「宛先（destination）」という語を使用しますが、データグラムはこれらの宛先へ転送されるのではなく、これらの宛先から発信されるということを、読者は覚えておかなければなりません。</t>
+      <t indent="0" pn="section-2-6">このメモは次のセクションで構成されています。</t>
+      <ul spacing="compact" bare="false" empty="false" indent="11" pn="section-2-7">
+        <li pn="section-2-7.1">DVMRPの説明を示します。</li>
+        <li pn="section-2-7.2">トンネルを説明します。</li>
+        <li pn="section-2-7.3">ルーティングアルゴリズムを示します。</li>
+        <li pn="section-2-7.4">転送アルゴリズムを示します。</li>
+        <li pn="section-2-7.5">さまざまな時間の値を列挙します。</li>
+        <li pn="section-2-7.6">設定情報を規定します。</li>
+      </ul>
+      <t indent="0" pn="section-2-8">このメモでは、距離ベクトルルーティングを分析することも、距離ベクトルアルゴリズムを完全に説明することもしません。これらの話題についての詳細は<xref target="ref-1" format="default" sectionFormat="of" derivedContent="1"/>を参照してください。このメモでは、ルーティングと転送の機能を実行する1つまたは複数のプロセスを「ルーター」と呼びます。</t>
+    </section>
+    <section anchor="protocol-description" numbered="true" removeInRFC="false" toc="include" pn="section-3">
+      <name slugifiedName="name-protocol-description">プロトコルの説明</name>
+      <t indent="0" pn="section-3-1">DVMRPは、ルーティングデータグラムを交換するためにインターネットグループ管理プロトコル（IGMP）を使用します<xref target="ref-2" format="default" sectionFormat="of" derivedContent="2"/>。</t>
+      <t indent="0" pn="section-3-2">DVMRPデータグラムは2つの部分から構成されます。小さな固定長のIGMPヘッダーと、タグ付きデータのストリームです。</t>
+      <t indent="0" pn="section-3-3">DVMRPメッセージの固定長のIGMPヘッダーは次のとおりです。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-3-4"><![CDATA[
+    0                   1                   2                   3
+    0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1
+   +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+   |Version| Type  |  Subtype      |           Checksum            |
+   +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+]]></artwork>
+      <t indent="0" pn="section-3-5">バージョンは1です。</t>
+      <t indent="0" pn="section-3-6">DVMRPのタイプは3です。</t>
+      <t indent="0" pn="section-3-7">サブタイプは次のいずれかです。</t>
+      <ul spacing="compact" bare="false" empty="true" indent="0" pn="section-3-8">
+        <li pn="section-3-8.1">1 = Response（応答）：このメッセージは、ある宛先（群）への経路を提供します。</li>
+        <li pn="section-3-8.2">2 = Request（要求）：このメッセージは、ある宛先（群）への経路を要求します。</li>
+        <li pn="section-3-8.3">3 = Non-membership report（非メンバーシップ報告）：このメッセージは、非メンバーシップ報告（群）を提供します。</li>
+        <li pn="section-3-8.4">4 = Non-membership cancellation（非メンバーシップ取り消し）：このメッセージは、以前の非メンバーシップ報告（群）を取り消します。</li>
+      </ul>
+      <t indent="0" pn="section-3-9">チェックサムは、IPヘッダーを除くメッセージ全体の1の補数和の、16ビットの1の補数です。チェックサムを計算する際には、チェックサムフィールドを0にします。</t>
+      <t indent="0" pn="section-3-10">DVMRPメッセージの残りの部分は、タグ付きデータのストリームです。タグ付きデータのストリームを使用する理由は、容易な拡張性を提供すること（新しいタグを追加することで新しいコマンドを開発できます）と、メッセージ内の冗長なデータの量を減らすことです。ストリーム内の要素はコマンドと呼ばれ、アラインメントの都合上、16ビットの倍数になっています。コマンドは、8ビットのコマンド数値コードと、少なくとも8ビットのデータ部分で構成されます。すべてのコマンドを16ビット境界にそろえる必要があります。</t>
+      <t indent="0" pn="section-3-11">エラーを含むメッセージは、処理中にそのエラーが検出された時点で破棄されます。エラーより前のメッセージの内容によって変更された状態は、以前の値には戻されません。</t>
+      <t indent="0" pn="section-3-12">一部のコマンドには、その仕様でデフォルト値が定義されています。プロトコルがさらに開発されるにつれてデフォルト値が変更される可能性があるため、慎重な実装であれば、デフォルト値に依存するメッセージは送信しません。</t>
+      <t indent="0" pn="section-3-13">DVMRPメッセージの長さは、IPヘッダーを除いて512バイトに制限されます。</t>
+      <section anchor="null-command" numbered="true" removeInRFC="false" toc="include" pn="section-3.1">
+        <name slugifiedName="name-null-command">NULLコマンド</name>
+        <artwork name="" type="" align="left" alt="" pn="section-3.1-1"><![CDATA[
+Format:  0 1 2 3 4 5 6 7    0 1 2 3 4 5 6 7
+        +-+-+-+-+-+-+-+-+  +-+-+-+-+-+-+-+-+
+        |        0      |  |    Ignored    |
+        +-+-+-+-+-+-+-+-+  +-+-+-+-+-+-+-+-+
+]]></artwork>
+        <t indent="0" pn="section-3.1-2">説明：NULLコマンドは、追加のアラインメントや32ビットへのパディングを提供するために使用できます。</t>
+      </section>
+      <section anchor="address-family-indicator-afi-command" numbered="true" removeInRFC="false" toc="include" pn="section-3.2">
+        <name slugifiedName="name-address-family-indicator-afi-command">アドレスファミリー指示子（AFI）コマンド</name>
+        <artwork name="" type="" align="left" alt="" pn="section-3.2-1"><![CDATA[
+Format:  0 1 2 3 4 5 6 7    0 1 2 3 4 5 6 7
+        +-+-+-+-+-+-+-+-+  +-+-+-+-+-+-+-+-+
+        |        2      |  |     family    |
+        +-+-+-+-+-+-+-+-+  +-+-+-+-+-+-+-+-+
+]]></artwork>
+        <t indent="0" pn="section-3.2-2">familyの値：</t>
+        <ul spacing="compact" bare="false" empty="true" indent="3" pn="section-3.2-3">
+          <li pn="section-3.2-3.1">2 = IPアドレスファミリー。このファミリーでは、アドレスは32ビット長です。</li>
+        </ul>
+        <t indent="0" pn="section-3.2-4">デフォルト：Family = 2。</t>
+        <t indent="0" pn="section-3.2-5">説明：AFIコマンドは、ストリーム内の後続のアドレスについて（別のAFIコマンドが与えられるまで）アドレスファミリーを提供します。</t>
+        <t indent="0" pn="section-3.2-6">受信者がそのアドレスファミリーをサポートしていない場合はエラーです。</t>
+      </section>
+      <section anchor="subnetmask-command" numbered="true" removeInRFC="false" toc="include" pn="section-3.3">
+        <name slugifiedName="name-subnetmask-command">Subnetmaskコマンド</name>
+        <artwork name="" type="" align="left" alt="" pn="section-3.3-1"><![CDATA[
+Format:  0 1 2 3 4 5 6 7    0 1 2 3 4 5 6 7
+        +-+-+-+-+-+-+-+-+  +-+-+-+-+-+-+-+-+
+        |        3      |  |     count     |
+        +-+-+-+-+-+-+-+-+  +-+-+-+-+-+-+-+-+
+]]></artwork>
+        <t indent="0" pn="section-3.3-2">AFI = IPの場合の追加の引数：</t>
+        <artwork name="" type="" align="left" alt="" pn="section-3.3-3"><![CDATA[
+ 0                   1                   2                   3
+ 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+| Subnet mask                                                   |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+]]></artwork>
+        <t indent="0" pn="section-3.3-4">countは0または1です。</t>
+        <t indent="0" pn="section-3.3-5">デフォルト：後続の経路はネットワークへの経路であるとみなし、各経路の宛先のネットワークマスクをマスクとして使用します。</t>
+        <t indent="0" pn="section-3.3-6">説明：Subnetmaskコマンドは、後続の経路に使用するサブネットマスクを提供します。サブネットマスクのビットにはいくつかの要件があります。ビット0から7は1でなければならず、すべてのビットが1であってはなりません。</t>
+        <t indent="0" pn="section-3.3-7">countが0の場合、サブネットマスクは適用されません。後続の経路はネットワークへの経路であるとみなし、各経路の宛先のネットワークマスクをマスクとして使用します。countが1の場合、アドレスファミリーに応じた適切なサイズのサブネットマスクがデータストリーム内にあるべきです。</t>
+        <t indent="0" pn="section-3.3-8">countが0にも1にも等しくない場合はエラーです。</t>
+        <t indent="0" pn="section-3.3-9">サブネットマスクは、適切なネットワークの外へ送信すべきではありません。</t>
+        <t indent="0" pn="section-3.3-10">IPのサブネット化についての詳細は<xref target="ref-6" format="default" sectionFormat="of" derivedContent="6"/>を参照してください。</t>
+      </section>
+      <section anchor="metric-command" numbered="true" removeInRFC="false" toc="include" pn="section-3.4">
+        <name slugifiedName="name-metric-command">Metricコマンド</name>
+        <artwork name="" type="" align="left" alt="" pn="section-3.4-1"><![CDATA[
+Format:  0 1 2 3 4 5 6 7    0 1 2 3 4 5 6 7
+        +-+-+-+-+-+-+-+-+  +-+-+-+-+-+-+-+-+
+        |        4      |  |     value     |
+        +-+-+-+-+-+-+-+-+  +-+-+-+-+-+-+-+-+
+]]></artwork>
+        <t indent="0" pn="section-3.4-2">valueはメトリックであり、1から255までの範囲の符号なしの値です。</t>
+        <t indent="0" pn="section-3.4-3">デフォルト：なし。</t>
+        <t indent="0" pn="section-3.4-4">説明：metricコマンドは、後続の宛先へのメトリックを提供します。このメトリックは、このDVMRPルーティング更新を送信したルーターからの相対的なものです。</t>
+        <t indent="0" pn="section-3.4-5">メトリックが0に等しい場合はエラーです。</t>
+      </section>
+      <section anchor="flags0-command" numbered="true" removeInRFC="false" toc="include" pn="section-3.5">
+        <name slugifiedName="name-flags0-command">Flags0コマンド</name>
+        <artwork name="" type="" align="left" alt="" pn="section-3.5-1"><![CDATA[
+Format:  0 1 2 3 4 5 6 7    0 1 2 3 4 5 6 7
+        +-+-+-+-+-+-+-+-+  +-+-+-+-+-+-+-+-+
+        |        5      |  |     value     |
+        +-+-+-+-+-+-+-+-+  +-+-+-+-+-+-+-+-+
+]]></artwork>
+        <t indent="0" pn="section-3.5-2">valueの各ビットの意味：</t>
+        <ul spacing="compact" bare="false" empty="true" indent="3" pn="section-3.5-3">
+          <li pn="section-3.5-3.1">ビット7：宛先は到達不能です。</li>
+          <li pn="section-3.5-3.2">ビット6：スプリットホライズンによって隠された経路です。</li>
+        </ul>
+        <t indent="0" pn="section-3.5-4">デフォルト：すべてのビットが0です。</t>
+        <t indent="0" pn="section-3.5-5">説明：flags0コマンドは、いくつかのフラグを設定する方法を提供します。定義されている唯一のフラグであるビット6と7は、メトリックが無限大の経路についてより多くの情報を提供するために使用できます。サポートしていないフラグを受信したルーターは、そのフラグを無視すべきです。このコマンドがflags0と呼ばれているのは、将来、追加のフラグコマンド（flags1など）を定義できるようにするためです。</t>
+        <t indent="0" pn="section-3.5-6">これは実験的なコマンドであり、将来変更される可能性があります。</t>
+      </section>
+      <section anchor="infinity-command" numbered="true" removeInRFC="false" toc="include" pn="section-3.6">
+        <name slugifiedName="name-infinity-command">Infinityコマンド</name>
+        <artwork name="" type="" align="left" alt="" pn="section-3.6-1"><![CDATA[
+Format:  0 1 2 3 4 5 6 7    0 1 2 3 4 5 6 7
+        +-+-+-+-+-+-+-+-+  +-+-+-+-+-+-+-+-+
+        |        6      |  |     value     |
+        +-+-+-+-+-+-+-+-+  +-+-+-+-+-+-+-+-+
+]]></artwork>
+        <t indent="0" pn="section-3.6-2">valueは無限大の値であり、1から255までの範囲の符号なしの値です。</t>
+        <t indent="0" pn="section-3.6-3">デフォルト：Value = 16。</t>
+        <t indent="0" pn="section-3.6-4">説明：infinityコマンドは、ストリーム内の後続のメトリックに対する無限大を定義します。</t>
+        <t indent="0" pn="section-3.6-5">無限大が0である場合、または現在のメトリックより小さい場合はエラーです。</t>
+      </section>
+      <section anchor="destination-address-da-command" numbered="true" removeInRFC="false" toc="include" pn="section-3.7">
+        <name slugifiedName="name-destination-address-da-command">宛先アドレス（DA）コマンド</name>
+        <artwork name="" type="" align="left" alt="" pn="section-3.7-1"><![CDATA[
+Format:  0 1 2 3 4 5 6 7    0 1 2 3 4 5 6 7
+        +-+-+-+-+-+-+-+-+  +-+-+-+-+-+-+-+-+
+        |        7      |  |     count     |
+        +-+-+-+-+-+-+-+-+  +-+-+-+-+-+-+-+-+
+]]></artwork>
+        <t indent="0" pn="section-3.7-2">AFI = IPの場合の、'count'個の追加の引数の配列：</t>
+        <artwork name="" type="" align="left" alt="" pn="section-3.7-3"><![CDATA[
+ 0                   1                   2                   3
+ 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+| Destination Address1                                          |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+
+ 0                   1                   2                   3
+ 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+| Destination Address2                                          |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+]]></artwork>
+        <t indent="0" pn="section-3.7-4">countは提供されるアドレスの数で、1から255までです。アドレスの長さは、現在のアドレスファミリーによって決まります。提供されるアドレスの数は、512バイトというメッセージ長の制限を受けます。</t>
+        <t indent="0" pn="section-3.7-5">デフォルト：なし。</t>
+        <t indent="0" pn="section-3.7-6">説明：DAコマンドは、宛先のリストを提供します。この形式ではホストへの経路を表現できますが、ルーティングアルゴリズムはネットワークとサブネットワークのルーティングしかサポートしていません。現在のメトリック、無限大、flags0、およびサブネットマスクを単一の宛先アドレスと組み合わせることで、経路が定義されます。現在のメトリックは、現在の無限大以下でなければなりません。</t>
+        <t indent="0" pn="section-3.7-7">countが0に等しい場合はエラーです。</t>
+      </section>
+      <section anchor="requested-destination-address-rda-command" numbered="true" removeInRFC="false" toc="include" pn="section-3.8">
+        <name slugifiedName="name-requested-destination-address-rda-command">要求宛先アドレス（RDA）コマンド</name>
+        <artwork name="" type="" align="left" alt="" pn="section-3.8-1"><![CDATA[
+Format:  0 1 2 3 4 5 6 7    0 1 2 3 4 5 6 7
+        +-+-+-+-+-+-+-+-+  +-+-+-+-+-+-+-+-+
+        |        8      |  |     count     |
+        +-+-+-+-+-+-+-+-+  +-+-+-+-+-+-+-+-+
+]]></artwork>
+        <t indent="0" pn="section-3.8-2">AFI = IPの場合の、'count'個の追加の引数の配列：</t>
+        <artwork name="" type="" align="left" alt="" pn="section-3.8-3"><![CDATA[
+ 0                   1                   2                   3
+ 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+| Requested Destination Address1                                |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+
+ 0                   1                   2                   3
+ 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+| Requested Destination Address2                                |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+]]></artwork>
+        <t indent="0" pn="section-3.8-4">countは提供されるアドレスの数で、0から255までです。アドレスの長さは、現在のアドレスファミリーによって決まります。提供されるアドレスの数は、512バイトというメッセージ長の制限を受けます。</t>
+        <t indent="0" pn="section-3.8-5">デフォルト：なし。</t>
+        <t indent="0" pn="section-3.8-6">説明：RDAコマンドは、経路を要求する宛先のリストを提供します。すべての経路に対するルーティング要求は、count = 0を使用して符号化します。</t>
+      </section>
+      <section anchor="non-membership-report-nmr-command" numbered="true" removeInRFC="false" toc="include" pn="section-3.9">
+        <name slugifiedName="name-non-membership-report-nmr-command">非メンバーシップ報告（NMR）コマンド</name>
+        <artwork name="" type="" align="left" alt="" pn="section-3.9-1"><![CDATA[
+Format:  0 1 2 3 4 5 6 7    0 1 2 3 4 5 6 7
+        +-+-+-+-+-+-+-+-+  +-+-+-+-+-+-+-+-+
+        |        9      |  |     count     |
+        +-+-+-+-+-+-+-+-+  +-+-+-+-+-+-+-+-+
+]]></artwork>
+        <t indent="0" pn="section-3.9-2">AFI = IPの場合の、'count'個の追加の引数の配列：</t>
+        <artwork name="" type="" align="left" alt="" pn="section-3.9-3"><![CDATA[
+ 0                   1                   2                   3
+ 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+| Multicast Address1                                            |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+
+ 0                   1                   2                   3
+ 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+| Hold Down Time1                                               |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+
+ 0                   1                   2                   3
+ 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+| Multicast Address2                                            |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+
+ 0                   1                   2                   3
+ 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+| Hold Down Time2                                               |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+]]></artwork>
+        <t indent="0" pn="section-3.9-4">countは提供されるマルチキャストアドレスとホールドダウン時間の組の数で、1から255までです。アドレスの長さは、現在のアドレスファミリーによって決まります。提供される組の数は、512バイトというメッセージ長の制限を受けます。</t>
+        <t indent="0" pn="section-3.9-5">デフォルト：なし。</t>
+        <t indent="0" pn="section-3.9-6">説明：NMRコマンドは実験的なものであり、実装でテストされていません。マルチキャストアドレスとホールドダウン時間の各組を、非メンバーシップ報告と呼びます。非メンバーシップ報告は、送信側ルーターには指定されたグループの子孫となるグループメンバーがいないことを、受信側ルーターに伝えます。この情報に基づいて、受信側ルーターは、列挙された特定のマルチキャストアドレス宛てのデータグラムを送信側ルーターへ転送するのをやめることができます。ホールドダウン時間は、そのNMRが有効である期間を秒単位で示します。</t>
+        <t indent="0" pn="section-3.9-7">countが0に等しい場合はエラーです。</t>
+        <t indent="0" pn="section-3.9-8">NMRコマンドを含むメッセージに含めることができるほかのコマンドは、AFI、flags0、およびNULLコマンドだけです。flags0コマンドに関係するフラグは現在定義されていませんが、これは将来変わる可能性があります。</t>
+      </section>
+      <section anchor="non-membership-report-cancel-nmr-cancel-command" numbered="true" removeInRFC="false" toc="include" pn="section-3.10">
+        <name slugifiedName="name-non-membership-report-cancel-nmr-cancel-command">非メンバーシップ報告取り消し（NMR Cancel）コマンド</name>
+        <artwork name="" type="" align="left" alt="" pn="section-3.10-1"><![CDATA[
+Format:  0 1 2 3 4 5 6 7    0 1 2 3 4 5 6 7
+        +-+-+-+-+-+-+-+-+  +-+-+-+-+-+-+-+-+
+        |       10      |  |     count     |
+        +-+-+-+-+-+-+-+-+  +-+-+-+-+-+-+-+-+
+]]></artwork>
+        <t indent="0" pn="section-3.10-2">AFI = IPの場合の、'count'個の追加の引数の配列：</t>
+        <artwork name="" type="" align="left" alt="" pn="section-3.10-3"><![CDATA[
+ 0                   1                   2                   3
+ 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+| Multicast Address1                                            |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+
+ 0                   1                   2                   3
+ 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+| Multicast Address2                                            |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+]]></artwork>
+        <t indent="0" pn="section-3.10-4">countは提供されるマルチキャストアドレスの数で、1から255までです。アドレスの長さは、現在のアドレスファミリーによって決まります。提供されるアドレスの数は、512バイトというメッセージ長の制限を受けます。</t>
+        <t indent="0" pn="section-3.10-5">デフォルト：なし。</t>
+        <t indent="0" pn="section-3.10-6">説明：NMR Cancelコマンドは実験的なものであり、実装でテストされていません。列挙された各マルチキャストアドレスについて、それに対応する以前の非メンバーシップ報告をすべて取り消します。あるマルチキャストアドレスについて対応する非メンバーシップ報告がない場合、そのマルチキャストアドレスについてはCancelコマンドを無視すべきです。</t>
+        <t indent="0" pn="section-3.10-7">countが0に等しい場合はエラーです。</t>
+        <t indent="0" pn="section-3.10-8">NMR Cancelコマンドを含むメッセージに含めることができるほかのコマンドは、AFI、flags0、およびNULLコマンドだけです。flags0コマンドに関係するフラグは現在定義されていませんが、これは将来変わる可能性があります。</t>
+      </section>
+      <section anchor="examples" numbered="true" removeInRFC="false" toc="include" pn="section-3.12">
+        <name slugifiedName="name-examples-with-bytes-in-not-including-the-message-header">例（バイトを'{}'で示し、メッセージヘッダーは含めません）：</name>
+        <section anchor="example-single-route" numbered="true" removeInRFC="false" toc="include" pn="section-3.12.1">
+          <name slugifiedName="name-supplying-a-single-route-to-the-ip-address-12822512">IPアドレス128.2.251.231への単一の経路を、メトリック2、無限大16、サブネットマスク255.255.255.0で提供する場合：</name>
+          <artwork name="" type="" align="left" alt="" pn="section-3.12.1-1"><![CDATA[
+Subtype 1,
+AFI 2,  Metric 2, Infinity 16, Subnet Mask 255.255.255.0
+{2} {2} {4} {2}   {6} {16}     {3} {1} {255} {255} {255} {0}
+
+DA Count=1 [128.2.251.231]
+{7} {1} {128} {2} {251} {231}
+]]></artwork>
+        </section>
+        <section anchor="example-two-routes" numbered="true" removeInRFC="false" toc="include" pn="section-3.12.2">
+          <name slugifiedName="name-supplying-a-route-to-the-ip-addresses-12822512312">IPアドレス128.2.251.231と128.2.236.2への経路を、メトリック2、無限大16、サブネットマスク255.255.255.0で提供する場合：</name>
+          <artwork name="" type="" align="left" alt="" pn="section-3.12.2-1"><![CDATA[
+Subtype 1,
+AFI 2,  Metric 2, Infinity 16, Subnet Mask 255.255.255.0
+{2} {2} {4} {2}   {6} {16}     {3} {1} 255} {255} {255} {0}
+
+DA Count=2 [128.2.251.231] [128.2.236.2]
+{7} {1} {128} {2} {251} {231} {128} {2} {236} {2}
+]]></artwork>
+        </section>
+        <section anchor="example-request-all-routes" numbered="true" removeInRFC="false" toc="include" pn="section-3.12.3">
+          <name slugifiedName="name-request-for-all-routes-to-ip-destinations">IPの宛先へのすべての経路の要求。</name>
+          <artwork name="" type="" align="left" alt="" pn="section-3.12.3-1"><![CDATA[
+Subtype 2, AFI 2,  RDA Count = 0
+           {2} {2} {8} {0}
+]]></artwork>
+        </section>
+        <section anchor="example-non-membership-report" numbered="true" removeInRFC="false" toc="include" pn="section-3.12.4">
+          <name slugifiedName="name-non-membership-report-for-groups-224231-and-22454">グループ224.2.3.1と224.5.4.6についてはホールドダウン時間20秒、グループ224.7.8.5についてはホールドダウン時間40秒の非メンバーシップ報告。</name>
+          <artwork name="" type="" align="left" alt="" pn="section-3.12.4-1"><![CDATA[
+Subtype 3,
+AFI 2,  NMR Count = 3 [224.2.3.1, 20]
+{2} {2} {10} {3} {224} {2} {3} {1} {0} {0} {0} {20}
+
+[224.5.4.6, 20] [224.7.8.5, 40]
+{224} {5} {4} {6} {0} {0} {0} {20} {224} {7} {8} {5} {0} {0} {0} {40}
+]]></artwork>
+        </section>
+      </section>
+      <section anchor="summary-of-commands" numbered="true" removeInRFC="false" toc="include" pn="section-3.13">
+        <name slugifiedName="name-summary-of-commands">コマンドのまとめ</name>
+        <table align="left" pn="table-1">
+          <thead>
+            <tr>
+              <th align="left" colspan="1" rowspan="1">値</th>
+              <th align="left" colspan="1" rowspan="1">名前</th>
+              <th align="left" colspan="1" rowspan="1">同じメッセージで許可されるほかのコマンド</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">0</td>
+              <td align="left" colspan="1" rowspan="1">Null</td>
+              <td align="left" colspan="1" rowspan="1">Null, AFI, Subnetmask, Metric, Flags0, Infinity, DA, RDA, NMR, NMR-cancel</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">2</td>
+              <td align="left" colspan="1" rowspan="1">AFI</td>
+              <td align="left" colspan="1" rowspan="1">Null, AFI, Subnetmask, Metric, Flags0, Infinity, DA, RDA, NMR, NMR-cancel</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">3</td>
+              <td align="left" colspan="1" rowspan="1">Subnetmask</td>
+              <td align="left" colspan="1" rowspan="1">Null, AFI, Subnetmask, Metric, Flags0, Infinity, DA, RDA</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">4</td>
+              <td align="left" colspan="1" rowspan="1">Metric</td>
+              <td align="left" colspan="1" rowspan="1">Null, AFI, Subnetmask, Metric, Flags0, Infinity, DA</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">5</td>
+              <td align="left" colspan="1" rowspan="1">Flags0</td>
+              <td align="left" colspan="1" rowspan="1">Null, AFI, Subnetmask, Metric, Flags0, Infinity, DA</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">6</td>
+              <td align="left" colspan="1" rowspan="1">Infinity</td>
+              <td align="left" colspan="1" rowspan="1">Null, AFI, Subnetmask, Metric, Flags0, Infinity, DA</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">7</td>
+              <td align="left" colspan="1" rowspan="1">DA</td>
+              <td align="left" colspan="1" rowspan="1">Null, AFI, Subnetmask, Metric, Flags0, Infinity, DA</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">8</td>
+              <td align="left" colspan="1" rowspan="1">RDA</td>
+              <td align="left" colspan="1" rowspan="1">Null, AFI, Subnetmask, Flags0, RDA</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">9</td>
+              <td align="left" colspan="1" rowspan="1">NMR</td>
+              <td align="left" colspan="1" rowspan="1">Null, AFI, Flags0, NMR</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">10</td>
+              <td align="left" colspan="1" rowspan="1">NMR-cancel</td>
+              <td align="left" colspan="1" rowspan="1">Null, AFI, Flags0, NMR-cancel</td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
+    </section>
+    <section anchor="tunnels" numbered="true" removeInRFC="false" toc="include" pn="section-4">
+      <name slugifiedName="name-tunnels">トンネル</name>
+      <t indent="0" pn="section-4-1">トンネルとは、マルチキャストルーティングをサポートしていないゲートウェイによって隔てられたルーター間でデータグラムを送信するための方法です。トンネルは、2つのルーター間の仮想ネットワークとして機能します。たとえば、Stanfordで動作しているルーターとBBNで動作しているルーターをトンネルで接続して、マルチキャストデータグラムがインターネットを通過できるようにすることが考えられます。私たちは、トンネルを移行期の間に合わせの策だと考えています。</t>
+      <t indent="0" pn="section-4-2">トンネリングは、通常のマルチキャストデータグラムを弱くカプセル化することで行います。この弱いカプセル化では、2つの要素を持つ特別なIPの緩やかなソースルート<xref target="ref-5" format="default" sectionFormat="of" derivedContent="5"/>を使用します。（この形式のカプセル化は、「強い」カプセル化、すなわち新しいIPヘッダー全体を先頭に付加する方法よりも望ましいものです。トンネルのエンドポイントが互いの最大再構築バッファーサイズを知る必要がないからです。また、発信元のTTL（time-to-live）値や、存在するほかのすべてのIPオプションが正しく振る舞うという利点もあります。）</t>
+      <t indent="0" pn="section-4-3">トンネルには、ローカルエンドポイント、リモートエンドポイント、メトリック、およびしきい値が関連付けられています。トンネルの両端のルーターは、ローカルとリモートのエンドポイントについて合意しさえすれば十分です。トンネルの設定方法についてはセクション8を参照してください。トンネルのエンドポイント間にある中間ゲートウェイの数はわからないため、適切なメトリックとしきい値を決定するにはさらなる研究が必要です。</t>
+      <t indent="0" pn="section-4-4">トンネル上でデータグラムを送信するには、次のことを行います。</t>
+      <ul spacing="normal" bare="false" empty="false" indent="9" pn="section-4-5">
+        <li pn="section-4-5.1">ヌルIPオプションをデータグラムに挿入します。これにより、緩やかなソースルートIPオプションに望ましいアラインメントが得られます。</li>
+        <li pn="section-4-5.2">2つの要素を持つ緩やかなソースルートIPオプションをデータグラムに挿入します。</li>
+        <li pn="section-4-5.3">ソースルートのポインターを、ソースルート内の2番目の要素を指すように設定します。</li>
+        <li pn="section-4-5.4">ソースルート内の最初の要素を、発信元ホストのアドレス（元のIP送信元アドレス）で置き換えます。</li>
+        <li pn="section-4-5.5">ソースルート内の2番目の要素を、発信元ホストが指定したマルチキャスト宛先アドレス（元のIP宛先アドレス）で置き換えます。</li>
+        <li pn="section-4-5.6">IP送信元アドレスを、ルーターの適切な送信側物理インターフェイスのアドレス（ローカルトンネルエンドポイント）で置き換えます。</li>
+        <li pn="section-4-5.7">IP宛先アドレスを、リモートルーターのアドレス（リモートトンネルエンドポイント）で置き換えます。</li>
+        <li pn="section-4-5.8">マルチキャストでないルーティングアルゴリズムを使用して、データグラムをリモートルーターへ送信します。</li>
+      </ul>
+      <t indent="0" pn="section-4-6">マルチキャストに対応していない中間ゲートウェイは、トンネリングされたデータグラムをリモートトンネルエンドポイントへルーティングします。データグラムのIP送信元アドレスはローカルトンネルエンドポイントのアドレスで置き換えられているので、ICMPエラーメッセージは発信元のマルチキャストルーターに届きます。この振る舞いは望ましいものです。なぜなら、マルチキャストルーターがトンネリングすることにしたマルチキャストデータグラムを送信したホストは、トンネルの使用に気づくべきではないからです。データグラムをカプセル化する際にデータグラムのIP送信元アドレスを変更しなければ、ICMPエラーはすべて発信元ホストに送られてしまいます。</t>
+      <t indent="0" pn="section-4-7">リモートトンネルエンドポイントは、トンネリングされたデータグラムを受信すると、次のことを行います。</t>
+      <ul spacing="normal" bare="false" empty="false" indent="9" pn="section-4-8">
+        <li pn="section-4-8.1">IP送信元アドレスを、緩やかなソースルート内の最初の要素で置き換えます。</li>
+        <li pn="section-4-8.2">IP宛先アドレスを、緩やかなソースルート内の2番目の要素で置き換えます。</li>
+        <li pn="section-4-8.3">ヌルオプションと緩やかなソースルートオプションをデータグラムから取り除きます。これが必要なのは、ホストが、トンネルを通じて送られたデータグラムを受信したことを判別できるべきではないからです。</li>
+      </ul>
+      <t indent="0" pn="section-4-9">トンネルには特定のネットワークが関連付けられていないため、トンネルについて追跡すべきローカルのグループメンバーシップはありません。トンネル上の隣接ルーターとなりうるのはリモートエンドポイントだけです。ルーティングメッセージはトンネルを通じて交換すべきですが、トンネルに対する経路は作成されません。ルーティングメッセージは、ユニキャストデータグラムとしてリモートトンネルエンドポイントへ直接送信すべきです。IPの緩やかなソースルートを使用すべきではありません。</t>
+      <t indent="0" pn="section-4-10">トンネリングに緩やかなソースルートと経路記録オプションを使用する根拠：</t>
+      <t indent="3" pn="section-4-11">私たちは、トンネリングを扱うために独自のIPオプションを定義することも検討しましたが、中間ゲートウェイが、自身の知らないIPオプションを透過的に通さないのではないかと懸念しています。新しいオプションを使用するデータグラムは、インターネットを通過できないでしょう。新しいIPオプションを作成できれば私たちにとってはそのほうがよいのですが、現状ではうまくいきません。これは、現在の環境で実験できるようにするための移行用の設計であることを思い出してください。</t>
+      <t indent="3" pn="section-4-12">LSRRオプションを含む、トンネリングされたパケットは、次のような特徴を持ちます。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-4-13"><![CDATA[
+                   Field            Value
+                   -----            --------------------
+                   src address    = src gateway address
+                   dst address    = dst gateway address
+                   LSRR pointer   = points to LSRR address 2
+                   LSRR address 1 = src host
+                   LSRR address 2 = multicast destination
+]]></artwork>
+      <t indent="3" pn="section-4-14">トンネルにLSRRオプションを使用することについて提起された2つの疑問は、「中間ゲートウェイはそのオプションを無視できるか？」と「宛先ゲートウェイは、LSRRがトンネルに使用されていることを正しく検出できるか？」です。</t>
+      <t indent="3" pn="section-4-15">中間ゲートウェイは、データグラムを受信すると、宛先アドレスを調べます。トンネリングされたデータグラムの場合、宛先アドレスは受信したゲートウェイのアドレスと一致しません。したがって、LSRRオプションは調べられず、中間ゲートウェイは、その宛先アドレスに対する次のホップへデータグラムを転送します。</t>
+      <t indent="3" pn="section-4-16">宛先ゲートウェイは、データグラムを受信すると、データグラムの宛先アドレスが自身のアドレスの1つと一致することに気づきます。ソースルートがまだ使い尽くされていないので、次にLSRRオプションの次のアドレスを調べます。そのアドレスはマルチキャストアドレスです。ホストはソースルートにマルチキャストアドレスを入れることを禁じられているので、ゲートウェイは、そのLSRRがトンネリングのためのものだと推測できます。ここでの弱点は、LSRR内のマルチキャストアドレスに何かほかの意味がある可能性があることです。ほかの意味は現在定義されていません。</t>
+      <t indent="3" pn="section-4-17">トンネリングされたデータグラムが、誤ってマルチキャストをサポートしていない宛先ゲートウェイ宛てになっている場合、その宛先ゲートウェイはマルチキャストアドレスへの経路を見つけようとします。これは失敗し、ICMPの宛先到達不能（destination unreachable）エラーメッセージが、トンネリングされたデータグラムの送信元へ送られます。トンネリングされたデータグラムの送信元アドレスは送信元のマルチキャストゲートウェイのアドレスに調整されているので、ICMPエラーは、トンネルについて何も知らない発信元ホストには届きません。</t>
+    </section>
+    <section anchor="routing-algorithm" numbered="true" removeInRFC="false" toc="include" pn="section-5">
+      <name slugifiedName="name-routing-algorithm">ルーティングアルゴリズム</name>
+      <t indent="0" pn="section-5-1">このセクションでは、距離ベクトルルーティングアルゴリズムを簡潔に説明します。詳細は<xref target="ref-1" format="default" sectionFormat="of" derivedContent="1"/>を参照してください。</t>
+      <t indent="0" pn="section-5-2">DVMRPは個々のホストへの経路を表現できますが、転送アルゴリズムとルーティングアルゴリズムは、ネットワークとサブネットワークのルーティングしかサポートしていません。</t>
+      <t indent="0" pn="section-5-3">以下の議論では、「仮想インターフェイス」という用語を、物理インターフェイスまたはトンネルのローカルエンドポイントを指すために使用します。物理インターフェイスとは、たとえばイーサネットカードのような、ネットワークインターフェイスです。宛先への経路は、仮想インターフェイスを経由します。「仮想ネットワーク」という用語は、物理ネットワークまたはトンネルを指すために使用しますが、経路が参照するのは物理ネットワークだけだという条件が付きます。</t>
+      <t indent="0" pn="section-5-4">TRPBアルゴリズムは、送信元の（物理）ネットワークからそのデータグラムのすべての受信者候補への最短（リバース）パスツリーを計算することで、マルチキャストデータグラムを転送します。各マルチキャストルーターは、特定の送信元に対するツリー内での自身の位置を決定し、次に自身の仮想インターフェイスのうちどれが最短パスツリーに含まれるかを決定しなければなりません。データグラムは、これらの仮想インターフェイスから転送されます。最短パスツリーに含まれない仮想インターフェイスを除外する処理を「刈り込み（pruning）」と呼びます。</t>
+      <t indent="0" pn="section-5-5">仮想ネットワークを1つ考えます。Deeringの用語<xref target="ref-3" format="default" sectionFormat="of" derivedContent="3"/>を使うと、あるルーターが、その仮想ネットワークに接続している自身の仮想インターフェイスを通じてその仮想ネットワーク上へデータグラムを転送する責任を負っている場合、そのルーターをその仮想ネットワークの「親（parent）」と呼びます。その仮想ネットワークは、そのルーターの「子（child）」仮想ネットワークとみなすこともできます。子の情報を使用すると、ルーターはリバースパスブロードキャスティング（Reverse Path Broadcasting、RPB）を行うことができます。</t>
+      <t indent="0" pn="section-5-6">それでもなお、一部のネットワーク上には不必要なデータグラムが送られる可能性があります。そのネットワーク上にはそれらのデータグラムの受信者がいないかもしれないからです。受信者には2種類あります。特定のマルチキャストグループのメンバーであるホストと、マルチキャストルーターです。ある仮想ネットワーク上のどのマルチキャストルーターも、その仮想ネットワークを特定の送信元に対してツリーの上流（uptree）にあるとみなしていない場合、その仮想ネットワークは「リーフ（leaf）」ネットワークです。あるネットワークが特定の送信元に対してリーフであり、かつそのネットワーク上に特定のグループのメンバーがいない場合、そのネットワーク上には、その送信元からそのグループへのデータグラムの受信者はいません。そのネットワークの親ルーターは、そのネットワーク上へのそれらのデータグラムの送信を見合わせる、すなわち最短パスツリーを「切り詰める（truncate）」ことができます。この情報を追跡して使用するアルゴリズムが、切り詰め型リバースパスブロードキャスティング（Truncated Reverse Path Broadcasting、TRPB）アルゴリズムです。</t>
+      <t indent="0" pn="section-5-7">どの仮想ネットワークがリーフであるかを判定するのは簡単ではありません。隣接するいずれかのルーターが、ある仮想ネットワークを特定の宛先への経路上にあるとみなしている場合、その仮想ネットワークはリーフではありません。そうでなければリーフです。これは投票関数です。スプリットホライズン処理によってポイズンされたメトリックを持つ経路が、あるルーターから送信された場合、そのルーターは、その仮想ネットワークをその経路の上流への経路として使用しています（つまり、そのルーターは、その仮想ネットワークがその経路の宛先に関してリーフではないと投票しています）。仮想ネットワーク上のルーターの数は動的であり、また受信したすべてのルーティング更新をルーターが保持しているわけではないため、ネットワークがいつリーフであるかを判定するにはヒューリスティックが必要です。DVMRPは、ホールドダウンタイマーが動作している間、仮想インターフェイス上のルーティング更新をサンプリングします。このタイマーの期間はLEAF_TIMEOUT秒です。ホールドダウンタイマーは仮想インターフェイスごとに1つあります。ホールドダウンタイマーの動作中、またはそれ以外のいつであっても、スプリットホライズン処理によってポイズンされたメトリックを持つ経路を受信した場合、その経路の該当する仮想インターフェイスは「損なわれた（spoiled）」状態になります。つまり、リーフではなくなります。すべての経路について、ホールドダウンタイマーが満了するまでに損なわれなかった仮想インターフェイスは、リーフとみなされます。</t>
+      <t indent="0" pn="section-5-8">さらによい転送アルゴリズムであるリバースパスマルチキャスティング（Reverse Path Multicasting）アルゴリズムの説明については、<xref target="ref-3" format="default" sectionFormat="of" derivedContent="3"/>を参照してください。</t>
+      <t indent="0" pn="section-5-9">経路エントリーには、次のものを含めるべきです。</t>
+      <ul spacing="compact" bare="false" empty="false" indent="11" pn="section-5-10">
+        <li pn="section-5-10.1">宛先アドレス（マルチキャストデータグラムの送信元） *</li>
+        <li pn="section-5-10.2">宛先アドレスのサブネットマスク *</li>
+        <li pn="section-5-10.3">宛先アドレスへのネクストホップルーター</li>
+        <li pn="section-5-10.4">ネクストホップルーターへの仮想インターフェイス *</li>
+        <li pn="section-5-10.5">子仮想インターフェイスのリスト *</li>
+        <li pn="section-5-10.6">リーフ仮想インターフェイスのリスト *</li>
+        <li pn="section-5-10.7">各仮想インターフェイスについての優位ルーターのアドレス</li>
+        <li pn="section-5-10.8">各仮想インターフェイスについての従属ルーターのアドレス</li>
+        <li pn="section-5-10.9">タイマー</li>
+        <li pn="section-5-10.10">エントリーの状態を示すフラグの集合</li>
+        <li pn="section-5-10.11">メトリック</li>
+        <li pn="section-5-10.12">無限大</li>
+      </ul>
+      <t indent="0" pn="section-5-11">「*」が付いている行は、転送アルゴリズムが直接使用するフィールドを示します。</t>
+      <t indent="0" pn="section-5-12">子インターフェイスとリーフインターフェイスのリストは、ビットマップとして実装できます。</t>
+      <section anchor="sending-routing-messages" numbered="true" removeInRFC="false" toc="include" pn="section-5.1">
+        <name slugifiedName="name-sending-routing-messages">ルーティングメッセージの送信</name>
+        <t indent="0" pn="section-5.1-1">DVMRPのルーティングメッセージは、3つの基本的な目的に使用できます。すべてのルーティング情報を定期的に提供すること、最近変更された経路についてのルーティング情報を自発的に提供すること、そして要求への応答として一部またはすべての経路を提供することです。</t>
+        <t indent="0" pn="section-5.1-2">物理インターフェイスへ送信するルーティングメッセージのIP TTLは1にすべきです。</t>
+        <t indent="0" pn="section-5.1-3">ルーティングアルゴリズムと転送アルゴリズムでは、いくつかのタイムアウトとレートを使用します。それらの値についてはセクション6を参照してください。</t>
+        <t indent="0" pn="section-5.1-4">ルーティングメッセージを送信するタイミングの規則：</t>
+        <ul spacing="normal" bare="false" empty="false" indent="9" pn="section-5.1-5">
+          <li pn="section-5.1-5.1">ルーターは、FULL_UPDATE_RATE秒ごとに、自身のすべてのルーティング情報を含むDVMRPメッセージを、自身のすべての仮想インターフェイスへ送信すべきです。ルーターが更新を送信するタイミングが同期するのを防ぐため、リアルタイムタイマーを使用しなければなりません。</li>
+          <li pn="section-5.1-5.2">経路が変更されたときは常に、その経路についてのルーティング更新を送信すべきです。トリガー更新でネットワークがあふれるのを避けるため、トリガー更新の間にはある程度の遅延を設けなければなりません。TRIGGERED_UPDATE_RATE秒の間隔を推奨します。</li>
+          <li pn="section-5.1-5.3">DVMRPルーターが再起動したときは、すべての経路の要求をすべての仮想インターフェイス上で送信すべきです。</li>
+          <li pn="section-5.1-5.4">可能であれば、DVMRPルーターは、実行を終了しようとするときに、自身のすべての経路についてメトリックを無限大にしたDVMRPメッセージを、すべての仮想インターフェイス上で送信すべきです。</li>
+        </ul>
+        <t indent="0" pn="section-5.1-6">マルチキャストをサポートするネットワークを介して接続されているルーターへ送信する場合、メッセージはアドレス224.0.0.4へマルチキャストすべきです。したがって、ルーターは、マルチキャストをサポートするすべての物理インターフェイスで、マルチキャストアドレス224.0.0.4を受信待ちしなければなりません。マルチキャストがサポートされていない場合は、ブロードキャストを使用できます。すでに述べたように、トンネルへのルーティング更新は、ユニキャストデータグラムとしてトンネルのリモートエンドポイントへ送信すべきです。</t>
+        <t indent="0" pn="section-5.1-7">ルーティングメッセージを送信する際には、特定の経路の要求（countが0でないRDAコマンドによるもの）への応答の場合を除いて、ポイズンを伴うスプリットホライズン処理を行わなければなりません。これは、ネットワークXを使用する経路があるとき、ネットワークXへ送信するルーティング更新には、その経路をメトリックを無限大に等しくして含めなければならず、またFLAGS0コマンドで適切なフラグを設定して含めるべきだということです。</t>
+        <t indent="0" pn="section-5.1-8">ポイズンを伴うスプリットホライズンは、ルーティングループの可能性を減らす方法の1つです。RIPでは利用できない別の方法は、経路においてよりよい無限大を選択することです。小規模だが十分に接続されたネットワークで伝播される経路では、16より小さい無限大のほうがよいかもしれません。無限大が小さいほど、無限大までのカウントの事象にかかる時間は短くなります。広いインターネットを横断する場合は、16という無限大は小さすぎるかもしれません。無限大までのカウントの事象が長くなるという代償を払えば、無限大を大きくすることができます。</t>
+        <t indent="0" pn="section-5.1-9">インターネットのマルチキャストにおける考え方の1つに、「しきい値（threshold）」を使用して、どのマルチキャストデータグラムがネットワークから出ていくかを制限するというものがあります。サブネット化されたネットワークや自律システムの端にあるマルチキャストルーターは、データグラムがネットワークから出ていくために大きなTTLを持つことを要求する場合があります。この仕組みにより、ほとんどのマルチキャストデータグラムはネットワーク内にとどまり、外部へのトラフィックが削減されます。自身のネットワークの外へマルチキャストしたいアプリケーションは、自身のマルチキャストデータグラムに、少なくとも、しきい値とネットワークの端までの距離の合計のTTLを与える必要があるでしょう（ネットワーク内でTTLがホップ数として使用されると仮定した場合）。設定オプションで、物理インターフェイスとトンネルの両方についてしきい値を指定できるようにすべきです。</t>
+        <t indent="0" pn="section-5.1-10">ルーターは、起動したときに、自身の各仮想インターフェイス上ですべての経路の要求を送信しなければなりません。この要求は、countが0に等しいRDAコマンドを含むメッセージです。</t>
+      </section>
+      <section anchor="receiving-routing-messages" numbered="true" removeInRFC="false" toc="include" pn="section-5.2">
+        <name slugifiedName="name-receiving-routing-messages">ルーティングメッセージの受信</name>
+        <t indent="0" pn="section-5.2-1">ルーターは、ルーティングメッセージがどの仮想インターフェイスに到着したかを知らなければなりません。ルーティングメッセージは全マルチキャストルーターのIPアドレス宛てである可能性があり、またトンネルもあるため、着信インターフェイスはメッセージのIP宛先アドレスを調べるだけでは識別できません</t>
+        <t indent="0" pn="section-5.2-2">ルーティングメッセージで表現された各経路について、次の処理を行わなければなりません。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-5.2-3"><![CDATA[
+IF a metric was given for the route:
+THEN    add in the metric of the virtual interface that the message
+        arrived on.
+
+Lookup the route's destination address in the routing tables.
+
+IF the route doesn't exist in the tables:
+THEN    try to find a route to the same network in the routing
+        tables.
+        IF that route exists in the tables:
+        THEN    IF this route came from the same router as the router
+                that the found route came from:
+                THEN    CONTINUE with next route.
+        IF route doesn't have a metric of infinity:
+                THEN    add the route to the routing tables.
+        CONTINUE with next route.
+
+IF this route came from the same router as the router that the found
+   route came from:
+THEN    clear the route timer.
+        IF a metric was received, and it is different than the found
+        route's metric:
+        THEN    change the found route to use the new metric and
+                infinity.
+                IF the metric is equal to the infinity:
+                THEN    set the route timer to the
+                        EXPIRATION_TIMEOUT.
+                CONTINUE with next route.
+        IF the received infinity does not equal the found route's
+        infinity:
+        THEN    change the found route's infinity to be the received
+                infinity.
+                change the found route's metric to be the minimum of
+                the received infinity and the found route's metric.
+ELSE    IF a metric was received, and (it is less than the found
+        route's metric or (the route timer is at least halfway to the
+        EXPIRATION_TIMEOUT and the found route's metric equals the
+        received metric, and the metric is less than the received
+        infinity)):
+        THEN    change the routing tables to use the received route.
+                clear the route timer.
+CONTINUE with next route.
+]]></artwork>
+      </section>
+      <section anchor="neighbors" numbered="true" removeInRFC="false" toc="include" pn="section-5.3">
+        <name slugifiedName="name-neighbors">隣接ルーター</name>
+        <t indent="0" pn="section-5.3-1">接続されている各ネットワーク上の、隣接するマルチキャストルーターのリストを保持すべきです。この情報は、受信したDVMRPルーティングメッセージから得ることができます。NEIGHBOR_TIMEOUT秒の間、連絡のない隣接ルーターは、ダウンしているとみなすべきです。</t>
+      </section>
+      <section anchor="local-group-memberships" numbered="true" removeInRFC="false" toc="include" pn="section-5.4">
+        <name slugifiedName="name-local-group-memberships">ローカルのグループメンバーシップ</name>
+        <t indent="0" pn="section-5.4-1"><xref target="ref-2" format="default" sectionFormat="of" derivedContent="2"/>で求められているように、マルチキャストルーターは、自身に接続されたマルチキャスト対応ネットワーク上のグループメンバーシップを追跡しなければなりません。QUERY_RATE秒ごとに、各ネットワーク上の指定ルーターが、そのネットワーク上のAll Hostsマルチキャストアドレス（224.0.0.1）へIGMPメンバーシップ要求を送信すべきです。IGMPメンバーシップ要求を受けて、ホストは少しの遅延の後にIGMPメンバーシップ報告で応答します。ホストは、グループについての報告を、そのグループのマルチキャストアドレスへ送信します。</t>
+        <t indent="0" pn="section-5.4-2">メンバーシップ要求のIP TTLは1にすべきです。</t>
+        <t indent="0" pn="section-5.4-3">ネットワーク上のルーターは、問い合わせを行う単一のルーターを選出する、すなわち「指定（designate）」します。指定ルーターは、そのネットワーク上で最も小さいIPアドレスを持つルーターです。ルーターは、起動時には、より小さいアドレスを持つルーターについて（おそらくルーティングメッセージを通じて）知るまで、自身を指定ルーターとみなします。起動時にネットワーク上に存在するグループメンバーについて知るため、ルーターは、少しの遅延を挟んでいくつかのメンバーシップ要求をマルチキャストすべきです。私たちは、4秒の間隔を空けて3つの要求を送信することを提案します。</t>
+        <t indent="0" pn="section-5.4-4">マルチキャストルーターは、すべてのマルチキャストアドレスへ送信されたすべてのデータグラムを受信しなければなりません。あるインターフェイスからグループについてのIGMPメンバーシップ報告を受信したら、ルーターは、そのインターフェイス上にそのグループが存在することとその時刻を記録するか、そのグループがすでに記録されていればその時刻を更新しなければなりません。記録されたグループメンバーシップはタイムアウトさせなければなりません。記録されたグループについてMEMBERSHIP_TIMEOUT秒たってもグループメンバー報告を受信しない場合、その記録されたグループを削除すべきです。</t>
+      </section>
+    </section>
+    <section anchor="forwarding-algorithm" numbered="true" removeInRFC="false" toc="include" pn="section-6">
+      <name slugifiedName="name-forwarding-algorithm">転送アルゴリズム</name>
+      <t indent="0" pn="section-6-1">このセクションでは、マルチキャスト転送アルゴリズムと、そのアルゴリズムのために保持しなければならない状態について説明します。</t>
+      <t indent="0" pn="section-6-2">転送アルゴリズムは、物理インターフェイスまたはトンネルに到着したマルチキャストデータグラムをどのように扱うべきかを決定するために適用されます。マルチキャストデータグラムをフラッディングした場合、ある仮想インターフェイスで受信したデータグラムは、ほかのすべての仮想インターフェイスから転送されることになります。インターネット内には冗長な経路があるため、データグラムは重複するでしょう。ルーティングアルゴリズムが提供する子とリーフの情報は、すべての宛先候補へのツリーの枝を刈り込むために使用されます。</t>
+      <t indent="0" pn="section-6-3">経路エントリーには、各仮想インターフェイスについて優位ルーターのアドレスがあります。このアドレスは、その仮想インターフェイス上で、宛先へのより小さいメトリック（かつ、そのメトリックは無限大に等しくない）の経路を持つ、あるルーターのアドレスです。ネクストホップの仮想インターフェイスについては、優位ルーターのアドレスは設定されません。</t>
+      <t indent="0" pn="section-6-4">また、経路エントリーには、各仮想インターフェイスについて従属ルーターのアドレスもあります。このアドレスは、このルーターをその仮想ネットワークの親とみなしている、あるルーターのアドレスです。したがって、リーフネットワークへの仮想インターフェイスについては、従属ルーターのアドレスは設定されません。</t>
+      <t indent="0" pn="section-6-5">経路エントリー内の子リストとリーフリストを操作するアルゴリズムは次のとおりです。</t>
+      <t indent="0" pn="section-6-6">ルーターの起動時：</t>
+      <t indent="8" pn="section-6-7">各仮想インターフェイスについて、次の内容で経路エントリーを作成します。</t>
+      <ul spacing="compact" bare="false" empty="false" indent="15" pn="section-6-8">
+        <li pn="section-6-8.1">子リストに、ほかのすべての仮想インターフェイス</li>
+        <li pn="section-6-8.2">空のリーフリスト</li>
+        <li pn="section-6-8.3">優位ルーターのアドレスなし</li>
+        <li pn="section-6-8.4">従属ルーターのアドレスなし</li>
+      </ul>
+      <t indent="8" pn="section-6-9">各仮想インターフェイスについて、LEAF_TIMEOUTの値でホールドダウンタイマーを開始します。</t>
+      <t indent="0" pn="section-6-10">新しい経路の受信時：</t>
+      <t indent="8" pn="section-6-11">次の内容で経路エントリーを作成します。</t>
+      <ul spacing="compact" bare="false" empty="false" indent="15" pn="section-6-12">
+        <li pn="section-6-12.1">子リストに、新しい経路を受信した仮想インターフェイス以外のすべての仮想インターフェイス</li>
+        <li pn="section-6-12.2">空のリーフリスト</li>
+        <li pn="section-6-12.3">優位ルーターのアドレスなし</li>
+        <li pn="section-6-12.4">従属ルーターのアドレスなし</li>
+      </ul>
+      <t indent="8" pn="section-6-13">新しい経路を受信した仮想インターフェイス以外のすべての仮想インターフェイスについて、LEAF_TIMEOUTの値でホールドダウンタイマーを開始します。</t>
+      <t indent="0" pn="section-6-14">仮想インターフェイスV上で隣接ルーターNから、ルーティングテーブル内のものより小さいメトリック（またはVについてNのアドレスが自身のアドレスより小さい場合は、ルーティングテーブル内のものと同じメトリック）を持つ経路を受信したとき、その経路について：</t>
+      <t indent="2" pn="section-6-15">Vが子リストにあれば、Vを子リストから削除します。</t>
+      <t indent="2" pn="section-6-16">Vについての優位ルーターがなく、かつVが（現在）ネクストホップの仮想インターフェイスでなければ、Nを優位ルーターとして記録します。</t>
+      <t indent="0" pn="section-6-17">仮想インターフェイスV上で隣接ルーターNから、ルーティングテーブル内のものより大きいメトリック（またはVについてNのアドレスが自身のアドレスより大きい場合は、ルーティングテーブル内のものと同じメトリック）を持つ経路を受信したとき、その経路について：</t>
+      <t indent="2" pn="section-6-18">NがVについての優位ルーターであれば、優位ルーターとしてのNを削除し、Vを子リストに追加します。</t>
+      <t indent="0" pn="section-6-19">仮想インターフェイスV上で隣接ルーターNから、無限大に等しいメトリック（スプリットホライズンフラグも設定されているべきです）を持つ経路を受信したとき、その経路について：</t>
+      <t indent="2" pn="section-6-20">Vがリーフリストにあれば、Vをリーフリストから削除します。</t>
+      <t indent="2" pn="section-6-21">Vについての従属ルーターがなければ、Nを従属ルーターとして記録します。</t>
+      <t indent="0" pn="section-6-22">仮想インターフェイスV上で隣接ルーターNから、無限大以外のメトリック（かつスプリットホライズンフラグなし）を持つ経路を受信したとき、その経路について：</t>
+      <t indent="2" pn="section-6-23">NがVについての従属ルーターであれば、従属ルーターとしてのNを削除し、Vのホールドダウンタイマーを開始します。</t>
+      <t indent="0" pn="section-6-24">仮想インターフェイス（V）のタイマーが満了したとき、各経路について：</t>
+      <t indent="2" pn="section-6-25">Vについての従属ルーターがなければ、Vをリーフリストに追加します。</t>
+      <t indent="0" pn="section-6-26">仮想インターフェイスV上の隣接ルーターNに障害が発生したとき、各経路について：</t>
+      <t indent="2" pn="section-6-27">NがVについての優位ルーターであれば、優位ルーターとしてのNを削除し、Vを子リストに追加します。</t>
+      <t indent="2" pn="section-6-28">NがVについての従属ルーターであれば、従属ルーターとしてのNを削除し、Vのホールドダウンタイマーを開始します。</t>
+      <t indent="0" pn="section-6-29">転送アルゴリズムは次のとおりです。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-6-30"><![CDATA[
+IF the IP TTL is less than 2:
+THEN    CONTINUE with next datagram.
+
+find the route to the source of the IP datagram.
+
+IF no route exists:
+THEN    CONTINUE with next datagram.
+
+IF the datagram was not received on the next-hop virtual interface
+for the route:
+THEN    CONTINUE with next datagram.
+
+IF the datagram is tunneled:
+THEN    replace the datagram's source address with the first address
+        in the IP loose source route.
+        replace the datagram's destination address with the second
+        address in the IP loose source route.
+        delete the loose source route and the null option from the
+        datagram and adjust the IP header length fields to reflect
+        the deletion.
+
+If the datagram destination is group 224.0.0.0 or group 224.0.0.1:
+THEN    CONTINUE with next datagram.
+
+FOR each virtual interface V
+DO      IF V is in the child list for the source of the datagram:
+        THEN    IF V is not in the leaf list for the source
+                OR there are members of the destination group on V:
+                THEN    IF the IP TTL is greater then V's threshold:
+                        THEN    subtract 1 from the IP TTL
+                                forward the datagram out V
+]]></artwork>
+    </section>
+    <section anchor="time-values" numbered="true" removeInRFC="false" toc="include" pn="section-7">
+      <name slugifiedName="name-time-values">時間の値</name>
+      <t indent="0" pn="section-7-1">このセクションには、さまざまなレートとタイムアウト、その意味、およびその値の一覧を示します。値はすべて秒単位です。</t>
+      <t indent="0" pn="section-7-2">ルーティング環境がどれだけ動的であるかが、次のレートに影響します。レートを低くすると、ネットワーク帯域幅を浪費するという代償を払って、環境の変化により素早く適応できるようになります。</t>
+      <dl newline="true" spacing="normal" indent="8" pn="section-7-3">
+        <dt pn="section-7-3.1">FULL_UPDATE_RATE = 60</dt>
+        <dd pn="section-7-3.2">完全なルーティングテーブルを含むルーティングメッセージを送信する頻度。</dd>
+        <dt pn="section-7-3.3">TRIGGERED_UPDATE_RATE = 5</dt>
+        <dd pn="section-7-3.4">トリガーされたルーティングメッセージを送信してよい頻度。</dd>
+      </dl>
+      <t indent="0" pn="section-7-4">次のレートとタイムアウトを大きくすると、パケットが仮想インターフェイスへ不必要に転送される可能性のある時間が長くなるかもしれません。</t>
+      <dl newline="true" spacing="normal" indent="8" pn="section-7-5">
+        <dt pn="section-7-5.1">QUERY_RATE = 120</dt>
+        <dd pn="section-7-5.2">ローカルのグループメンバーシップを問い合わせる頻度。</dd>
+        <dt pn="section-7-5.3">MEMBERSHIP_TIMEOUT = 2 * QUERY_RATE + 20</dt>
+        <dd pn="section-7-5.4">ローカルのグループメンバーシップが、確認なしに有効である期間。</dd>
+        <dt pn="section-7-5.5">LEAF_TIMEOUT = 2 * FULL_UPDATE_RATE + 5</dt>
+        <dd pn="section-7-5.6">仮想インターフェイスのホールドダウンタイマーの長さ。</dd>
+      </dl>
+      <t indent="0" pn="section-7-6">次のタイムアウトを大きくすると、ルーティング環境の変化への反応が遅くなるという代償を払って、ルーティングアルゴリズムの安定性が高まります。</t>
+      <dl newline="true" spacing="normal" indent="8" pn="section-7-7">
+        <dt pn="section-7-7.1">NEIGHBOR_TIMEOUT = 4 * FULL_UPDATE_RATE</dt>
+        <dd pn="section-7-7.2">隣接ルーターが、確認なしに稼働しているとみなされる期間。これは、経路をタイムアウトさせるため、および子とリーフのフラグを設定するために重要です。</dd>
+        <dt pn="section-7-7.3">EXPIRATION_TIMEOUT = 2 * FULL_UPDATE_RATE</dt>
+        <dd pn="section-7-7.4">経路が、確認なしに有効とみなされる期間。このタイムアウトが満了すると、パケットはその経路で転送されなくなり、ルーティング更新はこの経路のメトリックを無限大とみなします。</dd>
+        <dt pn="section-7-7.5">GARBAGE_TIMEOUT = 4 * FULL_UPDATE_RATE</dt>
+        <dd pn="section-7-7.6">経路が、確認なしに存在する期間。このタイムアウトが満了すると、ルーティング更新にはこの経路についての情報が一切含まれなくなり、経路は削除されます。</dd>
+      </dl>
+    </section>
+    <section anchor="configuration-options" numbered="true" removeInRFC="false" toc="include" pn="section-8">
+      <name slugifiedName="name-configuration-options">設定オプション</name>
+      <t indent="0" pn="section-8-1">ルーターは、次の情報を設定できるようにすべきです。</t>
+      <ul spacing="normal" bare="false" empty="false" indent="5" pn="section-8-2">
+        <li pn="section-8-2.1">トンネルの記述：ローカルエンドポイント、リモートエンドポイント、メトリック、およびしきい値。しきい値が指定されていない場合は、メトリックをデフォルトのしきい値として使用すべきです。</li>
+        <li pn="section-8-2.2">物理インターフェイスの場合：メトリック、無限大、しきい値、およびサブネットワークマスク。しきい値が指定されていない場合は、メトリックをデフォルトのしきい値として使用すべきです。</li>
+      </ul>
+    </section>
+    <section anchor="conclusion" numbered="true" removeInRFC="false" toc="include" pn="section-9">
+      <name slugifiedName="name-conclusion">結論</name>
+      <t indent="0" pn="section-9-1">このメモでは、拡張可能な距離ベクトル方式のルーティングプロトコルであるDVMRPと、TRPBルーティングアルゴリズムを示しました。この文書で示した考え方の実装はすでに行われており、テスト中です。</t>
+      <t indent="0" pn="section-9-2">DVMRPで追加された機能は、RIPと比べて、より複雑な処理という代償と引き換えに柔軟性をもたらします。DVMRPには、距離ベクトルアルゴリズムであることの欠点が依然としてあります。リンクステートアルゴリズムは、DVMRPがRIPに必要なもの以上に保持しなければならない状態情報の多くを保持しているので、マルチキャストのリンクステートルーティングプロトコルを開発すべきです。</t>
+      <t indent="0" pn="section-9-3">TRPBアルゴリズムでは、不要なデータグラムが送信されてしまうことがあります。リバースパスマルチキャスティングアルゴリズム（RPM）<xref target="ref-3" format="default" sectionFormat="of" derivedContent="3"/>のほうがよいアルゴリズムかもしれません。DVMRPのNMRメッセージとNMR-cancelメッセージは、RPMをサポートするように設計されています。この話題についてはさらなる研究が必要です。</t>
+    </section>
+    <section anchor="acknowledgements" numbered="true" removeInRFC="false" toc="include" pn="section-10">
+      <name slugifiedName="name-acknowledgements">謝辞</name>
+      <t indent="0" pn="section-10-1">アイデアを提供してくれたRobb Foster、Alan Dahlbom、Ross Callon、およびIETF Host Working Groupに感謝します。</t>
+    </section>
+  </middle>
+  <back>
+    <references anchor="bibliography" pn="section-11">
+      <name slugifiedName="name-bibliography">参考文献</name>
+      <reference anchor="ref-1" quoteTitle="true" derivedAnchor="1">
+        <front>
+          <title>Routing Information Protocol</title>
+          <author fullname="C. Hedrick" initials="C." surname="Hedrick"/>
+          <date year="1988" month="June"/>
+        </front>
+        <seriesInfo name="RFC" value="1058"/>
+        <refcontent>Rutgers University</refcontent>
+      </reference>
+      <reference anchor="ref-2" quoteTitle="true" derivedAnchor="2">
+        <front>
+          <title>Host Extensions for IP Multicasting</title>
+          <author fullname="S. Deering" initials="S." surname="Deering"/>
+          <date year="1988" month="May"/>
+        </front>
+        <seriesInfo name="RFC" value="1054"/>
+        <refcontent>Stanford University</refcontent>
+      </reference>
+      <reference anchor="ref-3" quoteTitle="true" derivedAnchor="3">
+        <front>
+          <title>Multicast Routing in Internetworks and Extended LANs</title>
+          <author fullname="S. Deering" initials="S." surname="Deering"/>
+          <date year="1988" month="August"/>
+        </front>
+        <refcontent>SIGCOMM Summer 1988 Proceedings</refcontent>
+      </reference>
+      <reference anchor="ref-4" quoteTitle="true" derivedAnchor="4">
+        <front>
+          <title>A Comparison of 'Link State' and 'Distance Vector' Routing Algorithms</title>
+          <author fullname="R. Callon" initials="R." surname="Callon"/>
+          <date year="1987" month="November"/>
+        </front>
+        <refcontent>DEC</refcontent>
+      </reference>
+      <reference anchor="ref-5" quoteTitle="true" derivedAnchor="5">
+        <front>
+          <title>Internet Protocol</title>
+          <author fullname="J. Postel" initials="J." surname="Postel"/>
+          <date year="1981" month="September"/>
+        </front>
+        <seriesInfo name="RFC" value="791"/>
+        <refcontent>USC/Information Sciences Institute</refcontent>
+      </reference>
+      <reference anchor="ref-6" quoteTitle="true" derivedAnchor="6">
+        <front>
+          <title>Toward an Internet Standard Scheme for Subnetting</title>
+          <author fullname="D. Mills" initials="D." surname="Mills"/>
+          <date year="1985" month="April"/>
+        </front>
+        <seriesInfo name="RFC" value="940"/>
+        <refcontent>University of Delaware</refcontent>
+      </reference>
+    </references>
+  </back>
+</rfc>

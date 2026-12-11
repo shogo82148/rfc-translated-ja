@@ -1,0 +1,1836 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="initial-scale=1.0">
+<title>RFC 1071: インターネットチェックサムの計算（日本語訳）</title>
+<link rel="stylesheet" href="xml2rfc-ja.css">
+</head>
+<body>
+<nav id="site-nav"><a href="index.html">RFC日本語訳の一覧</a></nav><div id="external-metadata">
+<dl id="external-updates">
+<dt>ステータス:</dt>
+<dd>INFORMATIONAL</dd>
+<dt>発行日:</dt>
+<dd><time datetime="1988-09">1988年9月</time></dd>
+<dt>原文:</dt>
+<dd><a href="https://www.rfc-editor.org/rfc/rfc1071.html">RFC 1071</a></dd>
+<dt>その他の情報:</dt>
+<dd>
+<a href="https://datatracker.ietf.org/doc/rfc1071">Datatracker</a>|<a href="https://www.rfc-editor.org/info/rfc1071">Info page</a>
+</dd>
+</dl>
+<div id="updated-by">このRFCは更新されました。更新内容は<a href="rfc1141.html">RFC1141</a>です。</div>
+</div>
+<div class="row">
+<div lang="en" class="col">
+<span></span><h1 id="rfcnum-en">RFC 1071</h1>
+<h1 id="title-en">Computing the Internet Checksum</h1>
+</div>
+<div lang="ja" class="col">
+<span></span><h1 id="rfcnum-ja">RFC 1071</h1>
+<h1 id="title-ja">インターネットチェックサムの計算</h1>
+</div>
+</div>
+<section><span id="section-boilerplate.1"></span><span id="status-of-memo-en"></span><span id="status-of-memo-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-status-of-this-memo-en" lang="en">
+<span id="section-boilerplate.1-en"></span><a href="#name-status-of-this-memo-en" class="section-name selfRef">Status of This Memo</a>
+        </h2></div>
+<div lang="ja" class="col"><h2 id="name-status-of-this-memo-ja" lang="ja">
+<span id="section-boilerplate.1-ja"></span><a href="#name-status-of-this-memo-ja" class="section-name selfRef">このメモのステータス</a>
+        </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-boilerplate.1.1-en">This memo summarizes techniques and algorithms for efficiently
+computing the Internet checksum. It is not a standard, but a set of
+useful implementation techniques. Distribution of this memo is
+unlimited.</p></div>
+<div lang="ja" class="col"><p id="section-boilerplate.1.1-ja">このメモは、インターネットチェックサムを効率よく計算するための手法とアルゴリズムをまとめたものです。これは標準ではなく、有用な実装手法を集めたものです。このメモの配布は無制限です。</p></div>
+</div></section><section><span id="section-1"></span><span id="introduction-en"></span><span id="introduction-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-introduction-en" lang="en">
+<a id="section-1-en" href="#section-1-en" class="section-number selfRef">1.</a> <a href="#name-introduction-en" class="section-name selfRef">Introduction</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-introduction-ja" lang="ja">
+<a id="section-1-ja" href="#section-1-ja" class="section-number selfRef">1.</a> <a href="#name-introduction-ja" class="section-name selfRef">はじめに</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-1-1-en">This memo discusses methods for efficiently computing the Internet
+checksum that is used by the standard Internet protocols IP, UDP, and
+TCP.</p></div>
+<div lang="ja" class="col"><p id="section-1-1-ja">このメモでは、標準のインターネットプロトコルであるIP、UDP、TCPで使われるインターネットチェックサムを効率よく計算する方法について論じます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-1-2-en">An efficient checksum implementation is critical to good performance.
+As advances in implementation techniques streamline the rest of the
+protocol processing, the checksum computation becomes one of the
+limiting factors on TCP performance, for example. It is usually
+appropriate to carefully hand-craft the checksum routine, exploiting
+every machine-dependent trick possible; a fraction of a microsecond
+per TCP data byte can add up to a significant CPU time savings
+overall.</p></div>
+<div lang="ja" class="col"><p id="section-1-2-ja">チェックサムを効率よく実装することは、良好な性能を得るうえで非常に重要です。実装技術の進歩によってプロトコル処理のほかの部分が効率化されるにつれて、チェックサムの計算は、たとえばTCPの性能を制限する要因の1つになります。通常は、マシンに依存したあらゆる技巧を駆使して、チェックサムのルーチンを注意深く手作りするのが適切です。TCPのデータ1バイトあたり1マイクロ秒のほんの一部でも、全体としては大幅なCPU時間の節約になりえます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-1-3-en">In outline, the Internet checksum algorithm is very simple:</p></div>
+<div lang="ja" class="col"><p id="section-1-3-ja">概要を述べると、インターネットチェックサムのアルゴリズムは非常に単純です。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><ol style="padding-left: 2.5em" id="section-1-4-en">
+<li style='list-style-type: "(1) "' id="section-1-4.1-en">Adjacent octets to be checksummed are paired to form 16-bit
+integers, and the 1's complement sum of these 16-bit integers is
+formed.</li>
+        <li style='list-style-type: "(2) "' id="section-1-4.2-en">To generate a checksum, the checksum field itself is cleared,
+the 16-bit 1's complement sum is computed over the octets
+concerned, and the 1's complement of this sum is placed in the
+checksum field.</li>
+        <li style='list-style-type: "(3) "' id="section-1-4.3-en">To check a checksum, the 1's complement sum is computed over the
+same set of octets, including the checksum field. If the result
+is all 1 bits (-0 in 1's complement arithmetic), the check
+succeeds.</li>
+      </ol></div>
+<div lang="ja" class="col"><ol style="padding-left: 2.5em" id="section-1-4-ja">
+<li style='list-style-type: "(1) "' id="section-1-4.1-ja">チェックサムを計算する対象の隣り合ったオクテットを組にして16ビットの整数を作り、これらの16ビット整数の1の補数和を求めます。</li>
+        <li style='list-style-type: "(2) "' id="section-1-4.2-ja">チェックサムを生成するには、チェックサムフィールド自体をクリアし、対象のオクテットについて16ビットの1の補数和を計算し、この和の1の補数をチェックサムフィールドに格納します。</li>
+        <li style='list-style-type: "(3) "' id="section-1-4.3-ja">チェックサムを検査するには、チェックサムフィールドを含む同じオクテットの集合について1の補数和を計算します。結果がすべて1のビット（1の補数演算での-0）であれば、検査は成功です。</li>
+      </ol></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-1-5-en">Suppose a checksum is to be computed over the sequence of octets
+A, B, C, D, ... , Y, Z. Using the notation [a,b] for the 16-bit
+integer a*256+b, where a and b are bytes, then the 16-bit 1's
+complement sum of these bytes is given by one of the following:</p></div>
+<div lang="ja" class="col"><p id="section-1-5-ja">オクテットの並びA, B, C, D, ... , Y, Zについてチェックサムを計算するとします。aとbをバイトとして、16ビット整数a*256+bを[a,b]と表記すると、これらのバイトの16ビットの1の補数和は次のいずれかで与えられます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><div lang="" id="section-1-6-en"><pre tabindex="0" role="region" aria-label="Figure">
+[A,B] +' [C,D] +' ... +' [Y,Z]              [1]
+</pre></div></div>
+<div lang="ja" class="col"><div lang="" id="section-1-6-ja"><pre tabindex="0" role="region" aria-label="図">
+[A,B] +' [C,D] +' ... +' [Y,Z]              [1]
+</pre></div></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><div lang="" id="section-1-7-en"><pre tabindex="0" role="region" aria-label="Figure">
+[A,B] +' [C,D] +' ... +' [Z,0]              [2]
+</pre></div></div>
+<div lang="ja" class="col"><div lang="" id="section-1-7-ja"><pre tabindex="0" role="region" aria-label="図">
+[A,B] +' [C,D] +' ... +' [Z,0]              [2]
+</pre></div></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-1-8-en">where +' indicates 1's complement addition. These cases
+correspond to an even or odd count of bytes, respectively.</p></div>
+<div lang="ja" class="col"><p id="section-1-8-ja">ここで+'は1の補数加算を表します。これらの場合はそれぞれ、バイト数が偶数の場合と奇数の場合に対応します。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-1-9-en">On a 2's complement machine, the 1's complement sum must be
+computed by means of an "end around carry", i.e., any overflows
+from the most significant bits are added into the least
+significant bits. See the examples below.</p></div>
+<div lang="ja" class="col"><p id="section-1-9-ja">2の補数のマシンでは、1の補数和は「循環桁上げ（end around carry）」によって計算しなければなりません。つまり、最上位ビットからのあふれを最下位ビットに加えます。下の例を参照してください。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-1-10-en">Section 2 explores the properties of this checksum that may be
+exploited to speed its calculation. Section 3 contains some
+numerical examples of the most important implementation
+techniques. Finally, Section 4 includes examples of specific
+algorithms for a variety of common CPU types. We are grateful
+to Van Jacobson and Charley Kline for their contribution of
+algorithms to this section.</p></div>
+<div lang="ja" class="col"><p id="section-1-10-ja">セクション2では、このチェックサムの計算を高速化するのに利用できる性質を調べます。セクション3には、最も重要な実装手法の数値例をいくつか示します。最後にセクション4には、一般的なさまざまな種類のCPU向けの具体的なアルゴリズムの例を示します。このセクションにアルゴリズムを提供してくれたVan JacobsonとCharley Klineに感謝します。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-1-11-en">The properties of the Internet checksum were originally
+discussed by Bill Plummer in IEN-45, entitled "Checksum Function
+Design". Since IEN-45 has not been widely available, we include
+it as an extended appendix to this RFC.</p></div>
+<div lang="ja" class="col"><p id="section-1-11-ja">インターネットチェックサムの性質は、もともとBill PlummerによってIEN-45「Checksum Function Design」で論じられました。IEN-45はあまり広く入手できないので、このRFCに拡張付録として収録します。</p></div>
+</div></section><section><span id="section-2"></span><span id="calculating-the-checksum-en"></span><span id="calculating-the-checksum-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-calculating-the-checksum-en" lang="en">
+<a id="section-2-en" href="#section-2-en" class="section-number selfRef">2.</a> <a href="#name-calculating-the-checksum-en" class="section-name selfRef">Calculating the Checksum</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-calculating-the-checksum-ja" lang="ja">
+<a id="section-2-ja" href="#section-2-ja" class="section-number selfRef">2.</a> <a href="#name-calculating-the-checksum-ja" class="section-name selfRef">チェックサムの計算</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-2-1-en">This simple checksum has a number of wonderful mathematical
+properties that may be exploited to speed its calculation, as we
+will now discuss.</p></div>
+<div lang="ja" class="col"><p id="section-2-1-ja">この単純なチェックサムには、これから論じるように、計算を高速化するのに利用できるすばらしい数学的性質がいくつもあります。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><dl class="newline" id="section-2-2-en">
+<dt id="section-2-2.1-en">(A) Commutative and Associative</dt>
+        <dd style="margin-left: 1.5em" id="section-2-2.2-en">
+          <p id="section-2-2.2.1-en">As long as the even/odd assignment of bytes is respected, the
+sum can be done in any order, and it can be arbitrarily split
+into groups.</p>
+<p id="section-2-2.2.2-en">For example, the sum [1] could be split into:</p>
+<div lang="" id="section-2-2.2.3-en"><pre tabindex="0" role="region" aria-label="Figure">
+( [A,B] +' [C,D] +' ... +' [J,0] )
+
+       +' ( [0,K] +' ... +' [Y,Z] )               [3]
+</pre></div>
+</dd>
+        <dt id="section-2-2.3-en">(B) Byte Order Independence</dt>
+        <dd style="margin-left: 1.5em" id="section-2-2.4-en">
+          <p id="section-2-2.4.1-en">The sum of 16-bit integers can be computed in either byte order.
+Thus, if we calculate the swapped sum:</p>
+<div lang="" id="section-2-2.4.2-en"><pre tabindex="0" role="region" aria-label="Figure">
+[B,A] +' [D,C] +' ... +' [Z,Y]                   [4]
+</pre></div>
+<p id="section-2-2.4.3-en">the result is the same as [1], except the bytes are swapped in
+the sum! To see why this is so, observe that in both orders the
+carries are the same: from bit 15 to bit 0 and from bit 7 to bit
+8. In other words, consistently swapping bytes simply rotates
+the bits within the sum, but does not affect their internal
+ordering.</p>
+<p id="section-2-2.4.4-en">Therefore, the sum may be calculated in exactly the same way
+regardless of the byte order ("big-endian" or "little-endian")
+of the underlaying hardware. For example, assume a "little-
+endian" machine summing data that is stored in memory in network
+("big-endian") order. Fetching each 16-bit word will swap
+bytes, resulting in the sum [4]; however, storing the result
+back into memory will swap the sum back into network byte order.</p>
+<p id="section-2-2.4.5-en">Byte swapping may also be used explicitly to handle boundary
+alignment problems. For example, the second group in [3] can be
+calculated without concern to its odd/even origin, as:</p>
+<div lang="" id="section-2-2.4.6-en"><pre tabindex="0" role="region" aria-label="Figure">
+[K,L] +' ... +' [Z,0]
+</pre></div>
+<p id="section-2-2.4.7-en">if this sum is byte-swapped before it is added to the first
+group. See the example below.</p>
+</dd>
+        <dt id="section-2-2.5-en">(C) Parallel Summation</dt>
+        <dd style="margin-left: 1.5em" id="section-2-2.6-en">
+          <p id="section-2-2.6.1-en">On machines that have word-sizes that are multiples of 16 bits,
+it is possible to develop even more efficient implementations.
+Because addition is associative, we do not have to sum the
+integers in the order they appear in the message. Instead we
+can add them in "parallel" by exploiting the larger word size.</p>
+<p id="section-2-2.6.2-en">To compute the checksum in parallel, simply do a 1's complement
+addition of the message using the native word size of the
+machine. For example, on a 32-bit machine we can add 4 bytes at
+a time: [A,B,C,D]+'... When the sum has been computed, we "fold"
+the long sum into 16 bits by adding the 16-bit segments. Each
+16-bit addition may produce new end-around carries that must be
+added.</p>
+<p id="section-2-2.6.3-en">Furthermore, again the byte order does not matter; we could
+instead sum 32-bit words: [D,C,B,A]+'... or [B,A,D,C]+'... and
+then swap the bytes of the final 16-bit sum as necessary. See
+the examples below. Any permutation is allowed that collects
+all the even-numbered data bytes into one sum byte and the odd-
+numbered data bytes into the other sum byte.</p>
+</dd>
+      </dl></div>
+<div lang="ja" class="col"><dl class="newline" id="section-2-2-ja">
+<dt id="section-2-2.1-ja">(A)可換性と結合性</dt>
+        <dd style="margin-left: 1.5em" id="section-2-2.2-ja">
+          <p id="section-2-2.2.1-ja">バイトの偶数/奇数の割り当てを守る限り、和はどの順序で計算してもよく、また任意にグループに分割できます。</p>
+<p id="section-2-2.2.2-ja">たとえば、和[1]は次のように分割できます。</p>
+<div lang="" id="section-2-2.2.3-ja"><pre tabindex="0" role="region" aria-label="図">
+( [A,B] +' [C,D] +' ... +' [J,0] )
+
+       +' ( [0,K] +' ... +' [Y,Z] )               [3]
+</pre></div>
+</dd>
+        <dt id="section-2-2.3-ja">(B)バイトオーダーからの独立性</dt>
+        <dd style="margin-left: 1.5em" id="section-2-2.4-ja">
+          <p id="section-2-2.4.1-ja">16ビット整数の和は、どちらのバイトオーダーでも計算できます。したがって、バイトを入れ替えた次の和を計算すると、</p>
+<div lang="" id="section-2-2.4.2-ja"><pre tabindex="0" role="region" aria-label="図">
+[B,A] +' [D,C] +' ... +' [Z,Y]                   [4]
+</pre></div>
+<p id="section-2-2.4.3-ja">結果は[1]と同じになります。ただし、和のバイトは入れ替わっています！これがなぜかを理解するには、どちらの順序でも桁上がりが同じであることに注目してください。ビット15からビット0へ、そしてビット7からビット8への桁上がりです。言い換えると、一貫してバイトを入れ替えることは、単に和の中のビットを回転させるだけで、ビットの内部的な順序には影響しません。</p>
+<p id="section-2-2.4.4-ja">したがって、和は、基盤となるハードウェアのバイトオーダー（「ビッグエンディアン」か「リトルエンディアン」か）にかかわらず、まったく同じ方法で計算できます。たとえば、ネットワーク（「ビッグエンディアン」）順でメモリーに格納されたデータを合計する「リトルエンディアン」のマシンを考えます。各16ビットワードを取り出すとバイトが入れ替わり、結果として和[4]が得られます。しかし、その結果をメモリーに書き戻すと、和はネットワークバイトオーダーに戻ります。</p>
+<p id="section-2-2.4.5-ja">バイトの入れ替えは、境界の整列の問題を扱うために明示的に使うこともできます。たとえば、[3]の2番目のグループは、その起点が奇数か偶数かを気にせずに、次のように計算できます。</p>
+<div lang="" id="section-2-2.4.6-ja"><pre tabindex="0" role="region" aria-label="図">
+[K,L] +' ... +' [Z,0]
+</pre></div>
+<p id="section-2-2.4.7-ja">ただし、これは、この和のバイトを入れ替えてから1番目のグループに加える場合です。下の例を参照してください。</p>
+</dd>
+        <dt id="section-2-2.5-ja">(C)並列加算</dt>
+        <dd style="margin-left: 1.5em" id="section-2-2.6-ja">
+          <p id="section-2-2.6.1-ja">ワードサイズが16ビットの倍数であるマシンでは、さらに効率的な実装を作ることができます。加算は結合的なので、整数をメッセージ内に現れる順序で合計する必要はありません。その代わりに、より大きなワードサイズを利用して「並列に」加算できます。</p>
+<p id="section-2-2.6.2-ja">チェックサムを並列に計算するには、マシン本来のワードサイズを使ってメッセージの1の補数加算を行うだけです。たとえば、32ビットのマシンでは、[A,B,C,D]+'...のように一度に4バイトずつ加算できます。和を計算し終えたら、16ビットの区分どうしを加算して長い和を16ビットに「折りたたみ」ます。16ビットの加算のたびに新たな循環桁上げが生じることがあり、それも加えなければなりません。</p>
+<p id="section-2-2.6.3-ja">さらに、ここでもバイトオーダーは問題になりません。代わりに32ビットワードを[D,C,B,A]+'...や[B,A,D,C]+'...のように合計し、そのあとで最終的な16ビットの和のバイトを必要に応じて入れ替えてもかまいません。下の例を参照してください。偶数番目のデータバイトをすべて和の一方のバイトに集め、奇数番目のデータバイトをすべて和のもう一方のバイトに集める置換であれば、どれでも許されます。</p>
+</dd>
+      </dl></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-2-3-en">There are further coding techniques that can be exploited to speed up
+the checksum calculation.</p></div>
+<div lang="ja" class="col"><p id="section-2-3-ja">チェックサムの計算を高速化するのに利用できるコーディング手法はほかにもあります。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><dl class="newline" id="section-2-4-en">
+<dt id="section-2-4.1-en">(1) Deferred Carries</dt>
+        <dd style="margin-left: 1.5em" id="section-2-4.2-en">
+          <p id="section-2-4.2.1-en">Depending upon the machine, it may be more efficient to defer
+adding end-around carries until the main summation loop is
+finished.</p>
+<p id="section-2-4.2.2-en">One approach is to sum 16-bit words in a 32-bit accumulator, so
+the overflows build up in the high-order 16 bits. This approach
+typically avoids a carry-sensing instruction but requires twice
+as many additions as would adding 32-bit segments; which is
+faster depends upon the detailed hardware architecture.</p>
+</dd>
+        <dt id="section-2-4.3-en">(2) Unwinding Loops</dt>
+        <dd style="margin-left: 1.5em" id="section-2-4.4-en">
+          <p id="section-2-4.4.1-en">To reduce the loop overhead, it is often useful to "unwind" the
+inner sum loop, replicating a series of addition commands within
+one loop traversal. This technique often provides significant
+savings, although it may complicate the logic of the program
+considerably.</p>
+</dd>
+        <dt id="section-2-4.5-en">(3) Combine with Data Copying</dt>
+        <dd style="margin-left: 1.5em" id="section-2-4.6-en">
+          <p id="section-2-4.6.1-en">Like checksumming, copying data from one memory location to
+another involves per-byte overhead. In both cases, the
+bottleneck is essentially the memory bus, i.e., how fast the
+data can be fetched. On some machines (especially relatively
+slow and simple micro-computers), overhead can be significantly
+reduced by combining memory-to-memory copy and the checksumming,
+fetching the data only once for both.</p>
+</dd>
+        <dt id="section-2-4.7-en">(4) Incremental Update</dt>
+        <dd style="margin-left: 1.5em" id="section-2-4.8-en">
+          <p id="section-2-4.8.1-en">Finally, one can sometimes avoid recomputing the entire checksum
+when one header field is updated. The best-known example is a
+gateway changing the TTL field in the IP header, but there are
+other examples (for example, when updating a source route). In
+these cases it is possible to update the checksum without
+scanning the message or datagram.</p>
+<p id="section-2-4.8.2-en">To update the checksum, simply add the differences of the
+sixteen bit integers that have been changed. To see why this
+works, observe that every 16-bit integer has an additive inverse
+and that addition is associative. From this it follows that
+given the original value m, the new value m', and the old
+checksum C, the new checksum C' is:</p>
+<div lang="" id="section-2-4.8.3-en"><pre tabindex="0" role="region" aria-label="Figure">
+C' = C + (-m) + m' = C + (m' - m)
+</pre></div>
+</dd>
+      </dl></div>
+<div lang="ja" class="col"><dl class="newline" id="section-2-4-ja">
+<dt id="section-2-4.1-ja">(1)桁上がりの遅延</dt>
+        <dd style="margin-left: 1.5em" id="section-2-4.2-ja">
+          <p id="section-2-4.2.1-ja">マシンによっては、循環桁上げの加算を主な加算ループが終わるまで遅らせたほうが効率がよいことがあります。</p>
+<p id="section-2-4.2.2-ja">1つの方法は、16ビットワードを32ビットのアキュムレーターで合計することです。そうすると、あふれは上位16ビットにたまります。この方法では通常、桁上がりを検出する命令を使わずに済みますが、32ビットの区分を加算する場合の2倍の回数の加算が必要になります。どちらが速いかは、ハードウェアアーキテクチャーの詳細によります。</p>
+</dd>
+        <dt id="section-2-4.3-ja">(2)ループの展開</dt>
+        <dd style="margin-left: 1.5em" id="section-2-4.4-ja">
+          <p id="section-2-4.4.1-ja">ループのオーバーヘッドを減らすために、内側の加算ループを「展開」して、1回のループの周回の中で一連の加算命令を繰り返すと役立つことがよくあります。この手法は、プログラムのロジックをかなり複雑にすることがあるものの、大幅な節約になることがよくあります。</p>
+</dd>
+        <dt id="section-2-4.5-ja">(3)データのコピーとの組み合わせ</dt>
+        <dd style="margin-left: 1.5em" id="section-2-4.6-ja">
+          <p id="section-2-4.6.1-ja">チェックサムの計算と同様に、データをあるメモリー位置から別の位置にコピーするのにも、バイトあたりのオーバーヘッドがかかります。どちらの場合も、ボトルネックは本質的にメモリーバス、つまりデータをどれだけ速く取り出せるかです。一部のマシン（特に比較的低速で単純なマイクロコンピューター）では、メモリー間のコピーとチェックサムの計算を組み合わせ、両方のためにデータを一度だけ取り出すようにすることで、オーバーヘッドを大幅に減らすことができます。</p>
+</dd>
+        <dt id="section-2-4.7-ja">(4)差分更新</dt>
+        <dd style="margin-left: 1.5em" id="section-2-4.8-ja">
+          <p id="section-2-4.8.1-ja">最後に、ヘッダーフィールドが1つ更新されたときに、チェックサム全体の再計算を避けられることがあります。最もよく知られた例は、ゲートウェイがIPヘッダーのTTLフィールドを変更する場合ですが、ほかにも例があります（たとえば、ソースルートを更新する場合）。これらの場合には、メッセージやデータグラムを走査せずにチェックサムを更新できます。</p>
+<p id="section-2-4.8.2-ja">チェックサムを更新するには、変更された16ビット整数の差分を加えるだけです。これがうまくいく理由を理解するには、すべての16ビット整数には加法の逆元があり、加算は結合的であることに注目してください。このことから、元の値m、新しい値m'、古いチェックサムCが与えられたとき、新しいチェックサムC'は次のようになります。</p>
+<div lang="" id="section-2-4.8.3-ja"><pre tabindex="0" role="region" aria-label="図">
+C' = C + (-m) + m' = C + (m' - m)
+</pre></div>
+</dd>
+      </dl></div>
+</div></section><section><span id="section-3"></span><span id="numerical-examples-en"></span><span id="numerical-examples-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-numerical-examples-en" lang="en">
+<a id="section-3-en" href="#section-3-en" class="section-number selfRef">3.</a> <a href="#name-numerical-examples-en" class="section-name selfRef">Numerical Examples</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-numerical-examples-ja" lang="ja">
+<a id="section-3-ja" href="#section-3-ja" class="section-number selfRef">3.</a> <a href="#name-numerical-examples-ja" class="section-name selfRef">数値例</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3-1-en">We now present explicit examples of calculating a simple 1's
+complement sum on a 2's complement machine. The examples show the
+same sum calculated byte by bye, by 16-bits words in normal and
+swapped order, and 32 bits at a time in 3 different orders. All
+numbers are in hex.</p></div>
+<div lang="ja" class="col"><p id="section-3-1-ja">ここでは、2の補数のマシンで単純な1の補数和を計算する具体的な例を示します。これらの例では、同じ和を、1バイトずつ、通常の順序と入れ替えた順序の16ビットワードずつ、そして3通りの異なる順序で一度に32ビットずつ計算しています。数値はすべて16進数です。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><div lang="" id="section-3-2-en"><pre tabindex="0" role="region" aria-label="Figure">
+          Byte-by-byte    "Normal"  Swapped
+                            Order    Order
+
+Byte 0/1:    00   01        0001      0100
+Byte 2/3:    f2   03        f203      03f2
+Byte 4/5:    f4   f5        f4f5      f5f4
+Byte 6/7:    f6   f7        f6f7      f7f6
+            ---  ---       -----     -----
+Sum1:       2dc  1f0       2ddf0     1f2dc
+
+             dc   f0        ddf0      f2dc
+Carrys:       1    2           2         1
+             --   --        ----      ----
+Sum2:        dd   f2        ddf2      f2dd
+
+Final Swap:  dd   f2        ddf2      ddf2
+</pre></div></div>
+<div lang="ja" class="col"><div lang="" id="section-3-2-ja"><pre tabindex="0" role="region" aria-label="図">
+          Byte-by-byte    "Normal"  Swapped
+                            Order    Order
+
+Byte 0/1:    00   01        0001      0100
+Byte 2/3:    f2   03        f203      03f2
+Byte 4/5:    f4   f5        f4f5      f5f4
+Byte 6/7:    f6   f7        f6f7      f7f6
+            ---  ---       -----     -----
+Sum1:       2dc  1f0       2ddf0     1f2dc
+
+             dc   f0        ddf0      f2dc
+Carrys:       1    2           2         1
+             --   --        ----      ----
+Sum2:        dd   f2        ddf2      f2dd
+
+Final Swap:  dd   f2        ddf2      ddf2
+</pre></div></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><div lang="" id="section-3-3-en"><pre tabindex="0" role="region" aria-label="Figure">
+Byte 0/1/2/3:  0001f203     010003f2       03f20100
+Byte 4/5/6/7:  f4f5f6f7     f5f4f7f6       f7f6f5f4
+               --------     --------       --------
+Sum1:         0f4f7e8fa    0f6f4fbe8      0fbe8f6f4
+
+Carries:              0            0              0
+
+Top half:          f4f7         f6f4           fbe8
+Bottom half:       e8fa         fbe8           f6f4
+                  -----        -----          -----
+Sum2:             1ddf1        1f2dc          1f2dc
+
+                   ddf1         f2dc           f2dc
+Carrys:               1            1              1
+                   ----         ----           ----
+Sum3:              ddf2         f2dd           f2dd
+
+Final Swap:        ddf2         ddf2           ddf2
+</pre></div></div>
+<div lang="ja" class="col"><div lang="" id="section-3-3-ja"><pre tabindex="0" role="region" aria-label="図">
+Byte 0/1/2/3:  0001f203     010003f2       03f20100
+Byte 4/5/6/7:  f4f5f6f7     f5f4f7f6       f7f6f5f4
+               --------     --------       --------
+Sum1:         0f4f7e8fa    0f6f4fbe8      0fbe8f6f4
+
+Carries:              0            0              0
+
+Top half:          f4f7         f6f4           fbe8
+Bottom half:       e8fa         fbe8           f6f4
+                  -----        -----          -----
+Sum2:             1ddf1        1f2dc          1f2dc
+
+                   ddf1         f2dc           f2dc
+Carrys:               1            1              1
+                   ----         ----           ----
+Sum3:              ddf2         f2dd           f2dd
+
+Final Swap:        ddf2         ddf2           ddf2
+</pre></div></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3-4-en">Finally, here an example of breaking the sum into two groups, with
+the second group starting on a odd boundary:</p></div>
+<div lang="ja" class="col"><p id="section-3-4-ja">最後に、和を2つのグループに分け、2番目のグループが奇数の境界から始まる例を示します。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><div lang="" id="section-3-5-en"><pre tabindex="0" role="region" aria-label="Figure">
+           Byte-by-byte    Normal
+                            Order
+
+Byte 0/1:    00   01        0001
+Byte 2/ :    f2  (00)       f200
+            ---  ---       -----
+Sum1:        f2   01        f201
+
+Byte 4/5:    03   f4        03f4
+Byte 6/7:    f5   f6        f5f6
+Byte 8/:     f7  (00)       f700
+            ---  ---       -----
+Sum2:                      1f0ea
+
+Sum2:                       f0ea
+Carry:                         1
+                           -----
+Sum3:                       f0eb
+
+Sum1:                       f201
+Sum3 byte swapped:          ebf0
+                           -----
+Sum4:                      1ddf1
+
+Sum4:                       ddf1
+Carry:                         1
+                           -----
+Sum5:                       ddf2
+</pre></div></div>
+<div lang="ja" class="col"><div lang="" id="section-3-5-ja"><pre tabindex="0" role="region" aria-label="図">
+           Byte-by-byte    Normal
+                            Order
+
+Byte 0/1:    00   01        0001
+Byte 2/ :    f2  (00)       f200
+            ---  ---       -----
+Sum1:        f2   01        f201
+
+Byte 4/5:    03   f4        03f4
+Byte 6/7:    f5   f6        f5f6
+Byte 8/:     f7  (00)       f700
+            ---  ---       -----
+Sum2:                      1f0ea
+
+Sum2:                       f0ea
+Carry:                         1
+                           -----
+Sum3:                       f0eb
+
+Sum1:                       f201
+Sum3 byte swapped:          ebf0
+                           -----
+Sum4:                      1ddf1
+
+Sum4:                       ddf1
+Carry:                         1
+                           -----
+Sum5:                       ddf2
+</pre></div></div>
+</div></section><section><span id="section-4"></span><span id="implementation-examples-en"></span><span id="implementation-examples-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-implementation-examples-en" lang="en">
+<a id="section-4-en" href="#section-4-en" class="section-number selfRef">4.</a> <a href="#name-implementation-examples-en" class="section-name selfRef">Implementation Examples</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-implementation-examples-ja" lang="ja">
+<a id="section-4-ja" href="#section-4-ja" class="section-number selfRef">4.</a> <a href="#name-implementation-examples-ja" class="section-name selfRef">実装例</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4-1-en">In this section we show examples of Internet checksum implementation
+algorithms that have been found to be efficient on a variety of
+CPU's. In each case, we show the core of the algorithm, without
+including environmental code (e.g., subroutine linkages) or special-
+case code.</p></div>
+<div lang="ja" class="col"><p id="section-4-1-ja">このセクションでは、さまざまなCPUで効率的であることがわかっているインターネットチェックサムの実装アルゴリズムの例を示します。いずれの場合も、環境に関するコード（たとえば、サブルーチンの連係）や特殊な場合のためのコードは含めず、アルゴリズムの中核部分を示します。</p></div>
+</div>
+<section><span id="section-4.1"></span><span id="c-en"></span><span id="c-ja"></span><div class="row">
+<div lang="en" class="col"><h3 id="name-c-en" lang="en">
+<a id="section-4.1-en" href="#section-4.1-en" class="section-number selfRef">4.1.</a> <a href="#name-c-en" class="section-name selfRef">"C"</a>
+        </h3></div>
+<div lang="ja" class="col"><h3 id="name-c-ja" lang="ja">
+<a id="section-4.1-ja" href="#section-4.1-ja" class="section-number selfRef">4.1.</a> <a href="#name-c-ja" class="section-name selfRef">"C"</a>
+        </h3></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4.1-1-en">The following "C" code algorithm computes the checksum with an inner
+loop that sums 16-bits at a time in a 32-bit accumulator.</p></div>
+<div lang="ja" class="col"><p id="section-4.1-1-ja">次の「C」のコードのアルゴリズムは、32ビットのアキュムレーターで一度に16ビットずつ合計する内側のループでチェックサムを計算します。</p></div>
+</div>
+<div class="row">
+<div class="col">
+<div class="sourcecode lang-c" lang="en" id="section-4.1-2-en"><pre tabindex="0" role="region" aria-label="Source code">
+in 6
+    {
+        /* Compute Internet Checksum for "count" bytes
+         *         beginning at location "addr".
+         */
+    register long sum = 0;
+
+     while( count &gt; 1 )  {
+        /*  This is the inner loop */
+            sum += * (unsigned short) addr++;
+            count -= 2;
+    }
+
+        /*  Add left-over byte, if any */
+    if( count &gt; 0 )
+            sum += * (unsigned char *) addr;
+
+        /*  Fold 32-bit sum to 16 bits */
+    while (sum&gt;&gt;16)
+        sum = (sum &amp; 0xffff) + (sum &gt;&gt; 16);
+
+    checksum = ~sum;
+}
+</pre></div>
+      </div>
+<div class="col">
+<div class="sourcecode lang-c" id="section-4.1-2-ja"><pre tabindex="0" role="region" aria-label="ソースコード">
+in 6
+    {
+        /* 位置"addr"から始まる"count"バイトの
+         *         インターネットチェックサムを計算する
+         */
+    register long sum = 0;
+
+     while( count &gt; 1 )  {
+        /*  ここが内側のループ */
+            sum += * (unsigned short) addr++;
+            count -= 2;
+    }
+
+        /*  残りのバイトがあれば加える */
+    if( count &gt; 0 )
+            sum += * (unsigned char *) addr;
+
+        /*  32ビットの和を16ビットに折りたたむ */
+    while (sum&gt;&gt;16)
+        sum = (sum &amp; 0xffff) + (sum &gt;&gt; 16);
+
+    checksum = ~sum;
+}
+</pre></div>
+      </div>
+</div></section><section><span id="section-4.2"></span><span id="motorola-68020-en"></span><span id="motorola-68020-ja"></span><div class="row">
+<div lang="en" class="col"><h3 id="name-motorola-68020-en" lang="en">
+<a id="section-4.2-en" href="#section-4.2-en" class="section-number selfRef">4.2.</a> <a href="#name-motorola-68020-en" class="section-name selfRef">Motorola 68020</a>
+        </h3></div>
+<div lang="ja" class="col"><h3 id="name-motorola-68020-ja" lang="ja">
+<a id="section-4.2-ja" href="#section-4.2-ja" class="section-number selfRef">4.2.</a> <a href="#name-motorola-68020-ja" class="section-name selfRef">Motorola 68020</a>
+        </h3></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4.2-1-en">The following algorithm is given in assembler language for a Motorola
+68020 chip. This algorithm performs the sum 32 bits at a time, and
+unrolls the loop with 16 replications. For clarity, we have omitted
+the logic to add the last fullword when the length is not a multiple
+of 4. The result is left in register d0.</p></div>
+<div lang="ja" class="col"><p id="section-4.2-1-ja">次のアルゴリズムは、Motorola 68020チップ用のアセンブラー言語で書かれています。このアルゴリズムは一度に32ビットずつ合計し、ループを16回分展開しています。わかりやすくするために、長さが4の倍数でない場合に最後のフルワードを加えるロジックは省略しました。結果はレジスターd0に残ります。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4.2-2-en">With a 20MHz clock, this routine was measured at 134 usec/kB summing
+random data. This algorithm was developed by Van Jacobson.</p></div>
+<div lang="ja" class="col"><p id="section-4.2-2-ja">クロック20MHzで、このルーチンはランダムなデータを合計して134 usec/kBと測定されました。このアルゴリズムはVan Jacobsonが開発しました。</p></div>
+</div>
+<div class="row">
+<div class="col">
+<div class="sourcecode" lang="en" id="section-4.2-3-en"><pre tabindex="0" role="region" aria-label="Source code">
+    movl    d1,d2
+    lsrl    #6,d1       | count/64 = # loop traversals
+    andl    #0x3c,d2    | Then find fractions of a chunk
+    negl    d2
+    andb    #0xf,cc     | Clear X (extended carry flag)
+
+    jmp     pc@(2$-.-2:b,d2)  | Jump into loop
+
+1$:     | Begin inner loop...
+
+    movl    a0@+,d2     |  Fetch 32-bit word
+    addxl   d2,d0       |    Add word + previous carry
+    movl    a0@+,d2     |  Fetch 32-bit word
+    addxl   d2,d0       |    Add word + previous carry
+
+        | ... 14 more replications
+2$:
+    dbra    d1,1$   | (NB- dbra doesn't affect X)
+
+    movl    d0,d1   | Fold 32 bit sum to 16 bits
+    swap    d1      | (NB- swap doesn't affect X)
+    addxw   d1,d0
+    jcc     3$
+    addw    #1,d0
+3$:
+    andl    #0xffff,d0
+</pre></div>
+      </div>
+<div class="col">
+<div class="sourcecode" id="section-4.2-3-ja"><pre tabindex="0" role="region" aria-label="ソースコード">
+    movl    d1,d2
+    lsrl    #6,d1       | count/64 = ループの周回数
+    andl    #0x3c,d2    | 次にチャンクの端数を求める
+    negl    d2
+    andb    #0xf,cc     | X（拡張キャリーフラグ）をクリアする
+
+    jmp     pc@(2$-.-2:b,d2)  | ループの中へジャンプする
+
+1$:     | 内側のループの開始...
+
+    movl    a0@+,d2     |  32ビットワードを取り出す
+    addxl   d2,d0       |    ワード + 直前の桁上がりを加算する
+    movl    a0@+,d2     |  32ビットワードを取り出す
+    addxl   d2,d0       |    ワード + 直前の桁上がりを加算する
+
+        | ... さらに14回の繰り返し
+2$:
+    dbra    d1,1$   | (注意: dbraはXに影響しない)
+
+    movl    d0,d1   | 32ビットの和を16ビットに折りたたむ
+    swap    d1      | (注意: swapはXに影響しない)
+    addxw   d1,d0
+    jcc     3$
+    addw    #1,d0
+3$:
+    andl    #0xffff,d0
+</pre></div>
+      </div>
+</div></section><section><span id="section-4.3"></span><span id="cray-en"></span><span id="cray-ja"></span><div class="row">
+<div lang="en" class="col"><h3 id="name-cray-en" lang="en">
+<a id="section-4.3-en" href="#section-4.3-en" class="section-number selfRef">4.3.</a> <a href="#name-cray-en" class="section-name selfRef">Cray</a>
+        </h3></div>
+<div lang="ja" class="col"><h3 id="name-cray-ja" lang="ja">
+<a id="section-4.3-ja" href="#section-4.3-ja" class="section-number selfRef">4.3.</a> <a href="#name-cray-ja" class="section-name selfRef">Cray</a>
+        </h3></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4.3-1-en">The following example, in assembler language for a Cray CPU, was
+contributed by Charley Kline. It implements the checksum calculation
+as a vector operation, summing up to 512 bytes at a time with a basic
+summation unit of 32 bits. This example omits many details having to
+do with short blocks, for clarity.</p></div>
+<div lang="ja" class="col"><p id="section-4.3-1-ja">Cray CPU用のアセンブラー言語による次の例は、Charley Klineが提供したものです。この例は、チェックサムの計算をベクトル演算として実装し、32ビットを基本の加算単位として一度に最大512バイトを合計します。わかりやすくするために、この例では短いブロックに関する多くの詳細を省略しています。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4.3-2-en">Register A1 holds the address of a 512-byte block of memory to
+checksum. First two copies of the data are loaded into two vector
+registers. One is vector-shifted right 32 bits, while the other is
+vector-ANDed with a 32 bit mask. Then the two vectors are added
+together. Since all these operations chain, it produces one result
+per clock cycle. Then it collapses the result vector in a loop that
+adds each element to a scalar register. Finally, the end-around
+carry is performed and the result is folded to 16-bits.</p></div>
+<div lang="ja" class="col"><p id="section-4.3-2-ja">レジスターA1は、チェックサムを計算するメモリーの512バイトのブロックのアドレスを保持します。まず、データの2つのコピーを2つのベクトルレジスターにロードします。一方は右に32ビットだけベクトルシフトし、もう一方は32ビットのマスクとベクトルANDを取ります。次に、2つのベクトルを加算します。これらの演算はすべてチェインするので、1クロックサイクルごとに1つの結果が得られます。次に、各要素をスカラーレジスターに加算するループで、結果のベクトルを1つにまとめます。最後に、循環桁上げを行い、結果を16ビットに折りたたみます。</p></div>
+</div>
+<div class="row">
+<div class="col">
+<div class="sourcecode" lang="en" id="section-4.3-3-en"><pre tabindex="0" role="region" aria-label="Source code">
+      EBM
+      A0      A1
+      VL      64            use full vectors
+      S1      &lt;32           form 32-bit mask from the right.
+      A2      32
+      V1      ,A0,1            load packet into V1
+      V2      S1&amp;V1            Form right-hand 32-bits in V2.
+      V3      V1&gt;A2            Form left-hand 32-bits in V3.
+      V1      V2+V3            Add the two together.
+      A2      63            Prepare to collapse into a scalar.
+      S1      0
+      S4      &lt;16           Form 16-bit mask from the right.
+      A4      16
+CK$LOOP S2    V1,A2
+      A2      A2-1
+      A0      A2
+      S1      S1+S2
+      JAN     CK$LOOP
+      S2      S1&amp;S4           Form right-hand 16-bits in S2
+      S1      S1&gt;A4           Form left-hand 16-bits in S1
+      S1      S1+S2
+      S2      S1&amp;S4           Form right-hand 16-bits in S2
+      S1      S1&gt;A4           Form left-hand 16-bits in S1
+      S1      S1+S2
+      S1      #S1            Take one's complement
+      CMR            At this point, S1 contains the checksum.
+</pre></div>
+      </div>
+<div class="col">
+<div class="sourcecode" id="section-4.3-3-ja"><pre tabindex="0" role="region" aria-label="ソースコード">
+      EBM
+      A0      A1
+      VL      64            全長のベクトルを使う
+      S1      &lt;32           右から32ビットのマスクを作る
+      A2      32
+      V1      ,A0,1            パケットをV1にロードする
+      V2      S1&amp;V1            右側の32ビットをV2に作る
+      V3      V1&gt;A2            左側の32ビットをV3に作る
+      V1      V2+V3            2つを加算する
+      A2      63            スカラーにまとめる準備をする
+      S1      0
+      S4      &lt;16           右から16ビットのマスクを作る
+      A4      16
+CK$LOOP S2    V1,A2
+      A2      A2-1
+      A0      A2
+      S1      S1+S2
+      JAN     CK$LOOP
+      S2      S1&amp;S4           右側の16ビットをS2に作る
+      S1      S1&gt;A4           左側の16ビットをS1に作る
+      S1      S1+S2
+      S2      S1&amp;S4           右側の16ビットをS2に作る
+      S1      S1&gt;A4           左側の16ビットをS1に作る
+      S1      S1+S2
+      S1      #S1            1の補数を取る
+      CMR            この時点でS1にチェックサムが入っている
+</pre></div>
+      </div>
+</div></section><section><span id="section-4.4"></span><span id="ibm-370-en"></span><span id="ibm-370-ja"></span><div class="row">
+<div lang="en" class="col"><h3 id="name-ibm-370-en" lang="en">
+<a id="section-4.4-en" href="#section-4.4-en" class="section-number selfRef">4.4.</a> <a href="#name-ibm-370-en" class="section-name selfRef">IBM 370</a>
+        </h3></div>
+<div lang="ja" class="col"><h3 id="name-ibm-370-ja" lang="ja">
+<a id="section-4.4-ja" href="#section-4.4-ja" class="section-number selfRef">4.4.</a> <a href="#name-ibm-370-ja" class="section-name selfRef">IBM 370</a>
+        </h3></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4.4-1-en">The following example, in assembler language for an IBM 370 CPU, sums
+the data 4 bytes at a time. For clarity, we have omitted the logic
+to add the last fullword when the length is not a multiple of 4, and
+to reverse the bytes when necessary. The result is left in register
+RCARRY.</p></div>
+<div lang="ja" class="col"><p id="section-4.4-1-ja">IBM 370 CPU用のアセンブラー言語による次の例は、データを一度に4バイトずつ合計します。わかりやすくするために、長さが4の倍数でない場合に最後のフルワードを加えるロジックと、必要に応じてバイトを反転するロジックは省略しました。結果はレジスターRCARRYに残ります。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4.4-2-en">This code has been timed on an IBM 3090 CPU at 27 usec/KB when
+summing all one bits. This time is reduced to 24.3 usec/KB if the
+trouble is taken to word-align the addends (requiring special cases
+at both the beginning and the end, and byte-swapping when necessary
+to compensate for starting on an odd byte).</p></div>
+<div lang="ja" class="col"><p id="section-4.4-2-ja">このコードは、すべてのビットが1のデータを合計したとき、IBM 3090 CPUで27 usec/KBと計時されました。手間をかけて加数をワード境界にそろえれば（先頭と末尾の両方で特殊な場合の処理が必要になり、奇数バイトから始まることを補うために必要に応じてバイトの入れ替えも必要になります）、この時間は24.3 usec/KBに短縮されます。</p></div>
+</div>
+<div class="row">
+<div class="col">
+<div class="sourcecode" lang="en" id="section-4.4-3-en"><pre tabindex="0" role="region" aria-label="Source code">
+*      Registers RADDR and RCOUNT contain the address and length of
+*              the block to be checksummed.
+*
+*      (RCARRY, RSUM) must be an even/odd register pair.
+*      (RCOUNT, RMOD) must be an even/odd register pair.
+*
+CHECKSUM  SR    RSUM,RSUM       Clear working registers.
+          SR    RCARRY,RCARRY
+          LA    RONE,1          Set up constant 1.
+*
+          SRDA  RCOUNT,6        Count/64 to RCOUNT.
+          AR    RCOUNT,RONE       +1 = # times in loop.
+          SRL   RMOD,26         Size of partial chunk to RMOD.
+          AR    RADDR,R3        Adjust addr to compensate for
+          S     RADDR,=F(64)      jumping into the loop.
+          SRL   RMOD,1          (RMOD/4)*2 is halfword index.
+          LH    RMOD,DOPEVEC9(RMOD) Use magic dope-vector for offset,
+          B     LOOP(RMOD)          and jump into the loop...
+*
+*             Inner loop:
+*
+LOOP      AL    RSUM,0(,RADDR)   Add Logical fullword
+          BC    12,*+6             Branch if no carry
+          AR    RCARRY,RONE        Add 1 end-around
+          AL    RSUM,4(,RADDR)   Add Logical fullword
+          BC    12,*+6             Branch if no carry
+          AR    RCARRY,RONE        Add 1 end-around
+*
+*                    ... 14 more replications ...
+*
+          A     RADDR,=F'64'    Increment address ptr
+          BCT   RCOUNT,LOOP     Branch on Count
+ *
+ *            Add Carries into sum, and fold to 16 bits
+ *
+          ALR   RCARRY,RSUM      Add SUM and CARRY words
+          BC    12,*+6              and take care of carry
+          AR    RCARRY,RONE
+          SRDL  RCARRY,16        Fold 32-bit sum into
+          SRL   RSUM,16            16-bits
+          ALR   RCARRY,RSUM
+          C     RCARRY,=X'0000FFFF' and take care of any
+          BNH   DONE                     last carry
+          S     RCARRY,=X'0000FFFF'
+DONE      X     RCARRY,=X'0000FFFF' 1's complement
+</pre></div>
+      </div>
+<div class="col">
+<div class="sourcecode" id="section-4.4-3-ja"><pre tabindex="0" role="region" aria-label="ソースコード">
+*      レジスターRADDRとRCOUNTには、チェックサムを計算する
+*              ブロックのアドレスと長さが入っている
+*
+*      (RCARRY, RSUM)は偶数/奇数のレジスター対でなければならない
+*      (RCOUNT, RMOD)は偶数/奇数のレジスター対でなければならない
+*
+CHECKSUM  SR    RSUM,RSUM       作業用レジスターをクリアする
+          SR    RCARRY,RCARRY
+          LA    RONE,1          定数1を設定する
+*
+          SRDA  RCOUNT,6        Count/64をRCOUNTへ
+          AR    RCOUNT,RONE       +1 = ループの回数
+          SRL   RMOD,26         端数のチャンクのサイズをRMODへ
+          AR    RADDR,R3        ループの途中へのジャンプを
+          S     RADDR,=F(64)      補うようにaddrを調整する
+          SRL   RMOD,1          (RMOD/4)*2はハーフワードのインデックス
+          LH    RMOD,DOPEVEC9(RMOD) オフセットには魔法のドープベクトルを使い、
+          B     LOOP(RMOD)          ループの中へジャンプする...
+*
+*             内側のループ:
+*
+LOOP      AL    RSUM,0(,RADDR)   フルワードを論理加算する
+          BC    12,*+6             桁上がりがなければ分岐する
+          AR    RCARRY,RONE        循環桁上げの1を加える
+          AL    RSUM,4(,RADDR)   フルワードを論理加算する
+          BC    12,*+6             桁上がりがなければ分岐する
+          AR    RCARRY,RONE        循環桁上げの1を加える
+*
+*                    ... さらに14回の繰り返し ...
+*
+          A     RADDR,=F'64'    アドレスのポインターを増やす
+          BCT   RCOUNT,LOOP     カウントで分岐する
+ *
+ *            桁上がりを和に加え、16ビットに折りたたむ
+ *
+          ALR   RCARRY,RSUM      SUMとCARRYのワードを加算し
+          BC    12,*+6              桁上がりを処理する
+          AR    RCARRY,RONE
+          SRDL  RCARRY,16        32ビットの和を
+          SRL   RSUM,16            16ビットに折りたたむ
+          ALR   RCARRY,RSUM
+          C     RCARRY,=X'0000FFFF' 最後の桁上がりが
+          BNH   DONE                     あれば処理する
+          S     RCARRY,=X'0000FFFF'
+DONE      X     RCARRY,=X'0000FFFF' 1の補数
+</pre></div>
+      </div>
+</div></section></section><section><span id="section-5"></span><span id="tcp-checksum-function-design-en"></span><span id="tcp-checksum-function-design-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-tcp-checksum-function-design-en" lang="en">
+<span id="section-5-en"></span><a href="#name-tcp-checksum-function-design-en" class="section-name selfRef">TCP Checksum Function Design</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-tcp-checksum-function-design-ja" lang="ja">
+<span id="section-5-ja"></span><a href="#name-tcp-checksum-function-design-ja" class="section-name selfRef">TCPチェックサム関数の設計</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><div lang="" id="section-5-1-en"><pre tabindex="0" role="region" aria-label="Figure">
+IEN 45
+Section 2.4.4.5
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                  TCP Checksum Function Design
+
+
+
+                       William W. Plummer
+
+
+                  Bolt Beranek and Newman, Inc.
+                        50 Moulton Street
+                      Cambridge MA   02138
+
+
+                           5 June 1978
+</pre></div></div>
+<div lang="ja" class="col"><div lang="" id="section-5-1-ja"><pre tabindex="0" role="region" aria-label="図">
+IEN 45
+Section 2.4.4.5
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                  TCP Checksum Function Design
+
+
+
+                       William W. Plummer
+
+
+                  Bolt Beranek and Newman, Inc.
+                        50 Moulton Street
+                      Cambridge MA   02138
+
+
+                           5 June 1978
+</pre></div></div>
+</div>
+<section><span id="section-5.1"></span><span id="ien-introduction-en"></span><span id="ien-introduction-ja"></span><div class="row">
+<div lang="en" class="col"><h3 id="name-1-introduction-en" lang="en">
+<span id="section-5.1-en"></span><a href="#name-1-introduction-en" class="section-name selfRef">1. Introduction</a>
+        </h3></div>
+<div lang="ja" class="col"><h3 id="name-1-introduction-ja" lang="ja">
+<span id="section-5.1-ja"></span><a href="#name-1-introduction-ja" class="section-name selfRef">1.はじめに</a>
+        </h3></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.1-1-en">Checksums are included in packets in order that errors
+encountered during transmission may be detected. For Internet
+protocols such as TCP [<a href="#ref-1-en">1</a>,<a href="#ref-9-en">9</a>] this is especially important because
+packets may have to cross wireless networks such as the Packet
+Radio Network <span>[<a href="#ref-2-en">2</a>]</span> and Atlantic Satellite Network <span>[<a href="#ref-3-en">3</a>]</span> where
+packets may be corrupted. Internet protocols (e.g., those for
+real time speech transmission) can tolerate a certain level of
+transmission errors and forward error correction techniques or
+possibly no checksum at all might be better. The focus in this
+paper is on checksum functions for protocols such as TCP where
+the required reliable delivery is achieved by retransmission.</p></div>
+<div lang="ja" class="col"><p id="section-5.1-1-ja">チェックサムは、伝送中に生じた誤りを検出できるようにパケットに含められます。TCP[<a href="#ref-1-ja">1</a>,<a href="#ref-9-ja">9</a>]のようなインターネットプロトコルでは、パケットがPacket Radio Network<span>[<a href="#ref-2-ja">2</a>]</span>やAtlantic Satellite Network<span>[<a href="#ref-3-ja">3</a>]</span>のような無線ネットワークを通過しなければならないことがあり、そこではパケットが破損することがあるので、これは特に重要です。インターネットプロトコル（たとえば、リアルタイムの音声伝送のためのもの）は、ある程度の伝送誤りを許容でき、前方誤り訂正の手法や、場合によってはチェックサムをまったく使わないほうがよいこともあります。この論文では、必要とされる信頼性のある配送を再送によって実現する、TCPのようなプロトコルのためのチェックサム関数に焦点を当てます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.1-2-en">Even if the checksum appears good on a message which has been
+received, the message may still contain an undetected error. The
+probability of this is bounded by 2**(-C) where C is the number
+of checksum bits. Errors can arise from hardware (and software)
+malfunctions as well as transmission errors. Hardware induced
+errors are usually manifested in certain well known ways and it
+is desirable to account for this in the design of the checksum
+function. Ideally no error of the "common hardware failure" type
+would go undetected.</p></div>
+<div lang="ja" class="col"><p id="section-5.1-2-ja">受信したメッセージでチェックサムが正しく見えても、そのメッセージにはまだ検出されていない誤りが含まれている可能性があります。その確率は2**(-C)で抑えられます。ここでCはチェックサムのビット数です。誤りは、伝送誤りだけでなく、ハードウェア（およびソフトウェア）の誤動作からも生じます。ハードウェアに起因する誤りは通常、よく知られたいくつかの形で現れるので、チェックサム関数の設計ではこれを考慮に入れることが望まれます。理想的には、「一般的なハードウェア障害」の種類の誤りは1つも見逃されないことです。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.1-3-en">An example of a failure that the current checksum function
+handles successfully is picking up a bit in the network interface
+(or I/O buss, memory channel, etc.). This will always render the
+checksum bad. For an example of how the current function is
+inadequate, assume that a control signal stops functioning in the
+network interface and the interface stores zeros in place of the
+real data. These "all zero" messages appear to have valid
+checksums. Noise on the "There's Your Bit" line of the ARPANET
+Interface <span>[<a href="#ref-4-en">4</a>]</span> may go undetected because the extra bits input may
+cause the checksum to be perturbed (i.e., shifted) in the same
+way as the data was.</p></div>
+<div lang="ja" class="col"><p id="section-5.1-3-ja">現在のチェックサム関数がうまく扱える障害の例として、ネットワークインターフェイス（またはI/Oバス、メモリーチャネルなど）でビットを拾ってしまう場合があります。これにより、チェックサムは必ず不正になります。現在の関数が不十分である例として、ネットワークインターフェイスで制御信号が機能しなくなり、インターフェイスが実際のデータの代わりにゼロを格納する場合を考えます。これらの「すべてゼロ」のメッセージは、有効なチェックサムを持つように見えます。ARPANETインターフェイス<span>[<a href="#ref-4-ja">4</a>]</span>の「There's Your Bit」線上のノイズは、余分に入力されたビットによってチェックサムがデータと同じように乱される（つまり、シフトされる）可能性があるので、検出されないかもしれません。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.1-4-en">Although messages containing undetected errors will occasionally
+be passed to higher levels of protocol, it is likely that they
+will not make sense at that level. In the case of TCP most such
+messages will be ignored, but some could cause a connection to be
+aborted. Garbled data could be viewed as a problem for a layer
+of protocol above TCP which itself may have a checksuming scheme.</p></div>
+<div lang="ja" class="col"><p id="section-5.1-4-ja">検出されない誤りを含むメッセージがときどき上位のプロトコル層に渡されることはありますが、それらはその層では意味をなさない可能性が高いです。TCPの場合、そのようなメッセージのほとんどは無視されますが、中にはコネクションの中断を引き起こすものもありえます。壊れたデータは、それ自体がチェックサムの方式を持つかもしれない、TCPより上のプロトコル層の問題とみなすこともできます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.1-5-en">This paper is the first step in design of a new checksum function
+for TCP and some other Internet protocols. Several useful
+properties of the current function are identified. If possible
+these should be retained in any new function. A number of
+plausible checksum schemes are investigated. Of these only the
+"product code" seems to be simple enough for consideration.</p></div>
+<div lang="ja" class="col"><p id="section-5.1-5-ja">この論文は、TCPやその他のいくつかのインターネットプロトコルのための新しいチェックサム関数を設計する最初のステップです。現在の関数のいくつかの有用な性質を明らかにします。可能であれば、これらの性質は新しい関数でも保持されるべきです。もっともらしいチェックサムの方式をいくつか調べます。そのうち、検討に値するほど単純だと思われるのは「積符号（product code）」だけです。</p></div>
+</div></section><section><span id="section-5.2"></span><span id="the-current-tcp-checksum-function-en"></span><span id="the-current-tcp-checksum-function-ja"></span><div class="row">
+<div lang="en" class="col"><h3 id="name-2-the-current-tcp-checksum-function-en" lang="en">
+<span id="section-5.2-en"></span><a href="#name-2-the-current-tcp-checksum-function-en" class="section-name selfRef">2. The Current TCP Checksum Function</a>
+        </h3></div>
+<div lang="ja" class="col"><h3 id="name-2-the-current-tcp-checksum-function-ja" lang="ja">
+<span id="section-5.2-ja"></span><a href="#name-2-the-current-tcp-checksum-function-ja" class="section-name selfRef">2.現在のTCPチェックサム関数</a>
+        </h3></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.2-1-en">The current function is oriented towards sixteen-bit machines
+such as the PDP-11 but can be computed easily on other machines
+(e.g., PDP-10). A packet is thought of as a string of 16-bit
+bytes and the checksum function is the one's complement sum (add
+with end-around carry) of those bytes. It is the one's
+complement of this sum which is stored in the checksum field of
+the TCP header. Before computing the checksum value, the sender
+places a zero in the checksum field of the packet. If the
+checksum value computed by a receiver of the packet is zero, the
+packet is assumed to be valid. This is a consequence of the
+"negative" number in the checksum field exactly cancelling the
+contribution of the rest of the packet.</p></div>
+<div lang="ja" class="col"><p id="section-5.2-1-ja">現在の関数は、PDP-11のような16ビットマシン向けですが、ほかのマシン（たとえば、PDP-10）でも容易に計算できます。パケットは16ビットバイトの列とみなされ、チェックサム関数はそれらのバイトの1の補数和（循環桁上げ付きの加算）です。TCPヘッダーのチェックサムフィールドに格納されるのは、この和の1の補数です。チェックサムの値を計算する前に、送信者はパケットのチェックサムフィールドにゼロを置きます。パケットの受信者が計算したチェックサムの値がゼロであれば、そのパケットは有効であるとみなされます。これは、チェックサムフィールドの「負の」数が、パケットの残りの部分の寄与をちょうど打ち消すことによるものです。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.2-2-en">Ignoring the difficulty of actually evaluating the checksum
+function for a given packet, the way of using the checksum
+described above is quite simple, but it assumes some properties
+of the checksum operator (one's complement addition, "+" in what
+follows):</p></div>
+<div lang="ja" class="col"><p id="section-5.2-2-ja">与えられたパケットに対して実際にチェックサム関数を評価することの難しさを無視すれば、上で述べたチェックサムの使い方は非常に単純ですが、これはチェックサムの演算子（1の補数加算。以下では「+」と表します）にいくつかの性質を仮定しています。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><dl id="section-5.2-3-en">
+<dt id="section-5.2-3.1-en">(P1)</dt>
+          <dd style="margin-left: 4em" id="section-5.2-3.2-en">+ is commutative. Thus, the order in which
+the 16-bit bytes are "added" together is
+unimportant.</dd>
+          <dt id="section-5.2-3.3-en">(P2)</dt>
+          <dd style="margin-left: 4em" id="section-5.2-3.4-en">+ has at least one identity element (The
+current function has two: +0 and -0). This
+allows the sender to compute the checksum
+function by placing a zero in the packet checksum
+field before computing the value.</dd>
+          <dt id="section-5.2-3.5-en">(P3)</dt>
+          <dd style="margin-left: 4em" id="section-5.2-3.6-en">+ has an inverse. Thus, the receiver may
+evaluate the checksum function and expect a zero.</dd>
+          <dt id="section-5.2-3.7-en">(P4)</dt>
+          <dd style="margin-left: 4em" id="section-5.2-3.8-en">+ is associative, allowing the checksum field
+to be anywhere in the packet and the 16-bit bytes
+to be scanned sequentially.</dd>
+        </dl></div>
+<div lang="ja" class="col"><dl id="section-5.2-3-ja">
+<dt id="section-5.2-3.1-ja">(P1)</dt>
+          <dd style="margin-left: 4em" id="section-5.2-3.2-ja">+は可換です。したがって、16ビットバイトを「加算」する順序は重要ではありません。</dd>
+          <dt id="section-5.2-3.3-ja">(P2)</dt>
+          <dd style="margin-left: 4em" id="section-5.2-3.4-ja">+には少なくとも1つの単位元があります（現在の関数には+0と-0の2つがあります）。これにより、送信者は値を計算する前にパケットのチェックサムフィールドにゼロを置くことで、チェックサム関数を計算できます。</dd>
+          <dt id="section-5.2-3.5-ja">(P3)</dt>
+          <dd style="margin-left: 4em" id="section-5.2-3.6-ja">+には逆元があります。したがって、受信者はチェックサム関数を評価し、ゼロを期待できます。</dd>
+          <dt id="section-5.2-3.7-ja">(P4)</dt>
+          <dd style="margin-left: 4em" id="section-5.2-3.8-ja">+は結合的です。これにより、チェックサムフィールドをパケット内のどこにでも置くことができ、16ビットバイトを順に走査できます。</dd>
+        </dl></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.2-4-en">Mathematically, these properties of the binary operation "+" over
+the set of 16-bit numbers forms an Abelian group <span>[<a href="#ref-5-en">5</a>]</span>. Of course,
+there are many Abelian groups but not all would be satisfactory
+for use as checksum operators. (Another operator readily
+available in the PDP-11 instruction set that has all of these
+properties is exclusive-OR, but XOR is unsatisfactory for other
+reasons.)</p></div>
+<div lang="ja" class="col"><p id="section-5.2-4-ja">数学的には、16ビットの数の集合上の二項演算「+」のこれらの性質は、アーベル群<span>[<a href="#ref-5-ja">5</a>]</span>を成します。もちろん、アーベル群は数多くありますが、そのすべてがチェックサムの演算子として使うのに満足できるわけではありません。（PDP-11の命令セットですぐに使える別の演算子で、これらの性質をすべて備えたものに排他的論理和がありますが、XORはほかの理由で満足できません。）</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.2-5-en">Albeit imprecise, another property which must be preserved in any
+future checksum scheme is:</p></div>
+<div lang="ja" class="col"><p id="section-5.2-5-ja">厳密ではありませんが、将来のどのようなチェックサム方式でも保持されなければならないもう1つの性質は次のとおりです。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><dl id="section-5.2-6-en">
+<dt id="section-5.2-6.1-en">(P5)</dt>
+          <dd style="margin-left: 4em" id="section-5.2-6.2-en">+ is fast to compute on a variety of machines
+with limited storage requirements.</dd>
+        </dl></div>
+<div lang="ja" class="col"><dl id="section-5.2-6-ja">
+<dt id="section-5.2-6.1-ja">(P5)</dt>
+          <dd style="margin-left: 4em" id="section-5.2-6.2-ja">+は、さまざまなマシンで、限られた記憶容量で高速に計算できます。</dd>
+        </dl></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.2-7-en">The current function is quite good in this respect. On the
+PDP-11 the inner loop looks like:</p></div>
+<div lang="ja" class="col"><p id="section-5.2-7-ja">現在の関数はこの点で非常に優れています。PDP-11では、内側のループは次のようになります。</p></div>
+</div>
+<div class="row">
+<div class="col">
+<div class="sourcecode" lang="en" id="section-5.2-8-en"><pre tabindex="0" role="region" aria-label="Source code">
+LOOP:   ADD (R1)+,R0    ; Add the next 16-bit byte
+        ADC R0          ; Make carry be end-around
+        SOB R2,LOOP     ; Loop over entire packet.
+</pre></div>
+        </div>
+<div class="col">
+<div class="sourcecode" id="section-5.2-8-ja"><pre tabindex="0" role="region" aria-label="ソースコード">
+LOOP:   ADD (R1)+,R0    ; 次の16ビットバイトを加算する
+        ADC R0          ; 桁上がりを循環させる
+        SOB R2,LOOP     ; パケット全体をループする
+</pre></div>
+        </div>
+</div>
+<div class="row">
+<div lang="en" class="col"><div lang="" id="section-5.2-9-en"><pre tabindex="0" role="region" aria-label="Figure">
+( 4 memory cycles per 16-bit byte )
+</pre></div></div>
+<div lang="ja" class="col"><div lang="" id="section-5.2-9-ja"><pre tabindex="0" role="region" aria-label="図">
+( 4 memory cycles per 16-bit byte )
+</pre></div></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.2-10-en">On the PDP-10 properties P1-4 are exploited further and two
+16-bit bytes per loop are processed:</p></div>
+<div lang="ja" class="col"><p id="section-5.2-10-ja">PDP-10では、性質P1-4をさらに活用して、1回のループで2つの16ビットバイトを処理します。</p></div>
+</div>
+<div class="row">
+<div class="col">
+<div class="sourcecode" lang="en" id="section-5.2-11-en"><pre tabindex="0" role="region" aria-label="Source code">
+LOOP: ILDB THIS,PTR   ; Get 2 16-bit bytes
+      ADD SUM,THIS    ; Add into current sum
+      JUMPGE SUM,CHKSU2  ; Jump if fewer than 8 carries
+      LDB THIS,[POINT 20,SUM,19] ; Get left 16 and carries
+      ANDI SUM,177777 ; Save just low 16 here
+      ADD SUM,THIS    ; Fold in carries
+CHKSU2: SOJG COUNT,LOOP ; Loop over entire packet
+</pre></div>
+        </div>
+<div class="col">
+<div class="sourcecode" id="section-5.2-11-ja"><pre tabindex="0" role="region" aria-label="ソースコード">
+LOOP: ILDB THIS,PTR   ; 16ビットバイトを2つ取得する
+      ADD SUM,THIS    ; 現在の和に加算する
+      JUMPGE SUM,CHKSU2  ; 桁上がりが8回未満ならジャンプする
+      LDB THIS,[POINT 20,SUM,19] ; 左の16ビットと桁上がりを取得する
+      ANDI SUM,177777 ; ここでは下位16ビットだけを残す
+      ADD SUM,THIS    ; 桁上がりを折り込む
+CHKSU2: SOJG COUNT,LOOP ; パケット全体をループする
+</pre></div>
+        </div>
+</div>
+<div class="row">
+<div lang="en" class="col"><div lang="" id="section-5.2-12-en"><pre tabindex="0" role="region" aria-label="Figure">
+( 3.1 memory cycles per 16-bit byte )
+</pre></div></div>
+<div lang="ja" class="col"><div lang="" id="section-5.2-12-ja"><pre tabindex="0" role="region" aria-label="図">
+( 3.1 memory cycles per 16-bit byte )
+</pre></div></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.2-13-en">The "extra" instruction in the loops above are required to
+convert the two's complement ADD instruction(s) into a one's
+complement add by making the carries be end-around. One's
+complement arithmetic is better than two's complement because it
+is equally sensitive to errors in all bit positions. If two's
+complement addition were used, an even number of 1's could be
+dropped (or picked up) in the most significant bit channel
+without affecting the value of the checksum. It is just this
+property that makes some sort of addition preferable to a simple
+exclusive-OR which is frequently used but permits an even number
+of drops (pick ups) in any bit channel. RIM10B paper tape format
+used on PDP-10s <span>[<a href="#ref-10-en">10</a>]</span> uses two's complement add because space for
+the loader program is extremely limited.</p></div>
+<div lang="ja" class="col"><p id="section-5.2-13-ja">上のループの「余分な」命令は、桁上がりを循環させることで、2の補数のADD命令を1の補数の加算に変換するために必要です。1の補数演算は、すべてのビット位置の誤りに等しく敏感なので、2の補数より優れています。2の補数の加算を使うと、最上位ビットのチャネルで偶数個の1が落ちても（または拾われても）、チェックサムの値に影響しません。単純な排他的論理和はよく使われますが、どのビットチャネルでも偶数個の脱落（拾い込み）を許してしまいます。ある種の加算のほうが単純な排他的論理和より好ましいのは、まさにこの性質のためです。PDP-10で使われるRIM10B紙テープ形式<span>[<a href="#ref-10-ja">10</a>]</span>は、ローダープログラムのための領域が極めて限られているので、2の補数の加算を使います。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.2-14-en">Another property of the current checksum scheme is:</p></div>
+<div lang="ja" class="col"><p id="section-5.2-14-ja">現在のチェックサム方式のもう1つの性質は次のとおりです。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><dl id="section-5.2-15-en">
+<dt id="section-5.2-15.1-en">(P6)</dt>
+          <dd style="margin-left: 4em" id="section-5.2-15.2-en">Adding the checksum to a packet does not change
+the information bytes. Peterson <span>[<a href="#ref-6-en">6</a>]</span> calls this a
+"systematic" code.</dd>
+        </dl></div>
+<div lang="ja" class="col"><dl id="section-5.2-15-ja">
+<dt id="section-5.2-15.1-ja">(P6)</dt>
+          <dd style="margin-left: 4em" id="section-5.2-15.2-ja">チェックサムをパケットに加えても、情報バイトは変わりません。Peterson<span>[<a href="#ref-6-ja">6</a>]</span>はこれを「組織（systematic）」符号と呼んでいます。</dd>
+        </dl></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.2-16-en">This property allows intermediate computers such as gateway
+machines to act on fields (i.e., the Internet Destination
+Address) without having to first decode the packet. Cyclical
+Redundancy Checks used for error correction are not systematic
+either. However, most applications of CRCs tend to emphasize
+error detection rather than correction and consequently can send
+the message unchanged, with the CRC check bits being appended to
+the end. The 24-bit CRC used by ARPANET IMPs and Very Distant
+Host Interfaces <span>[<a href="#ref-4-en">4</a>]</span> and the ANSI standards for 800 and 6250 bits
+per inch magnetic tapes (described in <span>[<a href="#ref-11-en">11</a>]</span>) use this mode.</p></div>
+<div lang="ja" class="col"><p id="section-5.2-16-ja">この性質により、ゲートウェイマシンのような中間のコンピューターは、パケットを最初に復号しなくても、フィールド（つまり、インターネット宛先アドレス）に基づいて処理を行えます。誤り訂正に使われる巡回冗長検査（Cyclical Redundancy Check）も組織的ではありません。しかし、CRCのほとんどの用途は訂正よりも誤り検出を重視する傾向にあり、その結果、メッセージを変更せずに送り、CRCの検査ビットを末尾に付加することができます。ARPANETのIMPとVery Distant Host Interface<span>[<a href="#ref-4-ja">4</a>]</span>で使われる24ビットのCRCや、800および6250ビット/インチの磁気テープのANSI標準（<span>[<a href="#ref-11-ja">11</a>]</span>で説明されています）は、この方式を使っています。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.2-17-en">Note that the operation of higher level protocols are not (by
+design) affected by anything that may be done by a gateway acting
+on possibly invalid packets. It is permissible for gateways to
+validate the checksum on incoming packets, but in general
+gateways will not know how to do this if the checksum is a
+protocol-specific feature.</p></div>
+<div lang="ja" class="col"><p id="section-5.2-17-ja">上位のプロトコルの動作は、無効かもしれないパケットに対してゲートウェイが行うどのような処理の影響も（設計上）受けないことに注意してください。ゲートウェイが受信パケットのチェックサムを検証することは許されていますが、チェックサムがプロトコル固有の機能である場合、一般にゲートウェイはその方法を知りません。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.2-18-en">A final property of the current checksum scheme which is actually
+a consequence of P1 and P4 is:</p></div>
+<div lang="ja" class="col"><p id="section-5.2-18-ja">現在のチェックサム方式の最後の性質は、実際にはP1とP4の帰結であり、次のとおりです。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><dl id="section-5.2-19-en">
+<dt id="section-5.2-19.1-en">(P7)</dt>
+          <dd style="margin-left: 4em" id="section-5.2-19.2-en">The checksum may be incrementally modified.</dd>
+        </dl></div>
+<div lang="ja" class="col"><dl id="section-5.2-19-ja">
+<dt id="section-5.2-19.1-ja">(P7)</dt>
+          <dd style="margin-left: 4em" id="section-5.2-19.2-ja">チェックサムは差分的に変更できます。</dd>
+        </dl></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.2-20-en">This property permits an intermediate gateway to add information
+to a packet, for instance a timestamp, and "add" an appropriate
+change to the checksum field of the packet. Note that the
+checksum will still be end-to-end since it was not fully
+recomputed.</p></div>
+<div lang="ja" class="col"><p id="section-5.2-20-ja">この性質により、中間のゲートウェイは、パケットに情報（たとえば、タイムスタンプ）を追加し、パケットのチェックサムフィールドに適切な変更を「加える」ことができます。チェックサムは完全には再計算されていないので、依然としてエンドツーエンドであることに注意してください。</p></div>
+</div></section><section><span id="section-5.3"></span><span id="product-codes-en"></span><span id="product-codes-ja"></span><div class="row">
+<div lang="en" class="col"><h3 id="name-3-product-codes-en" lang="en">
+<span id="section-5.3-en"></span><a href="#name-3-product-codes-en" class="section-name selfRef">3. Product Codes</a>
+        </h3></div>
+<div lang="ja" class="col"><h3 id="name-3-product-codes-ja" lang="ja">
+<span id="section-5.3-ja"></span><a href="#name-3-product-codes-ja" class="section-name selfRef">3.積符号</a>
+        </h3></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.3-1-en">Certain "product codes" are potentially useful for checksuming
+purposes. The following is a brief description of product codes
+in the context of TCP. More general treatment can be found in
+Avizienis <span>[<a href="#ref-7-en">7</a>]</span> and probably other more recent works.</p></div>
+<div lang="ja" class="col"><p id="section-5.3-1-ja">ある種の「積符号（product code）」は、チェックサムの目的に役立つ可能性があります。以下は、TCPの文脈での積符号の簡単な説明です。より一般的な扱いは、Avizienis<span>[<a href="#ref-7-ja">7</a>]</span>や、おそらくほかのより新しい研究にあります。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.3-2-en">The basic concept of this coding is that the message (packet) to
+be sent is formed by transforming the original source message and
+adding some "check" bits. By reading this and applying a
+(possibly different) transformation, a receiver can reconstruct
+the original message and determine if it has been corrupted
+during transmission.</p></div>
+<div lang="ja" class="col"><p id="section-5.3-2-ja">この符号化の基本的な概念は、送信するメッセージ（パケット）を、元の送信元メッセージを変換し、いくつかの「検査」ビットを加えることで作るというものです。これを読み取って（場合によっては異なる）変換を適用することで、受信者は元のメッセージを再構成し、それが伝送中に破損したかどうかを判断できます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><div lang="" id="section-5.3-3-en"><pre tabindex="0" role="region" aria-label="Figure">
+ Mo              Ms              Mr
+
+-----           -----           -----
+| A |  code     | 7 |   decode  | A |
+| B |    ==&gt;    | 1 |     ==&gt;   | B |
+| C |           | 4 |           | C |
+-----           |...|           -----
+                | 2 | check     plus "valid" flag
+                ----- info
+
+Original        Sent            Reconstructed
+</pre></div></div>
+<div lang="ja" class="col"><div lang="" id="section-5.3-3-ja"><pre tabindex="0" role="region" aria-label="図">
+ Mo              Ms              Mr
+
+-----           -----           -----
+| A |  code     | 7 |   decode  | A |
+| B |    ==&gt;    | 1 |     ==&gt;   | B |
+| C |           | 4 |           | C |
+-----           |...|           -----
+                | 2 | check     plus "valid" flag
+                ----- info
+
+Original        Sent            Reconstructed
+</pre></div></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.3-4-en">With product codes the transformation is Ms = K * Mo . That is,
+the message sent is simply the product of the original message
+Mo and some well known constant K . To decode, the received
+Ms is divided by K which will yield Mr as the quotient and
+0 as the remainder if Mr is to be considered the same as Mo .</p></div>
+<div lang="ja" class="col"><p id="section-5.3-4-ja">積符号では、変換はMs = K * Moです。つまり、送信されるメッセージは、単に元のメッセージMoとよく知られた何らかの定数Kの積です。復号するには、受信したMsをKで割ります。MrをMoと同じものとみなせるのであれば、商としてMrが、余りとして0が得られます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.3-5-en">The first problem is selecting a "good" value for K, the "check
+factor". K must be relatively prime to the base chosen to
+express the message. (Example: Binary messages with K
+incorrectly chosen to be 8. This means that Ms looks exactly
+like Mo except that three zeros have been appended. The only
+way the message could look bad to a receiver dividing by 8 is if
+the error occurred in one of those three bits.)</p></div>
+<div lang="ja" class="col"><p id="section-5.3-5-ja">最初の問題は、「検査係数（check factor）」であるKに「良い」値を選ぶことです。Kは、メッセージを表現するために選んだ基数と互いに素でなければなりません。（例：Kを誤って8に選んだ2進のメッセージ。この場合、MsはMoの末尾に3つのゼロを付け加えただけのものになります。8で割る受信者にとってメッセージが不正に見えるのは、誤りがその3ビットのいずれかで生じた場合だけです。）</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.3-6-en">For TCP the base R will be chosen to be 2**16. That is, every
+16-bit byte (word on the PDP-11) will be considered as a digit of
+a big number and that number is the message. Thus,</p></div>
+<div lang="ja" class="col"><p id="section-5.3-6-ja">TCPでは、基数Rを2**16に選びます。つまり、すべての16ビットバイト（PDP-11ではワード）を大きな数の1桁とみなし、その数をメッセージとします。したがって、次のようになります。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><div lang="" id="section-5.3-7-en"><pre tabindex="0" role="region" aria-label="Figure">
+Mo =  SIGMA [ Bi * (R**i)]   ,   Bi is i-th byte
+     i=0 to N
+
+Ms = K * Mo
+</pre></div></div>
+<div lang="ja" class="col"><div lang="" id="section-5.3-7-ja"><pre tabindex="0" role="region" aria-label="図">
+Mo =  SIGMA [ Bi * (R**i)]   ,   Bi is i-th byte
+     i=0 to N
+
+Ms = K * Mo
+</pre></div></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.3-8-en">Corrupting a single digit of Ms will yield Ms' = Ms +or-
+C*(R**j) for some radix position j . The receiver will compute
+Ms'/K = Mo +or- C(R**j)/K. Since R and K are relatively prime,
+C*(R**j) cannot be any exact multiple of K. Therefore, the
+division will result in a non-zero remainder which indicates that
+Ms' is a corrupted version of Ms. As will be seen, a good
+choice for K is (R**b - 1), for some b which is the "check
+length" which controls the degree of detection to be had for
+burst errors which affect a string of digits (i.e., 16-bit bytes)
+in the message. In fact b will be chosen to be 1, so K will
+be 2**16 - 1 so that arithmetic operations will be simple. This
+means that all bursts of 15 or fewer bits will be detected.
+According to <span>[<a href="#ref-7-en">7</a>]</span> this choice for b results in the following
+expression for the fraction of undetected weight 2 errors:</p></div>
+<div lang="ja" class="col"><p id="section-5.3-8-ja">Msの1桁を破損させると、ある基数位置jについてMs' = Ms +or- C*(R**j)となります。受信者はMs'/K = Mo +or- C(R**j)/Kを計算します。RとKは互いに素なので、C*(R**j)がKのちょうど倍数になることはありません。したがって、割り算の結果はゼロでない余りになり、Ms'がMsの破損したものであることを示します。後でわかるように、Kの良い選択は(R**b - 1)です。ここでbは「検査長（check length）」であり、メッセージ内の桁（つまり、16ビットバイト）の並びに影響するバースト誤りをどの程度検出できるかを制御します。実際にはbを1に選ぶので、算術演算が単純になるようにKは2**16 - 1になります。これは、15ビット以下のバーストがすべて検出されることを意味します。<span>[<a href="#ref-7-ja">7</a>]</span>によると、このbの選択により、検出されない重み2の誤りの割合は次の式で表されます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><div lang="" id="section-5.3-9-en"><pre tabindex="0" role="region" aria-label="Figure">
+f =  16(k-1)/[32(16k-3) + (6/k)]  where k is the message length.
+</pre></div></div>
+<div lang="ja" class="col"><div lang="" id="section-5.3-9-ja"><pre tabindex="0" role="region" aria-label="図">
+f =  16(k-1)/[32(16k-3) + (6/k)]  where k is the message length.
+</pre></div></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.3-10-en">For large messages f approaches 3.125 per cent as k goes to
+infinity.</p></div>
+<div lang="ja" class="col"><p id="section-5.3-10-ja">大きなメッセージでは、kが無限大に近づくにつれて、fは3.125パーセントに近づきます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.3-11-en">Multiple precision multiplication and division are normally quite
+complex operations, especially on small machines which typically
+lack even single precision multiply and divide operations. The
+exception to this is exactly the case being dealt with here --
+the factor is 2**16 - 1 on machines with a word length of 16
+bits. The reason for this is due to the following identity:</p></div>
+<div lang="ja" class="col"><p id="section-5.3-11-ja">多倍長の乗算と除算は、通常、非常に複雑な演算です。特に、単精度の乗算・除算命令すら持たないことが多い小さなマシンではそうです。その例外がまさにここで扱っている場合、つまりワード長が16ビットのマシンで係数が2**16 - 1である場合です。その理由は次の恒等式によります。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><div lang="" id="section-5.3-12-en"><pre tabindex="0" role="region" aria-label="Figure">
+Q*(R**j)  =  Q, mod (R-1)     0 &lt;= Q &lt; R
+</pre></div></div>
+<div lang="ja" class="col"><div lang="" id="section-5.3-12-ja"><pre tabindex="0" role="region" aria-label="図">
+Q*(R**j)  =  Q, mod (R-1)     0 &lt;= Q &lt; R
+</pre></div></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.3-13-en">That is, any digit Q in the selected radix (0, 1, ... R-1)
+multiplied by any power of the radix will have a remainder of Q
+when divided by the radix minus 1.</p></div>
+<div lang="ja" class="col"><p id="section-5.3-13-ja">つまり、選んだ基数の任意の桁Q（0, 1, ... R-1）に基数の任意のべき乗を掛けたものは、基数から1を引いた数で割ると余りがQになります。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.3-14-en">Example: In decimal R = 10. Pick Q = 6.</p></div>
+<div lang="ja" class="col"><p id="section-5.3-14-ja">例：10進数ではR = 10です。Q = 6を選びます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><div lang="" id="section-5.3-15-en"><pre tabindex="0" role="region" aria-label="Figure">
+             6  =   0 * 9  +  6  =  6, mod 9
+            60  =   6 * 9  +  6  =  6, mod 9
+           600  =  66 * 9  +  6  =  6, mod 9   etc.
+
+More to the point, rem(31415/9) = rem((30000+1000+400+10+5)/9)
+   = (3 mod 9) + (1 mod 9) + (4 mod 9) + (1 mod 9) + (5 mod 9)
+   = (3+1+4+1+5) mod 9
+   = 14 mod 9
+   = 5
+</pre></div></div>
+<div lang="ja" class="col"><div lang="" id="section-5.3-15-ja"><pre tabindex="0" role="region" aria-label="図">
+             6  =   0 * 9  +  6  =  6, mod 9
+            60  =   6 * 9  +  6  =  6, mod 9
+           600  =  66 * 9  +  6  =  6, mod 9   etc.
+
+More to the point, rem(31415/9) = rem((30000+1000+400+10+5)/9)
+   = (3 mod 9) + (1 mod 9) + (4 mod 9) + (1 mod 9) + (5 mod 9)
+   = (3+1+4+1+5) mod 9
+   = 14 mod 9
+   = 5
+</pre></div></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.3-16-en">So, the remainder of a number divided by the radix minus one can
+be found by simply summing the digits of the number. Since the
+radix in the TCP case has been chosen to be 2**16 and the check
+factor is 2**16 - 1, a message can quickly be checked by summing
+all of the 16-bit words (on a PDP-11), with carries being
+end-around. If zero is the result, the message can be considered
+valid. Thus, checking a product coded message is exactly the
+same complexity as with the current TCP checksum!</p></div>
+<div lang="ja" class="col"><p id="section-5.3-16-ja">したがって、ある数を基数から1を引いた数で割った余りは、その数の桁を合計するだけで求められます。TCPの場合の基数は2**16に、検査係数は2**16 - 1に選ばれているので、（PDP-11上で）桁上がりを循環させながらすべての16ビットワードを合計することで、メッセージをすばやく検査できます。結果がゼロであれば、メッセージは有効とみなせます。したがって、積符号化されたメッセージの検査は、現在のTCPチェックサムとまったく同じ複雑さです！</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.3-17-en">In order to form Ms, the sender must multiply the multiple
+precision "number" Mo by 2**16 - 1. Or, Ms = (2**16)Mo - Mo.
+This is performed by shifting Mo one whole word's worth of
+precision and subtracting Mo. Since carries must propagate
+between digits, but it is only the current digit which is of
+interest, one's complement arithmetic is used.</p></div>
+<div lang="ja" class="col"><p id="section-5.3-17-ja">Msを作るには、送信者は多倍長の「数」Moに2**16 - 1を掛けなければなりません。つまり、Ms = (2**16)Mo - Moです。これは、Moを1ワード分の精度だけシフトしてMoを引くことで行います。桁上がりは桁の間で伝播しなければなりませんが、関心があるのは現在の桁だけなので、1の補数演算を使います。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><div lang="" id="section-5.3-18-en"><pre tabindex="0" role="region" aria-label="Figure">
+(2**16)Mo =  Mo0 + Mo1 + Mo2 + ... + MoX +  0
+    -  Mo =    - ( Mo0 + Mo1 + ......... + MoX)
+---------    ----------------------------------
+   Ms     =  Ms0 + Ms1 + ...             - MoX
+</pre></div></div>
+<div lang="ja" class="col"><div lang="" id="section-5.3-18-ja"><pre tabindex="0" role="region" aria-label="図">
+(2**16)Mo =  Mo0 + Mo1 + Mo2 + ... + MoX +  0
+    -  Mo =    - ( Mo0 + Mo1 + ......... + MoX)
+---------    ----------------------------------
+   Ms     =  Ms0 + Ms1 + ...             - MoX
+</pre></div></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.3-19-en">A loop which implements this function on a PDP-11 might look
+like:</p></div>
+<div lang="ja" class="col"><p id="section-5.3-19-ja">この関数を実装するPDP-11のループは、次のようになるでしょう。</p></div>
+</div>
+<div class="row">
+<div class="col">
+<div class="sourcecode" lang="en" id="section-5.3-20-en"><pre tabindex="0" role="region" aria-label="Source code">
+LOOP:   MOV -2(R2),R0   ; Next byte of (2**16)Mo
+        SBC R0          ; Propagate carries from last SUB
+        SUB (R2)+,R0    ; Subtract byte of  Mo
+        MOV R0,(R3)+    ; Store in Ms
+        SOB R1,LOOP     ; Loop over entire message
+                        ; 8 memory cycles per 16-bit byte
+</pre></div>
+        </div>
+<div class="col">
+<div class="sourcecode" id="section-5.3-20-ja"><pre tabindex="0" role="region" aria-label="ソースコード">
+LOOP:   MOV -2(R2),R0   ; (2**16)Moの次のバイト
+        SBC R0          ; 直前のSUBからの桁上がりを伝播させる
+        SUB (R2)+,R0    ; Moのバイトを減算する
+        MOV R0,(R3)+    ; Msに格納する
+        SOB R1,LOOP     ; メッセージ全体をループする
+                        ; 16ビットバイトあたり8メモリーサイクル
+</pre></div>
+        </div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.3-21-en">Note that the coding procedure is not done in-place since it is
+not systematic. In general the original copy, Mo, will have to
+be retained by the sender for retransmission purposes and
+therefore must remain readable. Thus the MOV R0,(R3)+ is
+required which accounts for 2 of the 8 memory cycles per loop.</p></div>
+<div lang="ja" class="col"><p id="section-5.3-21-ja">この符号は組織的ではないので、符号化の手順はその場では行われないことに注意してください。一般に、元のコピーMoは、再送のために送信者が保持しておかなければならず、したがって読み取り可能なままでなければなりません。そのため、MOV R0,(R3)+が必要であり、これがループあたり8メモリーサイクルのうち2サイクルを占めます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.3-22-en">The coding procedure will add exactly one 16-bit word to the
+message since Ms &lt; (2**16)Mo . This additional 16 bits will be
+at the tail of the message, but may be moved into the defined
+location in the TCP header immediately before transmission. The
+receiver will have to undo this to put Ms back into standard
+format before decoding the message.</p></div>
+<div lang="ja" class="col"><p id="section-5.3-22-ja">Ms &lt; (2**16)Moなので、符号化の手順によってメッセージにはちょうど1つの16ビットワードが加わります。この追加の16ビットはメッセージの末尾に置かれますが、送信の直前にTCPヘッダー内の定められた位置に移すことができます。受信者は、メッセージを復号する前に、これを元に戻してMsを標準の形式に戻さなければなりません。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.3-23-en">The code in the receiver for fully decoding the message may be
+inferred by observing that any word in Ms contains the
+difference between two successive words of Mo minus the carries
+from the previous word, and the low order word contains minus the
+low word of Mo. So the low order (i.e., rightmost) word of Mr is
+just the negative of the low order byte of Ms. The next word of
+Mr is the next word of Ms plus the just computed word of Mr
+plus the carry from that previous computation.</p></div>
+<div lang="ja" class="col"><p id="section-5.3-23-ja">メッセージを完全に復号するための受信者のコードは、次のことに注目すれば推測できます。Ms内のどのワードも、Moの連続する2つのワードの差から直前のワードからの桁上がりを引いたものを含んでおり、最下位のワードはMoの最下位ワードの符号を反転したものを含んでいます。したがって、Mrの最下位（つまり、最も右の）ワードは、単にMsの最下位バイトの符号を反転したものです。Mrの次のワードは、Msの次のワードに、計算したばかりのMrのワードと、その直前の計算からの桁上がりを加えたものです。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.3-24-en">A slight refinement of the procedure is required in order to
+protect against an all-zero message passing to the destination.
+This will appear to have a valid checksum because Ms'/K = 0/K
+= 0 with 0 remainder. The refinement is to make the coding be
+Ms = K*Mo + C where C is some arbitrary, well-known constant.
+Adding this constant requires a second pass over the message, but
+this will typically be very short since it can stop as soon as
+carries stop propagating. Chosing C = 1 is sufficient in most
+cases.</p></div>
+<div lang="ja" class="col"><p id="section-5.3-24-ja">すべてゼロのメッセージが宛先に渡されるのを防ぐために、手順を少し改良する必要があります。そのようなメッセージは、Ms'/K = 0/K = 0で余りが0になるので、有効なチェックサムを持つように見えます。改良は、符号化をMs = K*Mo + Cとすることです。ここでCは何らかの任意の、よく知られた定数です。この定数を加えるにはメッセージをもう一度走査する必要がありますが、桁上がりの伝播が止まりしだい終了できるので、通常は非常に短くなります。ほとんどの場合、C = 1を選べば十分です。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.3-25-en">The product code checksum must be evaluated in terms of the
+desired properties P1 - P7. It has been shown that a factor of
+two more machine cycles are consumed in computing or verifying a
+product code checksum (P5 satisfied?).</p></div>
+<div lang="ja" class="col"><p id="section-5.3-25-ja">積符号のチェックサムは、望ましい性質P1 - P7の観点から評価しなければなりません。積符号のチェックサムの計算や検証には2倍のマシンサイクルを消費することが示されています（P5は満たされるか？）。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.3-26-en">Although the code is not systematic, the checksum can be verified
+quickly without decoding the message. If the Internet
+Destination Address is located at the least significant end of
+the packet (where the product code computation begins) then it is
+possible for a gateway to decode only enough of the message to
+see this field without having to decode the entire message.
+Thus, P6 is at least partially satisfied. The algebraic
+properties P1 through P4 are not satisfied, but only a small
+amount of computation is needed to account for this -- the
+message needs to be reformatted as previously mentioned.</p></div>
+<div lang="ja" class="col"><p id="section-5.3-26-ja">この符号は組織的ではありませんが、メッセージを復号せずにチェックサムをすばやく検証できます。インターネット宛先アドレスがパケットの最下位の端（積符号の計算が始まるところ）にあれば、ゲートウェイはメッセージ全体を復号しなくても、このフィールドを見るのに十分な部分だけを復号できます。したがって、P6は少なくとも部分的には満たされます。代数的な性質P1からP4は満たされませんが、これに対処するのに必要な計算はわずかです。前述のように、メッセージの形式を整え直す必要があります。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.3-27-en">P7 is satisfied since the product code checksum can be
+incrementally updated to account for an added word, although the
+procedure is somewhat involved. Imagine that the original
+message has two halves, H1 and H2. Thus, Mo = H1*(R**j) + H2.
+The timestamp word is to be inserted between these halves to form
+a modified Mo' = H1*(R**(j+1)) + T*(R**j) + H2. Since K has
+been chosen to be R-1, the transmitted message Ms' = Mo'(R-1).
+Then,</p></div>
+<div lang="ja" class="col"><p id="section-5.3-27-ja">手順はいくぶん込み入っていますが、積符号のチェックサムは追加されたワードに対応するよう差分更新できるので、P7は満たされます。元のメッセージに2つの半分H1とH2があるとします。したがって、Mo = H1*(R**j) + H2です。タイムスタンプのワードをこれらの半分の間に挿入して、変更後のMo' = H1*(R**(j+1)) + T*(R**j) + H2を作ります。KはR-1に選ばれているので、送信されるメッセージはMs' = Mo'(R-1)です。すると、次のようになります。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><div lang="" id="section-5.3-28-en"><pre tabindex="0" role="region" aria-label="Figure">
+Ms' =  Ms*R + T(R-1)(R**j) + P2((R-1)**2)
+
+    =  Ms*R + T*(R**(j+1))  + T*(R**j) + P2*(R**2) - 2*P2*R - P2
+</pre></div></div>
+<div lang="ja" class="col"><div lang="" id="section-5.3-28-ja"><pre tabindex="0" role="region" aria-label="図">
+Ms' =  Ms*R + T(R-1)(R**j) + P2((R-1)**2)
+
+    =  Ms*R + T*(R**(j+1))  + T*(R**j) + P2*(R**2) - 2*P2*R - P2
+</pre></div></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.3-29-en">Recalling that R is 2**16, the word size on the PDP-11,
+multiplying by R means copying down one word in memory. So,
+the first term of Ms' is simply the unmodified message copied
+down one word. The next term is the new data T added into the
+Ms' being formed beginning at the (j+1)th word. The addition is
+fairly easy here since after adding in T all that is left is
+propagating the carry, and that can stop as soon as no carry is
+produced. The other terms can be handle similarly.</p></div>
+<div lang="ja" class="col"><p id="section-5.3-29-ja">RはPDP-11のワードサイズである2**16であることを思い出すと、Rを掛けることは、メモリー内で1ワード下にコピーすることを意味します。したがって、Ms'の最初の項は、単に変更されていないメッセージを1ワード下にコピーしたものです。次の項は、新しいデータTを、作成中のMs'の(j+1)番目のワードから加えたものです。Tを加えたあとは桁上がりを伝播させるだけであり、それも桁上がりが生じなくなりしだい止められるので、ここでの加算はかなり簡単です。ほかの項も同様に扱えます。</p></div>
+</div></section><section><span id="section-5.4"></span><span id="more-complicated-codes-en"></span><span id="more-complicated-codes-ja"></span><div class="row">
+<div lang="en" class="col"><h3 id="name-4-more-complicated-codes-en" lang="en">
+<span id="section-5.4-en"></span><a href="#name-4-more-complicated-codes-en" class="section-name selfRef">4. More Complicated Codes</a>
+        </h3></div>
+<div lang="ja" class="col"><h3 id="name-4-more-complicated-codes-ja" lang="ja">
+<span id="section-5.4-ja"></span><a href="#name-4-more-complicated-codes-ja" class="section-name selfRef">4.より複雑な符号</a>
+        </h3></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.4-1-en">There exists a wealth of theory on error detecting and correcting
+codes. Peterson <span>[<a href="#ref-6-en">6</a>]</span> is an excellent reference. Most of these
+"CRC" schemes are designed to be implemented using a shift
+register with a feedback network composed of exclusive-ORs.
+Simulating such a logic circuit with a program would be too slow
+to be useful unless some programming trick is discovered.</p></div>
+<div lang="ja" class="col"><p id="section-5.4-1-ja">誤り検出・訂正符号については豊富な理論があります。Peterson<span>[<a href="#ref-6-ja">6</a>]</span>は優れた参考文献です。これらの「CRC」方式のほとんどは、排他的論理和で構成されたフィードバックネットワークを持つシフトレジスターを使って実装するように設計されています。そのような論理回路をプログラムでシミュレートするのは、何らかのプログラミング上の技巧が見つからない限り、遅すぎて役に立ちません。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.4-2-en">One such trick has been proposed by Kirstein <span>[<a href="#ref-8-en">8</a>]</span>. Basically, a
+few bits (four or eight) of the current shift register state are
+combined with bits from the input stream (from Mo) and the result
+is used as an index to a table which yields the new shift
+register state and, if the code is not systematic, bits for the
+output stream (Ms). A trial coding of an especially "good" CRC
+function using four-bit bytes showed showed this technique to be
+about four times as slow as the current checksum function. This
+was true for both the PDP-10 and PDP-11 machines. Of the
+desirable properties listed above, CRC schemes satisfy only P3
+(It has an inverse.), and P6 (It is systematic.). Placement of
+the checksum field in the packet is critical and the CRC cannot
+be incrementally modified.</p></div>
+<div lang="ja" class="col"><p id="section-5.4-2-ja">そのような技巧の1つがKirstein<span>[<a href="#ref-8-ja">8</a>]</span>によって提案されています。基本的には、現在のシフトレジスターの状態の数ビット（4ビットまたは8ビット）を入力ストリーム（Moから）のビットと組み合わせ、その結果を表へのインデックスとして使います。この表から、新しいシフトレジスターの状態と、符号が組織的でない場合には出力ストリーム（Ms）のビットが得られます。4ビットのバイトを使って特に「良い」CRC関数を試験的に符号化したところ、この手法は現在のチェックサム関数の約4倍遅いことがわかりました。これはPDP-10とPDP-11の両方のマシンで当てはまりました。上に挙げた望ましい性質のうち、CRC方式が満たすのはP3（逆元を持つ）とP6（組織的である）だけです。パケット内でのチェックサムフィールドの配置が重要であり、CRCは差分的に変更できません。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.4-3-en">Although the bulk of coding theory deals with binary codes, most
+of the theory works if the alphabet contains q symbols, where
+q is a power of a prime number. For instance q taken as 2**16
+should make a great deal of the theory useful on a word-by-word
+basis.</p></div>
+<div lang="ja" class="col"><p id="section-5.4-3-ja">符号理論の大部分は2進符号を扱っていますが、qが素数のべき乗であれば、アルファベットがq個の記号を含む場合でも理論の大部分は成り立ちます。たとえば、qを2**16とすれば、理論の多くをワード単位で役立てられるはずです。</p></div>
+</div></section><section><span id="section-5.5"></span><span id="outboard-processing-en"></span><span id="outboard-processing-ja"></span><div class="row">
+<div lang="en" class="col"><h3 id="name-5-outboard-processing-en" lang="en">
+<span id="section-5.5-en"></span><a href="#name-5-outboard-processing-en" class="section-name selfRef">5. Outboard Processing</a>
+        </h3></div>
+<div lang="ja" class="col"><h3 id="name-5-outboard-processing-ja" lang="ja">
+<span id="section-5.5-ja"></span><a href="#name-5-outboard-processing-ja" class="section-name selfRef">5.外付け処理</a>
+        </h3></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.5-1-en">When a function such as computing an involved checksum requires
+extensive processing, one solution is to put that processing into
+an outboard processor. In this way "encode message" and "decode
+message" become single instructions which do not tax the main
+host processor. The Digital Equipment Corporation VAX/780
+computer is equipped with special hardware for generating and
+checking CRCs <span>[<a href="#ref-13-en">13</a>]</span>. In general this is not a very good solution
+since such a processor must be constructed for every different
+host machine which uses TCP messages.</p></div>
+<div lang="ja" class="col"><p id="section-5.5-1-ja">込み入ったチェックサムの計算のような機能が大量の処理を必要とする場合、1つの解決策は、その処理を外付けプロセッサーに移すことです。こうすれば、「メッセージの符号化」と「メッセージの復号」は、メインのホストプロセッサーに負担をかけない単一の命令になります。Digital Equipment CorporationのVAX/780コンピューターは、CRCを生成・検査するための特別なハードウェアを備えています<span>[<a href="#ref-13-ja">13</a>]</span>。一般に、これはあまり良い解決策ではありません。TCPメッセージを使う異なるホストマシンごとに、そのようなプロセッサーを作らなければならないからです。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.5-2-en">It is conceivable that the gateway functions for a large host may
+be performed entirely in an "Internet Frontend Machine". This
+machine would be responsible for forwarding packets received
+either from the network(s) or from the Internet protocol modules
+in the connected host, and for reassembling Internet fragments
+into segments and passing these to the host. Another capability
+of this machine would be to check the checksum so that the
+segments given to the host are known to be valid at the time they
+leave the frontend. Since computer cycles are assumed to be both
+inexpensive and available in the frontend, this seems reasonable.</p></div>
+<div lang="ja" class="col"><p id="section-5.5-2-ja">大きなホストのゲートウェイ機能を、すべて「インターネットフロントエンドマシン（Internet Frontend Machine）」で実行することも考えられます。このマシンは、ネットワークから、または接続されたホスト内のインターネットプロトコルモジュールから受信したパケットを転送し、インターネットフラグメントをセグメントに再組み立てしてホストに渡す役割を担います。このマシンのもう1つの機能は、ホストに渡されるセグメントがフロントエンドを出る時点で有効であるとわかるように、チェックサムを検査することです。フロントエンドではコンピューターのサイクルは安価でかつ利用可能であると想定されるので、これは妥当に思えます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.5-3-en">The problem with attempting to validate checksums in the frontend
+is that it destroys the end-to-end character of the checksum. If
+anything, this is the most powerful feature of the TCP checksum!
+There is a way to make the host-to-frontend link be covered by
+the end-to-end checksum. A separate, small protocol must be
+developed to cover this link. After having validated an incoming
+packet from the network, the frontend would pass it to the host
+saying "here is an Internet segment for you. Call it #123". The
+host would save this segment, and send a copy back to the
+frontend saying, "Here is what you gave me as #123. Is it OK?".
+The frontend would then do a word-by-word comparison with the
+first transmission, and tell the host either "Here is #123
+again", or "You did indeed receive #123 properly. Release it to
+the appropriate module for further processing."</p></div>
+<div lang="ja" class="col"><p id="section-5.5-3-ja">フロントエンドでチェックサムを検証しようとすることの問題は、チェックサムのエンドツーエンドの性質を損なうことです。どちらかと言えば、これこそがTCPチェックサムの最も強力な特徴です！ホストとフロントエンドの間のリンクをエンドツーエンドのチェックサムで保護する方法があります。このリンクを保護するための、独立した小さなプロトコルを開発しなければなりません。ネットワークから受信したパケットを検証したあと、フロントエンドは「あなた宛てのインターネットセグメントです。#123と呼んでください」と言ってそれをホストに渡します。ホストはこのセグメントを保存し、「#123としてもらったのはこれです。これで正しいですか？」と言ってコピーをフロントエンドに送り返します。次にフロントエンドは、最初の送信とワード単位で比較し、ホストに「もう一度#123を送ります」または「確かに#123を正しく受け取りました。さらに処理するために適切なモジュールに渡してください」と伝えます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.5-4-en">The headers on the messages crossing the host-frontend link would
+most likely be covered by a fairly strong checksum so that
+information like which function is being performed and the
+message reference numbers are reliable. These headers would be
+quite short, maybe only sixteen bits, so the checksum could be
+quite strong. The bulk of the message would not be checksumed of
+course.</p></div>
+<div lang="ja" class="col"><p id="section-5.5-4-ja">ホストとフロントエンドの間のリンクを通るメッセージのヘッダーは、どの機能が実行されているかやメッセージの参照番号などの情報が信頼できるように、おそらくかなり強力なチェックサムで保護されるでしょう。これらのヘッダーは非常に短く、おそらく16ビットだけなので、チェックサムをかなり強力にできます。もちろん、メッセージの大部分はチェックサムで保護されません。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.5-5-en">The reason this scheme reduces the computing burden on the host
+is that all that is required in order to validate the message
+using the end-to-end checksum is to send it back to the frontend
+machine. In the case of the PDP-10, this requires only 0.5
+memory cycles per 16-bit byte of Internet message, and only a few
+processor cycles to setup the required transfers.</p></div>
+<div lang="ja" class="col"><p id="section-5.5-5-ja">この方式でホストの計算負荷が減る理由は、エンドツーエンドのチェックサムを使ってメッセージを検証するために必要なことが、メッセージをフロントエンドマシンに送り返すことだけだからです。PDP-10の場合、これに必要なのは、インターネットメッセージの16ビットバイトあたりわずか0.5メモリーサイクルと、必要な転送を設定するための少数のプロセッサーサイクルだけです。</p></div>
+</div></section><section><span id="section-5.6"></span><span id="conclusions-en"></span><span id="conclusions-ja"></span><div class="row">
+<div lang="en" class="col"><h3 id="name-6-conclusions-en" lang="en">
+<span id="section-5.6-en"></span><a href="#name-6-conclusions-en" class="section-name selfRef">6. Conclusions</a>
+        </h3></div>
+<div lang="ja" class="col"><h3 id="name-6-conclusions-ja" lang="ja">
+<span id="section-5.6-ja"></span><a href="#name-6-conclusions-ja" class="section-name selfRef">6.結論</a>
+        </h3></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.6-1-en">There is an ordering of checksum functions: first and simplest is
+none at all which provides no error detection or correction.
+Second, is sending a constant which is checked by the receiver.
+This also is extremely weak. Third, the exclusive-OR of the data
+may be sent. XOR takes the minimal amount of computer time to
+generate and check, but is not a good checksum. A two's
+complement sum of the data is somewhat better and takes no more
+computer time to compute. Fifth, is the one's complement sum
+which is what is currently used by TCP. It is slightly more
+expensive in terms of computer time. The next step is a product
+code. The product code is strongly related to one's complement
+sum, takes still more computer time to use, provides a bit more
+protection against common hardware failures, but has some
+objectionable properties. Next is a genuine CRC polynomial code,
+used for checking purposes only. This is very expensive for a
+program to implement. Finally, a full CRC error correcting and
+detecting scheme may be used.</p></div>
+<div lang="ja" class="col"><p id="section-5.6-1-ja">チェックサム関数には序列があります。1番目の最も単純なものはチェックサムをまったく使わないことで、誤りの検出も訂正もできません。2番目は、受信者が検査する定数を送ることです。これも極めて弱いものです。3番目に、データの排他的論理和を送ることもできます。XORは生成と検査にかかるコンピューター時間が最小ですが、良いチェックサムではありません。データの2の補数和はいくぶん良く、計算にかかるコンピューター時間も増えません。5番目は1の補数和で、現在TCPで使われているものです。これはコンピューター時間の点でわずかにコストが高くなります。次の段階は積符号です。積符号は1の補数和と強く関連しており、使うにはさらに多くのコンピューター時間がかかり、一般的なハードウェア障害に対してやや強い保護を提供しますが、好ましくない性質もいくつかあります。その次は、検査目的にだけ使う本物のCRC多項式符号です。これはプログラムで実装するには非常にコストがかかります。最後に、完全なCRCの誤り訂正・検出方式を使うこともできます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.6-2-en">For TCP and Internet applications the product code scheme is
+viable. It suffers mainly in that messages must be (at least
+partially) decoded by intermediate gateways in order that they
+can be forwarded. Should product codes not be chosen as an
+improved checksum, some slight modification to the existing
+scheme might be possible. For instance the "add and rotate"
+function used for paper tape by the PDP-6/10 group at the
+Artificial Intelligence Laboratory at M.I.T. Project MAC <span>[<a href="#ref-12-en">12</a>]</span>
+could be useful if it can be proved that it is better than the
+current scheme and that it can be computed efficiently on a
+variety of machines.</p></div>
+<div lang="ja" class="col"><p id="section-5.6-2-ja">TCPとインターネットのアプリケーションには、積符号の方式は実行可能です。主な欠点は、メッセージを転送できるようにするために、中間のゲートウェイがメッセージを（少なくとも部分的に）復号しなければならないことです。改良されたチェックサムとして積符号が選ばれない場合は、既存の方式に多少の変更を加えることも可能かもしれません。たとえば、M.I.T. Project MACの人工知能研究所のPDP-6/10グループが紙テープに使った「加算と回転（add and rotate）」関数<span>[<a href="#ref-12-ja">12</a>]</span>は、それが現在の方式より優れていること、そしてさまざまなマシンで効率よく計算できることが証明できれば、役に立つかもしれません。</p></div>
+</div></section><div class="row">
+<div lang="en" class="col"><section id="references-en"><h3 id="name-references-en" lang="en">
+<span id="section-5.7-en"></span><a href="#name-references-en" class="section-name selfRef">References</a>
+        </h3>
+<dl class="references">
+<dt id="ref-1-en">[1]</dt>
+<dd class="break">
+<span class="refAuthor">Cerf, V.G.</span> and <span class="refAuthor">R. E. Kahn</span>, <span></span><span class="refTitle">"A Protocol for Packet Network Communications"</span>, <span class="refContent">IEEE Transactions on Communications, vol. COM-22, No. 5</span>, <time datetime="1974-05" class="refDate">May 1974</time>
+</dd>
+<dt id="ref-2-en">[2]</dt>
+<dd class="break">
+<span class="refAuthor">Kahn, R. E.</span>, <span></span><span class="refTitle">"The Organization of Computer Resources into a Packet Radio Network"</span>, <span class="refContent">IEEE Transactions on Communications, vol. COM-25, no. 1, pp. 169-178</span>, <time datetime="1977-01" class="refDate">January 1977</time>
+</dd>
+<dt id="ref-3-en">[3]</dt>
+<dd class="break">
+<span class="refAuthor">Jacobs, Irwin, et al.</span>, <span></span><span class="refTitle">"CPODA - A Demand Assignment Protocol for SatNet"</span>, <span class="refContent">Fifth Data Communications Symposium, September 27-9, 1977, Snowbird, Utah</span>, <time datetime="1977-09" class="refDate">September 1977</time>
+</dd>
+<dt id="ref-4-en">[4]</dt>
+<dd class="break">
+<span class="refAuthor">Bolt Beranek and Newman, Inc.</span>, <span></span><span class="refTitle">"Specifications for the Interconnection of a Host and an IMP"</span>, <span class="refContent">Report 1822, January 1976 edition</span>, <time datetime="1976-01" class="refDate">January 1976</time>
+</dd>
+<dt id="ref-5-en">[5]</dt>
+<dd class="break">
+<span class="refAuthor">Dean, R. A.</span>, <span></span><span class="refTitle">"Elements of Abstract Algebra"</span>, <span class="refContent">John Wyley and Sons, Inc.</span>, <time datetime="1966" class="refDate">1966</time>
+</dd>
+<dt id="ref-6-en">[6]</dt>
+<dd class="break">
+<span class="refAuthor">Peterson, W. W.</span>, <span></span><span class="refTitle">"Error Correcting Codes"</span>, <span class="refContent">M.I.T. Press Cambridge MA, 4th edition</span>, <time datetime="1968" class="refDate">1968</time>
+</dd>
+<dt id="ref-7-en">[7]</dt>
+<dd class="break">
+<span class="refAuthor">Avizienis, A.</span>, <span></span><span class="refTitle">"A Study of the Effectiveness of Fault-Detecting Codes for Binary Arithmetic"</span>, <span class="refContent">Jet Propulsion Laboratory Technical Report No. 32-711, September 1, 1965</span>, <time datetime="1965-09" class="refDate">September 1965</time>
+</dd>
+<dt id="ref-8-en">[8]</dt>
+<dd class="break">
+<span class="refAuthor">Kirstein, P.</span>, <span></span><span class="refTitle">private communication</span>, </dd>
+<dt id="ref-9-en">[9]</dt>
+<dd class="break">
+<span class="refAuthor">Cerf, V. G.</span> and <span class="refAuthor">J. B. Postel</span>, <span></span><span class="refTitle">"Specification of Internetwork Transmission Control Program Version 3"</span>, <span class="refContent">University of Southern California Information Sciences Institute</span>, <time datetime="1978-01" class="refDate">January 1978</time>
+</dd>
+<dt id="ref-10-en">[10]</dt>
+<dd class="break">
+<span class="refAuthor">Digital Equipment Corporation</span>, <span></span><span class="refTitle">"PDP-10 Reference Handbook"</span>, <span class="refContent">pp. 114-5</span>, <time datetime="1970" class="refDate">1970</time>
+</dd>
+<dt id="ref-11-en">[11]</dt>
+<dd class="break">
+<span class="refAuthor">Swanson, R.</span>, <span></span><span class="refTitle">"Understanding Cyclic Redundancy Codes"</span>, <span class="refContent">Computer Design, pp. 93-99</span>, <time datetime="1975-11" class="refDate">November 1975</time>
+</dd>
+<dt id="ref-12-en">[12]</dt>
+<dd class="break">
+<span class="refAuthor">Clements, R. C.</span>, <span></span><span class="refTitle">private communication</span>, </dd>
+<dt id="ref-13-en">[13]</dt>
+<dd class="break">
+<span class="refAuthor">Conklin, P. F.</span> and <span class="refAuthor">D. P. Rodgers</span>, <span></span><span class="refTitle">"Advanced Minicomputer Designed by Team Evaluation of Hardware/Software Tradeoffs"</span>, <span class="refContent">Computer Design, pp. 136-7</span>, <time datetime="1978-04" class="refDate">April 1978</time>
+</dd>
+</dl></section></div>
+<div lang="ja" class="col"><section id="references-ja"><h3 id="name-references-ja" lang="ja">
+<span id="section-5.7-ja"></span><a href="#name-references-ja" class="section-name selfRef">参考文献</a>
+        </h3>
+<dl class="references">
+<dt id="ref-1-ja">[1]</dt>
+<dd class="break">
+<span class="refAuthor">Cerf, V.G.</span> and <span class="refAuthor">R. E. Kahn</span>, <span></span><span class="refTitle">"A Protocol for Packet Network Communications"</span>, <span class="refContent">IEEE Transactions on Communications, vol. COM-22, No. 5</span>, <time datetime="1974-05" class="refDate">May 1974</time>
+</dd>
+<dt id="ref-2-ja">[2]</dt>
+<dd class="break">
+<span class="refAuthor">Kahn, R. E.</span>, <span></span><span class="refTitle">"The Organization of Computer Resources into a Packet Radio Network"</span>, <span class="refContent">IEEE Transactions on Communications, vol. COM-25, no. 1, pp. 169-178</span>, <time datetime="1977-01" class="refDate">January 1977</time>
+</dd>
+<dt id="ref-3-ja">[3]</dt>
+<dd class="break">
+<span class="refAuthor">Jacobs, Irwin, et al.</span>, <span></span><span class="refTitle">"CPODA - A Demand Assignment Protocol for SatNet"</span>, <span class="refContent">Fifth Data Communications Symposium, September 27-9, 1977, Snowbird, Utah</span>, <time datetime="1977-09" class="refDate">September 1977</time>
+</dd>
+<dt id="ref-4-ja">[4]</dt>
+<dd class="break">
+<span class="refAuthor">Bolt Beranek and Newman, Inc.</span>, <span></span><span class="refTitle">"Specifications for the Interconnection of a Host and an IMP"</span>, <span class="refContent">Report 1822, January 1976 edition</span>, <time datetime="1976-01" class="refDate">January 1976</time>
+</dd>
+<dt id="ref-5-ja">[5]</dt>
+<dd class="break">
+<span class="refAuthor">Dean, R. A.</span>, <span></span><span class="refTitle">"Elements of Abstract Algebra"</span>, <span class="refContent">John Wyley and Sons, Inc.</span>, <time datetime="1966" class="refDate">1966</time>
+</dd>
+<dt id="ref-6-ja">[6]</dt>
+<dd class="break">
+<span class="refAuthor">Peterson, W. W.</span>, <span></span><span class="refTitle">"Error Correcting Codes"</span>, <span class="refContent">M.I.T. Press Cambridge MA, 4th edition</span>, <time datetime="1968" class="refDate">1968</time>
+</dd>
+<dt id="ref-7-ja">[7]</dt>
+<dd class="break">
+<span class="refAuthor">Avizienis, A.</span>, <span></span><span class="refTitle">"A Study of the Effectiveness of Fault-Detecting Codes for Binary Arithmetic"</span>, <span class="refContent">Jet Propulsion Laboratory Technical Report No. 32-711, September 1, 1965</span>, <time datetime="1965-09" class="refDate">September 1965</time>
+</dd>
+<dt id="ref-8-ja">[8]</dt>
+<dd class="break">
+<span class="refAuthor">Kirstein, P.</span>, <span></span><span class="refTitle">private communication</span>, </dd>
+<dt id="ref-9-ja">[9]</dt>
+<dd class="break">
+<span class="refAuthor">Cerf, V. G.</span> and <span class="refAuthor">J. B. Postel</span>, <span></span><span class="refTitle">"Specification of Internetwork Transmission Control Program Version 3"</span>, <span class="refContent">University of Southern California Information Sciences Institute</span>, <time datetime="1978-01" class="refDate">January 1978</time>
+</dd>
+<dt id="ref-10-ja">[10]</dt>
+<dd class="break">
+<span class="refAuthor">Digital Equipment Corporation</span>, <span></span><span class="refTitle">"PDP-10 Reference Handbook"</span>, <span class="refContent">pp. 114-5</span>, <time datetime="1970" class="refDate">1970</time>
+</dd>
+<dt id="ref-11-ja">[11]</dt>
+<dd class="break">
+<span class="refAuthor">Swanson, R.</span>, <span></span><span class="refTitle">"Understanding Cyclic Redundancy Codes"</span>, <span class="refContent">Computer Design, pp. 93-99</span>, <time datetime="1975-11" class="refDate">November 1975</time>
+</dd>
+<dt id="ref-12-ja">[12]</dt>
+<dd class="break">
+<span class="refAuthor">Clements, R. C.</span>, <span></span><span class="refTitle">private communication</span>, </dd>
+<dt id="ref-13-ja">[13]</dt>
+<dd class="break">
+<span class="refAuthor">Conklin, P. F.</span> and <span class="refAuthor">D. P. Rodgers</span>, <span></span><span class="refTitle">"Advanced Minicomputer Designed by Team Evaluation of Hardware/Software Tradeoffs"</span>, <span class="refContent">Computer Design, pp. 136-7</span>, <time datetime="1978-04" class="refDate">April 1978</time>
+</dd>
+</dl></section></div>
+</div></section>
+</body>
+</html>

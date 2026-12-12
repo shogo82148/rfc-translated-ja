@@ -1,0 +1,863 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" number="1094" symRefs="true" tocDepth="3" tocInclude="true" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc1094" rel="alternate"/>
+  <front>
+    <title>NFS：ネットワークファイルシステムプロトコル仕様</title>
+    <seriesInfo name="RFC" value="1094" stream="IETF"/>
+    <author>
+      <organization showOnFrontPage="true">Sun Microsystems, Inc.</organization>
+      <address/>
+    </author>
+    <date year="1989" month="March"/>
+    <abstract pn="section-abstract">
+    </abstract>
+    <boilerplate>
+      <section anchor="status-of-memo" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.1">
+        <name slugifiedName="name-status-of-this-memo">このメモのステータス</name>
+        <t indent="0" pn="section-boilerplate.1.1">このRFCは、Sun Microsystems, Inc.やその他の組織が使用しているプロトコルについて記述するものです。このプロトコルの新しいバージョンが開発中ですが、現在のプロトコルの説明と、設計上の問題のいくつかについての議論は、ほかの人々にとっても有益かもしれません。このメモの配布は無制限です。</t>
+      </section>
+    </boilerplate>
+  </front>
+  <middle>
+    <section anchor="introduction" numbered="true" removeInRFC="false" toc="include" pn="section-1">
+      <name slugifiedName="name-introduction">はじめに</name>
+      <t indent="0" pn="section-1-1">SunのNetwork Filesystem（NFS）プロトコルは、ネットワークを越えて共有ファイルへの透過的なリモートアクセスを提供します。NFSプロトコルは、異なるマシン、オペレーティングシステム、ネットワークアーキテクチャー、トランスポートプロトコルの間で移植可能であるように設計されています。この移植性は、外部データ表現（XDR）の上に構築されたリモートプロシージャーコール（RPC）のプリミティブを使用することによって実現されています。パーソナルコンピューターからスーパーコンピューターまで、さまざまなマシン向けの実装がすでに存在します。</t>
+      <t indent="0" pn="section-1-2">補助的なマウントプロトコルによって、サーバーは限られたクライアントの集合にリモートアクセスの特権を与えることができます。マウントプロトコルは、たとえばリモートのディレクトリーツリーをローカルのファイルシステムに接続できるようにする、オペレーティングシステム固有の機能を実行します。</t>
+      <section anchor="remote-procedure-call" numbered="true" removeInRFC="false" toc="include" pn="section-1.1">
+        <name slugifiedName="name-remote-procedure-call">リモートプロシージャーコール</name>
+        <t indent="0" pn="section-1.1-1">Sunのリモートプロシージャーコールの仕様は、リモートサービスへのプロシージャー指向のインターフェイスを提供します。各サーバーは、プロシージャーの集合である「プログラム」を提供します。NFSはそのようなプログラムの1つです。ホストアドレス、プログラム番号、プロシージャー番号の組み合わせによって、1つのリモートプロシージャーが特定されます。NFSの目標の1つは、下位層に特定のレベルの信頼性を要求しないことでした。そうすれば、NFSを多くの下位のトランスポートプロトコル上で、あるいは別のリモートプロシージャーコールの実装上でさえ使用できる可能性があるからです。議論を簡単にするため、この文書の残りの部分では、NFSがRFC 1057「RPC: Remote Procedure Call Protocol Specification」で説明されているSun RPCの上に実装されていると仮定します。</t>
+      </section>
+      <section anchor="external-data-representation" numbered="true" removeInRFC="false" toc="include" pn="section-1.2">
+        <name slugifiedName="name-external-data-representation">外部データ表現</name>
+        <t indent="0" pn="section-1.2-1">外部データ表現（XDR）標準は、ネットワーク上で一連のデータ型を表現する共通の方法を提供します。NFSプロトコル仕様は、RPCのデータ記述言語を使用して記述されています。詳しくは、RFC 1014「XDR: External Data Representation Standard」を参照してください。サーバーとクライアントの「スタブ」を生成する自動化されたRPC/XDRコンパイラーが存在しますが、NFSはそれらの使用を必須とはしません。同等の機能を提供するソフトウェアであれば何でも使用でき、エンコーディングがまったく同じであれば、ほかのNFS実装と相互運用できます。</t>
+      </section>
+      <section anchor="stateless-servers" numbered="true" removeInRFC="false" toc="include" pn="section-1.3">
+        <name slugifiedName="name-stateless-servers">ステートレスサーバー</name>
+        <t indent="0" pn="section-1.3-1">NFSプロトコルは、できる限りステートレスであるように意図されていました。つまり、サーバーは、正しく機能するために、どのクライアントについてもプロトコルの状態情報を保持する必要がないようにすべきです。障害が発生した場合、ステートレスサーバーはステートフルサーバーよりも明らかに有利です。ステートレスサーバーでは、クライアントはサーバーが応答するまでリクエストを再試行するだけで済みます。サーバーがクラッシュしたことや、ネットワークが一時的にダウンしたことを知る必要さえありません。一方、ステートフルサーバーのクライアントは、サーバーの障害を検出してサーバーが復帰したときにサーバーの状態を再構築するか、クライアントの操作を失敗させる必要があります。</t>
+        <t indent="0" pn="section-1.3-2">これは重要な問題には聞こえないかもしれませんが、プロトコルに思いがけない形で影響を与えます。私たちは、凝ったクラッシュ回復を必要としない非常に単純なサーバーを書けるようにするためなら、プロトコルが少し余分に複雑になっても価値があると考えています。TCPのようないわゆる「信頼性のある」トランスポートプロトコルを使用する場合でも、クライアントは、コネクションがタイムアウトしたときにコネクションを再オープンすることでサービスの中断に対処できなければならないことに注意してください。したがって、ステートレスなプロトコルは、実際には実装を単純にするかもしれません。</t>
+        <t indent="0" pn="section-1.3-3">その一方で、NFSは、ファイルやディレクトリーのような本質的に状態を持つオブジェクトを扱います。内容を損なわずに保持しないファイルに何の価値があるでしょうか。目標は、プロトコル自体に余分な状態を導入しないことでした。ファイルロックやレコードロック、リモート実行のような本質的にステートフルな操作は、別のサービスとして実装されており、この文書では説明しません。</t>
+        <t indent="0" pn="section-1.3-4">回復を単純にするための基本的な方法は、操作をできる限り「冪等」にすること（つまり、繰り返し実行できる可能性があるようにすること）でした。このバージョンのプロトコルの一部の操作は、この目標を達成していません。幸い、ほとんどの操作（ReadやWriteなど）は冪等です。また、サーバーの障害のほとんどは、操作と操作の間に発生し、操作の受信から応答までの間には発生しません。最後に、実際のサーバー障害はまれかもしれませんが、複雑なネットワークでは、任意のネットワーク、ルーター、ブリッジの障害がサーバーの障害と区別できない場合があります。</t>
+      </section>
+    </section>
+    <section anchor="nfs-protocol-definition" numbered="true" removeInRFC="false" toc="include" pn="section-2">
+      <name slugifiedName="name-nfs-protocol-definition">NFSプロトコルの定義</name>
+      <t indent="0" pn="section-2-1">サーバーは時とともに変化し、サーバーが使用するプロトコルも変化することがあります。RPCは、各RPCリクエストにバージョン番号を付けます。このRFCは、NFSプロトコルのバージョン2を記述します。バージョン2でさえ、いくつかの廃止されたプロシージャーとパラメーターがあり、それらは以降のバージョンで削除される予定です。NFSプロトコルのバージョン3のRFCは現在準備中です。</t>
+      <section anchor="file-system-model" numbered="true" removeInRFC="false" toc="include" pn="section-2.1">
+        <name slugifiedName="name-file-system-model">ファイルシステムモデル</name>
+        <t indent="0" pn="section-2.1-1">NFSは、最下層を除くすべての階層がディレクトリーである、階層型のファイルシステムを前提とします。ディレクトリー内の各エントリー（ファイル、ディレクトリー、デバイスなど）は文字列の名前を持ちます。オペレーティングシステムによって、ツリーの深さや使用される名前に制限があったり、名前に含まれるすべての「コンポーネント」（ディレクトリー名とファイル名）を連結した「パス名」を表すのに異なる構文を使用したりすることがあります。「ファイルシステム」は、指定された「ルート」を持つ、単一のサーバー上（通常は単一のディスクまたは物理パーティション上）のツリーです。オペレーティングシステムの中には、すべてのファイルシステムを単一のツリーのように見せる「マウント」操作を提供するものもあれば、ファイルシステムの「フォレスト」を維持するものもあります。ファイルは、解釈されないバイトの構造化されていないストリームです。NFSのバージョン3では、もう少し一般的なファイルシステムモデルを使用します。</t>
+        <t indent="0" pn="section-2.1-2">NFSは、パス名のコンポーネントを一度に1つずつ検索します。なぜパス名全体を受け取ってディレクトリーをたどり、終わったらファイルハンドルを返すようにしないのかは、明らかではないかもしれません。そうしないのには、いくつかのもっともな理由があります。第1に、パス名にはディレクトリーのコンポーネントの間に区切り文字が必要であり、オペレーティングシステムによって使用する区切り文字が異なります。ネットワーク標準のパス名表現を定義することもできますが、そうするとすべてのパス名を両端で解析して変換しなければならなくなります。その他の問題については、セクション3「NFSの実装上の問題」で論じます。</t>
+        <t indent="0" pn="section-2.1-3">ファイルとディレクトリーは多くの点で似たオブジェクトですが、ディレクトリーとファイルの読み取りには異なるプロシージャーを使用します。これにより、ディレクトリーを表現するためのネットワーク標準の形式が提供されます。上記と同じ論法で、1回の呼び出しでディレクトリーエントリーを1つだけ返すプロシージャーを正当化することもできたでしょう。問題は効率です。ディレクトリーには多くのエントリーが含まれることがあり、各エントリーを返すためにリモート呼び出しを行うのでは遅すぎます。</t>
+      </section>
+      <section anchor="server-procedures" numbered="true" removeInRFC="false" toc="include" pn="section-2.2">
+        <name slugifiedName="name-server-procedures">サーバープロシージャー</name>
+        <t indent="0" pn="section-2.2-1">プロトコルの定義は、RPC言語（プログラム、バージョン、プロシージャーの宣言で拡張したXDR言語）を使って引数と結果を定義したプロシージャーの集合として与えます。各プロシージャーの機能の簡単な説明で、実装に十分な情報が得られるはずです。セクション2.3では、基本データ型をより詳しく説明します。</t>
+        <t indent="0" pn="section-2.2-2">NFSプロトコルのプロシージャーはすべて同期的であると想定されています。プロシージャーがクライアントに戻ったとき、クライアントは、操作が完了し、リクエストに関連するデータがすべて安定ストレージ上にあると想定できます。たとえば、クライアントのWRITEリクエストによって、サーバーはデータブロック、ファイルシステムの情報ブロック（間接ブロックなど）、ファイルの属性情報（サイズと変更時刻）を更新することがあります。WRITEがクライアントに戻ったとき、クライアントは、サーバーがクラッシュした場合でも書き込みが安全であると想定でき、書き込んだデータを破棄できます。これは、サーバーのステートレス性の非常に重要な部分です。もしサーバーがリモートリクエストのデータのフラッシュを遅らせると、クライアントは、サーバーがクラッシュした場合に再送できるように、それらのリクエストを保存しておかなければならなくなります。</t>
+        <sourcecode type="xdr" markers="false" pn="section-2.2-3"><![CDATA[
+/*
+ * リモートファイルサービスのルーチン
+ */
+program NFS_PROGRAM {
+        version NFS_VERSION {
+                void
+                NFSPROC_NULL(void)              = 0;
+
+                attrstat
+                NFSPROC_GETATTR(fhandle)        = 1;
+
+                attrstat
+                NFSPROC_SETATTR(sattrargs)      = 2;
+
+                void
+                NFSPROC_ROOT(void)              = 3;
+
+                diropres
+                NFSPROC_LOOKUP(diropargs)       = 4;
+
+                readlinkres
+                NFSPROC_READLINK(fhandle)       = 5;
+
+                readres
+                NFSPROC_READ(readargs)          = 6;
+
+                void
+                NFSPROC_WRITECACHE(void)        = 7;
+
+                attrstat
+                NFSPROC_WRITE(writeargs)        = 8;
+
+                diropres
+                NFSPROC_CREATE(createargs)      = 9;
+
+                stat
+                NFSPROC_REMOVE(diropargs)       = 10;
+
+                stat
+                NFSPROC_RENAME(renameargs)      = 11;
+
+                stat
+                NFSPROC_LINK(linkargs)          = 12;
+
+                stat
+                NFSPROC_SYMLINK(symlinkargs)    = 13;
+
+                diropres
+                NFSPROC_MKDIR(createargs)       = 14;
+
+                stat
+                NFSPROC_RMDIR(diropargs)        = 15;
+
+                readdirres
+                NFSPROC_READDIR(readdirargs)    = 16;
+
+                statfsres
+                NFSPROC_STATFS(fhandle)         = 17;
+        } = 2;
+} = 100003;
+]]></sourcecode>
+        <section anchor="do-nothing" numbered="true" removeInRFC="false" toc="include" pn="section-2.2.1">
+          <name slugifiedName="name-do-nothing">何もしない</name>
+          <sourcecode type="xdr" markers="false" pn="section-2.2.1-1"><![CDATA[
+void
+NFSPROC_NULL(void) = 0;
+]]></sourcecode>
+          <t indent="0" pn="section-2.2.1-2">このプロシージャーは何の処理も行いません。サーバーの応答のテストや時間の計測ができるように、すべてのRPCサービスで利用できるようになっています。</t>
+        </section>
+        <section anchor="get-file-attributes" numbered="true" removeInRFC="false" toc="include" pn="section-2.2.2">
+          <name slugifiedName="name-get-file-attributes">ファイル属性の取得</name>
+          <sourcecode type="xdr" markers="false" pn="section-2.2.2-1"><![CDATA[
+attrstat
+NFSPROC_GETATTR (fhandle) = 1;
+]]></sourcecode>
+          <t indent="0" pn="section-2.2.2-2">応答のstatusがNFS_OKであれば、応答のattributesには、入力のfhandleで指定されたファイルの属性が含まれます。</t>
+        </section>
+        <section anchor="set-file-attributes" numbered="true" removeInRFC="false" toc="include" pn="section-2.2.3">
+          <name slugifiedName="name-set-file-attributes">ファイル属性の設定</name>
+          <sourcecode type="xdr" markers="false" pn="section-2.2.3-1"><![CDATA[
+struct sattrargs {
+        fhandle file;
+        sattr attributes;
+};
+
+attrstat
+NFSPROC_SETATTR (sattrargs) = 2;
+]]></sourcecode>
+          <t indent="0" pn="section-2.2.3-2">引数「attributes」には、-1か、「file」の属性の新しい値のいずれかであるフィールドが含まれます。応答のstatusがNFS_OKであれば、応答のattributesには「SETATTR」操作が完了した後のファイルの属性が入っています。</t>
+          <t indent="0" pn="section-2.2.3-3">注：「attributes」の未使用のフィールドを示すために-1を使用することは、プロトコルの次のバージョンで変更されます。</t>
+        </section>
+        <section anchor="get-filesystem-root" numbered="true" removeInRFC="false" toc="include" pn="section-2.2.4">
+          <name slugifiedName="name-get-filesystem-root">ファイルシステムのルートの取得</name>
+          <sourcecode type="xdr" markers="false" pn="section-2.2.4-1"><![CDATA[
+void
+NFSPROC_ROOT(void) = 3;
+]]></sourcecode>
+          <t indent="0" pn="section-2.2.4-2">廃止されています。ファイルシステムのルートのファイルハンドルを見つけるには、クライアントとサーバーの間でパス名をやり取りする必要があるため、このプロシージャーはもはや使用されていません。これを正しく行うには、パス名のネットワーク標準の表現を定義しなければならないでしょう。その代わりに、ルートのファイルハンドルを検索する機能は、MNTPROC_MNTプロシージャーが担います（詳細については、付録A「マウントプロトコルの定義」を参照してください）。</t>
+        </section>
+        <section anchor="look-up-file-name" numbered="true" removeInRFC="false" toc="include" pn="section-2.2.5">
+          <name slugifiedName="name-look-up-file-name">ファイル名の検索</name>
+          <sourcecode type="xdr" markers="false" pn="section-2.2.5-1"><![CDATA[
+diropres
+NFSPROC_LOOKUP(diropargs) = 4;
+]]></sourcecode>
+          <t indent="0" pn="section-2.2.5-2">応答の「status」がNFS_OKであれば、応答の「file」と応答の「attributes」は、引数の「dir」で指定されたディレクトリー内のファイル「name」のファイルハンドルと属性です。</t>
+        </section>
+        <section anchor="read-from-symbolic-link" numbered="true" removeInRFC="false" toc="include" pn="section-2.2.6">
+          <name slugifiedName="name-read-from-symbolic-link">シンボリックリンクからの読み取り</name>
+          <sourcecode type="xdr" markers="false" pn="section-2.2.6-1"><![CDATA[
+union readlinkres switch (stat status) {
+case NFS_OK:
+    path data;
+default:
+    void;
+};
+
+readlinkres
+NFSPROC_READLINK(fhandle) = 5;
+]]></sourcecode>
+          <t indent="0" pn="section-2.2.6-2">「status」の値がNFS_OKであれば、応答の「data」は、引数のfhandleが参照するファイルによって与えられるシンボリックリンク内のデータです。</t>
+          <t indent="0" pn="section-2.2.6-3">注：NFSは常にクライアント上でパス名を解析するため、異なるパス名の構文が使用されている場合、シンボリックリンク内のパス名は、別のクライアント上やサーバー上では異なる意味を持つ（あるいは意味を持たない）かもしれません。</t>
+        </section>
+        <section anchor="read-from-file" numbered="true" removeInRFC="false" toc="include" pn="section-2.2.7">
+          <name slugifiedName="name-read-from-file">ファイルからの読み取り</name>
+          <sourcecode type="xdr" markers="false" pn="section-2.2.7-1"><![CDATA[
+struct readargs {
+        fhandle file;
+        unsigned offset;
+        unsigned count;
+        unsigned totalcount;
+};
+
+union readres switch (stat status) {
+case NFS_OK:
+        fattr attributes;
+        nfsdata data;
+default:
+        void;
+};
+
+readres
+NFSPROC_READ(readargs) = 6;
+]]></sourcecode>
+          <t indent="0" pn="section-2.2.7-2">「file」で指定されたファイルの先頭から「offset」バイトの位置から始めて、最大「count」バイトの「data」を返します。ファイルの最初のバイトはオフセット0にあります。読み取りが行われた後のファイルの属性が「attributes」で返されます。</t>
+          <t indent="0" pn="section-2.2.7-3">注：引数「totalcount」は使用されておらず、プロトコルの次の改訂で削除されます。</t>
+        </section>
+        <section anchor="write-to-cache" numbered="true" removeInRFC="false" toc="include" pn="section-2.2.8">
+          <name slugifiedName="name-write-to-cache">キャッシュへの書き込み</name>
+          <sourcecode type="xdr" markers="false" pn="section-2.2.8-1"><![CDATA[
+void
+NFSPROC_WRITECACHE(void) = 7;
+]]></sourcecode>
+          <t indent="0" pn="section-2.2.8-2">プロトコルの次の改訂で使用される予定です。</t>
+        </section>
+        <section anchor="write-to-file" numbered="true" removeInRFC="false" toc="include" pn="section-2.2.9">
+          <name slugifiedName="name-write-to-file">ファイルへの書き込み</name>
+          <sourcecode type="xdr" markers="false" pn="section-2.2.9-1"><![CDATA[
+struct writeargs {
+        fhandle file;
+        unsigned beginoffset;
+        unsigned offset;
+        unsigned totalcount;
+        nfsdata data;
+};
+
+attrstat
+NFSPROC_WRITE(writeargs) = 8;
+]]></sourcecode>
+          <t indent="0" pn="section-2.2.9-2">「file」の先頭から「offset」バイトの位置から始めて「data」を書き込みます。ファイルの最初のバイトはオフセット0にあります。応答の「status」がNFS_OKであれば、応答の「attributes」には書き込みが完了した後のファイルの属性が含まれます。書き込み操作はアトミックです。この「WRITE」のデータが、別のクライアントの「WRITE」のデータと混ざることはありません。</t>
+          <t indent="0" pn="section-2.2.9-3">注：引数「beginoffset」と「totalcount」は無視され、プロトコルの次の改訂で削除されます。</t>
+        </section>
+        <section anchor="create-file" numbered="true" removeInRFC="false" toc="include" pn="section-2.2.10">
+          <name slugifiedName="name-create-file">ファイルの作成</name>
+          <sourcecode type="xdr" markers="false" pn="section-2.2.10-1"><![CDATA[
+struct createargs {
+        diropargs where;
+        sattr attributes;
+};
+
+diropres
+NFSPROC_CREATE(createargs) = 9;
+]]></sourcecode>
+          <t indent="0" pn="section-2.2.10-2">「dir」で指定されたディレクトリーにファイル「name」が作成されます。新しいファイルの初期属性は「attributes」で与えられます。応答の「status」がNFS_OKであれば、ファイルが作成されたことを示し、応答の「file」と応答の「attributes」はそのファイルのファイルハンドルと属性です。応答の「status」がそれ以外であれば、操作が失敗し、ファイルは作成されなかったことを意味します。</t>
+          <t indent="0" pn="section-2.2.10-3">注：このルーチンは、「ファイルがまだ存在しない場合にのみファイルを作成する」ことを意味する排他的作成フラグを渡すべきです。</t>
+        </section>
+        <section anchor="remove-file" numbered="true" removeInRFC="false" toc="include" pn="section-2.2.11">
+          <name slugifiedName="name-remove-file">ファイルの削除</name>
+          <sourcecode type="xdr" markers="false" pn="section-2.2.11-1"><![CDATA[
+stat
+NFSPROC_REMOVE(diropargs) = 10;
+]]></sourcecode>
+          <t indent="0" pn="section-2.2.11-2">「dir」で指定されたディレクトリーからファイル「name」が削除されます。応答がNFS_OKであれば、ディレクトリーエントリーが削除されたことを意味します。</t>
+          <t indent="0" pn="section-2.2.11-3">注：冪等でない可能性のある操作です。</t>
+        </section>
+        <section anchor="rename-file" numbered="true" removeInRFC="false" toc="include" pn="section-2.2.12">
+          <name slugifiedName="name-rename-file">ファイル名の変更</name>
+          <sourcecode type="xdr" markers="false" pn="section-2.2.12-1"><![CDATA[
+struct renameargs {
+        diropargs from;
+        diropargs to;
+};
+
+stat
+NFSPROC_RENAME(renameargs) = 11;
+]]></sourcecode>
+          <t indent="0" pn="section-2.2.12-2">「from.dir」で指定されたディレクトリー内の既存のファイル「from.name」の名前が、「to.dir」で指定されたディレクトリー内の「to.name」に変更されます。応答がNFS_OKであれば、ファイルの名前が変更されています。RENAME操作はサーバー上でアトミックであり、途中で中断されることはありません。</t>
+          <t indent="0" pn="section-2.2.12-3">注：冪等でない可能性のある操作です。</t>
+        </section>
+        <section anchor="create-link-to-file" numbered="true" removeInRFC="false" toc="include" pn="section-2.2.13">
+          <name slugifiedName="name-create-link-to-file">ファイルへのリンクの作成</name>
+          <t indent="0" pn="section-2.2.13-1">プロシージャー12、バージョン2。</t>
+          <sourcecode type="xdr" markers="false" pn="section-2.2.13-2"><![CDATA[
+struct linkargs {
+        fhandle from;
+        diropargs to;
+};
+
+stat
+NFSPROC_LINK(linkargs) = 12;
+]]></sourcecode>
+          <t indent="0" pn="section-2.2.13-3">「to.dir」で指定されたディレクトリーに、「from」で指定された既存のファイルへのハードリンクであるファイル「to.name」を作成します。戻り値がNFS_OKであれば、リンクが作成されています。それ以外の戻り値はエラーを示し、リンクは作成されていません。</t>
+          <t indent="0" pn="section-2.2.13-4">ハードリンクは、リンクされたファイルのどちらかへの変更が両方のファイルに反映されるという性質を持つべきです。ファイルへのハードリンクが作成されたとき、そのファイルの属性の「nlink」の値は、リンク前の値より1大きくなるべきです。</t>
+          <t indent="0" pn="section-2.2.13-5">注：冪等でない可能性のある操作です。</t>
+        </section>
+        <section anchor="create-symbolic-link" numbered="true" removeInRFC="false" toc="include" pn="section-2.2.14">
+          <name slugifiedName="name-create-symbolic-link">シンボリックリンクの作成</name>
+          <sourcecode type="xdr" markers="false" pn="section-2.2.14-1"><![CDATA[
+struct symlinkargs {
+        diropargs from;
+        path to;
+        sattr attributes;
+};
+
+stat
+NFSPROC_SYMLINK(symlinkargs) = 13;
+]]></sourcecode>
+          <t indent="0" pn="section-2.2.14-2">「from.dir」で指定されたディレクトリーに、ftypeがNFLNKであるファイル「from.name」を作成します。新しいファイルはパス名「to」を含み、「attributes」で与えられる初期属性を持ちます。戻り値がNFS_OKであれば、リンクが作成されています。それ以外の戻り値はエラーを示し、リンクは作成されていません。</t>
+          <t indent="0" pn="section-2.2.14-3">シンボリックリンクは、別のファイルへのポインターです。「to」で与えられた名前はサーバーによって解釈されず、新しく作成されたファイルに格納されるだけです。クライアントがシンボリックリンクであるファイルを参照すると、通常、シンボリックリンクの内容は、置き換えるべきパス名として透過的に再解釈されます。READLINK操作は、クライアントが解釈できるようにそのデータをクライアントに返します。</t>
+          <t indent="0" pn="section-2.2.14-4">注：シンボリックリンクのモードは常に0777なので、UNIXサーバーでは属性はまったく使用されません。</t>
+        </section>
+        <section anchor="create-directory" numbered="true" removeInRFC="false" toc="include" pn="section-2.2.15">
+          <name slugifiedName="name-create-directory">ディレクトリーの作成</name>
+          <sourcecode type="xdr" markers="false" pn="section-2.2.15-1"><![CDATA[
+diropres
+NFSPROC_MKDIR (createargs) = 14;
+]]></sourcecode>
+          <t indent="0" pn="section-2.2.15-2">「where.dir」で指定されたディレクトリーに新しいディレクトリー「where.name」が作成されます。新しいディレクトリーの初期属性は「attributes」で与えられます。応答の「status」がNFS_OKであれば、新しいディレクトリーが作成されたことを示し、応答の「file」と応答の「attributes」はそのディレクトリーのファイルハンドルと属性です。応答の「status」がそれ以外であれば、操作が失敗し、ディレクトリーは作成されなかったことを意味します。</t>
+          <t indent="0" pn="section-2.2.15-3">注：冪等でない可能性のある操作です。</t>
+        </section>
+        <section anchor="remove-directory" numbered="true" removeInRFC="false" toc="include" pn="section-2.2.16">
+          <name slugifiedName="name-remove-directory">ディレクトリーの削除</name>
+          <sourcecode type="xdr" markers="false" pn="section-2.2.16-1"><![CDATA[
+stat
+NFSPROC_RMDIR(diropargs) = 15;
+]]></sourcecode>
+          <t indent="0" pn="section-2.2.16-2">「dir」で指定されたディレクトリー内の既存の空のディレクトリー「name」が削除されます。応答がNFS_OKであれば、ディレクトリーは削除されています。</t>
+          <t indent="0" pn="section-2.2.16-3">注：冪等でない可能性のある操作です。</t>
+        </section>
+        <section anchor="read-from-directory" numbered="true" removeInRFC="false" toc="include" pn="section-2.2.17">
+          <name slugifiedName="name-read-from-directory">ディレクトリーからの読み取り</name>
+          <sourcecode type="xdr" markers="false" pn="section-2.2.17-1"><![CDATA[
+struct readdirargs {
+        fhandle dir;
+        nfscookie cookie;
+        unsigned count;
+};
+
+struct entry {
+        unsigned fileid;
+        filename name;
+        nfscookie cookie;
+        entry *nextentry;
+};
+
+union readdirres switch (stat status) {
+case NFS_OK:
+        struct {
+                entry *entries;
+                bool eof;
+        } readdirok;
+default:
+        void;
+};
+
+readdirres
+NFSPROC_READDIR (readdirargs) = 16;
+]]></sourcecode>
+          <t indent="0" pn="section-2.2.17-2">「dir」で指定されたディレクトリーから、合計サイズが最大「count」バイトの可変個のディレクトリーエントリーを返します。返された「status」の値がNFS_OKであれば、その後に可変個の「entry」が続きます。各「entry」には、ファイルシステム内でファイルを識別する一意の番号からなる「fileid」、ファイルの「name」、ディレクトリー内の次のエントリーへの不透明なポインターである「cookie」が含まれます。cookieは、次のREADDIR呼び出しで、ディレクトリー内の指定した位置から始まるエントリーをさらに取得するために使用します。特別なcookieであるゼロ（すべてのビットがゼロ）を使用すると、ディレクトリーの先頭から始まるエントリーを取得できます。「fileid」フィールドは、ファイルの属性の「fileid」と同じ番号であるべきです（「基本データ型」の下のセクション「2.3.5. fattr」を参照してください）。ディレクトリーにそれ以上エントリーがない場合、「eof」フラグの値はTRUEになります。</t>
+        </section>
+        <section anchor="get-filesystem-attributes" numbered="true" removeInRFC="false" toc="include" pn="section-2.2.18">
+          <name slugifiedName="name-get-filesystem-attributes">ファイルシステム属性の取得</name>
+          <sourcecode type="xdr" markers="false" pn="section-2.2.18-1"><![CDATA[
+union statfsres (stat status) {
+case NFS_OK:
+    struct {
+        unsigned tsize;
+        unsigned bsize;
+        unsigned blocks;
+        unsigned bfree;
+        unsigned bavail;
+    } info;
+default:
+        void;
+};
+
+statfsres
+NFSPROC_STATFS(fhandle) = 17;
+]]></sourcecode>
+          <t indent="0" pn="section-2.2.18-2">応答の「status」がNFS_OKであれば、応答の「info」は、入力のfhandleが参照するファイルを含むファイルシステムの属性を与えます。属性のフィールドには次の値が入ります。</t>
+          <dl newline="false" spacing="normal" indent="8" pn="section-2.2.18-3">
+            <dt pn="section-2.2.18-3.1">tsize</dt>
+            <dd pn="section-2.2.18-3.2">サーバーの最適な転送サイズ（バイト単位）です。これは、サーバーがREADリクエストとWRITEリクエストのデータ部分に含めてほしいバイト数です。</dd>
+            <dt pn="section-2.2.18-3.3">bsize</dt>
+            <dd pn="section-2.2.18-3.4">ファイルシステムのブロックサイズ（バイト単位）です。</dd>
+            <dt pn="section-2.2.18-3.5">blocks</dt>
+            <dd pn="section-2.2.18-3.6">ファイルシステム上の「bsize」ブロックの総数です。</dd>
+            <dt pn="section-2.2.18-3.7">bfree</dt>
+            <dd pn="section-2.2.18-3.8">ファイルシステム上の空いている「bsize」ブロックの数です。</dd>
+            <dt pn="section-2.2.18-3.9">bavail</dt>
+            <dd pn="section-2.2.18-3.10">特権を持たないユーザーが利用できる「bsize」ブロックの数です。</dd>
+          </dl>
+          <t indent="0" pn="section-2.2.18-4">注：ファイルシステムのブロックサイズが可変である場合、この呼び出しはうまく機能しません。</t>
+        </section>
+      </section>
+      <section anchor="basic-data-types" numbered="true" removeInRFC="false" toc="include" pn="section-2.3">
+        <name slugifiedName="name-basic-data-types">基本データ型</name>
+        <t indent="0" pn="section-2.3-1">次のXDR定義は、後で説明するほかの構造体で使用される基本的な構造体と型です。</t>
+        <section anchor="stat" numbered="true" removeInRFC="false" toc="include" pn="section-2.3.1">
+          <name slugifiedName="name-stat">stat</name>
+          <sourcecode type="xdr" markers="false" pn="section-2.3.1-1"><![CDATA[
+enum stat {
+    NFS_OK = 0,
+    NFSERR_PERM=1,
+    NFSERR_NOENT=2,
+    NFSERR_IO=5,
+    NFSERR_NXIO=6,
+    NFSERR_ACCES=13,
+    NFSERR_EXIST=17,
+    NFSERR_NODEV=19,
+    NFSERR_NOTDIR=20,
+    NFSERR_ISDIR=21,
+    NFSERR_FBIG=27,
+    NFSERR_NOSPC=28,
+    NFSERR_ROFS=30,
+    NFSERR_NAMETOOLONG=63,
+    NFSERR_NOTEMPTY=66,
+    NFSERR_DQUOT=69,
+    NFSERR_STALE=70,
+    NFSERR_WFLUSH=99
+};
+]]></sourcecode>
+          <t indent="0" pn="section-2.3.1-2">「stat」型は、すべてのプロシージャーの結果とともに返されます。NFS_OKの値は、呼び出しが正常に完了し、結果が有効であることを示します。それ以外の値は、プロシージャーの処理中にサーバー側で何らかのエラーが発生したことを示します。エラーの値はUNIXのエラー番号に由来します。</t>
+          <dl newline="true" spacing="normal" indent="3" pn="section-2.3.1-3">
+            <dt pn="section-2.3.1-3.1">NFSERR_PERM</dt>
+            <dd pn="section-2.3.1-3.2">所有者ではありません。呼び出し元は、要求された操作を実行するための正しい所有権を持っていません。</dd>
+            <dt pn="section-2.3.1-3.3">NFSERR_NOENT</dt>
+            <dd pn="section-2.3.1-3.4">そのようなファイルやディレクトリーはありません。指定されたファイルまたはディレクトリーは存在しません。</dd>
+            <dt pn="section-2.3.1-3.5">NFSERR_IO</dt>
+            <dd pn="section-2.3.1-3.6">操作の実行中に何らかのハードエラーが発生しました。たとえば、ディスクのエラーなどが考えられます。</dd>
+            <dt pn="section-2.3.1-3.7">NFSERR_NXIO</dt>
+            <dd pn="section-2.3.1-3.8">そのようなデバイスやアドレスはありません。</dd>
+            <dt pn="section-2.3.1-3.9">NFSERR_ACCES</dt>
+            <dd pn="section-2.3.1-3.10">パーミッションが拒否されました。呼び出し元は、要求された操作を実行するための正しいパーミッションを持っていません。</dd>
+            <dt pn="section-2.3.1-3.11">NFSERR_EXIST</dt>
+            <dd pn="section-2.3.1-3.12">ファイルが存在します。指定されたファイルはすでに存在します。</dd>
+            <dt pn="section-2.3.1-3.13">NFSERR_NODEV</dt>
+            <dd pn="section-2.3.1-3.14">そのようなデバイスはありません。</dd>
+            <dt pn="section-2.3.1-3.15">NFSERR_NOTDIR</dt>
+            <dd pn="section-2.3.1-3.16">ディレクトリーではありません。呼び出し元が、ディレクトリーに対する操作でディレクトリー以外のものを指定しました。</dd>
+            <dt pn="section-2.3.1-3.17">NFSERR_ISDIR</dt>
+            <dd pn="section-2.3.1-3.18">ディレクトリーです。呼び出し元が、ディレクトリー以外に対する操作でディレクトリーを指定しました。</dd>
+            <dt pn="section-2.3.1-3.19">NFSERR_FBIG</dt>
+            <dd pn="section-2.3.1-3.20">ファイルが大きすぎます。操作によって、ファイルがサーバーの上限を超えて大きくなりました。</dd>
+            <dt pn="section-2.3.1-3.21">NFSERR_NOSPC</dt>
+            <dd pn="section-2.3.1-3.22">デバイスに空き領域が残っていません。操作によって、サーバーのファイルシステムが上限に達しました。</dd>
+            <dt pn="section-2.3.1-3.23">NFSERR_ROFS</dt>
+            <dd pn="section-2.3.1-3.24">読み取り専用のファイルシステムです。読み取り専用のファイルシステムに書き込みが試みられました。</dd>
+            <dt pn="section-2.3.1-3.25">NFSERR_NAMETOOLONG</dt>
+            <dd pn="section-2.3.1-3.26">ファイル名が長すぎます。操作で指定されたファイル名が長すぎました。</dd>
+            <dt pn="section-2.3.1-3.27">NFSERR_NOTEMPTY</dt>
+            <dd pn="section-2.3.1-3.28">ディレクトリーが空ではありません。空でないディレクトリーを削除しようとしました。</dd>
+            <dt pn="section-2.3.1-3.29">NFSERR_DQUOT</dt>
+            <dd pn="section-2.3.1-3.30">ディスククォータを超過しました。サーバー上のクライアントのディスククォータを超えました。</dd>
+            <dt pn="section-2.3.1-3.31">NFSERR_STALE</dt>
+            <dd pn="section-2.3.1-3.32">引数で与えられた「fhandle」が無効でした。つまり、そのファイルハンドルが参照するファイルがもはや存在しないか、そのファイルへのアクセスが取り消されています。</dd>
+            <dt pn="section-2.3.1-3.33">NFSERR_WFLUSH</dt>
+            <dd pn="section-2.3.1-3.34">「WRITECACHE」呼び出しで使用されるサーバーの書き込みキャッシュがディスクにフラッシュされました。</dd>
+          </dl>
+        </section>
+        <section anchor="ftype" numbered="true" removeInRFC="false" toc="include" pn="section-2.3.2">
+          <name slugifiedName="name-ftype">ftype</name>
+          <sourcecode type="xdr" markers="false" pn="section-2.3.2-1"><![CDATA[
+enum ftype {
+    NFNON = 0,
+    NFREG = 1,
+    NFDIR = 2,
+    NFBLK = 3,
+    NFCHR = 4,
+    NFLNK = 5
+};
+]]></sourcecode>
+          <t indent="3" pn="section-2.3.2-2">列挙型「ftype」はファイルの種類を与えます。種類NFNONはファイルでないことを示し、NFREGは通常ファイル、NFDIRはディレクトリー、NFBLKはブロック型スペシャルデバイス、NFCHRはキャラクター型スペシャルデバイス、NFLNKはシンボリックリンクです。</t>
+        </section>
+        <section anchor="fhandle" numbered="true" removeInRFC="false" toc="include" pn="section-2.3.3">
+          <name slugifiedName="name-fhandle">fhandle</name>
+          <sourcecode type="xdr" markers="false" pn="section-2.3.3-1"><![CDATA[
+typedef opaque fhandle[FHSIZE];
+]]></sourcecode>
+          <t indent="3" pn="section-2.3.3-2">「fhandle」は、サーバーとクライアントの間で受け渡されるファイルハンドルです。ファイルの操作はすべて、ファイルまたはディレクトリーを参照するためにファイルハンドルを使用して行われます。ファイルハンドルには、サーバーが個々のファイルを区別するために必要な情報を何でも含めることができます。</t>
+        </section>
+        <section anchor="timeval" numbered="true" removeInRFC="false" toc="include" pn="section-2.3.4">
+          <name slugifiedName="name-timeval">timeval</name>
+          <sourcecode type="xdr" markers="false" pn="section-2.3.4-1"><![CDATA[
+struct timeval {
+    unsigned int seconds;
+    unsigned int useconds;
+};
+]]></sourcecode>
+          <t indent="3" pn="section-2.3.4-2">「timeval」構造体は、グリニッジ標準時の1970年1月1日午前0時からの秒数とマイクロ秒数です。これは、時刻と日付の情報を渡すために使用されます。</t>
+        </section>
+        <section anchor="fattr" numbered="true" removeInRFC="false" toc="include" pn="section-2.3.5">
+          <name slugifiedName="name-fattr">fattr</name>
+          <sourcecode type="xdr" markers="false" pn="section-2.3.5-1"><![CDATA[
+struct fattr {
+    ftype        type;
+    unsigned int mode;
+    unsigned int nlink;
+    unsigned int uid;
+    unsigned int gid;
+    unsigned int size;
+    unsigned int blocksize;
+    unsigned int rdev;
+    unsigned int blocks;
+    unsigned int fsid;
+    unsigned int fileid;
+    timeval      atime;
+    timeval      mtime;
+    timeval      ctime;
+};
+]]></sourcecode>
+          <t indent="3" pn="section-2.3.5-2">「fattr」構造体はファイルの属性を含みます。「type」はファイルの種類です。「nlink」はファイルへのハードリンクの数（同じファイルに対する異なる名前の数）です。「uid」はファイルの所有者のユーザー識別番号です。「gid」はファイルのグループのグループ識別番号です。「size」はファイルのサイズ（バイト単位）です。「blocksize」はファイルのブロックのサイズ（バイト単位）です。「rdev」は、ファイルの種類がNFCHRまたはNFBLKである場合のファイルのデバイス番号です。「blocks」はファイルがディスク上で占めるブロックの数です。「fsid」はファイルを含むファイルシステムのファイルシステム識別子です。「fileid」はファイルシステム内でファイルを一意に識別する番号です。「atime」はファイルが読み取りまたは書き込みのために最後にアクセスされた時刻です。「mtime」はファイルのデータが最後に変更された（書き込まれた）時刻です。「ctime」はファイルのステータスが最後に変更された時刻です。ファイルへの書き込みによってファイルのサイズが変わる場合は、「ctime」も変更されます。</t>
+          <t indent="3" pn="section-2.3.5-3">「Mode」は、ビットの集合として符号化されたアクセスモードです。ファイルの種類が、モードビットとファイルの種類（type）の両方で指定されていることに注意してください。これは実はプロトコルのバグであり、将来のバージョンで修正される予定です。次の説明では、ビットの位置を8進数で指定します。</t>
+          <dl newline="false" spacing="compact" indent="8" pn="section-2.3.5-4">
+            <dt pn="section-2.3.5-4.1">0040000</dt>
+            <dd pn="section-2.3.5-4.2">ディレクトリーです。「type」フィールドはNFDIRであるべきです。</dd>
+            <dt pn="section-2.3.5-4.3">0020000</dt>
+            <dd pn="section-2.3.5-4.4">キャラクター型スペシャルファイルです。「type」フィールドはNFCHRであるべきです。</dd>
+            <dt pn="section-2.3.5-4.5">0060000</dt>
+            <dd pn="section-2.3.5-4.6">ブロック型スペシャルファイルです。「type」フィールドはNFBLKであるべきです。</dd>
+            <dt pn="section-2.3.5-4.7">0100000</dt>
+            <dd pn="section-2.3.5-4.8">通常ファイルです。「type」フィールドはNFREGであるべきです。</dd>
+            <dt pn="section-2.3.5-4.9">0120000</dt>
+            <dd pn="section-2.3.5-4.10">シンボリックリンクファイルです。「type」フィールドはNFLNKであるべきです。</dd>
+            <dt pn="section-2.3.5-4.11">0140000</dt>
+            <dd pn="section-2.3.5-4.12">名前付きソケットです。「type」フィールドはNFNONであるべきです。</dd>
+            <dt pn="section-2.3.5-4.13">0004000</dt>
+            <dd pn="section-2.3.5-4.14">実行時にユーザーIDを設定します。</dd>
+            <dt pn="section-2.3.5-4.15">0002000</dt>
+            <dd pn="section-2.3.5-4.16">実行時にグループIDを設定します。</dd>
+            <dt pn="section-2.3.5-4.17">0001000</dt>
+            <dd pn="section-2.3.5-4.18">使用後もスワップされたテキストを保存します。</dd>
+            <dt pn="section-2.3.5-4.19">0000400</dt>
+            <dd pn="section-2.3.5-4.20">所有者の読み取りパーミッションです。</dd>
+            <dt pn="section-2.3.5-4.21">0000200</dt>
+            <dd pn="section-2.3.5-4.22">所有者の書き込みパーミッションです。</dd>
+            <dt pn="section-2.3.5-4.23">0000100</dt>
+            <dd pn="section-2.3.5-4.24">所有者の実行および検索パーミッションです。</dd>
+            <dt pn="section-2.3.5-4.25">0000040</dt>
+            <dd pn="section-2.3.5-4.26">グループの読み取りパーミッションです。</dd>
+            <dt pn="section-2.3.5-4.27">0000020</dt>
+            <dd pn="section-2.3.5-4.28">グループの書き込みパーミッションです。</dd>
+            <dt pn="section-2.3.5-4.29">0000010</dt>
+            <dd pn="section-2.3.5-4.30">グループの実行および検索パーミッションです。</dd>
+            <dt pn="section-2.3.5-4.31">0000004</dt>
+            <dd pn="section-2.3.5-4.32">その他のユーザーの読み取りパーミッションです。</dd>
+            <dt pn="section-2.3.5-4.33">0000002</dt>
+            <dd pn="section-2.3.5-4.34">その他のユーザーの書き込みパーミッションです。</dd>
+            <dt pn="section-2.3.5-4.35">0000001</dt>
+            <dd pn="section-2.3.5-4.36">その他のユーザーの実行および検索パーミッションです。</dd>
+          </dl>
+          <t indent="3" pn="section-2.3.5-5">注：これらのビットは、UNIXのstat(2)システムコールが返すモードビットと同じです。ファイルの種類は、モードビットとファイルの種類（type）の両方で指定されています。これは将来のバージョンで修正されます。</t>
+          <t indent="3" pn="section-2.3.5-6">属性の構造体の「rdev」フィールドは、オペレーティングシステム固有のデバイス指定子です。これはプロトコルの次の改訂で削除され、一般化される予定です。</t>
+        </section>
+        <section anchor="sattr" numbered="true" removeInRFC="false" toc="include" pn="section-2.3.6">
+          <name slugifiedName="name-sattr">sattr</name>
+          <sourcecode type="xdr" markers="false" pn="section-2.3.6-1"><![CDATA[
+struct sattr {
+    unsigned int mode;
+    unsigned int uid;
+    unsigned int gid;
+    unsigned int size;
+    timeval      atime;
+    timeval      mtime;
+};
+]]></sourcecode>
+          <t indent="3" pn="section-2.3.6-2">「sattr」構造体は、クライアントから設定できるファイル属性を含みます。フィールドは上記の「fattr」と同じです。「size」がゼロであれば、ファイルを切り詰めるべきであることを意味します。値-1は、無視すべきフィールドであることを示します。</t>
+        </section>
+        <section anchor="filename" numbered="true" removeInRFC="false" toc="include" pn="section-2.3.7">
+          <name slugifiedName="name-filename">filename</name>
+          <sourcecode type="xdr" markers="false" pn="section-2.3.7-1"><![CDATA[
+typedef string filename<MAXNAMLEN>;
+]]></sourcecode>
+          <t indent="3" pn="section-2.3.7-2">型「filename」は、ファイル名やパス名のコンポーネントを渡すために使用されます。</t>
+        </section>
+        <section anchor="path" numbered="true" removeInRFC="false" toc="include" pn="section-2.3.8">
+          <name slugifiedName="name-path">path</name>
+          <sourcecode type="xdr" markers="false" pn="section-2.3.8-1"><![CDATA[
+typedef string path<MAXPATHLEN>;
+]]></sourcecode>
+          <t indent="3" pn="section-2.3.8-2">型「path」はパス名です。サーバーはこれを内部構造を持たない文字列とみなしますが、クライアントにとってはファイルシステムのツリー内のノードの名前です。</t>
+        </section>
+        <section anchor="attrstat" numbered="true" removeInRFC="false" toc="include" pn="section-2.3.9">
+          <name slugifiedName="name-attrstat">attrstat</name>
+          <sourcecode type="xdr" markers="false" pn="section-2.3.9-1"><![CDATA[
+union attrstat switch (stat status) {
+case NFS_OK:
+    fattr attributes;
+default:
+    void;
+};
+]]></sourcecode>
+          <t indent="3" pn="section-2.3.9-2">「attrstat」構造体は、プロシージャーの一般的な結果です。これは「status」を含み、呼び出しが成功した場合は、操作の対象となったファイルの属性も含みます。</t>
+        </section>
+        <section anchor="diropargs" numbered="true" removeInRFC="false" toc="include" pn="section-2.3.10">
+          <name slugifiedName="name-diropargs">diropargs</name>
+          <sourcecode type="xdr" markers="false" pn="section-2.3.10-1"><![CDATA[
+struct diropargs {
+    fhandle  dir;
+    filename name;
+};
+]]></sourcecode>
+          <t indent="3" pn="section-2.3.10-2">「diropargs」構造体はディレクトリー操作で使用されます。「fhandle」である「dir」は、ファイル「name」を探すディレクトリーです。ディレクトリー操作とは、ディレクトリーに影響を与える操作のことです。</t>
+        </section>
+        <section anchor="diropres" numbered="true" removeInRFC="false" toc="include" pn="section-2.3.11">
+          <name slugifiedName="name-diropres">diropres</name>
+          <sourcecode type="xdr" markers="false" pn="section-2.3.11-1"><![CDATA[
+union diropres switch (stat status) {
+case NFS_OK:
+    struct {
+        fhandle file;
+        fattr   attributes;
+    } diropok;
+default:
+    void;
+};
+]]></sourcecode>
+          <t indent="3" pn="section-2.3.11-2">ディレクトリー操作の結果は「diropres」構造体で返されます。呼び出しが成功した場合は、「status」とともに、新しいファイルハンドル「file」と、そのファイルに関連付けられた「attributes」が返されます。</t>
+        </section>
+      </section>
+    </section>
+    <section anchor="nfs-implementation-issues" numbered="true" removeInRFC="false" toc="include" pn="section-3">
+      <name slugifiedName="name-nfs-implementation-issues">NFSの実装上の問題</name>
+      <t indent="0" pn="section-3-1">NFSプロトコルは、異なるオペレーティングシステムがファイルを共有できるように設計されました。しかし、UNIX環境で設計されたため、多くの操作はUNIXファイルシステムの操作に似たセマンティクスを持っています。このセクションでは、実装固有の詳細とセマンティクスに関する問題のいくつかについて論じます。</t>
+      <section anchor="server-client-relationship" numbered="true" removeInRFC="false" toc="include" pn="section-3.1">
+        <name slugifiedName="name-server-client-relationship">サーバーとクライアントの関係</name>
+        <t indent="0" pn="section-3.1-1">NFSプロトコルは、サーバーをできる限り単純かつ汎用的にできるように設計されています。クライアントが複雑なファイルシステムのセマンティクスを実装したい場合には、サーバーの単純さが問題になることがあります。</t>
+        <t indent="0" pn="section-3.1-2">たとえば、オペレーティングシステムの中には、オープンされているファイルの削除を許すものがあります。プロセスはファイルをオープンし、オープンしている間にそのファイルをディレクトリーから削除できます。そのファイルは、ファイルシステム内に名前を持たなくなっても、プロセスがオープンしている限り読み書きできます。ステートレスなサーバーがこのセマンティクスを実装することは不可能です。クライアントは、削除時にファイルの名前を変更し、クローズ時に初めて削除するといった工夫をすることができます。私たちは、サーバーが、ほとんどのファイルシステムのセマンティクスをクライアント上で実装するのに十分な機能を提供していると考えています。</t>
+        <t indent="0" pn="section-3.1-3">NFSクライアントはどれも、潜在的にはサーバーにもなることができ、リモートとローカルのマウントされたファイルシステムを自由に混在させることができます。これにより、クライアントがリモートファイルシステムのディレクトリーツリーをたどっていき、別のリモートファイルシステムに対するサーバー上のマウントポイントに到達したときに、いくつかの興味深い問題が生じます。サーバーが2番目のリモートマウントをたどれるようにするには、ループの検出、サーバーの検索、ユーザーの再検証が必要になります。その代わりに、私たちは、クライアントにサーバーのマウントポイントを越えさせないことにしました。サーバーがファイルシステムをマウントしているディレクトリーに対してクライアントがLOOKUPを行うと、クライアントには、マウントされたディレクトリーではなく、その下にあるディレクトリーが見えます。</t>
+        <t indent="0" pn="section-3.1-4">たとえば、サーバーが「/usr」というファイルシステムを持ち、別のファイルシステムを「/usr/src」にマウントしている場合、クライアントが「/usr」をマウントしても、「/usr/src」のマウントされたほうは見えません。クライアントは、サーバーのビューを維持するために、サーバーのマウントポイントに一致するリモートマウントを行うことができます。この例では、クライアントは、「/usr」と「/usr/src」が同じサーバーのものであっても、「/usr」に加えて「/usr/src」もマウントしなければならないことになります。</t>
+      </section>
+      <section anchor="pathname-interpretation" numbered="true" removeInRFC="false" toc="include" pn="section-3.2">
+        <name slugifiedName="name-pathname-interpretation">パス名の解釈</name>
+        <t indent="0" pn="section-3.2-1">パス名は常にクライアント上で解析されるという規則には、いくつか複雑な点があります。たとえば、シンボリックリンクは、クライアントによって異なる解釈をされる可能性があります。UNIX以外の実装でよくあるもう1つの問題は、パス名「..」を、与えられたディレクトリーの親を意味するものとして特別に解釈することです。プロトコルの次の改訂では、代わりに明示的なフラグを使用して親を示します。</t>
+      </section>
+      <section anchor="permission-issues" numbered="true" removeInRFC="false" toc="include" pn="section-3.3">
+        <name slugifiedName="name-permission-issues">パーミッションの問題</name>
+        <t indent="0" pn="section-3.3-1">厳密に言えば、NFSプロトコルは、サーバーが使用するパーミッションの検査を定義していません。しかし、サーバーは、保護機構の基礎としてAUTH_UNIX形式の認証を使用して、オペレーティングシステムの通常のパーミッションの検査を行うことが期待されています。サーバーは、呼び出しのたびにクライアントの実効「uid」、実効「gid」、グループを受け取り、それらを使用してパーミッションを検査します。この方法にはさまざまな問題があり、それらは興味深い方法で解決できます。</t>
+        <t indent="0" pn="section-3.3-2">「uid」と「gid」を使用することは、クライアントとサーバーが同じ「uid」のリストを共有していることを意味します。サーバーとクライアントのすべての組は、ユーザーから「uid」へのマッピングと、グループから「gid」へのマッピングが同じでなければなりません。すべてのクライアントはサーバーにもなりうるので、これは、ネットワーク全体が同じ「uid/gid」空間を共有することを意味しがちです。AUTH_DES（およびNFSプロトコルの次の改訂）は、番号の代わりに文字列の名前を使用しますが、解決すべき複雑な問題がまだ残っています。</t>
+        <t indent="0" pn="section-3.3-3">もう1つの問題は、通常はステートフルなオープン操作に起因します。ほとんどのオペレーティングシステムは、オープン時にパーミッションを検査し、その後は読み取りや書き込みのリクエストのたびに、ファイルがオープンされていることを検査します。ステートレスなサーバーでは、サーバーはファイルがオープンされていることを知らないので、読み取りや書き込みの呼び出しのたびにパーミッションの検査を行わなければなりません。ローカルのファイルシステムでは、ユーザーはファイルをオープンしてから、誰もそのファイルに触れることができないようにパーミッションを変更しても、ファイルはオープンされているので、引き続きそのファイルに書き込むことができます。それに対して、リモートのファイルシステムでは、書き込みは失敗します。この問題を回避するには、サーバーのパーミッション検査のアルゴリズムで、パーミッションの設定にかかわらず、ファイルの所有者がそのファイルにアクセスできるようにすべきです。</t>
+        <t indent="0" pn="section-3.3-4">同様の問題は、ネットワーク越しのファイルからのページインに関係します。オペレーティングシステムは通常、デマンドページングのためにファイルをオープンする前に実行パーミッションを検査し、その後、オープンされたファイルからブロックを読み取ります。ファイルに読み取りパーミッションがないかもしれませんが、オープンされた後ではそれは問題になりません。NFSサーバーは、通常のファイルの読み取りと、デマンドページインのための読み取りとを区別できません。これを機能させるために、サーバーは、呼び出しで与えられた「uid」がファイルに対して実行パーミッションか読み取りパーミッションのどちらかを持っていれば、ファイルの読み取りを許可します。</t>
+        <t indent="0" pn="section-3.3-5">ほとんどのオペレーティングシステムでは、特定のユーザー（UNIXではユーザーIDゼロ）は、パーミッションや所有権がどうであれ、すべてのファイルにアクセスできます。自分のワークステーションでスーパーユーザーになれる人は誰でもすべてのリモートファイルにアクセスできてしまうため、この「スーパーユーザー」のパーミッションはサーバー上では許可されない場合があります。UNIXのサーバーは、デフォルトでは、アクセスチェックを行う前にユーザーID 0を-2にマッピングします。これは、スーパーユーザーのアクセスを避けられないNFSのルートファイルシステムを除いて、うまく機能します。</t>
+      </section>
+      <section anchor="rpc-information" numbered="true" removeInRFC="false" toc="include" pn="section-3.4">
+        <name slugifiedName="name-rpc-information">RPCの情報</name>
+        <dl newline="true" spacing="normal" indent="3" pn="section-3.4-1">
+          <dt pn="section-3.4-1.1">認証</dt>
+          <dd pn="section-3.4-1.2">NFSサービスは、AUTH_UNIX、AUTH_DES、AUTH_SHORTのいずれかの形式の認証を使用します。ただし、NULLプロシージャーではAUTH_NONEも許可されます。</dd>
+          <dt pn="section-3.4-1.3">トランスポートプロトコル</dt>
+          <dd pn="section-3.4-1.4">NFSは、通常はUDP上でサポートされます。</dd>
+          <dt pn="section-3.4-1.5">ポート番号</dt>
+          <dd pn="section-3.4-1.6">NFSプロトコルは、現在、UDPのポート番号2049を使用しています。これは公式に割り当てられたポートではないため、プロトコルの以降のバージョンでは、RPCの「ポートマッピング（Portmapping）」機能を使用します。</dd>
+        </dl>
+      </section>
+      <section anchor="sizes-of-xdr-structures" numbered="true" removeInRFC="false" toc="include" pn="section-3.5">
+        <name slugifiedName="name-sizes-of-xdr-structures">XDR構造体のサイズ</name>
+        <t indent="0" pn="section-3.5-1">次に示すのは、プロトコルで使用されるさまざまなXDR構造体のサイズを、10進数のバイト数で表したものです。</t>
+        <sourcecode type="xdr" markers="false" pn="section-3.5-2"><![CDATA[
+/*
+ * READまたはWRITEリクエストに含まれるデータの最大
+ * バイト数。
+ */
+const MAXDATA = 8192;
+
+/* パス名の引数の最大バイト数。 */
+const MAXPATHLEN = 1024;
+
+/* ファイル名の引数の最大バイト数。 */
+const MAXNAMLEN = 255;
+
+/* READDIRで渡される不透明な「cookie」のサイズ（バイト単位）。 */
+const COOKIESIZE  = 4;
+
+/* 不透明なファイルハンドルのサイズ（バイト単位）。 */
+const FHSIZE = 32;
+]]></sourcecode>
+      </section>
+      <section anchor="setting-rpc-parameters" numbered="true" removeInRFC="false" toc="include" pn="section-3.6">
+        <name slugifiedName="name-setting-rpc-parameters">RPCパラメーターの設定</name>
+        <t indent="0" pn="section-3.6-1">さまざまなファイルシステムのパラメーターとオプションは、マウント時に設定すべきです。マウントプロトコルについては、以下の付録で説明します。たとえば、通常は「ソフト」マウントと「ハード」マウントの両方が提供されます。ソフトマウントされたファイルシステムは、RPC操作が失敗すると（指定された回数の省略可能な再送の後で）エラーを返しますが、ハードマウントされたファイルシステムは、いつまでも再送を続けます。最大転送サイズは実装に依存します。ローカルネットワーク上で効率よく動作させるために、通常は8192バイトのデータが使用されます。これにより、（IPレベルなどの）下位レベルでのフラグメンテーションが発生することがあります。ネットワークインターフェイスの中にはそのようなパケットを許可しないものもあるため、低速なネットワークやホスト上で、あるいはゲートウェイを介して動作させる場合は、512バイトまたは1024バイトの転送サイズのほうがよい結果が得られることがよくあります。</t>
+        <t indent="0" pn="section-3.6-2">冪等でない操作による問題を避けやすくするために、クライアントとサーバーは、最近の操作のキャッシュを保持する必要があるかもしれません。たとえば、トランスポートプロトコルがファイルの削除（Remove File）操作に対するレスポンスを落とした場合、再送の際に、サーバーはNFS_OKではなくNFSERR_NOENTというエラーコードを返すかもしれません。しかし、サーバーが最後に要求された操作とその結果を保持していれば、適切な成功コードを返すことができます。もちろん、再送の間にサーバーがクラッシュして再起動する可能性もありますが、小さなキャッシュ（エントリーが1つだけでも）があれば、ほとんどの問題は解決するでしょう。</t>
+      </section>
+    </section>
+  </middle>
+  <back>
+    <section anchor="appendix-a" numbered="true" removeInRFC="false" toc="include" pn="section-appendix.a">
+      <name slugifiedName="name-mount-protocol-definition">マウントプロトコルの定義</name>
+      <section anchor="introduction-1" numbered="true" removeInRFC="false" toc="include" pn="section-appendix.a.1">
+        <name slugifiedName="name-introduction-2">はじめに</name>
+        <t indent="0" pn="section-appendix.a.1-1">マウントプロトコルは、NFSプロトコルとは別のものですが、NFSプロトコルに関連しています。マウントプロトコルは、NFSを立ち上げるための、オペレーティングシステム固有のサービスを提供します。具体的には、サーバーのパス名の検索、ユーザーの身元の検証、アクセス許可の検査です。クライアントは、マウントプロトコルを使用して最初のファイルハンドルを取得し、それによってリモートのファイルシステムに入ることができます。</t>
+        <t indent="0" pn="section-appendix.a.1-2">マウントプロトコルがNFSプロトコルと分離されているのは、NFSサーバーのプロトコルを変更することなく、新しいアクセスチェックや検証の方法を簡単に組み込めるようにするためです。</t>
+        <t indent="0" pn="section-appendix.a.1-3">サーバーはクライアントのマウントリクエストのリストを保持するので、このプロトコル定義はステートフルなサーバーを前提としていることに注意してください。マウントリストの情報は、クライアントとサーバーのどちらが正しく機能するためにも重要ではありません。これは、たとえばサーバーがダウンしようとしているときに、クライアントになりうるものに警告するなど、参考情報として使用することだけを意図しています。</t>
+        <t indent="0" pn="section-appendix.a.1-4">マウントプロトコルのバージョン1は、NFSプロトコルのバージョン2とともに使用されます。これら2つのプロトコルの間でやり取りされる情報は、「fhandle」構造体だけです。</t>
+      </section>
+      <section anchor="rpc-information-1" numbered="true" removeInRFC="false" toc="include" pn="section-appendix.a.2">
+        <name slugifiedName="name-rpc-information-2">RPCの情報</name>
+        <dl newline="true" spacing="normal" indent="3" pn="section-appendix.a.2-1">
+          <dt pn="section-appendix.a.2-1.1">認証</dt>
+          <dd pn="section-appendix.a.2-1.2">マウントサービスは、AUTH_UNIX形式とAUTH_NONE形式の認証だけを使用します。</dd>
+          <dt pn="section-appendix.a.2-1.3">トランスポートプロトコル</dt>
+          <dd pn="section-appendix.a.2-1.4">マウントサービスは、UDPとTCPの両方でサポートされます。</dd>
+          <dt pn="section-appendix.a.2-1.5">ポート番号</dt>
+          <dd pn="section-appendix.a.2-1.6">マウントサービスが登録されているポート番号を見つけるには、RFC 1057「RPC: Remote Procedure Call Protocol Specification」で説明されている、サーバーのポートマッパーに問い合わせてください。</dd>
+        </dl>
+      </section>
+      <section anchor="sizes-of-xdr-structures-1" numbered="true" removeInRFC="false" toc="include" pn="section-appendix.a.3">
+        <name slugifiedName="name-sizes-of-xdr-structures-2">XDR構造体のサイズ</name>
+        <t indent="0" pn="section-appendix.a.3-1">次に示すのは、プロトコルで使用されるさまざまなXDR構造体のサイズを、10進数のバイト数で表したものです。</t>
+        <sourcecode type="xdr" markers="false" pn="section-appendix.a.3-2"><![CDATA[
+/* パス名の引数の最大バイト数。 */
+const MNTPATHLEN = 1024;
+
+/* 名前の引数の最大バイト数。 */
+const MNTNAMLEN = 255;
+
+/* 不透明なファイルハンドルのサイズ（バイト単位）。 */
+const FHSIZE = 32;
+]]></sourcecode>
+      </section>
+      <section anchor="basic-data-types-1" numbered="true" removeInRFC="false" toc="include" pn="section-appendix.a.4">
+        <name slugifiedName="name-basic-data-types-2">基本データ型</name>
+        <t indent="0" pn="section-appendix.a.4-1">このセクションでは、マウントプロトコルで使用されるデータ型を示します。多くの場合、これらはNFSで使用される型と似ています。</t>
+        <section anchor="fhandle-1" numbered="true" removeInRFC="false" toc="include" pn="section-appendix.a.4.1">
+          <name slugifiedName="name-fhandle-2">fhandle</name>
+          <sourcecode type="xdr" markers="false" pn="section-appendix.a.4.1-1"><![CDATA[
+typedef opaque fhandle[FHSIZE];
+]]></sourcecode>
+          <t indent="0" pn="section-appendix.a.4.1-2">型「fhandle」は、サーバーがクライアントに渡すファイルハンドルです。ファイルの操作はすべて、ファイルまたはディレクトリーを参照するためにファイルハンドルを使用して行われます。ファイルハンドルには、サーバーが個々のファイルを区別するために必要な情報を何でも含めることができます。</t>
+          <t indent="0" pn="section-appendix.a.4.1-3">これは、NFSプロトコルのバージョン2の「fhandle」のXDR定義と同じです。「基本データ型」の下のセクション「2.3.3. fhandle」を参照してください。</t>
+        </section>
+        <section anchor="fhstatus" numbered="true" removeInRFC="false" toc="include" pn="section-appendix.a.4.2">
+          <name slugifiedName="name-fhstatus">fhstatus</name>
+          <sourcecode type="xdr" markers="false" pn="section-appendix.a.4.2-1"><![CDATA[
+union fhstatus switch (unsigned status) {
+case 0:
+    fhandle directory;
+default:
+    void;
+}
+]]></sourcecode>
+          <t indent="0" pn="section-appendix.a.4.2-2">型「fhstatus」は共用体です。「status」としてゼロが返された場合、呼び出しは正常に完了しており、その後に「directory」のファイルハンドルが続きます。ゼロ以外のstatusは、何らかのエラーを示します。この場合、statusはUNIXのエラー番号です。</t>
+        </section>
+        <section anchor="dirpath" numbered="true" removeInRFC="false" toc="include" pn="section-appendix.a.4.3">
+          <name slugifiedName="name-dirpath">dirpath</name>
+          <sourcecode type="xdr" markers="false" pn="section-appendix.a.4.3-1"><![CDATA[
+typedef string dirpath<MNTPATHLEN>;
+]]></sourcecode>
+          <t indent="0" pn="section-appendix.a.4.3-2">型「dirpath」は、ディレクトリーのサーバー上のパス名です。</t>
+        </section>
+        <section anchor="name" numbered="true" removeInRFC="false" toc="include" pn="section-appendix.a.4.4">
+          <name slugifiedName="name-name">name</name>
+          <sourcecode type="xdr" markers="false" pn="section-appendix.a.4.4-1"><![CDATA[
+typedef string name<MNTNAMLEN>;
+]]></sourcecode>
+          <t indent="0" pn="section-appendix.a.4.4-2">型「name」は、さまざまな名前に使用される任意の文字列です。</t>
+        </section>
+      </section>
+      <section anchor="server-procedures-1" numbered="true" removeInRFC="false" toc="include" pn="section-appendix.a.5">
+        <name slugifiedName="name-server-procedures-2">サーバープロシージャー</name>
+        <t indent="0" pn="section-appendix.a.5-1">以下のセクションでは、マウントサーバーが提供するRPCプロシージャーを定義します。</t>
+        <sourcecode type="xdr" markers="false" pn="section-appendix.a.5-2"><![CDATA[
+/*
+ * マウントプログラムのプロトコル記述
+ */
+program MOUNTPROG {
+        /*
+         * NFSプロトコルのバージョン2とともに使用される、
+         * マウントプロトコルのバージョン1。
+         */
+        version MOUNTVERS {
+
+                void
+                MOUNTPROC_NULL(void) = 0;
+
+                fhstatus
+                MOUNTPROC_MNT(dirpath) = 1;
+
+                mountlist
+                MOUNTPROC_DUMP(void) = 2;
+
+                void
+                MOUNTPROC_UMNT(dirpath) = 3;
+
+                void
+                MOUNTPROC_UMNTALL(void) = 4;
+
+                exportlist
+                MOUNTPROC_EXPORT(void)  = 5;
+        } = 1;
+} = 100005;
+]]></sourcecode>
+        <section anchor="do-nothing-1" numbered="true" removeInRFC="false" toc="include" pn="section-appendix.a.5.1">
+          <name slugifiedName="name-do-nothing-2">何もしない</name>
+          <sourcecode type="xdr" markers="false" pn="section-appendix.a.5.1-1"><![CDATA[
+void
+MNTPROC_NULL(void) = 0;
+]]></sourcecode>
+          <t indent="0" pn="section-appendix.a.5.1-2">このプロシージャーは何の処理も行いません。サーバーの応答のテストや時間の計測ができるように、すべてのRPCサービスで利用できるようになっています。</t>
+        </section>
+        <section anchor="add-mount-entry" numbered="true" removeInRFC="false" toc="include" pn="section-appendix.a.5.2">
+          <name slugifiedName="name-add-mount-entry">マウントエントリーの追加</name>
+          <sourcecode type="xdr" markers="false" pn="section-appendix.a.5.2-1"><![CDATA[
+fhstatus
+MNTPROC_MNT(dirpath) = 1;
+]]></sourcecode>
+          <t indent="0" pn="section-appendix.a.5.2-2">応答の「status」が0であれば、応答の「directory」にはディレクトリー「dirname」のファイルハンドルが含まれます。このファイルハンドルは、NFSプロトコルで使用できます。このプロシージャーはまた、「dirname」をマウントするこのクライアントについて、マウントリストに新しいエントリーを追加します。</t>
+        </section>
+        <section anchor="return-mount-entries" numbered="true" removeInRFC="false" toc="include" pn="section-appendix.a.5.3">
+          <name slugifiedName="name-return-mount-entries">マウントエントリーの返却</name>
+          <sourcecode type="xdr" markers="false" pn="section-appendix.a.5.3-1"><![CDATA[
+struct *mountlist {
+        name      hostname;
+        dirpath   directory;
+        mountlist nextentry;
+};
+
+mountlist
+MNTPROC_DUMP(void) = 2;
+]]></sourcecode>
+          <t indent="0" pn="section-appendix.a.5.3-2">リモートマウントされたファイルシステムのリストを返します。「mountlist」には、「hostname」と「directory」の組ごとに1つのエントリーが含まれます。</t>
+        </section>
+        <section anchor="remove-mount-entry" numbered="true" removeInRFC="false" toc="include" pn="section-appendix.a.5.4">
+          <name slugifiedName="name-remove-mount-entry">マウントエントリーの削除</name>
+          <sourcecode type="xdr" markers="false" pn="section-appendix.a.5.4-1"><![CDATA[
+void
+MNTPROC_UMNT(dirpath) = 3;
+]]></sourcecode>
+          <t indent="0" pn="section-appendix.a.5.4-2">入力の「dirpath」に対応するマウントリストのエントリーを削除します。</t>
+        </section>
+        <section anchor="remove-all-mount-entries" numbered="true" removeInRFC="false" toc="include" pn="section-appendix.a.5.5">
+          <name slugifiedName="name-remove-all-mount-entries">すべてのマウントエントリーの削除</name>
+          <sourcecode type="xdr" markers="false" pn="section-appendix.a.5.5-1"><![CDATA[
+void
+MNTPROC_UMNTALL(void) = 4;
+]]></sourcecode>
+          <t indent="0" pn="section-appendix.a.5.5-2">このクライアントのマウントリストのエントリーをすべて削除します。</t>
+        </section>
+        <section anchor="return-export-list" numbered="true" removeInRFC="false" toc="include" pn="section-appendix.a.5.6">
+          <name slugifiedName="name-return-export-list">エクスポートリストの返却</name>
+          <sourcecode type="xdr" markers="false" pn="section-appendix.a.5.6-1"><![CDATA[
+struct *groups {
+        name grname;
+        groups grnext;
+};
+
+struct *exportlist {
+        dirpath filesys;
+        groups groups;
+        exportlist next;
+};
+
+exportlist
+MNTPROC_EXPORT(void) = 5;
+]]></sourcecode>
+          <t indent="0" pn="section-appendix.a.5.6-2">可変個のエクスポートリストのエントリーを返します。各エントリーには、ファイルシステム名と、そのファイルシステムをインポートすることが許可されたグループのリストが含まれます。ファイルシステム名は「filesys」に入り、グループ名はリスト「groups」に入ります。</t>
+          <t indent="0" pn="section-appendix.a.5.6-3">注：エクスポートリストには、読み取り専用フラグなど、ファイルシステムのステータスに関するより多くの情報を含めるべきです。</t>
+        </section>
+      </section>
+    </section>
+    <section anchor="authors-address" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-1">
+      <name slugifiedName="name-authors-address">著者の連絡先</name>
+      <author fullname="Bill Nowicki" initials="B." surname="Nowicki">
+        <organization showOnFrontPage="true">Sun Microsystems, Inc.</organization>
+        <address>
+          <postal>
+            <street>Mail Stop 1-40</street>
+            <street>2550 Garcia Avenue</street>
+            <city>Mountain View</city>
+            <region>CA</region>
+            <code>94043</code>
+          </postal>
+          <phone>(415) 336-7278</phone>
+          <email>nowicki@SUN.COM</email>
+        </address>
+      </author>
+    </section>
+  </back>
+</rfc>

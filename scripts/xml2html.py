@@ -80,6 +80,8 @@ def postal_lines(postal):
         lines.append(build.div(span(country, 'country-name')))
     return lines
 
+_KEYPAD = str.maketrans('ABCDEFGHIJKLMNOPQRSTUVWXYZ', '22233344455566677778889999')
+
 def tel_uri(number):
     """Convert a displayed phone number to the body of a tel: URI (RFC 3966).
 
@@ -93,6 +95,10 @@ def tel_uri(number):
         number = number[:m.start()]
     if number.lstrip().startswith('+'):
         number = re.sub(r'\(\s*0\s*\)', '', number)
+    # vanity number such as "1-800-66-MERIT": letters on the keypad become digits
+    # (letters inside parentheses, such as "(w)" or "(DSN)", are annotations)
+    number = re.sub(r'\([^)]*\)|[A-Z]{3,}', lambda m: m.group(0) if m.group(0).startswith('(')
+                    else m.group(0).translate(_KEYPAD), number)
     uri = re.sub(r'[^0-9+]', '', number)
     if ext:
         uri += ';ext=' + ext

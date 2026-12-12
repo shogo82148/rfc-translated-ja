@@ -1,0 +1,480 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" number="1105" symRefs="true" tocDepth="3" tocInclude="true" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc1105" rel="alternate"/>
+  <front>
+    <title>ボーダーゲートウェイプロトコル（BGP）</title>
+    <seriesInfo name="RFC" value="1105" stream="IETF"/>
+    <author fullname="K. Lougheed" initials="K." surname="Lougheed">
+      <organization showOnFrontPage="true">cisco Systems</organization>
+      <address/>
+    </author>
+    <author fullname="Y. Rekhter" initials="Y." surname="Rekhter">
+      <organization showOnFrontPage="true">T.J. Watson Research Center, IBM Corp.</organization>
+      <address/>
+    </author>
+    <date year="1989" month="June"/>
+    <abstract pn="section-abstract">
+    </abstract>
+    <boilerplate>
+      <section anchor="status-of-memo" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.1">
+        <name slugifiedName="name-status-of-this-memo">このメモのステータス</name>
+        <t indent="0" pn="section-boilerplate.1.1">このRFCは、自律システム間でネットワーク到達可能性情報を交換するための具体的な手法の概要を示します。</t>
+        <t indent="0" pn="section-boilerplate.1.2">この文書の執筆時点で、ボーダーゲートウェイプロトコルの実装は、ciscoのルーターとNSFNETのNodal Switching Systems向けに存在します。「gated」用のパブリックドメイン版も現在実装中です。</t>
+        <t indent="0" pn="section-boilerplate.1.3">このメモの配布は無制限です。</t>
+      </section>
+    </boilerplate>
+  </front>
+  <middle>
+    <section anchor="introduction" numbered="true" removeInRFC="false" toc="include" pn="section-1">
+      <name slugifiedName="name-introduction">はじめに</name>
+      <t indent="0" pn="section-1-1">ボーダーゲートウェイプロトコル（BGP）は、自律システム間のルーティングプロトコルです。これは、RFC 904<xref target="ref-1" format="default" sectionFormat="of" derivedContent="1"/>で定義されたEGPと、RFC 1092<xref target="ref-2" format="default" sectionFormat="of" derivedContent="2"/>およびRFC 1093<xref target="ref-3" format="default" sectionFormat="of" derivedContent="3"/>で説明されているNSFNETバックボーンでのEGPの使用から得られた経験に基づいて作られています。</t>
+      <t indent="0" pn="section-1-2">BGPを話すシステムの主な機能は、ほかのBGPシステムとネットワーク到達可能性情報を交換することです。このネットワーク到達可能性情報には、トラフィックがこれらのネットワークに到達するために通過しなければならない自律システム（AS）に関する情報が含まれます。この情報は、ASの接続関係のグラフを構築するのに十分なものであり、そのグラフからルーティングループを取り除いたり、ASレベルでのポリシー決定を適用したりできます。</t>
+      <t indent="0" pn="section-1-3">BGPは信頼性のあるトランスポートレベルのプロトコルの上で動作します。これにより、更新の分割、再送、確認応答、順序付けを明示的に実装する必要がなくなります。トランスポートプロトコルが使用する任意の認証方式を、BGP自身の認証メカニズムに加えて使用できます。</t>
+      <t indent="0" pn="section-1-4">最初のBGP実装はTCP<xref target="ref-4" format="default" sectionFormat="of" derivedContent="4"/>に基づいていますが、任意の信頼性のあるトランスポートを使用できます。VMTP<xref target="ref-5" format="default" sectionFormat="of" derivedContent="5"/>のようなメッセージパッシングプロトコルのほうがBGPにとってより自然かもしれません。しかし、事実上すべての商用ルーターとホストに存在することから、TCPを使用します。以下の説明では、「トランスポートプロトコルコネクション」という語句はTCPコネクションを指すものと理解してかまいません。BGPはコネクションの確立にTCPポート179を使用します。</t>
+    </section>
+    <section anchor="summary-of-operation" numbered="true" removeInRFC="false" toc="include" pn="section-2">
+      <name slugifiedName="name-summary-of-operation">動作の概要</name>
+      <t indent="0" pn="section-2-1">2つのホストが互いの間にトランスポートプロトコルコネクションを形成します。両者はメッセージを交換して、コネクションのパラメーターを開き、確認します。最初のデータの流れはBGPルーティングテーブル全体です。ルーティングテーブルが変化するにつれて、差分の更新が送信されます。コネクションが生きていることを確かめるために、キープアライブメッセージが定期的に送信されます。エラーや特別な状況に応じて通知メッセージが送信されます。コネクションでエラー状態が発生した場合、通知メッセージが送信され、必要に応じてコネクションが閉じられます。</t>
+      <t indent="0" pn="section-2-2">ボーダーゲートウェイプロトコルを実行するホストは、ルーターである必要はありません。ルーティングを行わないホストが、EGPや、さらには内部ルーティングプロトコルを介してルーターとルーティング情報を交換することもできます。そのうえで、そのルーティングを行わないホストは、BGPを使用して、別の自律システムのボーダーゲートウェイとルーティング情報を交換できます。このアーキテクチャーの意味と応用は今後の研究課題です。</t>
+      <t indent="0" pn="section-2-3">特定のASが複数のBGPゲートウェイを持つ場合、それらすべてのゲートウェイはルーティングについて一貫した見方を持つべきです。自律システムの内部の経路についての一貫した見方は、AS内ルーティングプロトコルによって提供されます。ASの外部の経路についての一貫した見方は、さまざまな方法で提供できます。1つの方法は、BGPプロトコルを使用して、単一のAS内のBGPゲートウェイ間でルーティング情報を交換することです。この場合、一貫したルーティング情報を維持するために、これらのゲートウェイは互いに直接BGPセッションを持た<bcp14>なければなりません（MUST）</bcp14>（BGPセッションは完全グラフを形成すべきです）。この要件は、単一のAS内のすべてのBGPゲートウェイが互いに直接のリンクを持たなければならないことを意味するものではないことに注意してください。一貫したルーティング情報を確保するために、ほかの方法を使用してもかまいません。</t>
+    </section>
+    <section anchor="message-formats" numbered="true" removeInRFC="false" toc="include" pn="section-3">
+      <name slugifiedName="name-message-formats">メッセージ形式</name>
+      <t indent="0" pn="section-3-1">このセクションでは、メッセージ形式と、これらのメッセージの処理中にエラーが検出されたときに取るべき動作について説明します。</t>
+      <t indent="0" pn="section-3-2">メッセージは信頼性のあるトランスポートプロトコルコネクション上で送信されます。メッセージは、全体を受信してから処理されます。メッセージの最大サイズは1024バイトです。すべての実装は、この最大メッセージサイズをサポートする必要があります。送信できる最小のメッセージは、データ部分のないBGPヘッダー、つまり8バイトから成ります。</t>
+      <t indent="0" pn="section-3-3">「BGPコネクションが閉じられる」という語句は、トランスポートプロトコルコネクションが閉じられ、そのBGPコネクションのためのすべてのリソースが解放されたことを意味します。リモートピアに関連付けられたルーティングテーブルのエントリーは無効とマークされます。この情報は、システムから削除される前にほかのBGPピアに渡されます。</t>
+      <section anchor="message-header-format" numbered="true" removeInRFC="false" toc="include" pn="section-3.1">
+        <name slugifiedName="name-message-header-format">メッセージヘッダーの形式</name>
+        <t indent="0" pn="section-3.1-1">各メッセージは固定長のヘッダーを持ちます。メッセージタイプによって、ヘッダーの後ろにデータ部分が続く場合と続かない場合があります。これらのフィールドの配置を以下に示します。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-3.1-2"><![CDATA[
+ 0                   1                   2                   3
+ 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|        Marker                |          Length                |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|    Version   |     Type      |        Hold Time               |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+]]></artwork>
+        <dl newline="true" spacing="normal" indent="3" pn="section-3.1-3">
+          <dt pn="section-3.1-3.1">Marker：16ビット</dt>
+          <dd pn="section-3.1-3.2">Markerフィールドは、すべてのビットが1の16ビットです。このフィールドはメッセージの開始を示すために使用されます。メッセージの最初の2バイトがすべて1でない場合は同期エラーであり、オペコード5（connection not synchronized）の通知メッセージを送信したあとで、BGPコネクションを閉じるべきです。通知データは送信しません。</dd>
+          <dt pn="section-3.1-3.3">Length：16ビット</dt>
+          <dd pn="section-3.1-3.4">Lengthフィールドは16ビットです。これは、ヘッダーを含むメッセージの全長をバイト単位で表したものです。不正な長さ（1024バイトを超える、または8バイト未満）に遭遇した場合は、オペコード6（bad message length）と不正な長さを示す2バイトのデータを含む通知メッセージを送信し、BGPコネクションを閉じるべきです。</dd>
+          <dt pn="section-3.1-3.5">Version：8ビット</dt>
+          <dd pn="section-3.1-3.6">Versionフィールドは、プロトコルのバージョン番号を表す8ビットです。現在のBGPのバージョン番号は1です。不正なバージョン番号が見つかった場合は、オペコード8（bad version number）の通知メッセージを送信し、BGPコネクションを閉じるべきです。不正なバージョン番号は、1バイトの通知データに含めるべきです。</dd>
+          <dt pn="section-3.1-3.7">Type：8ビット</dt>
+          <dd pn="section-3.1-3.8">
+            <t indent="0" pn="section-3.1-3.8.1">Typeフィールドは、メッセージタイプのコードを表す8ビットです。次のタイプコードが定義されています。</t>
+            <artwork name="" type="" align="left" alt="" pn="section-3.1-3.8.2"><![CDATA[
+              1 - OPEN
+              2 - UPDATE
+              3 - NOTIFICATION
+              4 - KEEPALIVE
+              5 - OPEN CONFIRM
+]]></artwork>
+            <t indent="0" pn="section-3.1-3.8.3">認識できないタイプの値が見つかった場合は、オペコード7（bad type code）と、問題のタイプフィールドのバイトから成るデータを含む通知メッセージを送信し、BGPコネクションを閉じるべきです。</t>
+          </dd>
+          <dt pn="section-3.1-3.9">Hold Timer：16ビット</dt>
+          <dd pn="section-3.1-3.10">このフィールドには、BGPピアからBGP KEEPALIVEメッセージまたはBGP UPDATEメッセージを受信してから、エラーを宣言してBGPコネクションを閉じるまでに経過してもよい秒数が入ります。</dd>
+        </dl>
+      </section>
+      <section anchor="open-message-format" numbered="true" removeInRFC="false" toc="include" pn="section-3.2">
+        <name slugifiedName="name-open-message-format">OPENメッセージの形式</name>
+        <t indent="0" pn="section-3.2-1">トランスポートプロトコルコネクションが確立したあと、どちらの側も最初に送信するメッセージはOPENメッセージです。OPENメッセージが受け入れ可能であれば、そのOPENを確認するOPEN CONFIRMメッセージが送り返されます。OPENが確認されると、UPDATE、KEEPALIVE、NOTIFICATIONメッセージを交換できます。</t>
+        <t indent="0" pn="section-3.2-2">固定長のBGPヘッダーに加えて、OPENメッセージには次のフィールドが含まれます。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-3.2-3"><![CDATA[
+ 0                   1                   2                   3
+ 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|    My Autonomous System      |   Link Type   |  Auth. Code    |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|                                                               |
+|                 Authentication Data                           |
+|                                                               |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+]]></artwork>
+        <dl newline="true" spacing="normal" indent="3" pn="section-3.2-4">
+          <dt pn="section-3.2-4.1">My Autonomous System：16ビット</dt>
+          <dd pn="section-3.2-4.2">このフィールドは、自身の16ビットの自律システム番号です。このフィールドに問題がある場合は、オペコード9（invalid AS field）の通知メッセージを送信し、BGPコネクションを閉じるべきです。通知データは送信しません。</dd>
+          <dt pn="section-3.2-4.3">Link Type：8ビット</dt>
+          <dd pn="section-3.2-4.4">
+            <t indent="0" pn="section-3.2-4.4.1">Link Typeフィールドは、ピアに対するASグラフ内での自身の位置を定める、次のいずれかのコードを含む1オクテットです。</t>
+            <artwork name="" type="" align="left" alt="" pn="section-3.2-4.4.2"><![CDATA[
+                 0  - INTERNAL
+                 1  - UP
+                 2  - DOWN
+                 3  - H-LINK
+]]></artwork>
+            <t indent="0" pn="section-3.2-4.4.3">UPはピアがAS階層の上位にあることを示し、DOWNは下位にあること、H-LINKは同じレベルにあることを示します。INTERNALは、ピアが自身の自律システム内のBGPを話す別のホストであることを示します。INTERNALリンクは、複数のボーダーゲートウェイを持つASでASのルーティング情報の一貫性を保つために使用されます。Link Typeフィールドが受け入れられない場合は、オペコード1（link type error in open）と、期待するリンクタイプから成るデータを含む通知メッセージを送信し、BGPコネクションを閉じるべきです。2つのBGPピアのLink Typeフィールドとして受け入れ可能な値については、後述します。</t>
+          </dd>
+          <dt pn="section-3.2-4.5">Authentication Code：8ビット</dt>
+          <dd pn="section-3.2-4.6">Authentication Codeフィールドは、使用している認証メカニズムを表す値を持つオクテットです。値0は、BGPの認証がないことを示します。トランスポートレベルのコネクションの確立において、別の認証メカニズムを使用する場合があることに注意してください。認証コードが認識できない場合は、オペコード2（unknown authentication code）でデータのない通知メッセージを送信し、BGPコネクションを閉じます。</dd>
+          <dt pn="section-3.2-4.7">Authentication Data：可変長</dt>
+          <dd pn="section-3.2-4.8">Authentication Dataフィールドは、認証データを含む可変長のフィールドです。Authentication Codeフィールドの値が0の場合、Authentication Dataフィールドの長さは0です。認証に失敗した場合は、オペコード3（authentication failure）でデータのない通知メッセージを送信し、BGPコネクションを閉じます。</dd>
+        </dl>
+      </section>
+      <section anchor="open-confirm-message-format" numbered="true" removeInRFC="false" toc="include" pn="section-3.3">
+        <name slugifiedName="name-open-confirm-message-format">OPEN CONFIRMメッセージの形式</name>
+        <t indent="0" pn="section-3.3-1">OPEN CONFIRMメッセージは、OPENメッセージを受信したあとに送信されます。これでBGPコネクションの設定が完了します。以降、UPDATE、NOTIFICATION、KEEPALIVEメッセージを交換できます。</t>
+        <t indent="0" pn="section-3.3-2">OPEN CONFIRMメッセージは、OPEN CONFIRMのタイプコードを持つBGPヘッダーから成ります。OPEN CONFIRMメッセージにデータはありません。</t>
+      </section>
+      <section anchor="update-message-format" numbered="true" removeInRFC="false" toc="include" pn="section-3.4">
+        <name slugifiedName="name-update-message-format">UPDATEメッセージの形式</name>
+        <t indent="0" pn="section-3.4-1">UPDATEメッセージは、BGPピア間でルーティング情報を転送するために使用されます。UPDATEパケット内の情報を使用して、さまざまな自律システムの関係を記述するグラフを構築できます。後述する規則を適用することで、ルーティング情報のループやその他のいくつかの異常を検出し、AS間ルーティングから取り除くことができます。</t>
+        <t indent="0" pn="section-3.4-2">UPDATEメッセージのエラーが検出されたときは常に、オペコード4（bad update）、問題の性質を表す2バイトのサブコード、そしてUPDATEメッセージのデータ部分をできるだけ多く含むデータフィールドを持つ通知メッセージが送信されます。UPDATEメッセージは次の形式を持ちます。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-3.4-3"><![CDATA[
+ 0                   1                   2                   3
+ 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|                         Gateway                               |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|   AS count    | Direction     |         AS Number             |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|     repeat (Direction, AS Number) pairs AS count times        |
+/                                                               /
+/                                                               /
+|                                                               |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|      Net Count                |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|                        Network                                |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|      Metric                   |                               |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+                               +
+|       repeat (Network, Metric) pairs Net Count times          |
+/                                                               /
+/                                                               /
+|                                                               |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+]]></artwork>
+        <dl newline="true" spacing="normal" indent="3" pn="section-3.4-4">
+          <dt pn="section-3.4-4.1">Gateway：32ビット</dt>
+          <dd pn="section-3.4-4.2">Gatewayフィールドは、UPDATEメッセージの残りの部分に列挙されたインターネットのネットワークへの経路を持つゲートウェイのアドレスです。このゲートウェイは、それを広告するBGPピアと同じASに属してい<bcp14>なければなりません（MUST）</bcp14>。Gatewayフィールドに問題がある場合は、サブコード6（invalid gateway field）の通知メッセージを送信します。</dd>
+          <dt pn="section-3.4-4.3">AS count：8ビット</dt>
+          <dd pn="section-3.4-4.4">このフィールドは、このUPDATEメッセージ内のDirectionとAS Numberの組の数です。誤ったAS countフィールドが検出された場合は、通知メッセージでサブコード1（invalid AS count）を指定します。</dd>
+          <dt pn="section-3.4-4.5">Direction：8ビット</dt>
+          <dd pn="section-3.4-4.6">
+            <t indent="0" pn="section-3.4-4.6.1">Directionフィールドは、後続のAS Numberフィールドで定められるASからルーティング情報が出ていくときにたどった方向を含むオクテットです。次の値が定義されています。</t>
+            <artwork name="" type="" align="left" alt="" pn="section-3.4-4.6.2"><![CDATA[
+      1  - UP            (went up a link in the graph)
+      2  - DOWN          (went down a link in the graph)
+      3  - H_LINK        (horizontal link in the graph)
+      4  - EGP_LINK      (EGP derived information)
+      5  - INCOMPLETE    (incomplete information)
+]]></artwork>
+            <t indent="0" pn="section-3.4-4.6.3">外部で学習した（BGP以外の）経路をBGPで渡すための特別な規定があります。EGPで学習した経路をBGPで渡す場合は、DirectionフィールドをEGP-LINKに設定し、AS Numberフィールドをこの経路を広告したEGPピアのAS番号に設定します。外部で学習したその他のすべての経路（BGPでもEGPでもないもの）は、AS Numberフィールドを0に、DirectionフィールドをINCOMPLETEに設定して渡してもかまいません。方向コードが認識できない場合は、サブコード2（invalid direction code）の通知メッセージを送信します。</t>
+          </dd>
+          <dt pn="section-3.4-4.7">AS Number：16ビット</dt>
+          <dd pn="section-3.4-4.8">このフィールドは、ルーティング情報を送信したASの番号です。このAS番号に問題がある場合は、サブコード3（invalid autonomous system）の通知メッセージを送信します。</dd>
+          <dt pn="section-3.4-4.9">Net Count：16ビット</dt>
+          <dd pn="section-3.4-4.10">Net Countフィールドは、このフィールドの後ろに続くMetricフィールドとNetworkフィールドの組の数です。このフィールドに問題がある場合は、サブコード7（invalid net count field）の通知を送信します。</dd>
+          <dt pn="section-3.4-4.11">Network：32ビット</dt>
+          <dd pn="section-3.4-4.12">Networkフィールドは、インターネットのネットワーク番号を表す4バイトです。Networkフィールドに問題がある場合は、サブコード8（invalid network field）の通知メッセージを送信します。</dd>
+          <dt pn="section-3.4-4.13">Metric：16ビット</dt>
+          <dd pn="section-3.4-4.14">Metricフィールドは、規定されていないメトリックを表す16ビットです。BGPのメトリックは、経路がまったく同じASパスを持つ場合に「のみ（ONLY）」比較できます。すべてのビットが1のメトリックは、そのネットワークが到達不能であることを示します。それ以外のすべての場合、Metricフィールドは「意味を持たず（MEANINGLESS）」、無視し<bcp14>なければなりません（MUST）</bcp14>。不正なメトリック値はありません。</dd>
+        </dl>
+      </section>
+      <section anchor="notification-message-format" numbered="true" removeInRFC="false" toc="include" pn="section-3.5">
+        <name slugifiedName="name-notification-message-format">NOTIFICATIONメッセージの形式</name>
+        <t indent="0" pn="section-3.5-1">NOTIFICATIONメッセージは、エラー状態が検出されたときに送信されます。BGPコネクションは、通知メッセージを送信した直後に閉じられます。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-3.5-2"><![CDATA[
+ 0                   1                   2                   3
+ 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|          Opcode               |           Data                |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+                               +
+|                                                               |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+]]></artwork>
+        <dl newline="true" spacing="normal" indent="3" pn="section-3.5-3">
+          <dt pn="section-3.5-3.1">Opcode：16ビット</dt>
+          <dd pn="section-3.5-3.2">
+            <t indent="0" pn="section-3.5-3.2.1">Opcodeフィールドは、NOTIFICATIONの種類を表します。次のオペコードが定義されています。</t>
+            <artwork name="" type="" align="left" alt="" pn="section-3.5-3.2.2"><![CDATA[
+      1 (*) - link type error in open.  Data is one byte of proper
+              link type.
+      2 (*) - unknown authentication code.  No data.
+      3 (*) - authentication failure.  No data.
+      4     - update error.  See below for data description.
+      5 (*) - connection out of sync.  No data.
+      6 (*) - invalid message length.  Data is two bytes of
+              bad length.
+      7 (*) - invalid message type.  Data is one byte of bad
+              message type.
+      8 (*) - invalid version number.  Data is one byte of
+              bad version.
+      9 (*) - invalid AS field in OPEN.  No data.
+     10 (*) - BGP Cease.  No data.
+]]></artwork>
+            <t indent="0" pn="section-3.5-3.2.3">上の一覧で星印の付いたオペコードは致命的なエラーとみなされ、トランスポートコネクションの終了を引き起こします。</t>
+            <t indent="0" pn="section-3.5-3.2.4">更新エラー（オペコード4）は、データとして16ビットのサブコードを持ち、その後ろに問題の最後のUPDATEメッセージが続きます。サブコードの後ろには、問題のUPDATEのデータ部分ができるだけ多く続きます。次のサブコードが定義されています。</t>
+            <artwork name="" type="" align="left" alt="" pn="section-3.5-3.2.5"><![CDATA[
+         1 - invalid AS count
+         2 - invalid direction code
+         3 - invalid autonomous system
+         4 - EGP_LINK or INCOMPLETE_LINK link type at other than
+             the end of the AS path list
+         5 - routing loop
+         6 - invalid gateway field
+         7 - invalid Net Count field
+         8 - invalid network field
+]]></artwork>
+          </dd>
+          <dt pn="section-3.5-3.3">Data：可変長</dt>
+          <dd pn="section-3.5-3.4">Dataフィールドには、NOTIFICATIONの理由の診断に使用する0バイト以上のデータが入ります。Dataフィールドの内容はオペコードによって異なります。詳細については、上記のオペコードの説明を参照してください。</dd>
+        </dl>
+      </section>
+      <section anchor="keepalive-message-format" numbered="true" removeInRFC="false" toc="include" pn="section-3.6">
+        <name slugifiedName="name-keepalive-message-format">KEEPALIVEメッセージの形式</name>
+        <t indent="0" pn="section-3.6-1">BGPは、ピアが到達可能かどうかを判断するために、トランスポートプロトコルに基づくキープアライブメカニズムを一切使用しません。その代わりに、（BGPヘッダーで広告される）ホールドタイムが満了しない程度に頻繁に、ピア間でKEEPALIVEメッセージを交換します。KEEPALIVEを交換する頻度の妥当な最小値は、Hold Timeの間隔の3分の1でしょう。</t>
+        <t indent="0" pn="section-3.6-2">BGPピアに関連付けられたHold Timeが満了するとすぐに、BGPコネクションが閉じられ、BGPはこのピアに関連付けられたすべてのリソースを解放します。</t>
+        <t indent="0" pn="section-3.6-3">KEEPALIVEメッセージは、データを一切持たないBGPヘッダーです。</t>
+      </section>
+    </section>
+    <section anchor="bgp-finite-state-machine." numbered="true" removeInRFC="false" toc="include" pn="section-4">
+      <name slugifiedName="name-bgp-finite-state-machine.">BGPの有限状態機械</name>
+      <t indent="0" pn="section-4-1">このセクションでは、有限状態機械（FSM）の観点からBGPの動作を規定します。以下は、このFSMによって定まる状態ごとのBGPの動作の簡単な要約と概要です。BGP FSMの要約版は付録1にあります。</t>
+      <t indent="0" pn="section-4-2">最初、BGPはBGP_Idle状態にあります。</t>
+      <dl newline="true" spacing="normal" indent="3" pn="section-4-3">
+        <dt pn="section-4-3.1">BGP_Idle状態：</dt>
+        <dd pn="section-4-3.2">この状態では、BGPは着信するすべてのBGPコネクションを拒否します。BGP近隣にはリソースが割り当てられません。（システムまたは運用者のどちらかによって開始される）Startイベントに応じて、ローカルシステムはすべてのBGPリソースを初期化し、状態をBGP_Activeに変更します。</dd>
+        <dt pn="section-4-3.3">BGP_Active状態：</dt>
+        <dd pn="section-4-3.4">
+          <t indent="0" pn="section-4-3.4.1">この状態では、BGPはトランスポートプロトコルコネクションを開くことによってBGP近隣を獲得しようとしています。トランスポートプロトコルのオープンが失敗した場合（たとえば、再送タイムアウト）、BGPはBGP_Active状態にとどまります。</t>
+          <t indent="0" pn="section-4-3.4.2">そうでない場合、ローカルシステムはピアにOPENメッセージを送信し、状態をBGP_OpenSentに変更します。ピアのホールドタイムはまだ決まっていないので、ホールドタイムはある大きな値に初期化されます。</t>
+          <t indent="0" pn="section-4-3.4.3">（システムまたは運用者のどちらかによって開始される）Stopイベントに応じて、ローカルシステムはすべてのBGPリソースを解放し、状態をBGP_Idleに変更します。</t>
+        </dd>
+        <dt pn="section-4-3.5">BGP_OpenSent状態：</dt>
+        <dd pn="section-4-3.6">
+          <t indent="0" pn="section-4-3.6.1">この状態では、BGPはピアからのOPENメッセージを待ちます。OPENメッセージを受信すると、すべてのフィールドの正しさが検査されます。最初のBGPヘッダーの検査でエラーが検出された場合、BGPはこのピアに関連付けられたすべてのリソースを解放し、BGP_Active状態に戻ります。そうでない場合は、Link Type、Authentication Code、Authentication Dataの各フィールドの正しさが検査されます。</t>
+          <t indent="0" pn="section-4-3.6.2">リンクタイプが正しくない場合は、オペコード1（link type error in open）のNOTIFICATIONメッセージが送信されます。リンクタイプフィールドの次の組み合わせが正しく、それ以外のすべての組み合わせは無効です。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-4-3.6.3"><![CDATA[
+                Our view         Peer view
+                UP                DOWN
+                DOWN              UP
+                INTERNAL          INTERNAL
+                H-LINK            H-LINK
+]]></artwork>
+          <t indent="0" pn="section-4-3.6.4">2つのピア間のリンクがINTERNALの場合、両方のピアのAS番号は同じでなければなりません。そうでない場合は、オペコード1（link type error in open）のNOTIFICATIONメッセージが送信されます。</t>
+          <t indent="0" pn="section-4-3.6.5">両方のピアが同じAS番号を持ち、かつそれらのピア間のリンクタイプがINTERNALでない場合は、オペコード1（link type error in open）のNOTIFICATIONメッセージが送信されます。</t>
+          <t indent="0" pn="section-4-3.6.6">Authentication Codeフィールドの値が0の場合、Authentication Dataフィールド内の情報は（存在しても）すべて無視されます。Authentication Codeフィールドが0でない場合は、既知の認証コードかどうかが検査されます。認証コードが未知の場合は、オペコード2（unknown authentication code）のBGP NOTIFICATIONメッセージが送信されます。</t>
+          <t indent="0" pn="section-4-3.6.7">Authentication Codeの値が0でない場合は、対応する認証手順が呼び出されます。デフォルト値は、Authentication Codeが0で、Authentication Dataなしです。</t>
+          <t indent="0" pn="section-4-3.6.8">上記のいずれかの検査でエラーが検出された場合、ローカルシステムはBGPコネクションを閉じ、状態をBGP_Idleに変更します。</t>
+          <t indent="0" pn="section-4-3.6.9">BGP OPENメッセージにエラーがない場合、BGPはOPEN CONFIRMメッセージを送信し、BGP_OpenConfirm状態に移ります。この時点で、最初に任意の大きな値に設定されていたホールドタイマー（上記を参照）は、OPENメッセージで示された値に置き換えられます。</t>
+          <t indent="0" pn="section-4-3.6.10">下位のトランスポートプロトコルから切断通知を受信した場合、またはホールドタイムが満了した場合、ローカルシステムはBGPコネクションを閉じ、状態をBGP_Idleに変更します。</t>
+        </dd>
+        <dt pn="section-4-3.7">BGP_OpenConfirm状態：</dt>
+        <dd pn="section-4-3.8">この状態では、BGPはOPEN CONFIRMメッセージを待ちます。このメッセージを受信するとすぐに、BGPは状態をBGP_Establishedに変更します。OPEN CONFIRMメッセージを受信する前にホールドタイマーが満了した場合、ローカルシステムはBGPコネクションを閉じ、状態をBGP_Idleに変更します。</dd>
+        <dt pn="section-4-3.9">BGP_Established状態：</dt>
+        <dd pn="section-4-3.10">
+          <t indent="0" pn="section-4-3.10.1">BGP_Established状態では、BGPはピアとUPDATE、NOTIFICATION、KEEPALIVEメッセージを交換できます。</t>
+          <t indent="0" pn="section-4-3.10.2">下位のトランスポートプロトコルから切断通知を受信した場合、またはホールドタイムが満了した場合、ローカルシステムはBGPコネクションを閉じ、状態をBGP_Idleに変更します。</t>
+          <t indent="0" pn="section-4-3.10.3">システムまたは運用者のどちらかによって開始されたStopイベントに応じて、ローカルシステムはオペコード10（BGP Cease）のNOTIFICATIONメッセージを送信し、BGPコネクションを閉じ、状態をBGP_Idleに変更します。</t>
+        </dd>
+      </dl>
+    </section>
+    <section anchor="update-message-handling" numbered="true" removeInRFC="false" toc="include" pn="section-5">
+      <name slugifiedName="name-update-message-handling">UPDATEメッセージの処理</name>
+      <t indent="0" pn="section-5-1">BGP UPDATEメッセージは、BGP_Established状態でのみ受信できます。BGP UPDATEメッセージを受信すると、各フィールドの妥当性が検査されます。UPDATEに関してNOTIFICATIONメッセージを送信するとき、オペコードは常に4（update error）であり、サブコードはエラーの種類によって異なり、データフィールドの残りの部分は、エラーの原因となったUPDATEのデータ部分をできるだけ多く含んだものです。</t>
+      <t indent="0" pn="section-5-2">Gatewayフィールドが正しくない場合は、サブコード6（invalid gateway field）のBGP NOTIFICATIONメッセージが送信されます。このUPDATEメッセージ内のすべての情報は破棄されます。</t>
+      <t indent="0" pn="section-5-3">AS Countフィールドが0以下の場合は、サブコード1（invalid AS count）のBGP NOTIFICATIONが送信されます。そうでない場合は、完全なASパスが取り出され、以下で説明するとおりに検査されます。</t>
+      <t indent="0" pn="section-5-4">ASの経路リスト内のDirectionフィールドのいずれかが定義されていない場合は、サブコード2（invalid direction code）のBGP NOTIFICATIONメッセージが送信されます。</t>
+      <t indent="0" pn="section-5-5">ASの経路リスト内のAS Numberフィールドのいずれかが正しくない場合は、サブコード3（invalid autonomous system）のBGP NOTIFICATIONメッセージが送信されます。</t>
+      <t indent="0" pn="section-5-6">EGP_LINKまたはINCOMPLETE_LINKのリンクタイプがASパスの末尾以外に現れた場合は、サブコード4（EGP_LINK or INCOMPLETE_LINK link type at other than the end of the AS path list）のBGP NOTIFICATIONメッセージが送信されます。</t>
+      <t indent="0" pn="section-5-7">上記の検査のいずれも失敗しなかった場合は、ASの経路全体についてASのループが検査されます。</t>
+      <t indent="0" pn="section-5-8">ASのループの検出は、ASの経路全体を走査し、この経路内の各ASが一度だけ現れることを確認することによって行われます。ASのループが検出された場合は、サブコード5（routing loop）のBGP NOTIFICATIONメッセージが送信されます。</t>
+      <t indent="0" pn="section-5-9">上記のいずれかのエラーが検出された場合、それ以上の処理は行われません。そうでない場合、完全なASパスは正しく、UPDATEメッセージの残りの部分が処理されます。</t>
+      <t indent="0" pn="section-5-10">Net Countフィールドが正しくない場合は、サブコード7（invalid Net Count field）のBGP NOTIFICATIONメッセージが送信されます。</t>
+      <t indent="0" pn="section-5-11">BGP UPDATEメッセージに列挙された各ネットワークとメトリックの組について、ネットワーク番号が妥当かどうかが検査されます。Networkフィールドが正しくない場合は、サブコード8（invalid network field）のBGP Notificationメッセージが送信されます。メトリックフィールドについては検査を行いません。最初の正しくないネットワークで処理を続けるか終了するかは、個々の実装の判断に任されます。</t>
+      <t indent="0" pn="section-5-12">ネットワーク、その完全なASパス、ゲートウェイが正しい場合、その経路は同じネットワークへのほかの経路と比較されます。新しい経路が現在の経路よりも良い場合は、次のようにしてほかのBGPピアにフラッディングされます。</t>
+      <ul spacing="normal" bare="false" empty="false" indent="3" pn="section-5-13">
+        <li pn="section-5-13.1">BGP UPDATEをINTERNALリンク上で受信した場合、それはほかのどのINTERNALリンク上にも伝搬されません。この制限は、単一のAS内のすべてのBGPゲートウェイが完全に接続されたグラフを形成しているという事実によるものです（上記を参照）。</li>
+        <li pn="section-5-13.2">INTERNAL以外のリンク上でBGP UPDATEメッセージを送信する前に、ASパスを検査して、送信がルーティングループを引き起こさないことを確認します。そのうえで、BGP UPDATEメッセージは、（ローカルポリシーの制限に従って）ルーティングループが生じないINTERNAL以外の任意のリンク上に伝搬されます。</li>
+        <li pn="section-5-13.3">BGP UPDATEメッセージがINTERNAL以外のリンク上に伝搬される場合は、現在のAS番号と、伝搬に使用するリンクのリンクタイプが完全なASパスの先頭に追加され、AS countフィールドが1増やされます。BGP UPDATEメッセージがINTERNALリンク上に伝搬される場合は、完全なASパスは変更されずに渡され、AS countは同じままです。Gatewayフィールドは送信者自身のアドレスに置き換えられます。</li>
+      </ul>
+    </section>
+    <section anchor="acknowledgements" numbered="true" removeInRFC="false" toc="include" pn="section-6">
+      <name slugifiedName="name-acknowledgements">謝辞</name>
+      <t indent="0" pn="section-6-1">この文書への貢献に対して、Len Bosack（cisco Systems）、Jeff Honig（Cornell University）、IWGタスクフォースのすべてのメンバーに感謝の意を表します。</t>
+    </section>
+    <section anchor="appendix-1-bgp-fsm-state-transitions-and-actions." numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-1">
+      <name slugifiedName="name-appendix-1-bgp-fsm-state-transitions-and-actions.">付録1：BGP FSMの状態遷移と動作</name>
+      <t indent="0" pn="section-unnumbered-1-1">この付録では、BGPイベントに応じたBGP FSMの状態間の遷移について説明します。以下は、これらの状態とイベントの一覧です。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-1-2"><![CDATA[
+    BGP States:
+
+         1 - BGP_Idle
+         2 - BGP_Active
+         3 - BGP_OpenSent
+         4 - BGP_OpenConfirm
+         5 - BGP_Established
+
+    BGP Events:
+
+         1 - BGP Start
+         2 - BGP Transport connection open
+         3 - BGP Transport connection closed
+         4 - BGP Transport connection open failed
+         5 - Receive OPEN message
+         6 - Receive OPEN CONFIRM message
+         7 - Receive KEEPALIVE message
+         8 - Receive UPDATE messages
+         9 - Receive NOTIFICATION message
+        10 - Holdtime timer expired
+        11 - KeepAlive timer expired
+        12 - Receive CEASE message
+        13 - BGP Stop
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-1-3">次の表は、BGP FSMの状態遷移と、これらの遷移によって引き起こされる動作を説明したものです。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-1-4"><![CDATA[
+Event                Actions               Message Sent   Next State
+--------------------------------------------------------------------
+BGP_Idle (1)
+  1            Initialize resources           none             2
+BGP_Active (2)
+  2           Initialize resources            OPEN             3
+  4                   none                    none             2
+ 13           Release resources               none             1
+
+BGP_OpenSent(3)
+ 3                    none                    none             1
+ 5            Process OPEN is OK            OPEN CONFIRM       4
+              Process OPEN Message failed   NOTIFICATION       1
+11            Restart KeepAlive timer       KEEPALIVE          3
+13            Release resources               none             1
+
+BGP_OpenConfirm (4)
+ 6            Complete initialization         none             5
+ 3                   none                     none             1
+10            Close transport connection      none             1
+11            Restart KeepAlive timer       KEEPALIVE          4
+13            Release resources               none             1
+
+BGP_Established (5)
+ 7            Process KEEPALIVE               none             5
+ 8            Process UPDATE is OK          UPDATE             5
+              Process UPDATE failed         NOTIFICATION       5
+ 9            Process NOTIFICATION            none             5
+10            Close transport connection      none             1
+11            Restart KeepAlive timer       KEEPALIVE          5
+12            Close transport connection    NOTIFICATION       1
+13            Release resources               none             1
+--------------------------------------------------------------------
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-1-5">それ以外のすべての状態とイベントの組み合わせは致命的なエラーとみなされ、（必要であれば）BGPトランスポートコネクションの終了とBGP_Idle状態への遷移を引き起こします。</t>
+      <t indent="0" pn="section-unnumbered-1-6">以下は、上記の状態遷移表の要約版です。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-1-7"><![CDATA[
+Events|BGP_Idle BGP_Active BGP_OpenSent BGP_OpenConfirm BGP_Estab
+      |  (1)   |    (2)   |     (3)    |      (4)      |      (5)
+      |-------------------------------------------------------------
+ 1    |   2    |          |            |               |
+      |        |          |            |               |
+ 2    |        |     3    |            |               |
+      |        |          |            |               |
+ 3    |        |          |      1     |       1       |
+      |        |          |            |               |
+ 4    |        |     2    |            |               |
+      |        |          |            |               |
+ 5    |        |          |    4 or 1  |               |
+      |        |          |            |               |
+ 6    |        |          |            |       5       |
+      |        |          |            |               |
+ 7    |        |          |            |               |       5
+      |        |          |            |               |
+ 8    |        |          |            |               |       5
+      |        |          |            |               |
+ 9    |        |          |            |               |       5
+      |        |          |            |               |
+10    |        |          |            |       1       |       1
+      |        |          |            |               |
+11    |        |          |      3     |       4       |       5
+      |        |          |            |               |
+12    |        |          |            |               |       1
+      |        |          |            |               |
+13    |        |     1    |      1     |       1       |       1
+      |        |          |            |               |
+      --------------------------------------------------------------
+]]></artwork>
+    </section>
+  </middle>
+  <back>
+    <references anchor="references" pn="section-unnumbered-2">
+      <name slugifiedName="name-references">参考文献</name>
+      <reference anchor="ref-1" quoteTitle="true" derivedAnchor="1">
+        <front>
+          <title>Exterior Gateway Protocol Formal Specification</title>
+          <author fullname="D. Mills" initials="D." surname="Mills"/>
+          <date year="1984" month="April"/>
+        </front>
+        <seriesInfo name="RFC" value="904"/>
+        <refcontent>BBN</refcontent>
+      </reference>
+      <reference anchor="ref-2" quoteTitle="true" derivedAnchor="2">
+        <front>
+          <title>EGP and Policy Based Routing in the New NSFNET Backbone</title>
+          <author fullname="Y. Rekhter" initials="Y." surname="Rekhter"/>
+          <date year="1989" month="February"/>
+        </front>
+        <seriesInfo name="RFC" value="1092"/>
+        <refcontent>T. J. Watson Research Center</refcontent>
+      </reference>
+      <reference anchor="ref-3" quoteTitle="true" derivedAnchor="3">
+        <front>
+          <title>The NSFNET Routing Architecture</title>
+          <author fullname="H-W. Braun" initials="H-W." surname="Braun"/>
+          <date year="1989" month="February"/>
+        </front>
+        <seriesInfo name="RFC" value="1093"/>
+        <refcontent>MERIT/NSFNET Project</refcontent>
+      </reference>
+      <reference anchor="ref-4" quoteTitle="true" derivedAnchor="4">
+        <front>
+          <title>Transmission Control Protocol - DARPA Internet Program Protocol Specification</title>
+          <author fullname="J. Postel" initials="J." surname="Postel"/>
+          <date year="1981" month="September"/>
+        </front>
+        <seriesInfo name="RFC" value="793"/>
+        <refcontent>DARPA</refcontent>
+      </reference>
+      <reference anchor="ref-5" quoteTitle="true" derivedAnchor="5">
+        <front>
+          <title>VMTP: Versatile Message Transaction Protocol</title>
+          <author fullname="D. Cheriton" initials="D." surname="Cheriton"/>
+          <date year="1988" month="February"/>
+        </front>
+        <seriesInfo name="RFC" value="1045"/>
+        <refcontent>Stanford University</refcontent>
+      </reference>
+    </references>
+    <section anchor="authors-addresses" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-3">
+      <name slugifiedName="name-authors-addresses">著者の連絡先</name>
+      <author fullname="Kirk Lougheed" initials="K." surname="Lougheed">
+        <organization showOnFrontPage="true">cisco Systems, Inc.</organization>
+        <address>
+          <postal>
+            <street>1360 Willow Road, Suite 201</street>
+            <city>Menlo Park</city>
+            <region>CA</region>
+            <code>94025</code>
+          </postal>
+          <phone>(415) 326-1941</phone>
+          <email>LOUGHEED@MATHOM.CISCO.COM</email>
+        </address>
+      </author>
+      <author fullname="Jacob Rekhter" initials="J." surname="Rekhter">
+        <organization showOnFrontPage="true">T.J. Watson Research Center</organization>
+        <address>
+          <postal>
+            <street>IBM Corporation</street>
+            <street>P.O. Box 218</street>
+            <city>Yorktown Heights</city>
+            <region>NY</region>
+            <code>10598</code>
+          </postal>
+          <phone>(914) 945-3896</phone>
+          <email>YAKOV@IBM.COM</email>
+        </address>
+      </author>
+    </section>
+  </back>
+</rfc>

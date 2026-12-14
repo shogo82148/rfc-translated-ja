@@ -2,6 +2,7 @@
 
 .PHONY: all
 all: \
+	docs/rfc10107.html \
 	docs/rfc10102.html \
 	docs/rfc10099.html \
 	docs/rfc10097.html \
@@ -4652,6 +4653,10 @@ all: docs/xml2rfc-ja.css
 docs/xml2rfc-ja.css: data/xml2rfc-ja.css
 	cp $< $@
 
+docs/rfc10107.html: src/en/rfc10107.xml src/rfcs/rfc10107.json src/ja/rfc10107.xml scripts/xml2html.py data/xml2rfc-ja.js
+	scripts/xml2html.py 10107
+src/en/rfc10107.xml: src/rfcs/rfc10107.xml
+	cp $< $@
 docs/rfc10102.html: src/en/rfc10102.xml src/rfcs/rfc10102.json src/ja/rfc10102.xml scripts/xml2html.py data/xml2rfc-ja.js
 	scripts/xml2html.py 10102
 src/en/rfc10102.xml: src/rfcs/rfc10102.xml

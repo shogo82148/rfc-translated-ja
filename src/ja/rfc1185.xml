@@ -1,0 +1,526 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" number="1185" symRefs="true" tocDepth="3" tocInclude="true" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc1185" rel="alternate"/>
+  <front>
+    <title abbrev="TCP over High-Speed Paths">高速パスのためのTCP拡張</title>
+    <seriesInfo name="RFC" value="1185" stream="IETF"/>
+    <author fullname="Van Jacobson" initials="V." surname="Jacobson">
+      <organization showOnFrontPage="true">LBL</organization>
+      <address/>
+    </author>
+    <author fullname="Bob Braden" initials="R." surname="Braden">
+      <organization showOnFrontPage="true">ISI</organization>
+      <address/>
+    </author>
+    <author fullname="Lixia Zhang" initials="L." surname="Zhang">
+      <organization showOnFrontPage="true">PARC</organization>
+      <address/>
+    </author>
+    <date year="1990" month="October"/>
+    <boilerplate>
+      <section anchor="status-of-memo" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.1">
+        <name slugifiedName="name-status-of-this-memo">このメモのステータス</name>
+        <t indent="0" pn="section-boilerplate.1-1">このメモは、インターネットコミュニティーのためのTCPの実験的プロトコル（Experimental Protocol）拡張を記述し、改善のための議論と提案を求めるものです。このプロトコルの標準化の状態とステータスについては、「IAB Official Protocol Standards」の最新版を参照してください。このメモの配布は無制限です。</t>
+      </section>
+    </boilerplate>
+  </front>
+  <middle>
+    <section anchor="summary" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-1">
+      <name slugifiedName="name-summary">要約</name>
+      <t indent="0" pn="section-unnumbered-1-1">このメモは、RFC-1072で提案されたTCP Echoオプションを使って送信される送信者のタイムスタンプを用いて、非常に高速なパス上での信頼性のある動作をサポートするための、TCPへの小さな拡張を記述します。</t>
+    </section>
+    <section anchor="introduction" numbered="true" removeInRFC="false" toc="include" pn="section-1">
+      <name slugifiedName="name-introduction">はじめに</name>
+      <t indent="0" pn="section-1-1">TCPは、肯定確認応答と再送を用いて、コネクションと呼ばれる全二重の仮想回線上で信頼性のあるエンドツーエンドの配送を提供します<xref target="Postel81" format="default" sectionFormat="of" derivedContent="Postel81"/>。コネクションは2つのエンドポイントによって定義されます。各エンドポイントは「ソケット」、すなわち（ホスト, ポート）の組です。データの破損を防ぐために、TCPはエンドツーエンドのチェックサムを使用します。重複と順序の入れ替わりは、各オクテットがそれぞれ別のシーケンス番号を受け取る、細粒度のシーケンス番号空間を使って処理されます。</t>
+      <t indent="0" pn="section-1-2">TCPプロトコル<xref target="Postel81" format="default" sectionFormat="of" derivedContent="Postel81"/>は、伝送速度、遅延、セグメントの破損・重複・順序の入れ替わりにかかわらず、ほぼあらゆる伝送媒体上で信頼性をもって動作するように設計されました。実際、適切なTCP実装は、幅広いネットワーク特性に適応する驚くべき堅牢性を示してきました。たとえば、現在のTCP実装は、100bpsから10**7bpsの範囲の転送速度と、1msから100秒の範囲の往復遅延に適応しています。</t>
+      <t indent="0" pn="section-1-3">しかし、光ファイバーの導入によって伝送速度はますます高くなっており、最速のパスは、TCPが当初想定して設計された領域の外に出つつあります。このメモとRFC-1072<xref target="Jacobson88" format="default" sectionFormat="of" derivedContent="Jacobson88"/>は、TCPの適用領域をより高速な領域へ広げるための、控えめなTCPの拡張を提案します。</t>
+      <t indent="0" pn="section-1-4">「TCPはどれだけ速くなれるか？」という問いに、一言で答えることはできません。問題は信頼性と性能であり、これらは伝送速度だけでなく、往復遅延と、セグメントがインターネット内でキューに置かれうる最大時間にも依存します。TCPの領域をうまく拡張するためには、これらの関係を非常に注意深く考え抜かなければなりません。</t>
+      <t indent="0" pn="section-1-5">TCPの性能は、転送速度そのものではなく、転送速度と往復遅延の積に依存します。この「帯域幅*遅延積」は、「パイプを満たす」データの量を表します。これは、そのパス上のTCPコネクションで最大のスループットを得るために送信者と受信者で必要となるバッファー空間です。RFC-1072は、「LFN」（long fat network）、すなわち帯域幅*遅延積が大きいネットワークでのTCPの効率を改善するための、一連のTCP拡張を提案しました。</t>
+      <t indent="0" pn="section-1-6">一方、高い転送速度は、重複の検出と順序付けのためのTCPのメカニズムの背後にある前提を破ることで、TCPの信頼性を脅かすおそれがあります。このメモは、この問題に対する解決策を規定し、TCPの信頼性を、予見できる帯域幅の上限をはるかに超える転送速度にまで拡張します。</t>
+      <t indent="0" pn="section-1-7">とりわけ深刻な種類のエラーは、データセグメントでTCPシーケンス番号が偶然に再利用されることから生じる可能性があります。「古い重複セグメント」、たとえばインターネットのキューで遅延した重複データセグメントが、間の悪いときに受信者に配送され、そのシーケンス番号が現在のウィンドウ内のどこかに収まったとします。エラーを警告するチェックサムの失敗は起こらず、その結果、検出されないデータの破損が生じる可能性があります。送信側で古い重複ACKセグメントを受信することも、それよりわずかに深刻さが小さいだけかもしれません。それによってコネクションがロックアップし、それ以上進めなくなって、両端を再同期するためにRSTが必要になる可能性が高いからです。</t>
+      <t indent="0" pn="section-1-8">シーケンス番号の重複は、次の2つのいずれかの形で起こる可能性があります。</t>
+      <dl newline="true" spacing="normal" indent="5" pn="section-1-9">
+        <dt pn="section-1-9.1">(1)  現在のコネクションでのシーケンス番号のラップアラウンド</dt>
+        <dd pn="section-1-9.2">TCPシーケンス番号は32ビットです。転送速度が十分に高いと、32ビットのシーケンス空間は、セグメントがキューで遅延しうる時間内に「ラップ」（一周）してしまう可能性があります。セクション2では、この場合について論じ、現在のコネクション上の古い重複を拒否するメカニズムを提案します。</dd>
+        <dt pn="section-1-9.3">(2)  以前のコネクションのインカーネーションからのセグメント</dt>
+        <dd pn="section-1-9.4">適切なクローズシーケンスによって、またはホストのクラッシュによって、コネクションが終了し、同じコネクション（つまり、同じソケットの組を使うもの）がただちに再オープンされたとします。終了したコネクションからの遅延したセグメントが、新しいインカーネーションの現在のウィンドウ内に収まり、有効なものとして受け入れられる可能性があります。この場合については、セクション3で論じます。</dd>
+      </dl>
+      <t indent="0" pn="section-1-10">TCPの信頼性は、セグメントの存続時間に上限、すなわち「最大セグメント存続時間（Maximum Segment Lifetime）」つまりMSLが存在することに依存しています。どのシーケンス番号フィールドも有限でなければならず、したがってどのシーケンス番号もいずれは再利用されうるため、MSLは一般にあらゆる信頼性のあるトランスポートプロトコルで必要です。インターネットプロトコルスイートでは、MSLの上限はIP層のメカニズムである「Time-to-Live」つまりTTLフィールドによって強制されます。</t>
+      <t indent="0" pn="section-1-11">WatsonのDelta-Tプロトコル<xref target="Watson81" format="default" sectionFormat="of" derivedContent="Watson81"/>には、MSLを正確に強制するためのネットワーク層のメカニズムが含まれています。それとは対照的に、MSLを強制するIPのメカニズムは定義がゆるく、インターネットでの実装はさらにゆるいものです。したがって、TCPコネクションでMSLが積極的に強制されることに依存するのは賢明ではなく、MSLを現在の値（たとえばTCPで規定されている120秒）より小さく設定することを想定するのは非現実的です。次のセクションで説明するタイムスタンプアルゴリズムは、高速ネットワークにおけるこのジレンマからの抜け道となります。</t>
+    </section>
+    <section anchor="sequence-number-wrap-around" numbered="true" removeInRFC="false" toc="include" pn="section-2">
+      <name slugifiedName="name-sequence-number-wrap-around">シーケンス番号のラップアラウンド</name>
+      <section anchor="background" numbered="true" removeInRFC="false" toc="include" pn="section-2.1">
+        <name slugifiedName="name-background">背景</name>
+        <t indent="0" pn="section-2.1-1">同じコネクション内でシーケンス番号の再利用を避けることは、原理的には簡単です。シーケンス空間（その大きさは実質的に2**31です）を一周するのにかかる時間よりも短いセグメント存続時間を強制すればよいのです。</t>
+        <t indent="0" pn="section-2.1-2">より具体的には、TCPが特定のパス上で送信できる最大の実効帯域幅がB（バイト毎秒）であれば、エラーのない動作のためには次の制約が満たされなければなりません。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-2.1-3"><![CDATA[
+    2**31 / B  > MSL (secs)                                    [1]
+]]></artwork>
+        <t indent="0" pn="section-2.1-4">次の表は、帯域幅Bのいくつかの重要な値について、Twrap = 2**31/Bの値を秒単位で示したものです。</t>
+        <table align="center" pn="table-1">
+          <thead>
+            <tr>
+              <th align="left" colspan="1" rowspan="1">ネットワーク</th>
+              <th align="right" colspan="1" rowspan="1">B*8ビット/秒</th>
+              <th align="right" colspan="1" rowspan="1">Bバイト/秒</th>
+              <th align="left" colspan="1" rowspan="1">Twrap秒</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">ARPANET</td>
+              <td align="right" colspan="1" rowspan="1">56kbps</td>
+              <td align="right" colspan="1" rowspan="1">7KBps</td>
+              <td align="left" colspan="1" rowspan="1">3*10**5（約3.6日）</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">DS1</td>
+              <td align="right" colspan="1" rowspan="1">1.5Mbps</td>
+              <td align="right" colspan="1" rowspan="1">190KBps</td>
+              <td align="left" colspan="1" rowspan="1">10**4（約3時間）</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">イーサネット</td>
+              <td align="right" colspan="1" rowspan="1">10Mbps</td>
+              <td align="right" colspan="1" rowspan="1">1.25MBps</td>
+              <td align="left" colspan="1" rowspan="1">1700（約30分）</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">DS3</td>
+              <td align="right" colspan="1" rowspan="1">45Mbps</td>
+              <td align="right" colspan="1" rowspan="1">5.6MBps</td>
+              <td align="left" colspan="1" rowspan="1">380</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">FDDI</td>
+              <td align="right" colspan="1" rowspan="1">100Mbps</td>
+              <td align="right" colspan="1" rowspan="1">12.5MBps</td>
+              <td align="left" colspan="1" rowspan="1">170</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">ギガビット</td>
+              <td align="right" colspan="1" rowspan="1">1Gbps</td>
+              <td align="right" colspan="1" rowspan="1">125MBps</td>
+              <td align="left" colspan="1" rowspan="1">17</td>
+            </tr>
+          </tbody>
+        </table>
+        <t indent="0" pn="section-2.1-6">56kbpsのパケット交換や、10Mbpsのイーサネットでさえ、シーケンス空間のラップアラウンドが問題にならなかった理由は明らかです。一方、DS3やFDDIの速度では、TwrapはTCP仕様<xref target="Postel81" format="default" sectionFormat="of" derivedContent="Postel81"/>が想定する2分のMSLと同程度になります。ギガビットの速度に向かうと、Twrapは小さくなりすぎて、インターネットのTTLメカニズムでは確実に強制できなくなります。</t>
+        <t indent="0" pn="section-2.1-7">TCPの16ビットのウィンドウフィールドは、実効帯域幅Bを2**16/RTT（RTTは秒単位の往復時間）に制限します<xref target="McKenzie89" format="default" sectionFormat="of" derivedContent="McKenzie89"/>。RTTが十分に大きければ、これによってBは、大きなMSL値に対して制約[1]を満たす値に制限されます。たとえば、（物理法則によって決まる）RTTが60msの大陸横断バックボーンを考えてみましょう。帯域幅*遅延積がTCPのウィンドウサイズによって64KBに制限されているため、パスの理論上の転送速度がどれほど高くても、Bは1.1MBpsに制限されます。これは、Twrap= 2000秒でシーケンス番号空間を一周することに相当し、今日のインターネットでは安全です。</t>
+        <t indent="0" pn="section-2.1-8">この推論に基づいて、以前のRFC<xref target="McKenzie89" format="default" sectionFormat="of" derivedContent="McKenzie89"/>は、RFC-1072で提案されたようにTCPのウィンドウ空間を拡大すると、シーケンスのラップアラウンドが起こり、ひいてはデータの破損が起こりうると警告しました。私たちは、これは原因を取り違えていると考えています。原因は大きなウィンドウではなく、高い帯域幅です。</t>
+        <blockquote pn="section-2.1-9">
+          <t indent="0" pn="section-2.1-9.1">たとえば、直径10kmの（非常に大きな）FDDI LANを考えてみましょう。光の速度を使うと、リングを横断するRTTは(2*10**4)/(3*10**8) = 67マイクロ秒と計算でき、すると遅延*帯域幅積は833バイトになります。このLANを横断するTCPコネクションは、わずか833バイトのウィンドウで100mbpsの全速力で動作し、約3分でシーケンス空間をラップする可能性があります。これはTCPのMSLに非常に近い値です。したがって、拡張ウィンドウがなくても、高速であることだけで、シーケンス番号のラップアラウンドによる信頼性の問題が起こりえます。</t>
+        </blockquote>
+        <t indent="0" pn="section-2.1-10">シーケンス空間が一周する問題に対する「明白な」修正は、TCPのシーケンス番号フィールドのサイズを大きくすることです。たとえば、シーケンス番号フィールド（および確認応答フィールド）を64ビットに拡張することができます。しかし、現在のTCPとの互換性を保ちながらそのような変更を行うための提案は、複雑で醜いものになりがちでした。</t>
+        <t indent="0" pn="section-2.1-11">このメモは、RFC-1072で定義されたTCPのechoオプションを使った、この問題に対する単純な解決策を提案します。続くセクション2.2では、RTTを正確に測定するためにタイムスタンプを運ぶという、これらのオプションの本来の用途を説明します。セクション2.3では、これと同じタイムスタンプを使って、オープンしているTCPコネクションを破損させうる古い重複セグメントを拒否する方法を提案します。セクション3では、以前のインカーネーションからの古い重複を避けるために、このメカニズムを適用することについて論じます。</t>
+      </section>
+      <section anchor="tcp-timestamps" numbered="true" removeInRFC="false" toc="include" pn="section-2.2">
+        <name slugifiedName="name-tcp-timestamps">TCPタイムスタンプ</name>
+        <t indent="0" pn="section-2.2-1">RFC-1072は、EchoとEcho Replyという2つのTCPオプションを定義しました。Echoは32ビットの数値を運び、このオプションの受信者は、これと同じ値をEcho Replyオプションで送信元ホストに返さなければなりません。</t>
+        <t indent="0" pn="section-2.2-2">さらにRFC-1072は、RTTを測定するために、これらのオプションに32ビットのタイムスタンプを含める使い方を説明しています。データを送信するTCPは、現在のクロック値を含むEchoオプションを含めます。受信者は、返送するセグメント（一般にはACKセグメント）でこれらのタイムスタンプをエコーします。そうすると、Echo Replyオプションのタイムスタンプと現在時刻との差によって、送信者でRTTを測定できます。</t>
+        <t indent="0" pn="section-2.2-3">このメカニズムは、次の問題を解決するために設計されました。ほとんどすべてのTCP実装は、RTTの測定を、ウィンドウあたり1パケットだけのサンプルに基づいて行っています。RTTの推定を信号処理の問題として見ると（実際そうなのですが）、ある周波数（パケットレート）のデータ信号が、より低い周波数（ウィンドウレート）でサンプリングされていることになります。残念ながら、この低いサンプリング周波数はナイキストの基準に違反し、推定されたRTTに「エイリアシング」のアーティファクトをもたらす可能性があります<xref target="Hamming77" format="default" sectionFormat="of" derivedContent="Hamming77"/>。</t>
+        <t indent="0" pn="section-2.2-4">保守的な再送タイムアウトの計算を備えた良いRTT推定器であれば、サンプリング周波数がデータ周波数に「近い」ときには、エイリアシングに耐えることができます。たとえば、ウィンドウが8パケットであれば、サンプルレートはデータ周波数の1/8であり、その差は1桁未満です。しかし、ウィンドウが数十から数百パケットになると、RTT推定器は大きく誤り、その結果、不要な再送が起こる可能性があります。</t>
+        <t indent="0" pn="section-2.2-5">送信者を実質的に大幅に単純化する（RTTのコードは典型的にはTCPで単独では最大のプロトコルコストであるため）、エイリアシング問題の解決策は次のとおりです。送信者は各セグメントにタイムスタンプを置き、受信者はこれらのタイムスタンプをACKセグメントで反射して返します。そうすれば、1回の引き算だけで、送信者はすべてのACKセグメント（分別のある受信者であれば、データセグメント1つおきに対応します）について正確なRTTの測定値を得られます。RFC-1072は、この目的のためにタイムスタンプechoオプションを定義しました。</t>
+        <t indent="0" pn="section-2.2-6">大きなウィンドウではタイムスタンプechoオプションを使うことがきわめて重要です。そうしなければ、エイリアシングによる危険な不安定性への扉が開かれてしまいます。さらに、このオプションは送信者を単純化するので、おそらくすべてのTCPにとって有用です。</t>
+      </section>
+      <section anchor="avoiding-old-duplicate-segments" numbered="true" removeInRFC="false" toc="include" pn="section-2.3">
+        <name slugifiedName="name-avoiding-old-duplicate-segments">古い重複セグメントの回避</name>
+        <t indent="0" pn="section-2.3-1">このセクションで説明するように、TCP Echoオプションで送信者から受信者に運ばれるタイムスタンプは、シーケンス番号のラップアラウンドによって引き起こされるデータの破損を防ぐためにも使えます。</t>
+        <section anchor="basic-algorithm" numbered="true" removeInRFC="false" toc="include" pn="section-2.3.1">
+          <name slugifiedName="name-basic-algorithm">基本アルゴリズム</name>
+          <t indent="0" pn="section-2.3.1-1">受信したすべてのTCPセグメントがタイムスタンプを含んでいると仮定します。基本的な考え方は、最も最近に受け入れたセグメントのタイムスタンプよりも古いタイムスタンプを持って受信されたセグメントは、古い重複として破棄できるというものです。より具体的には、通常の受信セグメントに対して次の処理を行います。</t>
+          <dl newline="false" spacing="normal" indent="5" pn="section-2.3.1-2">
+            <dt pn="section-2.3.1-2.1">R1)</dt>
+            <dd pn="section-2.3.1-2.2">
+              <t indent="0" pn="section-2.3.1-2.2.1">到着したセグメントのタイムスタンプが、最も最近に受信した順序どおりのセグメントのタイムスタンプより小さい場合は、到着したセグメントを受け入れ不可として扱います。</t>
+              <t indent="5" pn="section-2.3.1-2.2.2">SEG.LEN &gt; 0であれば、RFC-793の69ページで規定されているように確認応答を返信し、セグメントを破棄します。そうでなければ、単に黙ってセグメントを破棄します。*</t>
+            </dd>
+            <dt pn="section-2.3.1-2.3">R2)</dt>
+            <dd pn="section-2.3.1-2.4">セグメントがウィンドウの外にある場合は、それを拒否します（通常のTCPの処理）。</dd>
+            <dt pn="section-2.3.1-2.5">R3)</dt>
+            <dd pn="section-2.3.1-2.6">到着したセグメントが順序どおり（つまり、ウィンドウの左端にある）であれば、それを通常どおり受け入れ、そのタイムスタンプを記録します。</dd>
+            <dt pn="section-2.3.1-2.7">R4)</dt>
+            <dd pn="section-2.3.1-2.8">それ以外の場合は、そのセグメントを、ウィンドウ内にある順序外の通常のTCPセグメントとして扱います（たとえば、後でユーザーに配送するためにキューに入れます）。</dd>
+          </dl>
+          <aside pn="section-2.3.1-3">
+            <t indent="0" pn="section-2.3.1-3.1">*そのような場合は、後続の順序どおりのセグメントがすでに受信されているときにしか起こりえないので、ACKセグメントを返信することは厳密には必要ありません。しかし、一貫性と単純さのために、タイムスタンプの検査の失敗を、TCPがほかの受け入れ不可のセグメントを扱うのと同じように扱うことを提案します。</t>
+          </aside>
+          <t indent="0" pn="section-2.3.1-4">ステップR2～R4は、RFC-793で規定されている通常のTCPの処理ステップですが、R3において、受け入れた順序どおりのセグメントのそれぞれから最新のタイムスタンプを設定する点が異なります。したがって、受信者で記録される最新のタイムスタンプはウィンドウの左端に対応し、左端が動いたときにだけ進みます<xref target="Jacobson88" format="default" sectionFormat="of" derivedContent="Jacobson88"/>。</t>
+          <t indent="0" pn="section-2.3.1-5">タイムスタンプは、セグメントが順序どおりであるかキューに入れられるかにかかわらず、セグメントが最初に受信者に到着したときにだけ検査されることに注意することが重要です。次の例を考えてみましょう。</t>
+          <blockquote pn="section-2.3.1-6">
+            <t indent="0" pn="section-2.3.1-6.1">セグメントの列A.1, B.1, C.1, ..., Z.1が送信されたとします。ここで、文字はシーケンス番号を、数字はタイムスタンプを表します。また、セグメントB.1が失われたとします。順序どおりのタイムスタンプの最大値は（A.1からの）1なので、C.1, ..., Z.1は受け入れ可能とみなされ、キューに入れられます。Bが（最新のタイムスタンプを使って）セグメントB.2として再送されると、それが穴を埋め、Zまでのすべてのセグメントが確認応答されてユーザーに渡されます。キューに入れられたセグメントのタイムスタンプは、すでに受け入れられているので、このときに再び検査されることは*ありません*。B.2が受け入れられると、受信者の現在のタイムスタンプは2に設定されます。</t>
+          </blockquote>
+          <t indent="0" pn="section-2.3.1-7">この規則は、損失があるときに妥当な性能を実現するためにきわめて重要です。常に1ウィンドウ分のデータが転送中であり、損失の後には、1ウィンドウから1パケットを引いた分のデータが順序外で現れて受信者のキューに入れられます（たとえば、最大で約2**30バイトのデータ）。タイムスタンプオプションによって、このデータが破棄される結果になってはなりません。</t>
+          <t indent="0" pn="section-2.3.1-8">次の例に示すように、まれな状況では、規則R1～R4のアルゴリズムによって、いくつかのセグメントが不必要に破棄されることがあります。</t>
+          <blockquote pn="section-2.3.1-9">
+            <t indent="0" pn="section-2.3.1-9.1">再び、セグメントA.1, B.1, C.1, ..., Z.1が順番に送信され、セグメントB.1が失われたとします。さらに、C.1, ... Z.1のいくつかの配送が、再送されたB.2が受信者に到着した「後」まで遅延したとします。これらの遅延したセグメントは、そのタイムスタンプがすでに古くなっているため、到着したときに不必要に破棄されます。</t>
+          </blockquote>
+          <t indent="0" pn="section-2.3.1-10">このような場合が起こることはきわめてまれです。再送がタイムアウトによって引き起こされたのであれば、セグメントC.1, ... Z.1のいくつかはRTO時間より長く遅延したはずです。これはおそらくまれな出来事です。そうでなければ、不要なタイムアウトと再送が多数起こっているはずです。Bの再送が「高速再送」アルゴリズム、すなわち重複ACKによって引き起こされたのであれば、それらのACKを引き起こした、キューに入れられたセグメントはすでに受信されているはずです。</t>
+          <t indent="0" pn="section-2.3.1-11">セグメントがRTOを超えて遅延した場合でも、RFC-1072の選択的確認応答（SACK）機能によって、遅延したパケットはB.2と同時に再送されるので、余分なRTTを避けることができ、したがって性能上の損失はごくわずかです。</t>
+          <t indent="0" pn="section-2.3.1-12">タイムスタンプがセグメントを不必要に破棄することで性能の低下を引き起こすような、発生確率が無視できない場合は、私たちの知る限りありません。</t>
+        </section>
+        <section anchor="header-prediction" numbered="true" removeInRFC="false" toc="include" pn="section-2.3.2">
+          <name slugifiedName="name-header-prediction">ヘッダー予測</name>
+          <t indent="0" pn="section-2.3.2-1">「ヘッダー予測」<xref target="Jacobson90" format="default" sectionFormat="of" derivedContent="Jacobson90"/>は、高速リンクで最も重要となる、高性能なトランスポートプロトコルの実装技法です。この技法は、最もよくある場合、すなわちセグメントを正しく順番どおりに受信する場合に向けてコードを最適化します。ヘッダー予測を使うと、受信者は「このセグメントは順序上の次のものか？」という問いを立てます。この問いには、「このセグメントはウィンドウ内にあるか？」という問いよりも少ない機械命令で答えることができます。</t>
+          <t indent="0" pn="section-2.3.2-2">私たちのタイムスタンプの手順にヘッダー予測を加えると、到着したTCPセグメントを処理するための手順は次のようになります。</t>
+          <dl newline="false" spacing="normal" indent="5" pn="section-2.3.2-3">
+            <dt pn="section-2.3.2-3.1">H1)</dt>
+            <dd pn="section-2.3.2-3.2">タイムスタンプを検査します（上記のステップR1と同じ）。</dd>
+            <dt pn="section-2.3.2-3.3">H2)</dt>
+            <dd pn="section-2.3.2-3.4">ヘッダー予測を行います。セグメントが順序上の次のものであり、追加の処理を必要とする特別な条件がなければ、セグメントを受け入れ、そのタイムスタンプを記録して、H3をスキップします。</dd>
+            <dt pn="section-2.3.2-3.5">H3)</dt>
+            <dd pn="section-2.3.2-3.6">RFC-793で規定されているとおりに、セグメントを通常どおり処理します。これには、ウィンドウの外にあるセグメントの破棄と、場合によっては確認応答の送信、ウィンドウ内にある順序外のセグメントのキューイングが含まれます。</dd>
+          </dl>
+          <t indent="0" pn="section-2.3.2-4">しかし、ステップH1のタイムスタンプの検査が失敗することはきわめてまれであり、有限体上の区間演算を必要とするので、比較的コストの高い操作です。この検査をすべてのセグメントに対して行うのは、ヘッダー予測の目的を損なう、まずい実装上の工夫であるように思われます。したがって、私たちは、実装者がH1とH2を入れ替える、つまりヘッダー予測を「最初に」行い、ヘッダー予測が失敗した場合にだけH1とH3を行うことを提案します。私たちは、この変更によって高速ネットワークで5～10%の性能向上が得られるかもしれないと考えています。</t>
+          <t indent="0" pn="section-2.3.2-5">この順序の入れ替えによって、理論上の危険が生じます。2**32バイト過去のセグメントがちょうど間の悪いときに到着し、ヘッダー予測のステップで誤って受け入れられる可能性があるのです。この失敗の確率が無視できることを示すために、次の議論を行います。</t>
+          <blockquote pn="section-2.3.2-6">
+            <t indent="0" pn="section-2.3.2-6.1">すべてのセグメントが等しい確率で古い重複として現れるとすると、古い重複がウィンドウの左端にちょうど一致する確率は、最大セグメントサイズ（MSS）をシーケンス空間の大きさで割ったものです。MSSは2**16未満でなければならないので、この比は2**-16未満でなければなりません。たとえば、FDDIリンクでは(2**12)/(2**32) = 2**-20になります。しかし、セグメントは古いほどインターネット内に残っている可能性が低くなるので、セグメントの存続時間についてのどんな妥当なモデルのもとでも、古い重複がウィンドウの左端にちょうど位置する確率は、2**16よりはるかに小さいはずです。</t>
+            <t indent="0" pn="section-2.3.2-6.2">16ビットのTCPチェックサムも、2**16分の1という基本的な不確実性を許しています。信頼性がTCPチェックサムの信頼性を上回るプロトコルメカニズムは、「十分に良い」、つまり全体のエラー率に大きく寄与しないとみなすべきです。したがって私たちは、タイムスタンプの検査の前にヘッダー予測を行うことで古い重複が受け入れられるという問題は、無視してよいと考えています。</t>
+          </blockquote>
+        </section>
+        <section anchor="timestamp-frequency" numbered="true" removeInRFC="false" toc="include" pn="section-2.3.3">
+          <name slugifiedName="name-timestamp-frequency">タイムスタンプの頻度</name>
+          <t indent="0" pn="section-2.3.3-1">タイムスタンプのための受信者のアルゴリズムが、送信者とのクロック同期を伴わないことを理解することが重要です。送信者のクロックはセグメントにスタンプを押すために使われ、送信者はこのことを利用してRTTを測定します。しかし、受信者はタイムスタンプを、自身のクロックと必ずしも関係のない、単なる単調増加するシリアル番号として扱います。受信者の観点からは、タイムスタンプはシーケンス番号の上位ビットを論理的に拡張したものとして機能します。</t>
+          <t indent="0" pn="section-2.3.3-2">ただし、受信者のアルゴリズムは、タイムスタンプの「クロック」の頻度にいくつかの要件を課します。</t>
+          <dl newline="true" spacing="normal" indent="5" pn="section-2.3.3-3">
+            <dt pn="section-2.3.3-3.1">(a)  タイムスタンプクロックは「遅すぎ」てはなりません。</dt>
+            <dd pn="section-2.3.3-3.2">
+              <t indent="0" pn="section-2.3.3-3.2.1">クロックは、送信される2**31バイトごとに少なくとも1回はティックしなければなりません。実際には、送信者が往復時間の計測に使えるようにするために、クロックは1ウィンドウ分のデータごとに少なくとも1回はティックすべきです。また、RFC-1072のウィンドウ拡張を使っても、2**31バイトは少なくとも2ウィンドウ分になるはずです。</t>
+              <t indent="0" pn="section-2.3.3-3.2.2">これをより定量的に言うと、1ティック/秒より速いクロックであれば、約2Gbpsのリンク速度まで古い重複セグメントを拒否でき、1msのクロックであれば、2Tbps（10**12bps！）のリンク速度まで機能します。</t>
+            </dd>
+            <dt pn="section-2.3.3-3.3">(b)  タイムスタンプクロックは「速すぎ」てはなりません。</dt>
+            <dd pn="section-2.3.3-3.4">
+              <t indent="0" pn="section-2.3.3-3.4.1">クロックが一周する時間は、MSL秒より長くなければなりません。クロック（タイムスタンプ）は32ビットで、最悪の場合のMSLは255秒なので、許容できる最大のクロック周波数は59nsごとに1ティックです。</t>
+              <t indent="0" pn="section-2.3.3-3.4.2">しかし、送信者はタイムスタンプをRTTの計算に使っているので、タイムスタンプには、再送タイマーの粒度（たとえば数十から数百ミリ秒）よりはるかに細かい分解能は必要ありません。</t>
+            </dd>
+          </dl>
+          <t indent="0" pn="section-2.3.3-4">したがって、ティックあたり1～100msの範囲の妥当なクロックレートであれば、両方の制限を容易に満たせます。</t>
+          <t indent="0" pn="section-2.3.3-5">タイムスタンプオプションを使うと、シーケンス番号のラップアラウンドを避けるためのMSLについての要件が緩和されます。たとえば、1msのタイムスタンプクロックでは、32ビットのタイムスタンプの符号ビットがラップするのは25日後です。したがって、MSLが25日以下である限り、同じコネクション上の古い重複を拒否できます。これは非常に安全な値であるように思われます。タイムスタンプの分解能が10msであれば、MSLの要件は250日に引き上げられます。25日以上のMSLであれば、IP層でTTL値によってMSLを正確に強制しなくても、おそらくゲートウェイシステムに想定できるでしょう。</t>
+        </section>
+      </section>
+    </section>
+    <section anchor="duplicates-from-earlier-incarnations-of-connection" numbered="true" removeInRFC="false" toc="include" pn="section-3">
+      <name slugifiedName="name-duplicates-from-earlier-incarnations-of-connection">コネクションの以前のインカーネーションからの重複</name>
+      <t indent="0" pn="section-3-1">ここで、古い重複パケットによるエラーの2つ目の潜在的な原因、すなわち同じコネクションの以前のインカーネーションからのパケットに目を向けます。付録では、この問題に対処するために現在TCPに含まれているメカニズムを振り返ります。これらのメカニズムは、インターネット層による最大セグメント存続時間（MSL）の強制に依存しています。</t>
+      <t indent="0" pn="section-3-2">以前のコネクションのインカーネーションによる失敗を防ぐために必要なMSLは、転送速度に（直接には）依存しません。しかし、セクション2で説明したように使われるタイムスタンプオプションは、以前のコネクションからの古い重複に対する追加の安全性を提供できます。さらに、タイムスタンプオプションが普遍的に使われれば、信頼性のあるTCPの動作のために最大セグメント存続時間を強制する必要がなくなることがわかります。</t>
+      <t indent="0" pn="section-3-3">考慮すべき場合は2つあります（詳しい説明は付録を参照してください）。(1) システムがクラッシュして（コネクションの状態を失い）再起動する場合と、(2) 同じコネクションが、ホストの状態を失うことなくクローズされ、再オープンされる場合です。これらについては、次の2つのセクションで説明します。</t>
+      <section anchor="system-crash-with-loss-of-state" numbered="true" removeInRFC="false" toc="include" pn="section-3.1">
+        <name slugifiedName="name-system-crash-with-loss-of-state">状態の喪失を伴うシステムクラッシュ</name>
+        <t indent="0" pn="section-3.1-1">システムの起動時に1MSLの静穏時間をとるというTCPの仕組みは、システムのクラッシュ/再起動におけるコネクションの状態の喪失に対処します。説明については、たとえばTCPプロトコル仕様<xref target="Postel81" format="default" sectionFormat="of" derivedContent="Postel81"/>の「When to Keep Quiet」を参照してください。ここで必要なMSLは、転送速度に依存しません。多くのホストシステムはクラッシュ後の起動にこの程度の時間がかかるので、現在のTCPのMSLである2分は、運用上の妥協として許容できるように思われます。</t>
+        <t indent="0" pn="section-3.1-2">しかし、タイムスタンプオプションを使って、MSLの要件を緩和する（またはデータの破損に対する追加の安全性を提供する）こともできます。タイムスタンプが使われており、かつシステムのクラッシュ/再起動をまたいでタイムスタンプクロックが単調であることを保証できるなら、つまり、クラッシュ/再起動後の送信者のタイムスタンプクロックの最初の値が、再起動前の最後の値より大きいことを保証できるなら、静穏時間は不要になります。</t>
+        <t indent="0" pn="section-3.1-3">静穏時間を完全になくすには、ホストのクロックを、クラッシュ/再起動の期間を通じて安定した時刻源に、タイムスタンプクロックの1ティック以内の精度で同期させる必要があるように思われます。幸い、この厳しい要件は緩めることができます。クロックが常にNタイムスタンプクロックティック以内に再同期され、かつ起動に（必要であれば静穏時間で延長して）Nティックより長くかかるとします。そうすればタイムスタンプの単調性が保証され、MSLが強制されていなくても、タイムスタンプを使って古い重複を拒否できます。</t>
+      </section>
+      <section anchor="closing-and-reopening-a-connection" numbered="true" removeInRFC="false" toc="include" pn="section-3.2">
+        <name slugifiedName="name-closing-and-reopening-a-connection">コネクションのクローズと再オープン</name>
+        <t indent="0" pn="section-3.2-1">TCPコネクションがクローズされると、TIME-WAIT状態での2*MSLの遅延によって、ソケットペアは4分間拘束されます（<xref target="Postel81" format="default" sectionFormat="of" derivedContent="Postel81"/>のセクション3.5を参照してください）。TCPの上に構築されたアプリケーションで、あるコネクションをクローズして新しいコネクションをオープンするもの（たとえば、ストリームモードを使うFTPのデータ転送コネクション）は、毎回新しいソケットペアを選ばなければなりません。この遅延は、2つの異なる目的を果たします。</t>
+        <dl newline="true" spacing="normal" indent="5" pn="section-3.2-2">
+          <dt pn="section-3.2-2.1">(a)  TCPの全二重の信頼性のあるクローズハンドシェイクを実装します。</dt>
+          <dd pn="section-3.2-2.2">
+            <t indent="0" pn="section-3.2-2.2.1">最後のクローズのステップを遅延させる適切な時間は、実はMSLとはあまり関係がありません。それはむしろ、FINセグメントのRTOに、したがってパスのRTTに依存します。* RTTに正式な上限はありませんが、一般的なネットワークエンジニアリングの慣行からすると、RTTが1分を超えることはきわめてまれです。したがって、TIME-WAIT状態での4分の遅延は、信頼性のある全二重のTCPクローズを提供するのに十分に機能します。これもまた、MSLの強制やネットワーク速度とは無関係であることに注意してください。</t>
+            <t indent="0" pn="section-3.2-2.2.2">ホスト上で利用できるTCPポートの数は2**16未満なので、アプリケーションがあるコネクションをクローズして別のコネクションをオープンすることを非常に高い頻度で繰り返す必要がある場合、TIME-WAIT状態は間接的な性能問題を引き起こす可能性があります。しかし、ネットワークの高速さはこの問題の主な要因ではありません。コネクションをどれだけ速くオープン・クローズできるかを制限する要因はRTTです。したがって、この問題は高い転送速度で悪化することはありません。</t>
+            <aside pn="section-3.2-2.2.3">
+              <t indent="0" pn="section-3.2-2.2.3.1">*注：FINを送信する側は自分がどの程度の信頼性を必要としているかを知っているので、FINの受信者のTIME-WAIT遅延の長さを決められるべきだ、と主張することもできるでしょう。これは、FINセグメントで適切なTCPオプションを使うことで実現できます。</t>
+            </aside>
+          </dd>
+          <dt pn="section-3.2-2.3">(b)  古い重複セグメントが期限切れになるようにします。</dt>
+          <dd pn="section-3.2-2.4">
+            <t indent="0" pn="section-3.2-2.4.1">ホストが、各リモートホストから受信した最後のタイムスタンプのキャッシュを保持しているとします。古いコネクションがオープンしていたとき以降にタイムスタンプクロックが少なくとも1回ティックしたことを保証できるなら、このキャッシュを使って、コネクションの以前のインカーネーションからの古い重複セグメントを拒否できます。そのためには、TIME-WAITの遅延とRTTを合わせたものが、送信者のタイムスタンプクロックの少なくとも1ティックでなければなりません。</t>
+            <t indent="0" pn="section-3.2-2.4.2">これは、Garlick、Rom、Postelが提案したメカニズム（付録を参照）の変形であることに注意してください。そのメカニズムでは、各ホストが、すべてのコネクションについて最大のシーケンス番号を含むコネクション記録を保持する必要がありました。代わりにタイムスタンプを使えば、そのホストへの同時コネクションの数にかかわらず、リモートホストごとに1つの量を保持するだけで済みます。</t>
+          </dd>
+        </dl>
+        <t indent="0" pn="section-3.2-3">結論として、すべてのホストがセクション2で説明したTCPタイムスタンプアルゴリズムを使えば、最大セグメント存続時間の強制は不要になり、システム起動時の静穏時間は短縮または廃止できます。いずれにしても、タイムスタンプのメカニズムは、以前のコネクションのインカーネーションからの古い重複に対する追加の安全性を提供できます。ただし、TCPの信頼性のあるクローズハンドシェイクを提供するために、（MSLの強制やネットワーク速度とは無関係な）4分のTIME-WAIT遅延は維持しなければなりません。</t>
+      </section>
+    </section>
+    <section anchor="conclusions" numbered="true" removeInRFC="false" toc="include" pn="section-4">
+      <name slugifiedName="name-conclusions">結論</name>
+      <t indent="0" pn="section-4-1">私たちは、RFC-1072のTCPタイムスタンプechoオプションに基づき、同じコネクション上の古い重複セグメントによる信頼性の問題なしに非常に高いTCP転送速度を可能にするメカニズムを示しました。このメカニズムは、同じコネクションの以前のインカーネーションからの古い重複の侵入に対する追加の安全性も提供します。タイムスタンプのメカニズムがすべてのホストで使われれば、システム起動時の静穏時間をなくすことができ、最大セグメント存続時間（MSL）の強制はもはや必要なくなります。</t>
+    </section>
+  </middle>
+  <back>
+    <references anchor="references" pn="section-unnumbered-2">
+      <name slugifiedName="name-references">参考文献</name>
+      <reference anchor="Cerf76" quoteTitle="true" derivedAnchor="Cerf76">
+        <front>
+          <title>TCP Resynchronization</title>
+          <author fullname="V. Cerf" initials="V." surname="Cerf"/>
+          <date year="1976" month="January"/>
+        </front>
+        <refcontent>Tech Note #79, Digital Systems Lab, Stanford</refcontent>
+      </reference>
+      <reference anchor="Dalal74" quoteTitle="true" derivedAnchor="Dalal74">
+        <front>
+          <title>More on Selecting Sequence Numbers</title>
+          <author fullname="Y. Dalal" initials="Y." surname="Dalal"/>
+          <date year="1974" month="October"/>
+        </front>
+        <refcontent>INWG Protocol Note #4</refcontent>
+      </reference>
+      <reference anchor="Garlick77" quoteTitle="true" derivedAnchor="Garlick77">
+        <front>
+          <title>Issues in Reliable Host-to-Host Protocols</title>
+          <author fullname="L. Garlick" initials="L." surname="Garlick"/>
+          <author fullname="R. Rom" initials="R." surname="Rom"/>
+          <author fullname="J. Postel" initials="J." surname="Postel"/>
+          <date year="1977" month="May"/>
+        </front>
+        <refcontent>Proc. Second Berkeley Workshop on Distributed Data Management and Computer Networks</refcontent>
+      </reference>
+      <reference anchor="Hamming77" quoteTitle="true" derivedAnchor="Hamming77">
+        <front>
+          <title>Digital Filters</title>
+          <author fullname="R. Hamming" initials="R." surname="Hamming"/>
+          <date year="1977"/>
+        </front>
+        <refcontent>ISBN 0-13-212571-4, Prentice Hall, Englewood Cliffs, N.J.</refcontent>
+      </reference>
+      <reference anchor="Jacobson88" quoteTitle="true" derivedAnchor="Jacobson88">
+        <front>
+          <title>TCP Extensions for Long-Delay Paths</title>
+          <author fullname="V. Jacobson" initials="V." surname="Jacobson"/>
+          <author fullname="R. Braden" initials="R." surname="Braden"/>
+          <date year="1988" month="October"/>
+        </front>
+        <seriesInfo name="RFC" value="1072"/>
+        <refcontent>LBL and USC/Information Sciences Institute</refcontent>
+      </reference>
+      <reference anchor="Jacobson90" quoteTitle="true" derivedAnchor="Jacobson90">
+        <front>
+          <title>4BSD Header Prediction</title>
+          <author fullname="V. Jacobson" initials="V." surname="Jacobson"/>
+          <date year="1990" month="April"/>
+        </front>
+        <refcontent>ACM Computer Communication Review</refcontent>
+      </reference>
+      <reference anchor="McKenzie89" quoteTitle="true" derivedAnchor="McKenzie89">
+        <front>
+          <title>A Problem with the TCP Big Window Option</title>
+          <author fullname="A. McKenzie" initials="A." surname="McKenzie"/>
+          <date year="1989" month="August"/>
+        </front>
+        <seriesInfo name="RFC" value="1110"/>
+        <refcontent>BBN STC</refcontent>
+      </reference>
+      <reference anchor="Postel81" quoteTitle="true" derivedAnchor="Postel81">
+        <front>
+          <title>Transmission Control Protocol</title>
+          <author fullname="J. Postel" initials="J." surname="Postel"/>
+          <date year="1981" month="September"/>
+        </front>
+        <seriesInfo name="RFC" value="793"/>
+        <refcontent>DARPA</refcontent>
+      </reference>
+      <reference anchor="Tomlinson74" quoteTitle="true" derivedAnchor="Tomlinson74">
+        <front>
+          <title>Selecting Sequence Numbers</title>
+          <author fullname="R. Tomlinson" initials="R." surname="Tomlinson"/>
+          <date year="1974" month="September"/>
+        </front>
+        <refcontent>INWG Protocol Note #2</refcontent>
+      </reference>
+      <reference anchor="Watson81" quoteTitle="true" derivedAnchor="Watson81">
+        <front>
+          <title>Timer-based Mechanisms in Reliable Transport Protocol Connection Management</title>
+          <author fullname="R. Watson" initials="R." surname="Watson"/>
+          <date year="1981"/>
+        </front>
+        <refcontent>Computer Networks, Vol. 5</refcontent>
+      </reference>
+    </references>
+    <section anchor="appendix" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-3">
+      <name slugifiedName="name-appendix-protection-against-old-duplicates-in-tcp">付録 -- TCPにおける古い重複に対する保護</name>
+      <t indent="0" pn="section-unnumbered-3-1">TCPの開発中、コネクションを、同じコネクションの以前のインカーネーションから残ったセグメントから保護するという問題に、多大な努力が注がれました。この目的のために、いくつかの異なるメカニズムが提案されました<xref target="Tomlinson74" format="default" sectionFormat="of" derivedContent="Tomlinson74"/> <xref target="Dalal74" format="default" sectionFormat="of" derivedContent="Dalal74"/> <xref target="Cerf76" format="default" sectionFormat="of" derivedContent="Cerf76"/> <xref target="Garlick77" format="default" sectionFormat="of" derivedContent="Garlick77"/>。</t>
+      <t indent="0" pn="section-unnumbered-3-2">この議論で必要となるコネクションのパラメーターは次のとおりです。</t>
+      <ul bare="true" empty="true" indent="8" spacing="normal" pn="section-unnumbered-3-3">
+        <li pn="section-unnumbered-3-3.1">Tc = 秒単位のコネクションの継続時間。</li>
+        <li pn="section-unnumbered-3-3.2">Nc = コネクション上で送信された総バイト数。</li>
+        <li pn="section-unnumbered-3-3.3">B = コネクションの実効帯域幅 = Nc/Tc。</li>
+      </ul>
+      <t indent="0" pn="section-unnumbered-3-4">Tomlinsonは、コネクションのISN（初期シーケンス番号）のクロック駆動による選択と、再同期の手順という、2つの部分からなる方式を提案しました<xref target="Tomlinson74" format="default" sectionFormat="of" derivedContent="Tomlinson74"/>。クロック駆動の方式は、次のように選択します。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-3-5"><![CDATA[
+   ISN = (integer(R*t)) mod 2**32                 [2]
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-3-6">ここで、tは任意の原点に対する現在時刻、Rは定数です。Rは、コネクション上でシーケンス番号が使い尽くされるよりも速くISNが進むように選ばれることが意図されていました。しかし、高速ではこれは成り立ちません。その結果については、以下で論じます。</t>
+      <t indent="0" pn="section-unnumbered-3-7">式[2]によるISNのクロック駆動の選択は、元のコネクションが「短命」かつ「低速」であれば、再オープンしたコネクションに一致する古い重複がないことを保証します。「短命」とは、コネクションがオープンしていた時間TcがISNの一周にかかる時間未満、すなわちTc &lt; 2**32/R秒であることを意味します。「低速」とは、実効転送速度BがR未満であることを意味します。</t>
+      <t indent="0" pn="section-unnumbered-3-8">これを図1に示します。この図では、シーケンス番号が時間に対してプロットされています。アスタリスクは式[2]によるISNの線を示し、丸は同じコネクションのいくつかの短命なインカーネーションの軌跡を表しており、それぞれは「x」で終わっています。</t>
+      <aside pn="section-unnumbered-3-9">
+        <t indent="0" pn="section-unnumbered-3-9.1">注：初期のTCP開発においては、コネクションの迅速な再利用を可能にすることが重要な目標だと考えられていました。この要件は、TCPがコネクション指向のプロトコルだけでなく、ユーザーレベルのトランザクションプロトコルの基盤としても役立つだろうという期待から生まれたものでした。議論されたパラダイムは、データに加えてSYNビットとFINビットを含む「クリスマスツリー」または「カミカゼ」セグメントでした。しかし、3ウェイのSYNハンドシェイクとFINハンドシェイクによって、最小の交換に5パケットが必要になることが指摘されると、これに対する熱意はいくらか冷めました。さらに、TIME-WAIT状態の遅延は、同じコネクションを実際にはただちに再オープンできないことを意味します。既存のアプリケーション（特にSMTP）は非常に短いTCPセッションをよく生成しますが、この分野ではそれ以上の作業は行われていません。再利用の問題は、一般にコネクションごとに異なるポートの組を使うことで回避されています。</t>
+      </aside>
+      <figure anchor="figure-1" align="left" suppress-title="false" pn="figure-1">
+        <name slugifiedName="name-clock-driven-isn-avoiding-duplication-on-short-lived-slow-connections">短命で低速なコネクションでの重複を回避するクロック駆動のISN</name>
+        <artwork name="" type="" align="left" alt="" pn="section-unnumbered-3-10.1"><![CDATA[
+        |- 2**32       ISN             ISN
+        |              *               *
+        |             *               *
+        |            *               *
+        |           *x              *
+        |          o               *
+    ^   |         *               *
+    |   |        *  x            *
+        |       * o             *
+    S   |      *o              *
+    e   |     o               *
+    q   |    *               *
+        |   *               *
+    #   |  * x             *
+        | *o              *
+        |o_______________*____________
+                         ^         Time -->
+                       4.55hrs
+]]></artwork>
+      </figure>
+      <t indent="0" pn="section-unnumbered-3-11">しかし、クロック駆動のISNの選択は、長命なコネクションや高速なコネクションでは、古い重複パケットに対する保護になりません。ISNがちょうど一周して同じ値に戻ったときに、コネクションがクローズ（またはクラッシュ）するかもしれないからです。その後コネクションが再オープンされると、古いコネクションからのまだ転送中のデータグラムが、現在のウィンドウに収まってしまう可能性があります。これを、低速で長命なコネクションについて図2に、高速なコネクションについて図3と図4に示します。いずれの場合も、点「x」は元のコネクションがクローズまたはクラッシュした場所を示します。図2の矢印は古い重複セグメントを示しています。図3は総バイト数がNc &lt; 2**32であるコネクションを示し、図4はNc &gt;= 2**32の場合を扱っています。</t>
+      <t indent="0" pn="section-unnumbered-3-12">図2に示した重複を防ぐために、Tomlinsonは、コネクションのシーケンス番号がISNから1MSL以内に近づいた場合に、それを「再同期」することを提案しました。再同期は、遅延（点「y」）や、新しいシーケンス番号の選択（点「z」）という形をとります。</t>
+      <figure anchor="figure-2" align="left" suppress-title="false" pn="figure-2">
+        <name slugifiedName="name-resynchronization-to-avoid-duplication-on-slow-long-lived-connection">低速で長命なコネクションでの重複を回避するための再同期</name>
+        <artwork name="" type="" align="left" alt="" pn="section-unnumbered-3-13.1"><![CDATA[
+        |- 2**32       ISN               ISN
+        |              *                 *
+        |             *                 *
+        |            *                 *
+        |           *                 *
+        |          *                 *
+    ^   |         *                 *
+    |   |        *                 *
+        |       *                 *
+    S   |      *                 *
+    e   |     *                x* y
+    q   |    *           o     *
+        |   *      o          *z
+    #   |  *o                *
+        | *                 *
+        |*_________________*____________
+                           ^         Time -->
+                          4.55hrs
+]]></artwork>
+      </figure>
+      <figure anchor="figure-3" align="left" suppress-title="false" pn="figure-3">
+        <name slugifiedName="name-duplication-on-fast-connection-nc-2-32-bytes">高速なコネクションでの重複：Nc &lt; 2**32バイト</name>
+        <artwork name="" type="" align="left" alt="" pn="section-unnumbered-3-14.1"><![CDATA[
+        |- 2**32       ISN               ISN
+        |              *                 *
+        |       x   o *                 *
+        |            *                 *
+        |      o-->o*                 *
+        |          *                 *
+    ^   |     o   o                 *
+    |   |        *                 *
+        |    o  *                 *
+    S   |      *                 *
+    e   |   o *                 *
+    q   |    *                 *
+        |  o*                 *
+    #   |  *                 *
+        | o                 *
+        |*_________________*____________
+                           ^         Time -->
+                          4.55hrs
+]]></artwork>
+      </figure>
+      <figure anchor="figure-4" align="left" suppress-title="false" pn="figure-4">
+        <name slugifiedName="name-duplication-on-fast-connection-nc-2-32-bytes-2">高速なコネクションでの重複：Nc &gt; 2**32バイト</name>
+        <artwork name="" type="" align="left" alt="" pn="section-unnumbered-3-15.1"><![CDATA[
+        |- 2**32       ISN               ISN
+        |      o       *                 *
+        |           x *                 *
+        |            *                 *
+        |     o     *                 *
+        |          o                 *
+    ^   |         *                 *
+    |   |    o   *                 *
+        |       * o               *
+    S   |      *                *
+    e   |   o *                 *
+    q   |    *   o             *
+        |   *                 *
+    #   |  o                 *
+        | *     o           *
+        |*_________________*____________
+                           ^         Time -->
+                          4.55hrs
+]]></artwork>
+      </figure>
+      <t indent="0" pn="section-unnumbered-3-16">まとめると、図1～4は、以前のインカーネーションからの古い重複パケットによる4つの失敗モードの可能性を示しました。これら4つのモードを、F1、F2、F3、F4と呼ぶことにします。</t>
+      <dl newline="false" spacing="normal" indent="5" pn="section-unnumbered-3-17">
+        <dt pn="section-unnumbered-3-17.1">F1:</dt>
+        <dd pn="section-unnumbered-3-17.2">B &lt; R、Tc &lt; 4.55時間（図1）</dd>
+        <dt pn="section-unnumbered-3-17.3">F2:</dt>
+        <dd pn="section-unnumbered-3-17.4">B &lt; R、Tc &gt;= 4.55時間（図2）</dd>
+        <dt pn="section-unnumbered-3-17.5">F3:</dt>
+        <dd pn="section-unnumbered-3-17.6">B &gt;= R、Nc &lt; 2**32（図3）</dd>
+        <dt pn="section-unnumbered-3-17.7">F4:</dt>
+        <dd pn="section-unnumbered-3-17.8">B &gt;= R、Nc &gt;= 2**32（図4）</dd>
+      </dl>
+      <t indent="0" pn="section-unnumbered-3-18">クロック駆動のISN選択のもう1つの制限についても述べておくべきでしょう。Tomlinsonは、式[2]の現在時刻tが、システムのクラッシュをまたいで持続するクロックから得られると仮定していました。彼の方式が正しく機能するためには、クロックを1/R秒（たとえばTCPの場合は4マイクロ秒）の精度で再始動しなければなりません。一部のホストや一部のクラッシュではこれが可能かもしれませんが、ほとんどの場合、クラッシュ後のクロックには1秒から数分にわたる不確かさがあります。</t>
+      <t indent="0" pn="section-unnumbered-3-19">システムの再初期化後のこのランダムなクロックのずれの結果として、クラッシュ前に送信された古いセグメントが、新しいコネクションのインカーネーションのウィンドウに収まってしまう可能性があります。最終的なTCP仕様で採用されたこの問題の解決策は、システムの初期化時にMSL秒の「静穏時間」をとることです（<xref target="Postel81" format="default" sectionFormat="of" derivedContent="Postel81"/>の28ページ）。この静穏時間が満了するまで、TCPコネクションをオープンすることはできません。</t>
+      <t indent="0" pn="section-unnumbered-3-20">別のアプローチが、Garlick、Rom、Postelによって提案されました<xref target="Garlick77" format="default" sectionFormat="of" derivedContent="Garlick77"/>。彼らは、クロック駆動のISN選択を使う代わりに、すべてのコネクションについて最後に使われたISNを含むコネクション記録を保持することを提案しました。コネクションの新しいインカーネーションをただちにオープンするには、新しいインカーネーションが一意なシーケンス番号を持つように、ISNを前のインカーネーションの最後のシーケンス番号より大きくとります。システムのクラッシュに対処するために、彼らは静穏時間、すなわち古い重複が期限切れになるようにシステムの起動時に遅延を置くことを提案しました。コネクション記録はMSL秒の間だけ保持すればよいことに注意してください。その後は衝突は起こりえず、新しいコネクションはシーケンス番号0から始めることができます。</t>
+      <t indent="0" pn="section-unnumbered-3-21">最終的にTCPで採用された方式は、これら両方の提案の特徴を組み合わせたものです。TCPは次の3つのメカニズムを使用します。</t>
+      <dl newline="false" spacing="normal" indent="5" pn="section-unnumbered-3-22">
+        <dt pn="section-unnumbered-3-22.1">(A)</dt>
+        <dd pn="section-unnumbered-3-22.2">短命なコネクションに対処するために、ISNの選択はクロック駆動です。パラメーターR = 250KBpsであり、ISNの値は2**32/R = 4.55時間で一周します。</dd>
+        <dt pn="section-unnumbered-3-22.3">(B)</dt>
+        <dd pn="section-unnumbered-3-22.4">クローズしたコネクション（の一方の端）は、「TIME-WAIT」状態と呼ばれる「ビジー」状態に2*MSLの間置かれます。TIME-WAIT状態は、再同期を行わずに長命なコネクションの適切なクローズを処理します。また、全二重のクローズハンドシェイクを確実に完了させることもできます。</dd>
+        <dt pn="section-unnumbered-3-22.5">(C)</dt>
+        <dd pn="section-unnumbered-3-22.6">システムの起動時に1MSLの静穏時間があります。これは長命なコネクションのクラッシュに対処し、(A)における時刻の再同期の問題を回避します。</dd>
+      </dl>
+      <t indent="0" pn="section-unnumbered-3-23">(B)と(C)を合わせれば、失敗モードF1～F4のいずれについても、異なるインカーネーションからのシーケンス番号の偶然の再利用を防ぐのに論理的に十分であることに注意してください。クローズの遅延(B)によって同じTCPコネクションをただちに再オープンすることは不可能になるので、(A)は論理的には必要ありません。しかし、(A)を使うことで、よくある場合には追加の保証が得られ、TIME-WAIT状態の遅延を短く設定しすぎたホストを補うことにもなるかもしれません。</t>
+      <t indent="0" pn="section-unnumbered-3-24">一部のTCP実装は、TIME-WAIT状態にあるコネクションを相手側がただちに再オープンすることを許してきました。これはメカニズム(B)を迂回するものです。具体的には、以前のインカーネーションがまだTIME-WAIT状態にあるときに、同じソケットペアに対する新しいSYNが受け入れられます。ISNを前のコネクションの次の未使用のシーケンス番号（つまりFIN+1）に選ぶことで、一方向の古い重複は避けられます。これは本質的に、TIME-WAIT状態のコネクションブロックをコネクション記録として使って、Garlick、Rom、Postelの方式を適用したものです。</t>
+      <t indent="0" pn="section-unnumbered-3-25">しかし、そのコネクションは、もう一方の方向の古い重複に対しては依然として脆弱です。メカニズム(A)はモードF1での問題を防ぎますが、F2、F3、F4では失敗が起こりえます。これらのうち、短く高速なコネクションでのF2が最も危険です。</t>
+      <t indent="0" pn="section-unnumbered-3-26">最後に、TCPは、次の制限された領域では、MSLに基づくメカニズムがなくても信頼性をもって動作することを述べておきます。</t>
+      <ul spacing="normal" bare="false" empty="false" indent="3" pn="section-unnumbered-3-27">
+        <li pn="section-unnumbered-3-27.1">送信されるデータの総量が2**32オクテット未満であり、かつ</li>
+        <li pn="section-unnumbered-3-27.2">持続的な実効速度が250KBps未満であり、かつ</li>
+        <li pn="section-unnumbered-3-27.3">コネクションの継続時間が4.55時間未満であること。</li>
+      </ul>
+      <t indent="0" pn="section-unnumbered-3-28">現時点では、現在のTCPの使用の大部分は、この制限された領域に収まっています。3つ目の要素であるコネクションの継続時間が、最もよく違反されるものです。</t>
+    </section>
+    <section anchor="security-considerations" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-4">
+      <name slugifiedName="name-security-considerations">セキュリティーに関する考慮事項</name>
+      <t indent="0" pn="section-unnumbered-4-1">このメモでは、セキュリティーの問題については論じません。</t>
+    </section>
+    <section anchor="authors-addresses" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-5">
+      <name slugifiedName="name-authors-addresses">著者の連絡先</name>
+      <author fullname="Van Jacobson" initials="V." surname="Jacobson">
+        <organization showOnFrontPage="true">University of California</organization>
+        <address>
+          <postal>
+            <street>Lawrence Berkeley Laboratory</street>
+            <street>Mail Stop 46A</street>
+            <city>Berkeley</city>
+            <region>CA</region>
+            <code>94720</code>
+          </postal>
+          <phone>(415) 486-6411</phone>
+          <email>van@CSAM.LBL.GOV</email>
+        </address>
+      </author>
+      <author fullname="Bob Braden" initials="R." surname="Braden">
+        <organization showOnFrontPage="true">University of Southern California</organization>
+        <address>
+          <postal>
+            <street>Information Sciences Institute</street>
+            <street>4676 Admiralty Way</street>
+            <city>Marina del Rey</city>
+            <region>CA</region>
+            <code>90292</code>
+          </postal>
+          <phone>(213) 822-1511</phone>
+          <email>Braden@ISI.EDU</email>
+        </address>
+      </author>
+      <author fullname="Lixia Zhang" initials="L." surname="Zhang">
+        <organization showOnFrontPage="true">XEROX Palo Alto Research Center</organization>
+        <address>
+          <postal>
+            <street>3333 Coyote Hill Road</street>
+            <city>Palo Alto</city>
+            <region>CA</region>
+            <code>94304</code>
+          </postal>
+          <phone>(415) 494-4415</phone>
+          <email>lixia@PARC.XEROX.COM</email>
+        </address>
+      </author>
+    </section>
+  </back>
+</rfc>

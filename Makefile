@@ -3635,7 +3635,6 @@ all: \
 	docs/rfc1146.html \
 	docs/rfc1145.html \
 	docs/rfc1144.html \
-	docs/rfc1143.html \
 	docs/rfc1142.html \
 	docs/rfc1141.html \
 	docs/rfc1140.html \
@@ -19240,10 +19239,6 @@ src/en/rfc1145.xml: src/en-txt/rfc1145.xml
 docs/rfc1144.html: src/en/rfc1144.xml src/rfcs/rfc1144.json src/ja/rfc1144.xml scripts/xml2html.py data/xml2rfc-ja.js
 	scripts/xml2html.py 1144
 src/en/rfc1144.xml: src/en-txt/rfc1144.xml
-	cp $< $@
-docs/rfc1143.html: src/en/rfc1143.xml src/rfcs/rfc1143.json src/ja/rfc1143.xml scripts/xml2html.py data/xml2rfc-ja.js
-	scripts/xml2html.py 1143
-src/en/rfc1143.xml: src/en-txt/rfc1143.xml
 	cp $< $@
 docs/rfc1142.html: src/en/rfc1142.xml src/rfcs/rfc1142.json src/ja/rfc1142.xml scripts/xml2html.py data/xml2rfc-ja.js
 	scripts/xml2html.py 1142

@@ -1766,7 +1766,8 @@ class HtmlWriter:
         a1 = build('span')
         # 英語側は従来どおり pn 全体を title() する（e.g. figure-6a → Figure 6A）
         text = pn.replace('-', ' ', 1).title().split(' ', 1)
-        if len(text) == 2 and text[0] == 'Figure':
+        # TXT 原本で「Table N:」と番号付けされた図（pn が table-N）は「表N」にする
+        if len(text) == 2 and text[0] in ('Figure', 'Table'):
             a1.text = self.section_label(text[0], text[1])
         else:
             a1.text = ' '.join(text)
@@ -1935,9 +1936,14 @@ class HtmlWriter:
                     span.tail = ' '
                     div.append(span)
                     scheme = 'tel' if tag == 'phone' else 'fax'
-                    a = build('a', href='%s:%s' % (scheme, tel_uri(number)))
-                    a.text = number
-                    div.append(a)
+                    uri = tel_uri(number)
+                    if uri:
+                        a = build('a', href='%s:%s' % (scheme, uri))
+                        a.text = number
+                        div.append(a)
+                    else:
+                        # 「Use email」のように番号のない説明はリンクにしない
+                        span.tail += number
                     card.append(div)
 
             # メールアドレス（複数可）

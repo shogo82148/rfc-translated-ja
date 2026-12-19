@@ -1936,9 +1936,20 @@ class HtmlWriter:
                     span.tail = ' '
                     div.append(span)
                     scheme = 'tel' if tag == 'phone' else 'fax'
-                    uri = tel_uri(number)
-                    if uri:
-                        a = build('a', href='%s:%s' % (scheme, uri))
+                    # 「(703) 734-9000 or (703) 448-0210」のように複数の番号が
+                    # 並ぶ場合は、番号ごとに別のリンクにする
+                    parts = re.split(r'(\s+or\s+)', number)
+                    if len(parts) > 1 and all(tel_uri(p) for p in parts[::2]):
+                        prev = None
+                        for i, p in enumerate(parts):
+                            if i % 2:
+                                prev.tail = p
+                                continue
+                            prev = build('a', href='%s:%s' % (scheme, tel_uri(p)))
+                            prev.text = p
+                            div.append(prev)
+                    elif tel_uri(number):
+                        a = build('a', href='%s:%s' % (scheme, tel_uri(number)))
                         a.text = number
                         div.append(a)
                     else:

@@ -1,0 +1,581 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" number="1235" symRefs="true" tocDepth="3" tocInclude="true" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc1235" rel="alternate"/>
+  <front>
+    <title>The Coherent File Distribution Protocol</title>
+    <seriesInfo name="RFC" value="1235" stream="IETF"/>
+    <author fullname="John Ioannidis" initials="J." surname="Ioannidis">
+      <organization showOnFrontPage="true">Columbia University</organization>
+      <address/>
+    </author>
+    <author fullname="Gerald Q. Maguire, Jr." initials="G." surname="Maguire, Jr.">
+      <organization showOnFrontPage="true">Columbia University</organization>
+      <address/>
+    </author>
+    <date year="1991" month="June"/>
+    <boilerplate>
+      <section anchor="status-of-memo" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.1">
+        <name slugifiedName="name-status-of-this-memo">Status of this Memo</name>
+        <t indent="0" pn="section-boilerplate.1-1">This memo describes the Coherent File Distribution Protocol (CFDP).
+This is an Experimental Protocol for the Internet community.
+Discussion and suggestions for improvement are requested.  Please
+refer to the current edition of the "IAB Official Protocol Standards"
+for the standardization state and status of this protocol.
+Distribution of this memo is unlimited.</t>
+      </section>
+    </boilerplate>
+  </front>
+  <middle>
+    <section anchor="introduction" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-1">
+      <name slugifiedName="name-introduction">Introduction</name>
+      <t indent="0" pn="section-unnumbered-1-1">The Coherent File Distribution Protocol (CFDP) has been designed to
+speed up one-to-many file transfer operations that exhibit traffic
+coherence on media with broadcast capability.  Examples of such
+coherent file transfers are identical diskless workstations booting
+simultaneously, software upgrades being distributed to more than one
+machines at a site, a certain "object" (bitmap, graph, plain text,
+etc.) that is being discussed in a real-time electronic conference or
+class being sent to all participants, and so on.</t>
+      <t indent="0" pn="section-unnumbered-1-2">In all these cases, we have a limited number of servers, usually only
+one, and &lt;n&gt; clients (where &lt;n&gt; can be large) that are being sent the
+same file.  If these files are sent via multiple one-to-one
+transfers, the load on both the server and the network is greatly
+increased, as the same data are sent &lt;n&gt; times.</t>
+      <t indent="0" pn="section-unnumbered-1-3">We propose a file distribution protocol that takes advantage of the
+broadcast nature of the communications medium (e.g., fiber, ethernet,
+packet radio) to drastically reduce the time needed for file transfer
+and the impact on the file server and the network.  While this
+protocol was developed to allow the simultaneous booting of diskless
+workstations over our experimental packet-radio network, it can be
+used in any situation where coherent transfers take place.</t>
+      <t indent="0" pn="section-unnumbered-1-4">CFDP was originally designed as a back-end protocol; a front-end
+interface (to convert file names and requests for them to file
+handles) is still needed, but a number of existing protocols can be
+adapted to use with CFDP.  Two such reference applications have been
+developed; one is for diskless booting of workstations, a simplified
+BOOTP <xref target="ref-3" format="default" sectionFormat="of" derivedContent="3"/> daemon (which we call sbootpd) and a simple, TFTP-like
+front end (which we call vtftp).  In addition, our CFDP server has
+been extended to provide this front-end interface.  We do not
+consider this front-end part of the CFDP protocol, however, we
+present it in this document to provide a complete example.</t>
+      <t indent="0" pn="section-unnumbered-1-5">The two clients and the CFDP server are available as reference
+implementations for anonymous ftp from the site CS.COLUMBIA.EDU
+(128.59.16.20) in directory pub/cfdp/.  Also, a companion document
+("BOOTP extensions to support CFDP") lists the "vendor extensions"
+for BOOTP (a-la RFC-1084 <xref target="ref-4" format="default" sectionFormat="of" derivedContent="4"/>) that apply here.</t>
+    </section>
+    <section anchor="overview" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-2">
+      <name slugifiedName="name-overview">Overview</name>
+      <t indent="0" pn="section-unnumbered-2-1">CFDP is implemented as a protocol on top of UDP <xref target="ref-5" format="default" sectionFormat="of" derivedContent="5"/>, but it can be
+implemented on top of any protocol that supports broadcast datagrams.
+Moreover, when IP multicast <xref target="ref-6" format="default" sectionFormat="of" derivedContent="6"/> implementations become more
+widespread, it would make more sense to use a multicast address to
+distribute CFDP packets, in order to reduce the overhead of non-participating
+machines.</t>
+      <t indent="0" pn="section-unnumbered-2-2">A CFDP client that wants to receive a file first contacts a server to
+acquire a "ticket" for the file in question.  This server could be a
+suitably modified BOOTP server, the equivalent of the tftpd daemon,
+etc. The server responds with a 32-bit ticket that will be used in
+the actual file transfers, the block size sent with each packet
+(which we shall call "BLKSZ" from now on), and the size (in bytes) of
+the file being transferred ("FILSZ").  BLKSZ should be a power of
+two.  A good value for BLKSZ is 512. This way the total packet size
+(IPheader+UDPheader+CFDPheader+data=20+8+12+512=552), is kept well
+under the magic number 576, the minimum MTU for IP networks <xref target="ref-7" format="default" sectionFormat="of" derivedContent="7"/>.
+Note that this choice of BLKSZ supports transfers of files that are
+up to 32 Mbytes in size.  At this point, the client should allocate
+enough buffer space (in memory, or on disk) so that received packets
+can be placed directly where they belong, in a way similar to the
+NetBLT protocol <xref target="ref-8" format="default" sectionFormat="of" derivedContent="8"/>.</t>
+      <t indent="0" pn="section-unnumbered-2-3">It is assumed that the CFDP server will also be informed about the
+ticket so that it can respond to requests.  This can be done, for
+example, by having the CFDP server and the ticket server keep the
+table of ticket-to-filename mappings in shared memory, or having the
+CFDP server listening on a socket for this information.  To reduce
+overhead, it is recommended that the CFDP server be the same process
+as the front-end (ticket) server.</t>
+      <t indent="0" pn="section-unnumbered-2-4">After the client has received the ticket for the file, it starts
+listening for (broadcast) packets with the same ticket, that may
+exist due to an in-progress transfer of the same file.  If it cannot
+detect any traffic, it sends to the CFDP server a request to start
+transmitting the whole file.  The server then sends the entire file
+in small, equal-sized packets consisting of the ticket, the packet
+sequence number, the actual length of data in this packet (equal to
+BLKSZ, except for the last packet in the transfer), a 32-bit
+checksum, and the BLKSZ bytes of data.  Upon receipt of each packet,
+the client checksums it, marks the corresponding block as received
+and places its contents in the appropriate place in the local file.
+If the client does not receive any packets within a timeout period,
+it sends to the CFDP server a request indicating which packets it has
+not yet received, and then goes back to the receiving mode.  This
+process is repeated until the client has received all blocks of the
+file.</t>
+      <t indent="0" pn="section-unnumbered-2-5">The CFDP server accepts requests for an entire file ("full" file
+requests, "FULREQ"s), or requests for a set of BLKSZ blocks
+("partial" file requests, "PARREQ"s).  In the first case, the server
+subsequently broadcasts the entire file, whereas in the second it
+only broadcasts the blocks requested.  If a FULREQ or a PARREQ
+arrives while a transfer (of the same file) is in progress, the
+requests are ignored.  When the server has sent all the requested
+packets, it returns to its idle state.</t>
+      <t indent="0" pn="section-unnumbered-2-6">The CFDP server listens for requests on UDP/IP port "cfdpsrv". The
+clients accept packets on UDP/IP port "cfdpcln" (both to be defined
+by the site administrator), and this is the destination of the
+server's broadcasts.  Those two port numbers are sent to the client
+with the initial handshake packet, along with the ticket.  If the
+minimal ticket server is implemented as described later in this
+document, it is recommended (for interoperability reasons) that it
+listens for requests on UDP/IP port 120 ("cfdptkt").</t>
+      <t indent="0" pn="section-unnumbered-2-7">Let us now examine the protocol in more detail.</t>
+    </section>
+    <section anchor="protocol-specification" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-3">
+      <name slugifiedName="name-protocol-specification">Protocol Specification</name>
+      <section anchor="initial-handshake" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-3.1">
+        <name slugifiedName="name-initial-handshake-not-strictly-part-of-the-protocol">Initial Handshake (not strictly part of the protocol):</name>
+        <t indent="0" pn="section-unnumbered-3.1-1">The client must acquire a ticket for the file it wishes to transfer,
+and the CFDP server should be informed of the ticket/filename
+mapping.  Again, this can be done inside a BOOTP server, a modified
+TFTP server, etc., or it can be part of the CFDP server itself.  We
+present here a suggested protocol for this phase.</t>
+        <t indent="0" pn="section-unnumbered-3.1-2">The client sends a "Request Ticket" (REQTKT) request to the CFDP
+Ticket server, using UDP port "cfdptkt".  If the address of the
+server is unknown, the packet can be sent to the local broadcast
+address.  Figure 1 shows the format of this packet.</t>
+        <figure anchor="figure-1" align="left" suppress-title="false" pn="figure-1">
+          <name slugifiedName="name-request-ticket-packet">"ReQuest TicKet" packet.</name>
+          <artwork name="" type="" align="left" alt="" pn="section-unnumbered-3.1-3.1"><![CDATA[
+    0                   1                   2                   3
+    0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1
+   +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+   |      'R'      |      'Q'      |      'T'      |      'K'      |
+   +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+   |                                                               |
+   /                                                               /
+   \     Filename, null-terminated, up to 512 octets               \
+   /                                                               /
+   |                                                               |
+   +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+]]></artwork>
+        </figure>
+        <t indent="0" pn="section-unnumbered-3.1-4">The filename is limited to 512 octets.  This should not cause a
+problem in most, if not all, cases.</t>
+        <t indent="0" pn="section-unnumbered-3.1-5">The ticket server replies with a "This is Your Ticket" (TIYT) packet
+containing the ticket.  Figure 2 shows the format of this packet.</t>
+        <figure anchor="figure-2" align="left" suppress-title="false" pn="figure-2">
+          <name slugifiedName="name-this-is-your-ticket-packet">"This Is Your Ticket" packet.</name>
+          <artwork name="" type="" align="left" alt="" pn="section-unnumbered-3.1-6.1"><![CDATA[
+    0                   1                   2                   3
+    0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1
+   +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+   |      'T'      |      'I'      |      'Y'      |      'T'      |
+   +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+   |                           "ticket"                            |
+   +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+   |                       BLKSZ (by default 512)                  |
+   +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+   |                             FILSZ                             |
+   +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+   |            IP address of CFDP server (network order)          |
+   +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+   |   client UDP port# (cfdpcln)  |   server UDP port# (cfdpsrv)  |
+   +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+]]></artwork>
+        </figure>
+        <t indent="0" pn="section-unnumbered-3.1-7">The reply is sent to the UDP port that the RQTK request came from.
+The IP address of the CFDP server is provided because the original
+handshake server is not necessarily on the same machine as the ticket
+server, let alone the same process.  Similarly, the cfdpcln and
+cfdpsrv port numbers (in network order) are communicated to the
+client.  If the client does not use this ticket server, but rather
+uses BOOTP or something else, that other server should be responsible
+for providing the values of cfdpcln and cfdpsrv.  The ticket server
+also communicates this ticket/filename/filesize to the real CFDP
+server.  It is recommended that the ticket requests be handled by the
+regular CFDP server, in which case informing the CFDP server of the
+ticket/filename binding is trivial (as it is internal to the
+process).</t>
+        <t indent="0" pn="section-unnumbered-3.1-8">Once the client has received the ticket for the filename it has
+requested, the file distribution can proceed.</t>
+      </section>
+      <section anchor="client-protocol" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-3.2">
+        <name slugifiedName="name-client-protocol">Client Protocol:</name>
+        <t indent="0" pn="section-unnumbered-3.2-1">Once the ticket has been established, the client starts listening for
+broadcast packets on the cfdpcln/udp port that have the same "ticket"
+as the one it is interested in.  In the state diagram below, the
+client is in the CLSTART state.  If the client can detect no packets
+with that ticket within a specified timeout period, "TOUT-1", it
+assumes that no transfer is in progress.  It then sends a FULREQ
+packet (see discussion above) to the CFDP server, asking it to start
+transmitting the file, and goes back to the CLSTART state (so that it
+can time out again if the FULREQ packet is lost).  Figure 3 shows the
+format of the FULREQ packet.</t>
+        <figure anchor="figure-3" align="left" suppress-title="false" pn="figure-3">
+          <name slugifiedName="name-fulreq-full-file-request-packet">FULREQ (FULl file REQuest) packet.</name>
+          <artwork name="" type="" align="left" alt="" pn="section-unnumbered-3.2-2.1"><![CDATA[
+    0                   1                   2                   3
+    0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1
+   +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+   |                           "ticket"                            |
+   +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+   |                           checksum                            |
+   +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+   |      'F'      |       0       |         length == 0           |
+   +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+]]></artwork>
+        </figure>
+        <t indent="0" pn="section-unnumbered-3.2-3">When the first packet arrives, the client moves to the RXING state
+and starts processing packets.  Figure 4 shows the format of a data
+packet.</t>
+        <figure anchor="figure-4" align="left" suppress-title="false" pn="figure-4">
+          <name slugifiedName="name-data-packet">Data Packet</name>
+          <artwork name="" type="" align="left" alt="" pn="section-unnumbered-3.2-4.1"><![CDATA[
+    0                   1                   2                   3
+    0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1
+   +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+   |                           "ticket"                            |
+   +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+   |                           checksum                            |
+   +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+   |          block number         |          data length          |
+   +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+   |                                                               |
+   /                                                               /
+   \      up to BLKSZ octets of data                               \
+   /                                                               /
+   |                                                               |
+   +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+]]></artwork>
+        </figure>
+        <t indent="0" pn="section-unnumbered-3.2-5">The format is self-explanatory.  "Block number" the offset (in
+multiples of BLKSZ) from the beginning of the file, data length is
+always BLKSZ except for the very last packet, where it can be less
+than that, and the rest is data.</t>
+        <t indent="0" pn="section-unnumbered-3.2-6">As each packet arrives, the client verifies the checksum and places
+the data in the appropriate position in the file.  While the file is
+incomplete and packets keep arriving, the client stays in the RXING
+state, processing them.  If the client does not receive any packets
+within a specified period of time, "TOUT-2", it times out and moves
+to the INCMPLT state.  There, it determines which packets have not
+yet been received and transmits a PARREQ request to the server.  This
+request consists of as many block numbers as will fit in the data
+area of a data packet.  If one such request is not enough to request
+all missing packets, more will be requested when the server has
+finished sending this batch and the client times out.  Also, if the
+client has sent a PARREQ and has not received any data packets within
+a timeout period, "TOUT-3", it retransmits the same PARREQ.  Figure 5
+shows the format of the PARtial REQuest packet.</t>
+        <figure anchor="figure-5" align="left" suppress-title="false" pn="figure-5">
+          <name slugifiedName="name-parreq-partial-file-request-packet">PARREQ (PARtial file REQuest) packet.</name>
+          <artwork name="" type="" align="left" alt="" pn="section-unnumbered-3.2-7.1"><![CDATA[
+    0                   1                   2                   3
+    0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1
+   +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+   |                           "ticket"                            |
+   +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+   |                           checksum                            |
+   +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+   |      'P'      |       0       |      data length (2*N)        |
+   +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+   |           Block #0            |           Block #1            |
+   |           Block #2            |           Block #3            |
+   /                                                               /
+   \      data  (block numbers requested)                          \
+   /                                                               /
+   |           Block #N-2          |           Block #N-1          |
+   +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+]]></artwork>
+        </figure>
+        <t indent="0" pn="section-unnumbered-3.2-8">When all packets have been received the client enters the CLEND state
+and stops listening.</t>
+        <t indent="0" pn="section-unnumbered-3.2-9">Figure 6 summarizes the client's operations in a state diagram.</t>
+        <figure anchor="figure-6" align="left" suppress-title="false" pn="figure-6">
+          <name slugifiedName="name-client-state-transition-diagram">Client State Transition Diagram</name>
+          <artwork name="" type="" align="left" alt="" pn="section-unnumbered-3.2-10.1"><![CDATA[
+                        +-----------+
+                        |  CLSTART  |
+                        |           | <---.
+                        |   send    |     | timeout TOUT-1
+                        |  FULREQ   | ----'
+                        |           |
+                        +-----------+
+                              |
+          received packet     | received packet
+   .-----------------------.  |
+   |                       V  V
+  +---------+             +---------+
+  | INCMPLT |             |  RXING  |
+  |         |   timeout   |         | <---.
+  |  send   |<------------| process |     | received packet
+  | PARREQ  |    TOUT-2   | packet  | ----'
+  |         |             |         |
+  +---------+             +---------+
+     ^   |                     |
+     |   |                     |finished
+     `---'                     |
+    timeout                    V
+     TOUT-3               +---------+
+                          |  CLEND  |
+                          +---------+
+]]></artwork>
+        </figure>
+      </section>
+      <section anchor="server-protocol" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-3.3">
+        <name slugifiedName="name-server-protocol">Server Protocol:</name>
+        <t indent="0" pn="section-unnumbered-3.3-1">As described above, the CFDP server accepts two kinds of requests: a
+request for a full file transfer, "FULREQ", and a request for a
+partial (some blocks only) file transfer, "PARREQ".  For the first,
+it is instructed to start sending out the contents of a file.  For
+the second, it will only send out the requested blocks.  The server
+should know at all times which files correspond to which "tickets",
+and handle them appropriately.  Note that this may run into
+implementation limits on some Unix systems (e.g., on older systems, a
+process could only have 20 files open at any one time), but that
+should not normally pose a problem.</t>
+        <t indent="0" pn="section-unnumbered-3.3-2">The server is initially in the SIDLE state, idling (see diagram
+below).  When it receives a FULREQ packet, it goes to the FULSND
+state, whence it broadcasts the entire contents of the file whose
+ticket was specified in the FULREQ packet.  When it is done, it goes
+back to the SIDLE state. When it receives a PARREQ packet, it goes to
+the PARSND state and broadcasts the blocks specified in the PARREQ
+packet. When it has finished processing the block request, it goes
+once again back to the SIDLE state.</t>
+        <figure anchor="figure-7" align="left" suppress-title="false" pn="figure-7">
+          <name slugifiedName="name-server-state-transition-diagram">Server State Transition Diagram</name>
+          <artwork name="" type="" align="left" alt="" pn="section-unnumbered-3.3-3.1"><![CDATA[
+                  receive    +-------+    receive
+             .---------------| SIDLE |---------------.
+             |    FULREQ     +-------+     PARREQ    |
+             |                 ^   ^                 |
+             |                 |   |                 |
+             V                 |   |                 V
+         +--------+            |   |            +--------+
+         | FULSND |            |   |            | PARSND |
+         |        |    done    |   |    done    |        |
+         |  send  |------------'   `------------|  send  |
+         | entire |                             | req'ed |
+         |  file  |                             | blocks |
+         +--------+                             +--------+
+]]></artwork>
+        </figure>
+      </section>
+    </section>
+    <section anchor="packet-formats" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-4">
+      <name slugifiedName="name-packet-formats">Packet Formats</name>
+      <t indent="0" pn="section-unnumbered-4-1">The structure of the packets has been already described.  In all
+packet formats, numbers are assumed to be in network order ("big-endian"),
+including the ticket and the checksum.</t>
+      <t indent="0" pn="section-unnumbered-4-2">The checksum is the two's complement of the unsigned 32-bit sum with
+no end-around-carry (to facilitate implementation) of the rest of the
+packet.  Thus, to compute the checksum, the sender sets that field to
+zero and adds the contents of the packet including the header.  The
+it takes the two's complement of that sum and uses it as the
+checksum.  Similarly, the receiver just adds the entire contents of
+the packet, ignoring overflows, and the result should be zero.</t>
+    </section>
+    <section anchor="tuneable-parameters" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-5">
+      <name slugifiedName="name-tuneable-parameters-packet-size-delays-and-timeouts">Tuneable Parameters: Packet Size, Delays and Timeouts</name>
+      <t indent="0" pn="section-unnumbered-5-1">It is recommended that the packet size be less than the minimum MTU
+on the connected network where the file transfers are taking place.
+We want this so that there be no fragmentation; one UDP packet should
+correspond to one hardware packet.  It is further recommended that
+the packet size be a power of two, so that offsets into the file can
+be computed from the block number by a simple logical shift
+operation.  Also, it is usually the case that page-aligned transfers
+are faster on machines with a paged address space.  Small packet
+sizes are inefficient, since the header will be a larger fraction of
+the packet, and packets larger than the MTU will be fragmented.  A
+good selection for BLKSZ is 512 or 1024. Using that BLKSZ, one can
+transfer files up to 32MB or 64MB respectively (since the limit is
+the 16-bit packet sequence number).  This is adequate for all but
+copying complete disks, and it allows twice as many packets to be
+requested in a PARREQ request than if the sequence number were 32
+bits.  If larger files must be transferred, they could be treated as
+multiple logical files, each with a size of 32MB (or 64MB).</t>
+      <t indent="0" pn="section-unnumbered-5-2">Since most UDP/IP implementations do not buffer enough UDP datagrams,
+the server should not transmit packets faster than its clients can
+consume them.  Since this is a one-to-many transfer, it is not
+desirable to use flow-control to ensure that the server does not
+overrun the clients.  Rather, we insert a small delay between packets
+transmitted.  A good estimate of the proper delay between two
+successive packets is twice the amount of time it takes for the
+interface to transmit a packet.  On Unix implementations, the ping
+program can be used to provide an estimate of this, by specifying the
+same packet length on the command line as the expected CFDP packet
+length (usually 524 bytes).</t>
+      <t indent="0" pn="section-unnumbered-5-3">The timeouts for the client are harder to compute. While there is a
+provision for the three timeouts (TOUT-1, TOUT-2 and TOUT-3) to be
+different, there is no compelling reason not to make them the same.
+Experimentally, we have determined that a timeout of 6-8 times the
+transfer time for a packet works best.  A timeout of less than that
+runs the risk of mistaking a transient network problem for a timeout,
+and more than that delays the transfer too much.</t>
+    </section>
+    <section anchor="summary" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-6">
+      <name slugifiedName="name-summary">Summary</name>
+      <t indent="0" pn="section-unnumbered-6-1">To summarize, here is the timeline of a sample file distribution
+using CFDP to three clients.  Here we request a file with eight
+blocks.  States are capitalized, requests are preceded with a '&lt;'
+sign, replies are followed by a '&gt;' sign, block numbers are preceded
+with a '#' sign, and actions are in parentheses:</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-6-2"><![CDATA[
+SERVER       CLIENT1     CLIENT-2      CLIENT-3      comments
+
+IDLE                                                everybody idle
+             CLSTART                                CL1 wants a file
+             <TKRQ                                  requests ticket
+TIYT>                                               server replies
+             (timeout)                              listens for traffic
+             <FULREQ                                full request
+#0           RXING                                  CL1 starts receiving
+             (rx 0)
+#1           (rx 1)      CLSTART                    CL2 decides to join
+                         <TKRQ
+#2           (rx 2)                                 SRV still sending
+TIYT>                                               responds to TKRQ
+#3           (rx 3)      (listens)                  CL2 listens
+                         RXING                      found traffic
+#4           (rx 4)      (rx 4)        CLSTART      CL3 joins in
+                                       <TKRQ
+#5           (missed)    (rx 5)                     CL1 missed a packet
+TIYT>                                  (listens)
+#6           (rx 6)      (rx 6)        RXING        CL3 found traffic
+
+#7           (rx 7)      (rx 7)        (rx 7)       Server finished
+IDLE
+             (wait)      (wait)        (wait)       CL1 managed to
+             (timeout)   (wait)        (wait)       timeout
+             <PARREQ[5]  (timeout)     (timeout)    CL1 blockrequests...
+#5           (rx 5)      <PARREQ[0123] <PARREQ[0123456] ignored by SRV
+             CLEND                                  CL1 has all packets
+IDLE                     (wait)        (wait)       CL2+3 missed #5
+                         (timeout)     (timeout)
+                         <PARREQ[0123] <PARREQ[0123456] CL2's req gets
+#0                       (rx 0)        (rx 0)       through, CL3 ignored
+#1                       (rx 1)        (rx 1)       moving along
+#2                       (rx 2)        (rx 2)
+#3                       (rx 3)        (rx 3)
+IDLE                     CLEND         (wait)       CL2 finished
+                                       (timeout)
+                                       <PARREQ[456]
+#4                                     (rx 4)
+#5                                     (rx 5)
+#5                                     (rx 6)
+IDLE                                   CLEND        CL3 finished
+]]></artwork>
+    </section>
+  </middle>
+  <back>
+    <references anchor="references" pn="section-unnumbered-7">
+      <name slugifiedName="name-references">References</name>
+      <reference anchor="ref-1" quoteTitle="true" derivedAnchor="1">
+        <front>
+          <title>The TFTP Protocol (Revision 2)</title>
+          <author fullname="K. Sollins" initials="K." surname="Sollins"/>
+          <date year="1981" month="June"/>
+        </front>
+        <seriesInfo name="RFC" value="783"/>
+        <refcontent>MIT</refcontent>
+      </reference>
+      <reference anchor="ref-2" quoteTitle="true" derivedAnchor="2">
+        <front>
+          <title>Bootstrap Loading Using TFTP</title>
+          <author fullname="R. Finlayson" initials="R." surname="Finlayson"/>
+          <date year="1984" month="June"/>
+        </front>
+        <seriesInfo name="RFC" value="906"/>
+        <refcontent>Stanford</refcontent>
+      </reference>
+      <reference anchor="ref-3" quoteTitle="true" derivedAnchor="3">
+        <front>
+          <title>Bootstrap Protocol</title>
+          <author fullname="W. Croft" initials="W." surname="Croft"/>
+          <author fullname="J. Gilmore" initials="J." surname="Gilmore"/>
+          <date year="1985" month="September"/>
+        </front>
+        <seriesInfo name="RFC" value="951"/>
+        <refcontent>Stanford and SUN Microsystems</refcontent>
+      </reference>
+      <reference anchor="ref-4" quoteTitle="true" derivedAnchor="4">
+        <front>
+          <title>BOOTP Vendor Information Extensions</title>
+          <author fullname="J. Reynolds" initials="J." surname="Reynolds"/>
+          <date year="1988" month="December"/>
+        </front>
+        <seriesInfo name="RFC" value="1084"/>
+        <refcontent>USC/Information Sciences Institute</refcontent>
+      </reference>
+      <reference anchor="ref-5" quoteTitle="true" derivedAnchor="5">
+        <front>
+          <title>User Datagram Protocol</title>
+          <author fullname="J. Postel" initials="J." surname="Postel"/>
+          <date year="1980" month="August"/>
+        </front>
+        <seriesInfo name="RFC" value="768"/>
+        <refcontent>USC/Information Sciences Institute</refcontent>
+      </reference>
+      <reference anchor="ref-6" quoteTitle="true" derivedAnchor="6">
+        <front>
+          <title>Host Extensions for IP Multicasting</title>
+          <author fullname="S. Deering" initials="S." surname="Deering"/>
+          <date year="1989" month="August"/>
+        </front>
+        <seriesInfo name="RFC" value="1112"/>
+        <refcontent>Stanford University</refcontent>
+      </reference>
+      <reference anchor="ref-7" quoteTitle="true" derivedAnchor="7">
+        <front>
+          <title>Internet Protocol - DARPA Internet Program Protocol Specification</title>
+          <author fullname="J. Postel" initials="J." surname="Postel"/>
+          <date year="1981" month="September"/>
+        </front>
+        <seriesInfo name="RFC" value="791"/>
+        <refcontent>DARPA</refcontent>
+      </reference>
+      <reference anchor="ref-8" quoteTitle="true" derivedAnchor="8">
+        <front>
+          <title>NETBLT: A Bulk Data Transfer Protocol</title>
+          <author fullname="D. Clark" initials="D." surname="Clark"/>
+          <author fullname="M. Lambert" initials="M." surname="Lambert"/>
+          <author fullname="L. Zhang" initials="L." surname="Zhang"/>
+          <date year="1987" month="March"/>
+        </front>
+        <seriesInfo name="RFC" value="998"/>
+        <refcontent>MIT</refcontent>
+      </reference>
+    </references>
+    <section anchor="security-considerations" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-8">
+      <name slugifiedName="name-security-considerations">Security Considerations</name>
+      <t indent="0" pn="section-unnumbered-8-1">Security issues are not discussed in this memo.</t>
+    </section>
+    <section anchor="authors-addresses" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-9">
+      <name slugifiedName="name-authors-addresses">Authors' Addresses</name>
+      <author fullname="John Ioannidis" initials="J." surname="Ioannidis">
+        <organization showOnFrontPage="true">Columbia University</organization>
+        <address>
+          <postal>
+            <street>Department of Computer Science</street>
+            <street>450 Computer Science</street>
+            <city>New York</city>
+            <region>NY</region>
+            <code>10027</code>
+          </postal>
+          <email>ji@cs.columbia.edu</email>
+        </address>
+      </author>
+      <author fullname="Gerald Q. Maguire, Jr." initials="G." surname="Maguire, Jr.">
+        <organization showOnFrontPage="true">Columbia University</organization>
+        <address>
+          <postal>
+            <street>Department of Computer Science</street>
+            <street>450 Computer Science</street>
+            <city>New York</city>
+            <region>NY</region>
+            <code>10027</code>
+          </postal>
+          <phone>(212) 854-2736</phone>
+          <email>maguire@cs.columbia.edu</email>
+        </address>
+      </author>
+    </section>
+  </back>
+</rfc>

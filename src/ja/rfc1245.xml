@@ -1,0 +1,249 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" number="1245" symRefs="true" tocDepth="3" tocInclude="true" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc1245" rel="alternate"/>
+  <front>
+    <title>OSPFプロトコルの分析</title>
+    <seriesInfo name="RFC" value="1245" stream="IETF"/>
+    <author fullname="J. Moy" initials="J." surname="Moy" role="editor">
+      <organization showOnFrontPage="true">Proteon, Inc.</organization>
+      <address/>
+    </author>
+    <date year="1991" month="July"/>
+    <abstract pn="section-abstract">
+      <t indent="0" pn="section-abstract-1">これは、OSPFプロトコルに関する2つの報告書のうちの1つ目です。これらの報告書は、インターネットのルーティングプロトコルがドラフト標準（Draft Standard）の状態に進むために、IAB/IESGが要求しているものです。OSPFはTCP/IPのルーティングプロトコルであり、自律システム（Autonomous System）の内部で使うように設計されています（言い換えると、OSPFは内部ゲートウェイプロトコル（Interior Gateway Protocol）です）。</t>
+      <t indent="0" pn="section-abstract-2">OSPFプロトコルのバージョン1はRFC 1131で公開されました。その後、OSPFバージョン2が開発されました。バージョン2はRFC 1247で文書化されています。OSPFプロトコルのバージョン1とバージョン2の間の変更点は、RFC 1247の付録Fで説明されています。この報告書の対象はOSPFバージョン2です。</t>
+      <t indent="0" pn="section-abstract-3">この報告書は、OSPF V2の主要な特徴を要約することを試みます。また、このプロトコルがインターネットでどのように動作し、どのようにスケールするかの分析も試みます。</t>
+    </abstract>
+    <boilerplate>
+      <section anchor="status-of-memo" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.1">
+        <name slugifiedName="name-status-of-this-memo">このメモのステータス</name>
+        <t indent="0" pn="section-boilerplate.1-1">このメモは、インターネットコミュニティーに情報を提供するものです。インターネット標準を規定するものではありません。このメモの配布は無制限です。コメントはospf@trantor.umd.eduに送ってください。</t>
+      </section>
+    </boilerplate>
+  </front>
+  <middle>
+    <section anchor="introduction" numbered="true" removeInRFC="false" toc="include" pn="section-1.0">
+      <name slugifiedName="name-introduction">はじめに</name>
+      <t indent="0" pn="section-1.0-1">この文書は、インターネットのルーティングプロトコルがドラフト標準の状態に進むためにIAB/IESGが定めた要件を、OSPF V2について取り扱います。その要件を以下に簡単にまとめます。この報告書の残りのセクションでは、OSPF V2がこれらの要件をどのように満たしているかを記述します。</t>
+      <ul spacing="normal" bare="false" empty="false" indent="3" pn="section-1.0-2">
+        <li pn="section-1.0-2.1">このプロトコルの主要な特徴とアルゴリズムは何ですか？</li>
+        <li pn="section-1.0-2.2">このプロトコルは、通常の状況でリンク帯域幅、ルーターのメモリー、ルーターのCPUサイクルをどれだけ消費しますか？</li>
+        <li pn="section-1.0-2.3">これらの指標について、ルーティング環境が大きくなるにつれて使用量はどのように増えますか？　これには、少なくとも現在の環境より1桁大きいトポロジーを含めるべきです。</li>
+        <li pn="section-1.0-2.4">これらの指標について、このプロトコルの限界は何ですか？　（つまり、このルーティングプロトコルはどのような場合に破綻しますか？）</li>
+        <li pn="section-1.0-2.5">このプロトコルはどのような環境に適していて、どのような環境に適していませんか？</li>
+      </ul>
+      <section anchor="acknowledgments" numbered="true" removeInRFC="false" toc="include" pn="section-1.1">
+        <name slugifiedName="name-acknowledgments">謝辞</name>
+        <t indent="0" pn="section-1.1-1">OSPFプロトコルは、Internet Engineering Task ForceのOSPFワーキンググループによって開発されました。</t>
+      </section>
+    </section>
+    <section anchor="key-features-of-the-ospf-protocol" numbered="true" removeInRFC="false" toc="include" pn="section-2.0">
+      <name slugifiedName="name-key-features-of-the-ospf-protocol">OSPFプロトコルの主要な特徴</name>
+      <t indent="0" pn="section-2.0-1">このセクションでは、OSPFプロトコルの主要な特徴を要約します。OSPFは内部ゲートウェイプロトコルです。単一の自律システムの内部で使うように設計されています。OSPFは、（RIPなどのルーティングプロトコルに見られる距離ベクトル技術やBellman-Ford技術とは対照的に）リンクステート技術、つまりSPFベースの技術を使います。個々のリンクステート広告（LSA）は、OSPFルーティングドメイン（自律システム）の一部分を記述します。これらのLSAはルーティングドメイン全体にフラッディングされ、リンクステートデータベースを形成します。各ルーターは同一のリンクステートデータベースを持ちます。リンクステートデータベースの同期は、信頼性のあるフラッディングアルゴリズムによって維持されます。各ルーターは、このリンクステートデータベースから、計算を行うルーター自身を根とする最短パスツリーを計算して、ルーティングテーブルを構築します。この計算は一般にダイクストラ手続き（Dijkstra procedure）と呼ばれます。</t>
+      <t indent="0" pn="section-2.0-2">リンクステート広告は小さなものです。各広告はOSPFルーティングドメインの小さな一部分を記述します。具体的には、単一のルーターの近傍、単一のトランジットネットワークの近傍、単一のエリア間経路（後述）、単一の外部経路のいずれかです。</t>
+      <t indent="0" pn="section-2.0-3">OSPFプロトコルのその他の主要な特徴は次のとおりです。</t>
+      <ul spacing="normal" bare="false" empty="false" indent="3" pn="section-2.0-4">
+        <li pn="section-2.0-4.1">隣接関係の確立。OSPFルーターの特定の組は「隣接」します。隣接関係が形成されるとき、2つのルーターは、OSPFのデータベース交換パケットの形でデータベースの要約を交換して、リンクステートデータベースを同期させます。その後、隣接したルーターは、信頼性のあるフラッディングアルゴリズムによってリンクステートデータベースの同期を維持します。シリアル回線で接続されたルーターは常に隣接します。マルチアクセスネットワーク（たとえばイーサネットやX.25 PDN）では、そのネットワークに接続されたすべてのルーターが、指定ルーター（Designated Router）とバックアップ指定ルーター（Backup Designated router）の両方と隣接します。</li>
+        <li pn="section-2.0-4.2">指定ルーター。指定ルーターは、すべてのマルチアクセスネットワーク（たとえばイーサネットやX.25 PDN）で選出されます。ネットワークの指定ルーターは、そのネットワークのローカルな環境を記述するネットワークLSAを生成します。また、指定ルーターはフラッディングアルゴリズムで特別な役割を果たします。フラッディングの過程で、そのネットワーク上のすべてのルーターは、指定ルーターとの間でLSAを送受信することによってリンクステートデータベースを同期させるからです。</li>
+        <li pn="section-2.0-4.3">バックアップ指定ルーター。バックアップ指定ルーターは、現在の指定ルーターが消えたときに指定ルーターの交代を速く容易にするために、マルチアクセスネットワークで選出されます。その場合、バックアップDRが引き継ぎます。バックアップDRは、LAN上で隣接関係の確立の過程を経る必要がありません（バックアップとしての立場ですでにそれを済ませているからです）。また、指定ルーターが消えたことに気付く前であっても、バックアップDRは、DRが不在の間も信頼性のあるフラッディングアルゴリズムが進められるようにします。</li>
+        <li pn="section-2.0-4.4">非ブロードキャストマルチアクセスネットワークのサポート。OSPFは、これらのネットワーク（たとえばX.25 PDN）をほとんどLANと同じように扱います（つまり、DRが選出され、ネットワークLSAが生成されます）。ただし、これらのネットワークに接続されたルーターが最初に互いを見つけるために、追加の設定情報が必要です。</li>
+        <li pn="section-2.0-4.5">OSPFエリア。OSPFでは、自律システムをエリアと呼ばれる領域に分割できます。これはいくつかの理由で有用です。第1に、ルーティングの保護をさらに1段階強めます。エリア内のルーティングは、そのエリアの外部のあらゆる情報から保護されます。第2に、自律システムをエリアに分割することで、（CPUサイクルの点で）ダイクストラ手続きのコストが減ります。</li>
+        <li pn="section-2.0-4.6">外部ルーティング情報の柔軟な取り込み。OSPFでは、各外部経路は別々のLSAで自律システムに取り込まれます。これにより、フラッディングのトラフィックの量が減ります（外部経路は頻繁に変化し、その変化だけをフラッディングしたいからです）。また、単一の外部経路だけが変化したときに、ルーティングテーブルを部分的に更新できます。OSPFの外部LSAには、次の機能もあります。外部LSAには転送アドレスを含めることができ、自律システムの境界での余分なホップをなくせます。指定できる外部メトリックにはタイプ1とタイプ2の2段階があります。また、外部経路には32ビットの数値（外部経路タグ。一般に経路の発信元のAS番号として使われます）でタグを付けることができ、トランジット自律システムでの外部経路の管理を簡単にします。</li>
+        <li pn="section-2.0-4.7">4段階のルーティング階層。OSPFには、4段階のルーティング階層、つまり信頼モデルがあります。エリア内経路、エリア間経路、外部タイプ1経路、外部タイプ2経路です。これにより、複数段階のルーティングの保護が可能になり、自律システムでのルーティングの管理が簡単になります。</li>
+        <li pn="section-2.0-4.8">仮想リンク。仮想リンクを設定できるようにすることで、OSPFは自律システムにおけるエリアの配置についてのトポロジー上の制約を取り除きます。</li>
+        <li pn="section-2.0-4.9">ルーティングプロトコルのやり取りの認証。OSPFルーターは、ルーティングプロトコルのパケットを受信するたびに、それ以上処理する前にそのパケットを認証します。</li>
+        <li pn="section-2.0-4.10">柔軟なルーティングメトリック。OSPFでは、メトリックはルーターの送信側インターフェイスに割り当てられます。パスのコストは、そのパスを構成する各送信側インターフェイスのメトリックの合計です。ルーティングメトリック自体は、ネットワークの特性（たとえば遅延、帯域幅、金銭的なコストなど）の任意の組み合わせを示すように、システム管理者が割り当てることができます。</li>
+        <li pn="section-2.0-4.11">等コストマルチパス。ある宛先へのコストが最良の経路が複数存在する場合、OSPFはそれらを見つけ、その宛先へのトラフィックの負荷分散にそれらを使うことができます。</li>
+        <li pn="section-2.0-4.12">TOSベースのルーティング。IPのサービスタイプごとに別々の経路の集合を計算できます。たとえば、低遅延のトラフィックをあるパスでルーティングし、高帯域幅のトラフィックを別のパスでルーティングできます。これは、ルーターの各送信側インターフェイスに、IPのTOSごとに1つのメトリックを（オプションで）割り当てることによって行います。</li>
+        <li pn="section-2.0-4.13">可変長サブネットのサポート。OSPFは、広告する各宛先とともにネットワークマスクを運ぶことによって、可変長サブネットマスクをサポートします。</li>
+        <li pn="section-2.0-4.14">スタブエリアのサポート。十分なメモリーを持たないルーターをサポートするために、エリアをスタブとして設定できます。外部LSA（しばしば自律システムの大部分を占めます）は、スタブエリアへもスタブエリア全体にもフラッディングされません。スタブエリアにおける外部の宛先へのルーティングは、デフォルトだけに基づきます。</li>
+      </ul>
+    </section>
+    <section anchor="cost-of-the-protocol" numbered="true" removeInRFC="false" toc="include" pn="section-3.0">
+      <name slugifiedName="name-cost-of-the-protocol">プロトコルのコスト</name>
+      <t indent="0" pn="section-3.0-1">このセクションでは、OSPFプロトコルがインターネットでどのように動作し、どのようにスケールするかの分析を試みます。この分析では、次の4つの領域に注目します。</t>
+      <ul spacing="normal" bare="false" empty="false" indent="3" pn="section-3.0-2">
+        <li pn="section-3.0-2.1">リンク帯域幅。OSPFでは、ルーターのリンクステートデータベースの同期が保たれるようにするために、信頼性のあるフラッディングの仕組みを使います。リンクステートデータベースの個々の構成要素（LSA）は、少なくともトポロジーの変化がない場合には、まれに（30分ごとに）リフレッシュされます。それでも、データベースの大きさが増えるにつれて、フラッディング手続きが使うリンク帯域幅の量も増えます。</li>
+        <li pn="section-3.0-2.2">ルーターのメモリー。OSPFのリンクステートデータベースの大きさは、特に外部LSAが多い場合には、かなり大きくなることがあります。これにより、利用可能なルーターのメモリーの量に要件が課されます。</li>
+        <li pn="section-3.0-2.3">CPU使用量。OSPFでは、これは最短パス計算（ダイクストラ手続き）の実行にかかる時間が大部分を占めます。これはOSPFシステム内のルーターの数の関数です。</li>
+        <li pn="section-3.0-2.4">指定ルーターの役割。指定ルーターは、マルチアクセスネットワーク上で、そのネットワークに接続された他のルーターよりも多くのパケットを送受信します。また、古い指定ルーターに障害が発生した後、新しい指定ルーターに切り替わるまでにある程度の時間がかかります（バックアップ指定ルーターと指定ルーターの両方に同時に障害が発生した場合は特にそうです）。このため、単一のネットワークに接続するルーターの数を制限したくなる可能性があります。</li>
+      </ul>
+      <t indent="0" pn="section-3.0-3">残りのセクションでは、これらの領域を分析し、OSPFプロトコルが現在と将来にどれだけの資源を消費するかを見積もります。この分析の助けとするために、次のセクションでは、実際のOSPFのフィールド展開で収集されたデータをいくつか示します。</t>
+      <section anchor="operational-data" numbered="true" removeInRFC="false" toc="include" pn="section-3.1">
+        <name slugifiedName="name-operational-data">運用データ</name>
+        <t indent="0" pn="section-3.1-1">OSPFプロトコルは、インターネットのいくつもの場所で展開されています。この展開の要約については<xref target="ref-1" format="default" sectionFormat="of" derivedContent="1"/>を参照してください。この運用経験から、ローカルなネットワーク管理機能を通じていくつかの統計が収集されています。それらの統計の一部を次の表に示します。</t>
+        <t indent="0" pn="section-3.1-2">表1. 関連する運用統計</t>
+        <table align="center" pn="section-3.1-3">
+          <thead>
+            <tr>
+              <th align="left" colspan="1" rowspan="1">統計</th>
+              <th align="left" colspan="1" rowspan="1">BARRNet</th>
+              <th align="left" colspan="1" rowspan="1">NSI</th>
+              <th align="left" colspan="1" rowspan="1">OARnet</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">データ収集（期間）</td>
+              <td align="left" colspan="1" rowspan="1">99時間</td>
+              <td align="left" colspan="1" rowspan="1">277時間</td>
+              <td align="left" colspan="1" rowspan="1">28時間</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">ダイクストラの頻度</td>
+              <td align="left" colspan="1" rowspan="1">50分</td>
+              <td align="left" colspan="1" rowspan="1">25分</td>
+              <td align="left" colspan="1" rowspan="1">13分</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">外部増分更新の頻度</td>
+              <td align="left" colspan="1" rowspan="1">1.2分</td>
+              <td align="left" colspan="1" rowspan="1">.98分</td>
+              <td align="left" colspan="1" rowspan="1">収集せず</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">データベースの入れ替わり</td>
+              <td align="left" colspan="1" rowspan="1">29.7分</td>
+              <td align="left" colspan="1" rowspan="1">30.9分</td>
+              <td align="left" colspan="1" rowspan="1">28.2分</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">パケットあたりのLSA数</td>
+              <td align="left" colspan="1" rowspan="1">3.38</td>
+              <td align="left" colspan="1" rowspan="1">3.16</td>
+              <td align="left" colspan="1" rowspan="1">2.99</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">フラッディングの再送</td>
+              <td align="left" colspan="1" rowspan="1">1.3%</td>
+              <td align="left" colspan="1" rowspan="1">1.4%</td>
+              <td align="left" colspan="1" rowspan="1">.7%</td>
+            </tr>
+          </tbody>
+        </table>
+        <t indent="0" pn="section-3.1-4">上の表の1行目は、3つのネットワークで統計を収集した期間の長さを示しています。その他の統計の簡単な説明を次に示します。</t>
+        <ul spacing="normal" bare="false" empty="false" indent="3" pn="section-3.1-5">
+          <li pn="section-3.1-5.1">ダイクストラの頻度。OSPFでは、ダイクストラ計算に関係するのは、そのASに属するルーターとトランジットネットワークだけです。ダイクストラは、システム内の何かが変化したとき（たとえば2つのルーターの間のシリアル回線がダウンしたとき）にだけ実行されます。これらの運用システムでは、ダイクストラ処理はまれにしか実行されていない（最も頻繁なものでも13分ごと）ことに注意してください。</li>
+          <li pn="section-3.1-5.2">外部増分更新の頻度。OSPFでは、外部経路が変化したとき、ルーティングテーブル内のその経路のエントリーだけが再計算されます。これを外部増分更新と呼びます。これはダイクストラ手続きよりもずっと頻繁に発生することに注意してください（言い換えると、増分更新によってプロセッサー時間がかなり節約されています）。</li>
+          <li pn="section-3.1-5.3">データベースの入れ替わり。OSPFでは、リンクステート広告は少なくとも30分ごとにリフレッシュされます。トポロジーの一部が変化したときには、新しい広告インスタンスがより頻繁に送出されます。この表は、トポロジーの変化を考慮に入れても、平均すると広告はほぼ30分ごとにしか更新されていないことを示しています。この統計は、後述のリンク帯域幅の計算で使います。NSIでは、実際には広告が30.7（&gt; 30）分ごとに更新されていることに注意してください。これはおそらく、測定期間の初期のある時点で、NSIのリンクステートデータベースが終了時よりも小さかったことを意味します。</li>
+          <li pn="section-3.1-5.4">パケットあたりのLSA数。OSPFでは、リンクステート更新パケットとリンクステート確認応答パケットのどちらにも複数のLSAを含めることができます。この表は、平均して約3個のLSAが1つのパケットで運ばれていることを示しています。この統計は、後述のリンク帯域幅の計算でヘッダーのオーバーヘッドを計算するときに使います。この統計は、フラッディングされたLSAの数を、送信された（Hello以外の）マルチキャストの数で割ることによって得たものです。</li>
+          <li pn="section-3.1-5.5">フラッディングの再送。これは、LS更新パケットとリンクステート確認応答パケットの両方の再送を、元のマルチキャストでフラッディングされたパケットに対する割合として数えたものです。この表は、フラッディングがうまく機能していること、そして後述のリンク帯域幅の計算では再送を無視できることを示しています。</li>
+        </ul>
+      </section>
+      <section anchor="link-bandwidth" numbered="true" removeInRFC="false" toc="include" pn="section-3.2">
+        <name slugifiedName="name-link-bandwidth">リンク帯域幅</name>
+        <t indent="0" pn="section-3.2-1">このセクションでは、OSPFのフラッディング処理によってどれだけのリンク帯域幅が消費されるかの計算を試みます。消費されるリンク帯域幅の量は、OSPFデータベース内に存在する広告の数に比例して増えます。データベース内の広告の大部分はAS外部LSAであると仮定します（運用上これは正しいです。<xref target="ref-1" format="default" sectionFormat="of" derivedContent="1"/>を参照してください）。</t>
+        <t indent="0" pn="section-3.2-2"><xref target="section-3.1" format="default" sectionFormat="of" derivedContent="Section 3.1"/>で示した統計から、ある特定の広告は（平均して）30分ごとにフラッディングされます。さらに、1つのパケットには3つの広告が収まります（このパケットはリンクステート更新パケットとリンクステート確認応答パケットのどちらでもありえます。この分析では、大きいほうのリンクステート更新パケットを選びます）。AS外部LSAの長さは36バイトです。パケットヘッダー（IPヘッダーとOSPF更新パケット）の3分の1を加えると52バイトになります。この量のデータを30分ごとに送信すると、平均レートは23/100ビット/秒になります。</t>
+        <t indent="0" pn="section-3.2-3">ルーティングトラフィックをリンクの全帯域幅の5%に制限したい場合、データベースの大きさの最大値は次のようになります。</t>
+        <t indent="0" pn="section-3.2-4">表2. リンク速度の関数としてのデータベースの大きさ（使用率5%）</t>
+        <table align="center" pn="section-3.2-5">
+          <thead>
+            <tr>
+              <th align="left" colspan="1" rowspan="1">速度</th>
+              <th align="left" colspan="1" rowspan="1">外部広告の数</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">9.6 Kb</td>
+              <td align="left" colspan="1" rowspan="1">2087</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">56 Kb</td>
+              <td align="left" colspan="1" rowspan="1">12,174</td>
+            </tr>
+          </tbody>
+        </table>
+        <t indent="0" pn="section-3.2-6">これより高速な回線は含めていません。回線速度が要因になる前に、他の要因（ルーターのメモリーなど）がデータベースの大きさを制限するからです。上の計算では、データリンクヘッダーの大きさを考慮していないことに注意してください。また、OSPFデータベースは外部LSAが大部分を占める可能性が高いものの、他のLSAにも大きさがあることに注意してください。大まかな見積もりとして、ルーターリンクとネットワークリンクは一般にAS外部リンクの3倍の大きさで、サマリーリンク広告は外部リンクのLSAと同じ大きさです。</t>
+        <t indent="0" pn="section-3.2-7">OSPFが消費するリンク帯域幅は、RIPよりもかなり少ないです。これはNSIネットワークで実験的に示されています。<xref target="ref-3" format="default" sectionFormat="of" derivedContent="3"/>にあるJeffrey Burganの報告「NASA Sciences Internet」を参照してください。</t>
+      </section>
+      <section anchor="router-memory" numbered="true" removeInRFC="false" toc="include" pn="section-3.3">
+        <name slugifiedName="name-router-memory">ルーターのメモリー</name>
+        <t indent="0" pn="section-3.3-1">OSPFのメモリー要件は、リンクステートデータベースの大きさが大部分を占めます。前のセクションと同様に、データベース内の広告のほとんどが外部LSAであると仮定しても、おそらく問題ありません。外部LSAの長さは36バイトですが、一般にOSPFの実装はそれをいくらかの補助データとともに格納します。そのため、外部LSA1つが消費するルーターのメモリーは、おそらく64バイトと見積もるのが妥当です。したがって、10,000個の外部LSAを持つデータベースは640Kバイトのルーターのメモリーを消費します。OSPFがRIPよりも多くのメモリーを必要とするのは確かです。</t>
+        <t indent="0" pn="section-3.3-2">ProteonのP4200の実装を例にとると、P4200は2Mバイトのメモリーを持っています。これは命令、データ、パケットバッファーのメモリーで共有されます。P4200は、10,000個の外部LSAを格納しても、なお妥当な数のインターフェイスを動作させるのに十分なパケットバッファー用のメモリーを確保できるだけのメモリーを持っています。</t>
+        <t indent="0" pn="section-3.3-3">また、OSPFデータベースは外部LSAが大部分を占める可能性が高いものの、他のLSAにも大きさがあることに注意してください。大まかな見積もりとして、ルーターリンクとネットワークリンクは一般にAS外部リンクの3倍のメモリーを消費し、サマリーリンク広告は外部リンクのLSAと同じ大きさです。</t>
+      </section>
+      <section anchor="router-cpu" numbered="true" removeInRFC="false" toc="include" pn="section-3.4">
+        <name slugifiedName="name-router-cpu">ルーターのCPU</name>
+        <t indent="0" pn="section-3.4-1">OSPFルーティングドメインの大きさが大きくなっても、ルーターあたりのインターフェイスの数は一定の範囲内にとどまると仮定します。そうすると、ダイクストラ計算はオーダー（n * log (n)）になります。ここで、nはルーティングドメイン内のルーターの数です（これは疎なネットワークにおけるダイクストラアルゴリズムの計算量です）。もちろん、ダイクストラが実際にどれだけ高価かは実装に依存します。</t>
+        <t indent="0" pn="section-3.4-2">実際のOSPF実装でのダイクストラ計算のコストについて、私たちは実験による数値を持っていません。しかし、Steve Deeringが<xref target="ref-3" format="default" sectionFormat="of" derivedContent="3"/>の「MOSPF meeting report」でダイクストラ計算の結果を示しています。Steveの計算は、Stanfordのインターネットをモデルとして、DEC 5000（10 MIPSのプロセッサー）上で行われました。彼のグラフは、ルーターの数ではなくネットワークの数に基づいています。しかし、ルーターとネットワークの比率が変わらないと仮定して外挿すると、Steveの実装で200台のルーターに対してダイクストラを実行する時間は約15ミリ秒でした。</t>
+        <t indent="0" pn="section-3.4-3">これは妥当なコストに思えます。特に、運用中の展開ではダイクストラ計算がごくまれにしか実行されないことに気付けば、なおさらです。<xref target="section-3.1" format="default" sectionFormat="of" derivedContent="Section 3.1"/>で示した3つのネットワークでは、ダイクストラは平均して13分から50分ごとにしか実行されていませんでした。ダイクストラがこれほどまれにしか実行されないので、OSPFが全体として消費するCPUは、おそらくRIPよりも少ないと思われます（RIPは頻繁に更新を行い、そのたびにルーティングテーブルの検索が必要になるからです）。</t>
+        <t indent="0" pn="section-3.4-4">別の例として、MILNETのルーティングアルゴリズムはSPFベースです。MILNETの現在の規模は230ノードであり、ルーティング計算が消費するのはMILNETのスイッチのプロセッサー帯域幅の5%未満にとどまっています[4]。MILNETのルーティングアルゴリズムはネットワークの負荷に適応するため、ダイクストラ処理をかなり頻繁に（OSPFの分単位に対して、秒単位で）実行します。ただし、MILNETのルーティングアルゴリズムはSPFツリーを増分的に更新するのに対し、OSPFはダイクストラ計算のたびにそれを一から作り直すことに注意すべきです。</t>
+        <t indent="0" pn="section-3.4-5">OSPFのエリアの能力は、ダイクストラのオーバーヘッドが負担になった場合に、それを減らす方法を提供します。ルーティングドメインはエリアに分割できます。ダイクストラ計算の範囲（とその計算量）は、一度に単一のエリアに限られます。</t>
+      </section>
+      <section anchor="role-of-designated-router" numbered="true" removeInRFC="false" toc="include" pn="section-3.5">
+        <name slugifiedName="name-role-of-designated-router">指定ルーターの役割</name>
+        <t indent="0" pn="section-3.5-1">このセクションでは、単一のネットワークに接続できるルーターの数を検討します。ネットワークに接続されたルーターの数が増えるにつれて、そのネットワーク上で見られるOSPFのルーティングトラフィックの量も増えます。その一部はHelloのトラフィックで、一般に各ルーターが10秒ごとにマルチキャストします。この負担は、そのネットワークに接続されたすべてのルーターが負います。しかし、指定ルーターは、フラッディングの過程での特別な役割のために、結果としてそのネットワーク上の他のルーターよりも多くのリンクステート更新を送信することになります。また、他のルーターはDRからだけリンクステート確認応答を受信するのに対し、指定ルーターは接続されたすべてのルーターからリンクステート確認応答を受信します（ただし、確認応答は一般に遅延されるので、リンクステート確認応答のレートは一般に各ルーターから毎秒1つに制限されることに注意することが重要です）。</t>
+        <t indent="0" pn="section-3.5-2">したがって、LAN上のプロトコルトラフィックの量が制限要因になるとすれば、その限界はおそらく指定ルーターで最初に検出されます。しかし、実際にはそのような限界に達することは予想されていません。OSPFが生成するルーティングプロトコルのトラフィックの量は小さいことが示されています（<xref target="section-3.2" format="default" sectionFormat="of" derivedContent="Section 3.2"/>を参照してください）。また、必要であれば、OSPFのHelloタイマーを設定して、ネットワーク上のプロトコルトラフィックの量を減らすことができます。50台を超えるルーターを単一のLANに接続したシミュレーションが行われていることに注意してください（<xref target="ref-1" format="default" sectionFormat="of" derivedContent="1"/>を参照してください）。また、相互運用性試験では、13台のルーターを単一のイーサネットに接続しても問題は発生しませんでした。</t>
+        <t indent="0" pn="section-3.5-3">単一のネットワークに接続するルーターの数に関わるもう1つの要因は、指定ルーターに障害が発生したときの切り替え時間です。OSPFにはバックアップ指定ルーターがあるので、切り替えの際に、新しいDRがLAN上の他のすべてのルーターと同期する（前述の隣接関係の確立の過程）のを待つ必要がありません。バックアップDRとしてすでに同期済みだからです。しかし、DRとバックアップDRの両方が同時にクラッシュするまれな場合には、新しいDRは、機能できるようになる前に、（隣接関係の確立の過程を通じて）他のすべてのルーターと同期しなければならなくなります。フィールドでの経験は、この同期の過程がタイムリーに行われることを示しています（<xref target="ref-1" format="default" sectionFormat="of" derivedContent="1"/>のOARnetの報告を参照してください）。しかし、単一のネットワークに多くのルーターが接続されたシステムでは、これが問題になるかもしれません。</t>
+        <t indent="0" pn="section-3.5-4">ルーティングプロトコルのトラフィックの量または切り替え時間のために、LANに接続されたルーターの数が問題になるというありそうにない事態になった場合には、（ASを別々のエリアに分割するのと同様に）LANを別々の部分に分割できます。</t>
+      </section>
+      <section anchor="summary" numbered="true" removeInRFC="false" toc="include" pn="section-3.6">
+        <name slugifiedName="name-summary">まとめ</name>
+        <t indent="0" pn="section-3.6-1">まとめると、OSPFシステムの大きさを制限する可能性が最も高いものは、利用可能なルーターのメモリーであると思われます。特定の実装（ProteonのP4200）のある構成で利用可能なメモリーによってサポートできる外部LSAの数として、10,000という数字を示しました。他の実装では異なるかもしれません。最近では、ルーターはますます多くのメモリーを搭載して作られています。10,000経路は、最大のフィールド実装（BARRNet。1816個の外部LSAでもなお非常に大きなものです）よりもかなり大きいことに注意してください。</t>
+        <t indent="0" pn="section-3.6-2">ルーティングドメインのデータベースの大きさを減らす方法があるかもしれないことに注意してください。第1に、ドメインはデフォルトルーティングを利用して、取り込む必要がある外部経路の数を減らすことができます。第2に、IGP（この場合はOSPF）に自分（EGP）の代わりに情報を転送させるのではなく、自分自身の情報をAS内に運ぶEGPを使うことができます。第3に、十分なメモリーを持たないルーターを、（データベースが大幅に小さい）スタブエリアに割り当てられるかもしれません。最後に、インターネットがフラットなアドレス空間をやめれば、OSPFドメインに取り込まれる外部情報の量を大幅に減らせる可能性があります。</t>
+        <t indent="0" pn="section-3.6-3">可能性はそれほど高くありませんが、OSPFルーティングドメインの大きさを制限しうる問題は他にもあるかもしれません。低速な回線（9600ボーなど）がある場合、データベースの大きさは制限されます（<xref target="section-3.2" format="default" sectionFormat="of" derivedContent="Section 3.2"/>を参照してください）。OSPFドメイン内に数百台のルーターがあると、ダイクストラが高価になるかもしれません。ただし、その時点でドメインをエリアに分割できます。最後に、単一のネットワークに多くのルーターが接続されている場合、指定ルーターに過度の負担がかかるかもしれません。ただし、その時点でLANを別々のLANに分割できます。</t>
+      </section>
+    </section>
+    <section anchor="suitable-environments" numbered="true" removeInRFC="false" toc="include" pn="section-4.0">
+      <name slugifiedName="name-suitable-environments">適した環境</name>
+      <t indent="0" pn="section-4.0-1">OSPFプロトコルに適した環境は、大規模なものから小規模なものまで多岐にわたります。OSPFは、次の理由でトランジット自律システムに特に適しています。OSPFは多数の外部経路を収容できます。OSPFでは外部情報の取り込みが非常に柔軟で、転送アドレス、2段階の外部メトリック、管理しやすいように外部経路にAS番号でタグを付ける機能が用意されています。また、外部情報が変化したときに部分的な更新を行えるOSPFの能力は、これらのネットワークで非常に有用です。</t>
+      <t indent="0" pn="section-4.0-2">OSPFは、高速な収束、等コストマルチパス、TOSルーティング、エリアなどの幅広い機能を持つため、より小規模な、単独の自律システムやスタブ自律システムにも適しています。</t>
+    </section>
+    <section anchor="unsuitable-environments" numbered="true" removeInRFC="false" toc="include" pn="section-5.0">
+      <name slugifiedName="name-unsuitable-environments">適さない環境</name>
+      <t indent="0" pn="section-5.0-1">OSPFがポリシーを表現する能力は非常に限られています。基本的に、OSPFのポリシーの仕組みは、エリア内経路、エリア間経路、タイプ1外部経路、タイプ2外部経路という4段階のルーティング階層を確立することだけです。より高度なポリシーを望むシステムは、別々のASに分割し、それらの間でポリシーベースのEGPを動作させなければならないでしょう。</t>
+    </section>
+  </middle>
+  <back>
+    <references anchor="reference-documents" pn="section-6.0">
+      <name slugifiedName="name-reference-documents">参考文献</name>
+      <reference anchor="ref-1" quoteTitle="true" derivedAnchor="1">
+        <front>
+          <title>Experience with the OSPF protocol</title>
+          <author fullname="J. Moy" initials="J." surname="Moy"/>
+          <date year="1991" month="July"/>
+        </front>
+        <seriesInfo name="RFC" value="1246"/>
+      </reference>
+      <reference anchor="ref-2" quoteTitle="true" derivedAnchor="2">
+        <front>
+          <title>OSPF Version 2</title>
+          <author fullname="J. Moy" initials="J." surname="Moy"/>
+          <date year="1991" month="July"/>
+        </front>
+        <seriesInfo name="RFC" value="1247"/>
+      </reference>
+      <reference anchor="ref-3" quoteTitle="true" derivedAnchor="3">
+        <front>
+          <title>Proceedings of the Eighteenth Internet Engineering Task Force</title>
+          <author>
+            <organization showOnFrontPage="true">Corporation for National Research Initiatives</organization>
+          </author>
+          <date year="1990" month="July"/>
+        </front>
+        <refcontent>University of British Columbia, July 30-August 3, 1990</refcontent>
+      </reference>
+    </references>
+    <section anchor="security-considerations" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-1">
+      <name slugifiedName="name-security-considerations">セキュリティーに関する考慮事項</name>
+      <t indent="0" pn="section-unnumbered-1-1">このメモでは、セキュリティーの問題は議論しません。</t>
+    </section>
+    <section anchor="authors-address" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-2">
+      <name slugifiedName="name-authors-address">著者の連絡先</name>
+      <author fullname="John Moy" initials="J." surname="Moy">
+        <organization showOnFrontPage="true">Proteon Inc.</organization>
+        <address>
+          <postal>
+            <street>2 Technology Drive</street>
+            <city>Westborough</city>
+            <region>MA</region>
+            <code>01581</code>
+          </postal>
+          <phone>(508) 898-2800</phone>
+          <email>jmoy@proteon.com</email>
+        </address>
+      </author>
+    </section>
+  </back>
+</rfc>

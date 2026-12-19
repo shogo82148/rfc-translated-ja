@@ -1,0 +1,2146 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" number="1228" symRefs="true" tocDepth="3" tocInclude="true" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc1228" rel="alternate"/>
+  <front>
+    <title abbrev="SNMP-DPI">SNMP-DPI：簡易ネットワーク管理プロトコル分散プログラムインターフェイス</title>
+    <seriesInfo name="RFC" value="1228" stream="IETF"/>
+    <author fullname="G. Carpenter" initials="G." surname="Carpenter">
+      <organization showOnFrontPage="true">T.J. Watson Research Center, IBM Corp.</organization>
+      <address/>
+    </author>
+    <author fullname="B. Wijnen" initials="B." surname="Wijnen">
+      <organization showOnFrontPage="true">T.J. Watson Research Center, IBM Corp.</organization>
+      <address/>
+    </author>
+    <date year="1991" month="May"/>
+    <abstract pn="section-abstract">
+      <t indent="0" pn="section-abstract-1">簡易ネットワーク管理プロトコル（Simple Network Management Protocol、SNMP）<xref target="ref-1" format="default" sectionFormat="of" derivedContent="1"/>の分散プログラムインターフェイス（Distributed Program Interface、DPI）は、SNMPエージェントの拡張であり、エンドユーザーがSNMPエージェントを再コンパイルすることなく、ローカルの管理情報ベース（Management Information Base）の管理変数を動的に追加、削除、置換できるようにするものです。これは、SNMP-DPIを介してエージェントと通信する、いわゆるサブエージェントを書くことで実現します。</t>
+      <t indent="0" pn="section-abstract-2">サブエージェントの作成者にとって、SNMP-DPIを使えば、ASN.1<xref target="ref-2" format="default" sectionFormat="of" derivedContent="2"/>やSNMP PDU（Protocol Data Unit）のエンコード／デコード<xref target="ref-1" format="default" sectionFormat="of" derivedContent="1"/>, <xref target="ref-3" format="default" sectionFormat="of" derivedContent="3"/>の詳細を知る必要がなくなります。</t>
+      <t indent="0" pn="section-abstract-3">このプロトコルは1989年からIBM社内で使用されており、VM、MVS、OS/2用のSNMPエージェントに組み込まれています。</t>
+      <t indent="0" pn="section-abstract-4">役に立ちそうなサブエージェントのサンプルコードと実装例を、トロント大学から匿名FTPで入手できます。</t>
+    </abstract>
+    <boilerplate>
+      <section anchor="status-of-memo" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.1">
+        <name slugifiedName="name-status-of-this-memo">このメモのステータス</name>
+        <t indent="0" pn="section-boilerplate.1-1">このRFCは、International Business Machines Corporation（IBM）が、サポートするMIBを動的に拡張できるようにするために、自社のSNMPエージェントの大部分に実装してきたプロトコルについて記述します。これは、インターネットコミュニティーのための実験的プロトコル（Experimental Protocol）です。議論と改善のための提案を求めます。このプロトコルの標準化の状態とステータスについては、「IAB Official Protocol Standards」の最新版を参照してください。このメモの配布は無制限です。</t>
+      </section>
+    </boilerplate>
+  </front>
+  <middle>
+    <section anchor="motivation" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-1">
+      <name slugifiedName="name-motivation">動機</name>
+      <t indent="0" pn="section-unnumbered-1-1">簡易ネットワーク管理プロトコル<xref target="ref-1" format="default" sectionFormat="of" derivedContent="1"/>は、変数の集合に対する操作を可能にするプロトコルを定義しています。この変数の集合は管理情報ベース（Management Information Base、MIB）と呼ばれ、変数の中核となる集合はすでに定義されています<xref target="ref-4" format="default" sectionFormat="of" derivedContent="4"/>, <xref target="ref-5" format="default" sectionFormat="of" derivedContent="5"/>。しかし、MIBの設計では、この中核の集合を拡張できるようにしています。そのため、企業や個人は、自分たちにとって有用な情報を表す独自の変数を定義できます。中核のMIBにはないが関心を持たれそうな変数の例として、CPU使用率（ビジー率）があります。残念ながら、従来のSNMPエージェントの実装では、エンドユーザーが新しい変数を利用可能にする手段がありません。</t>
+      <t indent="0" pn="section-unnumbered-1-2">SNMP DPIは、プロセスがMIB変数の存在をSNMPエージェントに登録できる軽量な仕組みを提供することで、この問題に対処します。SNMPエージェントは、その変数に対する要求を受信すると、サブエージェントとして動作するプロセスに問い合わせを渡します。するとサブエージェントは、適切な答えをSNMPエージェントに返します。SNMPエージェントは最終的にSNMP応答パケットを組み立て、要求を開始したリモートのネットワーク管理ステーションに答えを送り返します。</t>
+      <t indent="0" pn="section-unnumbered-1-3">リモートのネットワーク管理ステーションはいずれも、SNMPエージェントが答えを得るために他のプロセスを呼び出していることを一切知りません。ネットワーク管理ステーションから見る限り、そのホスト上で動作しているネットワーク管理アプリケーションは1つだけです。</t>
+    </section>
+    <section anchor="theory-of-operation" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-2">
+      <name slugifiedName="name-theory-of-operation">動作原理</name>
+      <section anchor="connection-establishment" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-2.1">
+        <name slugifiedName="name-connection-establishment">コネクションの確立</name>
+        <t indent="0" pn="section-unnumbered-2.1-1">SNMPエージェントとそのクライアント（サブエージェント）の間の通信は、ストリームコネクション上で行います。これは通常TCPコネクションですが、他のストリーム指向のトランスポート機構を使うこともできます。たとえば、VMのSNMPエージェントでは、IUCV（Inter-User Communications Vehicle）<xref target="ref-6" format="default" sectionFormat="of" derivedContent="6"/>, <xref target="ref-7" format="default" sectionFormat="of" derivedContent="7"/>上のDPIコネクションを使えます。コネクションの確立手順を除けば、これらの環境で使用するプロトコルは同一です。</t>
+      </section>
+      <section anchor="registration" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-2.2">
+        <name slugifiedName="name-registration">登録</name>
+        <t indent="0" pn="section-unnumbered-2.2-1">使用するコネクション指向のトランスポート機構にかかわらず、サブエージェントは、SNMPエージェントとのコネクションを確立した後、自身がサポートする変数の集合を登録します。最後に、すべての変数クラスを登録し終えると、サブエージェントはSNMPエージェントからの要求を待つか、必要に応じてトラップを生成します。</t>
+      </section>
+      <section anchor="dpi-architecture" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-2.3">
+        <name slugifiedName="name-dpi-architecture">DPIのアーキテクチャー</name>
+        <t indent="0" pn="section-unnumbered-2.3-1">SNMPエージェントが開始できる要求は3つあります。GET、GET-NEXT、SETです。これらは、ネットワーク管理ステーションが行える3つのSNMP要求に直接対応します。サブエージェントは、要求に対してRESPONSEパケットで応答します。</t>
+        <t indent="0" pn="section-unnumbered-2.3-2">現在、サブエージェントが開始できる要求は2つあります。REGISTERとTRAPです。</t>
+        <figure anchor="figure-1" align="left" suppress-title="false" pn="figure-1">
+          <name slugifiedName="name-snmp-dpi-overview">SNMP DPIの概観</name>
+          <artwork name="" type="" align="left" alt="" pn="section-unnumbered-2.3-3"><![CDATA[
+*---------------------------------*
+|  SNMP Network                   |
+|  Management Station             |
+|                                 |
+|---------------------------------|
+|  SNMP Protocol                  |
+*---------------------------------*
+      A      | Get         A
+      |      | GetNext     |  GetResponse
+ Trap |      | Set         |
+      |      V             |
+*---------------------------------*            *----------------------*
+|     SNMP Protocol               |            |   DPI Interface      |
+|---------------------------------|  Reply     |    *-----------------|
+|                        |        |<-----------|    |                 |
+|     SNMP Agent         |        |            |    |   Client        |
+|     A      *-----------+->      | MIB query  |    |                 |
+|     |      | Get/Set   |        |----------->|    |     or          |
+| Trap|      | info      |  SNMP  |            |    |                 |
+|-----+------+-------*   |        |  trap      |    |   SNMP          |
+|     |      V       |   |  DPI   |<-----------|    |   Sub-Agent     |
+| TCP/IP layers,     |   |        |            |    |                 |
+| Kernel             |   |        |<-----------|    |                 |
+*---------------------------------*  Register  *----------------------*
+]]></artwork>
+        </figure>
+        <t indent="0" pn="section-unnumbered-2.3-4">図1についての注記：</t>
+        <ul spacing="normal" bare="false" empty="false" indent="3" pn="section-unnumbered-2.3-5">
+          <li pn="section-unnumbered-2.3-5.1">SNMPエージェントは、標準のSNMPプロトコルを介してSNMPマネージャーと通信します。</li>
+          <li pn="section-unnumbered-2.3-5.2">SNMPエージェントは、実装に依存した方法でTCP/IP層およびカーネル（オペレーティングシステム）と通信します。SNMPエージェントは、この方法で標準のMIBビューを実装することもあります。</li>
+          <li pn="section-unnumbered-2.3-5.3">別のプロセスとして（場合によっては別のマシン上でさえ）動作するSNMPサブエージェントは、SNMPエージェントにオブジェクトを登録できます。</li>
+          <li pn="section-unnumbered-2.3-5.4">SNMPエージェントはSNMPパケットをデコードします。そのパケットに、サブエージェントが登録したオブジェクトに対するGet/GetNextまたはSet要求が含まれている場合、SNMPエージェントは、対応する問い合わせパケットを介してその要求をサブエージェントに送ります。</li>
+          <li pn="section-unnumbered-2.3-5.5">SNMPサブエージェントは、RESPONSEパケットを介して応答を送り返します。</li>
+          <li pn="section-unnumbered-2.3-5.6">その後、SNMPエージェントは応答をSNMPパケットにエンコードし、要求元のSNMPマネージャーに送り返します。</li>
+          <li pn="section-unnumbered-2.3-5.7">サブエージェントは、重要な状態変化を報告したい場合、SNMPエージェントにTRAPパケットを送ります。SNMPエージェントはそれをSNMPトラップパケットにエンコードし、マネージャーに送ります。</li>
+        </ul>
+      </section>
+    </section>
+    <section anchor="snmp-dpi-protocol" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-3">
+      <name slugifiedName="name-snmp-dpi-protocol">SNMP DPIプロトコル</name>
+      <t indent="0" pn="section-unnumbered-3-1">このセクションでは、SNMPエージェントとサブエージェントの間で実際に使用するプロトコルについて説明します。この情報はこれまで公開されていません。</t>
+      <section anchor="connection-establishment-2" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-3.1">
+        <name slugifiedName="name-connection-establishment-2">コネクションの確立</name>
+        <t indent="0" pn="section-unnumbered-3.1-1">TCP/IP環境では、SNMPエージェントは、サブエージェントからのコネクション要求を任意のTCPポートで待ち受けます。ウェルノウンポートを使用しないことを理解しておくことが重要です。SNMPエージェントを起動するたびに、異なるTCPポートが使われる可能性があります。</t>
+        <t indent="0" pn="section-unnumbered-3.1-2">サブエージェントは、コネクションを確立するためにこのポート番号を知る必要があります。サブエージェントは、従来のSNMPのget-request PDUを1つエージェントに送ることで、エージェントからポート番号を知ります。ポート番号は、SNMPエージェントによって、識別子が1.3.6.1.4.1.2.2.1.1.0であるオブジェクトとして維持されています。この変数は、IBMの企業固有のツリーの下に登録されています。SNMPエージェントは、使用すべきポート番号を含む従来のSNMP応答PDUで応答します。サブエージェントはこの応答を調べてポート番号を取り出します。その後、サブエージェントは指定されたポートへのコネクションを確立します。</t>
+        <t indent="0" pn="section-unnumbered-3.1-3">一見すると、この手順は、サブエージェントがSNMPパケットを作成および解析できなければならないことを意味するように見えますが、そうではありません。DPIアプリケーションプログラムインターフェイス（Application Program Interface、API）には、必要なSNMPパケットの生成と解析に使えるライブラリールーチンquery_DPI_port()があります。このルーチンはとても小さい（Cで100行未満）ので、サブエージェントのサイズをそれほど増やしません。</t>
+        <t indent="0" pn="section-unnumbered-3.1-4">完全を期すため、SNMP DPI APIのルーチンquery_DPI_port()が生成するパケットについて、1バイトずつの説明を以下に示します。おそらくほとんどの読者にとってはあまり関心のない内容であり、query_DPI_port()のソースを読んでもほぼ同じ情報が得られます。</t>
+        <section anchor="snmp-pdu-to-get-the-agents-dpi-port" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-3.1.1">
+          <name slugifiedName="name-snmp-pdu-to-get-the-agent-s-dpi-port">エージェントのDPIポートを取得するためのSNMP PDU</name>
+          <t indent="0" pn="section-unnumbered-3.1.1-1">前述したとおり、SNMPエージェントへのTCPコネクションを確立する前に、サブエージェントは、エージェントがどのTCPポートで待ち受けているかを知る必要があります。そのために、サブエージェントは、IBMの企業固有の変数1.3.6.1.4.1.2.2.1.1.0に対するSNMP GETを発行できます。</t>
+          <t indent="0" pn="section-unnumbered-3.1.1-2">注：この文書では、わかりやすくするためにオブジェクトインスタンス「.0」を含めています。</t>
+          <t indent="0" pn="section-unnumbered-3.1.1-3">SNMP PDUは、以下に示すように構築できます。このPDUは、エージェントが動作しているホスト（おそらくサブエージェントが動作しているのと同じホスト）のUDPポート161に送らなければなりません。</t>
+          <table align="center" pn="table-1">
+            <name>DPI_portをGETするためのSNMP PDU。これは、DPI_portをGETするためのSNMP PDUのレイアウトです</name>
+            <thead>
+              <tr>
+                <th align="left" colspan="1" rowspan="1">オフセット</th>
+                <th align="left" colspan="1" rowspan="1">値</th>
+                <th align="left" colspan="1" rowspan="1">フィールド</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">0</td>
+                <td align="left" colspan="1" rowspan="1">0x30</td>
+                <td align="left" colspan="1" rowspan="1">ASN.1ヘッダー</td>
+              </tr>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">1</td>
+                <td align="left" colspan="1" rowspan="1">34 + len</td>
+                <td align="left" colspan="1" rowspan="1">pdu_length（下記の式を参照）</td>
+              </tr>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">2</td>
+                <td align="left" colspan="1" rowspan="1">0x02 0x01 0x00
+0x04</td>
+                <td align="left" colspan="1" rowspan="1">バージョン（整数、length=1、value=0）、コミュニティー名（文字列）</td>
+              </tr>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">6</td>
+                <td align="left" colspan="1" rowspan="1">len</td>
+                <td align="left" colspan="1" rowspan="1">コミュニティー名の長さ</td>
+              </tr>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">7</td>
+                <td align="left" colspan="1" rowspan="1">コミュニティー名</td>
+                <td align="left" colspan="1" rowspan="1"></td>
+              </tr>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">7 + len</td>
+                <td align="left" colspan="1" rowspan="1">0xa0 0x1b</td>
+                <td align="left" colspan="1" rowspan="1">SNMP GET要求：request_type=0xa0、length=0x1b</td>
+              </tr>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">7 + len + 2</td>
+                <td align="left" colspan="1" rowspan="1">0x02 0x01 0x01</td>
+                <td align="left" colspan="1" rowspan="1">SNMP要求ID：整数、length=1、ID=1</td>
+              </tr>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">7 + len + 5</td>
+                <td align="left" colspan="1" rowspan="1">0x02 0x01 0x00</td>
+                <td align="left" colspan="1" rowspan="1">SNMPエラーステータス：整数、length=1、error=0</td>
+              </tr>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">7 + len + 8</td>
+                <td align="left" colspan="1" rowspan="1">0x02 0x01 0x00</td>
+                <td align="left" colspan="1" rowspan="1">SNMPインデックス：整数、length=1、index=0</td>
+              </tr>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">7 + len + 11</td>
+                <td align="left" colspan="1" rowspan="1">0x30 0x10</td>
+                <td align="left" colspan="1" rowspan="1">Varbindリスト、length=0x10</td>
+              </tr>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">7 + len + 13</td>
+                <td align="left" colspan="1" rowspan="1">0x30 0x0e</td>
+                <td align="left" colspan="1" rowspan="1">Varbind、length=0x0e</td>
+              </tr>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">7 + len + 15</td>
+                <td align="left" colspan="1" rowspan="1">0x06 0x0a</td>
+                <td align="left" colspan="1" rowspan="1">オブジェクトID、length=0x0a</td>
+              </tr>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">7 + len + 17</td>
+                <td align="left" colspan="1" rowspan="1">0x2b 0x06 0x01
+0x04 0x01 0x02
+0x02 0x01 0x01
+0x00</td>
+                <td align="left" colspan="1" rowspan="1">オブジェクトインスタンス：1.3.6.1.4.1.2.2.1.1.0</td>
+              </tr>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">7 + len + 27</td>
+                <td align="left" colspan="1" rowspan="1">0x05 0x00</td>
+                <td align="left" colspan="1" rowspan="1">ヌル値、length=0</td>
+              </tr>
+            </tbody>
+          </table>
+          <t indent="0" pn="section-unnumbered-3.1.1-4">長さフィールド「pdu_length」を計算する式は次のとおりです。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-unnumbered-3.1.1-5"><![CDATA[
+pdu_length =   length of version field and string tag (4 bytes)
+           +   length of community length field (1 byte)
+           +   length of community name (depends...)
+           +   length of SNMP GET request (29 bytes)
+
+           =   34 + length of community name
+]]></artwork>
+        </section>
+        <section anchor="snmp-pdu-containing-the-response-to-the-get" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-3.1.2">
+          <name slugifiedName="name-snmp-pdu-containing-the-response-to-the-get">GETに対する応答を含むSNMP PDU</name>
+          <t indent="0" pn="section-unnumbered-3.1.2-1">エラーが発生しなかったとすると、ポートは受信したパケットの最後の2オクテットで返されます。パケットの形式を以下に示します。</t>
+          <table align="center" pn="table-2">
+            <name>エージェントのDPIポートのGETに対するSNMP RESPONSE PDU。これは、DPI_portのGETに対するSNMP RESPONSE PDUのレイアウトです</name>
+            <thead>
+              <tr>
+                <th align="left" colspan="1" rowspan="1">オフセット</th>
+                <th align="left" colspan="1" rowspan="1">値</th>
+                <th align="left" colspan="1" rowspan="1">フィールド</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">0</td>
+                <td align="left" colspan="1" rowspan="1">0x30</td>
+                <td align="left" colspan="1" rowspan="1">ASN.1ヘッダー</td>
+              </tr>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">1</td>
+                <td align="left" colspan="1" rowspan="1">36 + len</td>
+                <td align="left" colspan="1" rowspan="1">長さ（下記の式を参照）</td>
+              </tr>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">2</td>
+                <td align="left" colspan="1" rowspan="1">0x02 0x01 0x00
+0x04</td>
+                <td align="left" colspan="1" rowspan="1">バージョン（整数、length=1、value=0）、コミュニティー名（文字列）</td>
+              </tr>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">6</td>
+                <td align="left" colspan="1" rowspan="1">len</td>
+                <td align="left" colspan="1" rowspan="1">コミュニティー名の長さ</td>
+              </tr>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">7</td>
+                <td align="left" colspan="1" rowspan="1">コミュニティー名</td>
+                <td align="left" colspan="1" rowspan="1"></td>
+              </tr>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">7 + len</td>
+                <td align="left" colspan="1" rowspan="1">0xa2 0x1d</td>
+                <td align="left" colspan="1" rowspan="1">SNMP RESPONSE：request_type=0xa2、length=0x1d</td>
+              </tr>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">7 + len + 2</td>
+                <td align="left" colspan="1" rowspan="1">0x02 0x01 0x01</td>
+                <td align="left" colspan="1" rowspan="1">SNMP要求ID：整数、length=1、ID=1</td>
+              </tr>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">7 + len + 5</td>
+                <td align="left" colspan="1" rowspan="1">0x02 0x01 0x00</td>
+                <td align="left" colspan="1" rowspan="1">SNMPエラーステータス：整数、length=1、error=0</td>
+              </tr>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">7 + len + 8</td>
+                <td align="left" colspan="1" rowspan="1">0x02 0x01 0x00</td>
+                <td align="left" colspan="1" rowspan="1">SNMPインデックス：整数、length=1、index=0</td>
+              </tr>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">7 + len + 11</td>
+                <td align="left" colspan="1" rowspan="1">0x30 0x12</td>
+                <td align="left" colspan="1" rowspan="1">Varbindリスト、length=0x12</td>
+              </tr>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">7 + len + 13</td>
+                <td align="left" colspan="1" rowspan="1">0x30 0x10</td>
+                <td align="left" colspan="1" rowspan="1">Varbind、length=0x10</td>
+              </tr>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">7 + len + 15</td>
+                <td align="left" colspan="1" rowspan="1">0x06 0x0a</td>
+                <td align="left" colspan="1" rowspan="1">オブジェクトID、length=0x0a</td>
+              </tr>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">7 + len + 17</td>
+                <td align="left" colspan="1" rowspan="1">0x2b 0x06 0x01
+0x04 0x01 0x02
+0x02 0x01 0x01
+0x00</td>
+                <td align="left" colspan="1" rowspan="1">オブジェクトインスタンス：1.3.6.1.4.1.2.2.1.1.0</td>
+              </tr>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">7 + len + 27</td>
+                <td align="left" colspan="1" rowspan="1">0x02 0x02</td>
+                <td align="left" colspan="1" rowspan="1">整数、length=2</td>
+              </tr>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">7 + len + 29</td>
+                <td align="left" colspan="1" rowspan="1">msb lsb</td>
+                <td align="left" colspan="1" rowspan="1">ポート番号（msb、lsb）</td>
+              </tr>
+            </tbody>
+          </table>
+          <t indent="0" pn="section-unnumbered-3.1.2-2">長さフィールド「pdu_length」を計算する式は次のとおりです。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-unnumbered-3.1.2-3"><![CDATA[
+pdu_length =   length of version field and string tag (4 bytes)
+           +   length of community length field (1 byte)
+           +   length of community name (depends...)
+           +   length of SNMP RESPONSE (31 bytes)
+
+           =   36 + length of community name
+]]></artwork>
+        </section>
+      </section>
+      <section anchor="snmp-dpi-packet-formats" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-3.2">
+        <name slugifiedName="name-snmp-dpi-packet-formats">SNMP DPIパケットの形式</name>
+        <t indent="0" pn="section-unnumbered-3.2-1">エージェントへの各要求とエージェントからの各応答は「パケット」として構築され、ストリームに書き込まれます。</t>
+        <t indent="0" pn="section-unnumbered-3.2-2">各パケットの先頭には、パケット内の残りのデータの長さが付きます。長さはネットワークバイトオーダー（最上位バイトが先、最下位バイトが最後）で格納されます。受信側は、次のような処理でパケットを読み取ります。</t>
+        <sourcecode type="c" markers="false" pn="section-unnumbered-3.2-3"><![CDATA[
+unsigned char len_bfr[2];
+char *bfr;
+int len;
+
+read(fd,len_bfr,2);
+len = len_bfr[0] * 256 + len_bfr[1];
+bfr = malloc(len);
+read(fd,bfr,len);
+]]></sourcecode>
+        <t indent="0" pn="section-unnumbered-3.2-4">注：上記の例では、エラー処理や、readが要求した量よりも少ないデータしか返さない場合については何も考慮していません。これは推奨するコーディングスタイルではありません。</t>
+        <t indent="0" pn="section-unnumbered-3.2-5">すべてのパケットの最初の部分は、使用しているアプリケーションプロトコルと、いくつかのバージョン情報を識別します。プロトコルのメジャーバージョンは、プロトコルのどのバージョンを使用しているかを大まかに示すことを意図しています。プロトコルのマイナーバージョンは、プロトコルの互換性のない主要なバージョンを識別することを意図しています。プロトコルのリリースは、プロトコルに対する漸進的な変更を示すことを意図しています。これらのフィールドで有効な定数は、18ページの表10で定義しています。</t>
+        <t indent="0" pn="section-unnumbered-3.2-6">すべてのパケットに（共通に）ある次のフィールドは、パケットタイプです。このフィールドは、扱っているのがどの種類のパケット（SNMP DPIのGET、GET-NEXT、SET、TRAP、RESPONSE、REGISTER）であるかを示します。このフィールドで許される値は、18ページの表11で定義しています。</t>
+        <table align="center" pn="table-3">
+          <name>SNMP DPIパケットヘッダー。このヘッダーはすべてのパケットに存在します。</name>
+          <thead>
+            <tr>
+              <th align="left" colspan="1" rowspan="1">オフセット</th>
+              <th align="left" colspan="1" rowspan="1">フィールド</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">0</td>
+              <td align="left" colspan="1" rowspan="1">後続のパケット長（MSB）</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">1</td>
+              <td align="left" colspan="1" rowspan="1">後続のパケット長（LSB）</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">2</td>
+              <td align="left" colspan="1" rowspan="1">プロトコルのメジャーバージョン</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">3</td>
+              <td align="left" colspan="1" rowspan="1">プロトコルのマイナーバージョン</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">4</td>
+              <td align="left" colspan="1" rowspan="1">プロトコルのリリース</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">5</td>
+              <td align="left" colspan="1" rowspan="1">パケットタイプ</td>
+            </tr>
+          </tbody>
+        </table>
+        <t indent="0" pn="section-unnumbered-3.2-7">ここから先のパケットの内容は、使用しているプロトコルによって定義されます。このセクションの残りの部分では、次のことを説明します。</t>
+        <ul spacing="normal" bare="false" empty="false" indent="3" pn="section-unnumbered-3.2-8">
+          <li pn="section-unnumbered-3.2-8.1">SNMP DPIプロトコルバージョン1.0のパケットの構造。</li>
+          <li pn="section-unnumbered-3.2-8.2">このバージョンのプロトコルで定義している定数。</li>
+        </ul>
+        <section anchor="register" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-3.2.1">
+          <name slugifiedName="name-register">REGISTER</name>
+          <t indent="0" pn="section-unnumbered-3.2.1-1">MIBツリーの枝を登録するために、SNMPサブエージェントはSNMP DPI REGISTERパケットをエージェントに送ります。</t>
+          <t indent="0" pn="section-unnumbered-3.2.1-2">このパケットには、標準のSNMP DPIヘッダーとREGISTER固有のデータが含まれます。REGISTER固有のデータは、基本的には、ドット区切りのASN.1表記（末尾のドット付き！）でオブジェクトIDを表すヌル終端の文字列です。</t>
+          <table align="center" pn="table-4">
+            <name>SNMP DPI REGISTERパケット。これは、SNMP DPI REGISTERパケットのレイアウトです</name>
+            <thead>
+              <tr>
+                <th align="left" colspan="1" rowspan="1">オフセット</th>
+                <th align="left" colspan="1" rowspan="1">フィールド</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">0</td>
+                <td align="left" colspan="1" rowspan="1">後続のパケット長（MSB）</td>
+              </tr>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">1</td>
+                <td align="left" colspan="1" rowspan="1">後続のパケット長（LSB）</td>
+              </tr>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">2</td>
+                <td align="left" colspan="1" rowspan="1">プロトコルのメジャーバージョン</td>
+              </tr>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">3</td>
+                <td align="left" colspan="1" rowspan="1">プロトコルのマイナーバージョン</td>
+              </tr>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">4</td>
+                <td align="left" colspan="1" rowspan="1">プロトコルのリリース</td>
+              </tr>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">5</td>
+                <td align="left" colspan="1" rowspan="1">パケットタイプ = SNMP_DPI_REGISTER</td>
+              </tr>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">6</td>
+                <td align="left" colspan="1" rowspan="1">ヌル終端のオブジェクトID</td>
+              </tr>
+            </tbody>
+          </table>
+        </section>
+        <section anchor="get" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-3.2.2">
+          <name slugifiedName="name-get">GET</name>
+          <t indent="0" pn="section-unnumbered-3.2.2-1">SNMPエージェントは、サブエージェントがエージェントに登録した変数に対するSNMP GET要求を含むPDUを受信すると、SNMP DPI GETパケットをサブエージェントに渡します。</t>
+          <t indent="0" pn="section-unnumbered-3.2.2-2">このパケットには、標準のSNMP DPIヘッダーとGET固有のデータが含まれます。GET固有のデータは、基本的には、ドット区切りのASN.1表記でオブジェクトIDを表すヌル終端の文字列です。</t>
+          <table align="center" pn="table-5">
+            <name>SNMP DPI GETパケット。これは、SNMP DPI GETパケットのレイアウトです</name>
+            <thead>
+              <tr>
+                <th align="left" colspan="1" rowspan="1">オフセット</th>
+                <th align="left" colspan="1" rowspan="1">フィールド</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">0</td>
+                <td align="left" colspan="1" rowspan="1">後続のパケット長（MSB）</td>
+              </tr>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">1</td>
+                <td align="left" colspan="1" rowspan="1">後続のパケット長（LSB）</td>
+              </tr>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">2</td>
+                <td align="left" colspan="1" rowspan="1">プロトコルのメジャーバージョン</td>
+              </tr>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">3</td>
+                <td align="left" colspan="1" rowspan="1">プロトコルのマイナーバージョン</td>
+              </tr>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">4</td>
+                <td align="left" colspan="1" rowspan="1">プロトコルのリリース</td>
+              </tr>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">5</td>
+                <td align="left" colspan="1" rowspan="1">パケットタイプ = SNMP_DPI_GET</td>
+              </tr>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">6</td>
+                <td align="left" colspan="1" rowspan="1">ヌル終端のオブジェクトID</td>
+              </tr>
+            </tbody>
+          </table>
+        </section>
+        <section anchor="get-next" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-3.2.3">
+          <name slugifiedName="name-get-next">GET-NEXT</name>
+          <t indent="0" pn="section-unnumbered-3.2.3-1">SNMPエージェントは、サブエージェントが権威を持っている可能性のある変数に対するSNMP GET-NEXT要求を含むPDUを受信すると、SNMP DPI GET-NEXTパケットをサブエージェントに渡します。</t>
+          <t indent="0" pn="section-unnumbered-3.2.3-2">このパケットには、標準のSNMP DPIヘッダーとGET-NEXT固有のデータが含まれます。このデータは、2つのヌル終端の文字列の形をとります。1つ目の文字列は、ドット区切りのASN.1表記でオブジェクトIDを表します。2つ目の文字列は、ドット区切りのASN.1表記でグループIDを表します。</t>
+          <table align="center" pn="table-6">
+            <name>SNMP DPI GET NEXTパケット。これは、SNMP DPI GET NEXTパケットのレイアウトです</name>
+            <thead>
+              <tr>
+                <th align="left" colspan="1" rowspan="1">オフセット</th>
+                <th align="left" colspan="1" rowspan="1">フィールド</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">0</td>
+                <td align="left" colspan="1" rowspan="1">後続のパケット長（MSB）</td>
+              </tr>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">1</td>
+                <td align="left" colspan="1" rowspan="1">後続のパケット長（LSB）</td>
+              </tr>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">2</td>
+                <td align="left" colspan="1" rowspan="1">プロトコルのメジャーバージョン</td>
+              </tr>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">3</td>
+                <td align="left" colspan="1" rowspan="1">プロトコルのマイナーバージョン</td>
+              </tr>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">4</td>
+                <td align="left" colspan="1" rowspan="1">プロトコルのリリース</td>
+              </tr>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">5</td>
+                <td align="left" colspan="1" rowspan="1">パケットタイプ = SNMP_DPI_GET_NEXT</td>
+              </tr>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">6</td>
+                <td align="left" colspan="1" rowspan="1">ヌル終端のオブジェクトID</td>
+              </tr>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">6 + len</td>
+                <td align="left" colspan="1" rowspan="1">ヌル終端のグループID</td>
+              </tr>
+              <tr>
+                <td align="left" colspan="2" rowspan="1">注：len=strlen(オブジェクトID)+1</td>
+              </tr>
+            </tbody>
+          </table>
+        </section>
+        <section anchor="set" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-3.2.4">
+          <name slugifiedName="name-set">SET</name>
+          <t indent="0" pn="section-unnumbered-3.2.4-1">SNMPエージェントは、サブエージェントがエージェントに登録した変数に対するSNMP SET要求を含むPDUを受信すると、SNMP DPI SETパケットをサブエージェントに渡します。</t>
+          <t indent="0" pn="section-unnumbered-3.2.4-2">このパケットには、標準のSNMP DPIヘッダーとSET固有のデータが含まれます。SET固有のデータは、基本的には、ASN.1表記でオブジェクトIDを表すヌル終端の文字列と、設定するタイプ、値の長さ、値です。タイプフィールドで許されるタイプは、19ページの表12で定義しています。整数値は、ネットワークバイトオーダー（最上位バイトが先、最下位バイトが最後）の4バイトの要素として送ります。</t>
+          <table align="center" pn="table-7">
+            <name>SNMP DPI SETパケット。これは、SNMP DPI SETパケットのレイアウトです</name>
+            <thead>
+              <tr>
+                <th align="left" colspan="1" rowspan="1">オフセット</th>
+                <th align="left" colspan="1" rowspan="1">フィールド</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">0</td>
+                <td align="left" colspan="1" rowspan="1">後続のパケット長（MSB）</td>
+              </tr>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">1</td>
+                <td align="left" colspan="1" rowspan="1">後続のパケット長（LSB）</td>
+              </tr>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">2</td>
+                <td align="left" colspan="1" rowspan="1">プロトコルのメジャーバージョン</td>
+              </tr>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">3</td>
+                <td align="left" colspan="1" rowspan="1">プロトコルのマイナーバージョン</td>
+              </tr>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">4</td>
+                <td align="left" colspan="1" rowspan="1">プロトコルのリリース</td>
+              </tr>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">5</td>
+                <td align="left" colspan="1" rowspan="1">パケットタイプ = SNMP_DPI_SET</td>
+              </tr>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">6</td>
+                <td align="left" colspan="1" rowspan="1">ヌル終端のオブジェクトID</td>
+              </tr>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">6 + len</td>
+                <td align="left" colspan="1" rowspan="1">SNMP変数タイプの値</td>
+              </tr>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">6 + len + 1</td>
+                <td align="left" colspan="1" rowspan="1">値の長さ（MSB）</td>
+              </tr>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">6 + len + 2</td>
+                <td align="left" colspan="1" rowspan="1">値の長さ（LSB）</td>
+              </tr>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">6 + len + 3</td>
+                <td align="left" colspan="1" rowspan="1">値</td>
+              </tr>
+              <tr>
+                <td align="left" colspan="2" rowspan="1">注：len=strlen(オブジェクトID)+1</td>
+              </tr>
+            </tbody>
+          </table>
+        </section>
+        <section anchor="response" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-3.2.5">
+          <name slugifiedName="name-response">RESPONSE</name>
+          <t indent="0" pn="section-unnumbered-3.2.5-1">SNMPサブエージェントは、エージェントから受信したGET、GET_NEXT、SET要求に応答しなければなりません（障害が起きた場合やバグがある場合を除きます）。そのために、サブエージェントはSNMP DPI RESPONSEパケットをエージェントに送ります。</t>
+          <t indent="0" pn="section-unnumbered-3.2.5-2">このパケットには、標準のSNMP DPIヘッダーとRESPONSE固有のデータが含まれます。RESPONSE固有のデータは、基本的には、error_codeと、（エラーがなかった場合は）返すオブジェクトを表す名前／タイプ／値の組です。この組は、ASN.1表記でオブジェクトIDを表す文字列と、操作したオブジェクトのタイプ、値の長さ、値で記述します。タイプフィールドで許されるタイプは、19ページの表12で定義しています。整数値は、ネットワークバイトオーダー（最上位バイトが先、最下位バイトが最後）の4バイトの要素として送ります。</t>
+          <table align="center" pn="table-8">
+            <name>SNMP DPI RESPONSEパケット。これは、SNMP DPI RESPONSEパケットのレイアウトです</name>
+            <thead>
+              <tr>
+                <th align="left" colspan="1" rowspan="1">オフセット</th>
+                <th align="left" colspan="1" rowspan="1">フィールド</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">0</td>
+                <td align="left" colspan="1" rowspan="1">後続のパケット長（MSB）</td>
+              </tr>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">1</td>
+                <td align="left" colspan="1" rowspan="1">後続のパケット長（LSB）</td>
+              </tr>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">2</td>
+                <td align="left" colspan="1" rowspan="1">プロトコルのメジャーバージョン</td>
+              </tr>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">3</td>
+                <td align="left" colspan="1" rowspan="1">プロトコルのマイナーバージョン</td>
+              </tr>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">4</td>
+                <td align="left" colspan="1" rowspan="1">プロトコルのリリース</td>
+              </tr>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">5</td>
+                <td align="left" colspan="1" rowspan="1">パケットタイプ = SNMP_DPI_RESPONSE</td>
+              </tr>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">6</td>
+                <td align="left" colspan="1" rowspan="1">SNMPエラーコード</td>
+              </tr>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">7</td>
+                <td align="left" colspan="1" rowspan="1">ヌル終端のオブジェクトID</td>
+              </tr>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">7 + len</td>
+                <td align="left" colspan="1" rowspan="1">SNMP変数タイプの値</td>
+              </tr>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">7 + len + 1</td>
+                <td align="left" colspan="1" rowspan="1">値の長さ（MSB）</td>
+              </tr>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">7 + len + 2</td>
+                <td align="left" colspan="1" rowspan="1">値の長さ（LSB）</td>
+              </tr>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">7 + len + 3</td>
+                <td align="left" colspan="1" rowspan="1">値</td>
+              </tr>
+              <tr>
+                <td align="left" colspan="2" rowspan="1">注：len=strlen(オブジェクトID)+1</td>
+              </tr>
+            </tbody>
+          </table>
+        </section>
+        <section anchor="trap" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-3.2.6">
+          <name slugifiedName="name-trap">TRAP</name>
+          <t indent="0" pn="section-unnumbered-3.2.6-1">SNMPサブエージェントは、SNMP DPI TRAPパケットをエージェントに送ることで、TRAPの生成をエージェントに要求できます。</t>
+          <t indent="0" pn="section-unnumbered-3.2.6-2">このパケットには、標準のSNMP DPIヘッダーとTRAP固有のデータが含まれます。TRAP固有のデータは、基本的には、汎用トラップコードと固有トラップコード、そして名前／タイプ／値の組です。この組は、ASN.1表記でオブジェクトIDを表す文字列と、トラップで送るオブジェクトのタイプ、値の長さ、値で記述します。タイプフィールドで許されるタイプは、19ページの表12で定義しています。整数値は、ネットワークバイトオーダー（最上位バイトが先、最下位バイトが最後）の4バイトの要素として送ります。</t>
+          <table align="center" pn="table-9">
+            <name>SNMP DPI TRAPパケット。これは、SNMP DPI TRAPパケットのレイアウトです</name>
+            <thead>
+              <tr>
+                <th align="left" colspan="1" rowspan="1">オフセット</th>
+                <th align="left" colspan="1" rowspan="1">フィールド</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">0</td>
+                <td align="left" colspan="1" rowspan="1">後続のパケット長（MSB）</td>
+              </tr>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">1</td>
+                <td align="left" colspan="1" rowspan="1">後続のパケット長（LSB）</td>
+              </tr>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">2</td>
+                <td align="left" colspan="1" rowspan="1">プロトコルのメジャーバージョン</td>
+              </tr>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">3</td>
+                <td align="left" colspan="1" rowspan="1">プロトコルのマイナーバージョン</td>
+              </tr>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">4</td>
+                <td align="left" colspan="1" rowspan="1">プロトコルのリリース</td>
+              </tr>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">5</td>
+                <td align="left" colspan="1" rowspan="1">パケットタイプ - SNMP_DPI_TRAP</td>
+              </tr>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">6</td>
+                <td align="left" colspan="1" rowspan="1">SNMP汎用トラップコード</td>
+              </tr>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">7</td>
+                <td align="left" colspan="1" rowspan="1">SNMP固有トラップコード</td>
+              </tr>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">8</td>
+                <td align="left" colspan="1" rowspan="1">ヌル終端のオブジェクトID</td>
+              </tr>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">8 + len</td>
+                <td align="left" colspan="1" rowspan="1">SNMP変数タイプの値</td>
+              </tr>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">8 + len + 1</td>
+                <td align="left" colspan="1" rowspan="1">値の長さ（MSB）</td>
+              </tr>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">8 + len + 2</td>
+                <td align="left" colspan="1" rowspan="1">値の長さ（LSB）</td>
+              </tr>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">8 + len + 3</td>
+                <td align="left" colspan="1" rowspan="1">値</td>
+              </tr>
+              <tr>
+                <td align="left" colspan="2" rowspan="1">注：len=strlen(オブジェクトID)+1</td>
+              </tr>
+            </tbody>
+          </table>
+        </section>
+      </section>
+      <section anchor="constants-and-values" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-3.3">
+        <name slugifiedName="name-constants-and-values">定数と値</name>
+        <t indent="0" pn="section-unnumbered-3.3-1">このセクションでは、このバージョンのSNMP DPIプロトコルで定義している定数について説明します。</t>
+        <section anchor="protocol-version-and-release-values" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-3.3.1">
+          <name slugifiedName="name-protocol-version-and-release-values">プロトコルのバージョンとリリースの値</name>
+          <table align="center" pn="table-10">
+            <name>プロトコルのバージョンとリリースの値</name>
+            <thead>
+              <tr>
+                <th align="left" colspan="1" rowspan="1">フィールド</th>
+                <th align="left" colspan="1" rowspan="1">値</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">プロトコルのメジャーバージョン</td>
+                <td align="left" colspan="1" rowspan="1">2（SNMP DPIプロトコル）</td>
+              </tr>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">プロトコルのマイナーバージョン</td>
+                <td align="left" colspan="1" rowspan="1">1（バージョン1）</td>
+              </tr>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">プロトコルのリリース</td>
+                <td align="left" colspan="1" rowspan="1">0（リリース0）</td>
+              </tr>
+            </tbody>
+          </table>
+          <t indent="0" pn="section-unnumbered-3.3.1-1">その他の値は、現在未定義です。</t>
+        </section>
+        <section anchor="packet-type-values" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-3.3.2">
+          <name slugifiedName="name-packet-type-values">パケットタイプの値</name>
+          <t indent="0" pn="section-unnumbered-3.3.2-1">パケットタイプフィールドは、次の値をとることができます。</t>
+          <table align="center" pn="table-11">
+            <name>パケットタイプフィールドの有効な値</name>
+            <thead>
+              <tr>
+                <th align="left" colspan="1" rowspan="1">値</th>
+                <th align="left" colspan="1" rowspan="1">パケットタイプ</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">1</td>
+                <td align="left" colspan="1" rowspan="1">SNMP_DPI_GET</td>
+              </tr>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">2</td>
+                <td align="left" colspan="1" rowspan="1">SNMP_DPI_GET_NEXT</td>
+              </tr>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">3</td>
+                <td align="left" colspan="1" rowspan="1">SNMP_DPI_SET</td>
+              </tr>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">4</td>
+                <td align="left" colspan="1" rowspan="1">SNMP_DPI_TRAP</td>
+              </tr>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">5</td>
+                <td align="left" colspan="1" rowspan="1">SNMP_DPI_RESPONSE</td>
+              </tr>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">6</td>
+                <td align="left" colspan="1" rowspan="1">SNMP_DPI_REGISTER</td>
+              </tr>
+            </tbody>
+          </table>
+        </section>
+        <section anchor="variable-type-values" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-3.3.3">
+          <name slugifiedName="name-variable-type-values">変数タイプの値</name>
+          <t indent="0" pn="section-unnumbered-3.3.3-1">変数タイプフィールドは、次の値をとることができます。</t>
+          <table align="center" pn="table-12">
+            <name>値タイプフィールドの有効な値</name>
+            <thead>
+              <tr>
+                <th align="left" colspan="1" rowspan="1">値</th>
+                <th align="left" colspan="1" rowspan="1">値タイプ</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">0</td>
+                <td align="left" colspan="1" rowspan="1">テキスト表現</td>
+              </tr>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">129</td>
+                <td align="left" colspan="1" rowspan="1">数値（整数）</td>
+              </tr>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">2</td>
+                <td align="left" colspan="1" rowspan="1">オクテット文字列</td>
+              </tr>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">3</td>
+                <td align="left" colspan="1" rowspan="1">オブジェクト識別子</td>
+              </tr>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">4</td>
+                <td align="left" colspan="1" rowspan="1">空（値なし）</td>
+              </tr>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">133</td>
+                <td align="left" colspan="1" rowspan="1">インターネットアドレス</td>
+              </tr>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">134</td>
+                <td align="left" colspan="1" rowspan="1">カウンター（符号なし）</td>
+              </tr>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">135</td>
+                <td align="left" colspan="1" rowspan="1">ゲージ（符号なし）</td>
+              </tr>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">136</td>
+                <td align="left" colspan="1" rowspan="1">タイムティック（1/100秒単位）</td>
+              </tr>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">9</td>
+                <td align="left" colspan="1" rowspan="1">表示文字列</td>
+              </tr>
+            </tbody>
+          </table>
+          <t indent="0" pn="section-unnumbered-3.3.3-2">注：4バイトの整数として格納される値を表すフィールドは、その基本タイプの値と128の論理和をとることで示します。</t>
+        </section>
+        <section anchor="error-code-values" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-3.3.4">
+          <name slugifiedName="name-error-code-values-for-snmp-agent-detected-errors">SNMPエージェントが検出したエラーのエラーコード値</name>
+          <t indent="0" pn="section-unnumbered-3.3.4-1">エラーコードは、次のいずれかの値をとることができます。</t>
+          <table align="center" pn="table-13">
+            <name>SNMPエージェントのマイナーエラーコードフィールドの有効な値</name>
+            <thead>
+              <tr>
+                <th align="left" colspan="1" rowspan="1">値</th>
+                <th align="left" colspan="1" rowspan="1">SNMPエージェントのエラーコード</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">0</td>
+                <td align="left" colspan="1" rowspan="1">エラーなし（no error）</td>
+              </tr>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">1</td>
+                <td align="left" colspan="1" rowspan="1">大きすぎる（too big）</td>
+              </tr>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">2</td>
+                <td align="left" colspan="1" rowspan="1">そのような名前はない（no such name）</td>
+              </tr>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">3</td>
+                <td align="left" colspan="1" rowspan="1">不正な値（bad value）</td>
+              </tr>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">4</td>
+                <td align="left" colspan="1" rowspan="1">読み取り専用（read only）</td>
+              </tr>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">5</td>
+                <td align="left" colspan="1" rowspan="1">一般エラー（general error）</td>
+              </tr>
+            </tbody>
+          </table>
+        </section>
+      </section>
+    </section>
+    <section anchor="snmp-dpi-application-program-interface" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-4">
+      <name slugifiedName="name-snmp-dpi-application-program-interface">SNMP DPIアプリケーションプログラムインターフェイス</name>
+      <t indent="0" pn="section-unnumbered-4-1">このセクションでは、SNMP DPIを実装するAPIについて説明します。この情報は以前にも公開されています<xref target="ref-6" format="default" sectionFormat="of" derivedContent="6"/>, <xref target="ref-8" format="default" sectionFormat="of" derivedContent="8"/>が、以下に示す情報は1991年5月14日時点のより新しいものです。</t>
+      <section anchor="overview-of-request-processing" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-4.1">
+        <name slugifiedName="name-overview-of-request-processing">要求処理の概観</name>
+        <section anchor="get-processing" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-4.1.1">
+          <name slugifiedName="name-get-processing">GETの処理</name>
+          <t indent="0" pn="section-unnumbered-4.1.1-1">GET要求は、最も処理が簡単です。DPIパケットを解析すると、構文解析木には要求された変数のオブジェクトIDが入っています。</t>
+          <t indent="0" pn="section-unnumbered-4.1.1-2">指定されたオブジェクトをサブエージェントがサポートしていない場合、サブエージェントは「no such name」のエラー表示を返すことになります。名前／タイプ／値の情報は返しません。</t>
+          <sourcecode type="c" markers="false" pn="section-unnumbered-4.1.1-3"><![CDATA[
+unsigned char *cp;
+
+cp = mkDPIresponse(SNMP_NO_SUCH_NAME,0);
+]]></sourcecode>
+          <t indent="0" pn="section-unnumbered-4.1.1-4">オブジェクトを認識した場合、サブエージェントは、（DPI APIのルーチンmkDPIset()を使って）該当するオブジェクトの名前／タイプ／値を表す構文解析木を作成し、エラー表示なしで返します。これを以下に示します（文字列を返す例です）。</t>
+          <sourcecode type="c" markers="false" pn="section-unnumbered-4.1.1-5"><![CDATA[
+char *obj_id;
+
+unsigned char *cp;
+struct dpi_set_packet *ret_value;
+char *data;
+
+/* obj_id = 変数のオブジェクトID（1.3.6.1.2.1.1.1など） */
+/* get要求で送られたオブジェクトIDと同一であるべき */
+data = "a string to be returned";
+ret_value = mkDPIset(obj_id,SNMP_TYPE_STRING,
+                strlen(data)+1,data);
+cp = mkDPIresponse(0,ret_value);
+]]></sourcecode>
+        </section>
+        <section anchor="set-processing" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-4.1.2">
+          <name slugifiedName="name-set-processing">SETの処理</name>
+          <t indent="0" pn="section-unnumbered-4.1.2-1">SET要求の処理は、GET要求よりわずかに難しいだけです。この場合、構文解析木では追加の情報、すなわち設定するタイプ、長さ、値が利用できます。</t>
+          <t indent="0" pn="section-unnumbered-4.1.2-2">サブエージェントは、GET要求の場合とまったく同じように、変数を認識できなければ「no such name」のエラー表示を返してもかまいません。変数を認識できても設定できない場合は、「read only」エラーを返したくなるところですが、やはり「no such name」のエラー表示を返すべきです。</t>
+        </section>
+        <section anchor="get-next-processing" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-4.1.3">
+          <name slugifiedName="name-get-next-processing">GET NEXTの処理</name>
+          <t indent="0" pn="section-unnumbered-4.1.3-1">GET-NEXT要求は、最も処理が複雑な要求です。GET-NEXT要求を解析すると、構文解析木には2つのパラメーターが含まれます。1つは、GET-NEXT操作を実行する対象のオブジェクトIDです。この操作の意味は、サブエージェントがサポートする変数のうち、名前が渡されたオブジェクトIDの辞書順で次に来る変数の名前／タイプ／値を、サブエージェントが返すというものです。</t>
+          <t indent="0" pn="section-unnumbered-4.1.3-2">あるサブエージェントが、MIBツリーの連続していない複数の部分をサポートしている場合があることを理解しておくことが重要です。そのような状況で、ある部分から別の部分へ飛ぶのは誤りです。この問題は、渡される2つ目のパラメーターを調べることで正しく扱えます。このパラメーターは、サブエージェントが呼び出された「理由」を表します。このパラメーターには、サブエージェントがサポートすると示したツリーのプレフィックスが入っています。</t>
+          <t indent="0" pn="section-unnumbered-4.1.3-3">サブエージェントがサポートする次の変数がそのプレフィックスで始まらない場合、サブエージェントは「no such name」のエラー表示を返さなければなりません。必要であれば、SNMPエージェントは、別のグループプレフィックスを渡してサブエージェントを再び呼び出します。これを以下の説明で示します。</t>
+          <t indent="0" pn="section-unnumbered-4.1.3-4">2つのサブエージェントがあるとします。1つ目のサブエージェントは、ツリーの異なる2つの部分AとCを登録します。実際には、このサブエージェントは変数A.1とA.2をサポートしていますが、サポートする変数クラスを一意に識別するのに必要な最小限のプレフィックスを正しく登録しています。</t>
+          <t indent="0" pn="section-unnumbered-4.1.3-5">2つ目のサブエージェントは、別の部分Bを登録します。Bは、1つ目のエージェントが登録した2つの部分の間に位置します。</t>
+          <t indent="0" pn="section-unnumbered-4.1.3-6">リモートの管理ステーションがAから始めてMIBのダンプを開始すると、次の一連の問い合わせが行われます。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-unnumbered-4.1.3-7"><![CDATA[
+Sub-agent 1 gets called:
+       get-next(A,A) == A.1
+       get-next(A.1,A) = A.2
+       get-next(A.2,A) = error(no such name)
+
+Sub-agent 2 is then called:
+       get-next(A.2,B) = B.1
+       get-next(B.1,B) = error(no such name)
+
+Sub-agent 1 gets called again:
+       get-next(B.1,C) = C.1
+]]></artwork>
+        </section>
+        <section anchor="register-requests" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-4.1.4">
+          <name slugifiedName="name-register-requests">REGISTER要求</name>
+          <t indent="0" pn="section-unnumbered-4.1.4-1">サブエージェントは、自身がサポートする変数をSNMPエージェントに登録しなければなりません。適切なパケットは、DPI APIのライブラリールーチンmkDPIregister()を使って作成できます。</t>
+          <sourcecode type="c" markers="false" pn="section-unnumbered-4.1.4-2"><![CDATA[
+unsigned char *cp;
+
+cp = mkDPIregister("1.3.6.1.2.1.1.2.");
+]]></sourcecode>
+          <t indent="0" pn="section-unnumbered-4.1.4-3">注：オブジェクトIDは、末尾にドット（「.」）を付けて登録します。</t>
+        </section>
+        <section anchor="trap-requests" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-4.1.5">
+          <name slugifiedName="name-trap-requests">TRAP要求</name>
+          <t indent="0" pn="section-unnumbered-4.1.5-1">サブエージェントは、自身のためにトラップを生成するようSNMPエージェントに要求できます。サブエージェントは、トラップのgenericパラメーターとspecificパラメーターに望む値を提供しなければなりません。サブエージェントは、トラップパケットに含める名前／タイプ／値のパラメーターを任意で提供できます。必要なパケットは、DPI APIのライブラリールーチンmkDPItrap()を使って生成できます。</t>
+        </section>
+      </section>
+      <section anchor="dpi-api-library-routines" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-4.2">
+        <name slugifiedName="name-dpi-api-library-routines">DPI APIライブラリールーチン</name>
+        <t indent="0" pn="section-unnumbered-4.2-1">このセクションでは、DPIのアプリケーションプログラムインターフェイスについて説明します。</t>
+        <section anchor="query-dpi-port" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-4.2.1">
+          <name slugifiedName="name-query-dpi-port">QUERY_DPI_PORT()</name>
+          <sourcecode type="c" markers="false" pn="section-unnumbered-4.2.1-1"><![CDATA[
+int port;
+char *hostname, *community_name;
+
+port = query_DPI_port(hostname, community_name);
+]]></sourcecode>
+          <t indent="0" pn="section-unnumbered-4.2.1-2">query_DPI_port()関数は、DPIクライアントが、DPIに関連付けられているTCPポート番号を判断するために使用します。このポート番号は、SNMPエージェントにconnect()するために必要です。ポートを判断できない場合は、-1を返します。</t>
+          <t indent="0" pn="section-unnumbered-4.2.1-3">この関数には2つの引数を渡します。ホストの名前またはIPアドレスを表す文字列と、要求に使うコミュニティー名です。</t>
+          <t indent="0" pn="section-unnumbered-4.2.1-4">この関数によって、DPIクライアントは自身を「ブートストラップ」できます。ポート番号はSNMP GET要求で取得しますが、DPIクライアントはSNMPパケットを作成および解析できる必要はありません。それはすべてquery_DPI_port()関数が行います。</t>
+          <t indent="0" pn="section-unnumbered-4.2.1-5">注：query_DPI_port()関数は、コミュニティー名にヌル文字が含まれていないことを前提としています。そうでない場合は、3つ目のパラメーターとしてコミュニティー名の長さをとる_query_DPI_port()関数を使ってください。</t>
+        </section>
+        <section anchor="mkdpiregister" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-4.2.2">
+          <name slugifiedName="name-mkdpiregister">MKDPIREGISTER</name>
+          <sourcecode type="c" markers="false" pn="section-unnumbered-4.2.2-1"><![CDATA[
+#include "snmp_dpi.h"
+
+unsigned char *packet;
+int len;
+
+/* sysDescr変数を登録する */
+packet = mkDPIregister("1.3.6.1.2.1.1.1.");
+
+len = *packet * 256 + *(packet + 1);
+len += 2;  /* 長さのバイトを含める */
+]]></sourcecode>
+          <t indent="0" pn="section-unnumbered-4.2.2-2">mkDPIregister()関数は、必要な登録要求パケットを作成し、パケットの内容を保持する静的バッファーへのポインターを返します。パケットの作成中にエラーを検出した場合は、ヌルポインター（0）を返します。</t>
+          <t indent="0" pn="section-unnumbered-4.2.2-3">上の例で示したように、パケットの残りの長さはパケットの最初の2バイトに格納されます。</t>
+          <t indent="0" pn="section-unnumbered-4.2.2-4">注：オブジェクト識別子は、末尾にドット（「.」）を付けて登録します。</t>
+        </section>
+        <section anchor="mkdpiset" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-4.2.3">
+          <name slugifiedName="name-mkdpiset">MKDPISET</name>
+          <sourcecode type="c" markers="false" pn="section-unnumbered-4.2.3-1"><![CDATA[
+#include "snmp_dpi.h"
+
+struct dpi_set_packet *set_value;
+
+char *obj_id;
+int type, length;
+char *value;
+
+set_value = mkDPIset(obj_id, type, length, value);
+]]></sourcecode>
+          <t indent="0" pn="section-unnumbered-4.2.3-2">mkDPIset()関数は、名前／値の組を表す構文解析木の部分（通常は応答パケットで返されるもの）を作成するために使えます。この関数は、名前／タイプ／値の情報を表す、動的に割り当てた構文解析木へのポインターを返します。構文解析木の作成中にエラーを検出した場合は、ヌルポインター（0）を返します。</t>
+          <t indent="0" pn="section-unnumbered-4.2.3-3">typeの値は、次のいずれかにできます（これらはインクルードファイル「snmp_dpi.h」で定義しています）。</t>
+          <ul spacing="normal" bare="false" empty="false" indent="3" pn="section-unnumbered-4.2.3-4">
+            <li pn="section-unnumbered-4.2.3-4.1">SNMP_TYPE_NUMBER</li>
+            <li pn="section-unnumbered-4.2.3-4.2">SNMP_TYPE_STRING</li>
+            <li pn="section-unnumbered-4.2.3-4.3">SNMP_TYPE_OBJECT</li>
+            <li pn="section-unnumbered-4.2.3-4.4">SNMP_TYPE_INTERNET</li>
+            <li pn="section-unnumbered-4.2.3-4.5">SNMP_TYPE_COUNTER</li>
+            <li pn="section-unnumbered-4.2.3-4.6">SNMP_TYPE_GAUGE</li>
+            <li pn="section-unnumbered-4.2.3-4.7">SNMP_TYPE_TICKS</li>
+          </ul>
+          <t indent="0" pn="section-unnumbered-4.2.3-5">valueパラメーターは、常にオブジェクトの値の最初のバイトへのポインターです。</t>
+          <t indent="0" pn="section-unnumbered-4.2.3-6">注：構文解析木は動的に割り当てられ、渡されたパラメーターのコピーが作られます。mkDPIset()の呼び出しが成功した後は、構文解析木の内容に影響を与えることなく、アプリケーションが選んだ任意の方法でパラメーターを破棄できます。</t>
+        </section>
+        <section anchor="mkdpiresponse" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-4.2.4">
+          <name slugifiedName="name-mkdpiresponse">MKDPIRESPONSE</name>
+          <sourcecode type="c" markers="false" pn="section-unnumbered-4.2.4-1"><![CDATA[
+#include "snmp_dpi.h"
+
+unsigned char *packet;
+int error_code;
+struct dpi_set_packet *ret_value;
+
+packet = mkDPIresponse(error_code, ret_value);
+
+len = *packet * 256 + *(packet + 1);
+len += 2;  /* 長さのバイトを含める */
+]]></sourcecode>
+          <t indent="0" pn="section-unnumbered-4.2.4-2">mkDPIresponse()関数は、適切な応答パケットを作成します。この関数は2つのパラメーターをとります。1つ目は、返すエラーコードです。これは、0（エラーなしを示す）か、次のいずれか（これらはインクルードファイル「snmp_dpi.h」で定義しています）にできます。</t>
+          <ul spacing="normal" bare="false" empty="false" indent="3" pn="section-unnumbered-4.2.4-3">
+            <li pn="section-unnumbered-4.2.4-3.1">SNMP_NO_ERROR</li>
+            <li pn="section-unnumbered-4.2.4-3.2">SNMP_TOO_BIG</li>
+            <li pn="section-unnumbered-4.2.4-3.3">SNMP_NO_SUCH_NAME</li>
+            <li pn="section-unnumbered-4.2.4-3.4">SNMP_BAD_VALUE</li>
+            <li pn="section-unnumbered-4.2.4-3.5">SNMP_READ_ONLY</li>
+            <li pn="section-unnumbered-4.2.4-3.6">SNMP_GEN_ERR</li>
+          </ul>
+          <t indent="0" pn="section-unnumbered-4.2.4-4">エラーコードがエラーなしを示す場合、2つ目のパラメーターは、返す名前／タイプ／値の情報を表す（mkDPIset()で作成した）構文解析木へのポインターです。エラーを示す場合は、2つ目のパラメーターとしてヌルポインター（0）を渡します。</t>
+          <t indent="0" pn="section-unnumbered-4.2.4-5">パケットを作成できた場合は、パケットの内容を格納した静的バッファーへのポインターを返します。これは、mkDPIregister()が使うのと同じバッファーです。パケットの作成中にエラーが発生した場合は、ヌルポインター（0）を返します。</t>
+          <t indent="0" pn="section-unnumbered-4.2.4-6">上の例で示したように、パケットの残りの長さはパケットの最初の2バイトに格納されます。</t>
+          <t indent="0" pn="section-unnumbered-4.2.4-7">注：mkDPIresponse()は、渡された構文解析木を常に解放します。</t>
+        </section>
+        <section anchor="mkdpitrap" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-4.2.5">
+          <name slugifiedName="name-mkdpitrap">MKDPITRAP</name>
+          <sourcecode type="c" markers="false" pn="section-unnumbered-4.2.5-1"><![CDATA[
+#include "snmp_dpi.h"
+
+unsigned char *packet;
+
+int generic, specific;
+struct dpi_set_packet *ret_value;
+
+packet = mkDPItrap(generic, specific, ret_value);
+
+len = *packet * 256 + *(packet + 1);
+len += 2;  /* 長さのバイトを含める */
+]]></sourcecode>
+          <t indent="0" pn="section-unnumbered-4.2.5-2">mkDPItrap()関数は、適切なトラップ要求パケットを作成します。最初の2つのパラメーターは、SNMPトラップパケットのgenericフィールドとspecificフィールドの値に対応します。3つ目のフィールドは、SNMPトラップパケットで提供する名前／値の組を渡すために使えます。この情報は、構文解析木のset-packet部分として渡します。たとえば、インターフェイス3のlinkDownトラップは、次のようにして生成できます。</t>
+          <sourcecode type="c" markers="false" pn="section-unnumbered-4.2.5-3"><![CDATA[
+struct dpi_set_packet *if_index_value;
+unsigned long data;
+unsigned char *packet;
+int len;
+
+data = 3;  /* インターフェイス番号 = 3 */
+if_index_value = mkDPIset("1.3.6.1.2.1.2.2.1.1", SNMP_TYPE_NUMBER,
+        sizeof(unsigned long), &data);
+packet = mkDPItrap(2, 0, if_index_value);
+len = *packet * 256 + *(packet + 1);
+len += 2;  /* 長さのバイトを含める */
+write(fd,packet,len);
+]]></sourcecode>
+          <t indent="0" pn="section-unnumbered-4.2.5-4">パケットを作成できた場合は、パケットの内容を格納した静的バッファーへのポインターを返します。これは、mkDPIregister()が使うのと同じバッファーです。パケットの作成中にエラーが発生した場合は、ヌルポインター（0）を返します。</t>
+          <t indent="0" pn="section-unnumbered-4.2.5-5">上の例で示したように、パケットの残りの長さはパケットの最初の2バイトに格納されます。</t>
+          <t indent="0" pn="section-unnumbered-4.2.5-6">注：mkDPItrap()は、渡された構文解析木を常に解放します。</t>
+        </section>
+        <section anchor="pdpipacket" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-4.2.6">
+          <name slugifiedName="name-pdpipacket">PDPIPACKET</name>
+          <sourcecode type="c" markers="false" pn="section-unnumbered-4.2.6-1"><![CDATA[
+#include "snmp_dpi.h"
+
+unsigned char *packet;
+
+struct snmp_dpi_hdr *hdr;
+
+hdr = pDPIpacket(packet)
+]]></sourcecode>
+          <t indent="0" pn="section-unnumbered-4.2.6-2">pDPIpacket()関数は、DPIパケットを解析し、その内容を表す構文解析木を返します。構文解析木は動的に割り当てられ、DPIパケット内の情報のコピーを含みます。pDPIpacket()の呼び出しが成功した後は、構文解析木の内容に影響を与えることなく、アプリケーションが選んだ任意の方法でパケットを破棄できます。解析中にエラーが発生した場合は、ヌルポインター（0）を返します。</t>
+          <t indent="0" pn="section-unnumbered-4.2.6-3">注：関連する構文解析木の構造体はインクルードファイル「snmp_dpi.h」で定義しており、そのファイルが引き続き決定的な参照先です。</t>
+          <t indent="0" pn="section-unnumbered-4.2.6-4">構文解析木のルートは、snmp_dpi_hdr構造体で表します。</t>
+          <sourcecode type="c" markers="false" pn="section-unnumbered-4.2.6-5"><![CDATA[
+struct snmp_dpi_hdr {
+    unsigned char  proto_major;
+    unsigned char  proto_minor;
+    unsigned char  proto_release;
+
+    unsigned char  packet_type;
+    union {
+         struct dpi_get_packet    *dpi_get;
+         struct dpi_next_packet   *dpi_next;
+         struct dpi_set_packet    *dpi_set;
+         struct dpi_resp_packet   *dpi_response;
+         struct dpi_trap_packet   *dpi_trap;
+    } packet_body;
+};
+]]></sourcecode>
+          <t indent="0" pn="section-unnumbered-4.2.6-6">差し当たり関心があるフィールドはpacket_typeです。このフィールドは、次のいずれかの値をとることができます（これらはインクルードファイル「snmp_dpi.h」で定義しています）。</t>
+          <ul spacing="normal" bare="false" empty="false" indent="3" pn="section-unnumbered-4.2.6-7">
+            <li pn="section-unnumbered-4.2.6-7.1">SNMP_DPI_GET</li>
+            <li pn="section-unnumbered-4.2.6-7.2">SNMP_DPI_GET_NEXT</li>
+            <li pn="section-unnumbered-4.2.6-7.3">SNMP_DPI_SET</li>
+          </ul>
+          <t indent="0" pn="section-unnumbered-4.2.6-8">packet_typeフィールドは、DPIクライアントに対してどの要求が行われているかを示します。これらの要求ごとに、packet_bodyの残りの部分は異なります。</t>
+          <t indent="0" pn="section-unnumbered-4.2.6-9">get要求が示されている場合、目的の変数のオブジェクトIDはdpi_get_packet構造体で渡されます。</t>
+          <sourcecode type="c" markers="false" pn="section-unnumbered-4.2.6-10"><![CDATA[
+struct dpi_get_packet {
+    char *object_id;
+};
+]]></sourcecode>
+          <t indent="0" pn="section-unnumbered-4.2.6-11">get-next要求も同様ですが、dpi_next_packet構造体には、現在たどっているグループのオブジェクトIDプレフィックスも含まれます。</t>
+          <sourcecode type="c" markers="false" pn="section-unnumbered-4.2.6-12"><![CDATA[
+struct dpi_next_packet {
+    char *object_id;
+    char *group_id;
+};
+]]></sourcecode>
+          <t indent="0" pn="section-unnumbered-4.2.6-13">object_idが示すオブジェクトIDの辞書順で次に来るオブジェクトのオブジェクトIDが、group_idが示すサフィックスで始まらない場合、DPIクライアントはSNMP_NO_SUCH_NAMEのエラー表示を返さなければなりません。</t>
+          <t indent="0" pn="section-unnumbered-4.2.6-14">set要求に関連付けられたデータは最も多く、それはdpi_set_packet構造体に含まれます。</t>
+          <sourcecode type="c" markers="false" pn="section-unnumbered-4.2.6-15"><![CDATA[
+struct dpi_set_packet {
+    char      *object_id;
+    unsigned char  type;
+    unsigned short value_len;
+    char      *value;
+};
+]]></sourcecode>
+          <t indent="0" pn="section-unnumbered-4.2.6-16">変更する変数のオブジェクトIDはobject_idで示されます。変数のタイプはtypeで提供され、次のいずれかの値をとることができます。</t>
+          <ul spacing="normal" bare="false" empty="false" indent="3" pn="section-unnumbered-4.2.6-17">
+            <li pn="section-unnumbered-4.2.6-17.1">SNMP_TYPE_NUMBER</li>
+            <li pn="section-unnumbered-4.2.6-17.2">SNMP_TYPE_STRING</li>
+            <li pn="section-unnumbered-4.2.6-17.3">SNMP_TYPE_OBJECT</li>
+            <li pn="section-unnumbered-4.2.6-17.4">SNMP_TYPE_EMPTY</li>
+            <li pn="section-unnumbered-4.2.6-17.5">SNMP_TYPE_INTERNET</li>
+            <li pn="section-unnumbered-4.2.6-17.6">SNMP_TYPE_COUNTER</li>
+            <li pn="section-unnumbered-4.2.6-17.7">SNMP_TYPE_GAUGE</li>
+            <li pn="section-unnumbered-4.2.6-17.8">SNMP_TYPE_TICKS</li>
+          </ul>
+          <t indent="0" pn="section-unnumbered-4.2.6-18">設定する値の長さはvalue_lenに格納され、valueには値へのポインターが入ります。</t>
+          <t indent="0" pn="section-unnumbered-4.2.6-19">注：valueが指す記憶域は、構文解析木を解放するときに回収されます。DPIクライアントは、値の内容をコピーする手立てを講じなければなりません。</t>
+        </section>
+        <section anchor="fdpiparse" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-4.2.7">
+          <name slugifiedName="name-fdpiparse">FDPIPARSE</name>
+          <sourcecode type="c" markers="false" pn="section-unnumbered-4.2.7-1"><![CDATA[
+#include "snmp_dpi.h"
+
+struct snmp_dpi_hdr *hdr;
+
+fDPIparse(hdr);
+]]></sourcecode>
+          <t indent="0" pn="section-unnumbered-4.2.7-2">ルーチンfDPIparse()は、以前にpDPIpacketの呼び出しで作成された構文解析木を解放します。このルーチンはvoidとして宣言されており、戻り値はありません。</t>
+          <t indent="0" pn="section-unnumbered-4.2.7-3">注：fDPIparse()を呼び出した後は、構文解析木をそれ以上参照できません。</t>
+        </section>
+      </section>
+    </section>
+    <section anchor="agent-implementation-issues" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-5">
+      <name slugifiedName="name-agent-implementation-issues">エージェントの実装上の問題</name>
+      <t indent="0" pn="section-unnumbered-5-1">SNMP DPIプロトコルはこの文書で完全に記述していますが、文書自体は、サブエージェントに提供するインターフェイスを明確に定義することにいくぶん偏っています（すなわち、C言語のAPIの仕様を提供しています）。インターフェイスのクライアント側は完全に自己完結しているので、このような詳細な説明が可能です。</t>
+      <t indent="0" pn="section-unnumbered-5-2">インターフェイスのエージェント側は、ベンダーの個々の実装に組み込む必要があります。そうした実装の多くは、さまざまな性能や記憶域の制約に対処しようとして、独自の構成をとっている可能性があります。そのため、SNMPエージェントの実装者に対して、提案以上のものを提供することは現実的ではありません。残念ながら、これにより解釈の余地が大きく残り、本来あるべきようには必ずしも動作しない実装につながる可能性があります。曖昧さが多すぎるのは悪いことになりえます。</t>
+      <t indent="0" pn="section-unnumbered-5-3">エージェントの実装の次の特性は、必須とみなします。</t>
+      <section anchor="duplicate-registrations" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-5.1">
+        <name slugifiedName="name-duplicate-registrations">重複した登録</name>
+        <t indent="0" pn="section-unnumbered-5.1-1">このリリースのプロトコルでは、登録の順序に意味があります。変数を最後に登録したサブエージェントが、権威を持つとみなされます。基本となるSNMPエージェントが実装している変数は、どのサブエージェントの登録よりも前に登録されたものとみなします。したがって、サブエージェントは、ベンダーが誤って実装した変数のサポートを実装し直すことができます。</t>
+      </section>
+      <section anchor="automatic-deregistration-on-close" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-5.2">
+        <name slugifiedName="name-automatic-deregistration-on-close">クローズ時の自動的な登録解除</name>
+        <t indent="0" pn="section-unnumbered-5.2-1">すべてのSNMP DPIコネクションは、ストリームコネクション上で運ばれます。クライアントがコネクションをクローズした場合（原因が何であれ）、エージェントは、そのサブエージェントが登録したすべての変数の登録を自動的に解除しなければなりません。</t>
+      </section>
+      <section anchor="timely-response-constraints" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-5.3">
+        <name slugifiedName="name-timely-response-constraints">適時応答の制約</name>
+        <t indent="0" pn="section-unnumbered-5.3-1">サブエージェントは、要求に適時に応答しなければなりません。このバージョンのプロトコルでは、サブエージェントはSNMPエージェントによる要求に5秒以内に応答しなければならないと規定します。サブエージェントが時間内に応答しない場合、SNMPエージェントはコネクションを終了し、そのサブエージェントが以前に登録したすべての変数の登録を解除すべきです。</t>
+        <t indent="0" pn="section-unnumbered-5.3-2">注：タイマーを利用できないエージェントの実装では、これを実装できないかもしれません。その場合、そのような実装は、サブエージェントが誤動作したときに永久にブロックされた状態に陥るおそれがあります。</t>
+      </section>
+      <section anchor="support-for-multiple-mib-views" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-5.4">
+        <name slugifiedName="name-support-for-multiple-mib-views">複数のMIBビューのサポート</name>
+        <t indent="0" pn="section-unnumbered-5.4-1">エージェントの中には、使用するコミュニティー名に基づいて異なるMIBビューを選択できるものがあります。この文書の意図は、これまでに提案または実装されてきたさまざまな手法の是非を判断することではなく、単にこの機能をサポートする実装が存在することを認めることにあります。</t>
+        <t indent="0" pn="section-unnumbered-5.4-2">この議論のポイントは、SNMP DPIサブエージェントがサポートするオブジェクトは、DPI_portの値を取得したSNMP GET要求で使ったコミュニティー名によって選択されたMIBビューの下に登録されることを、明確に規定することです。</t>
+        <t indent="0" pn="section-unnumbered-5.4-3">SNMP DPIは予約ポートを規定していません。その代わり、サブエージェントは、DPI_port変数に対するSNMP GET要求を行うことで自身をブートストラップします。この変数は、サブエージェントが接続すべきTCPポートを表します。SNMPエージェントが、それぞれ異なるMIBビューに対応する複数のリッスン（パッシブオープン）を有効にしてはいけない理由はないことを理解しておくべきです。その場合、返されるポート番号は、DPI_port変数に対するSNMP GET要求で使ったコミュニティー名に基づいて異なることになります。</t>
+      </section>
+    </section>
+    <section anchor="considerations-for-the-next-release" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-6">
+      <name slugifiedName="name-considerations-for-the-next-release">次のリリースに向けた考慮事項</name>
+      <t indent="0" pn="section-unnumbered-6-1">SNMP DPIプロトコルは、拡張と、互換性のない可能性のあるリリースの並行使用に備えています。上記の議論では、現在使われているプロトコルについて記述しており、将来の改訂で検討すべき興味深い機能については論じていません。</t>
+      <section anchor="unregister" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-6.1">
+        <name slugifiedName="name-unregister">UNREGISTER</name>
+        <t indent="0" pn="section-unnumbered-6.1-1">完結性のために、UNREGISTER要求があると役に立つかもしれません。</t>
+      </section>
+      <section anchor="support-for-atomic-sets" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-6.2">
+        <name slugifiedName="name-support-for-atomic-sets">アトミックなSETのサポート</name>
+        <t indent="0" pn="section-unnumbered-6.2-1">SNMPプロトコル<xref target="ref-1" format="default" sectionFormat="of" derivedContent="1"/>は、次のように規定しています。</t>
+        <blockquote pn="section-unnumbered-6.2-2">
+          <t indent="0" pn="section-unnumbered-6.2-2.1">SetRequest-PDUで指定された各変数の割り当ては、同じメッセージで指定された他のすべての割り当てに対して、あたかも同時に設定されたかのように実行されるべきです。</t>
+        </blockquote>
+        <t indent="0" pn="section-unnumbered-6.2-3">SNMP DPIには、後続の変数の割り当てのいずれかが失敗した場合に、正常に処理されたSET要求を取り消す仕組みがありません。この欠落は、いくつかの考え方の偏りを反映したものです。</t>
+        <ul spacing="normal" bare="false" empty="false" indent="3" pn="section-unnumbered-6.2-4">
+          <li pn="section-unnumbered-6.2-4.1">SNMP DPIは軽量であることを意図していたこと。</li>
+          <li pn="section-unnumbered-6.2-4.2">アプリケーションの範囲を制限しない限り、SNMPのRFCが規定する意味論は実装が現実的ではないという考え。</li>
+        </ul>
+        <t indent="0" pn="section-unnumbered-6.2-5">DPIプロトコルに新しい要求TEST_SETを追加することが提案されています。そうすると、SET要求の処理は次のように行われることになります。</t>
+        <ul spacing="normal" bare="false" empty="false" indent="3" pn="section-unnumbered-6.2-6">
+          <li pn="section-unnumbered-6.2-6.1">エラーが発生しない限り、すべての変数をTEST_SETを使って処理します。サブエージェントは、要求を処理できることを確認します。</li>
+          <li pn="section-unnumbered-6.2-6.2">エラーが発生しなかった場合、今度はSET要求で各変数をもう一度処理します。</li>
+        </ul>
+        <t indent="0" pn="section-unnumbered-6.2-7">このような手法の問題は、要求を正常に実行できるという表明をTEST_SET操作に頼っていることです。これが不可能な場合、規定された意味論が提供されると表明することはできません。そのような状況は実際に存在します。たとえば、遠端のチャネルサービスユニットをループアップさせるSET要求がそうです。その操作が成功するかどうかは、実行してみるまでわかりません。</t>
+      </section>
+    </section>
+    <section anchor="sample-snmp-dpi-api-implementation" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-7">
+      <name slugifiedName="name-sample-snmp-dpi-api-implementation">SNMP DPI APIの実装例</name>
+      <t indent="0" pn="section-unnumbered-7-1">以下のC言語のソースは、サブエージェントに公開される形でのSNMP DPIアプリケーションプログラミングインターフェイスの実装例を示しています。</t>
+      <section anchor="sample-snmp-dpi-include-file" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-7.1">
+        <name slugifiedName="name-sample-snmp-dpi-include-file">SNMP DPIインクルードファイルの例</name>
+        <sourcecode type="c" markers="false" pn="section-unnumbered-7.1-1"><![CDATA[
+/* SNMP分散プログラムインターフェイス */
+
+#define SNMP_DPI_GET            1
+#define SNMP_DPI_GET_NEXT       2
+#define SNMP_DPI_SET            3
+#define SNMP_DPI_TRAP           4
+#define SNMP_DPI_RESPONSE       5
+#define SNMP_DPI_REGISTER       6
+
+#define SNMP_DPI_PROTOCOL       2
+#define SNMP_DPI_VERSION        1
+#define SNMP_DPI_RELEASE        0
+
+/* RFC 1098（1067）のSNMPエラーコード */
+#define SNMP_NO_ERROR           0
+#define SNMP_TOO_BIG            1
+#define SNMP_NO_SUCH_NAME       2
+#define SNMP_BAD_VALUE          3
+#define SNMP_READ_ONLY          4
+#define SNMP_GEN_ERR            5
+
+/* 変数タイプ */
+#define SNMP_TYPE_TEXT          0       /* テキスト表現 */
+#define SNMP_TYPE_NUMBER        (128|1) /* 数値 */
+#define SNMP_TYPE_STRING        2       /* テキスト文字列 */
+#define SNMP_TYPE_OBJECT        3       /* オブジェクト識別子 */
+#define SNMP_TYPE_EMPTY         4       /* 値なし */
+#define SNMP_TYPE_INTERNET      (128|5) /* インターネットアドレス */
+#define SNMP_TYPE_COUNTER       (128|6) /* カウンター */
+#define SNMP_TYPE_GAUGE         (128|7) /* ゲージ */
+#define SNMP_TYPE_TICKS         (128|8) /* タイムティック（1/100秒） */
+#define SNMP_TYPE_MASK          0x7f    /* タイプのマスク */
+
+
+struct dpi_get_packet {
+        char    *object_id;
+};
+
+struct dpi_next_packet {
+        char    *object_id;
+        char    *group_id;
+};
+
+struct dpi_set_packet {
+        char            *object_id;
+        unsigned char   type;
+        unsigned short  value_len;
+        char            *value;
+};
+
+struct dpi_resp_packet {
+        unsigned char   ret_code;
+        struct dpi_set_packet   *ret_data;
+};
+
+struct dpi_trap_packet {
+        unsigned char   generic;
+        unsigned char   specific;
+        struct dpi_set_packet   *info;
+};
+
+struct snmp_dpi_hdr {
+        unsigned char   proto_major;
+        unsigned char   proto_minor;
+        unsigned char   proto_release;
+
+        unsigned char   packet_type;
+        union {
+                struct dpi_get_packet   *dpi_get;
+                struct dpi_next_packet  *dpi_next;
+                struct dpi_set_packet   *dpi_set;
+                struct dpi_resp_packet  *dpi_response;
+                struct dpi_trap_packet  *dpi_trap;
+        } packet_body;
+};
+
+extern struct snmp_dpi_hdr *pDPIpacket();
+extern void fDPIparse();
+extern unsigned char *mkMIBquery();
+extern unsigned char *mkDPIregister();
+extern unsigned char *mkDPIresponse();
+extern unsigned char *mkDPItrap();
+extern struct dpi_set_packet *mkDPIset();
+]]></sourcecode>
+      </section>
+      <section anchor="sample-query-dpi-port-function" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-7.2">
+        <name slugifiedName="name-sample-query-dpi-port-function">QUERY_DPI_PORT()関数の例</name>
+        <sourcecode type="c" markers="false" pn="section-unnumbered-7.2-1"><![CDATA[
+#ifdef VM
+
+#include <manifest.h>
+#include <snmp_vm.h>
+#include <bsdtime.h>
+#include <bsdtypes.h>
+#include <socket.h>
+#include <in.h>
+#include <netdb.h>
+#include <inet.h>
+
+#else
+
+#include <sys/time.h>
+#include <sys/types.h>
+#include <sys/socket.h>
+#include <netinet/in.h>
+#include <netdb.h>
+#include <arpa/inet.h>
+
+#endif
+
+static unsigned char asn1_hdr[] = {0x30};
+
+/* これを含まない、パケットの残りの長さを挿入する */
+static unsigned char version[] = {0x02, 0x01, 0x00, 0x04};
+
+/* 整数、len=1、value=0、文字列 */
+/* コミュニティー名の長さとコミュニティー名を挿入する */
+static unsigned char request[] = {
+    0xa0, 0x1b,         /* get要求、len=0x1b */
+    0x02, 0x01, 0x01,   /* 整数、len=1、request_id = 1 */
+    0x02, 0x01, 0x00,   /* 整数、len=1、error_status = 0 */
+    0x02, 0x01, 0x00,   /* 整数、len=1、error_index = 0 */
+    0x30, 0x10,         /* varbindリスト、len=0x10 */
+    0x30, 0x0e,         /* varbind、len=0x0e */
+    0x06, 0x0a,         /* オブジェクトID、len=0x0a */
+    0x2b, 0x06, 0x01, 0x04, 0x01, 0x02, 0x02, 0x01, 0x01, 0x00,
+    0x05, 0x00          /* 値、len = 0 */
+};
+
+static          extract_DPI_port();
+
+query_DPI_port(hostname, community_name)
+char           *hostname;
+char           *community_name;
+{
+    int             community_len;
+    int             rc;
+
+    community_len = strlen(community_name);
+
+    rc = _query_DPI_port(hostname, community_name, community_len);
+    return (rc);
+}
+
+/* community_nameにヌルが埋め込まれている場合に使う */
+
+_query_DPI_port(hostname, community_name, community_len)
+char           *hostname;
+char           *community_name;
+int             community_len;
+{
+    unsigned char   packet[1024];
+    int             packet_len;
+    int             remaining_len;
+    int             fd, rc, sock_len;
+    struct sockaddr_in sock, dest_sock;
+    struct timeval  timeout;
+    unsigned long   host_addr, read_mask;
+    int             tries;
+
+    host_addr = lookup_host(hostname);
+    packet_len = 0;
+    bcopy(asn1_hdr, packet, sizeof(asn1_hdr));
+    packet_len += sizeof(asn1_hdr);
+
+    remaining_len = sizeof(version) + 1 +
+      community_len + sizeof(request);
+
+    packet[packet_len++] = remaining_len & 0xff;
+    bcopy(version, packet + packet_len, sizeof(version));
+    packet_len += sizeof(version);
+    packet[packet_len++] = community_len & 0xff;
+    bcopy(community_name, packet + packet_len, community_len);
+    packet_len += community_len;
+    bcopy(request, packet + packet_len, sizeof(request));
+    packet_len += sizeof(request);
+
+    fd = socket(AF_INET, SOCK_DGRAM, 0);
+    if (fd < 0) {
+    return (-1);
+    }
+    bzero(&sock, sizeof(sock));
+    sock.sin_family = AF_INET;
+    sock.sin_port = 0;
+    sock.sin_addr.s_addr = 0;
+    rc = bind(fd, &sock, sizeof(sock));
+    if (rc < 0)
+    return (-1);
+    timeout.tv_sec = 3;
+    timeout.tv_usec = 0;
+    bzero(&dest_sock, sizeof(dest_sock));
+    dest_sock.sin_family = AF_INET;
+    dest_sock.sin_port = htons(161);
+    dest_sock.sin_addr.s_addr = host_addr;
+
+    tries = 0;
+    while (++tries < 4) {
+    rc = sendto(fd, packet, packet_len, 0, &dest_sock,
+             sizeof(dest_sock));
+    read_mask = 1 << fd;
+    rc = select(read_mask + 1, &read_mask, 0, 0, &timeout);
+    if (rc <= 0)
+        continue;
+    sock_len = sizeof(dest_sock);
+    packet_len = recvfrom(fd, packet, sizeof(packet), 0,
+                    &dest_sock, &sock_len);
+    if (packet_len <= 0) {
+        return (-1);
+    }
+    rc = extract_DPI_port(packet, packet_len);
+    return (rc);
+    }
+    return (-1);
+}
+
+static          extract_DPI_port(packet, len)
+unsigned char   packet[];
+int             len;
+
+{
+    int             offset;
+    int             port;
+
+    /* （noSuchNameなどの）エラーチェックをすべき */
+    offset = len - 2;
+    port = (packet[offset] << 8) + packet[offset + 1];
+    return (port);
+}
+]]></sourcecode>
+      </section>
+      <section anchor="sample-dpi-functions" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-7.3">
+        <name slugifiedName="name-sample-dpi-functions">DPI関数の例</name>
+        <sourcecode type="c" markers="false" pn="section-unnumbered-7.3-1"><![CDATA[
+/* DPIパーサー */
+
+#ifdef VM
+#include "manifest.h"
+#endif
+
+#include "snmp_dpi.h"
+
+static struct dpi_get_packet *pDPIget();
+static struct dpi_next_packet *pDPInext();
+static struct dpi_set_packet *pDPIset();
+static struct dpi_trap_packet *pDPItrap();
+static struct dpi_resp_packet *pDPIresponse();
+
+static void     fDPIget();
+static void     fDPInext();
+static void     fDPIset();
+static void     fDPItrap();
+static void     fDPIresponse();
+
+static int      cDPIget();
+static int      cDPInext();
+static int      cDPIset();
+static int      cDPItrap();
+static int      cDPIresponse();
+static struct snmp_dpi_hdr *mkDPIhdr();
+static struct dpi_get_packet *mkDPIget();
+static struct dpi_next_packet *mkDPInext();
+struct dpi_set_packet *mkDPIset();
+
+
+extern char    *malloc();
+
+static unsigned char new_packet[1024];
+static int      packet_len;
+
+struct snmp_dpi_hdr *pDPIpacket(packet)
+unsigned char  *packet;
+{
+    struct snmp_dpi_hdr *hdr;
+    int             len, offset;
+
+
+    hdr = (struct snmp_dpi_hdr *) malloc(sizeof(struct snmp_dpi_hdr));
+    if (hdr == 0)
+        return (0);
+
+    len = (packet[0] << 8) + packet[1];
+    len += 2;
+    offset = 2;
+    hdr->proto_major = packet[offset++];
+    hdr->proto_minor = packet[offset++];
+    hdr->proto_release = packet[offset++];
+    hdr->packet_type = packet[offset++];
+    switch (hdr->packet_type) {
+    case SNMP_DPI_GET:
+    case SNMP_DPI_REGISTER:
+        hdr->packet_body.dpi_get =
+          pDPIget(packet + offset, len - offset);
+        break;
+    case SNMP_DPI_GET_NEXT:
+        hdr->packet_body.dpi_next =
+          pDPInext(packet + offset, len - offset);
+        break;
+    case SNMP_DPI_SET:
+        hdr->packet_body.dpi_set =
+          pDPIset(packet + offset, len - offset);
+        break;
+    case SNMP_DPI_TRAP:
+        hdr->packet_body.dpi_trap =
+          pDPItrap(packet + offset, len - offset);
+        break;
+    case SNMP_DPI_RESPONSE:
+        hdr->packet_body.dpi_response =
+          pDPIresponse(packet + offset, len - offset);
+        break;
+    }
+    return (hdr);
+}
+
+static struct dpi_get_packet *pDPIget(packet, len)
+unsigned char  *packet;
+int             len;
+{
+    struct dpi_get_packet *get;
+    int             l;
+
+    get = (struct dpi_get_packet *)
+      malloc(sizeof(struct dpi_get_packet));
+    if (get == 0)
+        return (0);
+    l = strlen(packet) + 1;
+    get->object_id = malloc(l);
+    strcpy(get->object_id, packet);
+    return (get);
+}
+
+static struct dpi_next_packet *pDPInext(packet, len)
+unsigned char  *packet;
+int             len;
+{
+    struct dpi_next_packet *next;
+    int             l;
+    unsigned char  *cp;
+
+    next = (struct dpi_next_packet *)
+      malloc(sizeof(struct dpi_next_packet));
+    if (next == 0)
+        return (0);
+    cp = packet;
+    l = strlen(cp) + 1;
+    next->object_id = malloc(l);
+    strcpy(next->object_id, cp);
+    cp += l;
+    l = strlen(cp) + 1;
+    next->group_id = malloc(l);
+    strcpy(next->group_id, cp);
+    return (next);
+}
+
+static struct dpi_set_packet *pDPIset(packet, len)
+unsigned char  *packet;
+int             len;
+{
+    struct dpi_set_packet *set;
+    int             l;
+    unsigned char  *cp;
+
+    if (len == 0)
+        return (0);     /* 解析するものがない */
+    set = (struct dpi_set_packet *)
+      malloc(sizeof(struct dpi_set_packet));
+    if (set == 0)
+        return (0);
+
+    cp = packet;
+    l = strlen(cp) + 1;
+    set->object_id = malloc(l);
+    strcpy(set->object_id, cp);
+    cp += l;
+    set->type = *(cp++);
+    l = (*(cp++) << 8);
+    l += *(cp++);
+    set->value_len = l;
+    set->value = malloc(l);
+    bcopy(cp, set->value, l);
+    return (set);
+}
+
+static struct dpi_trap_packet *pDPItrap(packet, len)
+unsigned char  *packet;
+int             len;
+{
+    struct dpi_trap_packet *trap;
+
+    trap = (struct dpi_trap_packet *)
+      malloc(sizeof(struct dpi_trap_packet));
+    if (trap == 0)
+        return (0);
+
+    trap->generic = *packet;
+    trap->specific = *(packet + 1);
+    trap->info = pDPIset(packet + 2, len - 2);
+    return (trap);
+}
+
+static struct dpi_resp_packet *pDPIresponse(packet, len)
+unsigned char  *packet;
+int             len;
+{
+    struct dpi_resp_packet *resp;
+
+    resp = (struct dpi_resp_packet *)
+      malloc(sizeof(struct dpi_resp_packet));
+    if (resp == 0)
+        return (0);
+
+    resp->ret_code = *packet;
+    resp->ret_data = pDPIset(packet + 1, len - 1);
+    return (resp);
+}
+
+void            fDPIparse(hdr)
+struct snmp_dpi_hdr *hdr;
+{
+    if (hdr == 0)
+        return;
+    switch (hdr->packet_type) {
+    case SNMP_DPI_GET:
+    case SNMP_DPI_REGISTER:
+        fDPIget(hdr);
+        break;
+    case SNMP_DPI_GET_NEXT:
+        fDPInext(hdr);
+        break;
+    case SNMP_DPI_SET:
+        fDPIset(hdr);
+        break;
+    case SNMP_DPI_TRAP:
+        fDPItrap(hdr);
+        break;
+    case SNMP_DPI_RESPONSE:
+        fDPIresponse(hdr);
+        break;
+    }
+    free(hdr);
+}
+
+static void     fDPIget(hdr)
+struct snmp_dpi_hdr *hdr;
+{
+    struct dpi_get_packet *get;
+
+    get = hdr->packet_body.dpi_get;
+    if (get == 0)
+        return;
+    if (get->object_id)
+        free(get->object_id);
+    free(get);
+}
+
+static void     fDPInext(hdr)
+struct snmp_dpi_hdr *hdr;
+{
+    struct dpi_next_packet *next;
+
+    next = hdr->packet_body.dpi_next;
+    if (next == 0)
+        return;
+    if (next->object_id)
+        free(next->object_id);
+    if (next->group_id)
+        free(next->group_id);
+    free(next);
+}
+
+static void     fDPIset(hdr)
+struct snmp_dpi_hdr *hdr;
+{
+    struct dpi_set_packet *set;
+
+    set = hdr->packet_body.dpi_set;
+    if (set == 0)
+        return;
+    if (set->object_id)
+        free(set->object_id);
+    if (set->value)
+        free(set->value);
+    free(set);
+}
+
+static void     fDPItrap(hdr)
+struct snmp_dpi_hdr *hdr;
+{
+    struct dpi_trap_packet *trap;
+    struct dpi_set_packet *set;
+
+    trap = hdr->packet_body.dpi_trap;
+    if (trap == 0)
+        return;
+
+    set = trap->info;
+    if (set != 0) {
+        if (set->object_id)
+            free(set->object_id);
+        if (set->value)
+            free(set->value);
+        free(set);
+    }
+    free(trap);
+}
+
+static void     fDPIresponse(hdr)
+struct snmp_dpi_hdr *hdr;
+{
+    struct dpi_resp_packet *resp;
+    struct dpi_set_packet *set;
+
+    resp = hdr->packet_body.dpi_response;
+    if (resp == 0)
+        return;
+
+    set = resp->ret_data;
+    if (set != 0) {
+        if (set->object_id)
+            free(set->object_id);
+        if (set->value)
+            free(set->value);
+        free(set);
+    }
+    free(resp);
+}
+
+unsigned char  *cDPIpacket(hdr)
+struct snmp_dpi_hdr *hdr;
+{
+    int             rc, len;
+    if (hdr == 0) {
+        return (0);
+    }
+    packet_len = 2;
+    new_packet[packet_len++] = hdr->proto_major;
+    new_packet[packet_len++] = hdr->proto_minor;
+    new_packet[packet_len++] = hdr->proto_release;
+    new_packet[packet_len++] = hdr->packet_type;
+    switch (hdr->packet_type) {
+    case SNMP_DPI_GET:
+    case SNMP_DPI_REGISTER:
+        rc = cDPIget(hdr->packet_body.dpi_get);
+        break;
+    case SNMP_DPI_GET_NEXT:
+        rc = cDPInext(hdr->packet_body.dpi_next);
+        break;
+    case SNMP_DPI_SET:
+        rc = cDPIset(hdr->packet_body.dpi_set);
+        break;
+    case SNMP_DPI_TRAP:
+        rc = cDPItrap(hdr->packet_body.dpi_trap);
+        break;
+    case SNMP_DPI_RESPONSE:
+        rc = cDPIresponse(hdr->packet_body.dpi_response);
+        break;
+    }
+    if (rc == -1)
+        return (0);
+    len = packet_len - 2;
+    new_packet[1] = len & 0xff;
+    len >>= 8;
+    new_packet[0] = len & 0xff;
+    return (new_packet);
+}
+
+static int      cDPIget(get)
+struct dpi_get_packet *get;
+{
+    if (get->object_id == 0)
+        return (-1);
+
+    strcpy(&new_packet[packet_len], get->object_id);
+    packet_len += strlen(get->object_id) + 1;
+    return (0);
+}
+
+static int      cDPInext(next)
+struct dpi_next_packet *next;
+{
+    if (next->object_id == 0)
+        return (-1);
+    if (next->group_id == 0)
+        return (-1);
+
+    strcpy(&new_packet[packet_len], next->object_id);
+    packet_len += strlen(next->object_id) + 1;
+    strcpy(&new_packet[packet_len], next->group_id);
+    packet_len += strlen(next->group_id) + 1;
+    return (0);
+}
+
+static int      cDPIset(set)
+struct dpi_set_packet *set;
+{
+    int             len;
+
+    if (set->object_id == 0)
+        return (-1);
+    if ((set->value == 0) && (set->value_len != 0))
+        return (-1);
+
+    strcpy(&new_packet[packet_len], set->object_id);
+    packet_len += strlen(set->object_id) + 1;
+    new_packet[packet_len++] = set->type;
+    len = set->value_len >> 8;
+    new_packet[packet_len++] = len & 0xff;
+    new_packet[packet_len++] = set->value_len & 0xff;
+    bcopy(set->value, &new_packet[packet_len], set->value_len);
+    packet_len += set->value_len;
+    return (0);
+}
+
+static int      cDPIresponse(resp)
+struct dpi_resp_packet *resp;
+{
+    int             rc;
+
+    if (resp == 0)
+        return (-1);
+
+    new_packet[packet_len++] = resp->ret_code;
+    if (resp->ret_data != 0) {
+        rc = cDPIset(resp->ret_data);
+    } else
+        rc = 0;
+    return (rc);
+}
+
+static int      cDPItrap(trap)
+struct dpi_trap_packet *trap;
+{
+    int             rc;
+
+    new_packet[packet_len++] = trap->generic;
+    new_packet[packet_len++] = trap->specific;
+    if (trap->info != 0)
+        rc = cDPIset(trap->info);
+    else
+        rc = 0;
+    return (rc);
+}
+
+unsigned char  *mkMIBquery(cmd, oid_name, group_oid, type, len, value)
+int             cmd;
+char           *oid_name, *group_oid;
+int             type, len;
+char           *value;
+{
+    struct snmp_dpi_hdr *hdr;
+    unsigned char  *cp;
+
+    hdr = mkDPIhdr(cmd);
+    if (hdr == 0)
+        return (0);
+    switch (hdr->packet_type) {
+    case SNMP_DPI_GET:
+    case SNMP_DPI_REGISTER:
+        hdr->packet_body.dpi_get = mkDPIget(oid_name);
+        break;
+    case SNMP_DPI_GET_NEXT:
+        hdr->packet_body.dpi_next = mkDPInext(oid_name, group_oid);
+        break;
+    case SNMP_DPI_SET:
+        hdr->packet_body.dpi_set =
+          mkDPIset(oid_name, type, len, value);
+        break;
+    }
+    cp = cDPIpacket(hdr);
+    fDPIparse(hdr);
+    return (cp);
+}
+
+unsigned char  *mkDPIregister(oid_name)
+char           *oid_name;
+{
+    return (mkMIBquery(SNMP_DPI_REGISTER, oid_name));
+}
+
+unsigned char  *mkDPIresponse(ret_code, value_list)
+int             ret_code;
+struct dpi_set_packet *value_list;
+{
+    struct snmp_dpi_hdr *hdr;
+    struct dpi_resp_packet *resp;
+    unsigned char  *cp;
+
+    hdr = mkDPIhdr(SNMP_DPI_RESPONSE);
+    resp = (struct dpi_resp_packet *)
+      malloc(sizeof(struct dpi_resp_packet));
+    if (resp == 0) {
+        free(hdr);
+        return (0);
+    }
+    hdr->packet_body.dpi_response = resp;
+    resp->ret_code = ret_code;
+    resp->ret_data = value_list;
+    cp = cDPIpacket(hdr);
+    fDPIparse(hdr);
+    return (cp);
+}
+
+unsigned char  *mkDPItrap(generic, specific, value_list)
+int             generic, specific;
+struct dpi_set_packet *value_list;
+{
+    struct snmp_dpi_hdr *hdr;
+    struct dpi_trap_packet *trap;
+    unsigned char  *cp;
+
+    hdr = mkDPIhdr(SNMP_DPI_TRAP);
+    trap = (struct dpi_trap_packet *)
+      malloc(sizeof(struct dpi_trap_packet));
+    if (trap == 0) {
+        free(hdr);
+        return (0);
+    }
+    hdr->packet_body.dpi_trap = trap;
+    trap->generic = generic;
+    trap->specific = specific;
+    trap->info = value_list;
+    cp = cDPIpacket(hdr);
+    fDPIparse(hdr);
+    return (cp);
+}
+
+static struct snmp_dpi_hdr *mkDPIhdr(type)
+int             type;
+{
+
+    struct snmp_dpi_hdr *hdr;
+
+    hdr = (struct snmp_dpi_hdr *) malloc(sizeof(struct snmp_dpi_hdr));
+    if (hdr == 0)
+        return (0);
+    hdr->proto_major = SNMP_DPI_PROTOCOL;
+    hdr->proto_minor = SNMP_DPI_VERSION;
+    hdr->proto_release = SNMP_DPI_RELEASE;
+    hdr->packet_type = type;
+    return (hdr);
+}
+
+static struct dpi_get_packet *mkDPIget(oid_name)
+char           *oid_name;
+{
+    struct dpi_get_packet *get;
+    int             l;
+
+    get = (struct dpi_get_packet *)
+      malloc(sizeof(struct dpi_get_packet));
+    if (get == 0)
+        return (0);
+
+    l = strlen(oid_name) + 1;
+    get->object_id = malloc(l);
+    strcpy(get->object_id, oid_name);
+    return (get);
+}
+
+static struct dpi_next_packet *mkDPInext(oid_name, group_oid)
+char           *oid_name;
+char           *group_oid;
+{
+    struct dpi_next_packet *next;
+    int             l;
+
+    next = (struct dpi_next_packet *)
+      malloc(sizeof(struct dpi_next_packet));
+    if (next == 0)
+        return (0);
+    l = strlen(oid_name) + 1;
+    next->object_id = malloc(l);
+    strcpy(next->object_id, oid_name);
+    l = strlen(group_oid) + 1;
+    next->group_id = malloc(l);
+    strcpy(next->group_id, group_oid);
+    return (next);
+}
+
+struct dpi_set_packet *mkDPIset(oid_name, type, len, value)
+char           *oid_name;
+int             type;
+int             len;
+char           *value;
+{
+    struct dpi_set_packet *set;
+    int             l;
+
+    set = (struct dpi_set_packet *)
+      malloc(sizeof(struct dpi_set_packet));
+    if (set == 0)
+        return (0);
+
+    l = strlen(oid_name) + 1;
+    set->object_id = malloc(l);
+    strcpy(set->object_id, oid_name);
+    set->type = type;
+    set->value_len = len;
+    set->value = malloc(len);
+    bcopy(value, set->value, len);
+    return (set);
+}
+]]></sourcecode>
+      </section>
+    </section>
+    <section anchor="sample-sources-for-anonymous-ftp" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-8">
+      <name slugifiedName="name-sample-sources-for-anonymous-ftp">匿名FTPで入手できるサンプルソース</name>
+      <t indent="0" pn="section-unnumbered-8-1">SNMP DPI関連の2つのプログラムの完全なソースを、トロント大学から匿名FTPで入手できます。使用するホスト名は「vm.utcs.utoronto.ca」（128.100.100.2）です。ファイルは「anonymou.204」ミニディスクにあるので、ログインした後に「cd anonymou.204」を発行する必要があります。バイナリー転送モードを使うことを忘れないでください。</t>
+      <section anchor="the-ping-engine" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-8.1">
+        <name slugifiedName="name-the-ping-engine">Pingエンジン</name>
+        <t indent="0" pn="section-unnumbered-8.1-1">このプログラムは、ネットワーク管理ステーションがリモートからPINGを実行できるようにするSNMP DPIサブエージェントです。このアプリケーションのソースは、ファイル「ping_eng.tarbin」にあります。SNMP DPI APIのソースもこのアーカイブに含まれています。</t>
+      </section>
+      <section anchor="the-dpi-smux-daemon" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-8.2">
+        <name slugifiedName="name-the-dpi-smux-daemon">DPI-&gt;SMUXデーモン</name>
+        <t indent="0" pn="section-unnumbered-8.2-1">このプログラムは、SNMPエージェントにSNMP DPIを組み込むために何が必要かを示しています。これは実際にはSMUXベースのエージェントであり、ISODEのSNMPエージェントと連携して動作し、SNMP DPIサブエージェントのためのインターフェイスを提供します。このプログラムのソースは、ファイル「dpid.tarbin」にあります。ISODE 6.7以降が前提条件です。</t>
+      </section>
+    </section>
+  </middle>
+  <back>
+    <references anchor="references" pn="section-unnumbered-9">
+      <name slugifiedName="name-references">参考文献</name>
+      <reference anchor="ref-1" quoteTitle="true" derivedAnchor="1">
+        <front>
+          <title>Simple Network Management Protocol</title>
+          <author fullname="J. Case" initials="J." surname="Case"/>
+          <author fullname="M. Fedor" initials="M." surname="Fedor"/>
+          <author fullname="M. Schoffstall" initials="M." surname="Schoffstall"/>
+          <author fullname="J. Davin" initials="J." surname="Davin"/>
+          <date year="1990" month="May"/>
+        </front>
+        <seriesInfo name="RFC" value="1157"/>
+        <refcontent>SNMP Research, Performance Systems International, Performance Systems International, MIT Laboratory for Computer Science</refcontent>
+      </reference>
+      <reference anchor="ref-2" quoteTitle="true" derivedAnchor="2">
+        <front>
+          <title>Specification of Abstract Syntax Notation One (ASN.1)</title>
+          <author>
+            <organization showOnFrontPage="true">Information processing systems - Open Systems Interconnection</organization>
+          </author>
+          <date year="1987" month="December"/>
+        </front>
+        <refcontent>International Organization for Standardization, International Standard 8824</refcontent>
+      </reference>
+      <reference anchor="ref-3" quoteTitle="true" derivedAnchor="3">
+        <front>
+          <title>Specification of Basic Encoding Rules for Abstract Syntax Notation One (ASN.1)</title>
+          <author>
+            <organization showOnFrontPage="true">Information processing systems - Open Systems Interconnection</organization>
+          </author>
+          <date year="1987" month="December"/>
+        </front>
+        <refcontent>International Organization for Standardization, International Standard 8825</refcontent>
+      </reference>
+      <reference anchor="ref-4" quoteTitle="true" derivedAnchor="4">
+        <front>
+          <title>Management Information Base for Network Management of TCP/IP-based internets</title>
+          <author fullname="K. McCloghrie" initials="K." surname="McCloghrie"/>
+          <author fullname="M. Rose" initials="M." surname="Rose"/>
+          <date year="1990" month="May"/>
+        </front>
+        <seriesInfo name="RFC" value="1156"/>
+        <refcontent>Performance Systems International and Hughes LAN Systems</refcontent>
+      </reference>
+      <reference anchor="ref-5" quoteTitle="true" derivedAnchor="5">
+        <front>
+          <title>Structure and Identification of Management Information for TCP/IP-based internets</title>
+          <author fullname="M. Rose" initials="M." surname="Rose"/>
+          <author fullname="K. McCloghrie" initials="K." surname="McCloghrie"/>
+          <date year="1990" month="May"/>
+        </front>
+        <seriesInfo name="RFC" value="1155"/>
+        <refcontent>Performance Systems International and Hughes LAN Systems</refcontent>
+      </reference>
+      <reference anchor="ref-6" quoteTitle="true" derivedAnchor="6">
+        <front>
+          <title>TCP/IP for VM: Programmer's Reference</title>
+          <author>
+            <organization showOnFrontPage="true">International Business Machines, Inc.</organization>
+          </author>
+          <date year="1990"/>
+        </front>
+        <refcontent>SC31-6084-0</refcontent>
+      </reference>
+      <reference anchor="ref-7" quoteTitle="true" derivedAnchor="7">
+        <front>
+          <title>Virtual Machine System Facilities for Programming, Release 6</title>
+          <author>
+            <organization showOnFrontPage="true">International Business Machines, Inc.</organization>
+          </author>
+          <date year="1988"/>
+        </front>
+        <refcontent>SC24-5288-01</refcontent>
+      </reference>
+      <reference anchor="ref-8" quoteTitle="true" derivedAnchor="8">
+        <front>
+          <title>TCP/IP Version 1.1 for OS/2 EE:  Programmer's Reference</title>
+          <author>
+            <organization showOnFrontPage="true">International Business Machines, Inc.</organization>
+          </author>
+          <date year="1990"/>
+        </front>
+        <refcontent>SC31-6077-1</refcontent>
+      </reference>
+    </references>
+    <section anchor="security-considerations" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-10">
+      <name slugifiedName="name-security-considerations">セキュリティーに関する考慮事項</name>
+      <t indent="0" pn="section-unnumbered-10-1">この文書ではセキュリティーの問題について議論しません。</t>
+    </section>
+    <section anchor="authors-addresses" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-11">
+      <name slugifiedName="name-authors-addresses">著者の連絡先</name>
+      <author fullname="Geoffrey C. Carpenter" initials="G. C." surname="Carpenter">
+        <organization showOnFrontPage="true">IBM T. J. Watson Research Center</organization>
+        <address>
+          <postal>
+            <street>P. O. Box 218</street>
+            <city>Yorktown Heights</city>
+            <region>NY</region>
+            <code>10598</code>
+          </postal>
+          <phone>(914) 945-1970</phone>
+          <email>gcc@watson.ibm.com</email>
+        </address>
+      </author>
+      <author fullname="Bert Wijnen" initials="B." surname="Wijnen">
+        <organization showOnFrontPage="true">IBM International Operations</organization>
+        <address>
+          <postal>
+            <street>Watsonweg 2</street>
+            <city>1423 ND Uithoorn</city>
+            <country>The Netherlands</country>
+          </postal>
+          <phone>+31-2975-53316</phone>
+          <email>wijnen@uitvm2.iinus1.ibm.com</email>
+        </address>
+      </author>
+    </section>
+  </back>
+</rfc>

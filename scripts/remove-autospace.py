@@ -31,6 +31,10 @@ EN = r'A-Za-z0-9À-ɏ\[\]'
 
 JA_RE = re.compile('[%s]' % JA)
 EN_RE = re.compile('[%s]' % EN)
+# 括弧類の内側のスペースは、引用した文字列の一部（e.g. 「-----BEGIN 」）のことがあるので残す。
+# text-autospace も括弧類との間には空きを入れないので、自動の空きの代わりにはならない。
+OPEN_BRACKETS = '（「『【〔［｛〈《'
+CLOSE_BRACKETS = '）」』】〕］｝〉》'
 
 # 中身を変更しない要素
 SKIP = {'artwork', 'sourcecode', 'tt', 'u'}
@@ -164,6 +168,8 @@ def process(path):
             a = s[mm.start() - 1] if mm.start() > 0 else prev_c
             b = s[mm.end()] if mm.end() < len(s) else next_c
             at_edge = mm.start() == 0 or mm.end() == len(s)
+            if (a and a in OPEN_BRACKETS) or (b and b in CLOSE_BRACKETS):
+                return mm.group(0)
             # インライン要素の境界では、和文同士の間のスペース（e.g. 「の <xref/>」→「のセクション3」）も取り除く
             if (is_ja(a) and is_en(b)) or (is_en(a) and is_ja(b)) or (at_edge and is_ja(a) and is_ja(b)):
                 removed += 1

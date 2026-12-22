@@ -1,0 +1,412 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" number="1433" symRefs="true" tocDepth="3" tocInclude="false" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc1433" rel="alternate"/>
+  <front>
+    <title>ダイレクテッドARP</title>
+    <seriesInfo name="RFC" value="1433" stream="IETF"/>
+    <author fullname="J. Garrett" initials="J." surname="Garrett">
+      <organization showOnFrontPage="true">AT&amp;T Bell Laboratories</organization>
+      <address/>
+    </author>
+    <author fullname="J. Hagan" initials="J." surname="Hagan">
+      <organization showOnFrontPage="true">University of Pennsylvania</organization>
+      <address/>
+    </author>
+    <author fullname="J. Wong" initials="J." surname="Wong">
+      <organization showOnFrontPage="true">AT&amp;T Bell Laboratories</organization>
+      <address/>
+    </author>
+    <date year="1993" month="March"/>
+    <abstract pn="section-abstract">
+      <t indent="0" pn="section-abstract-1">同じリンクレベルインターフェイスを介して2つのIPネットワークへのインターフェイスを持つルーターは、その2つのIPネットワークが同じリンクレベルネットワークを共有していることに気づき、その情報をホスト（ICMPリダイレクト経由）とルーター（動的ルーティングプロトコル経由）に広告できるでしょう。しかし、それらのIPネットワークの一方だけに属するホストやルーターは、「外部」のIPネットワーク上のIPアドレスを対応するリンクレベルアドレスに解決できない限り、その情報を使用してもう一方のIPネットワーク上のホストやルーターと直接通信することはできないでしょう。ダイレクテッドARP（Directed ARP）は、広告された、外部IPネットワーク上の潜在的なネクストホップIPアドレスを、関連するリンクレベルアドレスに解決することをホストとルーターに可能にする、動的なアドレス解決手順です。</t>
+    </abstract>
+    <boilerplate>
+      <section anchor="status-of-memo" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.1">
+        <name slugifiedName="name-status-of-this-memo">このメモのステータス</name>
+        <t indent="0" pn="section-boilerplate.1-1">このメモは、インターネットコミュニティーのための実験的プロトコル（Experimental Protocol）を定義します。改善のための議論と提案を求めます。このプロトコルの標準化の状態とステータスについては、「IAB Official Protocol Standards」の最新版を参照してください。このメモの配布は無制限です。</t>
+      </section>
+    </boilerplate>
+  </front>
+  <middle>
+    <section anchor="acknowledgments" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-1">
+      <name slugifiedName="name-acknowledgments">謝辞</name>
+      <t indent="0" pn="section-unnumbered-1-1">著者らは、Network Systems CorporationのJoel Halpern氏とDavid O'Leary氏に感謝します。両氏は、著者らに貴重なコメントと洞察を提供し、また、この資料の説明が多くの草案を経て発展する間、継続的に精神的な支援を与えてくれました。IPLPDNワーキンググループのメンバーも、発表の際やIPLPDNメーリングリストを通じて、貴重なコメントを提供してくれました。Rutgers UniversityのChuck Hedrick氏、Bell Communications ResearchのPaul Tsuchiya氏、AT&amp;T Bell LaboratoriesのDoris Tillman氏は、初期の洞察と、初期の草案へのコメントを提供してくれました。</t>
+    </section>
+    <section anchor="terminology" numbered="true" removeInRFC="false" toc="include" pn="section-1">
+      <name slugifiedName="name-terminology">用語</name>
+      <t indent="0" pn="section-1-1">「リンクレベルネットワーク」とは、（たとえばOSI用語で）「サブネットワーク」と呼ばれることのあるもの、つまりIPより下の層の、上位層です。「リンクレベル」という用語は、「IPサブネットワーク」という用語との潜在的な混同を避けるため、また、IPデータグラムを運ぶために使用されるネットワークに関連付けられたアドレス（つまり「リンクレベルアドレス」）を識別するために使用します。</t>
+      <t indent="0" pn="section-1-2">ホストまたはルーターの視点から見て、そのホストまたはルーターがあるIPネットワーク上のアドレスを持っていない場合、そのIPネットワークは「外部」です。</t>
+    </section>
+    <section anchor="introduction" numbered="true" removeInRFC="false" toc="include" pn="section-2">
+      <name slugifiedName="name-introduction">はじめに</name>
+      <t indent="0" pn="section-2-1">複数のIPネットワークが、同じリンクレベルネットワーク上（たとえば、大規模な公衆データネットワーク上）で管理されることがあります。2つのIPネットワーク上に単一のインターフェイスを持つルーターは、既存のルーティング更新手順を使用して、その2つのIPネットワークが同じリンクレベルネットワークを共有していることを広告できるでしょう。同じIPネットワーク上にないホストとルーターが、その広告された情報を使用し、2つのアドレスを持つルーターを経由するのではなく直接パケットを交換できれば、コストと性能の面で利点が得られるでしょう。しかし、ホストやルーターは、まずIPアドレスをそのリンクレベルアドレスに解決しなければ、そのIPアドレスに直接パケットを送信することはできません。</t>
+      <t indent="0" pn="section-2-2">IPアドレス解決手順は、IPネットワークごとに独立して確立されます。たとえば、SMDSネットワーク<xref target="ref-1" format="default" sectionFormat="of" derivedContent="1"/>上では、各IPネットワークに関連付けられた別々のSMDS ARPリクエストアドレス（たとえば、SMDSマルチキャストグループアドレス）を用いて、アドレス解決プロトコル（Address Resolution Protocol、ARP）<xref target="ref-2" format="default" sectionFormat="of" derivedContent="2"/>を使用することによって、アドレス解決を達成できます。適切なARPリクエストアドレスが設定されていないホストやルーターには、IPネットワークに関連付けられたARPリクエストアドレスを知る方法がなく、適切なARPリクエストアドレスにARPリクエストを送信することはないでしょう。イーサネットネットワーク上では、ホストやルーターは、ブロードキャストアドレスにARPリクエストを送信することによってIPアドレスを解決できると推測するかもしれません。しかし、そのIPネットワークが異なるアドレス解決手順（たとえば、管理者が設定するアドレス解決テーブル）を使用していた場合、ARPリクエストは応答されないままになるかもしれません。</t>
+      <t indent="0" pn="section-2-3">ダイレクテッドARPは、あるIPアドレスが共有されたリンクレベルネットワーク上にあることを広告するルーターが、そのIPアドレスを関連するリンクレベルアドレスに解決することも支援できるようにする手順です。アドレス解決の制約を取り除くことによって、ダイレクテッドARPは、BGP <xref target="ref-3" format="default" sectionFormat="of" derivedContent="3"/>やOSPF <xref target="ref-4" format="default" sectionFormat="of" derivedContent="4"/>などの動的ルーティングプロトコルが、「外部」IPネットワーク上のネクストホップアドレスにつながるルーティング情報を広告し、使用できるようにします。さらに、ホストはダイレクテッドARPを使用して「外部」のネクストホップアドレスを解決できるため、ダイレクテッドARPによって、ルーターはホストにとって「外部」であるネクストホップアドレスを（ICMPリダイレクト経由で）広告できるようになります。</t>
+    </section>
+    <section anchor="directed-arp" numbered="true" removeInRFC="false" toc="include" pn="section-3">
+      <name slugifiedName="name-directed-arp">ダイレクテッドARP</name>
+      <t indent="0" pn="section-3-1">ダイレクテッドARPは通常のARPパケット形式を使用し、<xref target="ref-1" format="default" sectionFormat="of" derivedContent="1"/>と<xref target="ref-2" format="default" sectionFormat="of" derivedContent="2"/>で定義されているARP手順、およびそれらの手順を実装するルーターやホストと整合しています。</t>
+      <section anchor="arp-helper-address" numbered="true" removeInRFC="false" toc="include" pn="section-3.1">
+        <name slugifiedName="name-arp-helper-address">ARPヘルパーアドレス</name>
+        <t indent="0" pn="section-3.1-1">ホストとルーターは、論理的にはルーティングテーブルとして編成されたルーティング情報を維持します。各ルーティングテーブルエントリーは、1つ以上の宛先IPアドレスを、ネクストホップIPアドレス、およびそのネクストホップIPアドレスにパケットを転送するために使用する物理インターフェイスと関連付けます。宛先IPアドレスがローカルである（つまり、ルーターの助けなしに到達できる）場合、ネクストホップIPアドレスはNULL（または、関連する物理インターフェイスのIPアドレスなど、論理的に同等のもの）です。そうでない場合、ネクストホップIPアドレスは、ネクストホップルーターのアドレスです。</t>
+        <t indent="0" pn="section-3.1-2">ダイレクテッドARP手順を実装するホストまたはルーターは、各ルーティングテーブルエントリーにARPヘルパーアドレスを関連付けます。ホストまたはルーターが、ネクストホップIPアドレスを関連するリンクレベルアドレスに解決するように設定されている場合（または、ネクストホップIPアドレスがNULLのときに、宛先IPアドレスを解決するように設定されている場合）、関連するARPヘルパーアドレスはNULLです。そうでない場合、ARPヘルパーアドレスは、ネクストホップアドレスが、関連する物理インターフェイスと同じリンクレベルネットワーク上にあることを示すルーティング情報を提供したルーターのIPアドレスです。動的ルーティング手順によるARPヘルパーアドレスの決定の詳細な例は、<xref target="section-4" format="default" sectionFormat="of" derivedContent="Section 4"/>で示します。</t>
+      </section>
+      <section anchor="address-resolution-procedures" numbered="true" removeInRFC="false" toc="include" pn="section-3.2">
+        <name slugifiedName="name-address-resolution-procedures">アドレス解決手順</name>
+        <t indent="0" pn="section-3.2-1">IPパケットを転送するために、ホストまたはルーターは、宛先IPアドレスと、場合によってはその他の要因（たとえば、サービスタイプ）に基づいて最もよく一致するエントリーを、自分のルーティングテーブルで検索します。選択されたルーティングテーブルエントリーには、ネクストホップルーターのIPアドレス（NULLの場合があります）、IPパケットを転送するべき物理インターフェイス、ARPヘルパーアドレス（NULLの場合があります）、およびその他の情報が含まれます。ルーティング関数は、ネクストホップIPアドレス、物理インターフェイス、ARPヘルパーアドレスをアドレス解決関数に渡します。次に、アドレス解決関数は、ネクストホップIPアドレス（ネクストホップIPアドレスがNULLの場合は、宛先IPアドレス）を、関連するリンクレベルアドレスに解決しなければなりません。その後、IPパケット、パケットの転送先となるべきリンクレベルアドレス、パケットを転送するべきインターフェイスが、その物理インターフェイスに関連付けられたリンクレベルドライバーに渡されます。リンクレベルドライバーは、関連するリンクレベルアドレス宛ての1つ以上のリンクレベルフレームにIPパケットをカプセル化し（つまり、断片化を行うことがあります）、適切な物理インターフェイスを通じてフレームを転送します。実行される機能の詳細は、以下でCの疑似コードによって説明します。</t>
+        <t indent="0" pn="section-3.2-2">手順は、ルーティングとアドレス解決に対応する、Route()とResolve()という2つの関数として編成されています。さらに、次の低レベル関数も使用します。</t>
+        <t indent="3" pn="section-3.2-3">Get_Route(IP_Add,Other)は、宛先フィールドがIP_Addに最もよく一致するルーティングテーブルエントリーへのポインターを返します。一致するエントリーが見つからない場合、NULLを返します。最良の経路を選択する際に、サービスタイプなどのその他の情報を考慮してもかまいません。</t>
+        <t indent="3" pn="section-3.2-4">Forward(Packet,Link_Level_Add,Phys_Int)は、（必要に応じて）Packetを断片化し、Link_Level_Add宛ての1つ以上のリンクレベルフレームにPacketをカプセル化し、インターフェイスPhys_Intを通じてフレームを転送します。</t>
+        <t indent="3" pn="section-3.2-5">Look_Up_Add_Res_Table(IP_Add,Phys_Int)は、インターフェイスPhys_Intに関連付けられたアドレス解決テーブルで、IP_Addに関連付けられているリンクレベルアドレスへのポインターを返します。アドレス解決テーブルにIP_Addが見つからない場合、NULLを返します。</t>
+        <t indent="3" pn="section-3.2-6">Local_Add_Res(IP_Add,Phys_Int)は、アドレスIP_AddとインターフェイスPhys_Intに関連付けられたアドレス解決手順を使用して、IP_Addに関連付けられたリンクレベルアドレスへのポインターを返します。アドレス解決が成功しなかった場合、NULLを返します。異なるIPネットワークには異なるアドレス解決手順を使用してもよいことに注意してください。</t>
+        <t indent="3" pn="section-3.2-7">Receive_ARP_Response(IP_Add,Phys_Int)は、インターフェイスPhys_Intを通じて受信した、IP_Addを解決するARPレスポンスへのポインターを返します。ARPレスポンスを受信しなかった場合、NULLを返します。</t>
+        <t indent="3" pn="section-3.2-8">Dest_IP_Add(IP_Packet)は、IP_PacketからIP宛先アドレスを返します。</t>
+        <t indent="3" pn="section-3.2-9">Next_Hop(Entry)は、（ルーティングテーブルの）Entryのネクストホップフィールドに入っているIPアドレスを返します。</t>
+        <t indent="3" pn="section-3.2-10">Interface(Entry)は、（ルーティングテーブルの）Entryの物理インターフェイスフィールドを返します。</t>
+        <t indent="3" pn="section-3.2-11">ARP_Helper_Add(Entry)は、（ルーティングテーブルの）EntryのARPヘルパーアドレスフィールドに入っているIPアドレスを返します。</t>
+        <t indent="3" pn="section-3.2-12">ARP_Request(IP_Add)は、IP_AddをターゲットIPアドレスとするARPリクエストパケットを返します。</t>
+        <t indent="3" pn="section-3.2-13">Source_Link_Level(ARP_Response)は、ARP_Responseの送信者のリンクレベルアドレスを返します。</t>
+        <figure anchor="figure-1" align="left" suppress-title="false" pn="figure-1">
+          <name slugifiedName="name-figure-1">ルーティング関数のCの疑似コード。</name>
+          <sourcecode type="c" markers="false" pn="figure-1.1"><![CDATA[
+   ROUTE(IP_Packet)
+   {
+   Entry = Get_Route(Dest_IP_Add(IP_Packet),Other(IP_Packet));
+   If (Entry == NULL)  /* ルーティングテーブルに一致するエントリーがありません */
+     Return;  /*  IP_Packetを破棄します */
+   else
+     {  /* ネクストホップIPアドレスをリンクレベルアドレスに解決します */
+     If (Next_Hop(Entry) != NULL) /* ネクストホップルーター経由でパケットをルーティングします */
+       Next_IP = Next_Hop(Entry);
+     else  /* 宛先はローカルです */
+       Next_IP = Dest_IP_Add(IP_Packet);
+     L_L_Add = Resolve(Next_IP,Interface(Entry),ARP_Helper_Add(Entry));
+     If (L_L_Add != NULL)
+       Forward(IP_Packet,L_L_Add,Interface(Entry));
+     else  /* ネクストホップIPアドレスを解決できませんでした */
+       Return;  /* IP_Packetを破棄します */
+     Return;
+     }
+   }
+]]></sourcecode>
+        </figure>
+        <figure anchor="figure-2" align="left" suppress-title="false" pn="figure-2">
+          <name slugifiedName="name-figure-2">アドレス解決関数のCの疑似コード。</name>
+          <sourcecode type="c" markers="false" pn="figure-2.1"><![CDATA[
+   Resolve(IP_Add,Interface,ARP_Help_Add)
+   {
+   If ((L_L_Add = Look_Up_Add_Res_Table(IP_Add,Interface)) != NULL)
+     {   /* アドレス解決テーブルで見つかりました */
+     Return L_L_Add;
+     }
+   else
+     {
+     If (ARP_Help_Add == NULL)
+       {  /* ローカルのアドレス解決手順を実行します */
+       Return Local_Add_Res(IP_Add,Interface);
+       }
+     else  /* ARP_Help_Add != NULL */
+       {
+       L_L_ARP_Help_Add = Look_Up_Add_Res_Table(ARP_Help_Add,Interface);
+       If (L_L_ARP_Help_Add == NULL)
+                              /* アドレス解決テーブルにありません */
+         L_L_ARP_Help_Add = Local_Add_Res(ARP_Help_Add,Interface);
+       If (L_L_ARP_Help_Add == NULL)  /* ARPヘルパーアドレスを解決できません */
+         Return NULL;  /*  アドレス解決に失敗しました */
+       else
+         {  /* IP_AddについてARPを行います */
+         Forward(ARP_Request(IP_Add),L_L_ARP_Help_Add,Interface);
+         ARP_Resp = Receive_ARP_Response(IP_Add,Interface);
+         If (ARP_Resp == NULL) /* ARPレスポンスなし（繰り返し試みた後） */
+           Return NULL;  /* アドレス解決に失敗しました */
+         else
+           Return Source_Link_Level(ARP_Resp);
+           }
+         }
+       }
+     }
+   }
+]]></sourcecode>
+        </figure>
+      </section>
+      <section anchor="forwarding-arp-requests" numbered="true" removeInRFC="false" toc="include" pn="section-3.3">
+        <name slugifiedName="name-forwarding-arp-requests">ARPリクエストの転送</name>
+        <t indent="0" pn="section-3.3-1">ダイレクテッドARP手順を実装するホストは、受信したARPリクエストを処理するために通常の手順を使用します。つまり、ターゲットIPアドレスがホストのアドレスである場合、ホストは通常の手順を使用してARPリクエストに応答します。ターゲットIPアドレスがホストのアドレスでない場合、ホストはARPリクエストを黙って破棄します。</t>
+        <t indent="0" pn="section-3.3-2">ルーターが受信したARPリクエストのターゲットIPアドレスがそのルーターのアドレスである場合、ルーターは通常の手順を使用してARPリクエストに応答します。しかし、ターゲットIPアドレスがルーターのアドレスでない場合、ルーターは、ルーターのルーティングテーブルにあるARPヘルパーアドレスに対応するリンクレベルアドレス宛てに、受信したのと同じインターフェイスを通じてARPリクエストを転送し返してもかまいません。ARPリクエストを処理するために使用する手順は、以下でCの疑似コードによって説明します。関数Receive()はホストとルーターが従う手順を記述し、関数Direct()はルーターが従う追加の手順を記述します。さらに、次の低レベル関数も使用します。</t>
+        <t indent="3" pn="section-3.3-3">Is_Local_IP_Add(IP_Add,Phys_Int)は、Phys_IntにIPアドレスIP_Addが割り当てられている場合、TRUEを返します。そうでない場合、FALSEを返します。</t>
+        <t indent="3" pn="section-3.3-4">Do_ARP_Processing(ARP_Request,Interface)は、<xref target="ref-2" format="default" sectionFormat="of" derivedContent="2"/>で説明されているARP手順を使用してARP_Requestを処理します。</t>
+        <t indent="3" pn="section-3.3-5">I_Am_Routerは、デバイスがルーターである場合はTRUEを、デバイスがホストである場合はFalseを返します。</t>
+        <t indent="3" pn="section-3.3-6">Target_IP(ARP_Request)は、ARP_RequestからターゲットIPアドレスを返します。</t>
+        <t indent="3" pn="section-3.3-7">Filter(ARP_Request,Phys_Int)は、ARP_Requestがフィルタリングの制約を通過する場合はTRUEを、フィルタリングの制約を通過しない場合はFALSEを返します。<xref target="section-3.4" format="default" sectionFormat="of" derivedContent="Section 3.4"/>を参照してください。</t>
+        <t indent="3" pn="section-3.3-8">Forward(Packet,Link_Level_Add,Phys_Int)は、（必要に応じて）Packetを断片化し、Link_Level_Add宛ての1つ以上のリンクレベルフレームにPacketをカプセル化し、インターフェイスPhys_Intを通じてフレームを転送します。</t>
+        <t indent="3" pn="section-3.3-9">Look_Up_Next_Hop_Route_Table(IP_Add)は、ネクストホップフィールドがIP_Addに一致するルーティングテーブルエントリーへのポインターを返します。一致するエントリーが見つからない場合、NULLを返します。</t>
+        <t indent="3" pn="section-3.3-10">Look_Up_Dest_Route_Table(IP_Add)は、宛先フィールドがIP_Addに最もよく一致するルーティングテーブルエントリーへのポインターを返します。一致するエントリーが見つからない場合、NULLを返します。</t>
+        <t indent="3" pn="section-3.3-11">Link_Level_ARP_Req_Add(IP_Add,Phys_Int)は、IP_Addを解決するためのARPリクエストの転送先となるべきリンクレベルアドレスを返します。IP_Addのローカルのアドレス解決を実行するためにARPを使用しない場合、NULLを返します。</t>
+        <t indent="3" pn="section-3.3-12">Local_Add_Res(IP_Add,Phys_Int)は、アドレスIP_AddとインターフェイスPhys_Intに関連付けられたアドレス解決手順を使用して、IP_Addに関連付けられたリンクレベルアドレスへのポインターを返します。アドレス解決が成功しなかった場合、NULLを返します。異なるIPネットワークには異なるアドレス解決手順を使用してもよいことに注意してください。</t>
+        <t indent="3" pn="section-3.3-13">Next_Hop(Entry)は、（ルーティングテーブルの）Entryのネクストホップフィールドに入っているIPアドレスを返します。</t>
+        <t indent="3" pn="section-3.3-14">Interface(Entry)は、（ルーティングテーブルの）Entryの物理インターフェイスフィールドを返します。</t>
+        <t indent="3" pn="section-3.3-15">ARP_Helper_Add(Entry)は、（ルーティングテーブルの）EntryのARPヘルパーアドレスフィールドに入っているIPアドレスを返します。</t>
+        <t indent="3" pn="section-3.3-16">Source_Link_Level(ARP_Request)は、ARP_Requestの送信者のリンクレベルアドレスを返します。</t>
+        <figure anchor="figure-3" align="left" suppress-title="false" pn="figure-3">
+          <name slugifiedName="name-figure-3">ARPリクエストを受信するためのCの疑似コード。</name>
+          <sourcecode type="c" markers="false" pn="figure-3.1"><![CDATA[
+   Receive(ARP_Request,Interface)
+   {
+   If (Is_Local_IP_Add(Target_IP(ARP_Request),Interface))
+     Do_ARP_Processing(ARP_Request,Interface);
+   else  /*  自分のIPアドレスではありません  */
+     If (I_Am_Router)  /*  ホストはARPリクエストのダイレクトを行いません  */
+       If (Filter(ARP_Request,Interface))  /*  フィルターテストを通過します  */
+                                           /*  セクション3.4を参照してください  */
+         Direct(ARP_Request,Interface);  /*  ダイレクテッドARP手順  */
+   Return;
+   }
+]]></sourcecode>
+        </figure>
+        <figure anchor="figure-4" align="left" suppress-title="false" pn="figure-4">
+          <name slugifiedName="name-figure-4">ARPリクエストをダイレクトするためのCの疑似コード。</name>
+          <sourcecode type="c" markers="false" pn="figure-4.1"><![CDATA[
+   Direct(ARP_Request,Phys_Int)
+   {
+   Entry = Look_Up_Next_Hop_Route_Table(Target_IP(ARP_Request));
+   If (Entry == NULL)  /* Target_IPアドレスは、ルーティングテーブルの */
+     {                 /*  ネクストホップではありません */
+     Entry = Look_Up_Dest_Route_Table(Target_IP(ARP_Request));
+       If (Entry == NULL)  /* 宛先でもありません */
+         Return;  /* ARPリクエストを破棄します */
+       else
+         If (Next_Hop(Entry) != NULL) /* ネクストホップではなく、ローカルでもありません */
+           Return;  /* ARPリクエストを破棄します */
+     }
+   If (Interface(Entry) != Phys_Int)
+                            /* 同じ物理インターフェイスでなければなりません */
+     Return;  /* ARPリクエストを破棄します */
+   If (ARP_Helper_Add(Entry) != NULL)
+     {
+     L_L_ARP_Helper_Add = Resolve(ARP_Helper_Add(Entry),Phys_Int,NULL);
+     If (L_L_ARP_Helper_Add != NULL)
+       Forward(ARP_Request,L_L_ARP_Helper_Add,Phys_Int);
+         /*  ARP_RequestをARPヘルパーアドレスに転送します  */
+     Return;
+     }
+   else  /*  ローカルのアドレス解決を行います。  */
+     {
+     L_L_ARP_Req_Add =
+                Link_Level_ARP_Req_Add(Target_IP(ARP_Request),Phys_Int);
+     If (L_L_ARP_Req_Add != NULL)
+       {  /*  ローカルのアドレス解決手順はARPです。 */
+          /*  ARP_Requestを転送します。 */
+       Forward(ARP_Request,L_L_ARP_Req_Add,Phys_Int);
+       Return;
+       }
+     else
+       {  /*  ローカルのアドレス解決手順はARPではありません。  */
+          /*  ターゲットIPアドレスに代わって「公開ARP」を行います  */
+       Target_Link_Level =
+                      Local_Add_Res(Target_IP(ARP_Request),Phys_Int);
+       If (Target_Link_Level != NULL)  /*  アドレスを解決しました  */
+         {
+         Forward(ARP_Response,Source_Link_Level(ARP_Request),Phys_Int);
+         }
+       Return;
+       }
+     }
+   }
+]]></sourcecode>
+        </figure>
+      </section>
+      <section anchor="filtering-procedures" numbered="true" removeInRFC="false" toc="include" pn="section-3.4">
+        <name slugifiedName="name-filtering-procedures">フィルタリング手順</name>
+        <t indent="0" pn="section-3.4-1">ダイレクテッドARP手順を実行するルーターは、誤動作しているルーターやホストによって引き起こされる潜在的な「ARPフラッド」の範囲を制限するため、また、ルーティングプロトコルが不安定な期間中に、または不適切な手動設定の結果として発生する可能性のある潜在的なARPループを終わらせるために、ARPリクエストパケットの伝播をフィルタリングしなければなりません。ARPリクエストパケットの伝播をフィルタリングするための具体的な手順は、この文書の範囲外です。以下の手順は、十分なはずの実装の候補として提案するものです。特定の実装には、ほかの手順の方が適しているかもしれません。</t>
+        <t indent="0" pn="section-3.4-2">「ARPフラッド」の伝播を制御するために、ダイレクテッドARP手順を実行するルーターは、短い時間間隔ごとに転送する同一のARPリクエスト（つまり、送信元IPアドレスが同じで、ターゲットIPアドレスも同じもの）の数を制限できるでしょう（たとえば、1秒あたり最大1個のARPリクエスト）。これは、ARPフラッディングを防ぐために<xref target="ref-5" format="default" sectionFormat="of" derivedContent="5"/>で提案されている手順と整合しています。</t>
+        <t indent="0" pn="section-3.4-3">ARPリクエストパケットの転送は、ARPループの可能性をもたらします。潜在的なARPフラッドの範囲を制御するために使用する手順は、一部のARPループを終わらせるかもしれませんが、ループを1周するために必要な時間が、ARPフラッドを制御するために使用するタイマーより長い場合は、追加の手順が必要です。ルーターは、T分あたりN個を超える同一のARPリクエストの転送を拒否できるでしょう。ここで、NとTは管理者が設定する数値です。T/N分が、ループを1周するために必要な最大時間より長くなるようにTとNを選べば、このようなフィルターはループを終わらせるでしょう。場合によっては、ホストが、送信元IPアドレスとターゲットIPアドレスの組が同じARPリクエストを複数送信することがあります（つまり、Nは1より大きくするべきです）。たとえば、最初のARPリクエストが失われるかもしれません。しかし、いったんARPレスポンスを受信すると、ホストは通常、関連する情報を保存するため、分単位の期間は同一のARPリクエストを生成しないでしょう。したがって、T/Nがどのループを1周する時間よりもはるかに長くなることを確保できるほど、Tを大きくしてもかまいません。</t>
+        <t indent="0" pn="section-3.4-4">実装によっては、ARPリクエストをルーターに運ぶために使用されたフレームのリンクレベル宛先アドレスを、ルーターのダイレクテッドARPフィルタリングプロセスが利用できることがあります。ルーターが、受信したARPリクエストの宛先だったのと同じリンクレベルアドレスにARPリクエストを決して転送しなければ、単純なARPループの重要な一種が始まるのを防げます。もちろん、前の段落で説明したものなどのほかの手順は、すべてのループを止めるものであり、一部のループが始まるのを防ぐフィルターが実装されている場合でも必要です。</t>
+        <t indent="0" pn="section-3.4-5">ホスト要件<xref target="ref-5" format="default" sectionFormat="of" derivedContent="5"/>は、「IP層とリンク層の間のパケット受信インターフェイスは、受信したパケットがリンクレベルのブロードキャストアドレス宛てだったかどうかを示すフラグを含めなければなりません」と規定しています。リンクレベルのブロードキャストアドレス宛てだったARPリクエストをルーターが決して転送しなければ、単純なARPフラッドの重要な一種を排除できます。</t>
+      </section>
+    </section>
+    <section anchor="use-of-directed-arp-by-routing" numbered="true" removeInRFC="false" toc="include" pn="section-4">
+      <name slugifiedName="name-use-of-directed-arp-by-routing">ルーティングによるダイレクテッドARPの使用</name>
+      <t indent="0" pn="section-4-1">ルーティング情報の交換と使用は、利用可能なアドレス解決手順によって制約されます。ホストやルーターは、動的ルーティング手順によって知ったネクストホップIPアドレスを関連するリンクレベルアドレスに解決できない場合、そのネクストホップIPアドレスを使用できません。互換性のある動的なアドレス解決手順がなければ、ルーターは、広告を受信するホストまたはルーターと同じIPネットワーク上にないネクストホップアドレスを広告することを認められません。ダイレクテッドARPは、ルーティング情報を広告するルーターが、関連するネクストホップIPアドレスの解決も支援することによって、そのルーティング情報を有用なものにできるようにする手順です。</t>
+      <t indent="0" pn="section-4-2">以下のサブセクションでは、ICMPリダイレクト<xref target="ref-6" format="default" sectionFormat="of" derivedContent="6"/>、距離ベクトルルーティングプロトコル（たとえば、BGP <xref target="ref-3" format="default" sectionFormat="of" derivedContent="3"/>）、リンクステートルーティングプロトコル（たとえば、OSPF <xref target="ref-4" format="default" sectionFormat="of" derivedContent="4"/>）の範囲を拡大するためのダイレクテッドARPの使用について説明します。</t>
+      <section anchor="icmp-redirect" numbered="true" removeInRFC="false" toc="include" pn="section-4.1">
+        <name slugifiedName="name-icmp-redirect">ICMPリダイレクト</name>
+        <t indent="0" pn="section-4.1-1">ルーターが、パケットを発信したホストと同じリンクレベルネットワーク上にあるネクストホップアドレスにパケットを転送する場合、ルーターはそのホストにICMPリダイレクトを送信してもかまいません。しかし、ホストは、広告されたネクストホップアドレスを関連するリンクレベルアドレスに解決する手順を持っていない限り、ICMPリダイレクト経由で広告されたネクストホップアドレスを使用できません。ダイレクテッドARPは、広告されたネクストホップアドレスと同じIPネットワーク上のアドレスをホストが持っていない場合でも、広告されたネクストホップアドレスを解決するためにホストが使用できる手順です。</t>
+        <t indent="0" pn="section-4.1-2">ダイレクテッドARP手順を実装するホストは、各ルーティングテーブルエントリーにARPヘルパーアドレスを含めます。ICMPリダイレクト経由で知ったエントリーに関連付けられるARPヘルパーアドレスは、関連するネクストホップアドレスが、ネクストホップがNULLでARPヘルパーアドレスもNULLのルーティングテーブルエントリーに一致する場合（つまり、ホストがそのネクストホップアドレスを解決する方法をすでに知っている場合）、NULLです。そうでない場合、ARPヘルパーアドレスは、ICMPリダイレクトを送信したルーターのIPアドレスです。ICMPリダイレクトを送信したルーターは、広告された宛先への現在のネクストホップであることに注意してください<xref target="ref-5" format="default" sectionFormat="of" derivedContent="5"/>。したがって、ホストは、新しいARPヘルパーアドレスのエントリーを自分のアドレス解決テーブルに持っているはずです。ホストが、ICMPリダイレクトで広告されたネクストホップIPアドレスを解決できない場合（たとえば、関連するARPヘルパーアドレスが外部IPネットワーク上にあるため、つまり、古いICMPリダイレクト経由で知ったものであり、そのARPヘルパーアドレスのアドレス解決テーブルエントリーがタイムアウトしたため）、ホストは、関連するルーティングテーブルエントリーを消去しなければなりません。ダイレクテッドARP手順は、ARPヘルパーアドレスを解決するためにダイレクテッドARPを再帰的に使用することはありません。</t>
+        <t indent="0" pn="section-4.1-3">ダイレクテッドARP手順を実行するルーターが、ダイレクテッドARPを実行しないホストに外部のネクストホップを広告するかもしれません。既存の手順に従い、ホストはICMPリダイレクトを黙って破棄するでしょう。ダイレクテッドARPを実装していないルーターは、既存の手順で規定されているとおり、外部IPネットワーク上のネクストホップを広告するべきではありません。もし広告し、そのICMPリダイレクトを、ダイレクテッドARP手順を実装しているホストが受信した場合、ホストは広告したルーターに外部IPアドレスについてのARPリクエストを送信し、ルーターはそのARPリクエストを黙って破棄するでしょう。アドレス解決が失敗した場合、ホストは、関連するエントリーを自分のルーティングテーブルから消去するべきです。</t>
+        <t indent="0" pn="section-4.1-4">さまざまな理由で、ホストはICMPリダイレクトを無視し、ICMPリダイレクトを送信したのと同じルーターにパケットを転送し続けることがあります。たとえば、ダイレクテッドARP手順を実装していないホストは、外部IPネットワーク上のネクストホップアドレスを広告するICMPリダイレクトを黙って破棄するでしょう。ルーターは、ホストに送信するICMPリダイレクトの数を制御するための制約を実装するべきです。たとえば、ルーターは、ホストに繰り返し送信するICMPリダイレクトの数を、T分あたり最大N個のICMPリダイレクトに制限するかもしれません。ここで、NとTは管理者が設定する値です。</t>
+      </section>
+      <section anchor="distance-vector-routing-protocol" numbered="true" removeInRFC="false" toc="include" pn="section-4.2">
+        <name slugifiedName="name-distance-vector-routing-protocol">距離ベクトルルーティングプロトコル</name>
+        <t indent="0" pn="section-4.2-1">距離ベクトルルーティングプロトコルは、ルーターが、宛先アドレス（たとえば、IPネットワーク）、関連するネクストホップアドレス、およびその他の情報（たとえば、関連するメトリック）を広告するための手順を提供します。しかし、ルーターは、広告されたネクストホップアドレスを関連するリンクレベルアドレスに解決する手順を持っていない限り、広告された経路を使用できません。ダイレクテッドARPは、広告されたネクストホップアドレスと同じIPネットワーク上のアドレスをルーターが持っていない場合でも、広告されたネクストホップアドレスを解決するためにルーターが使用できる手順です。</t>
+        <t indent="0" pn="section-4.2-2">以下の手順は、ルーターが、更新の送信者のIPアドレスを知っており、送信者のIPアドレスを関連するリンクレベルアドレスに解決でき、かつ送信者と同じリンクレベルネットワーク上にインターフェイスを持っている場合にのみ、ルーティング更新を受け入れることを前提とします。</t>
+        <t indent="0" pn="section-4.2-3">ダイレクテッドARP手順を実装するルーターは、各ルーティングテーブルエントリーにARPヘルパーアドレスを含めます。ルーティングプロトコルの更新によって知ったエントリーに関連付けられるARPヘルパーアドレスは、関連するネクストホップアドレスが、ネクストホップがNULLでARPヘルパーアドレスもNULLのルーティングテーブルエントリーに一致する場合（つまり、ルーターがそのネクストホップアドレスを解決する方法をすでに知っている場合）、NULLです。そうでない場合、ARPヘルパーアドレスは、ルーティング更新を送信したルーターのIPアドレスです。</t>
+        <t indent="0" pn="section-4.2-4">一部の距離ベクトルルーティングプロトコル（たとえば、BGP <xref target="ref-3" format="default" sectionFormat="of" derivedContent="3"/>）は、ルーターが外部IPネットワーク上のアドレスをネクストホップとして広告することを許容する構文を提供しています。ダイレクテッドARP手順を実装するルーターが、ダイレクテッドARP手順を実装していない2つ目のルーターに外部のネクストホップIPアドレスを広告した場合、2つ目のルーターは、広告された外部のネクストホップを使用できません。ルーティングプロトコルの実装の詳細によっては、1つ目のルーターが、外部IPネットワーク上にないネクストホップ（たとえば、自分自身）も、おそらくはより高いコストで広告することが適切かもしれません。あるいは、ルーティングの関係が管理者によって設定されるコネクションである場合（たとえば、BGPの関係は管理者によって設定されるTCP/IPコネクションです）、外部のネクストホップIPアドレスを広告するべきかどうかを、その管理手順で決定できるでしょう。</t>
+        <t indent="0" pn="section-4.2-5">距離ベクトルルーティングプロトコルは、広告を受信するルーター自体が宛先へのネクストホップであると指定することによって、宛先に直接到達可能であることを広告できるでしょう。さらに、その経路について広告されるメトリックは0かもしれません。ルーターが、広告された宛先がローカルである（つまり、ネクストホップアドレスがNULLである）ことを指定するルーティングテーブルエントリーをまだ持っていなかった場合、ルーターは、ネクストホップをNULLとし、更新を送信したルーターのIPアドレスをARPヘルパーアドレスとして、新しい経路を追加できるでしょう。</t>
+      </section>
+      <section anchor="link-state-routing-protocol" numbered="true" removeInRFC="false" toc="include" pn="section-4.3">
+        <name slugifiedName="name-link-state-routing-protocol">リンクステートルーティングプロトコル</name>
+        <t indent="0" pn="section-4.3-1">リンクステートルーティングプロトコルは、ルーターが、ほかのエンティティー（たとえば、ほかのルーターやネットワーク）へのリンクを識別し、それらのリンクの状態またはコストを決定し、ルーティングドメイン内のほかのルーターにリンクステート情報を確実に配布し、ほかのルーターから受信したリンクステート情報に基づいて経路を計算するための手順を提供します。同じリンクレベルインターフェイスを介して2つ（以上）のIPネットワークへのインターフェイスを持つルーターは、前述のとおり、単一のリンクを介してそれらのIPネットワークに接続されています。ルーターが、2つ（以上）のIPネットワークに接続するために同じリンクを使用していることを広告でき、ダイレクテッドARP手順を実行するのであれば、いずれのIPネットワーク上のルーターも、外部IPネットワーク上のアドレスを解決するためにダイレクテッドARP手順を使用して、両方のIPネットワーク上のホストやルーターにパケットを直接転送できるでしょう。ダイレクテッドARPを使用すると、外部IPネットワークへの直接のパスのコストは、両方のIPネットワーク上にアドレスを持つルーターを経由するパスのコストより小さくなるでしょう。</t>
+        <t indent="0" pn="section-4.3-2">ダイレクテッドARP手順の利点を得るには、リンクステートルーティングプロトコルに、ルーターが同じリンクを介した複数のIPネットワークへの接続性を広告するための手順が含まれていなければなりません。また、ルーティングテーブルの計算プロセスに、ARPヘルパーアドレスを計算するための手順と、ダイレクテッドARP手順によって直接到達する外部IPネットワークへのパスの低減されたコストを正確に計算するための手順が含まれていなければなりません。</t>
+        <t indent="0" pn="section-4.3-3">最小コストの経路を計算するための最短パス優先（Shortest Path First）アルゴリズムは、Dijkstra <xref target="ref-7" format="default" sectionFormat="of" derivedContent="7"/>の研究に基づいており、McQuillan <xref target="ref-8" format="default" sectionFormat="of" derivedContent="8"/>が説明しているように、ARPANETによってルーティングプロトコルで初めて使用されました。ルーターは、自分自身をルートとする最短パスツリーを構築することによって、自分のルーティングテーブルを構築します。このプロセスは反復的であり、最短パスツリーにはエントリーがなく、候補頂点のリストにはルーター自身が唯一のエントリーとしてある状態から始まります。その後、ルーターは次の2つのステップを繰り返します。</t>
+        <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-4.3-4">
+          <li pn="section-4.3-4.1" derivedCounter="1.">候補リストから、ルートに最も近いエントリーを取り除き、それを最短パスツリーに追加します。</li>
+          <li pn="section-4.3-4.2" derivedCounter="2.">
+            <t indent="0" pn="section-4.3-4.2.1">ステップ1で最短パスツリーに追加されたエントリーからのリンクステート広告を調べます。各近隣（つまり、リンクが接続するルーターまたはIPネットワーク）について、次のことを行います。</t>
+            <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-4.3-4.2.2">
+              <li pn="section-4.3-4.2.2.1">近隣がすでに最短パスツリー上にある場合、何もしません。</li>
+              <li pn="section-4.3-4.2.2.2">近隣が候補リストにある場合、ルートからその近隣までの距離を再計算します。また、その近隣へのネクストホップを再計算します。</li>
+              <li pn="section-4.3-4.2.2.3">近隣が候補リストにない場合、ルートからその近隣までの距離と、ルートからその近隣へのネクストホップを計算し、その近隣を候補リストに追加します。</li>
+            </ul>
+          </li>
+        </ol>
+        <t indent="0" pn="section-4.3-5">このプロセスは、候補リストにエントリーがなくなったときに終了します。</t>
+        <t indent="0" pn="section-4.3-6">ダイレクテッドARP手順を活用するには、リンクステートプロトコルは、ルーターが同じリンクを介して2つ以上のIPネットワークにアクセスすることを広告するための手順を提供しなければなりません。さらに、最短パス優先の計算を、ARPヘルパーアドレスを計算し、ダイレクテッドARPによって達成されるパスコストの低減を認識するように変更します。</t>
+        <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-4.3-7">
+          <li pn="section-4.3-7.1" derivedCounter="1.">検討中の近隣がIPネットワークであり、その親（つまり、上記のステップ1で最短パスツリーに追加されたエントリー）が、すでに最短パスツリー上にあるネットワークと同じリンクを介してその近隣に到達することを広告している場合、ルートからその近隣までの距離と、ルートからその近隣へのネクストホップは、すでに最短パスツリー上にあるそのネットワークに関連付けられた距離およびネクストホップと同じです。すでに最短パスツリー上にあるそのネットワークに関連付けられたARPヘルパーアドレスがNULLでない場合、その近隣は、すでに最短パスツリー上にあるそのネットワークからARPヘルパーアドレスも継承します。</li>
+          <li pn="section-4.3-7.2" derivedCounter="2.">近隣について計算されたネクストホップがNULLでない場合、その近隣は親からARPヘルパーアドレスを継承します。そうでない場合、項目1で説明した場合を除き、ARPヘルパーアドレスは、その近隣の親へのネクストホップのIPアドレスです。ルートへのネクストホップはNULLであることに注意してください。</li>
+        </ol>
+        <t indent="0" pn="section-4.3-8">最短パスツリー上の各ルーターまたはIPネットワークについて、前述の最短パス優先アルゴリズムは、そのルーターまたはIPネットワークにアクセスするために使用できる1つ以上のネクストホップを計算しなければなりません。IPネットワークへのリンクを広告するルーターは、そのIPネットワーク上のほかのルーターが、そのルーターをネクストホップとして使用するときに使用できるIPアドレスを含めなければなりません。ルーターは、両方のIPネットワークからのアクセスのために同じネクストホップIPアドレスを広告することによって、同じリンクを介して2つのIPネットワークに接続されていることを広告するかもしれません。両方のIPネットワーク上のルーターのアドレス解決の制約に対応するために、ルーターは、両方のIPネットワークからのアクセスのためのネクストホップIPアドレスとして、2つのIPアドレス（各IPネットワークから1つずつ）を広告するかもしれません。</t>
+      </section>
+    </section>
+    <section anchor="robustness" numbered="true" removeInRFC="false" toc="include" pn="section-5">
+      <name slugifiedName="name-robustness">堅牢性</name>
+      <t indent="0" pn="section-5-1">ホストとルーターは、第三者のネクストホップアドレス、つまり、ルーティングプロトコルのピアまたは現在のネクストホップルーターから知ったネクストホップアドレスを解決するために、ダイレクテッドARPを使用できます。第三者のネクストホップの障害が検出されないと、ルーティングの「ブラックホール」が生じることがあります。「ブラックホール」を避けるために、ホスト要件<xref target="ref-5" format="default" sectionFormat="of" derivedContent="5"/>は、ホストが「...自分の経路キャッシュに記載されている『ネクストホップ』ゲートウェイの障害を検出し、代替ゲートウェイを選択できなければなりません」と規定しています。ホストは、ネクストホップルーターの状態を示すフィードバックをIPより上のプロトコル層（たとえば、TCP）から受け取ることがあり、また、ネクストホップルーターの状態をテストするためにほかの手順（たとえば、ICMPエコー）を使用してもかまいません。しかし、ルーティングの複雑さはルーターが担い、ルーターのルーティング情報は、そのピアが知っている情報と整合していなければなりません。BGP <xref target="ref-3" format="default" sectionFormat="of" derivedContent="3"/>やOSPF <xref target="ref-4" format="default" sectionFormat="of" derivedContent="4"/>などのルーティングプロトコルは、ルーターが自分の広告するルーティング情報に責任を持たなければならないことを要求しています。ルーターは、ルーティング情報に、その情報を広告したルーターのIPアドレスのタグを付けます。情報が無効になった場合、その情報を広告したルーターは、古い情報がもはや有効ではないことを広告しなければなりません。ルーティング情報の情報源が利用できなくなった場合、その情報源から受信したすべての情報を、もはや有効ではないものとしてマークしなければなりません。動的ルーティングプロトコルの複雑さは、ルーターが、ピアが送信したルーティング更新を受信するか、または（たとえば、ピアへの接続性がもはや利用できないために）更新を受信しなかったと判断できるかのいずれかであることを確保する手順に由来します。</t>
+      <t indent="0" pn="section-5-2">第三者のネクストホップは、下位のリンク層ネットワークの接続性が推移的でない場合にも、「ブラックホール」を生じさせることがあります。たとえば、ルーターR1とルーターR2のSMDSアドレス間、およびルーターR2とルーターR3のSMDSアドレス間の通信を許可し、ルーターR1とルーターR3のSMDSアドレス間の通信をブロックするように、SMDSフィルター<xref target="ref-9" format="default" sectionFormat="of" derivedContent="9"/>を管理者が設定することもできるでしょう。ルーターR2は、ルーターR1に対してルーターR3をネクストホップとして広告できるでしょうが、SMDSフィルターは、ルーターR1とルーターR3の間の直接の通信を妨げるでしょう。非対称なフィルターは、ルーターR3がルーターR1にパケットを送信することは許可し、ルーターR1がルーターR3宛てに送信したパケットはブロックするかもしれません。</t>
+      <t indent="0" pn="section-5-3">ホストやルーターは、ネクストホップルーターのリンクレベルアドレスにICMPエコーを送信することによって、ネクストホップルーターとのリンクレベルの接続性を検証できるでしょう。（ICMPエコーは、ネクストホップルーターのリンクレベルアドレスに直接送信され、ネクストホップルーターのIPアドレスにルーティングされるわけではないことに注意してください。ICMPエコーがルーティングされると、リンクレベルの接続性を検証しないパスをたどるかもしれません。）このテストは、関連するルーティングテーブルエントリーを追加する前に、またはルーティングテーブルエントリーを最初に使用する前に実行できるでしょう。その後のリンクレベルの接続性の変化の検出は、動的ルーティングプロトコルの問題であり、このメモの範囲外です。</t>
+    </section>
+  </middle>
+  <back>
+    <references anchor="references" pn="section-unnumbered-2">
+      <name slugifiedName="name-references">参考文献</name>
+      <reference anchor="ref-1" quoteTitle="true" derivedAnchor="1">
+        <front>
+          <title>The Transmission of IP Datagrams over the SMDS Service</title>
+          <author fullname="D. Piscitello" initials="D." surname="Piscitello"/>
+          <author fullname="J. Lawrence" initials="J." surname="Lawrence"/>
+          <date year="1991" month="March"/>
+        </front>
+        <seriesInfo name="RFC" value="1209"/>
+        <refcontent>Bell Communications Research</refcontent>
+      </reference>
+      <reference anchor="ref-2" quoteTitle="true" derivedAnchor="2">
+        <front>
+          <title>An Ethernet Address Resolution Protocol - or - Converting Network Protocol Addresses to 48.bit Ethernet Address for Transmission on Ethernet Hardware</title>
+          <author fullname="D. Plummer" initials="D." surname="Plummer"/>
+          <date year="1982" month="November"/>
+        </front>
+        <seriesInfo name="RFC" value="826"/>
+        <refcontent>Symbolics, Inc.</refcontent>
+      </reference>
+      <reference anchor="ref-3" quoteTitle="true" derivedAnchor="3">
+        <front>
+          <title>A Border Gateway Protocol 3 (BGP-3)</title>
+          <author fullname="K. Lougheed" initials="K." surname="Lougheed"/>
+          <author fullname="Y. Rekhter" initials="Y." surname="Rekhter"/>
+          <date year="1991" month="October"/>
+        </front>
+        <seriesInfo name="RFC" value="1267"/>
+        <refcontent>cisco Systems and IBM T. J. Watson Research Center</refcontent>
+      </reference>
+      <reference anchor="ref-4" quoteTitle="true" derivedAnchor="4">
+        <front>
+          <title>OSPF Version 2</title>
+          <author fullname="J. Moy" initials="J." surname="Moy"/>
+          <date year="1991" month="July"/>
+        </front>
+        <seriesInfo name="RFC" value="1247"/>
+        <refcontent>Proteon, Inc.</refcontent>
+      </reference>
+      <reference anchor="ref-5" quoteTitle="true" derivedAnchor="5">
+        <front>
+          <title>Requirements for Internet Hosts -- Communication Layers</title>
+          <author initials="" surname="Braden, R., editor"/>
+          <date year="1989" month="October"/>
+        </front>
+        <seriesInfo name="RFC" value="1122"/>
+        <refcontent>STD 3, USC/Information Sciences Institute</refcontent>
+      </reference>
+      <reference anchor="ref-6" quoteTitle="true" derivedAnchor="6">
+        <front>
+          <title>Internet Control Message Protocol - DARPA Internet Program Protocol Specification</title>
+          <author fullname="J. Postel" initials="J." surname="Postel"/>
+          <date year="1981" month="September"/>
+        </front>
+        <seriesInfo name="RFC" value="792"/>
+        <refcontent>STD 5, USC/Information Sciences Institute</refcontent>
+      </reference>
+      <reference anchor="ref-7" quoteTitle="true" derivedAnchor="7">
+        <front>
+          <title>A Note on Two Problems in Connection with Graphs</title>
+          <author fullname="E. W. Dijkstra" initials="E. W." surname="Dijkstra"/>
+          <date year="1959"/>
+        </front>
+        <refcontent>Numerische Mathematik, Vol. 1, pp. 269-271</refcontent>
+      </reference>
+      <reference anchor="ref-8" quoteTitle="true" derivedAnchor="8">
+        <front>
+          <title>The New Routing Algorithm for the ARPANET</title>
+          <author fullname="J. M. McQuillan" initials="J. M." surname="McQuillan"/>
+          <author fullname="I. Richer" initials="I." surname="Richer"/>
+          <author fullname="E. C. Rosen" initials="E. C." surname="Rosen"/>
+          <date year="1980" month="May"/>
+        </front>
+        <refcontent>IEEE Transactions on Communications, Vol. COM-28</refcontent>
+      </reference>
+      <reference anchor="ref-9" quoteTitle="true" derivedAnchor="9">
+        <front>
+          <title>Generic System Requirements In Support of Switched Multimegabit Data Service</title>
+          <author/>
+          <date year="1991" month="May"/>
+        </front>
+        <refcontent>Technical Reference TR-TSV-000772, Bell Communications Research Technical Reference, Issue 1</refcontent>
+      </reference>
+    </references>
+    <section anchor="security-considerations" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-3">
+      <name slugifiedName="name-security-considerations">セキュリティーに関する考慮事項</name>
+      <t indent="0" pn="section-unnumbered-3-1">このメモでは、セキュリティーの問題については議論しません。</t>
+    </section>
+    <section anchor="authors-addresses" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-4">
+      <name slugifiedName="name-authors-addresses">著者の連絡先</name>
+      <author fullname="John Garrett" initials="J." surname="Garrett">
+        <organization showOnFrontPage="true">AT&amp;T Bell Laboratories</organization>
+        <address>
+          <postal>
+            <street>184 Liberty Corner Road</street>
+            <city>Warren</city>
+            <region>N.J.</region>
+            <code>07060-0906</code>
+          </postal>
+          <phone>(908) 580-4719</phone>
+          <email>jwg@garage.att.com</email>
+        </address>
+      </author>
+      <author fullname="John Dotts Hagan" initials="J." surname="Hagan">
+        <organization showOnFrontPage="true">University of Pennsylvania</organization>
+        <address>
+          <postal>
+            <street>Suite 221A</street>
+            <street>3401 Walnut Street</street>
+            <city>Philadelphia</city>
+            <region>PA</region>
+            <code>19104-6228</code>
+          </postal>
+          <phone>(215) 898-9192</phone>
+          <email>Hagan@UPENN.EDU</email>
+        </address>
+      </author>
+      <author fullname="Jeffrey A. Wong" initials="J." surname="Wong">
+        <organization showOnFrontPage="true">AT&amp;T Bell Laboratories</organization>
+        <address>
+          <postal>
+            <street>184 Liberty Corner Road</street>
+            <city>Warren</city>
+            <region>N.J.</region>
+            <code>07060-0906</code>
+          </postal>
+          <phone>(908) 580-5361</phone>
+          <email>jwong@garage.att.com</email>
+        </address>
+      </author>
+    </section>
+  </back>
+</rfc>

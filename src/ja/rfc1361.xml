@@ -1,0 +1,481 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" number="1361" symRefs="true" tocDepth="3" tocInclude="false" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc1361" rel="alternate"/>
+  <front>
+    <title>シンプルネットワークタイムプロトコル（SNTP）</title>
+    <seriesInfo name="RFC" value="1361" stream="IETF"/>
+    <author fullname="D. Mills" initials="D." surname="Mills">
+      <organization showOnFrontPage="true">University of Delaware</organization>
+      <address/>
+    </author>
+    <date year="1992" month="August"/>
+    <abstract pn="section-abstract">
+      <t indent="0" pn="section-abstract-1">このメモは、インターネットのコンピュータークロックを同期するために使われるネットワークタイムプロトコル（NTP）を応用した、シンプルネットワークタイムプロトコル（SNTP）について説明します。SNTPは、RFC-1305で説明されている完全なNTPの実装の最高の性能が必要ないか、正当化されない場合に使用できます。SNTPは、現在または以前のNTPの仕様のバージョンや既知の実装への変更を伴うものではなく、RFC-868で説明されているUDP/TIMEプロトコルと同程度の正確さと信頼性を期待して、単純でステートレスなRPCモードでの運用を可能にする、NTPの特定の設計上の特徴を明確化するものです。</t>
+      <t indent="0" pn="section-abstract-2">このメモは、どのRFCも廃止または更新しません。SNTPの実装には、RFC-1305の実用的な知識は必要ありません。</t>
+    </abstract>
+    <boilerplate>
+      <section anchor="status-of-memo" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.1">
+        <name slugifiedName="name-status-of-this-memo">このメモのステータス</name>
+        <t indent="0" pn="section-boilerplate.1-1">このメモは、インターネットコミュニティーに情報を提供するものです。インターネット標準を規定するものではありません。このメモの配布は無制限です。</t>
+      </section>
+    </boilerplate>
+  </front>
+  <middle>
+    <section anchor="introduction" numbered="true" removeInRFC="false" toc="include" pn="section-1">
+      <name slugifiedName="name-introduction">はじめに</name>
+      <t indent="0" pn="section-1-1">RFC-1305 <xref target="ref-mil92" format="default" sectionFormat="of" derivedContent="MIL92"/>で規定されているネットワークタイムプロトコル（NTP）は、グローバルなインターネットでコンピュータークロックを同期するために使われます。NTPは、国家の時刻と周波数の配布サービスにアクセスし、時刻同期サブネットを組織し、参加する各サブネットピアのローカルクロックを調整するための、包括的なメカニズムを提供します。今日のインターネットのほとんどの場所で、NTPは、同期ソースとネットワークの経路のジッターの特性に応じて、1～50ミリ秒の正確さを提供します。</t>
+      <t indent="0" pn="section-1-2">RFC-1305は、NTPのプロトコルマシンを、イベント、状態、遷移関数、およびアクションによって規定しており、さらに、時刻管理の品質を改善し、欠陥があるかもしれない複数の同期ソースを調停するための任意のアルゴリズムを規定しています。今日のインターネットの大部分にまたがる経路で数ミリ秒程度の正確さを達成するには、これらの複雑なアルゴリズム、またはそれと機能的に同等なものが必要です。しかし、多くの場合、このオーダーの正確さは必要なく、それより劣る、おそらく1秒程度の正確さで十分です。このような場合、この目的のために、タイムプロトコル<xref target="ref-pos83" format="default" sectionFormat="of" derivedContent="POS83"/>などのより単純なプロトコルが使われてきました。これらのプロトコルは通常、クライアントが時刻をリクエストし、サーバーが既知の何らかの基準エポックからの秒数で時刻を返す、リモートプロシージャコール（RPC）の交換を伴います。</t>
+      <t indent="0" pn="section-1-3">NTPは、幅広い能力を持つクライアントとサーバーが、幅広いネットワークの遅延とジッターの特性のもとで使うように設計されています。今日のインターネットのNTP同期サブネットのほとんどのメンバーは、NTPのオプションとアルゴリズム一式を含むソフトウェアパッケージを使っていますが、これらは比較的複雑なリアルタイムアプリケーションです。このソフトウェアは、スーパーコンピューターからパーソナルコンピューターまで、多種多様なハードウェアプラットフォームに移植されていますが、その規模の大きさと複雑さそのものが、多くのアプリケーションには適していません。そこで、1秒程度の正確さの期待に適した、はるかに単純なソフトウェアを使う代替のアクセス戦略を探ることが有用です。</t>
+      <t indent="0" pn="section-1-4">このメモは、シンプルネットワークタイムプロトコル（SNTP）について説明します。これは、現在規定され、インターネットに配備されているNTPを使うサーバーとクライアントのための、単純化されたアクセス戦略です。現在稼働している、または近い将来実装される可能性の高いプロトコルや実装への変更はありません。アクセスのパラダイムはUDP/Timeプロトコルと同一であり、実際、たとえばパーソナルコンピューター向けのUDP/Timeクライアントの実装を、SNTPを使って動作するように適応させることは容易なはずです。さらに、SNTPは、統合された電波時計を含む専用サーバーの構成で動作するようにも設計されています。システム内のさまざまな遅延を注意深く設計し制御すれば（専用の設計ではこれは実用的です）、マイクロ秒のオーダーの正確さの時刻を提供できます。</t>
+      <t indent="0" pn="section-1-5">SNTPは、同期サブネットの末端でのみ使うことを強く推奨します。SNTPクライアントは、サブネットのリーフ（最も高いストラタム）でのみ、かつ、どのSNTPクライアントも同期をほかのSNTPクライアントに依存しない構成で動作すべきです。SNTPサーバーは、サブネットのルート（ストラタム1）でのみ、しかも、信頼できる電波時計以外の同期ソースが利用できない構成でのみ動作すべきです。プライマリーサーバーに通常期待される完全な信頼性は、完全なNTPの実装の、冗長なソース、多様なサブネットの経路、および巧妙に作られたアルゴリズムを使う場合にのみ可能です。これは、複数の電波時計と、電波時計が故障した場合や欠陥を生じた場合のためのほかのプライマリーサーバーへのバックアップの経路という形で、プライマリーの同期ソース自体にも及びます。したがって、プライマリーサーバーでNTPではなくSNTPを使うことは、慎重に検討すべきです。</t>
+    </section>
+    <section anchor="ntp-timestamp-format" numbered="true" removeInRFC="false" toc="include" pn="section-2">
+      <name slugifiedName="name-ntp-timestamp-format">NTPタイムスタンプの形式</name>
+      <t indent="0" pn="section-2-1">SNTPは、RFC-1305とその文書の以前のバージョンで説明されている、標準のNTPタイムスタンプ形式を使います。標準的なインターネットの慣例に従い、NTPのデータは整数または固定小数点の量として規定され、ビットは左端、すなわち最上位の位置をゼロとして、ビッグエンディアン方式で番号付けされます。特に規定しない限り、すべての量は符号なしであり、ビットゼロの前に暗黙のゼロがあるものとして、フィールドの幅全体を占めることができます。</t>
+      <t indent="0" pn="section-2-2">NTPのタイムスタンプは大切なデータであり、実際、このプロトコルの主要な成果物であるため、特別なタイムスタンプ形式を定めています。NTPのタイムスタンプは、1900年1月1日0時を基準とした秒数を、64ビットの符号なし固定小数点数で表したものです。整数部は最初の32ビットにあり、小数部は最後の32ビットにあります。この形式では、多倍長演算やタイムプロトコルの表現（秒）への変換は便利ですが、ICMP Timestampメッセージの表現（ミリ秒）への変換は複雑になります。この表現の精度は約200ピコ秒であり、最も特殊な要件に対しても十分なはずです。</t>
+      <t indent="0" pn="section-2-3">1968年のある時点から最上位ビット（整数部のビット0）がセットされており、64ビットのフィールドは2036年のある時点でオーバーフローすることに注意してください。2036年にNTPまたはSNTPが使われている場合、1900年を基準とした時刻と、2036年（および136年のその他の倍数）を基準とした時刻を区別するために、何らかの外部の手段が必要になります。このような区別が必要なタイムスタンプ付きのデータは非常に貴重なので、適切な手段が容易に利用できるはずです。136年ごとに、64ビットのフィールドがゼロになる200ピコ秒の間隔が存在しますが、以降では無視します。ゼロは、慣例により、無効なタイムスタンプと解釈されます。</t>
+    </section>
+    <section anchor="ntp-message-format" numbered="true" removeInRFC="false" toc="include" pn="section-3">
+      <name slugifiedName="name-ntp-message-format">NTPメッセージの形式</name>
+      <t indent="0" pn="section-3-1">NTPとSNTPはどちらもユーザーデータグラムプロトコル（UDP）<xref target="ref-pos83" format="default" sectionFormat="of" derivedContent="POS83"/>のクライアントであり、UDP自体はインターネットプロトコル（IP）<xref target="ref-dar81" format="default" sectionFormat="of" derivedContent="DAR81"/>のクライアントです。IPヘッダーとUDPヘッダーの構造は、関連する仕様の文書で説明されており、このメモではこれ以上説明しません。以下は、IPヘッダーとUDPヘッダーに続くSNTPメッセージの形式の説明です。SNTPメッセージの形式は、一部のデータフィールドが「お仕着せ（canned）」、つまり事前に規定された値に初期化されることを除いて、RFC-1305で説明されているNTPの形式と同一です。UDPヘッダーの直後に続くNTPメッセージのデータ領域の形式を以下に示します。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-3-2"><![CDATA[
+                           1                   2                   3
+       0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1
+      +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+      |LI | VN  |Mode |    Stratum    |     Poll      |   Precision   |
+      +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+      |                          Root Delay                           |
+      +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+      |                       Root Dispersion                         |
+      +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+      |                    Reference Identifier                       |
+      +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+      |                                                               |
+      |                   Reference Timestamp (64)                    |
+      |                                                               |
+      +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+      |                                                               |
+      |                   Originate Timestamp (64)                    |
+      |                                                               |
+      +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+      |                                                               |
+      |                    Receive Timestamp (64)                     |
+      |                                                               |
+      +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+      |                                                               |
+      |                    Transmit Timestamp (64)                    |
+      |                                                               |
+      +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+      |                                                               |
+      |                                                               |
+      |                  Authenticator (optional) (96)                |
+      |                                                               |
+      |                                                               |
+      +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+]]></artwork>
+      <t indent="0" pn="section-3-3">次のセクションで説明するように、SNTPでは、これらのフィールドのほとんどは事前に規定されたデータで初期化されます。完全を期すため、各フィールドの機能を以下に簡単にまとめます。</t>
+      <t indent="0" pn="section-3-4">Leap Indicator（LI）：これは、現在の日の最後の1分間に挿入または削除される差し迫ったうるう秒を警告する2ビットのコードです。ビット0とビット1は、それぞれ次のようにコード化されます。</t>
+      <table align="center" pn="section-3-5">
+        <thead>
+          <tr>
+            <th align="left" colspan="1" rowspan="1">LI</th>
+            <th align="left" colspan="1" rowspan="1">値</th>
+            <th align="left" colspan="1" rowspan="1">意味</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">00</td>
+            <td align="left" colspan="1" rowspan="1">0</td>
+            <td align="left" colspan="1" rowspan="1">警告なし</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">01</td>
+            <td align="left" colspan="1" rowspan="1">1</td>
+            <td align="left" colspan="1" rowspan="1">最後の1分間が61秒ある</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">10</td>
+            <td align="left" colspan="1" rowspan="1">2</td>
+            <td align="left" colspan="1" rowspan="1">最後の1分間が59秒ある）</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">11</td>
+            <td align="left" colspan="1" rowspan="1">3</td>
+            <td align="left" colspan="1" rowspan="1">警報状態（クロックが同期していない）</td>
+          </tr>
+        </tbody>
+      </table>
+      <t indent="0" pn="section-3-6">バージョン番号（VN）：これは、NTPのバージョン番号を示す3ビットの整数です。現在のバージョン番号は3です。</t>
+      <t indent="0" pn="section-3-7">モード：これは、モードを示す3ビットの整数です。値は次のように定義されます。</t>
+      <table align="center" pn="section-3-8">
+        <thead>
+          <tr>
+            <th align="left" colspan="1" rowspan="1">モード</th>
+            <th align="left" colspan="1" rowspan="1">意味</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">0</td>
+            <td align="left" colspan="1" rowspan="1">予約済み</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">1</td>
+            <td align="left" colspan="1" rowspan="1">対称アクティブ</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">2</td>
+            <td align="left" colspan="1" rowspan="1">対称パッシブ</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">3</td>
+            <td align="left" colspan="1" rowspan="1">クライアント</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">4</td>
+            <td align="left" colspan="1" rowspan="1">サーバー</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">5</td>
+            <td align="left" colspan="1" rowspan="1">ブロードキャスト</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">6</td>
+            <td align="left" colspan="1" rowspan="1">NTP制御メッセージのために予約済み</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">7</td>
+            <td align="left" colspan="1" rowspan="1">プライベート使用のために予約済み</td>
+          </tr>
+        </tbody>
+      </table>
+      <t indent="0" pn="section-3-9">このフィールドの使い方については、次のセクションで議論します。</t>
+      <t indent="0" pn="section-3-10">ストラタム：これは、ローカルクロックのストラタムレベルを示す8ビットの整数です。値は次のように定義されます。</t>
+      <table align="center" pn="section-3-11">
+        <thead>
+          <tr>
+            <th align="left" colspan="1" rowspan="1">ストラタム</th>
+            <th align="left" colspan="1" rowspan="1">意味</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">0</td>
+            <td align="left" colspan="1" rowspan="1">未指定または利用不可</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">1</td>
+            <td align="left" colspan="1" rowspan="1">プライマリー基準（たとえば電波時計）</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">2-15</td>
+            <td align="left" colspan="1" rowspan="1">セカンダリー基準（NTPまたはSNTP経由）</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">16-255</td>
+            <td align="left" colspan="1" rowspan="1">予約済み</td>
+          </tr>
+        </tbody>
+      </table>
+      <t indent="0" pn="section-3-12">ポーリング間隔：これは、連続するメッセージの間の最大間隔を、最も近い2のべき乗の秒数で示す8ビットの符号付き整数です。このフィールドに通常現れる値の範囲は、6から10まで（両端を含む）です。</t>
+      <t indent="0" pn="section-3-13">精度：これは、ローカルクロックの精度を、最も近い2のべき乗の秒数で示す8ビットの符号付き整数です。このフィールドに通常現れる値の範囲は、電源周波数クロックの-6から、一部のワークステーションに見られるマイクロ秒クロックの-18までです。</t>
+      <t indent="0" pn="section-3-14">ルート遅延：これは、プライマリー基準源までの往復遅延の合計を秒単位で示す、32ビットの符号付き固定小数点数です。小数点の位置はビット15とビット16の間です。相対的な時刻と周波数の誤差に応じて、この変数は正と負の両方の値をとり得ることに注意してください。このフィールドに通常現れる値の範囲は、数ミリ秒の負の値から、数百ミリ秒の正の値までです。</t>
+      <t indent="0" pn="section-3-15">ルート分散：これは、プライマリー基準源に対する最大誤差を秒単位で示す、32ビットの符号なし固定小数点数です。小数点の位置はビット15とビット16の間です。このフィールドに通常現れる値の範囲は、ゼロから数百ミリ秒までです。</t>
+      <t indent="0" pn="section-3-16">基準クロック識別子：これは、特定の基準クロックを識別する32ビットのコードです。ストラタム0（未指定）またはストラタム1（プライマリー基準）の場合、これは4オクテットの、左詰めでゼロパディングされたASCII文字列です。NTPの仕様の一部として列挙されているわけではありませんが、代表的なASCII識別子は次のとおりです。</t>
+      <table align="center" pn="section-3-17">
+        <thead>
+          <tr>
+            <th align="left" colspan="1" rowspan="1">ストラタム</th>
+            <th align="left" colspan="1" rowspan="1">コード</th>
+            <th align="left" colspan="1" rowspan="1">意味</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">0</td>
+            <td align="left" colspan="1" rowspan="1">ascii</td>
+            <td align="left" colspan="1" rowspan="1">NTP以外の汎用の時刻サービス。ACTS（Automated Computer Time Service）、TIME（UDP/Timeプロトコル）、TSP（TSP Unixタイムプロトコル）、DTSS（Digital Time Synchronization Service）など</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">1</td>
+            <td align="left" colspan="1" rowspan="1">ATOM</td>
+            <td align="left" colspan="1" rowspan="1">較正された原子時計</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">1</td>
+            <td align="left" colspan="1" rowspan="1">VLF</td>
+            <td align="left" colspan="1" rowspan="1">VLFの無線（OMEGAなど）</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">1</td>
+            <td align="left" colspan="1" rowspan="1">callsign</td>
+            <td align="left" colspan="1" rowspan="1">汎用の無線</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">1</td>
+            <td align="left" colspan="1" rowspan="1">LORC</td>
+            <td align="left" colspan="1" rowspan="1">LORAN-C無線航法システム</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">1</td>
+            <td align="left" colspan="1" rowspan="1">GOES</td>
+            <td align="left" colspan="1" rowspan="1">静止運用環境衛星（Geostationary Operational Environmental Satellite）</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">1</td>
+            <td align="left" colspan="1" rowspan="1">GPS</td>
+            <td align="left" colspan="1" rowspan="1">グローバルポジショニングサービス</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">2</td>
+            <td align="left" colspan="1" rowspan="1">アドレス</td>
+            <td align="left" colspan="1" rowspan="1">セカンダリー基準（NTPサーバーの4オクテットのインターネットアドレス）</td>
+          </tr>
+        </tbody>
+      </table>
+      <t indent="0" pn="section-3-18">基準タイムスタンプ：これは、ローカルクロックが最後に設定または補正されたローカル時刻を、64ビットのタイムスタンプ形式で表したものです。</t>
+      <t indent="0" pn="section-3-19">送信元タイムスタンプ：これは、リクエストがサーバーに向けてクライアントを出発したローカル時刻を、64ビットのタイムスタンプ形式で表したものです。</t>
+      <t indent="0" pn="section-3-20">受信タイムスタンプ：これは、リクエストがサーバーに到着したローカル時刻を、64ビットのタイムスタンプ形式で表したものです。</t>
+      <t indent="0" pn="section-3-21">送信タイムスタンプ：これは、応答がクライアントに向けてサーバーを出発したローカル時刻を、64ビットのタイムスタンプ形式で表したものです。</t>
+      <t indent="0" pn="section-3-22">オーセンティケーター（任意）：NTPの認証メカニズムが実装されている場合、これにはRFC-1305の付録Cで定義されているオーセンティケーターの情報が含まれます。SNTPでは、このフィールドは受信メッセージでは無視され、送信メッセージでは生成されません。</t>
+    </section>
+    <section anchor="sntp-client-operations" numbered="true" removeInRFC="false" toc="include" pn="section-4">
+      <name slugifiedName="name-sntp-client-operations">SNTPクライアントの動作</name>
+      <t indent="0" pn="section-4-1">NTPサーバーまたはSNTPサーバーのいずれかとともに動作するSNTPクライアントのモデルは、永続的な状態を持たないRPCクライアントです。クライアントは、SNTPメッセージのヘッダーを初期化し、メッセージをサーバーに送信し、応答から時刻を取り出します。この目的のために、上に示したメッセージヘッダーのフィールドは、最初のオクテットを除いてすべてゼロに設定されます。このオクテットでは、Leap Indicatorはゼロ（警告なし）に、モードは3（クライアント）に設定されます。バージョン番号は、NTPサーバーまたはSNTPサーバーのソフトウェアのバージョンと一致しなければなりません。ただし、NTPバージョン3（RFC-1305）のサーバーはバージョン2（RFC-1119）とバージョン1（RFC-1059）のメッセージも受け入れ、NTPバージョン2のサーバーはNTPバージョン1のメッセージも受け入れます。バージョン0（RFC-959で説明されている最初のNTP）のメッセージは、もはやサポートされていません。今日のインターネットでは3つのバージョンすべてのNTPサーバーが稼働しているため、バージョン番号フィールドを1に設定することを推奨します。</t>
+      <t indent="0" pn="section-4-2">サーバーの応答には、上記のすべてのフィールドが含まれます。ただし、SNTPでは、送信タイムスタンプだけが明示的な意味を持ちます。このフィールドの整数部には、タイムプロトコルと同じ形式でサーバーの時刻が含まれます。このフィールドの小数部は通常は有効ですが、SNTPモードのアクセスで達成される正確さからすると、おそらくその使用は正当化されません。</t>
+      <t indent="0" pn="section-4-3">次の表は、SNTPクライアントの動作の要約です。表には、推奨される3つのエラーチェックが示されています。すべてのNTPバージョンで、Leap Indicatorフィールドが3であるか、送信タイムスタンプがゼロ（非同期）の場合、サーバーは一度も同期したことがないか、過去24時間以内に有効なタイミングソースに同期していません。ストラタムフィールドが0（未指定または利用不可）の場合、サーバーは一度も同期したことがないか、すべてのタイミングソースへの到達可能性を失っているか、NTP以外の何らかのプロトコルによって同期しています。この場合に送信タイムスタンプを信用するかどうかは、クライアントの実装の裁量に任されています。</t>
+      <table align="center" pn="section-4-4">
+        <thead>
+          <tr>
+            <th align="left" colspan="1" rowspan="1">フィールド名</th>
+            <th align="left" colspan="1" rowspan="1">リクエスト</th>
+            <th align="left" colspan="1" rowspan="1">応答</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">Leap Indicator（LI）</td>
+            <td align="left" colspan="1" rowspan="1">0</td>
+            <td align="left" colspan="1" rowspan="1">3（非同期）の場合、無視</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">バージョン番号（VN）</td>
+            <td align="left" colspan="1" rowspan="1">（本文参照）</td>
+            <td align="left" colspan="1" rowspan="1">無視</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">モード</td>
+            <td align="left" colspan="1" rowspan="1">3（クライアント）</td>
+            <td align="left" colspan="1" rowspan="1">無視</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">ストラタム</td>
+            <td align="left" colspan="1" rowspan="1">0</td>
+            <td align="left" colspan="1" rowspan="1">0（未指定）の場合、無視</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">ポーリング</td>
+            <td align="left" colspan="1" rowspan="1">0</td>
+            <td align="left" colspan="1" rowspan="1">無視</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">精度</td>
+            <td align="left" colspan="1" rowspan="1">0</td>
+            <td align="left" colspan="1" rowspan="1">無視</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">ルート遅延</td>
+            <td align="left" colspan="1" rowspan="1">0</td>
+            <td align="left" colspan="1" rowspan="1">無視</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">ルート分散</td>
+            <td align="left" colspan="1" rowspan="1">0</td>
+            <td align="left" colspan="1" rowspan="1">無視</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">基準識別子</td>
+            <td align="left" colspan="1" rowspan="1">0</td>
+            <td align="left" colspan="1" rowspan="1">無視</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">基準タイムスタンプ</td>
+            <td align="left" colspan="1" rowspan="1">0</td>
+            <td align="left" colspan="1" rowspan="1">無視</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">送信元タイムスタンプ</td>
+            <td align="left" colspan="1" rowspan="1">0</td>
+            <td align="left" colspan="1" rowspan="1">無視</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">受信タイムスタンプ</td>
+            <td align="left" colspan="1" rowspan="1">0</td>
+            <td align="left" colspan="1" rowspan="1">無視</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">送信タイムスタンプ</td>
+            <td align="left" colspan="1" rowspan="1">0</td>
+            <td align="left" colspan="1" rowspan="1">時刻（秒のみ）。0（非同期）の場合、無視</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">オーセンティケーター</td>
+            <td align="left" colspan="1" rowspan="1">（不使用）</td>
+            <td align="left" colspan="1" rowspan="1">無視</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+    <section anchor="sntp-server-operations" numbered="true" removeInRFC="false" toc="include" pn="section-5">
+      <name slugifiedName="name-sntp-server-operations">SNTPサーバーの動作</name>
+      <t indent="0" pn="section-5-1">NTPクライアントまたはSNTPクライアントのいずれかとともに動作するSNTPサーバーのモデルは、永続的な状態を持たないRPCサーバーです。SNTPサーバーは、最初のオクテットを除くすべてのヘッダーフィールドを無視し、特定のフィールドを変更して、メッセージを送信者に返します。SNTPサーバーは通常、最高品質のサービスをサポートすることを意図したNTPのアルゴリズム一式を実装していないため、SNTPサーバーは、電波時計などの外部の同期ソースと組み合わせてのみ運用することを推奨します。この場合、サーバーは常にストラタム1で動作します。</t>
+      <t indent="0" pn="section-5-2">最初のオクテットは次のように解釈されます。Leap Indicatorとバージョン番号のフィールドは無視されます。任意で、バージョン番号が1、2、または3以外のメッセージを破棄できます。正常に機能している電波時計に接続されたプライマリーサーバーの場合、応答では、Leap Indicatorフィールドはゼロに、ストラタムフィールドは1に設定されます。そうでない場合、これらのフィールドはそれぞれ3とゼロに設定されます。いずれの場合も、バージョン番号とポーリングのフィールドは、そのまま応答メッセージのヘッダーにコピーされます。モードフィールドが3（クライアント）に設定されている場合、応答では4（サーバー）に変更されます。そうでない場合、このフィールドは2（対称パッシブ）に設定されます。</t>
+      <t indent="0" pn="section-5-3">ストラタムフィールドは、ローカルクロックの最大読み取り誤差を反映するように設定されます。実際のすべての場合において、これは、NTPタイムスタンプ形式の小数点の右側の有効ビット数の符号を反転したものとして計算されます。プライマリーサーバーの場合、ルート遅延とルート分散のフィールドはゼロに設定されます。任意で、ルート分散を、予想されるプライマリー基準源の（一定の）最大誤差に対応する値に設定できます。基準識別子は、上の表に示すように、プライマリー基準源を示すように設定されます。この情報が未指定または利用不可の場合、このフィールドはゼロに設定されます。</t>
+      <t indent="0" pn="section-5-4">タイムスタンプのフィールドは次のように設定されます。基準タイムスタンプ、受信タイムスタンプ、および送信タイムスタンプのフィールドは、サーバーの時刻に設定されます。送信元タイムスタンプのフィールドは、リクエストから変更せずにコピーされます。次の表は、これらの動作をまとめたものです。</t>
+      <table align="center" pn="section-5-5">
+        <thead>
+          <tr>
+            <th align="left" colspan="1" rowspan="1">フィールド名</th>
+            <th align="left" colspan="1" rowspan="1">リクエスト</th>
+            <th align="left" colspan="1" rowspan="1">応答</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">Leap Indicator（LI）</td>
+            <td align="left" colspan="1" rowspan="1">無視</td>
+            <td align="left" colspan="1" rowspan="1">0（正常）、3（非同期）</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">バージョン番号（VN）</td>
+            <td align="left" colspan="1" rowspan="1">無視</td>
+            <td align="left" colspan="1" rowspan="1">リクエストからコピー</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">モード</td>
+            <td align="left" colspan="1" rowspan="1">（本文参照）</td>
+            <td align="left" colspan="1" rowspan="1">（本文参照）</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">ストラタム</td>
+            <td align="left" colspan="1" rowspan="1">無視</td>
+            <td align="left" colspan="1" rowspan="1">サーバーのストラタム（1）</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">ポーリング</td>
+            <td align="left" colspan="1" rowspan="1">無視</td>
+            <td align="left" colspan="1" rowspan="1">リクエストからコピー</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">精度</td>
+            <td align="left" colspan="1" rowspan="1">無視</td>
+            <td align="left" colspan="1" rowspan="1">サーバーの精度</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">ルート遅延</td>
+            <td align="left" colspan="1" rowspan="1">無視</td>
+            <td align="left" colspan="1" rowspan="1">0</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">ルート分散</td>
+            <td align="left" colspan="1" rowspan="1">無視</td>
+            <td align="left" colspan="1" rowspan="1">0（本文参照）</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">基準識別子</td>
+            <td align="left" colspan="1" rowspan="1">無視</td>
+            <td align="left" colspan="1" rowspan="1">ソース識別子または0</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">基準タイムスタンプ</td>
+            <td align="left" colspan="1" rowspan="1">無視</td>
+            <td align="left" colspan="1" rowspan="1">時刻または0</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">送信元タイムスタンプ</td>
+            <td align="left" colspan="1" rowspan="1">無視</td>
+            <td align="left" colspan="1" rowspan="1">リクエストからコピー</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">受信タイムスタンプ</td>
+            <td align="left" colspan="1" rowspan="1">無視</td>
+            <td align="left" colspan="1" rowspan="1">時刻または0</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">送信タイムスタンプ</td>
+            <td align="left" colspan="1" rowspan="1">無視</td>
+            <td align="left" colspan="1" rowspan="1">時刻または0</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">オーセンティケーター</td>
+            <td align="left" colspan="1" rowspan="1">無視</td>
+            <td align="left" colspan="1" rowspan="1">（不使用）</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+  </middle>
+  <back>
+    <references anchor="references" pn="section-6">
+      <name slugifiedName="name-references">参考文献</name>
+      <reference anchor="ref-dar81" quoteTitle="true" derivedAnchor="DAR81">
+        <front>
+          <title>Internet Protocol - DARPA Internet Program Protocol Specification</title>
+          <author fullname="J. Postel" initials="J." surname="Postel"/>
+          <date year="1981" month="September"/>
+        </front>
+        <seriesInfo name="RFC" value="791"/>
+        <refcontent>DARPA</refcontent>
+      </reference>
+      <reference anchor="ref-mil92" quoteTitle="true" derivedAnchor="MIL92">
+        <front>
+          <title>Network Time Protocol (Version 3) Specification, Implementation and Analysis</title>
+          <author fullname="D. Mills" initials="D." surname="Mills"/>
+          <date year="1992" month="March"/>
+        </front>
+        <seriesInfo name="RFC" value="1305"/>
+        <refcontent>University of Delaware</refcontent>
+      </reference>
+      <reference anchor="ref-pos80" quoteTitle="true" derivedAnchor="POS80">
+        <front>
+          <title>User Datagram Protocol</title>
+          <author fullname="J. Postel" initials="J." surname="Postel"/>
+          <date year="1980" month="August"/>
+        </front>
+        <seriesInfo name="RFC" value="768"/>
+        <refcontent>USC/Information Sciences Institute</refcontent>
+      </reference>
+      <reference anchor="ref-pos83" quoteTitle="true" derivedAnchor="POS83">
+        <front>
+          <title>Time Protocol</title>
+          <author fullname="J. Postel" initials="J." surname="Postel"/>
+          <author fullname="K. Harrenstien" initials="K." surname="Harrenstien"/>
+          <date year="1983" month="May"/>
+        </front>
+        <seriesInfo name="RFC" value="868"/>
+        <refcontent>USC/Information Sciences Institute, SRI</refcontent>
+      </reference>
+    </references>
+    <section anchor="security-considerations" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-1">
+      <name slugifiedName="name-security-considerations">セキュリティーに関する考慮事項</name>
+      <t indent="0" pn="section-unnumbered-1-1">このメモではセキュリティーの問題については議論しません。</t>
+    </section>
+    <section anchor="authors-address" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-2">
+      <name slugifiedName="name-authors-address">著者の連絡先</name>
+      <author fullname="David L. Mills" initials="D." surname="Mills">
+        <organization showOnFrontPage="true">Electrical Engineering Department</organization>
+        <address>
+          <postal>
+            <street>University of Delaware</street>
+            <city>Newark</city>
+            <region>DE</region>
+            <code>19716</code>
+          </postal>
+          <phone>(302) 831-8247</phone>
+          <email>mills@udel.edu</email>
+        </address>
+      </author>
+    </section>
+  </back>
+</rfc>

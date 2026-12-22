@@ -2721,11 +2721,35 @@ all: \
 	docs/rfc7343.html \
 	docs/rfc7342.html \
 	docs/rfc7341.html \
+	docs/rfc7340.html \
+	docs/rfc7339.html \
+	docs/rfc7338.html \
+	docs/rfc7337.html \
+	docs/rfc7336.html \
 	docs/rfc7335.html \
+	docs/rfc7334.html \
+	docs/rfc7333.html \
 	docs/rfc7332.html \
+	docs/rfc7331.html \
+	docs/rfc7330.html \
+	docs/rfc7329.html \
+	docs/rfc7328.html \
+	docs/rfc7326.html \
+	docs/rfc7325.html \
+	docs/rfc7324.html \
+	docs/rfc7323.html \
+	docs/rfc7322.html \
+	docs/rfc7321.html \
+	docs/rfc7320.html \
 	docs/rfc7319.html \
 	docs/rfc7318.html \
+	docs/rfc7317.html \
+	docs/rfc7316.html \
+	docs/rfc7315.html \
 	docs/rfc7314.html \
+	docs/rfc7313.html \
+	docs/rfc7312.html \
+	docs/rfc7311.html \
 	docs/rfc7304.html \
 	docs/rfc7300.html \
 	docs/rfc7296.html \
@@ -15699,13 +15723,85 @@ docs/rfc7341.html: src/en/rfc7341.xml src/rfcs/rfc7341.json src/ja/rfc7341.xml s
 	scripts/xml2html.py 7341
 src/en/rfc7341.xml: src/en-txt/rfc7341.xml
 	cp $< $@
+docs/rfc7340.html: src/en/rfc7340.xml src/rfcs/rfc7340.json src/ja/rfc7340.xml scripts/xml2html.py data/xml2rfc-ja.js
+	scripts/xml2html.py 7340
+src/en/rfc7340.xml: src/en-txt/rfc7340.xml
+	cp $< $@
+docs/rfc7339.html: src/en/rfc7339.xml src/rfcs/rfc7339.json src/ja/rfc7339.xml scripts/xml2html.py data/xml2rfc-ja.js
+	scripts/xml2html.py 7339
+src/en/rfc7339.xml: src/en-txt/rfc7339.xml
+	cp $< $@
+docs/rfc7338.html: src/en/rfc7338.xml src/rfcs/rfc7338.json src/ja/rfc7338.xml scripts/xml2html.py data/xml2rfc-ja.js
+	scripts/xml2html.py 7338
+src/en/rfc7338.xml: src/en-txt/rfc7338.xml
+	cp $< $@
+docs/rfc7337.html: src/en/rfc7337.xml src/rfcs/rfc7337.json src/ja/rfc7337.xml scripts/xml2html.py data/xml2rfc-ja.js
+	scripts/xml2html.py 7337
+src/en/rfc7337.xml: src/en-txt/rfc7337.xml
+	cp $< $@
+docs/rfc7336.html: src/en/rfc7336.xml src/rfcs/rfc7336.json src/ja/rfc7336.xml scripts/xml2html.py data/xml2rfc-ja.js
+	scripts/xml2html.py 7336
+src/en/rfc7336.xml: src/en-txt/rfc7336.xml
+	cp $< $@
 docs/rfc7335.html: src/en/rfc7335.xml src/rfcs/rfc7335.json src/ja/rfc7335.xml scripts/xml2html.py data/xml2rfc-ja.js
 	scripts/xml2html.py 7335
 src/en/rfc7335.xml: src/en-txt/rfc7335.xml
 	cp $< $@
+docs/rfc7334.html: src/en/rfc7334.xml src/rfcs/rfc7334.json src/ja/rfc7334.xml scripts/xml2html.py data/xml2rfc-ja.js
+	scripts/xml2html.py 7334
+src/en/rfc7334.xml: src/en-txt/rfc7334.xml
+	cp $< $@
+docs/rfc7333.html: src/en/rfc7333.xml src/rfcs/rfc7333.json src/ja/rfc7333.xml scripts/xml2html.py data/xml2rfc-ja.js
+	scripts/xml2html.py 7333
+src/en/rfc7333.xml: src/en-txt/rfc7333.xml
+	cp $< $@
 docs/rfc7332.html: src/en/rfc7332.xml src/rfcs/rfc7332.json src/ja/rfc7332.xml scripts/xml2html.py data/xml2rfc-ja.js
 	scripts/xml2html.py 7332
 src/en/rfc7332.xml: src/en-txt/rfc7332.xml
+	cp $< $@
+docs/rfc7331.html: src/en/rfc7331.xml src/rfcs/rfc7331.json src/ja/rfc7331.xml scripts/xml2html.py data/xml2rfc-ja.js
+	scripts/xml2html.py 7331
+src/en/rfc7331.xml: src/en-txt/rfc7331.xml
+	cp $< $@
+docs/rfc7330.html: src/en/rfc7330.xml src/rfcs/rfc7330.json src/ja/rfc7330.xml scripts/xml2html.py data/xml2rfc-ja.js
+	scripts/xml2html.py 7330
+src/en/rfc7330.xml: src/en-txt/rfc7330.xml
+	cp $< $@
+docs/rfc7329.html: src/en/rfc7329.xml src/rfcs/rfc7329.json src/ja/rfc7329.xml scripts/xml2html.py data/xml2rfc-ja.js
+	scripts/xml2html.py 7329
+src/en/rfc7329.xml: src/en-txt/rfc7329.xml
+	cp $< $@
+docs/rfc7328.html: src/en/rfc7328.xml src/rfcs/rfc7328.json src/ja/rfc7328.xml scripts/xml2html.py data/xml2rfc-ja.js
+	scripts/xml2html.py 7328
+src/en/rfc7328.xml: src/en-txt/rfc7328.xml
+	cp $< $@
+docs/rfc7326.html: src/en/rfc7326.xml src/rfcs/rfc7326.json src/ja/rfc7326.xml scripts/xml2html.py data/xml2rfc-ja.js
+	scripts/xml2html.py 7326
+src/en/rfc7326.xml: src/en-txt/rfc7326.xml
+	cp $< $@
+docs/rfc7325.html: src/en/rfc7325.xml src/rfcs/rfc7325.json src/ja/rfc7325.xml scripts/xml2html.py data/xml2rfc-ja.js
+	scripts/xml2html.py 7325
+src/en/rfc7325.xml: src/en-txt/rfc7325.xml
+	cp $< $@
+docs/rfc7324.html: src/en/rfc7324.xml src/rfcs/rfc7324.json src/ja/rfc7324.xml scripts/xml2html.py data/xml2rfc-ja.js
+	scripts/xml2html.py 7324
+src/en/rfc7324.xml: src/en-txt/rfc7324.xml
+	cp $< $@
+docs/rfc7323.html: src/en/rfc7323.xml src/rfcs/rfc7323.json src/ja/rfc7323.xml scripts/xml2html.py data/xml2rfc-ja.js
+	scripts/xml2html.py 7323
+src/en/rfc7323.xml: src/en-txt/rfc7323.xml
+	cp $< $@
+docs/rfc7322.html: src/en/rfc7322.xml src/rfcs/rfc7322.json src/ja/rfc7322.xml scripts/xml2html.py data/xml2rfc-ja.js
+	scripts/xml2html.py 7322
+src/en/rfc7322.xml: src/en-txt/rfc7322.xml
+	cp $< $@
+docs/rfc7321.html: src/en/rfc7321.xml src/rfcs/rfc7321.json src/ja/rfc7321.xml scripts/xml2html.py data/xml2rfc-ja.js
+	scripts/xml2html.py 7321
+src/en/rfc7321.xml: src/en-txt/rfc7321.xml
+	cp $< $@
+docs/rfc7320.html: src/en/rfc7320.xml src/rfcs/rfc7320.json src/ja/rfc7320.xml scripts/xml2html.py data/xml2rfc-ja.js
+	scripts/xml2html.py 7320
+src/en/rfc7320.xml: src/en-txt/rfc7320.xml
 	cp $< $@
 docs/rfc7319.html: src/en/rfc7319.xml src/rfcs/rfc7319.json src/ja/rfc7319.xml scripts/xml2html.py data/xml2rfc-ja.js
 	scripts/xml2html.py 7319
@@ -15715,9 +15811,33 @@ docs/rfc7318.html: src/en/rfc7318.xml src/rfcs/rfc7318.json src/ja/rfc7318.xml s
 	scripts/xml2html.py 7318
 src/en/rfc7318.xml: src/en-txt/rfc7318.xml
 	cp $< $@
+docs/rfc7317.html: src/en/rfc7317.xml src/rfcs/rfc7317.json src/ja/rfc7317.xml scripts/xml2html.py data/xml2rfc-ja.js
+	scripts/xml2html.py 7317
+src/en/rfc7317.xml: src/en-txt/rfc7317.xml
+	cp $< $@
+docs/rfc7316.html: src/en/rfc7316.xml src/rfcs/rfc7316.json src/ja/rfc7316.xml scripts/xml2html.py data/xml2rfc-ja.js
+	scripts/xml2html.py 7316
+src/en/rfc7316.xml: src/en-txt/rfc7316.xml
+	cp $< $@
+docs/rfc7315.html: src/en/rfc7315.xml src/rfcs/rfc7315.json src/ja/rfc7315.xml scripts/xml2html.py data/xml2rfc-ja.js
+	scripts/xml2html.py 7315
+src/en/rfc7315.xml: src/en-txt/rfc7315.xml
+	cp $< $@
 docs/rfc7314.html: src/en/rfc7314.xml src/rfcs/rfc7314.json src/ja/rfc7314.xml scripts/xml2html.py data/xml2rfc-ja.js
 	scripts/xml2html.py 7314
 src/en/rfc7314.xml: src/en-txt/rfc7314.xml
+	cp $< $@
+docs/rfc7313.html: src/en/rfc7313.xml src/rfcs/rfc7313.json src/ja/rfc7313.xml scripts/xml2html.py data/xml2rfc-ja.js
+	scripts/xml2html.py 7313
+src/en/rfc7313.xml: src/en-txt/rfc7313.xml
+	cp $< $@
+docs/rfc7312.html: src/en/rfc7312.xml src/rfcs/rfc7312.json src/ja/rfc7312.xml scripts/xml2html.py data/xml2rfc-ja.js
+	scripts/xml2html.py 7312
+src/en/rfc7312.xml: src/en-txt/rfc7312.xml
+	cp $< $@
+docs/rfc7311.html: src/en/rfc7311.xml src/rfcs/rfc7311.json src/ja/rfc7311.xml scripts/xml2html.py data/xml2rfc-ja.js
+	scripts/xml2html.py 7311
+src/en/rfc7311.xml: src/en-txt/rfc7311.xml
 	cp $< $@
 docs/rfc7304.html: src/en/rfc7304.xml src/rfcs/rfc7304.json src/ja/rfc7304.xml scripts/xml2html.py data/xml2rfc-ja.js
 	scripts/xml2html.py 7304

@@ -1,0 +1,186 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" updates="1035" number="1996" symRefs="true" tocDepth="3" tocInclude="false" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc1996" rel="alternate"/>
+  <front>
+    <title>A Mechanism for Prompt Notification of Zone Changes (DNS NOTIFY)</title>
+    <seriesInfo name="RFC" value="1996" stream="IETF"/>
+    <author fullname="P. Vixie" initials="P." surname="Vixie">
+      <organization showOnFrontPage="true">ISC</organization>
+      <address/>
+    </author>
+    <date year="1996" month="August"/>
+    <abstract pn="section-abstract">
+      <t indent="0" pn="section-abstract-1">This memo describes the NOTIFY opcode for DNS, by which a master server advises a set of slave servers that the master's data has been changed and that a query should be initiated to discover the new data.</t>
+    </abstract>
+    <boilerplate>
+      <section anchor="status-of-memo" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.1">
+        <name slugifiedName="name-status-of-this-memo">Status of this Memo</name>
+        <t indent="0" pn="section-boilerplate.1-1">This document specifies an Internet standards track protocol for the Internet community, and requests discussion and suggestions for improvements. Please refer to the current edition of the "Internet Official Protocol Standards" (STD 1) for the standardization state and status of this protocol. Distribution of this memo is unlimited.</t>
+      </section>
+    </boilerplate>
+  </front>
+  <middle>
+    <section anchor="rationale-and-scope" numbered="true" removeInRFC="false" toc="include" pn="section-1">
+      <name slugifiedName="name-rationale-and-scope">Rationale and Scope</name>
+      <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-1-1">
+        <li pn="section-1-1.1" derivedCounter="1.1.">Slow propagation of new and changed data in a DNS zone can be due to a zone's relatively long refresh times. Longer refresh times are beneficial in that they reduce load on the master servers, but that benefit comes at the cost of long intervals of incoherence among authority servers whenever the zone is updated.</li>
+        <li pn="section-1-1.2" derivedCounter="1.2.">The DNS NOTIFY transaction allows master servers to inform slave servers when the zone has changed -- an interrupt as opposed to poll model -- which it is hoped will reduce propagation delay while not unduly increasing the masters' load. This specification only allows slaves to be notified of SOA RR changes, but the architechture of NOTIFY is intended to be extensible to other RR types.</li>
+        <li pn="section-1-1.3" derivedCounter="1.3.">This document intentionally gives more definition to the roles of "Master," "Slave" and "Stealth" servers, their enumeration in NS RRs, and the SOA MNAME field. In that sense, this document can be considered an addendum to <xref target="ref-rfc1035" format="default" sectionFormat="of" derivedContent="RFC1035"/>.</li>
+      </ol>
+    </section>
+    <section anchor="definitions-and-invariants" numbered="true" removeInRFC="false" toc="include" pn="section-2">
+      <name slugifiedName="name-definitions-and-invariants">Definitions and Invariants</name>
+      <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-2-1">
+        <li pn="section-2-1.1" derivedCounter="2.1.">
+          <t indent="0" pn="section-2-1.1.1">The following definitions are used in this document:</t>
+          <dl newline="false" spacing="normal" indent="3" pn="section-2-1.1.2">
+            <dt pn="section-2-1.1.2.1">Slave</dt>
+            <dd pn="section-2-1.1.2.2">an authoritative server which uses zone transfer to retrieve the zone. All slave servers are named in the NS RRs for the zone.</dd>
+            <dt pn="section-2-1.1.2.3">Master</dt>
+            <dd pn="section-2-1.1.2.4">any authoritative server configured to be the source of zone transfer for one or more slave servers.</dd>
+            <dt pn="section-2-1.1.2.5">Primary Master</dt>
+            <dd pn="section-2-1.1.2.6">master server at the root of the zone transfer dependency graph. The primary master is named in the zone's SOA MNAME field and optionally by an NS RR. There is by definition only one primary master server per zone.</dd>
+            <dt pn="section-2-1.1.2.7">Stealth</dt>
+            <dd pn="section-2-1.1.2.8">like a slave server except not listed in an NS RR for the zone. A stealth server, unless explicitly configured to do otherwise, will set the AA bit in responses and be capable of acting as a master. A stealth server will only be known by other servers if they are given static configuration data indicating its existence.</dd>
+            <dt pn="section-2-1.1.2.9">Notify Set</dt>
+            <dd pn="section-2-1.1.2.10">set of servers to be notified of changes to some zone. Default is all servers named in the NS RRset, except for any server also named in the SOA MNAME. Some implementations will permit the name server administrator to override this set or add elements to it (such as, for example, stealth servers).</dd>
+          </dl>
+        </li>
+        <li pn="section-2-1.2" derivedCounter="2.2.">The zone's servers must be organized into a dependency graph such that there is a primary master, and all other servers must use AXFR or IXFR either from the primary master or from some slave which is also a master. No loops are permitted in the AXFR dependency graph.</li>
+      </ol>
+    </section>
+    <section anchor="notify-message" numbered="true" removeInRFC="false" toc="include" pn="section-3">
+      <name slugifiedName="name-notify-message">NOTIFY Message</name>
+      <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-3-1">
+        <li pn="section-3-1.1" derivedCounter="3.1.">When a master has updated one or more RRs in which slave servers may be interested, the master may send the changed RR's name, class, type, and optionally, new RDATA(s), to each known slave server using a best efforts protocol based on the NOTIFY opcode.</li>
+        <li pn="section-3-1.2" derivedCounter="3.2.">NOTIFY uses the DNS Message Format, although it uses only a subset of the available fields. Fields not otherwise described herein are to be filled with binary zero (0), and implementations must ignore all messages for which this is not the case.</li>
+        <li pn="section-3-1.3" derivedCounter="3.3.">NOTIFY is similar to QUERY in that it has a request message with the header QR flag "clear" and a response message with QR "set". The response message contains no useful information, but its reception by the master is an indication that the slave has received the NOTIFY and that the master can remove the slave from any retry queue for this NOTIFY event.</li>
+        <li pn="section-3-1.4" derivedCounter="3.4.">The transport protocol used for a NOTIFY transaction will be UDP unless the master has reason to believe that TCP is necessary; for example, if a firewall has been installed between master and slave, and only TCP has been allowed; or, if the changed RR is too large to fit in a UDP/DNS datagram.</li>
+        <li pn="section-3-1.5" derivedCounter="3.5.">If TCP is used, both master and slave must continue to offer name service during the transaction, even when the TCP transaction is not making progress. The NOTIFY request is sent once, and a "timeout" is said to have occurred if no NOTIFY response is received within a reasonable interval.</li>
+        <li pn="section-3-1.6" derivedCounter="3.6.">
+          <t indent="0" pn="section-3-1.6.1">If UDP is used, a master periodically sends a NOTIFY request to a slave until either too many copies have been sent (a "timeout"), an ICMP message indicating that the port is unreachable, or until a NOTIFY response is received from the slave with a matching query ID, QNAME, IP source address, and UDP source port number.</t>
+          <dl newline="false" spacing="normal" indent="3" pn="section-3-1.6.2">
+            <dt pn="section-3-1.6.2.1">Note:</dt>
+            <dd pn="section-3-1.6.2.2">The interval between transmissions, and the total number of retransmissions, should be operational parameters specifiable by the name server administrator, perhaps on a per-zone basis. Reasonable defaults are a 60 second interval (or timeout if using TCP), and a maximum of 5 retransmissions (for UDP). It is considered reasonable to use additive or exponential backoff for the retry interval.</dd>
+          </dl>
+        </li>
+        <li pn="section-3-1.7" derivedCounter="3.7.">A NOTIFY request has QDCOUNT&gt;0, ANCOUNT&gt;=0, AUCOUNT&gt;=0, ADCOUNT&gt;=0. If ANCOUNT&gt;0, then the answer section represents an unsecure hint at the new RRset for this &lt;QNAME,QCLASS,QTYPE&gt;. A slave receiving such a hint is free to treat equivilence of this answer section with its local data as a "no further work needs to be done" indication. If ANCOUNT=0, or ANCOUNT&gt;0 and the answer section differs from the slave's local data, then the slave should query its known masters to retrieve the new data.</li>
+        <li pn="section-3-1.8" derivedCounter="3.8.">In no case shall the answer section of a NOTIFY request be used to update a slave's local data, or to indicate that a zone transfer needs to be undertaken, or to change the slave's zone refresh timers. Only a "data present; data same" condition can lead a slave to act differently if ANCOUNT&gt;0 than it would if ANCOUNT=0.</li>
+        <li pn="section-3-1.9" derivedCounter="3.9.">This version of the NOTIFY specification makes no use of the authority or additional data sections, and so conforming implementations should set AUCOUNT=0 and ADCOUNT=0 when transmitting requests. Since a future revision of this specification may define a backwards compatible use for either or both of these sections, current implementations must ignore these sections, but not the entire message, if AUCOUNT&gt;0 and/or ADCOUNT&gt;0.</li>
+        <li pn="section-3-1.10" derivedCounter="3.10.">
+          <t indent="0" pn="section-3-1.10.1">If a slave receives a NOTIFY request from a host that is not a known master for the zone containing the QNAME, it should ignore the request and produce an error message in its operations log.</t>
+          <dl newline="false" spacing="normal" indent="3" pn="section-3-1.10.2">
+            <dt pn="section-3-1.10.2.1">Note:</dt>
+            <dd pn="section-3-1.10.2.2">This implies that slaves of a multihomed master must either know their master by the "closest" of the master's interface addresses, or must know all of the master's interface addresses. Otherwise, a valid NOTIFY request might come from an address that is not on the slave's state list of masters for the zone, which would be an error.</dd>
+          </dl>
+        </li>
+        <li pn="section-3-1.11" derivedCounter="3.11.">
+          <t indent="0" pn="section-3-1.11.1">The only defined NOTIFY event at this time is that the SOA RR has changed. Upon completion of a NOTIFY transaction for QTYPE=SOA, the slave should behave as though the zone given in the QNAME had reached its REFRESH interval (see <xref target="ref-rfc1035" format="default" sectionFormat="of" derivedContent="RFC1035"/>), i.e., it should query its masters for the SOA of the zone given in the NOTIFY QNAME, and check the answer to see if the SOA SERIAL has been incremented since the last time the zone was fetched. If so, a zone transfer (either AXFR or IXFR) should be initiated.</t>
+          <dl newline="false" spacing="normal" indent="3" pn="section-3-1.11.2">
+            <dt pn="section-3-1.11.2.1">Note:</dt>
+            <dd pn="section-3-1.11.2.2">Because a deep server dependency graph may have multiple paths from the primary master to any given slave, it is possible that a slave will receive a NOTIFY from one of its known masters even though the rest of its known masters have not yet updated their copies of the zone. Therefore, when issuing a QUERY for the zone's SOA, the query should be directed at the known master who was the source of the NOTIFY event, and not at any of the other known masters. This represents a departure from <xref target="ref-rfc1035" format="default" sectionFormat="of" derivedContent="RFC1035"/>, which specifies that upon expiry of the SOA REFRESH interval, all known masters should be queried in turn.</dd>
+          </dl>
+        </li>
+        <li pn="section-3-1.12" derivedCounter="3.12.">If a NOTIFY request is received by a slave who does not implement the NOTIFY opcode, it will respond with a NOTIMP (unimplemented feature error) message. A master server who receives such a NOTIMP should consider the NOTIFY transaction complete for that slave.</li>
+      </ol>
+    </section>
+    <section anchor="details-and-examples" numbered="true" removeInRFC="false" toc="include" pn="section-4">
+      <name slugifiedName="name-details-and-examples">Details and Examples</name>
+      <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-4-1">
+        <li pn="section-4-1.1" derivedCounter="4.1.">Retaining query state information across host reboots is optional, but it is reasonable to simply execute an SOA NOTIFY transaction on each authority zone when a server first starts.</li>
+        <li pn="section-4-1.2" derivedCounter="4.2.">Each slave is likely to receive several copies of the same NOTIFY request: One from the primary master, and one from each other slave as that slave transfers the new zone and notifies its potential peers. The NOTIFY protocol supports this multiplicity by requiring that NOTIFY be sent by a slave/master only AFTER it has updated the SOA RR or has determined that no update is necessary, which in practice means after a successful zone transfer. Thus, barring delivery reordering, the last NOTIFY any slave receives will be the one indicating the latest change. Since a slave always requests SOAs and AXFR/IXFRs only from its known masters, it will have an opportunity to retry its QUERY for the SOA after each of its masters have completed each zone update.</li>
+        <li pn="section-4-1.3" derivedCounter="4.3.">
+          <t indent="0" pn="section-4-1.3.1">If a master server seeks to avoid causing a large number of simultaneous outbound zone transfers, it may delay for an arbitrary length of time before sending a NOTIFY message to any given slave. It is expected that the time will be chosen at random, so that each slave will begin its transfer at a unique time. The delay shall not in any case be longer than the SOA REFRESH time.</t>
+          <dl newline="false" spacing="normal" indent="3" pn="section-4-1.3.2">
+            <dt pn="section-4-1.3.2.1">Note:</dt>
+            <dd pn="section-4-1.3.2.2">This delay should be a parameter that each primary master name server can specify, perhaps on a per-zone basis. Random delays of between 30 and 60 seconds would seem adequate if the servers share a LAN and the zones are of moderate size.</dd>
+          </dl>
+        </li>
+        <li pn="section-4-1.4" derivedCounter="4.4.">A slave which receives a valid NOTIFY should defer action on any subsequent NOTIFY with the same &lt;QNAME,QCLASS,QTYPE&gt; until it has completed the transaction begun by the first NOTIFY. This duplicate rejection is necessary to avoid having multiple notifications lead to pummeling the master server.</li>
+      </ol>
+      <section anchor="zone-has-updated-on-primary-master" numbered="true" removeInRFC="false" toc="include" pn="section-4.5">
+        <name slugifiedName="name-zone-has-updated-on-primary-master">Zone has Updated on Primary Master</name>
+        <t indent="0" pn="section-4.5-1">Primary master sends a NOTIFY request to all servers named in Notify Set. The NOTIFY request has the following characteristics:</t>
+        <artwork name="" type="" align="left" alt="" pn="section-4.5-2"><![CDATA[
+      query ID:   (new)
+      op:         NOTIFY (4)
+      resp:       NOERROR
+      flags:      AA
+      qcount:     1
+      qname:      (zone name)
+      qclass:     (zone class)
+      qtype:      T_SOA
+]]></artwork>
+      </section>
+      <section anchor="zone-has-updated-on-a-slave-that-is-also-a-master" numbered="true" removeInRFC="false" toc="include" pn="section-4.6">
+        <name slugifiedName="name-zone-has-updated-on-a-slave-that-is-also-a-master">Zone has Updated on a Slave that is also a Master</name>
+        <t indent="0" pn="section-4.6-1">As above in 4.5, except that this server's Notify Set may be different from the Primary Master's due to optional static specification of local stealth servers.</t>
+      </section>
+      <section anchor="slave-receives-a-notify-request-from-a-master" numbered="true" removeInRFC="false" toc="include" pn="section-4.7">
+        <name slugifiedName="name-slave-receives-a-notify-request-from-a-master">Slave Receives a NOTIFY Request from a Master</name>
+        <t indent="0" pn="section-4.7-1">When a slave server receives a NOTIFY request from one of its locally designated masters for the zone enclosing the given QNAME, with QTYPE=SOA and QR=0, it should enter the state it would if the zone's refresh timer had expired. It will also send a NOTIFY response back to the NOTIFY request's source, with the following characteristics:</t>
+        <artwork name="" type="" align="left" alt="" pn="section-4.7-2"><![CDATA[
+      query ID:   (same)
+      op:         NOTIFY (4)
+      resp:       NOERROR
+      flags:      QR AA
+      qcount:     1
+      qname:      (zone name)
+      qclass:     (zone class)
+      qtype:      T_SOA
+]]></artwork>
+        <t indent="0" pn="section-4.7-3">This is intended to be identical to the NOTIFY request, except that the QR bit is also set. The query ID of the response must be the same as was received in the request.</t>
+      </section>
+      <section anchor="master-receives-a-notify-response-from-slave" numbered="true" removeInRFC="false" toc="include" pn="section-4.8">
+        <name slugifiedName="name-master-receives-a-notify-response-from-slave">Master Receives a NOTIFY Response from Slave</name>
+        <t indent="0" pn="section-4.8-1">When a master server receives a NOTIFY response, it deletes this query from the retry queue, thus completing the "notification process" of "this" RRset change to "that" server.</t>
+      </section>
+    </section>
+    <section anchor="security-considerations" numbered="true" removeInRFC="false" toc="include" pn="section-5">
+      <name slugifiedName="name-security-considerations">Security Considerations</name>
+      <t indent="0" pn="section-5-1">We believe that the NOTIFY operation's only security considerations are:</t>
+      <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-5-2">
+        <li pn="section-5-2.1" derivedCounter="1.">That a NOTIFY request with a forged IP/UDP source address can cause a slave to send spurious SOA queries to its masters, leading to a benign denial of service attack if the forged requests are sent very often.</li>
+        <li pn="section-5-2.2" derivedCounter="2.">That TCP spoofing could be used against a slave server given NOTIFY as a means of synchronizing an SOA query and UDP/DNS spoofing as a means of forcing a zone transfer.</li>
+      </ol>
+    </section>
+  </middle>
+  <back>
+    <references anchor="references" pn="section-6">
+      <name slugifiedName="name-references">References</name>
+      <reference anchor="ref-rfc1035" quoteTitle="true" derivedAnchor="RFC1035">
+        <front>
+          <title>Domain Names - Implementation and Specification</title>
+          <author fullname="P. Mockapetris" initials="P." surname="Mockapetris"/>
+          <date year="1987" month="November"/>
+        </front>
+        <seriesInfo name="RFC" value="1035"/>
+        <refcontent>STD 13</refcontent>
+      </reference>
+      <reference anchor="ref-ixfr" quoteTitle="true" derivedAnchor="IXFR">
+        <front>
+          <title>Incremental Zone Transfer</title>
+          <author fullname="M. Ohta" initials="M." surname="Ohta"/>
+          <date year="1996" month="August"/>
+        </front>
+        <seriesInfo name="RFC" value="1995"/>
+      </reference>
+    </references>
+    <section anchor="authors-address" numbered="true" removeInRFC="false" toc="include" pn="section-7">
+      <name slugifiedName="name-authors-address">Author's Address</name>
+      <author fullname="Paul Vixie" initials="P." surname="Vixie">
+        <organization showOnFrontPage="true">Internet Software Consortium</organization>
+        <address>
+          <postal>
+            <street>Star Route Box 159A</street>
+            <city>Woodside</city>
+            <region>CA</region>
+            <code>94062</code>
+          </postal>
+          <phone>+1 415 747 0204</phone>
+          <email>paul@vix.com</email>
+        </address>
+      </author>
+    </section>
+  </back>
+</rfc>

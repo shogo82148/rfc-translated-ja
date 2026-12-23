@@ -1,0 +1,508 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" number="1913" symRefs="true" tocDepth="3" tocInclude="false" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc1913" rel="alternate"/>
+  <front>
+    <title>Whois++インデックスサービスのアーキテクチャー</title>
+    <seriesInfo name="RFC" value="1913" stream="IETF"/>
+    <author fullname="C. Weider" initials="C." surname="Weider">
+      <organization showOnFrontPage="true">Bunyip</organization>
+      <address/>
+    </author>
+    <author fullname="J. Fullton" initials="J." surname="Fullton">
+      <organization showOnFrontPage="true">CNIDR</organization>
+      <address/>
+    </author>
+    <author fullname="S. Spero" initials="S." surname="Spero">
+      <organization showOnFrontPage="true">EIT</organization>
+      <address/>
+    </author>
+    <date year="1996" month="February"/>
+    <abstract pn="section-abstract">
+      <t indent="0" pn="section-abstract-1">著者らは、分散データベースにおけるインデックスのためのアーキテクチャーを説明し、これをWHOIS++プロトコルに適用します。</t>
+    </abstract>
+    <boilerplate>
+      <section anchor="status-of-memo" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.1">
+        <name slugifiedName="name-status-of-this-memo">このメモのステータス</name>
+        <t indent="0" pn="section-boilerplate.1-1">この文書は、インターネットコミュニティーのためのインターネット標準化過程（Internet Standards Track）のプロトコルを規定し、改善のための議論と提案を求めるものです。このプロトコルの標準化の状態とステータスについては、「Internet Official Protocol Standards」（STD 1）の最新版を参照してください。このメモの配布は無制限です。</t>
+      </section>
+    </boilerplate>
+  </front>
+  <middle>
+    <section anchor="purpose" numbered="true" removeInRFC="false" toc="include" pn="section-1">
+      <name slugifiedName="name-purpose">目的：</name>
+      <t indent="0" pn="section-1-1">WHOIS++ディレクトリーサービス[Deutsch, et al, 1995]は、テンプレートベースの情報モデルと柔軟なクエリー言語に基づく、単純で拡張可能なディレクトリーサービスを提供することを意図しています。この文書では、分散データベースにインデックスを付けるために設計された一般的なアーキテクチャーを説明し、次に、このアーキテクチャーを適用して、これらのWHOIS++サーバーの多くを、分散した検索可能な広域ディレクトリーサービスに結び付けます。</t>
+    </section>
+    <section anchor="scope" numbered="true" removeInRFC="false" toc="include" pn="section-2">
+      <name slugifiedName="name-scope">スコープ：</name>
+      <t indent="0" pn="section-2-1">この文書では、多数の分散したWHOIS++サーバーに対する統一されたインデックスを提供するための、分散した、維持管理の容易なアーキテクチャーについて詳しく説明します。このアーキテクチャーは、WHOIS++以外のシステムで使用して、検索も可能な分散ディレクトリーサービスを提供することができます。</t>
+    </section>
+    <section anchor="motivation-and-introduction" numbered="true" removeInRFC="false" toc="include" pn="section-3">
+      <name slugifiedName="name-motivation-and-introduction">動機と序論：</name>
+      <t indent="0" pn="section-3-1">インターネット上で利用できる可能性のある膨大な量のディレクトリー情報を考えると、この情報のすべてを提供する集中型ディレクトリーを構築することがまったく実現不可能であることは明らかであるように思われます。ディレクトリーサービスを分散させるとすれば、ディレクトリーサービスを構築する最も簡単な（ただし必ずしも最善ではない）方法は、ディレクトリー情報収集エージェントの階層を構築することです。このアーキテクチャーでは、ディレクトリークエリーはツリー内の特定のエージェントに配送され、その後、必要に応じて上または下に渡されて、クエリーを満たす情報を保持するエージェントに配送されます。この手法は以前にも試みられており、とりわけX.500標準のいくつかの実装で試みられています。しかし、これまでにとられてきたこの手法には、いくつかの大きな欠陥があります。この新しいインデックスサービスは、これらの欠陥を修正するように設計されています。</t>
+      <section anchor="the-search-problem" numbered="true" removeInRFC="false" toc="include" pn="section-3.1">
+        <name slugifiedName="name-the-search-problem">検索の問題</name>
+        <t indent="0" pn="section-3.1-1">分散ディレクトリーサービスの最近の実装が置いている主要な前提の1つは、すべてのエントリーが階層的な名前空間内のどこかの位置に存在するというものです。この配置は、エントリーの位置を知った後でそのエントリーを読み取るには理想的ですが、何らかの基準の集まりを満たすエントリーの、名前空間内での位置を検索する場合には、それほど優れていません。望みのエントリーについて知っている基準が、名前空間に現れない項目だけである場合、グローバルクエリーを行わざるをえません。（名前空間のルートで）グローバルクエリーを発行するか、または名前空間内の特定のサブツリーの最上部でクエリーを発行すると、そのクエリーは、開始点の「すべての」サブツリーに複製されます。すべてのサブツリーへのクエリーの複製は、必ずしも問題ではありません。クエリーは安価だからです。しかし、クエリーが複製されたすべてのサーバーは、指定された基準に一致するエントリーを持っていない場合でも、そのクエリーを処理しなければなりません。グローバルクエリー処理のこの部分は、非常に高価です。設計が不十分な名前空間や薄い名前空間では、大多数のクエリーがグローバルに複製される可能性がありますが、非常に幅の広い名前空間も、それ自体のナビゲーションの問題を引き起こす可能性があります。これらの問題のため、X.500の名前空間の上位レベルでは、検索が無効にされています。</t>
+      </section>
+      <section anchor="the-location-problem" numbered="true" removeInRFC="false" toc="include" pn="section-3.2">
+        <name slugifiedName="name-the-location-problem">位置の問題</name>
+        <t indent="0" pn="section-3.2-1">グローバル検索が無効にされている場合、クエリーを適切な位置に導くために、名前空間がどのように配置されているかを事前に知っておかなければなりません。また、その場合、名前空間の配置は、ユーザーが望みの情報を見つける能力にとって極めて重要になります。したがって、特定のユーザーの集まりに最もよく応えるために名前空間をどのように配置するかについて、終わりのない争いが生じ、現在の名前空間が現在の用途に適しておらず、変更しなければならないことが明らかになるたびに（最近X.500で起こったように）、大変な頭痛の種となります。また、名前空間の使用を通じてエントリーに複数の階層を課すとしても、X.500にはこれらの複数の階層を維持するメカニズムがまだ存在せず、エントリーを、それを指すポインターの下から移動してしまうことが可能です。また、X.500パイロットプロジェクトに現在導入されているホワイトページ型の情報についてさえ、X.500の名前空間がどのようなものであるべきかについての合意は、まだありません。</t>
+      </section>
+      <section anchor="the-yellow-pages-problem" numbered="true" removeInRFC="false" toc="include" pn="section-3.3">
+        <name slugifiedName="name-the-yellow-pages-problem">イエローページの問題</name>
+        <t indent="0" pn="section-3.3-1">この階層的なアーキテクチャーの現在の実装は、イエローページの問題を解決するのにも適していませんでした。これは、（たとえば分子生物学者の）特定目的のディレクトリーを容易かつ柔軟に構築し、構築した後にこれらのディレクトリーを自動的に維持するという問題です。特に、新しいディレクトリーに適した属性を、名前空間に組み込まなければなりません。なぜなら、それが、関連するエントリーを、グローバル検索なしで見つけられる場所に分離する唯一の方法だからです。また、分類の問題もあります。ディレクトリーの作成者以外の人々が正しいサブツリーを見つけられるように、適切なカテゴリーをどのように十分に指定すればよいのでしょうか。さらに、サブツリーに入れるデータを実際に見つけるという問題があります。データを見つけるために階層を探索しなければならない場合、適切なエントリーをグローバルに探さなければなりません。</t>
+      </section>
+      <section anchor="solutions" numbered="true" removeInRFC="false" toc="include" pn="section-3.4">
+        <name slugifiedName="name-solutions">解決策</name>
+        <t indent="0" pn="section-3.4-1">このセクションで検討した問題は、ディレクトリーメッシュと前方知識（forward knowledge）という2つの新しい技術の組み合わせによって対処できます。</t>
+      </section>
+    </section>
+    <section anchor="directory-meshes-and-forward-knowledge" numbered="true" removeInRFC="false" toc="include" pn="section-4">
+      <name slugifiedName="name-directory-meshes-and-forward-knowledge">ディレクトリーメッシュと前方知識</name>
+      <t indent="0" pn="section-4-1">これらの問題に対する私たちの解決策で使用している実際のアーキテクチャーの説明はしばらく保留し、私たちの概念的な手法によってどのような解決策が提供されるかについての、高水準の説明に集中します。まず、WHOIS++のすべてのエントリーは確かに一意の識別子を持ちます（名前空間内の特定の位置に存在します）が、特定のエントリーに到達するためのナビゲーションアルゴリズムは、エントリーに割り当てられた識別子に必ずしも依存しません。インデックスサービスは、エントリーの上にディレクトリーメッシュを作成することで、名前空間と階層の問題を回避します。メッシュの各層は、メッシュの1つ下の層にあるさまざまなサーバーの内容を示す「前方知識」の集まりを持ちます。したがって、メッシュの特定の層にあるサーバーは、クエリーを受信すると、検索ツリーを枝刈りし、そのクエリーに答えられる可能性があることを示した下位レベルのサーバーのみに、クエリーを渡すことができます。したがって、メッシュのすべてのレベルで検索が実現可能になります。このアーキテクチャーの現在のバージョンでは、前方知識としてメッシュの上位に渡す、特定の情報の集まりを選択しました。これは、真に検索可能なディレクトリーを構築するために必要な情報の集まりに正確に一致するかもしれませんし、一致しないかもしれませんが、プロトコル自体は、受け渡すことができる情報の種類を制限しません。</t>
+      <t indent="0" pn="section-4-2">さらに、前方知識を維持するために設計されたプロトコルは、冗長性と堅牢性のためのサーバーの複製を提供するためにも、まったく問題なく機能します。この場合、プロトコルによって受け渡される前方知識は、複製されるサーバーが保持するエントリーのデータベース全体です。</t>
+      <t indent="0" pn="section-4-3">インデックスサーバーのメッシュが提供するもう1つの利点は、エントリーの識別方式がナビゲーションサービスから切り離されているため、既存のデータの上に複数の階層を構築し、容易に維持できることです。また、ユーザーは、エントリーがメッシュ内のどこに含まれているかを事前に知る必要がありません。</t>
+      <t indent="0" pn="section-4-4">また、インデックスサーバーは、特定のサーバーが提供する情報の中から取捨選択できるため、イエローページの問題も扱いやすくなります。私たちのアーキテクチャーはデータの自動的なポーリングを可能にするため、特定目的のディレクトリーの構築と維持が容易になります。</t>
+    </section>
+    <section anchor="components-of-the-index-service" numbered="true" removeInRFC="false" toc="include" pn="section-5">
+      <name slugifiedName="name-components-of-the-index-service">インデックスサービスの構成要素：</name>
+      <section anchor="whois-servers" numbered="true" removeInRFC="false" toc="include" pn="section-5.1">
+        <name slugifiedName="name-whois-servers">WHOIS++サーバー</name>
+        <t indent="0" pn="section-5.1-1">whois++サービスは、[Deutsch, et al, 1995]で説明されています。このサービスは、クエリー言語、情報モデル、およびサーバーのレスポンスのみを規定しているため、whois++サービスは、さまざまなデータベースやディレクトリーサービスによって提供できます。ただし、インデックスサービスに参加するためには、その基盤となるデータベースが、提供するデータについて「セントロイド（centroid）」または他の何らかの種類の前方知識を生成することもできなければなりません。</t>
+      </section>
+      <section anchor="centroids-as-forward-knowledge" numbered="true" removeInRFC="false" toc="include" pn="section-5.2">
+        <name slugifiedName="name-centroids-as-forward-knowledge">前方知識としてのセントロイド</name>
+        <t indent="0" pn="section-5.2-1">サーバーのセントロイドは、そのサーバーが使用するテンプレートと属性のリスト、および各属性の単語リストで構成されます。特定の属性の単語リストには、そのサーバーのデータ内のいずれかのレコードのその属性に少なくとも1回現れるすべての単語が1つずつ含まれ、それ以外のものは含まれません。</t>
+        <t indent="0" pn="section-5.2-2">単語とは、属性の値の中にある、空白、改行、または「@」文字で区切られた任意のトークンです。</t>
+        <t indent="0" pn="section-5.2-3">たとえば、whois++サーバーに、次のようなちょうど3つのレコードが含まれている場合、</t>
+        <artwork name="" type="" align="left" alt="" pn="section-5.2-4"><![CDATA[
+   Record 1                        Record 2
+   Template: User                  Template: User
+   First Name: John                First Name: Joe
+   Last Name: Smith                Last Name: Smith
+   Favourite Drink: Labatt Beer    Favourite Drink: Molson Beer
+
+   Record 3
+   Template: Domain
+   Domain Name: foo.edu
+   Contact Name: Mike Foobar
+]]></artwork>
+        <t indent="0" pn="section-5.2-5">このサーバーのセントロイドは次のようになります。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-5.2-6"><![CDATA[
+   Template:         User
+   First Name:       Joe
+                     John
+   Last Name:        Smith
+   Favourite Drink:  Beer
+                     Labatt
+                     Molson
+
+   Template:         Domain
+   Domain Name:      foo.edu
+   Contact Name:     Mike
+                     Foobar
+]]></artwork>
+        <t indent="0" pn="section-5.2-7">前方知識を提供するためにツリーの上位に渡されるのは、この情報です。上で述べたように、これは前方知識の理想的な解決策ではないことが判明するかもしれず、インデックスサービスで使用される前方知識の集まりには、いくつかの異なるものがあるかもしれないと私たちは考えています。しかし、このディレクトリーアーキテクチャーは、まさに実質的な意味で、どのような種類の前方知識が受け渡されるかには依存せず、多くの種類の前方知識を使用する統一されたディレクトリーを構築することはまったく可能です。</t>
+      </section>
+      <section anchor="index-servers-and-index-server-architecture" numbered="true" removeInRFC="false" toc="include" pn="section-5.3">
+        <name slugifiedName="name-index-servers-and-index-server-architecture">インデックスサーバーとインデックスサーバーのアーキテクチャー</name>
+        <t indent="0" pn="section-5.3-1">whois++インデックスサーバーは、いくつかのwhois++サーバー、または他のいくつかのインデックスサーバーの、セントロイド（または他の前方知識）を収集して照合します。インデックスサーバーは、自身が含む情報についてセントロイドを生成できなければなりません。さらに、インデックスサーバーは、望む他の任意のサーバーにインデックスを付けることができ、これにより、1つのベースレベルサーバー（またはインデックスサーバー）が、ディレクトリーメッシュ内の多くの階層に参加できます。</t>
+        <section anchor="queries-to-index-servers" numbered="true" removeInRFC="false" toc="include" pn="section-5.3.1">
+          <name slugifiedName="name-queries-to-index-servers">インデックスサーバーへのクエリー</name>
+          <t indent="0" pn="section-5.3.1-1">インデックスサーバーは、標準のwhois++形式のクエリーを受け取り、セントロイドと他の前方情報の集まりを検索し、どのサーバーがそのクエリーを満たす可能性のあるレコードを保持しているかを判断し、次に接続してクエリーを送信すべきサーバーをユーザーのクライアントに通知します（X.500モデルにおけるリファラル）。インデックスサーバーは、自身の一次データを含むこともでき、したがって、インデックスサーバーとベースレベルサーバーの両方として動作できます。この場合、クエリーに対するインデックスサーバーのレスポンスは、レコードとリファラルポインターが混在したものになる可能性があります。</t>
+        </section>
+        <section anchor="index-server-distribution-model-and-centroid-propogation" numbered="true" removeInRFC="false" toc="include" pn="section-5.3.2">
+          <name slugifiedName="name-index-server-distribution-model-and-centroid-propogation">インデックスサーバーの分散モデルとセントロイドの伝播</name>
+          <t indent="0" pn="section-5.3.2-1">次のページの図は、一連のwhois++サーバーに対して、インデックスサーバーのメッシュをどのように作成できるかを示しています。これは階層のように見えますが、プロトコルでは、（たとえば）サーバーAに、サーバーDとサーバーHの両方がインデックスを付けることができます。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-5.3.2-2"><![CDATA[
+     whois++               index                   index
+     servers               servers                 servers
+                           for                     for
+                           whois++                 lower-level
+                           servers                 index servers
+     _______
+    |       |
+    |   A   |__
+    |_______|  \            _______
+                \----------|       |
+     _______               |   D   |__             ______
+    |       |   /----------|_______|  \           |      |
+    |   B   |__/                       \----------|      |
+    |_______|                                     |  F   |
+                                       /----------|______|
+                                      /
+     _______                _______  /
+    |       |              |       |-
+    |   C   |--------------|   E   |
+    |_______|              |_______|-
+                                     \
+                                      \
+     _______                           \            ______
+    |       |                           \----------|      |
+    |   G   |--------------------------------------|  H   |
+    |_______|                                      |______|
+]]></artwork>
+          <t indent="0" pn="section-5.3.2-3">図1：インデックスサービスのメッシュの配置例</t>
+          <t indent="0" pn="section-5.3.2-4">上に示したインデックスツリーの部分では、whois++サーバーAとBは自身のセントロイドをインデックスサーバーDに渡し、whois++サーバーCは自身のセントロイドをインデックスサーバーEに渡し、インデックスサーバーDとEは自身のセントロイドをインデックスサーバーFに渡します。サーバーEとGは、自身のセントロイドをHにも渡します。</t>
+          <t indent="0" pn="section-5.3.2-5">インデックスサーバーのレベルの数と、各レベルのインデックスサーバーの数は、配備されるwhois++サーバーの数と、サーバーツリーの個々の層の応答時間に依存します。これらの数は、現場で決定する必要があります。</t>
+        </section>
+        <section anchor="centroid-propogation-and-changes-to-centroids" numbered="true" removeInRFC="false" toc="include" pn="section-5.3.3">
+          <name slugifiedName="name-centroid-propogation-and-changes-to-centroids">セントロイドの伝播とセントロイドの変更</name>
+          <t indent="0" pn="section-5.3.3-1">セントロイドの伝播は、認証されたPOLLコマンド（セクション5.2）によって開始されます。POLLコマンドの形式により、ポーリング元は、ポーリングされるサーバーが保持する任意のまたはすべてのテンプレートと属性のセントロイドをリクエストできます。ポーリングされるサーバーは、ポーリング元を認証した後、リクエストされたセントロイドのうち、ポーリング元がリクエストすることを許可されているものを判断し、データを送信するためにCENTROID-CHANGESレポート（セクション5.3）を発行します。ポーリング元は、CENTROID-CHANGESレポートを受信すると、ポーリング先を認証して、セントロイドの変更を自身のデータに追加するかどうかを判断できます。さらに、特定のポーリング先が、どのポーリング元がそのポーリング先からのセントロイドを保持しているかを知っている場合、DATA-CHANGEDコマンドを発行することで、自身のセントロイドが変更されたという事実をそれらのポーリング元に通知できます。その後、ポーリング元は、更新された情報を取得するための新しいPOLLリクエストを発行するかどうか、およびいつ発行するかを判断できます。DATA-CHANGEDコマンドは、重要な情報の「対話的な」更新を可能にするために、このプロトコルに含まれています。</t>
+        </section>
+        <section anchor="centroid-propogation-and-mesh-traversal" numbered="true" removeInRFC="false" toc="include" pn="section-5.3.4">
+          <name slugifiedName="name-centroid-propogation-and-mesh-traversal">セントロイドの伝播とメッシュの探索</name>
+          <t indent="0" pn="section-5.3.4-1">インデックスサーバーは、POLLリクエストを発行するときに、ポーリングされるサーバーに対して自身がどのような関係にあるかを、ポーリングされるサーバーに示すことができます。この情報は、ディレクトリーメッシュの探索を助けるために使用できます。現在の提案では、関係情報を送信するために2つのフィールドが規定されていますが、このプロトコルの将来の改訂では、より豊富な関係情報が共有されるようになると期待されています。</t>
+          <t indent="0" pn="section-5.3.4-2">この情報に使用するフィールドの1つはHierarchyフィールドで、3つの値をとることができます。1つ目は「topology」で、インデックスを付けるサーバーが、ネットワークトポロジーのより高いレベルにあること（たとえば、地域ISP全体にインデックスを付けること）を示します。2つ目は「geographical」で、ポーリングするサーバーが、ポーリング先を包含する地理的領域をカバーしていることを示します。3つ目は「administrative」で、インデックスを付けるサーバーが、ポーリング先を包含する管理ドメインをカバーしていることを示します。</t>
+          <t indent="0" pn="section-5.3.4-3">この情報に使用する2番目のフィールドはDescriptionフィールドで、ポーリングするサーバーのDESCRIBEレコードが含まれます。これにより、ユーザーは、ディレクトリーメッシュについてのより豊富なメタ情報を取得でき、クエリーをより効果的に拡大できるようになります。</t>
+        </section>
+        <section anchor="query-handling-and-passing-algorithms" numbered="true" removeInRFC="false" toc="include" pn="section-5.3.5">
+          <name slugifiedName="name-query-handling-and-passing-algorithms">クエリーの処理と受け渡しのアルゴリズム</name>
+          <t indent="0" pn="section-5.3.5-1">インデックスサーバーは、クエリーを受信すると、セントロイドの集まりを検索し、どのサーバーがそのクエリーを満たす可能性のあるレコードを保持しているかを判断します。whois++が広く配備されるにつれて、一部のインデックスサーバーは、特定のwhois++テンプレート、あるいはそれらのテンプレート内の特定のフィールドにインデックスを付けることに特化する可能性があると予想されます。インデックスサーバーが、「そのサーバーがインデックスを付けるテンプレートフィールドと属性について」クエリーとの一致を得た場合、それは、クエリーを転送する目的において一致とみなされます。</t>
+          <section anchor="query-referral" numbered="true" removeInRFC="false" toc="include" pn="section-5.3.5.1">
+            <name slugifiedName="name-query-referral">クエリーのリファラル</name>
+            <t indent="0" pn="section-5.3.5.1-1">クエリーのリファラルとは、クエリーを解決するために次にどのサーバーに接続すべきかを、クライアントに通知するプロセスです。クライアントに通知するための構文は、セクション5.5に概説されています。</t>
+          </section>
+        </section>
+        <section anchor="loop-control" numbered="true" removeInRFC="false" toc="include" pn="section-5.3.6">
+          <name slugifiedName="name-loop-control">ループ制御</name>
+          <t indent="0" pn="section-5.3.6-1">どのサーバーが他のどのサーバーをポーリングできるかについて事前の制限はなく、また特定のサーバーが多くのサブメッシュに参加できるため、ポーリング関係における循環を検出できるようにするメカニズムを導入しなければなりません。現在のプロトコルでは、ポーリング関係にホップカウントを含めることで、これを実現しています。ポーリングされるサーバーは、前方情報を生成するたびに、自身の現在のホップカウントをポーリングするサーバーに通知します。このホップカウントは、自身がポーリングするすべてのサーバーのホップカウントの最大値に1を加えたものです。ベースレベルサーバー（他のサーバーをポーリングしないサーバー）のホップカウントは0になります。サーバーが新しいサーバーをポーリングすることを決定したときに、自身のホップカウントが増加する場合は、自身をポーリングする他のすべてのサーバーに、新しいホップカウントを通知しなければなりません。最大ホップカウント（現在のバージョンでは8）は、サーバーがポーリングのループを検出するのに役立ちます。</t>
+          <t indent="0" pn="section-5.3.6-2">ループ検出の2番目の手法は、すべての作業をクライアントで行うことです。クライアントは、どの新しいリファラルがリファラルリストにすでに現れているかを判断し、尋ねるべき新しいサーバーがなくなるまで、単純にリファラルのプロセスを繰り返します。WHOIS++でこれを実現するアルゴリズムは、<xref target="ref-faltstrom-95" format="default" sectionFormat="of" derivedContent="Faltstrom 95"/>で詳しく説明されています。</t>
+        </section>
+      </section>
+    </section>
+    <section anchor="syntax-for-operations-of-the-index-service" numbered="true" removeInRFC="false" toc="include" pn="section-6">
+      <name slugifiedName="name-syntax-for-operations-of-the-index-service">インデックスサービスの操作の構文：</name>
+      <t indent="0" pn="section-6-1">各プロトコル構成要素の構文を以下に示します。さらに、各セクションには、各構成要素について、これらの属性のうちどれが必須でどれが任意選択であるかの一覧が含まれています。すべてのタイムスタンプは、YYYYMMDDHHMMの形式で、GMTでなければなりません。</t>
+      <section anchor="data-changed-syntax" numbered="true" removeInRFC="false" toc="include" pn="section-6.1">
+        <name slugifiedName="name-data-changed-syntax">データ変更の構文</name>
+        <t indent="0" pn="section-6.1-1">データ変更テンプレートは次のようになります。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-6.1-2"><![CDATA[
+# DATA-CHANGED
+ Version-number: // version number of index service software, used to
+                 // insure compatibility. Current value is 1.0
+ Time-of-latest-centroid-change: // time stamp of latest centroid
+                                 // change, GMT
+ Time-of-message-generation: // time when this message was generated,
+                             // GMT
+ Server-handle: // IANA unique identifier for this server
+ Host-Name: // Host name of this server (current name)
+ Host-Port: // Port number of this server (current port)
+ Best-time-to-poll: // For heavily used servers, this will identify
+                    // when the server is likely to be lightly
+                    // loaded so that response to the poll will be
+                    //speedy, GMT
+ Authentication-type: // Type of authentication used by server, or NONE
+ Authentication-data: // data for authentication
+# END // This line must be used to terminate the data changed
+                 // message
+]]></artwork>
+        <t indent="0" pn="section-6.1-3">必須／任意選択の表</t>
+        <artwork name="" type="" align="left" alt="" pn="section-6.1-4"><![CDATA[
+Version-Number  REQUIRED
+Time-of-latest-centroid-change  REQUIRED
+Time-of-message-generation      REQUIRED
+Server-handle   REQUIRED
+Host-Name       REQUIRED
+Host-Port       REQUIRED
+Best-time-to-poll       OPTIONAL
+Authentication-type     OPTIONAL
+Authentication-data     OPTIONAL
+]]></artwork>
+      </section>
+      <section anchor="polling-syntax" numbered="true" removeInRFC="false" toc="include" pn="section-6.2">
+        <name slugifiedName="name-polling-syntax">ポーリングの構文</name>
+        <artwork name="" type="" align="left" alt="" pn="section-6.2-1"><![CDATA[
+# POLL:
+ Version-number: // version number of poller's index software, used to
+                 // insure compatibility
+ Type-of-poll: // type of forward data requested. CENTROID or QUERY
+               // are the only one currently defined
+ Poll-scope: // Selects bounds within which data will be returned.
+             // See note.
+ Start-time: // give me all the centroid changes starting at this
+             // time, GMT
+ End-time: // ending at this time, GMT
+ Template: // a standard whois++ template name, or the keyword ALL,
+           // for a full update.
+ Field:    // used to limit centroid update information to specific
+           // fields, is either a specific field name, a list of field
+           // names, or the keyword ALL
+ Server-handle: // IANA unique identifier for the polling server.
+                // this handle may optionally be cached by the polled
+                // server to announce future changes
+ Host-Name: // Host name of the polling server.
+ Host-Port: // Port number of the polling server.
+ Hierarchy: // This field indicates the relationship which the poller
+              // bears to the pollee. Typical values might include
+              // 'Topology', 'Geographical", or "Administrative"
+ Description: // This field contains the DESCRIBE record of the
+                // polling server
+ Authentication-type: // Type of authentication used by poller, or NONE
+ Authentication-data: // Data for authentication
+# END  // This line must by used to terminate the poll message
+]]></artwork>
+        <t indent="0" pn="section-6.2-2">注：ポーリングタイプCENTROIDの場合、Poll Scopeに許容される値はFULLとRELATIVEです。FULL値のサポートは必須であり、これはセントロイドまたは他の前方情報の完全な一覧を提供します。RELATIVEは、これらが、ポーリングするサーバーへの前回のレポート以降の、セントロイドの相対的な変更であることを示します。</t>
+        <t indent="0" pn="section-6.2-3">ポーリングタイプQUERYの場合、Poll Scopeに許容される値は、すべてのレコードを返すことを示す空白行、またはクエリーを満たすレコードのみを返すことを示す有効なWHOIS++クエリーです。注意：セキュリティー上の考慮から、空白行のPoll Scopeに対して成功のレスポンスを返すには、追加の認証が必要になる場合があります。この値は、サーバーの複製のために含まれています。</t>
+        <t indent="0" pn="section-6.2-4">ポーリングするサーバーは、ポーリングされるサーバーが収集したものとは異なる種類の情報にインデックスを付けることを望む場合があります。POLLED-FORコマンドは、ポーリングされるサーバーがどのサーバーに接続したかを示します。</t>
+        <t indent="0" pn="section-6.2-5">必須／任意選択の表</t>
+        <artwork name="" type="" align="left" alt="" pn="section-6.2-6"><![CDATA[
+Version-Number  REQUIRED, value is 1.0
+Type-Of-Poll    REQUIRED, values CENTROID and QUERY are required
+Poll-scope      REQUIRED  If Type-of-poll is CENTROID, FULL is required,
+                          RELATIVE is optional
+                          If Type-of-poll is QUERY, Blank line is
+                          required, and WHOIS++-type queries are
+                          required
+Start-time      OPTIONAL
+End-Time        OPTIONAL
+Template        REQUIRED
+Field           REQUIRED
+Server-handle   REQUIRED
+Host-Name       REQUIRED
+Host-Port       REQUIRED
+Hierarchy       OPTIONAL
+Description     OPTIONAL
+Authentication-Type:    OPTIONAL
+Authentication-data:    OPTIONAL
+]]></artwork>
+        <t indent="0" pn="section-6.2-7">POLLコマンドの例：</t>
+        <artwork name="" type="" align="left" alt="" pn="section-6.2-8"><![CDATA[
+# POLL:
+ Version-number: 1.0
+ Type-of-poll: CENTROID
+ Poll-scope: FULL
+ Start-time: 199501281030+0100
+ Template: ALL
+ Field: ALL
+ Server-handle: BUNYIP01
+ Host-Name: services.bunyip.com
+ Host-Port: 7070
+ Hierarchy: Geographical
+ # END
+]]></artwork>
+      </section>
+      <section anchor="centroid-change-report" numbered="true" removeInRFC="false" toc="include" pn="section-6.3">
+        <name slugifiedName="name-centroid-change-report">セントロイド変更レポート</name>
+        <t indent="0" pn="section-6.3-1">セントロイド変更レポートには、入れ子になった、複数回出現するブロックが含まれるため、*この文書では*、複数回出現する各ブロックを波括弧「{」、「}」で囲みます。これらの波括弧は構文の一部ではなく、識別のみを目的としています。</t>
+        <t indent="0" pn="section-6.3-2">Data:項目の構文は、1行に1単語の単語のリスト、または次のキーワードのいずれかです。</t>
+        <t indent="2" pn="section-6.3-3">ANY</t>
+        <t indent="0" pn="section-6.3-4">Data:リストの唯一の項目としてのキーワードANYは、このフィールドのどの値も、インデックスを付けるサーバーがヒットとして扱うべきであることを意味します。</t>
+        <t indent="0" pn="section-6.3-5">フィールドAny-field:については、以下の構文の説明の本体で示せるよりも多くの説明が必要です。このフィールドは、TrueまたはFalseの2つの値をとることができます。値がTrueの場合、ポーリング先は、このテンプレートに、ポーリングするサーバーにエクスポートしていないものの、ヒットとして扱うことを望むフィールドがあることを示しています。したがって、ポーリングするサーバーは、このテンプレートのこのリストにないフィールドをリクエストする検索語を含むクエリーを受け取ると、その検索語を「ヒット」として扱います。値がFalseの場合、ポーリング先は、このテンプレートに、ヒットとして扱うべき他のフィールドがないことを示しています。WHOIS++クエリー構文の基本モデルでは、各検索語の結果を「and」で結合することが要求されるため、このフィールドは必須です。このフィールドにより、ポーリングされるサーバーは、機密性のないフィールドのデータのみをエクスポートしながら、機密性の高い検索語を含むクエリーのリファラルも受け取ることができます。</t>
+        <t indent="0" pn="section-6.3-6">重要：インデックスプロトコルのこのバージョンでは、セントロイドに列挙されるデータはISO-8859-1文字セットでなければなりません。他の文字セットの使用は、プロトコル違反です。ベースレベルサーバーも、ISO-8859-1を使用するように規定されていることに注意してください[Deutsch, et al, 1995]。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-6.3-7"><![CDATA[
+# CENTROID-CHANGES
+ Version-number: // version number of pollee's index software, used to
+                 // insure compatibility
+ Start-time: // change list starting time, GMT
+ End-time: // change list ending time, GMT
+ Server-handle: // IANA unique identifier of the responding server
+ Case-sensitive: // states whether data is case sensitive or case
+                 // insensitive. values are TRUE or FALSE
+ Authentication-type: // Type of authentication used by pollee, or NONE
+ Authentication-data: // Data for authentication
+ Compression-type: // Type of compression used on the data, or NONE
+ Size-of-compressed-data: // size of compressed data if compression
+                          // is used
+ Operation: // One of 3 keywords: ADD, DELETE, FULL
+            // ADD - add these entries to the centroid for this server
+            // DELETE - delete these entries from the centroid of this
+            // server
+            // FULL - the full centroid as of end-time follows
+{ // The multiply occurring template block starts here
+# BEGIN TEMPLATE
+ Template: // a standard whois++ template name
+ Any-field: // TRUE or FALSE. See beginning of 6.3 for explanation.
+ { // the template contains multiple field blocks
+# BEGIN FIELD
+ Field: // a field name within that template
+ Data: // Either the keyword *ANY*, or
+       // the word list itself, one per line, cr/lf terminated,
+       // each line starting with a dash character ('-').
+# END FIELD
+  } // the field ends with END FIELD
+# END TEMPLATE
+} // the template block ends with END TEMPLATE
+# END CENTROID-CHANGES // This line must be used to terminate the
+                         // centroid change report
+]]></artwork>
+        <t indent="0" pn="section-6.3-8">各テンプレートについて、すべてのフィールドを列挙しなければなりません。そうしないと、クエリーが正しく紹介されません。</t>
+        <t indent="0" pn="section-6.3-9">必須／任意選択の表</t>
+        <artwork name="" type="" align="left" alt="" pn="section-6.3-10"><![CDATA[
+Version-number  REQUIRED, value is 1.0
+Start-time      REQUIRED (even if the centroid type is FULL)
+End-time        REQUIRED (even if the centroid type is FULL)
+Server-handle   REQUIRED
+Case-Sensitive  OPTIONAL
+Authentication-Type     OPTIONAL
+Authentication-Data     OPTIONAL
+Compression-type        OPTIONAL
+Size-of-compressed-data OPTIONAL (even if compression is used)
+Operation     OPTIONAL, if used, upport for all three values is required
+Tokenization-type       OPTIONAL
+#BEGIN TEMPLATE REQUIRED
+Template        REQUIRED
+Any-field       REQUIRED
+#BEGIN FIELD    REQUIRED
+Field           REQUIRED
+Data            REQUIRED
+#END FIELD      REQUIRED
+#END TEMPLATE   REQUIRED
+#END CENTROID-CHANGES REQUIRED
+]]></artwork>
+        <t indent="0" pn="section-6.3-11">例：</t>
+        <artwork name="" type="" align="left" alt="" pn="section-6.3-12"><![CDATA[
+# CENTROID-CHANGES
+ Version-number: 1.0
+ Start-time: 197001010000
+ End-time: 199503012336
+ Server-handle: BUNYIP01
+# BEGIN TEMPLATE
+ Template: USER
+ Any-field: TRUE
+# BEGIN FIELD
+ Field: Name
+ Data: Patrik
+-Faltstrom
+-Malin
+-Linnerborg
+#END FIELD
+#BEGIN FIELD
+ Field: Email
+ Data: paf@bunyip.com
+-malin.linnerborg@paf.se
+# END FIELD
+# END TEMPLATE
+# END CENTROID-CHANGES
+]]></artwork>
+      </section>
+      <section anchor="query-and-pollees-responses" numbered="true" removeInRFC="false" toc="include" pn="section-6.4">
+        <name slugifiedName="name-query-and-pollees-responses">QUERYとPOLLEESのレスポンス</name>
+        <t indent="0" pn="section-6.4-1">QUERYコマンドに対するレスポンスは、WHOIS++形式で行います。</t>
+      </section>
+      <section anchor="query-referral-2" numbered="true" removeInRFC="false" toc="include" pn="section-6.5">
+        <name slugifiedName="name-query-referral-2">クエリーのリファラル</name>
+        <t indent="0" pn="section-6.5-1">クエリーに対するレスポンスの本体にリファラルが含まれる場合、各リファラルは、以下に示すように、個別のSERVER-TO-ASKブロックに列挙されます。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-6.5-2"><![CDATA[
+# SERVER-TO-ASK
+ Version-number: // version number of index software, used to insure
+                 // compatibility
+ Body-of-Query: // the original query goes here
+ Server-Handle: // WHOIS++ handle of the referred server
+ Host-Name: // DNS name or IP address of the referred server
+ Port-Number: // Port number to which to connect, if different from the
+                // WHOIS++ port number
+# END
+]]></artwork>
+        <t indent="0" pn="section-6.5-3">必須／任意選択の表</t>
+        <artwork name="" type="" align="left" alt="" pn="section-6.5-4"><![CDATA[
+Version-number REQUIRED, value should be 1.0
+Body-of-query OPTIONAL
+Server-Handle REQUIRED
+Host-Name REQUIRED
+Port-Number OPTIONAL, must be used if different from port 63
+]]></artwork>
+        <t indent="0" pn="section-6.5-5">例：</t>
+        <artwork name="" type="" align="left" alt="" pn="section-6.5-6"><![CDATA[
+# SERVER-TO-ASK
+ Version-Number: 1.0
+ Server-Handle: SUNETSE01
+ Host-Name: sunic.sunet.se
+ Port-Number: 63
+# END
+]]></artwork>
+      </section>
+    </section>
+    <section anchor="reply-codes" numbered="true" removeInRFC="false" toc="include" pn="section-7">
+      <name slugifiedName="name-reply-codes">応答コード</name>
+      <t indent="0" pn="section-7-1">基本的なWHOIS++のクライアント／サーバーのやり取りのために<xref target="ref-deutsch-95" format="default" sectionFormat="of" derivedContent="Deutsch 95"/>に列挙されている応答コードに加えて、このプロトコルのバージョン1.0では、次の応答コードを使用します。</t>
+      <table align="center" pn="section-7-2">
+        <tbody>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">113 Requested method not available</td>
+            <td align="left" colspan="1" rowspan="1">リクエストされた圧縮方法を提供できません。接続先のサーバーは、リクエストされたデータを別の形式で送信します。</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">227 Update request acknowledged</td>
+            <td align="left" colspan="1" rowspan="1">DATA-CHANGEDの送信が受け入れられ、さらなる処置のためにログに記録されました。</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">503 Required attribute missing</td>
+            <td align="left" colspan="1" rowspan="1">やり取りにおいてREQUIREDの属性が欠けています。</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">504 Desired server unreachable</td>
+            <td align="left" colspan="1" rowspan="1">望みのサーバーに到達できません。</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">505 Desired server unavailable</td>
+            <td align="left" colspan="1" rowspan="1">望みのサーバーがリクエストに応答しませんが、ホストには依然として到達できます。</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+  </middle>
+  <back>
+    <references anchor="references" pn="section-8">
+      <name slugifiedName="name-references">参考文献</name>
+      <reference anchor="ref-deutsch-95" quoteTitle="true" derivedAnchor="Deutsch 95">
+        <front>
+          <title>Architecture of the WHOIS++ service</title>
+          <author initials="" surname="Deutsch, et al."/>
+          <date year="1995" month="August"/>
+        </front>
+        <seriesInfo name="RFC" value="1835"/>
+      </reference>
+      <reference anchor="ref-faltstrom-95" quoteTitle="true" derivedAnchor="Faltstrom 95">
+        <front>
+          <title>How to Interact with a WHOIS++ Mesh</title>
+          <author initials="" surname="Faltstrom, P., et al."/>
+          <date year="1996" month="February"/>
+        </front>
+        <seriesInfo name="RFC" value="1914"/>
+      </reference>
+    </references>
+    <section anchor="security-considerations" numbered="true" removeInRFC="false" toc="include" pn="section-9">
+      <name slugifiedName="name-security-considerations">セキュリティーに関する考慮事項</name>
+      <t indent="0" pn="section-9-1">このメモではセキュリティーの問題については議論しません。</t>
+    </section>
+    <section anchor="authors-addresses" numbered="true" removeInRFC="false" toc="include" pn="section-10">
+      <name slugifiedName="name-authors-addresses">著者の連絡先</name>
+      <author fullname="Chris Weider" initials="C." surname="Weider">
+        <organization showOnFrontPage="true">Bunyip Information Systems, Inc.</organization>
+        <address>
+          <postal>
+            <street>310 St. Catherine St. West</street>
+            <city>Montreal</city>
+            <region>PQ</region>
+            <code>H2X 2A1</code>
+            <country>CANADA</country>
+          </postal>
+          <phone>+1-514-875-8611</phone>
+          <facsimile>+1-514-875-6134</facsimile>
+          <email>clw@bunyip.com</email>
+        </address>
+      </author>
+      <author fullname="Jim Fullton" initials="J." surname="Fullton">
+        <organization showOnFrontPage="true">MCNC Center for Communications</organization>
+        <address>
+          <postal>
+            <street>Post Office Box 12889</street>
+            <street>3021 Cornwallis Road</street>
+            <street>Research Triangle Park</street>
+            <region>North Carolina</region>
+            <code>27709-2889</code>
+          </postal>
+          <phone>410-795-5422</phone>
+          <facsimile>410-795-5422</facsimile>
+          <email>fullton@cnidr.org</email>
+        </address>
+      </author>
+      <author fullname="Simon Spero" initials="S." surname="Spero">
+        <organization showOnFrontPage="true"></organization>
+        <address>
+          <email>ses@eit.com</email>
+        </address>
+      </author>
+    </section>
+  </back>
+</rfc>

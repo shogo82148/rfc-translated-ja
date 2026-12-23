@@ -1,0 +1,306 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" number="1701" symRefs="true" tocDepth="3" tocInclude="false" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc1701" rel="alternate"/>
+  <front>
+    <title>Generic Routing Encapsulation (GRE)</title>
+    <seriesInfo name="RFC" value="1701" stream="IETF"/>
+    <author fullname="S. Hanks" initials="S." surname="Hanks">
+      <organization showOnFrontPage="true">NetSmiths, Ltd.</organization>
+      <address/>
+    </author>
+    <author fullname="T. Li" initials="T." surname="Li">
+      <organization showOnFrontPage="true">cisco Systems</organization>
+      <address/>
+    </author>
+    <author fullname="D. Farinacci" initials="D." surname="Farinacci">
+      <organization showOnFrontPage="true">cisco Systems</organization>
+      <address/>
+    </author>
+    <author fullname="P. Traina" initials="P." surname="Traina">
+      <organization showOnFrontPage="true">cisco Systems</organization>
+      <address/>
+    </author>
+    <date year="1994" month="October"/>
+    <abstract pn="section-abstract">
+      <t indent="0" pn="section-abstract-1">This document specifies a protocol for performing encapsulation of an arbitrary network layer protocol over another arbitrary network layer protocol.</t>
+    </abstract>
+    <boilerplate>
+      <section anchor="status-of-memo" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.1">
+        <name slugifiedName="name-status-of-this-memo">Status of this Memo</name>
+        <t indent="0" pn="section-boilerplate.1-1">This memo provides information for the Internet community. This memo does not specify an Internet standard of any kind. Distribution of this memo is unlimited.</t>
+      </section>
+    </boilerplate>
+  </front>
+  <middle>
+    <section anchor="introduction" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-1">
+      <name slugifiedName="name-introduction">Introduction</name>
+      <t indent="0" pn="section-unnumbered-1-1">A number of different proposals <xref target="ref-rfc-1234" format="default" sectionFormat="of" derivedContent="RFC 1234"/>, <xref target="ref-rfc-1226" format="default" sectionFormat="of" derivedContent="RFC 1226"/> currently exist for the encapsulation of one protocol over another protocol. Other types of encapsulations <xref target="ref-rfc-1241" format="default" sectionFormat="of" derivedContent="RFC 1241"/>, <xref target="ref-sdrp" format="default" sectionFormat="of" derivedContent="SDRP"/>, <xref target="ref-rfc-1479" format="default" sectionFormat="of" derivedContent="RFC 1479"/> have been proposed for transporting IP over IP for policy purposes. This memo describes a protocol which is very similar to, but is more general than, the above proposals. In attempting to be more general, many protocol specific nuances have been ignored. The result is that this proposal is may be less suitable for a situation where a specific "X over Y" encapsulation has been described. It is the attempt of this protocol to provide a simple, general purpose mechanism which is reduces the problem of encapsulation from its current O(n^2) problem to a more manageable state. This proposal also attempts to provide a lightweight encapsulation for use in policy based routing. This memo explicitly does not address the issue of when a packet should be encapsulated. This memo acknowledges, but does not address problems with mutual encapsulation <xref target="ref-rfc-1326" format="default" sectionFormat="of" derivedContent="RFC 1326"/>.</t>
+      <t indent="0" pn="section-unnumbered-1-2">In the most general case, a system has a packet that needs to be encapsulated and routed. We will call this the payload packet. The payload is first encapsulated in a GRE packet, which possibly also includes a route. The resulting GRE packet can then be encapsulated in some other protocol and then forwarded. We will call this outer protocol the delivery protocol. The algorithms for processing this packet are discussed later.</t>
+    </section>
+    <section anchor="overall-packet" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-2">
+      <name slugifiedName="name-overall-packet">Overall packet</name>
+      <t indent="0" pn="section-unnumbered-2-1">The entire encapsulated packet would then have the form:</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-2-2"><![CDATA[
+           ---------------------------------
+           |                               |
+           |       Delivery Header         |
+           |                               |
+           ---------------------------------
+           |                               |
+           |       GRE Header              |
+           |                               |
+           ---------------------------------
+           |                               |
+           |       Payload packet          |
+           |                               |
+           ---------------------------------
+]]></artwork>
+    </section>
+    <section anchor="packet-header" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-3">
+      <name slugifiedName="name-packet-header">Packet header</name>
+      <t indent="0" pn="section-unnumbered-3-1">The GRE packet header has the form:</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-3-2"><![CDATA[
+ 0                   1                   2                   3
+ 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|C|R|K|S|s|Recur|  Flags  | Ver |         Protocol Type         |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|      Checksum (optional)      |       Offset (optional)       |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|                         Key (optional)                        |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|                    Sequence Number (optional)                 |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|                         Routing (optional)
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+]]></artwork>
+      <dl newline="true" spacing="normal" indent="3" pn="section-unnumbered-3-3">
+        <dt pn="section-unnumbered-3-3.1">Flags and version (2 octets)</dt>
+        <dd pn="section-unnumbered-3-3.2">The GRE flags are encoded in the first two octets. Bit 0 is the most significant bit, bit 15 is the least significant bit. Bits 13 through 15 are reserved for the Version field. Bits 5 through 12 are reserved for future use and MUST be transmitted as zero.</dd>
+        <dt pn="section-unnumbered-3-3.3">Checksum Present (bit 0)</dt>
+        <dd pn="section-unnumbered-3-3.4">
+          <t indent="0" pn="section-unnumbered-3-3.4.1">If the Checksum Present bit is set to 1, then the Checksum field is present and contains valid information.</t>
+          <t indent="0" pn="section-unnumbered-3-3.4.2">If either the Checksum Present bit or the Routing Present bit are set, BOTH the Checksum and Offset fields are present in the GRE packet.</t>
+        </dd>
+        <dt pn="section-unnumbered-3-3.5">Routing Present (bit 1)</dt>
+        <dd pn="section-unnumbered-3-3.6">
+          <t indent="0" pn="section-unnumbered-3-3.6.1">If the Routing Present bit is set to 1, then it indicates that the Offset and Routing fields are present and contain valid information.</t>
+          <t indent="0" pn="section-unnumbered-3-3.6.2">If either the Checksum Present bit or the Routing Present bit are set, BOTH the Checksum and Offset fields are present in the GRE packet.</t>
+        </dd>
+        <dt pn="section-unnumbered-3-3.7">Key Present (bit 2)</dt>
+        <dd pn="section-unnumbered-3-3.8">If the Key Present bit is set to 1, then it indicates that the Key field is present in the GRE header. Otherwise, the Key field is not present in the GRE header.</dd>
+        <dt pn="section-unnumbered-3-3.9">Sequence Number Present (bit 3)</dt>
+        <dd pn="section-unnumbered-3-3.10">If the Sequence Number Present bit is set to 1, then it indicates that the Sequence Number field is present. Otherwise, the Sequence Number field is not present in the GRE header.</dd>
+        <dt pn="section-unnumbered-3-3.11">Strict Source Route (bit 4)</dt>
+        <dd pn="section-unnumbered-3-3.12">The meaning of the Strict Source route bit is defined in other documents. It is recommended that this bit only be set to 1 if all of the the Routing Information consists of Strict Source Routes.</dd>
+        <dt pn="section-unnumbered-3-3.13">Recursion Control (bits 5-7)</dt>
+        <dd pn="section-unnumbered-3-3.14">Recursion control contains a three bit unsigned integer which contains the number of additional encapsulations which are permissible. This SHOULD default to zero.</dd>
+        <dt pn="section-unnumbered-3-3.15">Version Number (bits 13-15)</dt>
+        <dd pn="section-unnumbered-3-3.16">The Version Number field MUST contain the value 0. Other values are outside of the scope of this document.</dd>
+        <dt pn="section-unnumbered-3-3.17">Protocol Type (2 octets)</dt>
+        <dd pn="section-unnumbered-3-3.18">The Protocol Type field contains the protocol type of the payload packet. In general, the value will be the Ethernet protocol type field for the packet. Currently defined protocol types are listed below. Additional values may be defined in other documents.</dd>
+        <dt pn="section-unnumbered-3-3.19">Offset (2 octets)</dt>
+        <dd pn="section-unnumbered-3-3.20">The offset field indicates the octet offset from the start of the Routing field to the first octet of the active Source Route Entry to be examined. This field is present if the Routing Present or the Checksum Present bit is set to 1, and contains valid information only if the Routing Present bit is set to 1.</dd>
+        <dt pn="section-unnumbered-3-3.21">Checksum (2 octets)</dt>
+        <dd pn="section-unnumbered-3-3.22">The Checksum field contains the IP (one's complement) checksum of the GRE header and the payload packet. This field is present if the Routing Present or the Checksum Present bit is set to 1, and contains valid information only if the Checksum Present bit is set to 1.</dd>
+        <dt pn="section-unnumbered-3-3.23">Key (4 octets)</dt>
+        <dd pn="section-unnumbered-3-3.24">The Key field contains a four octet number which was inserted by the encapsulator. It may be used by the receiver to authenticate the source of the packet. The techniques for determining authenticity are outside of the scope of this document. The Key field is only present if the Key Present field is set to 1.</dd>
+        <dt pn="section-unnumbered-3-3.25">Sequence Number (4 octets)</dt>
+        <dd pn="section-unnumbered-3-3.26">The Sequence Number field contains an unsigned 32 bit integer which is inserted by the encapsulator. It may be used by the receiver to establish the order in which packets have been transmitted from the encapsulator to the receiver. The exact algorithms for the generation of the Sequence Number and the semantics of their reception is outside of the scope of this document.</dd>
+        <dt pn="section-unnumbered-3-3.27">Routing (variable)</dt>
+        <dd pn="section-unnumbered-3-3.28">
+          <t indent="0" pn="section-unnumbered-3-3.28.1">The Routing field is optional and is present only if the Routing Present bit is set to 1.</t>
+          <t indent="0" pn="section-unnumbered-3-3.28.2">The Routing field is a list of Source Route Entries (SREs). Each SRE has the form:</t>
+        </dd>
+      </dl>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-3-4"><![CDATA[
+ 0                   1                   2                   3
+ 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|       Address Family          |  SRE Offset   |  SRE Length   |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|                        Routing Information ...
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-3-5">The routing field is terminated with a "NULL" SRE containing an address family of type 0x0000 and a length of 0.</t>
+      <dl newline="true" spacing="normal" indent="3" pn="section-unnumbered-3-6">
+        <dt pn="section-unnumbered-3-6.1">Address Family (2 octets)</dt>
+        <dd pn="section-unnumbered-3-6.2">The Address Family field contains a two octet value which indicates the syntax and semantics of the Routing Information field. The values for this field and the corresponding syntax and semantics for Routing Information are defined in other documents.</dd>
+        <dt pn="section-unnumbered-3-6.3">SRE Offset (1 octet)</dt>
+        <dd pn="section-unnumbered-3-6.4">The SRE Offset field indicates the octet offset from the start of the Routing Information field to the first octet of the active entry in Source Route Entry to be examined.</dd>
+        <dt pn="section-unnumbered-3-6.5">SRE Length (1 octet)</dt>
+        <dd pn="section-unnumbered-3-6.6">The SRE Length field contains the number of octets in the SRE. If the SRE Length is 0, this indicates this is the last SRE in the Routing field.</dd>
+        <dt pn="section-unnumbered-3-6.7">Routing Information (variable)</dt>
+        <dd pn="section-unnumbered-3-6.8">The Routing Information field contains data which may be used in routing this packet. The exact semantics of this field is defined in other documents.</dd>
+      </dl>
+    </section>
+    <section anchor="forwarding-of-gre-packets" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-4">
+      <name slugifiedName="name-forwarding-of-gre-packets">Forwarding of GRE packets</name>
+      <t indent="0" pn="section-unnumbered-4-1">Normally, a system which is forwarding delivery layer packets will not differentiate GRE packets from other packets in any way. However, a GRE packet may be received by a system. In this case, the system should use some delivery-specific means to determine that this is a GRE packet. Once this is determined, the Key, Sequence Number and Checksum fields if they contain valid information as indicated by the corresponding flags may be checked. If the Routing Present bit is set to 1, then the Address Family field should be checked to determine the semantics and use of the SRE Length, SRE Offset and Routing Information fields. The exact semantics for processing a SRE for each Address Family is defined in other documents.</t>
+      <t indent="0" pn="section-unnumbered-4-2">Once all SREs have been processed, then the source route is complete, the GRE header should be removed, the payload's TTL MUST be decremented (if one exists) and the payload packet should be forwarded as a normal packet. The exact forwarding method depends on the Protocol Type field.</t>
+    </section>
+    <section anchor="current-list-of-protocol-types" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-5">
+      <name slugifiedName="name-current-list-of-protocol-types">Current List of Protocol Types</name>
+      <t indent="0" pn="section-unnumbered-5-1">The following are currently assigned protocol types for GRE. Future protocol types must be taken from DIX ethernet encoding. For historical reasons, a number of other values have been used for some protocols. The following table of values MUST be used to identify the following protocols:</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-5-2"><![CDATA[
+Protocol Family                     PTYPE
+---------------                     -----
+Reserved                            0000
+SNA                                 0004
+OSI network layer                   00FE
+PUP                                 0200
+XNS                                 0600
+IP                                  0800
+Chaos                               0804
+RFC 826 ARP                         0806
+Frame Relay ARP                     0808
+VINES                               0BAD
+VINES Echo                          0BAE
+VINES Loopback                      0BAF
+DECnet (Phase IV)                   6003
+Transparent Ethernet Bridging       6558
+Raw Frame Relay                     6559
+Apollo Domain                       8019
+Ethertalk (Appletalk)               809B
+Novell IPX                          8137
+RFC 1144 TCP/IP compression         876B
+IP Autonomous Systems               876C
+Secure Data                         876D
+Reserved                            FFFF
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-5-3">See the IANA list of Ether Types for the complete list of these values.</t>
+      <t indent="0" pn="section-unnumbered-5-4">URL = <eref target="ftp://ftp.isi.edu/in-notes/iana/assignments/ethernet-numbers" brackets="none"/>.</t>
+    </section>
+  </middle>
+  <back>
+    <references anchor="references" pn="section-unnumbered-6">
+      <name slugifiedName="name-references">References</name>
+      <reference anchor="ref-rfc-1479" quoteTitle="true" derivedAnchor="RFC 1479">
+        <front>
+          <title>Inter-Domain Policy Routing Protocol Specification: Version 1</title>
+          <author fullname="M. Steenstrup" initials="M." surname="Steenstrup"/>
+          <date year="1993" month="July"/>
+        </front>
+        <seriesInfo name="RFC" value="1479"/>
+        <refcontent>BBN Systems and Technologies</refcontent>
+      </reference>
+      <reference anchor="ref-rfc-1226" quoteTitle="true" derivedAnchor="RFC 1226">
+        <front>
+          <title>Internet Protocol Encapsulation of AX.25 Frames</title>
+          <author fullname="B. Kantor" initials="B." surname="Kantor"/>
+          <date year="1991" month="May"/>
+        </front>
+        <seriesInfo name="RFC" value="1226"/>
+        <refcontent>University of California, San Diego</refcontent>
+      </reference>
+      <reference anchor="ref-rfc-1234" quoteTitle="true" derivedAnchor="RFC 1234">
+        <front>
+          <title>Tunneling IPX Traffic through IP Networks</title>
+          <author fullname="D. Provan" initials="D." surname="Provan"/>
+          <date year="1991" month="June"/>
+        </front>
+        <seriesInfo name="RFC" value="1234"/>
+        <refcontent>Novell, Inc.</refcontent>
+      </reference>
+      <reference anchor="ref-rfc-1241" quoteTitle="true" derivedAnchor="RFC 1241">
+        <front>
+          <title>Scheme for an Internet Encapsulation Protocol: Version 1</title>
+          <author fullname="R. Woodburn" initials="R." surname="Woodburn"/>
+          <author fullname="D. Mills" initials="D." surname="Mills"/>
+          <date year="1991" month="July"/>
+        </front>
+        <seriesInfo name="RFC" value="1241"/>
+        <refcontent>SAIC, University of Delaware</refcontent>
+      </reference>
+      <reference anchor="ref-rfc-1326" quoteTitle="true" derivedAnchor="RFC 1326">
+        <front>
+          <title>Mutual Encapsulation Considered Dangerous</title>
+          <author fullname="P. Tsuchiya" initials="P." surname="Tsuchiya"/>
+          <date year="1992" month="May"/>
+        </front>
+        <seriesInfo name="RFC" value="1326"/>
+        <refcontent>Bellcore</refcontent>
+      </reference>
+      <reference anchor="ref-sdrp" quoteTitle="true" derivedAnchor="SDRP">
+        <front>
+          <title>Source Demand Routing Protocol Specification (Version 1)</title>
+          <author fullname="D. Estrin" initials="D." surname="Estrin"/>
+          <author fullname="T. Li" initials="T." surname="Li"/>
+          <author fullname="Y. Rekhter" initials="Y." surname="Rekhter"/>
+        </front>
+        <refcontent>Work in Progress</refcontent>
+      </reference>
+      <reference anchor="ref-rfc-1702" quoteTitle="true" derivedAnchor="RFC 1702">
+        <front>
+          <title>Generic Routing Encapsulation over IPv4 networks</title>
+          <author fullname="S. Hanks" initials="S." surname="Hanks"/>
+          <author fullname="T. Li" initials="T." surname="Li"/>
+          <author fullname="D. Farinacci" initials="D." surname="Farinacci"/>
+          <author fullname="P. Traina" initials="P." surname="Traina"/>
+          <date year="1994" month="October"/>
+        </front>
+        <seriesInfo name="RFC" value="1702"/>
+        <refcontent>NetSmiths, Ltd., cisco Systems</refcontent>
+      </reference>
+    </references>
+    <section anchor="security-considerations" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-7">
+      <name slugifiedName="name-security-considerations">Security Considerations</name>
+      <t indent="0" pn="section-unnumbered-7-1">Security issues are not discussed in this memo.</t>
+    </section>
+    <section anchor="acknowledgements" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-8">
+      <name slugifiedName="name-acknowledgements">Acknowledgements</name>
+      <t indent="0" pn="section-unnumbered-8-1">The authors would like to acknowledge Yakov Rekhter (IBM) and Deborah Estrin (USC) for their advice, encouragement and insightful comments.</t>
+    </section>
+    <section anchor="authors-addresses" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-9">
+      <name slugifiedName="name-authors-addresses">Authors' Addresses</name>
+      <author fullname="Stan Hanks" initials="S." surname="Hanks">
+        <organization showOnFrontPage="true">NetSmiths, Ltd.</organization>
+        <address>
+          <postal>
+            <street>2025 Lincoln Highway</street>
+            <city>Edison</city>
+            <region>NJ</region>
+            <code>08817</code>
+          </postal>
+          <email>stan@netsmiths.com</email>
+        </address>
+      </author>
+      <author fullname="Tony Li" initials="T." surname="Li">
+        <organization showOnFrontPage="true">cisco Systems, Inc.</organization>
+        <address>
+          <postal>
+            <street>1525 O'Brien Drive</street>
+            <city>Menlo Park</city>
+            <region>CA</region>
+            <code>94025</code>
+          </postal>
+          <email>tli@cisco.com</email>
+        </address>
+      </author>
+      <author fullname="Dino Farinacci" initials="D." surname="Farinacci">
+        <organization showOnFrontPage="true">cisco Systems, Inc.</organization>
+        <address>
+          <postal>
+            <street>1525 O'Brien Drive</street>
+            <city>Menlo Park</city>
+            <region>CA</region>
+            <code>94025</code>
+          </postal>
+          <email>dino@cisco.com</email>
+        </address>
+      </author>
+      <author fullname="Paul Traina" initials="P." surname="Traina">
+        <organization showOnFrontPage="true">cisco Systems, Inc.</organization>
+        <address>
+          <postal>
+            <street>1525 O'Brien Drive</street>
+            <city>Menlo Park</city>
+            <region>CA</region>
+            <code>94025</code>
+          </postal>
+          <email>pst@cisco.com</email>
+        </address>
+      </author>
+    </section>
+  </back>
+</rfc>

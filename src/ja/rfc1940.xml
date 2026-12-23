@@ -1,0 +1,706 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" number="1940" symRefs="true" tocDepth="3" tocInclude="false" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc1940" rel="alternate"/>
+  <front>
+    <title>ソースデマンドルーティング：パケット形式と転送の仕様（バージョン1）</title>
+    <seriesInfo name="RFC" value="1940" stream="IETF"/>
+    <author fullname="D. Estrin" initials="D." surname="Estrin">
+      <organization showOnFrontPage="true">USC</organization>
+      <address/>
+    </author>
+    <author fullname="T. Li" initials="T." surname="Li">
+      <organization showOnFrontPage="true">cisco Systems</organization>
+      <address/>
+    </author>
+    <author fullname="Y. Rekhter" initials="Y." surname="Rekhter">
+      <organization showOnFrontPage="true">cisco Systems</organization>
+      <address/>
+    </author>
+    <author fullname="K. Varadhan" initials="K." surname="Varadhan">
+      <organization showOnFrontPage="true">USC</organization>
+      <address/>
+    </author>
+    <author fullname="D. Zappala" initials="D." surname="Zappala">
+      <organization showOnFrontPage="true">USC</organization>
+      <address/>
+    </author>
+    <date year="1996" month="May"/>
+    <abstract pn="section-abstract">
+    </abstract>
+    <boilerplate>
+      <section anchor="status-of-memo" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.1">
+        <name slugifiedName="name-status-of-this-memo">このメモのステータス</name>
+        <t indent="0" pn="section-boilerplate.1-1">このメモは、インターネットコミュニティーに情報を提供するものです。いかなる種類のインターネット標準も規定するものではありません。このメモの配布は無制限です。</t>
+      </section>
+    </boilerplate>
+  </front>
+  <middle>
+    <section anchor="overview" numbered="true" removeInRFC="false" toc="include" pn="section-1">
+      <name slugifiedName="name-overview">概要</name>
+      <t indent="0" pn="section-1-1">SDRPの目的は、ドメイン間およびドメイン内の両方の経路について、既存のルーティングプロトコルが提供する経路選択を補完するために、送信元主導の経路選択をサポートすることです。この文書では、このような送信元主導の経路を「SDRP経路」と呼びます。この文書では、SDRPのパケット形式と転送手順について説明します。また、SDRP経路の実現可能性を確認するための手順についても説明します。ここで説明しない他のコンポーネントは、ルーティング情報の配布と経路計算です。プロトコルのこの部分は、当初は手動で設定された経路とともに使用される場合があります。同じパケット形式と処理は、開発中の動的な経路情報の配布方法および計算方法とともに使用できるようになります。</t>
+      <t indent="0" pn="section-1-2">ここで規定するパケット転送プロトコルは、SDRP経路を構築するために必要なルーティング情報の配布と取得について、最小限の前提しか置きません。これらの最小限の前提は、既存のインターネットには十分であると考えられます。SDRPプロトコルの将来のコンポーネントは、この領域と他の領域の能力を、おおむね後方互換性のある方法で拡張します。</t>
+      <t indent="0" pn="section-1-3">このバージョンのパケット転送プロトコルは、すべてのパケットを、SDRPヘッダーに完全なSDRP経路を入れて送信します。将来のバージョンでは、経路のセットアップと、その他の拡張や最適化を扱います。</t>
+    </section>
+    <section anchor="model-of-operations" numbered="true" removeInRFC="false" toc="include" pn="section-2">
+      <name slugifiedName="name-model-of-operations">運用モデル</name>
+      <t indent="0" pn="section-2-1">インターネットは、共通のサブネットワークと、これらのサブネットワークに接続されたボーダールーター（Border Router、BR）によって相互接続された、ルーティングドメインの集まりと見なすことができます。ルーティングドメイン自体は、さらなるサブネットワーク、これらのサブネットワークを相互接続するルーター、およびホストで構成される場合があります。この文書では、ルーティングドメイン内に何らかの種類のルーティングが存在することを前提としますが、このドメイン内ルーティングが調整されていることや、一貫していることさえも前提としません。</t>
+      <t indent="0" pn="section-2-2">この議論の目的上、BRは1つのドメインだけに属します。それぞれ異なるドメインに属しているものの、共通のサブネットワークに接続されているBRの対は、ドメイン間接続を形成します。定義上、複数のドメインを通過するパケットは、これらのドメインのBRを通過しなければなりません。このモデルの目的上、単一の物理ルーターが複数のBRとして動作する場合があることに注意してください。</t>
+      <t indent="0" pn="section-2-3">ドメイン間接続を形成する、各ドメインに1つずつあるBRの対が少なくとも1つ存在する場合、そのドメインの対は隣接していると言います。</t>
+      <t indent="0" pn="section-2-4">各ドメインは、ドメイン識別子（Domain Identifier、DI）と呼ばれる、グローバルに一意な識別子を持ちます。ドメイン内のすべてのBRは、そのドメインに割り当てられたDIを知っている必要があります。DI空間の管理は、この文書の範囲外です。この文書では、自律システム（Autonomous System、AS）番号がDIとして使用されることを前提とします。ドメインパス（または単にパス）は、BGPのASパス<xref target="ref-1" format="default" sectionFormat="of" derivedContent="1"/>, <xref target="ref-2" format="default" sectionFormat="of" derivedContent="2"/>, <xref target="ref-3" format="default" sectionFormat="of" derivedContent="3"/>またはIDRPのRDパス<xref target="ref-4" format="default" sectionFormat="of" derivedContent="4"/>から取られるようなDIのリストを指します。経路とは、ネットワークアドレスとドメインパスの組み合わせを指すものとします。ネットワークアドレスは、<xref target="ref-3" format="default" sectionFormat="of" derivedContent="3"/>で説明されているように、NLRI（Network Layer Reachability Information、ネットワーク層到達可能性情報）によって表されます。</t>
+      <t indent="0" pn="section-2-5">この文書では、ルーティングドメインが自律システムと一致していることを前提とします。したがって、この文書の内容の範囲では、自律システムとルーティングドメインという用語は同じ意味で使用できます。</t>
+      <t indent="0" pn="section-2-6">ドメイン内の送信元ホストにあるアプリケーションは、別のドメインにある宛先ホストと通信します。送信元ホストから宛先ホストへのパス内の中間ルーターは、SDRPを使用してパケットを転送することを決定する場合があります。中間ルーターは、送信元ホストからのIPパケット全体をSDRPパケットにカプセル化することによって、これを行うことができます。このカプセル化を行うルーターを、「カプセル化ルーター」と呼びます。</t>
+      <section anchor="sdrp-routes" numbered="true" removeInRFC="false" toc="include" pn="section-2.1">
+        <name slugifiedName="name-sdrp-routes">SDRP経路</name>
+        <t indent="0" pn="section-2.1-1">SDRP経路のコンポーネントは、DI（AS番号）またはIPアドレスのいずれかです。したがって、SDRP経路は、構文的にはDIとIPアドレスの列として表現される、ドメインとルーターの列として定義されます。したがって、SDRP経路は、ソースルーティングされたホップの集まりです。</t>
+        <t indent="0" pn="section-2.1-2">SDRP経路の各コンポーネントを「ホップ」と呼びます。パケットは、SDRP経路の各コンポーネントをちょうど1回ずつ通過します。SDRP経路のコンポーネントの1つに対応するルーターが、SDRP経路の前のコンポーネントに対応するルーターからパケットを受信すると、そのルーターは、このパケット内のSDRP転送規則に従ってパケットを処理します。このルーターがパケットを転送する先となる、SDRP経路の次のコンポーネントを、このルーターとSDRP経路のコンポーネントに関する「ネクストホップ」と呼びます。</t>
+        <t indent="0" pn="section-2.1-3">SDRPホップは、「厳密な」ソースルーティングされたホップか、「緩やかな」ソースルーティングされたホップのいずれかです。厳密なソースルートホップとは、指定されたネクストホップがDIである場合には、直接隣接するドメインを指し、パケットがドメイン内の経路に直接転送されるホップであり、指定されたネクストホップがIPアドレスである場合には、共通のサブネットワーク上の直接隣接するルーターを指すホップです。その他の種類のソースルートホップは、すべて緩やかなソースルートホップです。</t>
+        <t indent="0" pn="section-2.1-4">現在実行されているホップが厳密なソースルートホップとして処理される場合、その経路は「厳密なソースルート」です。同様に、現在実行されているホップが緩やかなソースルートホップとして処理される場合、その経路は「緩やかなソースルート」です。</t>
+        <t indent="0" pn="section-2.1-5">各BRは、そのBRが属するドメインのドメイン内ルーティングプロトコル（IGP）に参加していることを前提とします。したがって、BRは、ドメイン内ルーティング手順を使用して、自身のドメイン内の他の任意のBRにパケットを転送できます。ドメイン間接続を形成する2つのBR間でのパケットの転送には、ドメイン内ルーティング手順もドメイン間ルーティング手順も必要ありません（ドメイン間接続は、共通のレイヤー2サブネットワークです）。</t>
+        <t indent="0" pn="section-2.1-6">また、すべてのルーターは、自身が属するドメインのドメイン内ルーティングプロトコル（IGP）に参加していることを前提とします。</t>
+        <t indent="0" pn="section-2.1-7">SDRPは、すべてのドメインが共通のネットワーク層プロトコルを持つことを要求しませんが、所与のSDRP経路上のドメイン内のすべてのBRは、共通のネットワーク層をサポートすることが要求されます。この文書では、その共通のネットワーク層プロトコルがIP（<xref target="ref-5" format="default" sectionFormat="of" derivedContent="5"/>）である場合のSDRPの動作を規定します。</t>
+        <t indent="0" pn="section-2.1-8">この文書はすべてのBRがIPをサポートすることを要求しますが、BRが他のネットワーク層プロトコル（たとえば、CLNP、IPX、AppleTalk）も追加でサポートすることを妨げるものではありません。BRが複数のネットワーク層をサポートする場合、このモデルの目的上、BRは、ネットワーク層ごとに1つずつ、複数の転送情報ベース（Forwarding Information Base、FIB）を維持しなければなりません。</t>
+      </section>
+      <section anchor="sdrp-encapsulation" numbered="true" removeInRFC="false" toc="include" pn="section-2.2">
+        <name slugifiedName="name-sdrp-encapsulation">SDRPのカプセル化</name>
+        <t indent="0" pn="section-2.2-1">SDRP経路に沿ったIPパケットの転送は、パケット全体をSDRPパケットにカプセル化することによって実現されます。SDRPパケットは、SDRPヘッダーと、それに続くSDRPデータからなります。SDRPヘッダーは、SDRPパケットを生成したドメインによって構築されたSDRP経路を運びます。SDRPデータは、送信元ドメインがSDRPを介して転送することを決定した元のパケットを運びます。</t>
+        <t indent="0" pn="section-2.2-2">SDRPパケットは、プロトコル番号42のIPパケットのデータ部分として、ドメインを越えて運ばれます。</t>
+        <t indent="0" pn="section-2.2-3">この文書では、SDRPパケットを運ぶパケットのIPヘッダーを、配送IPヘッダー（または単に配送ヘッダー）と呼びます。この文書では、SDRPデータとして運ばれるパケットをペイロードパケットと呼び、ペイロードパケットのIPヘッダーがペイロードヘッダーです。</t>
+        <t indent="0" pn="section-2.2-4">したがって、SDRPパケットは次のように表すことができます。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-2.2-5"><![CDATA[
+                +-------------------+--------------+-------------------
+                | Delivery header   |  SDRP header |  SDRP data
+                |    (IP header)    |              | (Payload packet)
+                +-------------------+--------------+--------------------
+]]></artwork>
+        <t indent="0" pn="section-2.2-6">各SDRP経路には、MTUが関連付けられている場合があります。SDRP経路のMTUは、SDRPパケットを断片化せずに運ぶことができるペイロードパケットの最大長として定義されます。これは、トランスポート層と、トランスポート層より上位のアプリケーションから見えるSDRPのMTUが、実際のリンクMTUから、配送ヘッダーとSDRPヘッダーの長さを引いたものであることを意味します。MTU探索の手順は、<xref target="section-9" format="default" sectionFormat="of" derivedContent="Section 9"/>で規定します。</t>
+      </section>
+      <section anchor="d-fib" numbered="true" removeInRFC="false" toc="include" pn="section-2.3">
+        <name slugifiedName="name-d-fib">D-FIB</name>
+        <t indent="0" pn="section-2.3-1">BRは、BGPまたはIDRPのいずれかに参加していることを前提とします。SDRPに参加するBRは、ドメインへの経路を含むD-FIBで、自身のFIBを補強します。ドメインへの経路は、3つ組&lt;DI, Next-Hop, NLRI&gt;です。ここで、DIは宛先ドメインを表し、Next-HopはネクストホップのBRのIPアドレスを表し、NLRIは宛先ドメイン内の到達可能な宛先の集合を表します。D-FIBは、BGP、IDRP、または設定情報のいずれかから得られた情報に基づいて構築されます。</t>
+        <t indent="0" pn="section-2.3-2">SDRPパケットは、BRによって維持される転送データベース（FIBとD-FIBの両方）を利用して、複数のドメインを越えて転送されます。</t>
+        <t indent="0" pn="section-2.3-3">SDRP経路の運用状態は、受動的（エラー報告）および能動的（経路プローブ）なメカニズムによって監視されます。エラー報告メカニズムは、SDRP経路の発信元に障害の通知を提供します。プローブメカニズムは、SDRP経路の発信元に、経路の実現可能性の確認を提供します。</t>
+      </section>
+    </section>
+    <section anchor="sdrp-packet-format" numbered="true" removeInRFC="false" toc="include" pn="section-3">
+      <name slugifiedName="name-sdrp-packet-format">SDRPパケット形式</name>
+      <t indent="0" pn="section-3-1">SDRPパケットの全長（ヘッダーとデータの合計）は、配送IPヘッダーで運ばれる情報から判断できます。ペイロードパケットの長さは、SDRPパケットの全長と、そのSDRPヘッダーの長さから判断できます。</t>
+      <t indent="0" pn="section-3-2">以下では、SDRPパケットの形式について説明します。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-3-3"><![CDATA[
+       0                   1                   2                   3
+       0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1
+      +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+      | Ver |D|S|P|   |   Hop Count   |SourceProtoType|  Payload Type |
+      +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+      |                   Source Route Identifier                     |
+      +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+      |                         Target Router                         |
+      +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+      |                            Prefix                             |
+      +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+      |  PrefixLength |  Notification |SrcRouteLength |   NextHopPtr  |
+      +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+      |                Source Route ...
+      +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+      |                Payload ....
+      +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+]]></artwork>
+      <dl newline="true" spacing="normal" indent="3" pn="section-3-4">
+        <dt pn="section-3-4.1">Version and Flags（1オクテット）</dt>
+        <dd pn="section-3-4.2">
+          <t indent="0" pn="section-3-4.2.1">SDRPのバージョン番号と制御フラグは、最初のオクテットにコード化されます。ビット0が最上位ビット、ビット7が最下位ビットです。</t>
+          <dl newline="true" spacing="normal" indent="3" pn="section-3-4.2.2">
+            <dt pn="section-3-4.2.2.1">Version（ビット0から2）</dt>
+            <dd pn="section-3-4.2.2.2">
+              <t indent="0" pn="section-3-4.2.2.2.1">最初の3ビットには、プロトコルのバージョン番号を示すVersionフィールドが含まれます。このフィールドの値は1に設定されます。</t>
+            </dd>
+            <dt pn="section-3-4.2.2.3">Flags（ビット3から7）</dt>
+            <dd pn="section-3-4.2.2.4">
+              <dl newline="true" spacing="normal" indent="3" pn="section-3-4.2.2.4.1">
+                <dt pn="section-3-4.2.2.4.1.1">Data packet/Control packet（ビット3）</dt>
+                <dd pn="section-3-4.2.2.4.1.2">
+                  <t indent="0" pn="section-3-4.2.2.4.1.2.1">このビットが1に設定されている場合、パケットはデータを運びます。</t>
+                  <t indent="0" pn="section-3-4.2.2.4.1.2.2">そうでない場合、パケットは制御情報を運びます。</t>
+                </dd>
+                <dt pn="section-3-4.2.2.4.1.3">Loose/Strict Source Route（ビット4）</dt>
+                <dd pn="section-3-4.2.2.4.1.4">
+                  <t indent="0" pn="section-3-4.2.2.4.1.4.1">Loose/Strict Source Routeインジケーターは、転送の決定を行う際に使用されます（<xref target="section-5.2" format="default" sectionFormat="of" derivedContent="Section 5.2"/>を参照）。このビットが1に設定されている場合、ネクストホップが厳密なソースルートホップであることを示します。このビットが0に設定されている場合、ネクストホップが緩やかなソースルートであることを示します。</t>
+                </dd>
+                <dt pn="section-3-4.2.2.4.1.5">Probe Indicator（ビット5）</dt>
+                <dd pn="section-3-4.2.2.4.1.6">
+                  <t indent="0" pn="section-3-4.2.2.4.1.6.1">Probe Indicatorは、経路の発信元が、経路の実現可能性の検証を要求するために使用します（セクション4とセクション7.1を参照）。このビットが1に設定されている場合、発信元が経路をプローブしていることを示します。このビットは、制御パケットでは常に0に設定されるべきです。</t>
+                </dd>
+              </dl>
+            </dd>
+          </dl>
+        </dd>
+        <dt pn="section-3-4.3">Hop Count（1オクテット）</dt>
+        <dd pn="section-3-4.4">
+          <t indent="0" pn="section-3-4.4.1">Hop Countフィールドは、SDRPデータパケットが通過してもよいルーターの最大数を運びます。これは、SDRP転送を使用してパケットを転送するルーターをSDRPデータパケットが通過するときに、1ずつ減らされます。Hop Countフィールドが値0に達したら、ルーターはデータパケットを破棄し、制御パケットを生成するべきです（<xref target="section-5.2.6" format="default" sectionFormat="of" derivedContent="Section 5.2.6"/>を参照）。Hop Countの値が0のパケットを受信したルーターは、データパケットを破棄し、制御パケットを生成するべきです（<xref target="section-5.2.6" format="default" sectionFormat="of" derivedContent="Section 5.2.6"/>を参照）。</t>
+        </dd>
+        <dt pn="section-3-4.5">Source Route Protocol Type（1オクテット）</dt>
+        <dd pn="section-3-4.6">
+          <t indent="0" pn="section-3-4.6.1">Source Route Protocol Typeフィールドは、ソースルートに現れる情報の種類を示します。このフィールドの値1は、ソースルートの内容がこの文書で説明するとおりであることを示し、明示的なソースルート（Explicit Source Route）を示します。このフィールドの値2は、経路セットアップ（Route Setup）を示します。この値の場合のソースルートの構文は、値1の場合と同一ですが、他の文書で定義されている追加のセマンティクスも持ちます。</t>
+        </dd>
+        <dt pn="section-3-4.7">Payload Protocol Type（1オクテット）</dt>
+        <dd pn="section-3-4.8">
+          <t indent="0" pn="section-3-4.8.1">Payload Protocol Typeフィールドは、ペイロードのプロトコルタイプを示します。ペイロードがIPデータグラムである場合、このフィールドには値1が含まれるべきです。</t>
+          <t indent="0" pn="section-3-4.8.2">このPayload Protocol Typeは、IPのプロトコルタイプ<xref target="ref-5" format="default" sectionFormat="of" derivedContent="5"/>, <xref target="ref-7" format="default" sectionFormat="of" derivedContent="7"/>と同じものではないことに注意してください。</t>
+        </dd>
+        <dt pn="section-3-4.9">Source Route Identifier（4オクテット）</dt>
+        <dd pn="section-3-4.10">
+          <t indent="0" pn="section-3-4.10.1">SDRPパケットを生成するBRは、ソースルートの識別子として機能する32ビットの値を、このフィールドに挿入するべきです。この値は、生成元のBRのコンテキスト内でのみ一意である必要があります。</t>
+        </dd>
+        <dt pn="section-3-4.11">Target Router（4オクテット）</dt>
+        <dd pn="section-3-4.12">
+          <t indent="0" pn="section-3-4.12.1">このフィールドは、制御パケットでのみ意味を持ちます。</t>
+          <t indent="0" pn="section-3-4.12.2">Target Routerフィールドには、制御パケットが返される引き金となったSDRPパケットを生成したルーターの、IPアドレスの1つが含まれます。</t>
+        </dd>
+        <dt pn="section-3-4.13">Prefix（4オクテット）</dt>
+        <dd pn="section-3-4.14">
+          <t indent="0" pn="section-3-4.14.1">Prefixフィールドには、IPアドレスプレフィックスが含まれます。Prefix Lengthで指定された数のビットだけが意味を持ちます。Prefixフィールドは、BGPまたはIDRPを使用して緩やかなソースルート内の次のASにルーティングするときに、ルーティングループを防ぐために使用されます（<xref target="section-4" format="default" sectionFormat="of" derivedContent="Section 4"/>を参照）。</t>
+        </dd>
+        <dt pn="section-3-4.15">Prefix Length（1オクテット）</dt>
+        <dd pn="section-3-4.16">
+          <t indent="0" pn="section-3-4.16.1">Prefix Lengthフィールドは、IPアドレスプレフィックスの長さをビット単位で示します。長さ0は、すべてのIPアドレスに一致するプレフィックスを示します。</t>
+        </dd>
+        <dt pn="section-3-4.17">Notification Code（1オクテット）</dt>
+        <dd pn="section-3-4.18">
+          <t indent="0" pn="section-3-4.18.1">このフィールドは、制御パケットでのみ意味を持ちます。データパケットでは、このフィールドは0として送信され、受信時には無視されるべきです。</t>
+          <t indent="0" pn="section-3-4.18.2">この文書では、Notification Codeの値として次のものを定義します。</t>
+          <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-3-4.18.3">
+            <li pn="section-3-4.18.3.1">1 - No Route Available</li>
+            <li pn="section-3-4.18.3.2">2 - Strict Source Route Failed</li>
+            <li pn="section-3-4.18.3.3">3 - Transit Policy Violation</li>
+            <li pn="section-3-4.18.3.4">4 - Hop Count Exceeded</li>
+            <li pn="section-3-4.18.3.5">5 - Probe Completed</li>
+            <li pn="section-3-4.18.3.6">6 - Unimplemented SDRP version</li>
+            <li pn="section-3-4.18.3.7">7 - Unimplemented Source Route Protocol Type</li>
+            <li pn="section-3-4.18.3.8">8 - Setup Request Rejected</li>
+          </ul>
+        </dd>
+        <dt pn="section-3-4.19">Source Route Length（1オクテット）</dt>
+        <dd pn="section-3-4.20">
+          <t indent="0" pn="section-3-4.20.1">Source Route Lengthフィールドは、SDRPヘッダーで運ばれるドメインレベルのソースルートの長さを、32ビットワード単位で示します。</t>
+        </dd>
+        <dt pn="section-3-4.21">Next Hop Pointer（1オクテット）</dt>
+        <dd pn="section-3-4.22">
+          <t indent="0" pn="section-3-4.22.1">Next Hop Pointerフィールドは、パケットが転送されなければならない経路上のネクストホップの、上位バイトのオフセットを示します。このオフセットは、Source Routeフィールドの先頭からの相対値です。したがって、Next Hop Pointerフィールドの値がSource Route Lengthフィールドの値と等しい場合、ソースルート全体が完全に通過されています。他のすべてのソースルートは、完全には通過されていないと言います。</t>
+        </dd>
+        <dt pn="section-3-4.23">Source Route（可変長）</dt>
+        <dd pn="section-3-4.24">
+          <t indent="0" pn="section-3-4.24.1">ソースルートのコンポーネントは、構文的にはIPアドレスです。</t>
+          <t indent="0" pn="section-3-4.24.2">ネットワーク128.0.0.0のIPアドレスは、ドメインであるネクストホップをエンコードするために使用されます。下位の2オクテットには、インターネットの自律システム番号であるDIが含まれます。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-3-4.24.3"><![CDATA[
+       0                   1                   2                   3
+       0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1
+      +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+      |      128      .       0       |             D. I.             |
+      +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+]]></artwork>
+          <t indent="0" pn="section-3-4.24.4">ネットワーク127.0.0.0のIPアドレスは、ソースルートの特性をエンコードするために使用されます。下位の3オクテットは、Source Route Changeフィールドとして使用されます。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-3-4.24.5"><![CDATA[
+       0                   1                   2                   3
+       0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1
+      +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+      |      127      |          Source     Route     Change          |
+      +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+]]></artwork>
+          <dl newline="true" spacing="normal" indent="3" pn="section-3-4.24.6">
+            <dt pn="section-3-4.24.6.1">Source Route Change（3オクテット）</dt>
+            <dd pn="section-3-4.24.6.2">
+              <dl newline="true" spacing="normal" indent="3" pn="section-3-4.24.6.2.1">
+                <dt pn="section-3-4.24.6.2.1.1">Loose/Strict Source Route Change（ビット1）</dt>
+                <dd pn="section-3-4.24.6.2.1.2">
+                  <t indent="0" pn="section-3-4.24.6.2.1.2.1">Loose/Strict Source Route Changeビットは、SDRPヘッダーのLoose/Strict Source Routeビットの新しい値を反映します。SDRPパケットの処理中にSource Route Changeフィールドに遭遇すると、Loose/Strict Source Route Changeビットの値が、SDRPヘッダーのLoose/Strict Source Routeビットにコピーされます。</t>
+                </dd>
+              </dl>
+              <t indent="0" pn="section-3-4.24.6.2.2">Source Route Changeフィールドの残りの部分は0として送信され、受信時には無視されるべきです。</t>
+            </dd>
+          </dl>
+        </dd>
+        <dt pn="section-3-4.25">Payload（可変長）</dt>
+        <dd pn="section-3-4.26">
+          <t indent="0" pn="section-3-4.26.1">Payloadフィールドは、SDRPパケットを構築したドメイン内のエンドシステムが生成したデータグラムを運びます。Payloadフィールドは、SDRPパケットのデータ部分を形成します。制御パケットでは、このフィールドは空である場合もあれば、制御メッセージの引き金となったパケットのペイロードヘッダーを運ぶ場合もあります（5.2.5を参照）。Source RouteとPayloadの間にはパディングがなく、Payloadは任意のオクテット境界から始まる可能性があることに注意してください。</t>
+        </dd>
+      </dl>
+    </section>
+    <section anchor="originating-sdrp-data-packets" numbered="true" removeInRFC="false" toc="include" pn="section-4">
+      <name slugifiedName="name-originating-sdrp-data-packets">SDRPデータパケットの生成</name>
+      <t indent="0" pn="section-4-1">この文書では、SDRPパケットを生成するルーターに、SDRP経路の集合が事前に設定されていることを前提とします。これらの経路を構築するための手順は、この文書の範囲外です。SDRPパケット転送は、当初は、追加のルーティングプロトコルのサポートなしで展開される場合があります。</t>
+      <t indent="0" pn="section-4-2">送信元ホスト上のアプリケーションは、所与の宛先に配送されなければならないパケットを生成します。パケットは、通常のホップバイホップのルーティング情報に従ってインターネットを通過します。送信元ホストと宛先ホストの間のパス内の中間ルーターは、これらのパケットの一部をSDRPを介して転送することを決定する場合があります。</t>
+      <t indent="0" pn="section-4-3">このルーターは、IPデータグラムを受信すると、データグラム内の情報とローカルの基準を使用して、データグラムを特定のSDRP経路に沿って転送するべきかどうかを判断します。基準の各集合には、一致するパケットをルーティングするために使用するべき、1つ以上のSDRP経路の集合が関連付けられています。基準の正確な性質は、ローカルな問題です。この文書がSDRP経路の適用可能性に課す制限は、厳密なソースルートを含むIPデータグラムはSDRP経路に沿って転送されるべきではないこと、SDRPのカプセル化をSDRPパケットに適用するべきでは決してないこと、および、SDRPをドメイン間経路で使用する場合、宛先ドメインもSDRPを実行しなければならないことだけです。</t>
+      <t indent="0" pn="section-4-4">ルーターは、特定のSDRP経路に沿ってデータグラムを転送することを決定した場合、元のデータグラムをSDRPパケットのPayloadフィールドに入れ、選択したSDRP経路に基づいてSDRPヘッダーを構築することによって、SDRPパケットを構築します。Next Hop Pointerは0（SDRPパケットのSource Routeフィールドの最初のエントリー）に設定されます。ペイロードヘッダーのTime To Liveフィールドの値を、SDRPヘッダーのHop Countフィールドにコピーするべきです。</t>
+      <t indent="0" pn="section-4-5">内部ルーティングにループがないと仮定しても、ドメイン間ルーティングの状態によって、または他のSDRPルーターによって、意図した宛先ドメインで終わらないドメインレベルのソースルートが、パケットをルーティングループに導く可能性があります。これが発生しないようにしたい生成元のSDRPルーターは、宛先のドメインを最後のドメインレベルのホップとして含めるべきです。すなわち、宛先ホストがドメインDI3にある場合、SDRP経路を&lt;DI1, DI2&gt;ではなく&lt;DI1, DI2, DI3&gt;と指定するべきです。宛先ドメインのDIを判断する手段は、この文書の範囲外です。</t>
+      <t indent="0" pn="section-4-6">同様に、SDRPを内部ルーティングに使用する場合、ソースルートがIGPルーティングと一致しない可能性があります。この場合、ループを防ぐ1つの手段は、最終ホップルーターのIPアドレスを、ソースルート内の最後のアドレスとして指定することです。カプセル化ルーターは、宛先ホストIP3に到達するためのソースルートを、&lt;IP1, IP2&gt;ではなく&lt;IP1, IP2, IP3&gt;と指定することで、これを行うことができます。</t>
+      <t indent="0" pn="section-4-7">配送ヘッダーの送信元アドレスフィールドには、ルーターのIPアドレスが含まれるべきです。配送ヘッダーのDon't Fragmentフラグの値は、ペイロードヘッダーのDon't Fragmentフラグからコピーされます。配送ヘッダーのType Of Serviceフィールドの値は、ペイロードヘッダーのType Of Serviceフィールドからコピーされます。ペイロードヘッダーにIPセキュリティーオプションが含まれる場合、そのオプションは配送ヘッダーのオプションとして複製されます。ペイロードヘッダー内の他のすべてのIPオプションは、無視しなければなりません。</t>
+      <t indent="0" pn="section-4-8">使用されるSDRP経路がIDRPから学習したものである場合、この経路に対応するTOSが、配送ヘッダーのTOSフィールドにコピーされます。</t>
+      <t indent="0" pn="section-4-9">結果として得られるSDRPパケットは、その後、<xref target="section-5.2.2" format="default" sectionFormat="of" derivedContent="Section 5.2.2"/>で説明するように転送されます。</t>
+      <t indent="0" pn="section-4-10">カプセル化ルーターが、データグラムの長さよりも小さいMTUを持つ特定のSDRP経路に沿ってデータグラムを転送することを決定した場合で、ペイロードヘッダーのDon't Fragmentフラグが1に設定されているときは、ルーターは、<xref target="ref-6" format="default" sectionFormat="of" derivedContent="6"/>に従って、「断片化が必要であるがDFが設定されている」（fragmentation needed and DF set）を意味するコードを持つICMP宛先到達不能メッセージを生成するべきです。ICMPメッセージは、元の送信元ホストに送信しなければなりません。その後、ルーターは元のデータグラムを破棄するべきです。</t>
+      <t indent="0" pn="section-4-11">ルーターが、ICMPメッセージまたは設定情報のいずれかによって、特定のSDRP経路のMTUを学習しており、送信前にSDRPパケットを断片化しなければならないと判断した場合、ルーターはまず、ペイロードパケットから見た実効MTUを計算します。実効MTUが512バイト以上である場合、ルーターは、まず通常のIP断片化を使用してペイロードパケットを断片化するべきです。その後、上で説明したように、各フラグメントについてSDRPパケットが構築されます。そうでない場合、ルーターは、まずSDRPパケットを形成し、その後それを断片化するべきです。</t>
+      <t indent="0" pn="section-4-12">ルーターは、自身のSDRP経路の実現可能性を検証するために、ローカルで生成したSDRPパケットを使用してもかまいません。これを行うために、ルーターは、SDRPパケットのProbe Indicatorフィールドの値を1に設定します。生成元のルーターが「Probe Completed」というNotification Codeを持つSDRP制御パケットを受信した場合（<xref target="section-7.1" format="default" sectionFormat="of" derivedContent="Section 7.1"/>を参照）、それはSDRP経路の実現可能性を示します。「Probe Completed」というNotification Codeを持つSDRP制御パケットが継続的に受信されないことは、関連付けられたSDRP経路が実現可能ではないことの指標として使用されるべきです。</t>
+    </section>
+    <section anchor="processing-sdrp-packets" numbered="true" removeInRFC="false" toc="include" pn="section-5">
+      <name slugifiedName="name-processing-sdrp-packets">SDRPパケットの処理</name>
+      <t indent="0" pn="section-5-1">ルーターに到着したパケットの配送ヘッダーの宛先アドレスフィールドに、そのルーターのIPアドレスの1つが含まれている場合、ルーターがSDRPパケットを受信すると言います。</t>
+      <t indent="0" pn="section-5-2">ルーターは、SDRPパケットを受信すると、SDRPヘッダーからSource Route Protocolフィールドを抽出します。</t>
+      <section anchor="supporting-transit-policies" numbered="true" removeInRFC="false" toc="include" pn="section-5.1">
+        <name slugifiedName="name-supporting-transit-policies">トランジットポリシーのサポート</name>
+        <t indent="0" pn="section-5.1-1">ルーターは、転送するために渡されたパケットが、ルーターが属するドメインに存在する可能性のあるトランジットポリシーのいずれにも違反していないことを、検証できる場合があります。具体的な検証メカニズムはルーターにローカルな問題であり、この文書の範囲外です。</t>
+        <t indent="0" pn="section-5.1-2">検証メカニズムに対する制限は、SDRPヘッダー、ペイロードヘッダー、およびペイロードパケットのトランスポートプロトコルヘッダーの内容だけを考慮に入れることができるということです。</t>
+        <t indent="0" pn="section-5.1-3">SDRPでは、ドメインは、IPヘッダーに存在する情報に基づくフィルターを適用することによって、トランジットポリシーを適用できます。たとえば、ルーターは、最初は、考えられるすべての送信元からのすべてのSDRPトラフィックを慎重にフィルタリングする場合があります。その後、選択された送信元からの特定のSDRPトラフィックがルーターを通過することを許可するフィルターを、類似した種類のトラフィックを通過させるために動的にインストールすることができます。このように、適切なフィルタリング情報をキャッシュすることによって、トランジットドメインはトランジットポリシーを効率的にサポートできます。トランジットポリシーをサポートするための他のメカニズムと実装技法は、この文書によって妨げられるものではありません。</t>
+        <t indent="0" pn="section-5.1-4">ルーターは、SDRPパケットがドメインのトランジットポリシーに違反していることを検出した場合、カプセル化ルーターにSDRP制御パケットを送り返し、違反しているパケットを破棄します。</t>
+        <t indent="0" pn="section-5.1-5">SDRP制御パケットは、トランジットポリシーの対象ではありません。</t>
+        <t indent="0" pn="section-5.1-6">ルーターは、トランジットポリシー違反のためにSDRPパケットを破棄しない場合、<xref target="section-5.2" format="default" sectionFormat="of" derivedContent="Section 5.2"/>で規定するように、そのパケットの転送を試みます。</t>
+      </section>
+      <section anchor="forwarding-sdrp-packets" numbered="true" removeInRFC="false" toc="include" pn="section-5.2">
+        <name slugifiedName="name-forwarding-sdrp-packets">SDRPパケットの転送</name>
+        <t indent="0" pn="section-5.2-1">SDRPパケットを転送するための手順は、次の事項によって決まります。</t>
+        <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-5.2-2">
+          <li pn="section-5.2-2.1" derivedCounter="a)">パケットを転送するために必要なルーティング情報をルーターが持っているかどうか。</li>
+          <li pn="section-5.2-2.2" derivedCounter="b)">SDRP経路が完全に通過されているかどうか。</li>
+          <li pn="section-5.2-2.3" derivedCounter="c)">SDRP経路が厳密なものか緩やかなものか。</li>
+          <li pn="section-5.2-2.4" derivedCounter="d)">パケットがデータパケットか制御パケットか。</li>
+        </ol>
+        <t indent="0" pn="section-5.2-3">SDRPパケット（データまたは制御のいずれか）を転送するとき、ルーターは配送ヘッダーの次のフィールドを変更するべきではありません。</t>
+        <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-5.2-4">
+          <li pn="section-5.2-4.1" derivedCounter="a)">Source Address</li>
+          <li pn="section-5.2-4.2" derivedCounter="b)">Don't Fragmentフラグ</li>
+        </ol>
+        <t indent="0" pn="section-5.2-5">パケットのSource Route Protocol Typeが経路セットアップを示しており、ルーターがセットアップをサポートしていない、またはサポートできない場合、ルーターは、Setup Request RejectedというNotification Codeを持つ制御パケットをカプセル化ルーターに送信してもかまいません。その後、ルーターは、Source Route Protocol Typeが明示的なソースルートになり、Probe Indicatorビットが0になるようにデータパケットを変更し、以下で説明するようにパケットを転送してもかまいません。ルーターは、失敗したセットアップ要求の通知を、定期的にのみ送信してもかまいません。あるいは、ルーターは、経路セットアップパケットを黙ってドロップしてもかまいません。</t>
+        <section anchor="forwarding-algorithm-pseudo-code" numbered="true" removeInRFC="false" toc="include" pn="section-5.2.1">
+          <name slugifiedName="name-forwarding-algorithm-pseudo-code">転送アルゴリズムの疑似コード</name>
+          <t indent="0" pn="section-5.2.1-1">次の疑似コードは、SDRP転送アルゴリズムの概要を示します。詳細については、以下の本文を参照してください。</t>
+          <t indent="0" pn="section-5.2.1-2">LOCAL_DIをローカルシステムのドメインのDI、NEXT_HOPを、ソースルートが完全には通過されていない場合のソースルート内のネクストホップ、NEXT_DIを、NEXT_HOPがネットワーク128.0.0.0のものである場合のNEXT_HOPのDI部分、NEXT_ROUTERを、SDRPを使用してパケットを転送する場合の次のルーターのIPアドレスとします。ローカルドメインが、NEXT_DIをDIとして持つドメインに隣接している場合、NEXT_DIは隣接していると言います。また、NEXT_ROUTERが、現在のルーターとリンクを共有するルーターのIPアドレスを表す場合、NEXT_ROUTERは隣接していると言います。通常のIP転送とは、BGP、IDRP、または1つ以上のIGPを介して構築されたFIBを使用して実現できる転送を指します。</t>
+          <t indent="0" pn="section-5.2.1-3">疑似コードでは、いくつかの箇所で制御メッセージを送信することが要求されます。このようなすべての制御メッセージは、配送ヘッダーの送信元アドレスに示されている、カプセル化ルーターに送信しなければなりません。また、配送ヘッダーの送信元アドレスは、すべての制御メッセージの送信先でなければならないカプセル化ルーターのアドレスなので、SDRPパケットを処理するすべての中間SDRPルーターは、この送信元アドレスが変更されないままであることを確実にしなければならないことにも注意してください。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-5.2.1-4"><![CDATA[
+     if the packet is a control packet begin
+       if the Target Router equals an address assigned to the
+         local router begin
+         remove the delivery header
+         process information carried in the control packet
+         return
+       end if
+       if the packet can be forwarded using normal IP forwarding begin
+         set Next Hop Pointer to Source Route Length
+         forward the packet using normal IP forwarding
+         return
+       end if
+     end if
+
+     if the version field is not 1 begin
+       if the packet is a data packet begin
+         generate a control packet with "Unimplemented SDRP version"
+       end if
+       discard the packet
+       return
+     end if
+
+     if the source route protocol type is not 1 begin
+       if the packet is a data packet begin
+         generate a control packet with "Unimplemented source route
+           protocol type"
+       end if
+       discard the packet
+       return
+     end if
+
+     if the Hop Count field is greater than 0 begin
+       decrement the Hop Count field
+     end if
+     if the Hop Count field is 0 begin
+       if the packet is a data packet begin
+         generate a control packet with "Hop Count Exceeded"
+      end if
+       discard the packet
+       return
+     end if
+
+     if the packet is a data packet begin
+       if the packet violates transit policy begin
+         generate a control packet with "Transit Policy Violation"
+         discard the data packet
+         return
+       end if
+     end if
+
+     set mode to NONE
+     set advanced to FALSE
+     if Next Hop Ptr does not equal Source Route Length begin
+       set NEXT_HOP to the next hop in the source route
+       while mode equals NONE begin
+         if NEXT_HOP is from network 127.0.0.0 begin
+           set the Loose/Strict Source Route bit equal to
+               the Loose/Strict Source Route Change bit
+         else if NEXT_HOP is from network 128.0.0.0 begin
+           set NEXT_DI to the least significant two octets of NEXT_HOP
+           if NEXT_DI is not equal to LOCAL_DI begin
+             set mode to DOMAIN
+           end if
+         else if NEXT_HOP does not equal an address assigned to the
+           local router begin
+           set mode to LOCAL
+         end if
+         if mode equals NONE begin
+           set advanced to TRUE
+           increment the Next Hop Pointer field
+           if Next Hop Pointer equals Source Route Length begin
+             set mode to COMPLETE
+           else
+             set NEXT_HOP to the next hop in the source route
+           end if
+         end if
+       end while
+     end if
+
+     if mode equals DOMAIN begin
+       set route to NONE
+       if the source route is loose begin
+         if not advanced begin
+           find the route, if any, based on Prefix and Prefix Length
+           if the route is an aggregate formed at the local router begin
+             set route to NONE
+           end if
+         end if
+         if route equals NONE begin
+           select a BGP or IDRP route, if any, with a path that includes
+             NEXT_DI and is not an aggregate formed at the local router
+           if route equals NONE begin
+             if the packet is a data packet begin
+              generate a control packet with "No Route Available"
+             end if
+             discard the packet
+             return
+           end if
+           copy the NLRI from the route to the Prefix and Prefix Length
+         end if
+         if the route is an IDRP route begin
+           set appropriate TOS in delivery header
+         end if
+         set NEXT_ROUTER from the route
+       else
+         set NEXT_ROUTER from the routing information for NEXT_DI
+           using the D-FIB
+         if route equals NONE begin
+           if the packet is a data packet begin
+             generate a control packet with "No Route Available"
+           end if
+           discard the packet
+           return
+         end if
+         if NEXT_DI is not adjacent begin
+           if the packet is a data packet begin
+             generate a control packet with "Strict Source Route Failed"
+           end if
+           discard the packet
+           return
+         end if
+       end if
+       end if
+     end if
+
+     if mode equals LOCAL begin
+       set NEXT_ROUTER equal to NEXT_HOP
+       if the source route is strict and NEXT_ROUTER is not
+         adjacent begin
+         if the packet is a data packet begin
+           generate a control packet with "Strict Source Route Failed"
+         end if
+         discard the packet
+         return
+       end if
+     end if
+
+     if mode equals LOCAL or mode equals DOMAIN begin
+       set the destination address of the delivery header equal
+         to NEXT_ROUTER
+       checksum the delivery header
+       route packet to NEXT_ROUTER using normal IP forwarding
+       return
+     end if
+
+     if the packet is a control packet begin
+       discard the packet
+     end if
+     remove the delivery header and the SDRP Header
+     if there is no normal IP route to the payload destination begin
+       generate a control packet with "No Route Available"
+       discard the data packet
+       return
+     end if
+     forward the payload using normal IP forwarding
+     if the probe bit is set begin
+       generate a control packet with "Probe Completed"
+     end if
+]]></artwork>
+        </section>
+        <section anchor="handling-an-sdrp-control-packet" numbered="true" removeInRFC="false" toc="include" pn="section-5.2.2">
+          <name slugifiedName="name-handling-an-sdrp-control-packet">SDRP制御パケットの処理</name>
+          <t indent="0" pn="section-5.2.2-1">SDRP制御パケットは、SDRPヘッダーのFlagsフィールドのData packet/Control packetビットの0によって示されます。</t>
+          <t indent="0" pn="section-5.2.2-2">受信したSDRPパケットのTarget Routerフィールドに、このSDRPパケットを受信したルーターに割り当てられているIPアドレスが含まれている場合、ルーターは、Notification Codeフィールドで運ばれる情報、Source Route Identifierフィールド、およびPayloadフィールドで運ばれる情報を使用して、自身のSDRP経路の状態を更新するべきです。このような手順の詳細は、<xref target="section-7" format="default" sectionFormat="of" derivedContent="Section 7"/>で説明します。</t>
+          <t indent="0" pn="section-5.2.2-3">そうでない場合、ルーターは、ローカルのFIBに存在するルーティング情報を使用して、Target Routerフィールドで指定されたルーターにパケットを転送できるかどうかを確認します。転送が可能な場合、ローカルシステムは、配送ヘッダーの宛先アドレスをTarget Routerフィールドで指定されたアドレスに設定し、パケットを通常のIP転送に渡します。通常のIP転送が不可能な場合、パケットは（以下で説明する）SDRPデータパケットと同じ方法で転送できますが、次の例外があります。</t>
+          <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-5.2.2-4">
+            <li pn="section-5.2.2-4.1">制御パケットは、トランジットポリシーの対象ではありません。</li>
+            <li pn="section-5.2.2-4.2">いかなる場合でも、制御パケットによって引き起こされたエラーに応えて制御パケットを生成するべきではありません。</li>
+            <li pn="section-5.2.2-4.3">ソースルートが完全に通過されており、それでも通常のIPルーティングを介してパケットを転送できない場合、パケットを黙ってドロップするべきです。</li>
+          </ul>
+        </section>
+        <section anchor="handling-an-sdrp-data-packet" numbered="true" removeInRFC="false" toc="include" pn="section-5.2.3">
+          <name slugifiedName="name-handling-an-sdrp-data-packet">SDRPデータパケットの処理</name>
+          <t indent="0" pn="section-5.2.3-1">SDRPデータパケットは、SDRPヘッダーのFlagsフィールドのData packet/Control packetビットの1によって示されます。</t>
+          <t indent="0" pn="section-5.2.3-2">SDRPデータパケットは、SDRPヘッダー内のソースルートに沿ってパケットを送信することによって転送されます。ソースルートが完全に通過され、パケットが宛先ドメインに到達したら、データパケットからペイロードを取り出し、通常どおり転送することができます。さらなる詳細は以下で説明します。</t>
+        </section>
+        <section anchor="checking-the-sdrp-version-number" numbered="true" removeInRFC="false" toc="include" pn="section-5.2.4">
+          <name slugifiedName="name-checking-the-sdrp-version-number">SDRPバージョン番号の確認</name>
+          <t indent="0" pn="section-5.2.4-1">1以外のバージョン番号を持つSDRPパケットは破棄するべきです。SDRPパケットがデータパケットであった場合、<xref target="section-6" format="default" sectionFormat="of" derivedContent="Section 6"/>で規定するように、「Unimplemented SDRP version」というNotification Codeを持つ制御パケットを生成するべきです。</t>
+        </section>
+        <section anchor="checking-the-source-route-protocol-type" numbered="true" removeInRFC="false" toc="include" pn="section-5.2.5">
+          <name slugifiedName="name-checking-the-source-route-protocol-type">Source Route Protocol Typeの確認</name>
+          <t indent="0" pn="section-5.2.5-1">この文書では、Source Route Protocol Type 1について説明します。SDRPルーターは複数のSource Route Protocol Typeをサポートしてもかまいませんが、SDRPルーターは、定義されているすべてのSource Route Typeをサポートすることを要求されません。サポートされていないSource Route Protocol Typeを持つパケットは、すべて破棄するべきです。SDRPパケットがデータパケットであった場合、<xref target="section-6" format="default" sectionFormat="of" derivedContent="Section 6"/>で規定するように、「Unimplemented Source Route Protocol Type」というNotification Codeを持つ制御パケットを生成するべきです。</t>
+        </section>
+        <section anchor="decrementing-and-checking-hop-count" numbered="true" removeInRFC="false" toc="include" pn="section-5.2.6">
+          <name slugifiedName="name-decrementing-and-checking-hop-count">Hop Countの減算と確認</name>
+          <t indent="0" pn="section-5.2.6-1">SDRPパケットを転送する場合で、Hop Countフィールドが0でないときは、Hop Countフィールドを減らすべきです。結果の値が0であり、パケットがデータパケットであった場合、<xref target="section-6" format="default" sectionFormat="of" derivedContent="Section 6"/>で規定するように、「Hop Count Exceeded」というNotification Codeを持つ制御パケットを生成してカプセル化ルーターに送信するべきであり、パケットを破棄するべきです。結果の値が0であり、パケットが制御パケットであった場合、パケットを破棄するべきです。制御パケットのペイロードは、ペイロードヘッダーと、それに続くデータパケットのペイロードデータの64ビットを運ぶべきです。</t>
+        </section>
+        <section anchor="upholding-transit-policies" numbered="true" removeInRFC="false" toc="include" pn="section-5.2.7">
+          <name slugifiedName="name-upholding-transit-policies">トランジットポリシーの順守</name>
+          <t indent="0" pn="section-5.2.7-1">セキュリティールーティングシステムを作ることは、SDRPの目標ではありません。したがって、「トランジットポリシーの順守」という用語の使い方について、限定を加える必要があります。トランジットポリシーは「紳士淑女協定」の性質を持ち、すべての参加者によって順守されることを前提とします。言い換えれば、トランジットポリシーに違反しようとする悪意のある試みは行われず、当事者は監査と違反の事後の検出に頼ることを前提とします。IPまたは他のネットワークプロトコルのためのセキュリティーアーキテクチャーが開発されたら、トランジットポリシーの適用の保証を高めるために、それを適用できます。これらの問題は、この文書の範囲を超えています。</t>
+          <t indent="0" pn="section-5.2.7-2">ルーターは、<xref target="section-5.1" format="default" sectionFormat="of" derivedContent="Section 5.1"/>で説明するように、任意のデータパケットを調べて、それがローカルのトランジットポリシーに準拠しているかどうかを検証してもかまいません。検証に失敗した場合、ルーターは制御パケットを生成します。検証がSDRPヘッダーの内容だけを参照した場合、制御パケットのペイロードフィールドは空であるべきです。検証がSDRPヘッダーとペイロードヘッダーの両方の内容を参照した場合、制御パケットのペイロードフィールドはペイロードヘッダーを運ぶべきです。検証がトランスポートプロトコルヘッダーを参照した場合、制御パケットのペイロードフィールドは、ペイロードヘッダーとトランスポートヘッダーを運ぶべきです。</t>
+          <t indent="0" pn="section-5.2.7-3">制御パケットのSDRPヘッダーのNotification Codeフィールドは、Transit Policy Violationに設定されます。制御パケットのSDRPヘッダーの残りの部分を構築するための手順は、<xref target="section-6" format="default" sectionFormat="of" derivedContent="Section 6"/>で規定します。</t>
+        </section>
+        <section anchor="partially-traversed-source-routes" numbered="true" removeInRFC="false" toc="include" pn="section-5.2.8">
+          <name slugifiedName="name-partially-traversed-source-routes">部分的に通過されたソースルート</name>
+          <t indent="0" pn="section-5.2.8-1">ルーターは、部分的に通過されたソースルートを持つSDRPパケットを受信した場合、Source Routeフィールドからソースルートのネクストホップを抽出します。ルーターは、Next Hop Pointerフィールドを、Source Routeフィールドの先頭からの相対的な32ビットワードのオフセットとして使用することによって、適切なホップの上位バイトの位置を特定します。ネクストホップの長さは常に4オクテットです。ネクストホップを解釈するには、次の手順を使用します。</t>
+          <t indent="0" pn="section-5.2.8-2">構文的には、ソースルートの各要素はIPアドレスとして現れます。ネクストホップには、3つのエンコーディングがあります。</t>
+          <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-5.2.8-3">
+            <li pn="section-5.2.8-3.1" derivedCounter="a)">ネクストホップが、ネットワーク127.0.0.0のアドレスです。この場合、Loose/Strict Source Routeフィールドは、Loose/Strict Source Route Changeビットと等しい値に設定されます。その後、Next Hop Pointerが増やされ、Source Routeフィールドからネクストホップが読み取られ、これらの3つのケースが再び調べられます。</li>
+            <li pn="section-5.2.8-3.2" derivedCounter="b)">ネクストホップが、ネットワーク128.0.0.0のアドレスです。この場合、次のドメインのDIが、ネクストホップの下位の2オクテットから抽出されます。抽出されたDIがローカルドメインのDIと同じである場合、Next Hop Pointerが増やされ、Source Routeフィールドからネクストホップが読み取られ、これらの3つのケースが再び調べられます。そうでなく、抽出されたDIがローカルドメインのDIと異なる場合、ネクストホップは抽出されたDIであり、転送プロセスを進めることができます。</li>
+            <li pn="section-5.2.8-3.3" derivedCounter="c)">ネクストホップが、その他の任意のIPアドレスです。ネクストホップが、ローカルルーターに割り当てられているいずれかのIPアドレスと等しい場合、Next Hop Pointerが増やされ、Source Routeフィールドからネクストホップが読み取られ、これらの3つのケースが再び調べられます。そうでない場合、ネクストホップはソースルート内の次のルーターのIPアドレスであり、転送プロセスを進めることができます。</li>
+          </ol>
+          <t indent="0" pn="section-5.2.8-4">ソースルート内のネクストホップを解釈するための上記の手順は、ネクストホップが、ローカルルーター以外のルーター、ローカルのDIではないエンコードされたDI、または完了したソースルートのいずれかであるときに終了します。</t>
+          <t indent="0" pn="section-5.2.8-5">この手順の終了時に、ソースルートが完全に通過されている場合は、<xref target="section-5.2.9" format="default" sectionFormat="of" derivedContent="Section 5.2.9"/>を参照してください。</t>
+          <section anchor="finding-a-route-to-the-next-hop" numbered="true" removeInRFC="false" toc="include" pn="section-5.2.8.1">
+            <name slugifiedName="name-finding-a-route-to-the-next-hop">ネクストホップへの経路の検索</name>
+            <t indent="0" pn="section-5.2.8.1-1">ネクストホップがDIではない場合、配送ヘッダーの宛先アドレスがネクストホップのアドレスに置き換えられ、結果として得られるパケットは、通常のIP転送を使用して転送できます。そうでない場合は、ソースルート内のネクストホップからDIが抽出されており、次のドメインへの経路を見つけるために次の手順が使用されます。</t>
+            <t indent="0" pn="section-5.2.8.1-2">次のドメインのDIが与えられると、ルーターは次に自身のD-FIBを参照します。次のドメインのエントリーがD-FIBに存在しない場合、パケットを破棄するべきです。パケットがデータパケットであった場合、<xref target="section-6" format="default" sectionFormat="of" derivedContent="Section 6"/>で規定するように、「No Route Available」というNotification Codeを持つ制御メッセージを生成するべきです。他のアクションは必要ありません。</t>
+            <t indent="0" pn="section-5.2.8.1-3">D-FIBのエントリーがある場合、ルーターは次にSDRPヘッダーを調べて、パケットが厳密なソースルートを指定しているかどうかを判断します。厳密なソースルートを指定しており、次のドメインがローカルドメインに隣接していない場合、<xref target="section-6" format="default" sectionFormat="of" derivedContent="Section 6"/>で規定するように、「Strict Source Route Failed」というNotification Codeを持つ制御パケットを生成するべきであり、元のパケットを破棄するべきです。他のアクションは必要ありません。</t>
+            <t indent="0" pn="section-5.2.8.1-4">ソースルートが緩やかなものである場合、ネクストホップに到達する際にループがないことを確実にするために、BGPまたはIDRPの情報を使用しなければなりません。ネクストホップを判断する際にNext Hop Pointerが増やされた場合、ルーターは、抽出されたDIを含むパスを持つBGPまたはIDRPの経路を選択しなければならず、この経路のNLRIがPrefix LengthフィールドとPrefixフィールドにコピーされます。</t>
+            <t indent="0" pn="section-5.2.8.1-5">そうでない場合は、Next Hop Pointerは増やされておらず、ルーターは、PrefixとPrefix Lengthで運ばれる情報を、自身のBGPまたはIDRPのルーティングテーブルへのインデックスとして使用するべきです。一致する経路が見つかった場合、ルーターは対応するD-FIBのエントリーを選択しなければなりません。経路が集約によってローカルで形成されたものである場合、ルーターは自身のD-FIBを参照し、抽出されたDIを含むパスを持つ任意の経路を選択しなければなりません。この経路のNLRIは、Prefix LengthフィールドとPrefixフィールドにコピーするべきです。</t>
+            <t indent="0" pn="section-5.2.8.1-6">どちらの場合も、D-FIBのエントリーには、SDRPパケットのルーティング先となるべき、SDRPを話す次のルーターのIPアドレスが含まれます。配送ヘッダーの宛先アドレスは、このアドレスに置き換えられます。その後、結果として得られるパケットは、通常のIP転送を使用して転送できます。</t>
+          </section>
+          <section anchor="last-hop-optimization" numbered="true" removeInRFC="false" toc="include" pn="section-5.2.8.2">
+            <name slugifiedName="name-last-hop-optimization">最終ホップの最適化</name>
+            <t indent="0" pn="section-5.2.8.2-1">ソースルート内に、通過されていないDIまたはIPアドレスが1つだけある場合、小さな最適化を行うことができます。</t>
+            <t indent="0" pn="section-5.2.8.2-2">この場合、SDRP経路内のネクストホップがDIであり、そのDIがこのパケットを処理しているルーターに隣接しており、経路がそのFIBにペイロードヘッダーの宛先アドレスへの経路を持っており、かつこのFIBの経路が隣接ドメインを通過するならば、ソースルートは完全に通過されたと見なしてもよく、<xref target="section-5.2.9" format="default" sectionFormat="of" derivedContent="Section 5.2.9"/>のように処理を進めることができます。</t>
+            <t indent="0" pn="section-5.2.8.2-3">SDRP経路内のネクストホップがIPアドレスであり、そのIPアドレスがこのパケットを処理しているルーターに隣接しており、ルーターがそのFIBにペイロードヘッダーの宛先アドレスへの経路を持っており、かつこのFIBの経路が隣接するIPアドレスを通過するならば、ソースルートは完全に通過されたと見なしてもよく、<xref target="section-5.2.9" format="default" sectionFormat="of" derivedContent="Section 5.2.9"/>のように処理を進めることができます。</t>
+            <t indent="0" pn="section-5.2.8.2-4">最終ホップの最適化は、最終ホップが直接隣接しており、かつ到達可能な場合に限り行うことができるため、SDRP経路がこれを厳密なソースルートホップと指定しているか、緩やかなソースルートホップと指定しているかは関係ありません。</t>
+          </section>
+        </section>
+        <section anchor="completely-traversed-source-routes" numbered="true" removeInRFC="false" toc="include" pn="section-5.2.9">
+          <name slugifiedName="name-completely-traversed-source-routes">完全に通過されたソースルート</name>
+          <t indent="0" pn="section-5.2.9-1">ルーターが受信した、完全に通過されたソースルートを持つSDRPパケットが制御パケットであり、Target Routerフィールドがそのルーターに割り当てられているIPアドレスを運んでいる場合、パケットは<xref target="section-7" format="default" sectionFormat="of" derivedContent="Section 7"/>で規定するように処理されるべきです。そうでなく、SDRPパケットが制御パケットであり、SDRPと通常のIP転送のいずれによってもパケットを転送できない場合、パケットを黙ってドロップするべきです。</t>
+          <t indent="0" pn="section-5.2.9-2">Hop Countフィールドは、SDRPヘッダーを処理するときにすでに減らされています。ここで、Hop CountフィールドをSDRPヘッダーからペイロードヘッダーのIP TTLフィールドにコピーするべきです。結果として得られるペイロードパケットは、その後、通常のIP転送を使用して転送されます。宛先のFIBエントリーがない場合、パケットを破棄するべきであり、<xref target="section-6" format="default" sectionFormat="of" derivedContent="Section 6"/>で規定するように、「No Route Available」というNotification Codeを持つ制御メッセージを生成するべきです。パケットを転送でき、かつSDRPヘッダーのProbe Indicationビットが1に設定されている場合、<xref target="section-6" format="default" sectionFormat="of" derivedContent="Section 6"/>で規定するように、「Probe Completed」というNotification Codeを持つ制御メッセージを生成するべきです。制御パケットが生成された場合、それはカプセル化ルーターに送信しなければなりません。制御パケットのペイロードは、SDRPヘッダーの最初の64ビットとペイロードヘッダーを運ぶべきです。</t>
+        </section>
+      </section>
+    </section>
+    <section anchor="originating-sdrp-control-packets" numbered="true" removeInRFC="false" toc="include" pn="section-6">
+      <name slugifiedName="name-originating-sdrp-control-packets">SDRP制御パケットの生成</name>
+      <t indent="0" pn="section-6-1">ルーターは、エラー条件、または（FlagsフィールドのProbe Indicationによって示される）プローブ要求の正常な完了のいずれかに応えて、制御パケットを送信します。</t>
+      <t indent="0" pn="section-6-2">Data Packet/Control Packetフィールドは、制御パケットを示すように設定されます。次のフィールドは、制御パケットの生成を引き起こしたデータパケットのSDRPヘッダーからコピーされます。</t>
+      <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-6-3">
+        <li pn="section-6-3.1">Loose/Strict Source Route</li>
+        <li pn="section-6-3.2">Source Route Protocol Type</li>
+        <li pn="section-6-3.3">Source Route Identifier</li>
+        <li pn="section-6-3.4">Source Route Lengthフィールド</li>
+        <li pn="section-6-3.5">Payload Protocol Type</li>
+      </ul>
+      <t indent="0" pn="section-6-4">制御パケットは、Probe Indicationフィールドを運ぶべきではありません。</t>
+      <t indent="0" pn="section-6-5">ルーターは、制御パケットによって引き起こされたエラーの結果として、制御パケットを生成するべきでは決してありません。</t>
+      <t indent="0" pn="section-6-6">Target Routerは、SDRPデータパケットの配送ヘッダーの送信元IPアドレスからコピーされます。これにより、制御パケットはカプセル化ルーターに返されます。</t>
+      <t indent="0" pn="section-6-7">制御パケットを生成するルーターは、Target Routerフィールドが表す宛先への経路が自身のFIBにあるかどうかを確認します。そのような経路が存在する場合、配送ヘッダーのDestination Addressフィールドの値はTarget Routerに設定され、配送ヘッダーのSource Addressフィールドは、ローカルシステムに接続されたインターフェイスの1つのIPアドレスに設定され、パケットは通常のIP転送を介して転送されます。</t>
+      <t indent="0" pn="section-6-8">FIBに、Target Routerフィールドが表す宛先への経路がない場合、ローカルシステムは、データパケットのSource Routeフィールドで運ばれるSDRP経路を逆順にすることによって制御パケットのSource Routeフィールドを構築し、Next Hop Pointerの値を、Source Route Lengthフィールドの値から、制御パケットの生成を引き起こしたSDRPデータパケットのNext Hop Pointerフィールドの値を引いた値に設定します。新しいソースルート内のすべてのLoose/Strict Source Route Changeビットは、0（緩やかなソースルート）に設定するべきです。</t>
+      <t indent="0" pn="section-6-9">Payloadフィールドの内容は、制御パケットを生成する理由によって決まります。</t>
+      <t indent="0" pn="section-6-10">結果として得られるパケットは、その後、<xref target="section-5.2" format="default" sectionFormat="of" derivedContent="Section 5.2"/>で説明するSDRP転送手順によって処理されます。</t>
+    </section>
+    <section anchor="processing-control-information" numbered="true" removeInRFC="false" toc="include" pn="section-7">
+      <name slugifiedName="name-processing-control-information">制御情報の処理</name>
+      <t indent="0" pn="section-7-1">SDRPに参加するルーターは、他のルーターからのSDRP制御パケットと、SDRPに参加していないもののSDRPパケットの転送に関与しているルーターからのICMPメッセージという、2つの形式で制御情報を受信する場合があります。</t>
+      <section anchor="processing-sdrp-control-packets" numbered="true" removeInRFC="false" toc="include" pn="section-7.1">
+        <name slugifiedName="name-processing-sdrp-control-packets">SDRP制御パケットの処理</name>
+        <t indent="0" pn="section-7.1-1">ほとんどの制御パケットは、ルーターが使用する一部のSDRP経路についての情報を運びます。SDRP制御パケットで運ばれる情報を、ルーターが使用するSDRP経路と関連付けるために、ルーターは、制御パケットのSDRPヘッダーで運ばれる情報を使用し、任意選択で、（存在する場合は）制御パケットのSDRPペイロードで運ばれる情報を使用します。</t>
+        <t indent="0" pn="section-7.1-2">一般に、次のNotification Codeのいずれかを運ぶSDRP制御パケットの受信は、</t>
+        <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-7.1-3">
+          <li pn="section-7.1-3.1">No Route Available</li>
+          <li pn="section-7.1-3.2">Strict Source Route Failed</li>
+          <li pn="section-7.1-3.3">Unimplemented SDRP Version</li>
+          <li pn="section-7.1-3.4">Unimplemented Source Route Probe Type</li>
+        </ul>
+        <t indent="0" pn="section-7.1-4">対応するSDRP経路が現在実現可能ではなく、したがってパケットの転送に使用するべきではないことを示します。ルーターは、影響を受ける経路を実現可能ではないものとして印を付けなければならず、利用可能な場合は代替の経路を使用してもかまいません。</t>
+        <t indent="0" pn="section-7.1-5">ルーターは、後のある時点で、実現不可能として印を付けられたSDRP経路の使用を試みてもかまいません。経路を再試行するために使用される基準は、この文書の範囲外であり、今後の研究の対象です。それを標準化する必要はなく、ローカルな制御の問題とすることができます。</t>
+        <t indent="0" pn="section-7.1-6">「Probe Completed」というNotification Codeを運ぶSDRP制御パケットの受信は、対応するSDRP経路が実現可能であることを示します。</t>
+        <t indent="0" pn="section-7.1-7">「Transit Policy Violation」というNotification Codeを運ぶSDRP制御パケットの受信は、次のように解釈しなければなりません。</t>
+        <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-7.1-8">
+          <li pn="section-7.1-8.1">制御パケットがペイロードデータを運んでいない場合、対応するSDRP経路は、その経路に沿って運ばれるペイロードパケットの内容にかかわらず、トランジットポリシーに違反しています。</li>
+          <li pn="section-7.1-8.2">制御パケットがペイロードヘッダーだけを運んでいる場合、対応するSDRP経路は、ペイロードヘッダーの内容のためにトランジットポリシーに違反しています。</li>
+          <li pn="section-7.1-8.3">制御パケットがペイロードヘッダーとトランスポートヘッダーを運んでいる場合、対応するSDRP経路は、ペイロードヘッダーとトランスポートヘッダーの内容の特定の組み合わせについて、トランジットポリシーに違反しています。</li>
+        </ul>
+        <t indent="0" pn="section-7.1-9">ルーターは、「Hop Count Exceeded」というNotification Codeを運ぶSDRP制御パケットを受信した場合、制御パケットのペイロード内の情報を使用して、「転送中に生存時間を超過した」（time to live exceeded in transit）というコードを持つICMP時間超過メッセージを構築し、そのメッセージを、ペイロードヘッダーの送信元アドレスが示すホストに送信するべきです。</t>
+      </section>
+      <section anchor="processing-icmp-messages" numbered="true" removeInRFC="false" toc="include" pn="section-7.2">
+        <name slugifiedName="name-processing-icmp-messages">ICMPメッセージの処理</name>
+        <t indent="0" pn="section-7.2-1">ICMPメッセージで運ばれる情報を、ルーターが使用するSDRP経路と関連付けるために、ルーターは、ICMPによって返されたSDRPデータグラムの部分を使用します。これには、ルーターが使用するSDRP経路のSource Route Identifierが含まれていなければなりません。</t>
+        <t indent="0" pn="section-7.2-2">「断片化が必要であるがDFが設定されている」（fragmentation needed and DF set）を意味するコードを持つICMP宛先到達不能メッセージは、<xref target="section-9" format="default" sectionFormat="of" derivedContent="Section 9"/>で説明するように、SDRPのMTU探索に使用するべきです。</t>
+        <t indent="0" pn="section-7.2-3">他のすべてのICMP到達不能メッセージは、関連付けられた経路が実現可能ではないことを示します。</t>
+      </section>
+    </section>
+    <section anchor="constructing-d-fibs" numbered="true" removeInRFC="false" toc="include" pn="section-8">
+      <name slugifiedName="name-constructing-d-fibs">D-FIBの構築</name>
+      <t indent="0" pn="section-8-1">BRは、BGPまたはIDRPのいずれかに参加する結果として、自身のD-FIBを構築します。BRは、自身のドメイン内の宛先への経路を、BGPまたはIDRPを介して、すべての外部ピア（隣接ドメインのBR）に広告しなければなりません。BGPとIDRPでは、BRは、自身のドメイン内の宛先への経路を、すべての外部ピア（隣接ドメインのBR）に広告しなければなりません。</t>
+      <t indent="0" pn="section-8-2">BRが、隣接ドメインへの経路をそのドメインのBRから受信し、BGPまたはIDRPの決定プロセスの一部としてその経路を選択した場合、BRは、この経路を（BGPまたはIDRPを介して）自身のドメイン内の他のすべてのBRに伝搬しなければなりません。BRはまた、そのような経路が隣接ドメイン以外の自律システムを表す場合、その経路を伝搬してもかまいません。</t>
+      <t indent="0" pn="section-8-3">AS番号は、ネットワーク128.0.0.0のネットワーク番号としてエンコードされるため、BGPまたはIDRPでドメインへの経路を広告することも可能です。</t>
+    </section>
+    <section anchor="sdrp-mtu-discovery" numbered="true" removeInRFC="false" toc="include" pn="section-9">
+      <name slugifiedName="name-sdrp-mtu-discovery">SDRPのMTU探索</name>
+      <t indent="0" pn="section-9-1">パスMTU探索（<xref target="ref-6" format="default" sectionFormat="of" derivedContent="6"/>）に参加するために、ルーターは、特定のSDRP経路に沿って断片化せずに運ぶことができるペイロードパケットの最大長についての情報を維持してもかまいません。</t>
+      <t indent="0" pn="section-9-2">SDRPは、MTU探索をサポートするための2つの相補的な手法を提供します。</t>
+      <t indent="0" pn="section-9-3">1つ目は受動的なものであり、（<xref target="section-7.2" format="default" sectionFormat="of" derivedContent="Section 7.2"/>で説明する）ICMP宛先到達不能メッセージの受信に基づきます。ICMPメッセージで提供される情報を、SDRP経路についてのローカルな情報と組み合わせることによって、ローカルシステムは、断片化が必要になるペイロードパケットの長さを判断できます。</t>
+      <t indent="0" pn="section-9-4">2つ目は能動的なものであり、Probe Indicatorビットを使用します。SDRPヘッダーのProbe Indicatorビットと配送ヘッダーのDon't Fragmentフラグを運ぶSDRPデータパケットが引き金となって、SDRP経路上の最後のルーターが（「Probe Completed」というNotification Codeを持つ）SDRP制御パケットを返した場合、制御パケットのペイロードヘッダーで運ばれる情報を使用して、断片化されずにSDRP経路を通過したペイロードパケットの長さを判断できます。</t>
+    </section>
+    <section anchor="acknowledgments" numbered="true" removeInRFC="false" toc="include" pn="section-10">
+      <name slugifiedName="name-acknowledgments">謝辞</name>
+      <t indent="0" pn="section-10-1">著者らは、この文書のさまざまな側面についてコメントをいただいたScott Bradner（Harvard University）、Noel Chiappa（Consultant）、Joel Halpern（Newbridge Networks）、Christian Huitema（INRIA）、およびCurtis Villamizar（ANS）に感謝します。</t>
+    </section>
+    <section anchor="security-considerations" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-1">
+      <name slugifiedName="name-security-considerations">セキュリティーに関する考慮事項</name>
+      <t indent="0" pn="section-unnumbered-1-1">このメモではセキュリティーの問題については議論しません。</t>
+    </section>
+    <section anchor="authors-addresses" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-2">
+      <name slugifiedName="name-authors-addresses">著者の連絡先</name>
+      <author fullname="Deborah Estrin" initials="D." surname="Estrin">
+        <organization showOnFrontPage="true">USC/Information Sciences Institute</organization>
+        <address>
+          <postal>
+            <street>4676 Admiralty Way</street>
+            <street>Marina Del Rey, Ca 90292-6695.</street>
+          </postal>
+          <phone>+1 310 822 1511 x 253</phone>
+          <email>estrin@isi.edu</email>
+        </address>
+      </author>
+      <author fullname="Tony Li" initials="T." surname="Li">
+        <organization showOnFrontPage="true">cisco Systems, Inc.</organization>
+        <address>
+          <postal>
+            <street>1525 O'Brien Drive</street>
+            <city>Menlo Park</city>
+            <region>CA</region>
+            <code>94025</code>
+          </postal>
+          <phone>+1 415 526 8186</phone>
+          <email>tli@cisco.com</email>
+        </address>
+      </author>
+      <author fullname="Yakov Rekhter" initials="Y." surname="Rekhter">
+        <organization showOnFrontPage="true">Cisco systems</organization>
+        <address>
+          <postal>
+            <street>170 West Tasman Drive</street>
+            <street>San Jose, CA, USA</street>
+          </postal>
+          <phone>+1 914 528 0090</phone>
+          <facsimile>+1 408 526-4952</facsimile>
+          <email>yakov@cisco.com</email>
+        </address>
+      </author>
+      <author fullname="Kannan Varadhan" initials="K." surname="Varadhan">
+        <organization showOnFrontPage="true">USC/Information Sciences Institute</organization>
+        <address>
+          <postal>
+            <street>4676 Admiralty Way</street>
+            <street>Marina Del Rey, Ca 90292-6695.</street>
+          </postal>
+          <phone>+1 310 822 1511 x 402</phone>
+          <email>kannan@isi.edu</email>
+        </address>
+      </author>
+      <author fullname="Daniel Zappala" initials="D." surname="Zappala">
+        <organization showOnFrontPage="true">USC/Information Sciences Institute</organization>
+        <address>
+          <postal>
+            <street>4676 Admiralty Way</street>
+            <street>Marina Del Rey, Ca 90292-6695.</street>
+          </postal>
+          <phone>+1 310 822 1511 x 352</phone>
+          <email>daniel@isi.edu</email>
+        </address>
+      </author>
+    </section>
+  </middle>
+  <back>
+    <references anchor="references" pn="section-unnumbered-3">
+      <name slugifiedName="name-references">参考文献</name>
+      <reference anchor="ref-1" quoteTitle="true" derivedAnchor="1">
+        <front>
+          <title>A Border Gateway Protocol 3 (BGP-3)</title>
+          <author fullname="K. Lougheed" initials="K." surname="Lougheed"/>
+          <author fullname="Y. Rekhter" initials="Y." surname="Rekhter"/>
+          <date year="1991" month="October"/>
+        </front>
+        <seriesInfo name="RFC" value="1267"/>
+      </reference>
+      <reference anchor="ref-2" quoteTitle="true" derivedAnchor="2">
+        <front>
+          <title>Application of the Border Gateway Protocol in the Internet</title>
+          <author fullname="Y. Rekhter" initials="Y." surname="Rekhter"/>
+          <author fullname="P. Gross" initials="P." surname="Gross"/>
+          <date year="1991" month="October"/>
+        </front>
+        <seriesInfo name="RFC" value="1268"/>
+      </reference>
+      <reference anchor="ref-3" quoteTitle="true" derivedAnchor="3">
+        <front>
+          <title>A Border Gateway Protocol 4 (BGP-4)</title>
+          <author fullname="Y. Rekhter" initials="Y." surname="Rekhter"/>
+          <author fullname="T. Li" initials="T." surname="Li"/>
+          <date year="1994" month="July"/>
+        </front>
+        <seriesInfo name="RFC" value="1654"/>
+      </reference>
+      <reference anchor="ref-4" quoteTitle="true" derivedAnchor="4">
+        <front>
+          <title>IDRP for IP</title>
+          <author fullname="S. Hares" initials="S." surname="Hares"/>
+          <date year="1994"/>
+        </front>
+        <refcontent>IDR Working Group; Work in Progress</refcontent>
+      </reference>
+      <reference anchor="ref-5" quoteTitle="true" derivedAnchor="5">
+        <front>
+          <title>Internet Protocol - DARPA Internet Program Protocol Specification</title>
+          <author fullname="J. Postel" initials="J." surname="Postel"/>
+          <date year="1981" month="September"/>
+        </front>
+        <seriesInfo name="RFC" value="791"/>
+        <refcontent>STD 5</refcontent>
+      </reference>
+      <reference anchor="ref-6" quoteTitle="true" derivedAnchor="6">
+        <front>
+          <title>Path MTU Discovery</title>
+          <author fullname="J. Mogul" initials="J." surname="Mogul"/>
+          <author fullname="S. Deering" initials="S." surname="Deering"/>
+          <date year="1990" month="November"/>
+        </front>
+        <seriesInfo name="RFC" value="1191"/>
+      </reference>
+      <reference anchor="ref-7" quoteTitle="true" derivedAnchor="7">
+        <front>
+          <title>ASSIGNED NUMBERS</title>
+          <author fullname="J. Reynolds" initials="J." surname="Reynolds"/>
+          <author fullname="J. Postel" initials="J." surname="Postel"/>
+          <date year="1994" month="October"/>
+        </front>
+        <seriesInfo name="RFC" value="1700"/>
+        <refcontent>STD 2</refcontent>
+      </reference>
+    </references>
+  </back>
+</rfc>

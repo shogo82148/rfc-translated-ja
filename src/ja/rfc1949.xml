@@ -1,0 +1,449 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" number="1949" symRefs="true" tocDepth="3" tocInclude="false" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc1949" rel="alternate"/>
+  <front>
+    <title>スケーラブルなマルチキャスト鍵配布</title>
+    <seriesInfo name="RFC" value="1949" stream="IETF"/>
+    <author fullname="A. Ballardie" initials="A." surname="Ballardie">
+      <organization showOnFrontPage="true">University College London</organization>
+      <address/>
+    </author>
+    <date year="1996" month="May"/>
+    <abstract pn="section-abstract">
+      <t indent="0" pn="section-abstract-1">マルチキャストの利点はますます明らかになっており、その利用ははるかに広まっています。このことは、MBONEの成長<xref target="ref-1" format="default" sectionFormat="of" derivedContent="1"/>から明らかです。トラフィックの完全性、認証、機密性といったセキュリティーサービスをマルチキャストに提供することは、グループ（セッション）鍵をグループの各受信者に安全に配布する必要があるため、特に困難です。従来、鍵配布機能は、中心的なネットワークエンティティー、すなわち鍵配布センター（Key Distribution Centre、KDC）に割り当てられてきましたが、この方法は広域のマルチキャストに対してスケールしません。広域のマルチキャストでは、グループメンバーがインターネットワーク全体に広く分散している場合があり、広域グループのメンバーが密集している場合もあります。</t>
+      <t indent="0" pn="section-abstract-2">さらに困難なのは、送信者固有の鍵のスケーラブルな配布です。データトラフィックを送信者ごとに認証する場合には、送信者固有の鍵が必要です。</t>
+      <t indent="0" pn="section-abstract-3">このメモは、マルチキャスト鍵配布の問題に対するスケーラブルな解決策を提供します。</t>
+      <t indent="0" pn="section-abstract-4">注：この提案は、いくつかの単純なサポートメカニズムを必要とします。ここでは、それらをIGMPのバージョン3に統合することを推奨します。このサポートについては、付録Bで説明します。</t>
+    </abstract>
+    <boilerplate>
+      <section anchor="status-of-memo" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.1">
+        <name slugifiedName="name-status-of-this-memo">このメモのステータス</name>
+        <t indent="0" pn="section-boilerplate.1-1">このメモは、インターネットコミュニティーのための実験的プロトコル（Experimental Protocol）を定義します。このメモは、いかなる種類のインターネット標準も規定しません。改善のための議論と提案を求めます。このメモの配布は無制限です。</t>
+      </section>
+    </boilerplate>
+  </front>
+  <middle>
+    <section anchor="introduction" numbered="true" removeInRFC="false" toc="include" pn="section-1">
+      <name slugifiedName="name-introduction">はじめに</name>
+      <t indent="0" pn="section-1-1">インターネット通信（ルーティング情報とデータトラフィック）の完全性<xref target="ref-13" format="default" sectionFormat="of" derivedContent="13"/>に対する懸念の高まりは、IETFのIPSECワーキンググループが提案したインターネットセキュリティーアーキテクチャー<xref target="ref-2" format="default" sectionFormat="of" derivedContent="2"/>の開発につながりました。提案されたセキュリティーメカニズムは、ネットワーク層、すなわちネットワーキングリソースが最もよく保護されるプロトコルスタックの層<xref target="ref-3" format="default" sectionFormat="of" derivedContent="3"/>で実装されます。</t>
+      <t indent="0" pn="section-1-2">多くのネットワーク層プロトコルとは異なり、コアベースツリー（Core Based Tree、CBT）マルチキャストプロトコル<xref target="ref-4" format="default" sectionFormat="of" derivedContent="4"/>は、セキュリティーのための明示的な備えを持っています。既存のIPマルチキャスト方式<xref target="ref-10" format="default" sectionFormat="of" derivedContent="10"/>, <xref target="ref-11" format="default" sectionFormat="of" derivedContent="11"/>や、最近提案されたその他の方式<xref target="ref-12" format="default" sectionFormat="of" derivedContent="12"/>とは異なり、独自のプロトコルヘッダーを持っています。</t>
+      <t indent="0" pn="section-1-3">この文書では、CBTマルチキャストプロトコルがどのようにCBTグループツリーへの安全な参加を提供できるか、また、この同じプロセスがどのようにマルチキャスト鍵配布の問題に対するスケーラブルな解決策を提供できるかを説明します。これらのセキュリティーサービスは、CBTプロトコル<xref target="ref-4" format="default" sectionFormat="of" derivedContent="4"/>の不可欠な部分です。その使用は任意であり、個々のグループのセキュリティー要件に依存します。さらに、マルチキャスト鍵配布にCBTマルチキャストプロトコルを使用しても、実際のマルチキャスト通信自体に他のマルチキャストプロトコルを使用することは妨げられません。つまり、CBTは鍵を配布するための手段でありさえすればよいのです。</t>
+      <t indent="0" pn="section-1-4">安全な参加とは、CBTのjoinメッセージに対して認証と完全性を提供し、さらに任意で機密性を提供することを意味します。ここで説明する方式は、ツリーへの参加プロセスの一部として、ツリーノード（ルーター）と受信者（エンドシステム）の認証を提供します。鍵配布（任意）は、安全な参加の不可欠な部分です。</t>
+      <t indent="0" pn="section-1-5">DVMRP <xref target="ref-7" format="default" sectionFormat="of" derivedContent="7"/>やM-OSPF <xref target="ref-9" format="default" sectionFormat="of" derivedContent="9"/>などのネットワーク層マルチキャストプロトコルは、独自のプロトコルヘッダーを持たないため、それ自体でセキュリティーを備えることができません。これらは、IP自体が提供するセキュリティーに頼らなければなりません。マルチキャスト鍵配布は、新しいIPセキュリティーアーキテクチャー<xref target="ref-2" format="default" sectionFormat="of" derivedContent="2"/>では、目立った程度には扱われていません。</t>
+      <t indent="0" pn="section-1-6">CBTセキュリティーアーキテクチャーは、特定の暗号技術には依存しません。ただし、認証などの多くのセキュリティーサービスは、公開鍵暗号技術を使用するほうが容易です。</t>
+      <t indent="0" pn="section-1-7">以下では、CBTマルチキャストの概要を示します。<xref target="section-6.1" format="default" sectionFormat="of" derivedContent="Section 6.1"/>の提案の説明は、読者がCBTプロトコルにある程度精通していることを前提としています。CBTのアーキテクチャーとプロトコルの詳細は、それぞれ<xref target="ref-7" format="default" sectionFormat="of" derivedContent="7"/>と<xref target="ref-4" format="default" sectionFormat="of" derivedContent="4"/>にあります。</t>
+    </section>
+    <section anchor="overview-of-bct-multicasting" numbered="true" removeInRFC="false" toc="include" pn="section-2">
+      <name slugifiedName="name-overview-of-bct-multicasting">BCTマルチキャストの概要</name>
+      <t indent="0" pn="section-2-1">CBTは、ローカルエリアと広域のIPマルチキャストのための新しいアーキテクチャーです。DVMRPやMOSPFなどの既存のIPマルチキャスト方式が送信元ベースの配送ツリーのアプローチを取るのに対し、グループごとにただ1つの共有配送ツリーを利用するという点で独特です。</t>
+      <t indent="0" pn="section-2-2">共有マルチキャスト配送ツリーは、いくつかの、いわゆるコアルーターを中心に構築されます。グループ受信者のローカルマルチキャストルーターは、直接接続されたインターフェイス経由でIGMP <xref target="ref-8" format="default" sectionFormat="of" derivedContent="8"/>グループメンバーシップレポートを受信した後、対応する配送ツリーに明示的に参加する必要があります。CBTのjoinメッセージは、グループのコアルーターの1つに向けられます。その結果として生じる確認応答は、joinの逆方向のパスを通り、その結果、ツリーの枝が作られます。これらの枝に沿ったルーターはグループの非コアルーターと呼ばれ、同じツリー（グループ）の枝に沿って隣接するルーターの間には親子関係が存在します。</t>
+    </section>
+    <section anchor="how-the-cbt-architecture-complements-security" numbered="true" removeInRFC="false" toc="include" pn="section-3">
+      <name slugifiedName="name-how-the-cbt-architecture-complements-security">CBTアーキテクチャーがセキュリティーを補完する仕組み</name>
+      <t indent="0" pn="section-3-1">CBTアーキテクチャーでは、「リーフ」ルーターがCBTツリーに明示的に参加する必要があります。したがって、CBTはデータ駆動ではありません。joinに対応するackが、ツリーを構成するルーターのツリー状態を「固定」します。このいわゆる「ハードステート」は、たとえば受信者がグループを離脱したため、または上流で障害が発生したために、ツリーが再構成されるまで維持されます。CBTプロトコルには、後者の場合にCBTツリーが自身を修復できるようにするメカニズムが組み込まれています。</t>
+      <t indent="0" pn="section-3-2">認証されたマルチキャスト配布ツリーの確立に関しては、DVMRP、M-OSPF、PIMは不利です。それらの「ソフトステート」の性質は、データフローがある間しか配送ツリーが存在しないことを意味します。また、（DVMRPやPIM dense modeのように）逆方向パスのチェックに基づいて配送ツリーを構築するマルチキャストプロトコルを実装するルーターは、前ホップのルーターを確信することはできず、マルチキャストパケットが到着したインターフェイスしか確信できません。</t>
+      <t indent="0" pn="section-3-3">これらの問題は、CBTアーキテクチャーでは発生しません。CBTのハードステートのアプローチは、配送ツリーを構成するすべてのルーターが、ツリー上の近隣がどのルーターであるかを知っていることを意味します。これらの近隣は、配送ツリーのセットアップの一部として認証できます。安全なツリーのセットアップの一部として、近隣どうしは、両者の間で交換されるデータパケットのCBTヘッダーに含めるための秘密のパケットハンドルを交換することもできるでしょう。これにより、（ツリー上の）データパケットの単純で効率的なホップバイホップ認証が可能になります。</t>
+      <t indent="0" pn="section-3-4">ツリーの中心点（すなわちコア）の存在は、（セキュリティーの観点から見て）自然な認可ポイントをCBTツリーに提供します。CBTツリーの形成では、ツリーの枝が形成されるために、コアが少なくとも1つのjoinに確認応答する必要があります。その後、認可と鍵配布の能力は、認証された参加ノードに渡すことができます。</t>
+      <t indent="0" pn="section-3-5">セキュリティーの面では、CBTのハードステートのアプローチにはさらにいくつかの利点があります。いったんマルチキャストツリーが確立されると、ツリーを構成するルーターで維持されるツリー状態は、タイムアウトせず、基盤となるユニキャストトポロジーを反映して変化するとも限りません。これがセキュリティーに対して持つ意味は、ノードが非活動期間の後に繰り返し認証を受ける必要がないこと、また、基盤となるユニキャストトポロジーの変化の結果としてツリーノードが自身を再認証する必要がないことです。ただし、もちろん、ネットワーク（ノード）の障害が発生した場合を除きます。</t>
+      <t indent="0" pn="section-3-6">ハードステートのプロトコルメカニズムは、ソフトステート方式よりも耐障害性が低いと考えられることがよくありますが、どちらのアプローチにも長所と短所があります。ここでは、セキュリティーが長所の1つであることがわかります。</t>
+    </section>
+    <section anchor="the-multicast-key-distribution-problem" numbered="true" removeInRFC="false" toc="include" pn="section-4">
+      <name slugifiedName="name-the-multicast-key-distribution-problem">マルチキャスト鍵配布の問題</name>
+      <t indent="0" pn="section-4-1">私たちは、マルチキャスト鍵配布をグループアクセス制御と組み合わせる必要があると考えています。グループアクセス制御がなければ、マルチキャスト鍵配布を使用する意味はありません。グループの制限がないのであれば、マルチキャスト情報が誰に開示されても問題にならないはずだからです。</t>
+      <t indent="0" pn="section-4-2">グループアクセス制御に取り組む方法はいくつかあります。ここで説明するグループアクセス制御では、グループアクセス制御リストの全部または一部を作成、変更、削除できる1つのグループメンバー（<xref target="ref-14" format="default" sectionFormat="of" derivedContent="14"/>では、これをグループイニシエーターとすべきであると提案しています）を特定する必要があります。グループアクセス制御の実施は、グループの外部のネットワークエンティティーが行うことも、グループメンバーが行うこともできます。</t>
+      <t indent="0" pn="section-4-3">セッション（またはグループ）鍵をマルチキャスト受信者のグループに配布する際の本質的な問題は、鍵配布センター（KDC）のような何らかの中心的な鍵管理エンティティー（鍵配布センター（KDC）は、通常はウェルノウンアドレスに存在するネットワークエンティティーです。これは第三者のエンティティーであり、「安全な」通信を行おうとするピア、またはマルチキャストの場合はグループ受信者に対して、対称鍵を生成して配布する責任を負います。したがって、対称鍵の要求者を識別し、確実に認証できなければなりません。）が、グループの各受信者を認証し、さらにその各受信者にセッション鍵を安全に配布しなければならないという事実にあります。これには、関連するメッセージをグループにマルチキャストする前に、KDCと対応する受信者との間で共有される各秘密鍵で（あるいは受信者の公開鍵で）1回ずつ、n回暗号化することが伴います。（代わりに、KDCが暗号化されたメッセージを各受信者に個別に送信することもできますが、これもスケールしません。）潜在的に、nは非常に大きくなる可能性があります。KDCの（秘密鍵と公開鍵のペアの）秘密鍵でグループ鍵を暗号化することは選択肢になりません。グループ鍵はKDCの公開鍵を持つ誰もがアクセスできることになり、公開鍵はよく知られているか、容易に入手できるからです。要するに、既存のマルチキャスト鍵配布方法はスケールしません。</t>
+      <t indent="0" pn="section-4-4">安全なマルチキャスト鍵配布のスケーリングの問題は、送信者固有の鍵をグループに配布する必要がある場合には、さらに深刻になります。これは、データトラフィックの送信者固有の認証に必要です。グループセッション鍵だけでは、送信者ごとの認証を実現することはできません。</t>
+      <t indent="0" pn="section-4-5">最近、グループ鍵管理プロトコル（Group Key Management Protocol、GKMP）<xref target="ref-15" format="default" sectionFormat="of" derivedContent="15"/>と呼ばれる提案が登場しました。これは軍用ネットワーク向けに設計されたものですが、著者らは、受信者指向のマルチキャストアプリケーションを実行するインターネットのようなネットワークに、このアーキテクチャーをどのように適用できるかを示しています。</t>
+      <t indent="0" pn="section-4-6">GKMPは、マルチキャスト鍵配布の問題への対処をかなり前進させています。集中型のKDCに頼らず、鍵管理の負担をグループメンバーに負わせます。これはCBTによる解決策が採用しているアプローチですが、私たちの解決策は、この分散型のアプローチをさらに進めることができ、そのぶん私たちの方式はよりスケーラブルになります。さらに、私たちの方式は比較的単純です。</t>
+      <t indent="0" pn="section-4-7">マルチキャスト鍵配布のためのCBTモデルは、CBTマルチキャストプロトコル自体に統合されているという点で独特です。これは、マルチキャスト鍵配布に対する単純で低コストかつスケーラブルな解決策を提供します。以下では、CBTのマルチキャスト鍵配布のアプローチを説明します。</t>
+    </section>
+    <section anchor="multicast-security-associations" numbered="true" removeInRFC="false" toc="include" pn="section-5">
+      <name slugifiedName="name-multicast-security-associations">マルチキャストのセキュリティーアソシエーション</name>
+      <t indent="0" pn="section-5-1">IPセキュリティーアーキテクチャー<xref target="ref-2" format="default" sectionFormat="of" derivedContent="2"/>は、「セキュリティーアソシエーション（Security Association、SA）」の概念を導入しています。SAは、Photuris <xref target="ref-20" format="default" sectionFormat="of" derivedContent="20"/>やISAKMP <xref target="ref-21" format="default" sectionFormat="of" derivedContent="21"/>などのプロトコルを使用して、鍵管理フェーズ中に事前にネゴシエートしなければなりません。セキュリティーアソシエーションは通常は一方向であるため、双方向の通信（たとえば一般的なTCPコネクション）を行う場合は、2つのセキュリティーアソシエーションをネゴシエートする必要があります。ネゴシエーションフェーズ中に、通常は宛先システムがアソシエーションにセキュリティーパラメーターインデックスを割り当てます。これは、宛先アドレス（または、送信者の場合は送信者のユーザーID）とともに、通信当事者が維持するセキュリティーアソシエーションテーブルを索引するために使用されます。このテーブルにより、それらの当事者は、アソシエーションに関係する正しいセキュリティーパラメーターを索引できます。セキュリティーアソシエーションのパラメーターには、認証アルゴリズム、アルゴリズムモード、暗号鍵、鍵の有効期間、機密レベルなどが含まれます。</t>
+      <t indent="0" pn="section-5-2">PhoturisやISAKMPなどのプロトコルを使用する場合、マルチキャスト通信のためのセキュリティーアソシエーション（SA）の確立はスケールしません。このため、マルチキャストグループは単一のセキュリティーアソシエーションの一部となり、したがって単一のSPIを共有すると想定されることがよくあります。1つのエンティティー（またはエンティティーのペア）が「何らかの手段で」SPIを作成し（この手段は、<xref target="ref-20" format="default" sectionFormat="of" derivedContent="20"/>や<xref target="ref-21" format="default" sectionFormat="of" derivedContent="21"/>のようなSAネゴシエーションプロトコルの場合があります）、その後、それをSAパラメーターとともに、以降の使用のために単純にグループにマルチキャストすると想定されています。しかし、これでは、マルチキャスト受信者が送信者固有の発信元認証を行うことができません。受信者が確信できるのは、送信者がマルチキャストのセキュリティーアソシエーションの一部であるということだけです。</t>
+      <t indent="0" pn="section-5-3">私たちは、プライマリーコアが、単独で、またはグループイニシエーターと連携して、グループ通信で使用するセキュリティーパラメーターを確立することを提唱します。これらは、安全な参加プロセスの一部として配布されます。その後、個々の送信者は、自身の鍵とセキュリティーパラメーターをグループに配布できます。後者の場合、考慮すべきケースが2つあります。</t>
+      <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-5-4">
+        <li pn="section-5-4.1">送信者がすでにグループメンバーである場合。この場合、送信者は自身のセキュリティーパラメーターを決定または生成し、現在のグループセッション鍵を使用してグループにマルチキャストできます。</li>
+        <li pn="section-5-4.2">送信者がグループメンバーではない場合。この場合、送信者は送信を開始する前に、まずPhoturis <xref target="ref-20" format="default" sectionFormat="of" derivedContent="20"/>やISAKMP <xref target="ref-21" format="default" sectionFormat="of" derivedContent="21"/>などのプロトコルを使用して、プライマリーコアとセキュリティーパラメーターをネゴシエートしなければなりません。それが完了すると、プライマリーコアは、新しい送信者のセッション鍵とセキュリティーパラメーターをグループに（安全に）マルチキャストします。</li>
+      </ul>
+      <t indent="0" pn="section-5-5">全体を通して非対称暗号技術の使用を前提としているため、この方式は、マルチキャストの発信元認証に対するスケーラブルな解決策を提供します。</t>
+      <t indent="0" pn="section-5-6">送信者固有の鍵については、<xref target="section-8" format="default" sectionFormat="of" derivedContent="Section 8"/>でも論じます。</t>
+    </section>
+    <section anchor="the-cbt-multicast-key-distribution-model" numbered="true" removeInRFC="false" toc="include" pn="section-6">
+      <name slugifiedName="name-the-cbt-multicast-key-distribution-model">CBTマルチキャスト鍵配布モデル</name>
+      <t indent="0" pn="section-6-1">私たちが提案するセキュリティーアーキテクチャーは、CBTマルチキャストツリーへの安全な参加を可能にするだけでなく、マルチキャスト鍵配布の問題<xref target="ref-16" format="default" sectionFormat="of" derivedContent="16"/>に対する解決策も提供します。マルチキャスト鍵配布は、安全なツリー参加プロセスの、任意ではあるものの不可欠な部分です。グループセッション鍵が必要ない場合は、その配布を省略してもかまいません。</t>
+      <t indent="0" pn="section-6-2">スケーラブルなマルチキャスト鍵配布にCBTを使用しても、実際のマルチキャスト通信に他のマルチキャストプロトコルを使用することは妨げられません。CBTをマルチキャスト鍵配布のためだけに使用することもでき、実際のマルチキャスト通信自体には任意のマルチキャストプロトコルを使用できます。</t>
+      <t indent="0" pn="section-6-3">私たちが提案するモデルは、集中型のKDCの存在に頼りません。実際、私たちが提案するKDCは、鍵配布専用である必要はありません。私たちは、各グループが独自のグループ鍵配布センター（group key distribution centre、GKDC）を持ち、それが提供する機能を、他のノードがツリーに参加するのに伴ってそれらのノードに「渡せる」ようにすべきであると提案しています。したがって、私たちの方式は、真に分散された鍵配布能力を伴うので、スケーラブルです。専用のKDCは必要ありません。私たちは、CBTのプライマリーコアが最初にGKDCの役割を担うことを提案しています。</t>
+      <section anchor="operational-overview" numbered="true" removeInRFC="false" toc="include" pn="section-6.1">
+        <name slugifiedName="name-operational-overview">運用の概要</name>
+        <t indent="0" pn="section-6.1-1">CBTグループが作成されるとき、マルチキャストグループのアクセス制御リスト（access control list、ACL）<xref target="ref-14" format="default" sectionFormat="of" derivedContent="14"/>を作成するのは、グループイニシエーターの責任です。このリストは、認証できるように、X.509証明書<xref target="ref-9" format="default" sectionFormat="of" derivedContent="9"/>と同じ（またはそれに類する）デジタル署名された「文書」とすることを推奨します。グループイニシエーターはその後、グループのプライマリーコアにACLをユニキャストします。この通信はCBTプロトコルの一部ではありません。ACLのデジタル署名により、ACLが転送中に検出されずに変更されることはなくなります。グループメンバーシップ自体が機密情報である場合は、ACLを送信する前に、プライマリーコアの公開鍵でさらに暗号化できます。ACLは、グループメンバーシップに含まれるものが比較的少ないか、除外されるものが比較的少ないかに応じて、「包含」リストまたは「除外」リストにすることができます。</t>
+        <t indent="0" pn="section-6.1-2">上記のACLは、グループメンバーシップの（包含または除外の）情報で構成され、その粒度はホスト単位またはユーザー単位にすることができます。これらの粒度を指定する方法は、この文書の範囲外です。さらに、鍵配布能力をネットワーク内の特定の「信頼できる」ノード（ルーター）に限定し、それらの信頼できるノードだけが、CBT配送ツリーの一部になった場合に鍵配布能力を与えられるようにすることが望ましい場合があります。この場合、「信頼できる」ネットワークノードで構成される追加のACLが必要です。</t>
+        <t indent="0" pn="section-6.1-3">プライマリーコアは、アクセス制御リストを含むメッセージを受信して認証した後に、セッション鍵を作成します。プライマリーコアは、鍵暗号化鍵（key encrypting key、KEK）も作成します。これは、古い鍵がその有効期間を超える直前に、グループの鍵を更新するために使用されます。この鍵更新の戦略は、アクティブな鍵がその有効期間中に侵害される可能性が低くなることを意味します。</t>
+        <t indent="0" pn="section-6.1-4">ACL、グループ鍵、KEKは、セカンダリーコアが配布ツリーの一部になるのに伴い、それらのセカンダリーコアに配布されます。</t>
+        <t indent="0" pn="section-6.1-5">この情報を持つツリーノードはどれでも、参加するメンバーを認証できます。したがって、安全なツリーへの参加とマルチキャストセッション鍵の配布は、すでに認証されたツリーノード全体に真に分散されます。</t>
+      </section>
+      <section anchor="integrated-join-authentication-and-multicast-key-distributio" numbered="true" removeInRFC="false" toc="include" pn="section-6.2">
+        <name slugifiedName="name-integrated-join-authentication-and-multicast-key-distributio">統合された参加認証とマルチキャスト鍵配布</name>
+        <t indent="0" pn="section-6.2-1">簡単にするために、この例では、<xref target="ref-17" format="default" sectionFormat="of" derivedContent="17"/>で提案されているような、インターネットワーク全体にわたる非対称鍵管理方式の存在を前提とします。しかし、対称暗号技術の使用を排除しているわけではありません。私たちが提案しているすべてのセキュリティーサービス、すなわち完全性、認証、機密性は、いずれも対称暗号を使用して実現できます。ただし、たとえばペアごとの秘密鍵を確立するための第三者とのネゴシエーションなど、コストはより大きくなります。これらの理由から、公開（非対称）鍵管理方式が、たとえばドメインネームシステム（Domain Name System、DNS）<xref target="ref-17" format="default" sectionFormat="of" derivedContent="17"/>やWorld Wide Web <xref target="ref-18" format="default" sectionFormat="of" derivedContent="18"/>を通じて、グローバルに利用可能であると想定します。</t>
+        <t indent="0" pn="section-6.2-2">注：非対称鍵が存在する場合、デジタル署名が完全性と発信元認証のサービスを組み合わせて提供すると想定できます。</t>
+        <t indent="0" pn="section-6.2-3">ここで使用する用語は、付録Aで説明しています。ここでは、いくつかの追加の用語を正式に定義します。</t>
+        <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-6.2-4">
+          <li pn="section-6.2-4.1">grpKey：グループのデータトラフィックを暗号化するために使用されるグループ鍵。</li>
+          <li pn="section-6.2-4.2">ACL：グループアクセス制御リスト。</li>
+          <li pn="section-6.2-4.3">KEK：鍵暗号化鍵。グループの鍵を新しいグループ鍵に更新するために使用されます。</li>
+          <li pn="section-6.2-4.4">SAparams：SPIを含む、セキュリティーアソシエーションのパラメーター。</li>
+          <li pn="section-6.2-4.5">
+            <t indent="0" pn="section-6.2-4.5.1">グループアクセスパッケージ（grpAP）：すでに検証されたツリーノードから、参加するノードに送信されます。</t>
+            <artwork name="" type="" align="left" alt="" pn="section-6.2-4.5.2"><![CDATA[
+        [token_sender, [ACL]^SK_core, {[grpKey, KEK,
+        SAparams]^SK_core}^PK_origin-host,
+        {[grpKey, KEK, SAparams]^SK_core}^PK_next-hop]^SK_sender
+]]></artwork>
+            <t indent="0" pn="section-6.2-4.5.3">注：SK_coreは、プライマリーコアの秘密鍵です。</t>
+          </li>
+        </ul>
+        <t indent="0" pn="section-6.2-5">すでに述べたように、CBTツリーの選出されたプライマリーコアは、GKDCの最初の役割を担います。この例では、グループアクセス制御リストがすでにプライマリーコアに安全に伝達されていると想定します。また、プライマリーコアはすでにセキュリティーアソシエーション確立プロトコル<xref target="ref-20" format="default" sectionFormat="of" derivedContent="20"/>, <xref target="ref-21" format="default" sectionFormat="of" derivedContent="21"/>に参加しており、したがって、グループ鍵、鍵暗号化鍵、SPIを保持していると想定します。</t>
+        <t indent="3" pn="section-6.2-6">注：CBTプロトコル<xref target="ref-4" format="default" sectionFormat="of" derivedContent="4"/>には、次のような小さな変更が必要です。セカンダリーコアは、joinを受信したとき、ackを送信してからプライマリーに再joinする代わりに、joinをプライマリーに転送します。ackは、プライマリー（または途中にあるツリー上のルーター）からjoinの発信元まで戻ります。すべてのルーター（または特定のルーターのみ）は、ackを受信した後にGKDCになります。</t>
+        <t indent="0" pn="section-6.2-7">ここで、CBTルーターがどのようにツリーに安全に参加し、GKDCになるかを、例を用いて示します。わかりやすくするために、この例では、すべてのルーターがGKDCになることを認可されている、つまり、信頼できるルーターのACLは存在しないと想定します。</t>
+        <t indent="0" pn="section-6.2-8">以下の図では、1つのコア（プライマリー）だけを示しています。セカンダリーがプライマリーに参加するプロセスは、ここで説明するものとまったく同じです。</t>
+        <t indent="0" pn="section-6.2-9">この図では、ホストhがマルチキャストグループGに参加しようとしています。そのローカルマルチキャストルーター（ルーターA）は、グループGのCBTツリーにまだ参加していません。</t>
+        <figure anchor="figure-1" align="left" suppress-title="false" pn="figure-1">
+          <name slugifiedName="name-figure-1">CBTを使用したマルチキャスト鍵配布の例</name>
+          <artwork name="" type="" align="left" alt="" pn="figure-1.1"><![CDATA[
+    b      b     b-----b
+     \     |     |
+      \    |     |
+       b---b     b------b
+      /     \  /              KEY....
+     /       \/
+    b         C               C = Core (Initial Group Key Dist'n Centre)
+             / \             A, B, b = non-core routers
+            /   \
+           /     \           ======= LAN where host h is located
+           B      b------b
+            \
+             \              NOTE: Only one core is shown, but typically
+host h        A              a CBT tree is likely to comprise several.
+    o         |
+=====================
+]]></artwork>
+        </figure>
+        <t indent="0" pn="section-6.2-11">枝は、CBTの安全なツリー参加プロセスの一部として、次のように作成されます。</t>
+        <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-6.2-12">
+          <li pn="section-6.2-12.1">
+            <t indent="0" pn="section-6.2-12.1.1">ホストhでマルチキャストアプリケーションが起動した直後に、ホストhは、グループ宛てのIGMPグループメンバーシップレポートをただちに送信します。このレポートは、他のIGMPレポートタイプとは異なり抑制できません（付録Bを参照）。また、デジタル署名された、レポート元ホストのトークンも含みます。</t>
+            <artwork name="" type="" align="left" alt="" pn="section-6.2-12.1.2"><![CDATA[
+        h --> DR (A): [[token_h]^SK_h, IGMP group membership report]
+]]></artwork>
+            <t indent="0" pn="section-6.2-12.1.3">（ホストのトークンは、<xref target="ref-9" format="default" sectionFormat="of" derivedContent="9"/>で定義されているトークンと2つの点で異なります。改めて説明すると、トークンは、検証プロセスで受信者を支援するものであり、通常、受信者の一意の識別情報、タイムスタンプ、疑似乱数を含みます。また、トークンは通常、その発信者によってデジタル署名されます。第一に、ホストのトークンには、意図された受信者の識別情報が含まれません。このトークンは、GKDCに到達する前にいくつかのCBTルーターを通過する必要があるかもしれないからです。ホストは、自身が引き起こしたjoinに実際に確認応答するのがどのルーター、すなわちGKDCであるかを、実際には知りません。第二に、ホストのトークンはデジタル署名されています。これはトークンとしては普通のことです。しかし、ルーターが生成するトークンは、それを運ぶJOIN-REQUESTとJOIN-ACK自体がデジタル署名されているため、明示的にデジタル署名する必要はありません。）</t>
+          </li>
+          <li pn="section-6.2-12.2">
+            <t indent="0" pn="section-6.2-12.2.1">IGMPレポートの受信に応じて、ローカルの指定ルーター（ルーターA）は、同封されたホストのトークンを認証します。成功した場合、ルーターAは、ターゲットがコアC（プライマリーコア）であるCBTのjoin-requestを作成します。ルーターAは、ホストhから受信した署名済みトークンに加えて、自身のトークンをjoinに含めます。joinは、ルーターAによってデジタル署名されます。</t>
+            <t indent="0" pn="section-6.2-12.2.2">注1：ルーターAは、すべてのCBTルーターと同様に、それに応じてjoinのターゲットを定められるように、さまざまなグループ集合に対する優先度付きのコアのリストのユニキャストアドレスが設定されています。</t>
+            <t indent="0" pn="section-6.2-12.2.3">注2：ホストトークンは、最大で2回、すなわちホストのローカルCBTルーターによって1回、GKDCによって1回認証されます。ローカルルーターがすでにGKDCである場合、認証は1回しか行われません。ローカルルーターがまだGKDCでない場合、認証チェックが失敗すれば、CBTのjoin-requestを生成して送信するオーバーヘッドがなくなります。</t>
+            <t indent="0" pn="section-6.2-12.2.4">ルーターAは、コアCへのパス上の最適なネクストホップルーター（ルーターB）にjoinをユニキャストします。</t>
+            <artwork name="" type="" align="left" alt="" pn="section-6.2-12.2.5"><![CDATA[
+            A --> B: [[token_A], [token_h]^SK_h, JOIN-REQUEST]^SK_A
+]]></artwork>
+          </li>
+          <li pn="section-6.2-12.3">
+            <t indent="0" pn="section-6.2-12.3.1">Bは、Aのjoin-requestを認証します。成功した場合、Bは前のステップを繰り返しますが、今度はjoinがBからC（プライマリーであり、ターゲット）に送信され、joinにはBのトークンが含まれます。ホストhのトークンは、この新しいjoinにコピーされます。</t>
+            <artwork name="" type="" align="left" alt="" pn="section-6.2-12.3.2"><![CDATA[
+            B --> C: [[token_B], [token_h]^SK_h, JOIN-REQUEST]^SK_B
+]]></artwork>
+          </li>
+          <li pn="section-6.2-12.4">
+            <t indent="0" pn="section-6.2-12.4.1">Cは、Bのjoinを認証します。ツリーの一次認可ポイント（およびGKDC）として、Cは、参加プロセスを引き起こしたホストhも認証します。これが成功するには、ホストhがグループに対するGKDCのアクセス制御リストに含まれていなければなりません。hが対応するアクセス制御リストにない場合、認証は不要であり、join-nackがCからBに返され、最終的にhのローカルDRであるAに到達します。</t>
+            <t indent="0" pn="section-6.2-12.4.2">Bとhの認証が成功したとすると、Cはグループアクセスパッケージ（grpAP）を形成し、それをjoin-ackにカプセル化して、メッセージ全体にデジタル署名します。グループアクセスパッケージには、Cのトークン、ホストhの署名済みトークン、署名済みACL、2つの（グループ鍵、KEK）ペアが含まれます。ペアの1つは発信元ホスト用、もう1つはjoin-ackの宛先であるネクストホップCBTルーター用です。各鍵ペアは、発行者、すなわちグループのプライマリーコアによってデジタル署名されます。ホストの鍵ペアは、発信元ホストだけが解読できるように、発信元ホストの公開鍵を使用して暗号化されます。もう一方の鍵ペアは、ackの宛先であるネクストホップルーター（この場合はB）の公開鍵を使用して暗号化されます。ホストhのトークンは、hが存在するサブネットに接続されたルーターが、新しいメンバーを識別できるようにするために使用します。</t>
+            <artwork name="" type="" align="left" alt="" pn="section-6.2-12.4.3"><![CDATA[
+              C --> B: [[token^h]^SK_h, grpAP, JOIN-ACK]^SK_C
+]]></artwork>
+          </li>
+          <li pn="section-6.2-12.5">
+            <t indent="0" pn="section-6.2-12.5.1">Bは、Cからのjoin-ackを認証します。Bは、自身の暗号化された鍵ペアをグループアクセスパッケージから取り出して復号し、プライマリーコアを認証し、ローカル鍵を使用して鍵ペアを暗号化した形で保存します。Bは、アクセス制御リストに含まれるデジタル署名も検証します。その後、ACLを適切なテーブルに保存します。発信元ホストの鍵ペアは、暗号化されたままです。</t>
+            <t indent="0" pn="section-6.2-12.5.2">ルーターBの鍵ペアのもう一方のコピーは、取り出されて自身の秘密鍵を使用して解読され、join-ackを渡さなければならないネクストホップ、すなわちルーターAの公開鍵でただちに暗号化されます。Bは、A用のグループアクセスパッケージを作成します。これには、Bのトークン、（プライマリーコアによってデジタル署名された）グループACL、Aの公開鍵を使用して暗号化された（グループ鍵、KEK）ペア、すでに暗号化されている発信元ホストの鍵ペアが含まれます。グループアクセスパッケージはjoin-ackにカプセル化され、メッセージ全体がBによってデジタル署名された後、Aに転送されます。</t>
+            <artwork name="" type="" align="left" alt="" pn="section-6.2-12.5.3"><![CDATA[
+                B --> A: [[token^h]^SK_h, grpAP, JOIN-ACK]^SK_B
+]]></artwork>
+          </li>
+          <li pn="section-6.2-12.6">
+            <t indent="0" pn="section-6.2-12.6.1">Aは、Bから受信したjoin-ackを認証します。自身宛ての暗号化された鍵ペアのコピーがグループアクセスパッケージから取り出されて解読され、鍵の発行者（プライマリーコア）が認証されます。成功した場合、Aは暗号化された鍵ペアを保存します。含まれているアクセス制御リストのデジタル署名も検証され、適切なテーブルに保存されます。ホストh用に暗号化された鍵ペアは、グループアクセスパッケージから取り出され、ホストhに直接転送されます。ホストhは、その署名済みトークンの存在から識別されます。受信すると、ホストhは以降の使用のために鍵ペアを復号し、SAパラメーターを自身のSAテーブルに保存します。</t>
+            <artwork name="" type="" align="left" alt="" pn="section-6.2-12.6.2"><![CDATA[
+          A --> h: [[token^h]^SK_h, {grpKey, KEK, SAparams}^PK_h]
+]]></artwork>
+          </li>
+        </ul>
+        <t indent="0" pn="section-6.2-13">ツリー参加手順の最初のステップに戻ると、ホストhが参加しようとしているグループのDRが、対応するツリーの一部としてすでに確立されている場合、そのDRはすでにGKDCであることになります。したがって、hからIGMPグループメンバーシップレポートを受信した後、グループ鍵とKEKをホストhに直接渡すことができます。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-6.2-14"><![CDATA[
+          A --> h: [[token^h]^SK_h, {grpKey, KEK, SAparams}^PK_h]
+]]></artwork>
+        <t indent="0" pn="section-6.2-15">パスまたはノードに障害が発生した場合、コアへの新しい経路が、通常どおり、基盤となるユニキャストルーティングテーブルから得られ、再参加プロセス（<xref target="ref-4" format="default" sectionFormat="of" derivedContent="4"/>を参照）が同じ安全な方法で行われます。</t>
+      </section>
+    </section>
+    <section anchor="a-question-of-trust" numbered="true" removeInRFC="false" toc="include" pn="section-7">
+      <name slugifiedName="name-a-question-of-trust">信頼の問題</name>
+      <t indent="0" pn="section-7-1">これまで説明してきた、マルチキャスト鍵配布を伴うセキュリティーアーキテクチャーは、配送ツリー上のすべてのルーターが信頼でき、不正な振る舞いをしないことを前提としています。ここで当然生じる疑問は、ネットワークルーターが不正な振る舞いをせず、悪意のある攻撃から適切に保護されていると想定することは妥当か、というものです。</t>
+      <t indent="0" pn="section-7-2">これは妥当な前提ではなく、したがって、不正な振る舞いをするルーターの脅威を考慮しなくて済むようにセキュリティーのレベルを高めるべきだと主張する人も多いでしょう。上で説明したように、ルーターは定期的に、鍵ペアに対して、検証するための復号と、参加する近隣ルーターに渡すための再暗号化の、両方またはいずれかを行います。</t>
+      <t indent="0" pn="section-7-3">上記を考慮し、より厳格なセキュリティーが必要な場合は、先に提示したモデルを、この要件に対応するようにわずかに修正すべきであると提案します。しかし、セキュリティー要件と認識されている脅威によっては、提示したモデルが許容できる場合もあります。</t>
+      <t indent="0" pn="section-7-4">より高いレベルのセキュリティーを提供するために、上ですでに提示したモデルに対する次の変更を推奨します。</t>
+      <t indent="0" pn="section-7-5">すべてのjoin-requestは、コアルーターによって認証されなければなりません。つまり、ツリー上のルーターに到着したjoinは、（署名済みホストトークンの存在によって示されるように）「安全な」joinであると識別された場合、コアに向けて上流に転送されなければなりません。</t>
+      <t indent="0" pn="section-7-6">これが意味するのは、鍵配布能力がコアルーターにとどまり、joinが認証された非コアルーターには分散されないということです。これにより、私たちのモデルは以前よりもいくらか分散の度合いが低くなりますが、鍵配布を個々のグループの責任に委任するという概念は残ります。したがって、私たちの方式は、集中型の方式に勝る魅力を保っています。</t>
+    </section>
+    <section anchor="the-multicast-distribution-of-sender-specific-keys" numbered="true" removeInRFC="false" toc="include" pn="section-8">
+      <name slugifiedName="name-the-multicast-distribution-of-sender-specific-keys">送信者固有の鍵のマルチキャスト配布</name>
+      <t indent="0" pn="section-8-1"><xref target="section-5" format="default" sectionFormat="of" derivedContent="Section 5"/>では、その一部で、メンバーである送信者とメンバーではない送信者の両方について、送信者固有の鍵と送信者固有のセキュリティーパラメーターをマルチキャストグループにスケーラブルに配布することを論じました。非対称暗号技術を使用する場合、これにより送信者固有の発信元認証が可能になります。</t>
+      <t indent="0" pn="section-8-2">メンバーである送信者の場合、新しい送信者がデータを送信する前に、現在のグループセッション鍵を使用して暗号化された次のメッセージがグループにマルチキャストされます。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-8-3"><![CDATA[
+         {[sender_key, senderSAparams]^SK_sender}^group_key
+]]></artwork>
+      <t indent="0" pn="section-8-4">メンバーではない送信者は、まずプライマリーコアと（たとえばPhoturisまたはISAKMPを使用して）ネゴシエートし、送信者のセキュリティーアソシエーションパラメーターとセッション鍵を確立しなければなりません。もちろん、送信者はプライマリーでアクセス制御の対象になります。その後、プライマリーは、グループの現在のセッション鍵を使用して、送信者固有のセッション鍵を送信者のセキュリティーパラメーターとともにグループにマルチキャストします。これにより、受信者は発信元認証を行うことができます。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-8-5"><![CDATA[
+                           Photuris or ISAKMP
+             1. sender <----------------------> primary core
+
+          2. {[sender_key, senderSAparams]^SK_primary}^group_key
+]]></artwork>
+      <t indent="0" pn="section-8-6">さまざまな理由から、特定のグループメンバーをグループの通信の全部または一部から除外することが望ましい場合があります。新たに形成したグループ（CBTツリー）の確立を通じて新しい鍵を配布することを必要とする以外に、この能力を提供する解決策を示すことはできません。</t>
+    </section>
+    <section anchor="summary" numbered="true" removeInRFC="false" toc="include" pn="section-9">
+      <name slugifiedName="name-summary">まとめ</name>
+      <t indent="0" pn="section-9-1">このメモは、マルチキャスト鍵配布の問題に対するスケーラブルな解決策を示しました。私たちの解決策は、CBTのアーキテクチャーとプロトコルに基づいていますが、このことが、鍵配布後の安全なマルチキャスト通信に他のマルチキャストプロトコルを使用することを妨げるべきではありません。さらに、私たちの解決策に存在する機能の事実上すべてが、CBTプロトコルの安全なバージョンに組み込まれているため、マルチキャスト鍵配布は、CBTプロトコルの、任意ではあるものの不可欠な部分となっています。</t>
+    </section>
+    <section anchor="appendix-a" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-1">
+      <name slugifiedName="name-appendix-a">付録A</name>
+      <t indent="0" pn="section-unnumbered-1-1">この文書全体を通じて、次の用語を使用します。</t>
+      <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-unnumbered-1-2">
+        <li pn="section-unnumbered-1-2.1">PK_Aは、エンティティーAの公開鍵を示します。</li>
+        <li pn="section-unnumbered-1-2.2">SK_Aは、エンティティーAの秘密鍵を示します。秘密鍵は、送信者がメッセージのダイジェストにデジタル署名するために使用できます。ダイジェストは、MD5 <xref target="ref-19" format="default" sectionFormat="of" derivedContent="19"/>などの強力な一方向ハッシュ関数を使用して計算されます。</li>
+        <li pn="section-unnumbered-1-2.3">暗号化されていないメッセージは、[X, Y, Z]のように角括弧で囲んで示します。メッセージがデジタル署名されている場合は、右側の括弧の外側に上付き文字が現れ、メッセージの署名者を示します。暗号化されたメッセージは、{X, Y, Z}^{PK_A}のように波括弧で囲み、閉じ波括弧の外側の右上に、暗号化鍵を示す上付き文字を付けて示します。</li>
+        <li pn="section-unnumbered-1-2.4">
+          <t indent="0" pn="section-unnumbered-1-2.4.1">トークンは、強力な認証交換の一部として送信される情報で、メッセージの検証プロセスで受信者を支援します。これは、（メッセージの新鮮さを示すための）タイムスタンプt、（メッセージの独自性を示すための）ランダムで繰り返されない数値r、（メッセージが実際にその受信者を意図したものであることを示すための）メッセージ受信者の一意の名前で構成されます。送信者は、（受信者が送信者を認証できるようにする）デジタル署名をトークンに付加します。トークンは次のとおりです。</t>
+          <t indent="5" pn="section-unnumbered-1-2.4.2">[t_A, r_A, B]^{SK_A} --  AからBに送信されるトークン。</t>
+        </li>
+        <li pn="section-unnumbered-1-2.5">A --&gt; B:  -- AからBに送信されるメッセージを示します。</li>
+      </ul>
+    </section>
+    <section anchor="appendix-b" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-2">
+      <name slugifiedName="name-appendix-b">付録B</name>
+      <t indent="0" pn="section-unnumbered-2-1">この文書で説明するグループアクセス制御は、いくつかの単純なサポートメカニズムを必要とします。私たちは、それらをIGMPのバージョン3に統合することを推奨します。バージョン3はセキュリティーを含むさまざまなマルチキャスト要件に対応することが期待されているため、これはIGMPへの論理的な組み込みとなるでしょう。さらに、これにより、ホストに別個のサポートプロトコルを統合する必要がなくなるでしょう。</t>
+      <t indent="0" pn="section-unnumbered-2-2">改めて説明すると、IGMP <xref target="ref-8" format="default" sectionFormat="of" derivedContent="8"/>は、マルチキャストルーターと接続されたホストとの間で動作する、クエリー／レスポンス型のマルチキャストサポートプロトコルです。</t>
+      <t indent="0" pn="section-unnumbered-2-3">ホストでマルチキャストアプリケーションが起動するたびに、そのホストは、（潜在的な損失を克服するために）少数のIGMPグループメンバーシップレポートを立て続けに生成します。その後、ホストは、（ローカルマルチキャストルーターが発行する）IGMPクエリーに応答する場合にのみレポートを発行しますが、それも、ホストのIGMPランダム応答タイマーが期限切れになる前に、（同じサブネット上の他のホストが発行した）同じグループに対するレポートを受信していない場合に限られます。したがって、IGMPには、サブネット上の「IGMPストーム」を避け、全般的に帯域幅を節約するのに役立つ、レポートの「抑制」メカニズムが組み込まれています。</t>
+      <t indent="0" pn="section-unnumbered-2-4">私たちは、IGMPが「安全なjoin」、すなわちデジタル署名されたホスト（またはユーザー）トークンの存在を示すIGMPレポートに対応することを提案します。これらのレポートタイプは、IGMPレポートで一般的であるような抑制可能なものであってはなりません。GKDCはこの情報に基づいてグループアクセス制御の決定を行うため、各ホストがグループにおける自身の存在をローカルルーターに独立して報告できなければなりません。</t>
+      <t indent="0" pn="section-unnumbered-2-5">この機能は、同じサブネット上に存在する可能性のある以前のバージョンのIGMPとの後方互換性に悪影響を及ぼすべきではありません。新しいレポートは、古いバージョンのIGMPによって単に無視されるだけであり、したがって、それらは引き続き正常に動作します。</t>
+    </section>
+    <section anchor="security-considerations" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-3">
+      <name slugifiedName="name-security-considerations">セキュリティーに関する考慮事項</name>
+      <t indent="0" pn="section-unnumbered-3-1">セキュリティー上の問題は、このメモ全体を通して論じています。</t>
+    </section>
+    <section anchor="authors-address" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-4">
+      <name slugifiedName="name-authors-address">著者の連絡先</name>
+      <author fullname="Tony Ballardie," initials="T." surname="Ballardie">
+        <organization showOnFrontPage="true">Department of Computer Science,</organization>
+        <address>
+          <postal>
+            <street>University College London,</street>
+            <street>Gower Street,</street>
+            <street>London, WC1E 6BT,</street>
+            <street>ENGLAND, U.K.</street>
+          </postal>
+          <phone>++44 (0)71 419 3462</phone>
+          <email>A.Ballardie@cs.ucl.ac.uk</email>
+        </address>
+      </author>
+    </section>
+  </middle>
+  <back>
+    <references anchor="references" pn="section-unnumbered-5">
+      <name slugifiedName="name-references">参考文献</name>
+      <reference anchor="ref-1" target="http://www.cs.ucl.ac.uk/mice/mbone_review.html" quoteTitle="true" derivedAnchor="1">
+        <front>
+          <title>MBONE, The Multicast BackbONE</title>
+          <author fullname="M. Macedonia" initials="M." surname="Macedonia"/>
+          <author fullname="D. Brutzman" initials="D." surname="Brutzman"/>
+        </front>
+        <refcontent>available from http://www.cs.ucl.ac.uk/mice/mbone_review.html</refcontent>
+      </reference>
+      <reference anchor="ref-2" quoteTitle="true" derivedAnchor="2">
+        <front>
+          <title>Security Architecture for the Internet Protocol</title>
+          <author fullname="R. Atkinson" initials="R." surname="Atkinson"/>
+          <date year="1995" month="August"/>
+        </front>
+        <seriesInfo name="RFC" value="1825"/>
+        <refcontent>SRI Network Information Center</refcontent>
+      </reference>
+      <reference anchor="ref-3" quoteTitle="true" derivedAnchor="3">
+        <front>
+          <title>An End-to-End Argument for Network Layer, Inter-Domain Access Controls</title>
+          <author fullname="D. Estrin" initials="D." surname="Estrin"/>
+          <author fullname="G. Tsudik" initials="G." surname="Tsudik"/>
+          <date year="1991"/>
+        </front>
+        <refcontent>Journal of Internetworking &amp; Experience, Vol 2, 71-85</refcontent>
+      </reference>
+      <reference anchor="ref-4" target="ftp://cs.ucl.ac.uk/darpa/IDMR/draft-ietf-idmr-cbt-spec-XX.txt" quoteTitle="true" derivedAnchor="4">
+        <front>
+          <title>Core Based Tree (CBT) Multicast - Protocol Specification</title>
+          <author fullname="A. Ballardie" initials="A." surname="Ballardie"/>
+          <author fullname="S. Reeve" initials="S." surname="Reeve"/>
+          <author fullname="N. Jain" initials="N." surname="Jain"/>
+          <date year="1996"/>
+        </front>
+        <refcontent>Work in Progress. Available from: ftp://cs.ucl.ac.uk/darpa/IDMR/draft-ietf-idmr-cbt-spec-XX.txt</refcontent>
+      </reference>
+      <reference anchor="ref-5" quoteTitle="true" derivedAnchor="5">
+        <front>
+          <title>IP Authentication Header</title>
+          <author fullname="R. Atkinson" initials="R." surname="Atkinson"/>
+          <date year="1995" month="August"/>
+        </front>
+        <seriesInfo name="RFC" value="1826"/>
+        <refcontent>SRI Network Information Center</refcontent>
+      </reference>
+      <reference anchor="ref-6" quoteTitle="true" derivedAnchor="6">
+        <front>
+          <title>IP Encapsulating Security Payload</title>
+          <author fullname="R. Atkinson" initials="R." surname="Atkinson"/>
+          <date year="1995" month="August"/>
+        </front>
+        <seriesInfo name="RFC" value="1827"/>
+        <refcontent>SRI Network Information Center</refcontent>
+      </reference>
+      <reference anchor="ref-7" target="ftp://cs.ucl.ac.uk/darpa/IDMR/draft-ietf-idmr-cbt-arch-XX.txt" quoteTitle="true" derivedAnchor="7">
+        <front>
+          <title>Core Based Tree (CBT) Multicast Architecture</title>
+          <author fullname="A. Ballardie" initials="A." surname="Ballardie"/>
+          <date year="1996"/>
+        </front>
+        <refcontent>Work in progress. Available from: ftp://cs.ucl.ac.uk/darpa/IDMR/draft-ietf-idmr-cbt-arch-XX.txt</refcontent>
+      </reference>
+      <reference anchor="ref-8" quoteTitle="true" derivedAnchor="8">
+        <front>
+          <title>Internet Group Management Protocol, version 2 (IGMPv2)</title>
+          <author fullname="W. Fenner" initials="W." surname="Fenner"/>
+          <date year="1996"/>
+        </front>
+        <refcontent>Work in progress</refcontent>
+      </reference>
+      <reference anchor="ref-9" quoteTitle="true" derivedAnchor="9">
+        <front>
+          <title>CCITT Data Communication Networks Directory (Blue Book). Recommendation X.509, Authentication Framework</title>
+          <author/>
+        </front>
+      </reference>
+      <reference anchor="ref-10" quoteTitle="true" derivedAnchor="10">
+        <front>
+          <title>Distance-Vector Multicast Routing Protocol (DVMRP) version 3</title>
+          <author fullname="T. Pusateri" initials="T." surname="Pusateri"/>
+          <date year="1996" month="February"/>
+        </front>
+        <refcontent>Working draft</refcontent>
+      </reference>
+      <reference anchor="ref-11" quoteTitle="true" derivedAnchor="11">
+        <front>
+          <title>Multicast Extensions to OSPF</title>
+          <author fullname="J. Moy" initials="J." surname="Moy"/>
+          <date year="1994" month="March"/>
+        </front>
+        <seriesInfo name="RFC" value="1584"/>
+        <refcontent>SRI Network Information Center</refcontent>
+      </reference>
+      <reference anchor="ref-12" quoteTitle="true" derivedAnchor="12">
+        <front>
+          <title>Protocol Independent Multicast, protocol specification</title>
+          <author initials="" surname="D. Estrin et al."/>
+          <date year="1996" month="January"/>
+        </front>
+        <refcontent>Work in progress</refcontent>
+      </reference>
+      <reference anchor="ref-13" quoteTitle="true" derivedAnchor="13">
+        <front>
+          <title>Security in the Internet Architecture</title>
+          <author fullname="R. Braden" initials="R." surname="Braden"/>
+          <author fullname="D. Clark" initials="D." surname="Clark"/>
+          <author fullname="S. Crocker" initials="S." surname="Crocker"/>
+          <author fullname="C. Huitema" initials="C." surname="Huitema"/>
+          <date year="1994" month="June"/>
+        </front>
+        <seriesInfo name="RFC" value="1636"/>
+      </reference>
+      <reference anchor="ref-14" quoteTitle="true" derivedAnchor="14">
+        <front>
+          <title>Multicast-Specific Security Threats and Counter-Measures</title>
+          <author fullname="A. Ballardie" initials="A." surname="Ballardie"/>
+          <author fullname="J. Crowcroft" initials="J." surname="Crowcroft"/>
+          <date year="1995" month="February"/>
+        </front>
+        <refcontent>In ISOC Symposium on Network and Distributed System Security</refcontent>
+      </reference>
+      <reference anchor="ref-15" quoteTitle="true" derivedAnchor="15">
+        <front>
+          <title>Group Key Management Protocol (GKMP) Architecture</title>
+          <author fullname="H. Harney" initials="H." surname="Harney"/>
+          <author fullname="C. Muckenhirn" initials="C." surname="Muckenhirn"/>
+          <author fullname="T. Rivers" initials="T." surname="Rivers"/>
+          <date year="1994"/>
+        </front>
+        <refcontent>Working draft</refcontent>
+      </reference>
+      <reference anchor="ref-16" quoteTitle="true" derivedAnchor="16">
+        <front>
+          <title>On Internet Authentication</title>
+          <author fullname="N. Haller" initials="N." surname="Haller"/>
+          <author fullname="R. Atkinson" initials="R." surname="Atkinson"/>
+          <date year="1994" month="October"/>
+        </front>
+        <seriesInfo name="RFC" value="1704"/>
+        <refcontent>SRI Network Information Center</refcontent>
+      </reference>
+      <reference anchor="ref-17" quoteTitle="true" derivedAnchor="17">
+        <front>
+          <title>DNS Security Protocol Extensions</title>
+          <author fullname="C. Kaufman" initials="C." surname="Kaufman"/>
+          <author fullname="D. Eastlake" initials="D." surname="Eastlake"/>
+          <date year="1996" month="January"/>
+        </front>
+        <refcontent>Working draft</refcontent>
+      </reference>
+      <reference anchor="ref-18" quoteTitle="true" derivedAnchor="18">
+        <front>
+          <title>The World Wide Web</title>
+          <author fullname="T. Berners-Lee" initials="T." surname="Berners-Lee"/>
+          <author fullname="R. Cailliau" initials="R." surname="Cailliau"/>
+          <author fullname="A. Luotonen" initials="A." surname="Luotonen"/>
+          <author fullname="H. Frystyk Nielsen" initials="H." surname="Frystyk Nielsen"/>
+          <author fullname="A. Secret" initials="A." surname="Secret"/>
+          <date year="1994" month="August"/>
+        </front>
+        <refcontent>Communications of the ACM, 37(8):76-82</refcontent>
+      </reference>
+      <reference anchor="ref-19" quoteTitle="true" derivedAnchor="19">
+        <front>
+          <title>The MD-5 Message Digest Algorithm</title>
+          <author fullname="R. Rivest" initials="R." surname="Rivest"/>
+          <date year="1992"/>
+        </front>
+        <seriesInfo name="RFC" value="1321"/>
+        <refcontent>SRI Network Information Center</refcontent>
+      </reference>
+      <reference anchor="ref-20" quoteTitle="true" derivedAnchor="20">
+        <front>
+          <title>The Photuris Session Key Management Protocol</title>
+          <author fullname="P. Karn" initials="P." surname="Karn"/>
+          <author fullname="W. Simpson" initials="W." surname="Simpson"/>
+          <date year="1996" month="January"/>
+        </front>
+        <refcontent>Working draft</refcontent>
+      </reference>
+      <reference anchor="ref-21" quoteTitle="true" derivedAnchor="21">
+        <front>
+          <title>Internet Security Association and Key Management Protocol</title>
+          <author fullname="D. Maughan" initials="D." surname="Maughan"/>
+          <author fullname="M. Schertler" initials="M." surname="Schertler"/>
+          <date year="1995" month="November"/>
+        </front>
+        <refcontent>Working draft</refcontent>
+      </reference>
+    </references>
+  </back>
+</rfc>

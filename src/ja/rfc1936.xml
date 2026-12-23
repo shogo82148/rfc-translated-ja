@@ -1,0 +1,890 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" number="1936" symRefs="true" tocDepth="3" tocInclude="false" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc1936" rel="alternate"/>
+  <front>
+    <title>ハードウェアによるインターネットチェックサムの実装</title>
+    <seriesInfo name="RFC" value="1936" stream="IETF"/>
+    <author fullname="J. Touch" initials="J." surname="Touch">
+      <organization showOnFrontPage="true">ISI</organization>
+      <address/>
+    </author>
+    <author fullname="B. Parham" initials="B." surname="Parham">
+      <organization showOnFrontPage="true">ISI</organization>
+      <address/>
+    </author>
+    <date year="1996" month="April"/>
+    <abstract pn="section-abstract">
+      <t indent="0" pn="section-abstract-1">このメモは、ハードウェアでインターネットチェックサムを効率的に実装するための手法を示します。1.26 Gbpsでチェックサム計算を実行するように、単一の低コスト部品をプログラムするためのPLDコードが含まれています。</t>
+    </abstract>
+    <boilerplate>
+      <section anchor="status-of-memo" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.1">
+        <name slugifiedName="name-status-of-this-memo">このメモのステータス</name>
+        <t indent="0" pn="section-boilerplate.1-1">このメモは、インターネットコミュニティーに情報を提供するものです。いかなる種類のインターネット標準も規定するものではありません。このメモの配布は無制限です。</t>
+      </section>
+    </boilerplate>
+  </front>
+  <middle>
+    <section anchor="introduction" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-1">
+      <name slugifiedName="name-introduction">はじめに</name>
+      <t indent="0" pn="section-unnumbered-1-1">インターネットチェックサムは、ヘッダー（たとえば、IP）<xref target="ref-4" format="default" sectionFormat="of" derivedContent="4"/>とパケット本体（たとえば、UDP、TCP）<xref target="ref-5" format="default" sectionFormat="of" derivedContent="5"/><xref target="ref-6" format="default" sectionFormat="of" derivedContent="6"/>のデータ破損を検査するために、さまざまなインターネットプロトコルで使用されています。このチェックサムの効率的なソフトウェア実装については、以前のRFC <xref target="ref-1" format="default" sectionFormat="of" derivedContent="1"/><xref target="ref-2" format="default" sectionFormat="of" derivedContent="2"/><xref target="ref-3" format="default" sectionFormat="of" derivedContent="3"/><xref target="ref-7" format="default" sectionFormat="of" derivedContent="7"/>で扱われています。</t>
+      <t indent="0" pn="section-unnumbered-1-2">インターネットチェックサムアルゴリズムの効率的なソフトウェア実装は、多くの場合、データコピー操作に組み込まれています（<xref target="ref-1" format="default" sectionFormat="of" derivedContent="1"/>、セクション2）。このコピー操作は、専用のダイレクトメモリーアクセス（DMA）ハードウェアによって実行されることが増えています。その結果、DMAハードウェアの設計には、データ転送中にインターネットチェックサムを計算する専用ハードウェアが組み込まれ始めています。</t>
+      <t indent="0" pn="section-unnumbered-1-3">このノートは、DMAハードウェア<xref target="ref-8" format="default" sectionFormat="of" derivedContent="8"/>に組み込むのに適した、効率的でパイプライン化されたインターネットチェックサムメカニズムのアーキテクチャーを示します。この設計は、比較的安価なプログラマブルロジックデバイス（PLD）（1995年の価格で40ドル）で実装でき、32ビットワードあたり26 nsで、1.26 Gbpsの転送速度をサポートできます。<xref target="section-appendix.a" format="default" sectionFormat="of" derivedContent="Appendix A"/>は、このようなデバイスの疑似コードを提供します。この設計は、PC-ATOMICホストインターフェイスハードウェア<xref target="ref-8" format="default" sectionFormat="of" derivedContent="8"/>で実装されています。私たちは、この設計がインターネットコミュニティーにとって広く役立つと考えています。</t>
+      <t indent="0" pn="section-unnumbered-1-4">この文書の残りの部分は、次のように構成されています。</t>
+      <t indent="9" pn="section-unnumbered-1-5">インターネットチェックサムの概説</t>
+      <t indent="9" pn="section-unnumbered-1-6">1の補数加算と2の補数加算の比較</t>
+      <t indent="9" pn="section-unnumbered-1-7">インターフェイス</t>
+      <t indent="9" pn="section-unnumbered-1-8">まとめ</t>
+      <t indent="9" pn="section-unnumbered-1-9"><xref target="section-appendix.a" format="default" sectionFormat="of" derivedContent="Appendix A"/> - PLDソースコード</t>
+    </section>
+    <section anchor="a-review-of-the-internet-checksum" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-2">
+      <name slugifiedName="name-a-review-of-the-internet-checksum">インターネットチェックサムの概説</name>
+      <t indent="0" pn="section-unnumbered-2-1">インターネットチェックサムは、データのブロックの破損を検出するために使用されます<xref target="ref-1" format="default" sectionFormat="of" derivedContent="1"/>。インターネットチェックサムはゼロに初期化され、16ビット単位で取ったデータの1の補数和の補数として計算されます。誤りが検出されなければ、その後データとチェックサムを合わせてチェックサムを計算すると、ゼロのチェックサムが生成されるはずです。</t>
+      <t indent="0" pn="section-unnumbered-2-2">このチェックサムは、以下を可能にします<xref target="ref-1" format="default" sectionFormat="of" derivedContent="1"/>。</t>
+      <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-unnumbered-2-3">
+        <li pn="section-unnumbered-2-3.1">
+          <t indent="0" pn="section-unnumbered-2-3.1.1">バイトオーダーからの「独立性」</t>
+          <t indent="0" pn="section-unnumbered-2-3.1.2">出力を並べ替えることは、入力を並べ替えることと等価です</t>
+        </li>
+        <li pn="section-unnumbered-2-3.2">
+          <t indent="0" pn="section-unnumbered-2-3.2.1">16ビットのワード順序からの独立性</t>
+          <t indent="0" pn="section-unnumbered-2-3.2.2">16ビットワードを並べ替えても、出力は維持されます</t>
+        </li>
+        <li pn="section-unnumbered-2-3.3">差分計算</li>
+        <li pn="section-unnumbered-2-3.4">桁上げの遅延</li>
+        <li pn="section-unnumbered-2-3.5">
+          <t indent="0" pn="section-unnumbered-2-3.5.1">並列加算</t>
+          <t indent="0" pn="section-unnumbered-2-3.5.2">桁上げの遅延、差分計算、および16ビットのワード順序からの独立性の結果です</t>
+        </li>
+      </ul>
+      <t indent="0" pn="section-unnumbered-2-4">このノートは、32ビットデータの奇数番目と偶数番目の16ビットハーフワードに対して、2つの部分チェックサムを並列に計算する実装について説明します。その結果は1対の部分チェックサム（奇数と偶数）で、これらを結合し、その結果を反転して、真のインターネットチェックサムを生成できます。この手法は、効率的なソフトウェア実装で使用されるロングワードの並列加算<xref target="ref-1" format="default" sectionFormat="of" derivedContent="1"/>に関連しています。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-2-5"><![CDATA[
+            +------------------+     +------------------+
+            |  high half-word  |     |  low half-word   |
+            | ones-complement  |     | ones-complement  |
+            | partial checksum |     | partial checksum |
+            +------------------+     +------------------+
+                                \   /
+                                  * (ones-complement sum)
+                                  |
+                         +------------------+
+                         | partial checksum |
+                         +------------------+
+                                  |
+                                  * (ones-complement negative)
+                                  |
+                        +-------------------+
+                        |       final       |
+                        | Internet Checksum |
+                        +-------------------+
+]]></artwork>
+    </section>
+    <section anchor="ones-complement-vs-twos-complement-addition" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-3">
+      <name slugifiedName="name-ones-complement-vs-twos-complement-addition">1の補数加算と2の補数加算の比較</name>
+      <t indent="0" pn="section-unnumbered-3-1">インターネットチェックサムは、1の補数の先読み加算器とビット単位のインバーターで構成されます。1の補数加算器は、2の補数のコンポーネントを使用して構築することも、ネイティブに構築することもできます。</t>
+      <t indent="0" pn="section-unnumbered-3-2">1の補数加算器を2の補数で実装するには、2つの2の補数加算器か、1回の加算につき2サイクルのいずれかが必要です。加算を実行し、次に上位ビットの桁上げ出力を桁上げ入力に伝播させ、2回目の加算を実行します。（1の補数加算は{+1s}、2の補数加算は{+2s}です）</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-3-3"><![CDATA[
+            a {+1s} b == (a {+2s} b) + carry(a {+2s} b)
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-3-4">たとえば、</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-3-5"><![CDATA[
+                    halfword16 a,b;
+                    word32 c;
+                    a {+1s} b == r
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-3-6">次が成り立つようにします。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-3-7"><![CDATA[
+                    c = a {+2s} b;                          # sum value
+                    r = (c & 0xFFFF) {+2s} (c >> 16);       # sum carry
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-3-8">2の補数の先読み加算器の各ビットは、桁上げ先読みが段階的に複雑になります。（各行の内容のORをとります。ここで、項はANDまたはXOR {^}されます）</t>
+      <t indent="9" pn="section-unnumbered-3-9">4ビットの桁上げ先読み2の補数加算器：</t>
+      <dl newline="false" spacing="normal" indent="3" pn="section-unnumbered-3-10">
+        <dt pn="section-unnumbered-3-10.1">a,b</dt>
+        <dd pn="section-unnumbered-3-10.2">入力データ</dd>
+        <dt pn="section-unnumbered-3-10.3">p</dt>
+        <dd pn="section-unnumbered-3-10.4">桁上げの伝播。ここで、pi = ai*bi = (ai)(bi)です</dd>
+        <dt pn="section-unnumbered-3-10.5">g</dt>
+        <dd pn="section-unnumbered-3-10.6">桁上げの生成。ここで、gi = ai + biです</dd>
+      </dl>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-3-11"><![CDATA[
+            Out0 := a0 ^ b0 ^ ci
+
+            Out1 := a1 ^ b1 ^ (cip0     + g0)
+
+            Out2 := a2 ^ b2 ^ (cip0p1   + g0p1   + g1)
+
+            Out3 := a3 ^ b3 ^ (cip0p1p2 + g0p1p2 + g1p2 + g2)
+
+            Cout := cip0p1p2p3 + g0p1p2p3 + g1p2p3 + g2p3 + g3
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-3-12">真の1の補数の先読み加算器は、2の補数加算の桁上げの回り込みが、トロイダルな桁上げ先読みと等価であることを利用します。1の補数の先読み加算器の各ビットは、すべて同じ複雑さで、2の補数の先読み加算器の上位ビットの複雑さに等しくなります。したがって、1の補数和（ひいてはインターネットチェックサム）は、ビット位置に依存しません。「ci」を「co」の式に置き換えて、簡約します。（各行の項の対のORをとります。）</t>
+      <t indent="9" pn="section-unnumbered-3-13">4ビットの桁上げ先読み1の補数リング加算器：</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-3-14"><![CDATA[
+            Out0 = a0 ^ b0 ^ (g3       + g2p3     + g1p2p3   + g0p1p2p3)
+
+            Out1 = a1 ^ b1 ^ (g3p0     + g2p3p0   + g1p2p3p0 + g0)
+
+            Out2 = a2 ^ b2 ^ (g3p0p1   + g2p3p0p1 + g1       + g0p1)
+
+            Out3 = a3 ^ b3 ^ (g3p0p1p2 + g2       + g1p2     + g0p1p2)
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-3-15">ハードウェア実装では、このトロイダルな設計を、従来の2の補数高速加算器の内部コンポーネントとともに直接使用して、パイプライン化された1の補数加算器を実現できます<xref target="ref-8" format="default" sectionFormat="of" derivedContent="8"/>。</t>
+      <t indent="0" pn="section-unnumbered-3-16">VLSI実装では、上記のように、トロイダルかつビット等価になるように適合させた、任意の完全先読み加算器を使用できます。私たちのPLD実装では、2ビットと3ビットの完全先読みサブコンポーネントによって加算器を実装しています。加算器のコンポーネントは、桁上げビットレジスターを介してリング状に連結されています。これは、高速加算器の段の間に桁上げパイプラインを実装するために、遅延した桁上げの伝播に依存しています。</t>
+      <t indent="9" pn="section-unnumbered-3-17">トロイダルパイプラインにおける完全先読み加算器</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-3-18"><![CDATA[
+         +-+-+-+   +-+-+-+   +-+-+   +-+-+-+   +-+-+-+   +-+-+
+         |i|i|i|   |i|i|i|   |i|i|   |i|i|i|   |i|i|i|   |i|i|
+         |F|E|D|   |C|B|A|   |9|8|   |7|6|5|   |4|3|2|   |1|0|
+         +-+-+-+   +-+-+-+   +-+-+   +-+-+-+   +-+-+-+   +-+-+
+           "+"       "+"      "+"      "+"       "+"      "+"
+         +-+-+-+   +-+-+-+   +-+-+   +-+-+-+   +-+-+-+   +-+-+
+         |s|s|s|   |s|s|s|   |s|s|   |s|s|s|   |s|s|s|   |s|s|
+         |F|E|D|   |C|B|A|   |9|8|   |7|6|5|   |4|3|2|   |1|0|
+         +-+-+-+   +-+-+-+   +-+-+   +-+-+-+   +-+-+-+   +-+-+
+         v     |   v     |   v   |   v     |   v     |   v   |   +--+
+         |     ^   |     ^   |   ^   |     ^   |     ^   |   ^   v  |
+         |      +-+       +-+     +-+       +-+       +-+     +-+   |
+         |      |c|       |c|     |c|       |c|       |c|     |c|   |
+         |      |5|       |4|     |3|       |2|       |1|     |0|   |
+         |      +-+       +-+     +-+       +-+       +-+     +-+   |
+         +----------------------------------------------------------+
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-3-19">PLDハードウェアでの高速加算器の実装は、現在3ビットに制限されています。これは、iビットの加算器には4+2^i個の積項が必要であり、現在のPLDは16個の積項しかサポートしていないためです。その結果得られるデバイスでは、桁上げが累算パイプラインを伝播するのに、最大で5「アイドル」クロック周期かかります。</t>
+    </section>
+    <section anchor="interfaces" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-4">
+      <name slugifiedName="name-interfaces">インターフェイス</name>
+      <t indent="0" pn="section-unnumbered-4-1">上記のデバイスは、VL-BusのPCホストインターフェイスカードに搭載されています<xref target="ref-8" format="default" sectionFormat="of" derivedContent="8"/>。このデバイスには、次のように定義されたハードウェアインターフェイスとソフトウェアインターフェイスがあります。</t>
+      <section anchor="hardware-interface" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-5">
+        <name slugifiedName="name-hardware-interface">ハードウェアインターフェイス</name>
+        <t indent="0" pn="section-unnumbered-5-1">インターネットチェックサムハードウェアは、クロック信号と制御信号を備えた、シングルポートの32ビットレジスターとして見えます<xref target="ref-8" format="default" sectionFormat="of" derivedContent="8"/>。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-unnumbered-5-2"><![CDATA[
+                   +----------------------+
+            CLR--->|                      |
+            OE---->|  32-bit register as  |
+            CLK--->|  2 adjacent 16-bit   |<---/---> 32-bit data bus
+            ICLK-->| ones-complement sums |
+            ADD--->|                      |
+                   +----------------------+
+]]></artwork>
+        <dl newline="false" spacing="normal" indent="3" pn="section-unnumbered-5-3">
+          <dt pn="section-unnumbered-5-3.1">CLR</dt>
+          <dd pn="section-unnumbered-5-3.2">レジスターをゼロにします</dd>
+          <dt pn="section-unnumbered-5-3.3">OE</dt>
+          <dd pn="section-unnumbered-5-3.4">レジスターをデータバスに書き込みます</dd>
+          <dt pn="section-unnumbered-5-3.5">CLK</dt>
+          <dd pn="section-unnumbered-5-3.6">パイプライン動作を1サイクル進めるクロック</dd>
+          <dt pn="section-unnumbered-5-3.7">ICLK</dt>
+          <dd pn="section-unnumbered-5-3.8">入力データのラッチクロック</dd>
+          <dt pn="section-unnumbered-5-3.9">ADD</dt>
+          <dd pn="section-unnumbered-5-3.10">ラッチされた入力データの加算を開始します</dd>
+        </dl>
+        <t indent="0" pn="section-unnumbered-5-4">CLRは、チェックサムレジスターと入力ラッチの内容をゼロにします。明示的なロードはありません。CLRに続けてダミーの場所にロード値を書き込むことが、それと等価です。</t>
+        <t indent="0" pn="section-unnumbered-5-5">OEは、レジスターをデータバスに書き込ませるか、トライステートにさせます。</t>
+        <t indent="0" pn="section-unnumbered-5-6">CLKは、パイプラインを動作させます。加算する新しい入力データが（ICLK、ADDを介して）ラッチされていない場合、パイプラインを空にできるように、仮想的な「ゼロ」がレジスターに加算されます。</t>
+        <t indent="0" pn="section-unnumbered-5-7">ICLKは、データバス上の値を（透過的に）内部にラッチし、次のADD信号でアキュムレーターに加算されるようにします。ADD信号は、ラッチされた入力データ（ICLK）をチェックサムパイプラインに累算させます。ADDとICLKは、一般に一緒に接続されます。ADD/ICLK信号が発生したときにデータが安定していると仮定すると、26 nsのクロックごとに、1つの32ビットデータ値をラッチしてパイプライン加算器に累算できます。</t>
+        <t indent="0" pn="section-unnumbered-5-8">内部の32ビットレジスターは、データストリームの偶数番目と奇数番目の16ビットワードに対する、2つの16ビットの1の補数和として構成されています。この量からインターネットチェックサムを計算するには、2つの半分を1の補数で加算し、その結果を反転します。</t>
+      </section>
+      <section anchor="software-interface" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-6">
+        <name slugifiedName="name-software-interface">ソフトウェアインターフェイス</name>
+        <t indent="0" pn="section-unnumbered-6-1">このデバイスは、メモリーマップドレジスターとして使用されます。レジスターは、それに相当するメモリー位置に対して読み取りを実行することで読み取られます。</t>
+        <t indent="0" pn="section-unnumbered-6-2">このデバイスは、外部のメモリーマップドレジスターを介して制御されます。この制御レジスターのビットは、デバイスをクリアし（CLR線のセット/クリア）、デバイスを有効および無効にします（ADD線のセット/クリア）。代わりに、CLR線をメモリー書き込みにマップすることもできます。たとえば、その場所の読み取りがチェックサムレジスターの非破壊的な読み取りになり、任意の値の書き込みがチェックサムレジスターをクリアするようにします。有効/無効の制御は、外部レジスターに格納しなければなりません。</t>
+        <t indent="0" pn="section-unnumbered-6-3">このデバイスは、メモリー転送（DMAまたはプログラムドI/Oのいずれか）の間、バックグラウンドで動作するように設計されています。いったん有効にすると、そのバスを通るすべての転送がチェックサムレジスターに加算されます。チェックサムは、有効になっている最後のデータ累算の5クロック後に利用可能になります。この遅延は、多くの場合、メモリーアクセスメカニズムとバス調停によって隠されます。必要であれば、適切な遅延のために「ストール」命令を実行できます。</t>
+        <t indent="0" pn="section-unnumbered-6-4">次の例では、デバイスがCKSUMLOCにあると仮定します。その場所を読み取るとチェックサムレジスターが読み取られ、その場所に任意の値を書き込むとレジスターがクリアされると仮定します。制御レジスターはCTLLOCにあり、チェックサムの有効/無効ビットはCKSUMBITで、1は有効、0は無効です。チェックサム計算を実行するには、プログラマーはレジスターをクリアし、（任意でチェックサムを初期化し）、一連の転送を開始し、その結果を使用します。</t>
+        <sourcecode type="c" markers="false" pn="section-unnumbered-6-5"><![CDATA[
+            /******* 初期化 *******/
+            *(CTLLOC) &= ~((ctlsize)(CKSUMBIT));     /* 加算を無効にします */
+            (word32)(*(CKSUMLOC)) = 0;               /* レジスターをクリアします */
+            *(CTLLOC) |= CKSUMBIT;                   /* 加算を有効にします */
+            { (optional) write initial value to a dummy location }
+
+            /***** 転送を実行します *****/
+            { do one or more DMA or PIO transfers - read or write }
+
+            /***** 結果を集めます *****/
+            *(CTLLOC) &= ~((ctlsize)(CKSUMBIT));     /* 加算を無効にします */
+            sum = (word32)(*(CKSUMLOC));             /* 和を読み取ります */
+            sum = (sum & 0xFFFF) + (sum >> 16);      /* 2つの半分を畳み込みます */
+            sum = (sum & 0xFFFF) + (sum >> 16);      /* 桁上げを加えます */
+            ipcksum = (halfword16)(~(sum & 0xFFFF)); /* 1の補数の負数 */
+]]></sourcecode>
+      </section>
+    </section>
+    <section anchor="summary" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-7">
+      <name slugifiedName="name-summary">まとめ</name>
+      <t indent="0" pn="section-unnumbered-7-1">このノートは、安価なPLDで実装でき、1.26 Gbpsを達成する、ハードウェアによるインターネットチェックサムの設計について説明します。この設計は、PC-ATOMICホストインターフェイスハードウェア<xref target="ref-8" format="default" sectionFormat="of" derivedContent="8"/>で実装されています。私たちは、この設計がインターネットコミュニティーにとって広く役立つと考えています。</t>
+    </section>
+    <section anchor="security-considerations" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-8">
+      <name slugifiedName="name-security-considerations">セキュリティーに関する考慮事項</name>
+      <t indent="0" pn="section-unnumbered-8-1">セキュリティーに関する考慮事項は、ここでは扱いません。インターネットチェックサムは、セキュリティー対策として意図されたものではありません。</t>
+    </section>
+    <section anchor="acknowledgements" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-9">
+      <name slugifiedName="name-acknowledgements">謝辞</name>
+      <t indent="0" pn="section-unnumbered-9-1">著者らは、ハードウェアの開発とこのメモに協力してくれた、ISIの「High-Performance Computing and Communications」部門のメンバー、とりわけMike Carlton、および「Advanced Systems」部門のメンバーに感謝します。</t>
+    </section>
+  </middle>
+  <back>
+    <references anchor="references" pn="section-unnumbered-10">
+      <name slugifiedName="name-references">参考文献</name>
+      <reference anchor="ref-1" quoteTitle="true" derivedAnchor="1">
+        <front>
+          <title>Computing the Internet Checksum</title>
+          <author fullname="R. Braden" initials="R." surname="Braden"/>
+          <author fullname="D. Borman" initials="D." surname="Borman"/>
+          <author fullname="C. Partridge" initials="C." surname="Partridge"/>
+          <date year="1988" month="September"/>
+        </front>
+        <seriesInfo name="RFC" value="1071"/>
+        <refcontent>Network Working Group, ISI, Cray Research, and BBN Labs</refcontent>
+      </reference>
+      <reference anchor="ref-2" quoteTitle="true" derivedAnchor="2">
+        <front>
+          <title>Incremental Updating of the Internet Checksum</title>
+          <author fullname="T. Mallory" initials="T." surname="Mallory"/>
+          <author fullname="A. Kullberg" initials="A." surname="Kullberg"/>
+          <date year="1990" month="January"/>
+        </front>
+        <seriesInfo name="RFC" value="1141"/>
+        <refcontent>Network Working Group, BBN Comm.</refcontent>
+      </reference>
+      <reference anchor="ref-3" quoteTitle="true" derivedAnchor="3">
+        <front>
+          <title>TCP Checksum Function Design</title>
+          <author fullname="W. Plummer" initials="W." surname="Plummer"/>
+          <date year="1978"/>
+        </front>
+        <refcontent>IEN-45, BBN, included as an appendix in RFC-1071</refcontent>
+      </reference>
+      <reference anchor="ref-4" quoteTitle="true" derivedAnchor="4">
+        <front>
+          <title>Internet Protocol</title>
+          <author initials="" surname="Postel, Jon"/>
+          <date year="1981" month="September"/>
+        </front>
+        <seriesInfo name="RFC" value="791"/>
+        <refcontent>Network Working Group, STD-5, ISI</refcontent>
+      </reference>
+      <reference anchor="ref-5" quoteTitle="true" derivedAnchor="5">
+        <front>
+          <title>User Datagram Protocol</title>
+          <author initials="" surname="Postel, Jon"/>
+          <date year="1980" month="August"/>
+        </front>
+        <seriesInfo name="RFC" value="768"/>
+        <refcontent>Network Working Group, STD-6, ISI</refcontent>
+      </reference>
+      <reference anchor="ref-6" quoteTitle="true" derivedAnchor="6">
+        <front>
+          <title>Transmission Control Protocol</title>
+          <author initials="" surname="Postel, Jon"/>
+          <date year="1981" month="September"/>
+        </front>
+        <seriesInfo name="RFC" value="793"/>
+        <refcontent>Network Working Group, STD-7, ISI</refcontent>
+      </reference>
+      <reference anchor="ref-7" quoteTitle="true" derivedAnchor="7">
+        <front>
+          <title>Computation of the Internet Checksum via Incremental Update</title>
+          <author fullname="A. Rijsinghani" initials="A." surname="Rijsinghani"/>
+          <date year="1994" month="May"/>
+        </front>
+        <seriesInfo name="RFC" value="1624"/>
+        <refcontent>Network Working Group, Digital Equipment Corp.</refcontent>
+      </reference>
+      <reference anchor="ref-8" quoteTitle="true" derivedAnchor="8">
+        <front>
+          <title>PC-ATOMIC</title>
+          <author fullname="J. Touch" initials="J." surname="Touch"/>
+          <date year="1995" month="June"/>
+        </front>
+        <refcontent>ISI Tech. Report. SR-95-407</refcontent>
+      </reference>
+    </references>
+    <section anchor="authors-addresses" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-11">
+      <name slugifiedName="name-authors-addresses">著者の連絡先</name>
+      <author fullname="Joe Touch" initials="J." surname="Touch">
+        <organization showOnFrontPage="true">University of Southern California/Information Sciences Institute</organization>
+        <address>
+          <postal>
+            <street>4676 Admiralty Way</street>
+            <city>Marina del Rey</city>
+            <region>CA</region>
+            <code>90292-6695</code>
+            <country>USA</country>
+          </postal>
+          <phone>+1 310-822-1511 x151</phone>
+          <facsimile>+1 310-823-6714</facsimile>
+          <email>touch@isi.edu</email>
+          <uri>http://www.isi.edu/~touch</uri>
+        </address>
+      </author>
+      <author fullname="Bruce Parham" initials="B." surname="Parham">
+        <organization showOnFrontPage="true">University of Southern California/Information Sciences Institute</organization>
+        <address>
+          <postal>
+            <street>4676 Admiralty Way</street>
+            <city>Marina del Rey</city>
+            <region>CA</region>
+            <code>90292-6695</code>
+            <country>USA</country>
+          </postal>
+          <phone>+1 310-822-1511 x101</phone>
+          <facsimile>+1 310-823-6714</facsimile>
+          <email>bparham@isi.edu</email>
+        </address>
+      </author>
+    </section>
+    <section anchor="pld-source-code" numbered="true" removeInRFC="false" toc="include" pn="section-appendix.a">
+      <name slugifiedName="name-pld-source-code">PLDソースコード</name>
+      <t indent="0" pn="section-appendix.a-1">以下は、AMD MACH-435 PLD用のPLDソースコードです。MACH-435は、設定可能な内部マトリックスで接続された、8個の22V10相当のPLDブロックで構成されています。</t>
+      <t indent="0" pn="section-appendix.a-2">---- （以下、PLDソースコード） ----</t>
+      <sourcecode type="pld" markers="false" pn="section-appendix.a-3"><![CDATA[
+TITLE    PC-ATOMIC IP Sum Accelerator - 1-clock 2- and 3-bit 26 ns version
+PATTERN  ip_sum
+REVISION 1.01
+AUTHOR   J. Touch & B. Parham
+COMPANY  USC/ISI
+DATE     06/21/94
+
+CHIP    ip_sum          MACH435
+
+; 1クロックで累算します（1段の論理）
+;
+; フィッティング時間を短縮するようにリソースを割り当てています
+;
+; 入力レジスター「dl」を使用して、立ち上がりエッジでデータバスの値をラッチします
+; レジスター「q」に上位/下位の1の補数和を累算します
+; 入力と出力には双方向ピン「dq」を介してアクセスします
+;
+; 6個の桁上げビットレジスター「cy」のグループを2つ使用します
+;
+; 桁上げ先読み付きの3ビット全加算器を使用します（6クロックで安定します）
+; 16ビットのグループ化   [000102 030405 0607 080910 111213 1415]
+;                       [161718 192021 2223 242526 272829 3031]
+;
+; ピンを固定するとフィッティングが速くなります。これは、4ビットのコンポーネントを
+; PLDの単一の「セグメント」に収めさせるための設計です。
+; 次のように指定しても同じことを示せました：
+;       GROUP MACH_SEG_A        dq[6..0]
+;       GROUP MACH_SEG_B        dq[14..8]
+;       GROUP MACH_SEG_C        dq[22..16]
+;       GROUP MACH_SEG_D        dq[30..24]
+
+;
+; 制御ピン：
+;
+PIN     20      clk             ; 加算器のクロック
+PIN     62      ip_add          ; 現在のデータを和に加えます
+PIN     83      ip_sum_ena      ; 現在の和を出力します
+PIN     41      ip_clr          ; 現在の和をクリアします
+PIN 23  ip_dclk                 ; 入力データのラッチ（clkに接続しても、しなくてもかまいません）
+
+;
+; dqはデータバスのピン
+; dlは入力レジスター
+;
+PIN     [9..3]          dq[6..0] IPAIR dl[6..0]         ; IOポート
+PIN     [18..12]        dq[14..8] IPAIR dl[14..8]       ; IOポート
+PIN     [30..24]        dq[22..16] IPAIR dl[22..16]     ; IOポート
+PIN     [39..33]        dq[30..24] IPAIR dl[30..24]     ; IOポート
+PIN     ?       dq[31,23,15,7] IPAIR dl[31,23,15,7]     ; IOポート
+
+;
+; q は部分チェックサムレジスター
+; dlは入力レジスター
+; dqはデータバスのピン
+;
+NODE    ?       q[31..0] OPAIR dq[31..0]        ; 内部データ入力レジスター
+NODE    ?       dl[31..0] REG                   ; 入力レジスター
+
+;
+; cyは桁上げレジスターのビット
+;
+NODE    ?       cy[31,29,26,23,21,18,15,13,10,7,5,2] REG
+                                                ;1ビットの内部桁上げビット
+
+EQUATIONS
+
+;
+; .trstはトライステート制御で、0はこれらが常に入力であることを意味します
+;
+ip_add.trst             = 0
+ip_clr.trst             = 0
+ip_sum_ena.trst         = 0
+
+;
+; クロックごとにデータを入力レジスターに取り込みます（無効な場合は関係ありません）
+;
+dl[31..0].clkf          = ip_dclk       ; 常にデータを取り込みます
+        ; dlにはsetf、rstf、trstを使用しません
+        ; dlは内部セルではなく、入力レジスターにマップしたいためです
+        ; それに、入力レジスターにはsetf、rstf、trstは必要ありません
+
+;
+; チェックサムレジスターの制御
+;
+dq[31..0].clkf          = clk                   ; clkがすべてにクロックを供給します
+dq[31..0].setf          = gnd                   ; レジスターを決してプリセットしません
+dq[31..0].rstf          = ip_clr                ; リセット時にクリアします
+dq[31..0].trst          = ip_sum_ena            ; enaは和を出力します - 読み取り
+
+;
+; 桁上げレジスターの制御
+;
+cy[31,29,26,23,21,18,15,13,10,7,5,2].clkf       = clk
+cy[31,29,26,23,21,18,15,13,10,7,5,2].setf       = gnd    ; 決してプリセットしません
+cy[31,29,26,23,21,18,15,13,10,7,5,2].rstf       = ip_clr ; リセット時にクリアします
+
+;
+; 入力データのラッチ
+; ここでは特別なことはしません - ip_add信号がハイのときにすべての入力を取り込みます
+; つまり、データを入力レジスターに取り込みます
+;
+dl[31..0]             := dq[31..0]
+
+;
+; 組み合わせ加算器
+;
+; 一連の2ビットおよび3ビットの（桁上げ先読み）全加算器として構築され、
+; 桁上げは桁上げレジスターの「パイプライン」に送られます
+;
+; sum[n]は和のビット
+; cy[m]は桁上げビット
+; 「:+:」はXOR
+
+;
+; SUM[0] = (A0 :+: B0 :+: CARRY_IN)
+;
+; CY[0] = ((A0 * B0) + ((A0 :+: B0) * CARRY_IN))
+;
+; 実際には、後者は次のように書き換えられます
+;
+; CY[0] = ((A0 * B0) + ((A0 + B0) * CARRY_IN))
+;
+; なぜなら、ANDの場合によってXORが無効になることはないからです。その場合の
+; 結果は、いずれにしても最初の項により常に1になります
+; これは、PLDでは限られたリソースである、
+; 必要なXOR項の数を減らすのに役立ちます
+;
+
+; 下位ワードを加算します
+;
+
+;
+; 下位ワードの最初の5ビット[0..4]
+;
+q[0]    := (q[0] :+: (ip_add * dl[0]) :+: cy[15])
+
+q[1]    := (q[1] :+: (ip_add * dl[1]) :+:
+        ((ip_add *
+                (q[0] * dl[0] +
+                dl[0] * cy[15])) +
+        (q[0] * cy[15])))
+
+q[2]    := (q[2] :+: (ip_add * dl[2]) :+:
+        ((ip_add *
+                (q[1] * dl[1] +
+                 q[1] *  q[0] *  dl[0] +
+                dl[1] *  q[0] *  dl[0] +
+                 q[1] * dl[0] * cy[15] +
+                dl[1] * dl[0] * cy[15] +
+                dl[1] *  q[0] * cy[15])) +
+        (q[1] * q[0] * cy[15])))
+
+cy[2]   := ((ip_add *
+                (q[2] * dl[2] +
+                 q[2] *  q[1] * dl[1] +
+                dl[2] *  q[1] * dl[1] +
+                 q[2] *  q[1] *  q[0] *  dl[0] +
+                 q[2] * dl[1] *  q[0] *  dl[0] +
+                dl[2] *  q[1] *  q[0] *  dl[0] +
+                dl[2] * dl[1] *  q[0] *  dl[0] +
+                 q[2] *  q[1] * dl[0] * cy[15] +
+                 q[2] * dl[1] *  q[0] * cy[15] +
+                 q[2] * dl[1] * dl[0] * cy[15] +
+                dl[2] *  q[1] *  q[0] * cy[15] +
+                dl[2] *  q[1] * dl[0] * cy[15] +
+                dl[2] * dl[1] *  q[0] * cy[15] +
+                dl[2] * dl[1] * dl[0] * cy[15])) +
+        (q[2] * q[1] * q[0] * cy[15]))
+
+q[3]    := (q[3] :+: (ip_add * dl[3]) :+: cy[2])
+
+q[4]    := (q[4] :+: (ip_add * dl[4]) :+:
+        ((ip_add *
+                (q[3] * dl[3] +
+                dl[3] * cy[2])) +
+        (q[3] * cy[2])))
+
+;
+; 下位ワードの次の3ビット[5..7]
+;
+q[5]    := (q[5] :+: (ip_add * dl[5]) :+:
+        ((ip_add *
+                (q[4] * dl[4] +
+                 q[4] *  q[3] * dl[3] +
+                dl[4] *  q[3] * dl[3] +
+                 q[4] * dl[3] * cy[2] +
+                dl[4] * dl[3] * cy[2] +
+                dl[4] *  q[3] * cy[2])) +
+        (q[4] * q[3] * cy[2])))
+
+cy[5]   := ((ip_add * (
+                 q[5] * dl[5] +
+                 q[5] *  q[4] * dl[4] +
+                dl[5] *  q[4] * dl[4] +
+                 q[5] *  q[4] *  q[3] * dl[3] +
+                 q[5] * dl[4] *  q[3] * dl[3] +
+                dl[5] *  q[4] *  q[3] * dl[3] +
+                dl[5] * dl[4] *  q[3] * dl[3] +
+                 q[5] *  q[4] * dl[3] * cy[2] +
+                 q[5] * dl[4] *  q[3] * cy[2] +
+                 q[5] * dl[4] * dl[3] * cy[2] +
+                dl[5] *  q[4] *  q[3] * cy[2] +
+                dl[5] *  q[4] * dl[3] * cy[2] +
+                dl[5] * dl[4] *  q[3] * cy[2] +
+                dl[5] * dl[4] * dl[3] * cy[2])) +
+        (q[5] * q[4] * q[3] * cy[2]))
+
+q[6]    := (q[6] :+: (ip_add * dl[6]) :+: cy[5])
+
+q[7]    := (q[7] :+: (ip_add * dl[7]) :+:
+        ((ip_add *
+                (q[6] * dl[6] +
+                dl[6] * cy[5])) +
+        (q[6] * cy[5])))
+
+cy[7]   := ((ip_add *
+                (q[7] * dl[7] +
+                 q[7] *  q[6] * dl[6] +
+                dl[7] *  q[6] * dl[6] +
+                 q[7] * dl[6] * cy[5] +
+                dl[7] * dl[6] * cy[5] +
+                dl[7] *  q[6] * cy[5])) +
+        (q[7] * q[6] * cy[5]))
+
+;
+; 下位ワードの次の5ビット[8..12]
+;
+q[8]    := (q[8] :+: (ip_add * dl[8]) :+: cy[7])
+
+q[9]    := (q[9] :+: (ip_add * dl[9]) :+:
+        ((ip_add *
+                (q[8] * dl[8] +
+                dl[8] * cy[7])) +
+        (q[8] * cy[7])))
+
+q[10]   := (q[10] :+: (ip_add * dl[10]) :+:
+        ((ip_add *
+                (q[9] * dl[9] +
+                 q[9] *  q[8] * dl[8] +
+                dl[9] *  q[8] * dl[8] +
+                 q[9] * dl[8] * cy[7] +
+                dl[9] * dl[8] * cy[7] +
+                dl[9] *  q[8] * cy[7])) +
+        (q[9] * q[8] * cy[7])))
+
+cy[10]  := ((ip_add *
+                (q[10] * dl[10] +
+                 q[10] *  q[9] * dl[9] +
+                dl[10] *  q[9] * dl[9] +
+                 q[10] *  q[9] *  q[8] * dl[8] +
+                 q[10] * dl[9] *  q[8] * dl[8] +
+                dl[10] *  q[9] *  q[8] * dl[8] +
+                dl[10] * dl[9] *  q[8] * dl[8] +
+                 q[10] *  q[9] * dl[8] * cy[7] +
+                 q[10] * dl[9] *  q[8] * cy[7] +
+                 q[10] * dl[9] * dl[8] * cy[7] +
+                dl[10] *  q[9] *  q[8] * cy[7] +
+                dl[10] *  q[9] * dl[8] * cy[7] +
+                dl[10] * dl[9] *  q[8] * cy[7] +
+                dl[10] * dl[9] * dl[8] * cy[7])) +
+        (q[10] * q[9] * q[8] * cy[7]))
+
+q[11]   := (q[11] :+: (ip_add * dl[11]) :+: cy[10])
+
+q[12]   := (q[12] :+: (ip_add * dl[12]) :+:
+        ((ip_add *
+                (q[11] * dl[11] +
+                dl[11] * cy[10])) +
+        (q[11] * cy[10])))
+
+;
+; 下位ワードの最後の3ビット[13..15]
+;
+q[13]   := (q[13] :+: (ip_add * dl[13]) :+:
+        ((ip_add *
+                (q[12] * dl[12] +
+                 q[12] *  q[11] * dl[11] +
+                dl[12] *  q[11] * dl[11] +
+                 q[12] * dl[11] * cy[10] +
+                dl[12] * dl[11] * cy[10] +
+                dl[12] *  q[11] * cy[10])) +
+        (q[12] * q[11] * cy[10])))
+
+cy[13]  := ((ip_add * (
+                 q[13] * dl[13] +
+                 q[13] *  q[12] * dl[12] +
+                dl[13] *  q[12] * dl[12] +
+                 q[13] *  q[12] *  q[11] * dl[11] +
+                 q[13] * dl[12] *  q[11] * dl[11] +
+                dl[13] *  q[12] *  q[11] * dl[11] +
+                dl[13] * dl[12] *  q[11] * dl[11] +
+                 q[13] *  q[12] * dl[11] * cy[10] +
+                 q[13] * dl[12] *  q[11] * cy[10] +
+                 q[13] * dl[12] * dl[11] * cy[10] +
+                dl[13] *  q[12] *  q[11] * cy[10] +
+                dl[13] *  q[12] * dl[11] * cy[10] +
+                dl[13] * dl[12] *  q[11] * cy[10] +
+                dl[13] * dl[12] * dl[11] * cy[10])) +
+        (q[13] * q[12] *  q[11] * cy[10]))
+
+q[14]   := (q[14] :+: (ip_add * dl[14]) :+: cy[13])
+
+q[15]   := (q[15] :+: (ip_add * dl[15]) :+:
+        ((ip_add *
+                (q[14] * dl[14] +
+                dl[14] * cy[13])) +
+        (q[14] * cy[13])))
+
+cy[15]  := ((ip_add *
+                (q[15] * dl[15] +
+                 q[15] *  q[14] * dl[14] +
+                dl[15] *  q[14] * dl[14] +
+                 q[15] * dl[14] * cy[13] +
+                dl[15] * dl[14] * cy[13] +
+                dl[15] *  q[14] * cy[13])) +
+        (q[15] * q[14] * cy[13]))
+
+; 上位ワードを加算します
+;
+
+;
+; 上位ワードの最初の5ビット[16..20]
+;
+q[16]   := (q[16] :+: (ip_add * dl[16]) :+: cy[31])
+
+q[17]   := (q[17] :+: (ip_add * dl[17]) :+:
+        ((ip_add *
+                (q[16] * dl[16] +
+                dl[16] * cy[31])) +
+        (q[16] * cy[31])))
+
+q[18]   := (q[18] :+: (ip_add * dl[18]) :+:
+        ((ip_add *
+                (q[17] * dl[17] +
+                 q[17] *  q[16] * dl[16] +
+                dl[17] *  q[16] * dl[16] +
+                 q[17] * dl[16] * cy[31] +
+                dl[17] * dl[16] * cy[31] +
+                dl[17] *  q[16] * cy[31])) +
+        (q[17] * q[16] * cy[31])))
+
+cy[18]  := ((ip_add *
+                (q[18] * dl[18] +
+                 q[18] *  q[17] * dl[17] +
+                dl[18] *  q[17] * dl[17] +
+                 q[18] *  q[17] *  q[16] * dl[16] +
+                 q[18] * dl[17] *  q[16] * dl[16] +
+                dl[18] *  q[17] *  q[16] * dl[16] +
+                dl[18] * dl[17] *  q[16] * dl[16] +
+                 q[18] *  q[17] * dl[16] * cy[31] +
+                 q[18] * dl[17] *  q[16] * cy[31] +
+                 q[18] * dl[17] * dl[16] * cy[31] +
+                dl[18] *  q[17] *  q[16] * cy[31] +
+                dl[18] *  q[17] * dl[16] * cy[31] +
+                dl[18] * dl[17] *  q[16] * cy[31] +
+                dl[18] * dl[17] * dl[16] * cy[31])) +
+        (q[18] * q[17] * q[16] * cy[31]))
+
+q[19]   := (q[19] :+: (ip_add * dl[19]) :+: cy[18])
+
+q[20]   := (q[20] :+: (ip_add * dl[20]) :+:
+        ((ip_add *
+                (q[19] * dl[19] +
+                dl[19] * cy[18])) +
+        (q[19] * cy[18])))
+
+;
+; 上位ワードの次の3ビット[21..23]
+;
+q[21]   := (q[21] :+: (ip_add * dl[21]) :+:
+        ((ip_add *
+                (q[20] * dl[20] +
+                 q[20] *  q[19] * dl[19] +
+                dl[20] *  q[19] * dl[19] +
+                 q[20] * dl[19] * cy[18] +
+                dl[20] * dl[19] * cy[18] +
+                dl[20] *  q[19] * cy[18])) +
+        (q[20] * q[19] * cy[18])))
+
+cy[21]  := ((ip_add * (
+                 q[21] * dl[21] +
+                 q[21] *  q[20] * dl[20] +
+                dl[21] *  q[20] * dl[20] +
+                 q[21] *  q[20] *  q[19] * dl[19] +
+                 q[21] * dl[20] *  q[19] * dl[19] +
+                dl[21] *  q[20] *  q[19] * dl[19] +
+                dl[21] * dl[20] *  q[19] * dl[19] +
+                 q[21] *  q[20] * dl[19] * cy[18] +
+                 q[21] * dl[20] *  q[19] * cy[18] +
+                 q[21] * dl[20] * dl[19] * cy[18] +
+                dl[21] *  q[20] *  q[19] * cy[18] +
+                dl[21] *  q[20] * dl[19] * cy[18] +
+                dl[21] * dl[20] *  q[19] * cy[18] +
+                dl[21] * dl[20] * dl[19] * cy[18])) +
+        (q[21] * q[20] * q[19] * cy[18]))
+
+q[22]   := (q[22] :+: (ip_add * dl[22]) :+: cy[21])
+
+q[23]   := (q[23] :+: (ip_add * dl[23]) :+:
+        ((ip_add *
+                (q[22] * dl[22] +
+                dl[22] * cy[21])) +
+        (q[22] * cy[21])))
+
+cy[23]  := ((ip_add *
+                (q[23] * dl[23] +
+                 q[23] *  q[22] * dl[22] +
+                dl[23] *  q[22] * dl[22] +
+                 q[23] * dl[22] * cy[21] +
+                dl[23] * dl[22] * cy[21] +
+                dl[23] *  q[22] * cy[21])) +
+        (q[23] * q[22] * cy[21]))
+
+;
+; 上位ワードの次の5ビット[24..28]
+;
+q[24]   := (q[24] :+: (ip_add * dl[24]) :+: cy[23])
+
+q[25]   := (q[25] :+: (ip_add * dl[25]) :+:
+        ((ip_add *
+                (q[24] * dl[24] +
+                dl[24] * cy[23])) +
+        (q[24] * cy[23])))
+
+q[26]   := (q[26] :+: (ip_add * dl[26]) :+:
+        ((ip_add *
+                (q[25] * dl[25] +
+                 q[25] *  q[24] * dl[24] +
+                dl[25] *  q[24] * dl[24] +
+                 q[25] * dl[24] * cy[23] +
+                dl[25] * dl[24] * cy[23] +
+                dl[25] *  q[24] * cy[23])) +
+        (q[25] * q[24] * cy[23])))
+
+cy[26]  := ((ip_add *
+                (q[26] * dl[26] +
+                 q[26] *  q[25] * dl[25] +
+                dl[26] *  q[25] * dl[25] +
+                 q[26] *  q[25] *  q[24] * dl[24] +
+                 q[26] * dl[25] *  q[24] * dl[24] +
+                dl[26] *  q[25] *  q[24] * dl[24] +
+                dl[26] * dl[25] *  q[24] * dl[24] +
+                 q[26] *  q[25] * dl[24] * cy[23] +
+                 q[26] * dl[25] *  q[24] * cy[23] +
+                 q[26] * dl[25] * dl[24] * cy[23] +
+                dl[26] *  q[25] *  q[24] * cy[23] +
+                dl[26] *  q[25] * dl[24] * cy[23] +
+                dl[26] * dl[25] *  q[24] * cy[23] +
+                dl[26] * dl[25] * dl[24] * cy[23])) +
+        (q[26] * q[25] * q[24] * cy[23]))
+
+q[27]   := (q[27] :+: (ip_add * dl[27]) :+: cy[26])
+
+q[28]   := (q[28] :+: (ip_add * dl[28]) :+:
+        ((ip_add *
+                (q[27] * dl[27] +
+                dl[27] * cy[26])) +
+        (q[27] * cy[26])))
+
+;
+; 上位ワードの最後の3ビット[29..31]
+;
+q[29]   := (q[29] :+: (ip_add * dl[29]) :+:
+        ((ip_add *
+                (q[28] * dl[28] +
+                 q[28] *  q[27] * dl[27] +
+                dl[28] *  q[27] * dl[27] +
+                 q[28] * dl[27] * cy[26] +
+                dl[28] * dl[27] * cy[26] +
+                dl[28] *  q[27] * cy[26])) +
+        (q[28] * q[27] * cy[26])))
+
+cy[29]  := ((ip_add * (
+                 q[29] * dl[29] +
+                 q[29] *  q[28] * dl[28] +
+                dl[29] *  q[28] * dl[28] +
+                 q[29] *  q[28] *  q[27] * dl[27] +
+                 q[29] * dl[28] *  q[27] * dl[27] +
+                dl[29] *  q[28] *  q[27] * dl[27] +
+                dl[29] * dl[28] *  q[27] * dl[27] +
+                 q[29] *  q[28] * dl[27] * cy[26] +
+                 q[29] * dl[28] *  q[27] * cy[26] +
+                 q[29] * dl[28] * dl[27] * cy[26] +
+                dl[29] *  q[28] *  q[27] * cy[26] +
+                dl[29] *  q[28] * dl[27] * cy[26] +
+                dl[29] * dl[28] *  q[27] * cy[26] +
+                dl[29] * dl[28] * dl[27] * cy[26])) +
+        (q[29] * q[28] * q[27] * cy[26]))
+
+q[30]   := (q[30] :+: (ip_add * dl[30]) :+: cy[29])
+
+q[31]   := (q[31] :+: (ip_add * dl[31]) :+:
+        ((ip_add *
+                (q[30] * dl[30] +
+                dl[30] * cy[29])) +
+        (q[30] * cy[29])))
+
+cy[31]  := ((ip_add *
+                (q[31] * dl[31] +
+                 q[31] *  q[30] * dl[30] +
+                dl[31] *  q[30] * dl[30] +
+                 q[31] * dl[30] * cy[29] +
+                dl[31] * dl[30] * cy[29] +
+                dl[31] *  q[30] * cy[29])) +
+        (q[31] * q[30] * cy[29]))
+
+;
+; ノードを出力ピンに出力します（イネーブル待ち..）
+;
+dq[0]   := {q[0]}
+dq[1]   := {q[1]}
+dq[2]   := {q[2]}
+dq[3]   := {q[3]}
+dq[4]   := {q[4]}
+dq[5]   := {q[5]}
+dq[6]   := {q[6]}
+dq[7]   := {q[7]}
+dq[8]   := {q[8]}
+dq[9]   := {q[9]}
+dq[10]  := {q[10]}
+dq[11]  := {q[11]}
+dq[12]  := {q[12]}
+dq[13]  := {q[13]}
+dq[14]  := {q[14]}
+dq[15]  := {q[15]}
+
+dq[16]  := {q[16]}
+dq[17]  := {q[17]}
+dq[18]  := {q[18]}
+dq[19]  := {q[19]}
+dq[20]  := {q[20]}
+dq[21]  := {q[21]}
+dq[22]  := {q[22]}
+dq[23]  := {q[23]}
+dq[24]  := {q[24]}
+dq[25]  := {q[25]}
+dq[26]  := {q[26]}
+dq[27]  := {q[27]}
+dq[28]  := {q[28]}
+dq[29]  := {q[29]}
+dq[30]  := {q[30]}
+dq[31]  := {q[31]}
+
+;
+; 終わり。
+;
+]]></sourcecode>
+    </section>
+  </back>
+</rfc>

@@ -1,0 +1,284 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" number="1798" symRefs="true" tocDepth="3" tocInclude="false" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc1798" rel="alternate"/>
+  <front>
+    <title>Connection-less Lightweight X.500 Directory Access Protocol</title>
+    <seriesInfo name="RFC" value="1798" stream="IETF"/>
+    <author fullname="A. Young" initials="A." surname="Young">
+      <organization showOnFrontPage="true">ISODE Consortium</organization>
+      <address/>
+    </author>
+    <date year="1995" month="June"/>
+    <abstract pn="section-abstract">
+    </abstract>
+    <boilerplate>
+      <section anchor="status-of-memo" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.1">
+        <name slugifiedName="name-status-of-this-memo">Status of this Memo</name>
+        <t indent="0" pn="section-boilerplate.1-1">This document specifies an Internet standards track protocol for the Internet community, and requests discussion and suggestions for improvements. Please refer to the current edition of the "Internet Official Protocol Standards" (STD 1) for the standardization state and status of this protocol. Distribution of this memo is unlimited.</t>
+      </section>
+    </boilerplate>
+  </front>
+  <middle>
+    <section anchor="x-500" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-1">
+      <name slugifiedName="name-x-500">X.500</name>
+      <t indent="0" pn="section-unnumbered-1-1">The protocol described in this document is designed to provide access to the Directory while not incurring the resource requirements of the Directory Access Protocol (DAP) <xref target="ref-3" format="default" sectionFormat="of" derivedContent="3"/>. In particular, it is aimed at avoiding the elapsed time that is associated with connection-oriented communication and it facilitates use of the Directory in a manner analagous to the DNS <xref target="ref-5" format="default" sectionFormat="of" derivedContent="5"/>, <xref target="ref-6" format="default" sectionFormat="of" derivedContent="6"/>. It is specifically targeted at simple lookup applications that require to read a small number of attribute values from a single entry. It is intended to be a complement to DAP and LDAP <xref target="ref-4" format="default" sectionFormat="of" derivedContent="4"/>. The protocol specification draws heavily on that of LDAP.</t>
+    </section>
+    <section anchor="background" numbered="true" removeInRFC="false" toc="include" pn="section-1">
+      <name slugifiedName="name-background">Background</name>
+      <t indent="0" pn="section-1-1">The Directory can be used as a repository for many kinds of information. The full power of DAP is unnecessary for applications that require simple read access to a few attribute values. Applications addressing is a good example of this type of use where an application entity needs to determine the Presentation Address (PA) of a peer entity given that peer's Application Entity Title (AET). If the AET is a Directory Name (DN) then the required result can be obtained from the PA attribute of the Directory entry identified by the AET. This is very similar to DNS.</t>
+      <t indent="0" pn="section-1-2">Use of DAP to achieve this functionality involves a significant number of network exchanges:</t>
+      <artwork name="" type="" align="left" alt="" pn="section-1-3"><![CDATA[
+      ___________________________________________________________
+     |_#_|______Client_(DUA)________DAP________Server_(DSA)_____|
+     |  1|  N-Connect.request       ->                          |
+     |  2|                          <-    N-Connect.response    |
+     |  3|  T-Connect.request       ->                          |
+     |  4|                          <-    T-Connect.response    |
+     |   |  S-Connect.request,                                  |
+     |   |  P-Connect.request,                                  |
+     |   |  A-Associate.request,                                |
+     |  5|  DAP-Bind.request        ->                          |
+     |   |                                S-Connect.response,   |
+     |   |                                P-Connect.response,   |
+     |   |                                A-Associate.response, |
+     |  6|                          <-    DAP-Bind.response     |
+     |  7|  DAP-Read.request        ->                          |
+     |  8|                          <-    DAP-Read.response     |
+     |   |  S-Release.request,                                  |
+     |   |  P-Release.request,                                  |
+     |   |  A-Release.request,                                  |
+     |  9|  DAP-Unbind.request      ->                          |
+     |   |                                S-Release.response,   |
+     |   |                                P-Release.response,   |
+     |   |                                A-Release.response,   |
+     | 10|                          <-    DAP-Unbind.response   |
+     |   |  T-Disconnect.request,                               |
+     | 11|  N-Disconnect.request    ->                          |
+     |   |                                T-Disconnect.response,|
+     | 12|                          <-    N-Disconnect.response |
+     |___|______________________________________________________|
+]]></artwork>
+      <t indent="0" pn="section-1-4">This is 10 packets before the application can continue, given that it can probably do so after issuing the T-Disconnect.request. (Some minor variations arise depending upon the class of Network and Transport service that is being used; for example use of TP4 over CLNS reduces the packet count by two.) LDAP is no better in the case where the LDAP server uses full DAP to communicate with the Directory:</t>
+      <artwork name="" type="" align="left" alt="" pn="section-1-5"><![CDATA[
+  ____________________________________________________________________
+ |__#_|___Client_____LDAP_____LDAP_server______DAP_________DSA_______|
+ |  1 |  TCP SYN      ->                                             |
+ |  2 |               <-    TCP SYN ACK                              |
+ |  3 |  BindReq      ->                                             |
+ |  4 |                     N-Connect.req      ->                    |
+ |  5 |                                        <-    N-Connect.res   |
+ |  6 |                     T-Connect.req      ->                    |
+ |  7 |                                        <-    T-Connect.res   |
+ |  8 |                     DAP-Bind.req       ->                    |
+ |  9 |                                        <-    DAP-Bind.res    |
+ | 10 |               <-    BindRes                                  |
+ | 11 |  SearchReq    ->                                             |
+ | 12 |                     DAP-Search.req     ->                    |
+ | 13 |                                        <-    DAP-Search.res  |
+ | 14 |               <-    SearchRes                                |
+ | 15 |  TCP FIN      ->                                             |
+ | 16 |                     DAP-Unbind.req     ->                    |
+ | 17 |                                        <-    DAP-Unbind.res  |
+ | 18 |                     N-Disconnect.req   ->                    |
+ | 19 |                                        <-    N-Disconnect.res|
+ |____|______________________________________________________________|
+]]></artwork>
+      <t indent="0" pn="section-1-6">Here there are 14 packets before the application can continue. Even if the LDAP server is on the same host as the DSA (so packet delay is negligible), or if the DSA supports LDAP directly, then there are still 6 packets.</t>
+      <artwork name="" type="" align="left" alt="" pn="section-1-7"><![CDATA[
+                  ____________________________________
+                 | #|   Client     LDAP   LDAP server|
+                 |__|________________________________|
+                 | 1|  TCP SYN      ->               |
+                 | 2|               <-    TCP SYN ACK|
+                 | 3|  BindReq      ->               |
+                 | 4|               <-    BindRes    |
+                 | 5|  SearchReq    ->               |
+                 |_6|_______________<-____SearchRes__|
+]]></artwork>
+      <t indent="0" pn="section-1-8">This protocol provides for simple access to the Directory where the delays inherent in the above exchanges are unacceptable and where the additional functionality provided by connection-mode operation is not required.</t>
+    </section>
+    <section anchor="protocol-model" numbered="true" removeInRFC="false" toc="include" pn="section-2">
+      <name slugifiedName="name-protocol-model">Protocol Model</name>
+      <t indent="0" pn="section-2-1">CLDAP is based directly on LDAP <xref target="ref-4" format="default" sectionFormat="of" derivedContent="4"/> and inherits many of the key aspects of the LDAP protocol:</t>
+      <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-2-2">
+        <li pn="section-2-2.1">Many protocol data elements are encoding as ordinary strings (e.g., Distinguished Names).</li>
+        <li pn="section-2-2.2">A lightweight BER encoding is used to encode all protocol elements.</li>
+      </ul>
+      <t indent="0" pn="section-2-3">It is different to LDAP in that:</t>
+      <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-2-4">
+        <li pn="section-2-4.1">Protocol elements are carried directly over UDP or other connection-less transport, bypassing much of the session/presentation overhead and that of connections (LDAP uses a connection-mode transport service).</li>
+        <li pn="section-2-4.2">A restricted set of operations is available.</li>
+      </ul>
+      <t indent="0" pn="section-2-5">The definitions of most protocol elements are inherited from LDAP.</t>
+      <t indent="0" pn="section-2-6">The general model adopted by this protocol is one of clients performing protocol operations against servers. In this model, this is accomplished by a client transmitting a protocol request describing the operation to be performed to a server, which is then responsible for performing the necessary operations on the Directory.</t>
+      <t indent="0" pn="section-2-7">Upon completion of the necessary operations, the server returns a response containing any results or errors to the requesting client.</t>
+      <t indent="0" pn="section-2-8">Note that, although servers are required to return responses whenever such responses are defined in the protocol, there is no requirement for synchronous behaviour on the part of either client or server implementations: requests and responses for multiple operations may be exchanged by client and servers in any order, as long as servers eventually send a response for every request that requires one.</t>
+      <t indent="0" pn="section-2-9">Also, because the protocol is implemented over a connection-less transport service clients must be prepared for either requests or responses to be lost. Clients should use a retry mechanism with timeouts in order to achieve the desired level of reliability. For example, a client might send off a request and wait for two seconds. If no reply is forthcoming, the request is sent again and the client waits four seconds. If there is still no reply, the client sends it again and waits eight seconds, and so on, until some maximun time. Such algorithms are widely used in other datagram-based protocol implementations, such as the DNS. It is not appropriate to mandate a specific algorithm as this will depend upon the requirments and operational environment of individual CLDAP client implementations.</t>
+      <t indent="0" pn="section-2-10">It is not required that a client abandon any requests to which no response has been received and for which a reply is no longer required (because the request has been timed out), but they may do so.</t>
+      <t indent="0" pn="section-2-11">Consistent with the model of servers performing protocol operations on behalf of clients, it is also to be noted that protocol servers are expected to handle referrals without resorting to the return of such referrals to the client. This protocol makes no provisions for the return of referrals to clients, as the model is one of servers ensuring the performance of all necessary operations in the Directory, with only final results or errors being returned by servers to clients.</t>
+      <t indent="0" pn="section-2-12">Note that this protocol can be mapped to a strict subset of the Directory abstract service, so it can be cleanly provided by the DAP.</t>
+    </section>
+    <section anchor="mapping-onto-transport-services" numbered="true" removeInRFC="false" toc="include" pn="section-3">
+      <name slugifiedName="name-mapping-onto-transport-services">Mapping Onto Transport Services</name>
+      <t indent="0" pn="section-3-1">This protocol is designed to run over connection-less transports, with all 8 bits in an octet being significant in the data stream. Specifications for two underlying services are defined here, though others are also possible.</t>
+      <section anchor="user-datagram-protocol-udp" numbered="true" removeInRFC="false" toc="include" pn="section-3.1">
+        <name slugifiedName="name-user-datagram-protocol-udp">User Datagram Protocol (UDP)</name>
+        <t indent="0" pn="section-3.1-1">The CLDAPMessage PDUs are mapped directly onto UDP datagrams. Only one request may be sent in a single datagram. Only one response may be sent in a single datagram. Server implementations running over the UDP should provide a protocol listener on port 389.</t>
+      </section>
+      <section anchor="connection-less-transport-service-clts" numbered="true" removeInRFC="false" toc="include" pn="section-3.2">
+        <name slugifiedName="name-connection-less-transport-service-clts">Connection-less Transport Service (CLTS)</name>
+        <t indent="0" pn="section-3.2-1">Each LDAPMessage PDU is mapped directly onto T-Unit-Data.</t>
+      </section>
+    </section>
+    <section anchor="elements-of-protocol" numbered="true" removeInRFC="false" toc="include" pn="section-4">
+      <name slugifiedName="name-elements-of-protocol">Elements of Protocol</name>
+      <t indent="0" pn="section-4-1">CLDAP messages are defined by the following ASN.1:</t>
+      <sourcecode type="asn.1" markers="false" pn="section-4-2"><![CDATA[
+    CLDAPMessage ::= SEQUENCE {
+        messageID       MessageID,
+        user            LDAPDN,         -- on request only --
+        protocolOp      CHOICE {
+                        searchRequest   SearchRequest,
+                        searchResponse  SEQUENCE OF
+                                            SearchResponse,
+                        abandonRequest  AbandonRequest
+        }
+    }
+]]></sourcecode>
+      <t indent="0" pn="section-4-3">where MessageID, LDAPDN, SearchRequest, SearchResponse and AbandonRequest are defined in the LDAP protocol.</t>
+      <t indent="0" pn="section-4-4">The 'user' element is supplied only on requests (it should be zero length and is ignored in responses). It may be used for logging purposes but it is not required that a CLDAP server implementation apply any particular semantics to this field.</t>
+      <dl newline="false" spacing="normal" indent="3" pn="section-4-5">
+        <dt pn="section-4-5.1">Editorial note:</dt>
+        <dd pn="section-4-5.2">There has been some discussion about the desirability of authentication with CLDAP requests and the addition of the fields necessary to support this. This might take the form of a clear text password (which would go against the current IAB drive to remove such things from protocols) or some arbitrary credentials. Such a field is not included. It is felt that, in general, authentication would incur sufficient overhead to negate the advantages of the connectionless basis of CLDAP. If an application requires authenticated access to the Directory then CLDAP is not an appropriate protocol.</dd>
+      </dl>
+      <t indent="0" pn="section-4-6">Within a searchResponse all but the last SearchResponse has choice 'entry' and the last SearchResponse has choice 'resultCode'. Within a searchResponse, as an encoding optimisation, the value of the objectName LDAP DN may use a trailing '*' character to refer to the baseObject of the corresponding searchRequest. For example, if the baseObject is specified as "o=UofM, c=US", then the following objectName LDAPDNs in a response would have the indicated meanings</t>
+      <artwork name="" type="" align="left" alt="" pn="section-4-7"><![CDATA[
+          objectName returned   actual LDAPDN denoted
+          ____________________________________________________
+          "*"                   "o=UofM, c=US"
+          "cn=Babs Jensen, *"   "cn=Babs Jensen, o=UofM, c=US"
+]]></artwork>
+      <section anchor="errors" numbered="true" removeInRFC="false" toc="include" pn="section-4.1">
+        <name slugifiedName="name-errors">Errors</name>
+        <t indent="0" pn="section-4.1-1">The following error code is added to the LDAPResult.resultCode enumeration of <xref target="ref-4" format="default" sectionFormat="of" derivedContent="4"/>:</t>
+        <artwork name="" type="" align="left" alt="" pn="section-4.1-2"><![CDATA[
+                             resultsTooLarge              (70),
+]]></artwork>
+        <t indent="0" pn="section-4.1-3">This error is returned when the LDAPMessage PDU containing the results of an operation are too large to be sent in a single datagram.</t>
+      </section>
+      <section anchor="example" numbered="true" removeInRFC="false" toc="include" pn="section-4.2">
+        <name slugifiedName="name-example">Example</name>
+        <t indent="0" pn="section-4.2-1">A simple lookup can be performed in 4 packets. This is reduced to 2 if either the DSA implements the CLDAP protocol, the CLDAP server has a cache of the desired results, or the CLDAP server and DSA are co-located such that there is insignificant delay between them.</t>
+        <artwork name="" type="" align="left" alt="" pn="section-4.2-2"><![CDATA[
+    _______________________________________________________________
+   |_#|___Client_____CLDAP____CLDAP_server____DAP________DSA______|
+   | 1|  SearchReq    ->                                          |
+   | 2|                      DAP-Search.req   ->                  |
+   | 3|                                       <-    DAP-Search.res|
+   | 4|               <-     SearchRes                            |
+   |__|___________________________________________________________|
+]]></artwork>
+      </section>
+    </section>
+    <section anchor="implementation-considerations" numbered="true" removeInRFC="false" toc="include" pn="section-5">
+      <name slugifiedName="name-implementation-considerations">Implementation Considerations</name>
+      <t indent="0" pn="section-5-1">The following subsections provide guidance on the implementation of clients and servers using the CLDAP protocol.</t>
+      <section anchor="server-implementations" numbered="true" removeInRFC="false" toc="include" pn="section-5.1">
+        <name slugifiedName="name-server-implementations">Server Implementations</name>
+        <t indent="0" pn="section-5.1-1">Given that the goal of this protocol is to minimise the elapsed time between making a Directory request and receiving the response, a server which uses DAP to access the directory should use techniques that assist in this.</t>
+        <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-5.1-2">
+          <li pn="section-5.1-2.1">A server should remain bound to the Directory during reasonably long idle periods or should remain bound permanently.</li>
+          <li pn="section-5.1-2.2">Cacheing of results is highly desirable but this must be tempered by the need to provide up-to-date results given the lack of a cache invalidation protocol in DAP (either implicit via timers or explicit) and the lack of a dontUseCopy service control in the protocol.</li>
+        </ul>
+        <t indent="0" pn="section-5.1-3">Of course these issues are irrelevant if the CLDAP protocol is directly supported by a DSA.</t>
+      </section>
+      <section anchor="client-implementations" numbered="true" removeInRFC="false" toc="include" pn="section-5.2">
+        <name slugifiedName="name-client-implementations">Client Implementations</name>
+        <t indent="0" pn="section-5.2-1">For simple lookup applications, use of a retry algorithm with multiple servers similar to that commonly used in DNS stub resolver implementations is recommended. The location of a CLDAP server or servers may be better specified using IP addresses (simple or broadcast) rather than names that must first be looked up in another directory such as DNS.</t>
+      </section>
+    </section>
+    <section anchor="security-considerations" numbered="true" removeInRFC="false" toc="include" pn="section-6">
+      <name slugifiedName="name-security-considerations">Security Considerations</name>
+      <t indent="0" pn="section-6-1">This protocol provides no facilities for authentication. It is expected that servers will bind to the Directory either anonymously or using simple authentication without a password.</t>
+    </section>
+  </middle>
+  <back>
+    <references anchor="bibliography" pn="section-7">
+      <name slugifiedName="name-bibliography">Bibliography</name>
+      <reference anchor="ref-1" quoteTitle="true" derivedAnchor="1">
+        <front>
+          <title>The Directory: Overview of Concepts, Models and Service</title>
+          <author/>
+          <date year="1988"/>
+        </front>
+        <refcontent>CCITT Recommendation X.500</refcontent>
+      </reference>
+      <reference anchor="ref-2" quoteTitle="true" derivedAnchor="2">
+        <front>
+          <title>The Directory: Models</title>
+          <author/>
+          <date year="1988"/>
+        </front>
+        <refcontent>CCITT Recommendation X.501 ISO/IEC JTC 1/SC21; International Standard 9594-2</refcontent>
+      </reference>
+      <reference anchor="ref-3" quoteTitle="true" derivedAnchor="3">
+        <front>
+          <title>The Directory: Abstract Service Definition</title>
+          <author/>
+          <date year="1988"/>
+        </front>
+        <refcontent>CCITT Recommendation X.511, ISO/IEC JTC 1/SC21; International Standard 9594-3</refcontent>
+      </reference>
+      <reference anchor="ref-4" quoteTitle="true" derivedAnchor="4">
+        <front>
+          <title>X.500 Lightweight Directory Access Protocol</title>
+          <author fullname="W. Yeong" initials="W." surname="Yeong"/>
+          <author fullname="T. Howes" initials="T." surname="Howes"/>
+          <author fullname="S. Kille" initials="S." surname="Kille"/>
+          <date year="1993" month="July"/>
+        </front>
+        <seriesInfo name="RFC" value="1487"/>
+        <refcontent>Performance Systems International, University of Michigan, ISODE Consortium</refcontent>
+      </reference>
+      <reference anchor="ref-5" quoteTitle="true" derivedAnchor="5">
+        <front>
+          <title>Domain Names - Implementation and Specification</title>
+          <author fullname="P. Mockapetris" initials="P." surname="Mockapetris"/>
+          <date year="1987" month="November"/>
+        </front>
+        <seriesInfo name="RFC" value="1035"/>
+        <refcontent>STD 13, USC/Information Sciences Institute</refcontent>
+      </reference>
+      <reference anchor="ref-6" quoteTitle="true" derivedAnchor="6">
+        <front>
+          <title>Domain Names - Concepts and Facilities</title>
+          <author fullname="P. Mockapetris" initials="P." surname="Mockapetris"/>
+          <date year="1987" month="November"/>
+        </front>
+        <seriesInfo name="RFC" value="1034"/>
+        <refcontent>STD 13, USC/Information Sciences Institute</refcontent>
+      </reference>
+    </references>
+    <section anchor="acknowledgements" numbered="true" removeInRFC="false" toc="include" pn="section-8">
+      <name slugifiedName="name-acknowledgements">Acknowledgements</name>
+      <t indent="0" pn="section-8-1">Many thanks to Tim Howes and Steve Kille for their detailed comments and to other members of the working group.</t>
+      <t indent="0" pn="section-8-2">This work was initiated by the Union Bank of Switzerland.</t>
+    </section>
+    <section anchor="authors-address" numbered="true" removeInRFC="false" toc="include" pn="section-9">
+      <name slugifiedName="name-authors-address">Author's Address</name>
+      <author fullname="Alan Young" initials="A." surname="Young">
+        <organization showOnFrontPage="true">ISODE Consortium</organization>
+        <address>
+          <postal>
+            <street>The Dome, The Square</street>
+            <street>RICHMOND</street>
+            <street>GB - TW9 1DT</street>
+            <street>X.400:    i=A; s=Young; o=ISODE Consortium; p=ISODE; a=MAILNET; c=FI</street>
+          </postal>
+          <phone>+44 81 332 9091</phone>
+          <email>A.Young@isode.com</email>
+        </address>
+      </author>
+    </section>
+  </back>
+</rfc>

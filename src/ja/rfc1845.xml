@@ -1,0 +1,230 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" number="1845" symRefs="true" tocDepth="3" tocInclude="false" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc1845" rel="alternate"/>
+  <front>
+    <title>チェックポイント/再開のためのSMTPサービス拡張</title>
+    <seriesInfo name="RFC" value="1845" stream="IETF"/>
+    <author fullname="D. Crocker" initials="D." surname="Crocker">
+      <organization showOnFrontPage="true">Brandenburg Consulting</organization>
+      <address/>
+    </author>
+    <author fullname="N. Freed" initials="N." surname="Freed">
+      <organization showOnFrontPage="true">Innosoft International, Inc.</organization>
+      <address/>
+    </author>
+    <author fullname="A. Cargille" initials="A." surname="Cargille">
+      <organization showOnFrontPage="true"></organization>
+      <address/>
+    </author>
+    <date year="1995" month="September"/>
+    <abstract pn="section-abstract">
+      <t indent="0" pn="section-abstract-1">このメモは、中断されたSMTPトランザクションを、中断の前に送信したすべてのコマンドとメッセージコンテンツを繰り返すことなく、後の時点で再開できるようにする、SMTPサービスの拡張を定義します。</t>
+    </abstract>
+    <boilerplate>
+      <section anchor="status-of-memo" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.1">
+        <name slugifiedName="name-status-of-this-memo">このメモのステータス</name>
+        <t indent="0" pn="section-boilerplate.1-1">このメモは、インターネットコミュニティーのための実験的プロトコル（Experimental Protocol）を定義します。このメモは、いかなる種類のインターネット標準も規定しません。改善のための議論と提案を求めます。このメモの配布は無制限です。</t>
+      </section>
+    </boilerplate>
+  </front>
+  <middle>
+    <section anchor="introduction" numbered="true" removeInRFC="false" toc="include" pn="section-1">
+      <name slugifiedName="name-introduction">はじめに</name>
+      <t indent="0" pn="section-1-1">SMTPは広く堅牢に展開されていますが、インターネットコミュニティーの一部からさまざまな拡張が要望されてきました。特に、信頼性の低いコネクション上で非常に大きなメッセージを扱う場合、メッセージ全体を送信しようとする試みが繰り返し失敗することによって、かなりのリソースが消費される可能性があります。元のSMTP仕様<xref target="ref-1" format="default" sectionFormat="of" derivedContent="1"/>は、下位のTCPコネクションが切断されて再確立された後に、部分的に完了したトランザクションを引き継ぐ手段をまったく提供していません。</t>
+      <t indent="0" pn="section-1-2">このメモは、クライアントが特定のSMTPトランザクションを一意に識別できる機能を提供します。サーバーは、トランザクションの進行に伴って受信するすべての情報とともに、この識別情報を格納します。データ転送フェーズの間にトランザクションが中断された場合、SMTPクライアントは、後の時点で新しいSMTPセッションを確立し、サーバーがクライアントとのコネクションを失った時点からトランザクションを続行するようにサーバーに求めてもかまいません。するとサーバーは、トランザクションのコンテキストを再確立し、どこから操作を再開すべきかをクライアントに伝えます。これが受け入れられる場合、クライアントはその時点から操作を再開します。</t>
+      <t indent="0" pn="section-1-3">この拡張は、メッセージが受け付けられたことを確認する、サーバーからのレスポンスを待っている間にクライアントがタイムアウトするという、よくあるタイムアウトの問題を回避するために使ってもかまいません。ただし、この拡張の使用は、タイムアウトのパラメーターを適切に設定することの代わりとして受け入れられるものではありません。</t>
+    </section>
+    <section anchor="framework-for-the-checkpointing-extension" numbered="true" removeInRFC="false" toc="include" pn="section-2">
+      <name slugifiedName="name-framework-for-the-checkpointing-extension">チェックポイント拡張のフレームワーク</name>
+      <t indent="0" pn="section-2-1">チェックポイント拡張の概要は次のとおりです。</t>
+      <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-2-2">
+        <li pn="section-2-2.1" derivedCounter="(1)">ここで定義するSMTPサービス拡張の名前はcheckpointingです。</li>
+        <li pn="section-2-2.2" derivedCounter="(2)">この拡張に関連付けられたEHLOキーワードの値はCHECKPOINTです。</li>
+        <li pn="section-2-2.3" derivedCounter="(3)">CHECKPOINT EHLOキーワードにはパラメーターを使用しません。</li>
+        <li pn="section-2-2.4" derivedCounter="(4)">
+          <t indent="0" pn="section-2-2.4.1">キーワードTRANSIDを使う省略可能なパラメーターを1つ、MAIL FROMコマンドに追加します。このパラメーターに関連付けられた値は、EHLOコマンドから得られるクライアントの名前と組み合わせることで、この特定のトランザクションを識別し、他のすべてのトランザクションと区別する役割を果たす、グローバルに一意な値を形成します。この値は大文字と小文字を区別します。この値の構文は、<xref target="ref-2" format="default" sectionFormat="of" derivedContent="2"/>のABNF記法を使って次のように表します。</t>
+          <sourcecode type="abnf" markers="false" pn="section-2-2.4.2"><![CDATA[
+            transid-value  ::= "<" transid-spec ">"
+                               ; transid-value may not be longer than
+                               ; 80 characters
+            transid-spec   ::= transid-local "@" transid-domain
+            transid-domain ::= transid-token
+            transid-local  ::= transid-token
+            transid-token  ::= transid-atom *("." transid-atom)
+            transid-atom   ::= 1*<any (ASCII) CHAR except SPACE,
+                                  CTLs, tspecials, or ".">
+]]></sourcecode>
+          <t indent="0" pn="section-2-2.4.3">注：tspecialsは<xref target="ref-3" format="default" sectionFormat="of" derivedContent="3"/>で定義されています。TRANSIDは、このSMTPリンク上で送信されるメッセージの特定のコピーを一意に識別しなければならないため、RFC822のメッセージIDとは異なる可能性が高いです。ただし、transid-valueの構文は、どのTRANSIDも、正当なRFC822のmsg-idであると同時に、正当なesmtp-value <xref target="ref-4" format="default" sectionFormat="of" derivedContent="4"/>でもあるように設計されています。</t>
+        </li>
+        <li pn="section-2-2.5" derivedCounter="(5)">TRANSIDキーワードとその値が追加される可能性があるため、MAIL FROMコマンド行の最大長が88文字増えます。</li>
+        <li pn="section-2-2.6" derivedCounter="(6)">この拡張では、SMTPの動詞を新たに定義しません。</li>
+        <li pn="section-2-2.7" derivedCounter="(7)">次のセクションでは、この拡張のサポートがサーバーSMTPとクライアントSMTPの動作にどのように影響するかを規定します。</li>
+      </ol>
+    </section>
+    <section anchor="the-checkpointing-service-extension" numbered="true" removeInRFC="false" toc="include" pn="section-3">
+      <name slugifiedName="name-the-checkpointing-service-extension">チェックポイントサービス拡張</name>
+      <t indent="0" pn="section-3-1">クライアントSMTPが、チェックポイントを使用して、セッションが中断された場合にすべてのメッセージデータ全体を再送する必要をなくしたい場合、まずサーバーSMTPにEHLOコマンドを発行します。サーバーSMTPがEHLOコマンドにコード250で応答し、そのレスポンスにEHLOキーワードの値CHECKPOINTが含まれていれば、サーバーSMTPは、SMTPのチェックポイントをサポートし、中断されたSMTPトランザクションを再開するリクエストに応じることを示しています。</t>
+      <t indent="0" pn="section-3-2">拡張されたMAILコマンドは、クライアントSMTPがサーバーのチェックポイントを有効にしたいときに発行します。このコマンドの構文は、アドレスの後にTRANSIDパラメーターが現れなければならないことを除いて、<xref target="ref-1" format="default" sectionFormat="of" derivedContent="1"/>のMAILコマンドと同一です。</t>
+      <t indent="0" pn="section-3-3">この拡張されたコマンドの完全な構文は<xref target="ref-4" format="default" sectionFormat="of" derivedContent="4"/>で定義されており、esmtp-keywordはTRANSID、パラメーターは先に定義したtransid-valueです。</t>
+      <t indent="0" pn="section-3-4">TRANSIDパラメーターに関連付けられた値は、この特定のSMTPトランザクションを一意に識別する役割を果たす識別子でなければなりません。1つのMAILコマンドで使用できるTRANSIDパラメーターは1つだけです。TRANSIDの値を構成する際には、一意性と、中断されたトランザクションを再び識別できることの両方を同時に保証するように、注意しなければなりません。</t>
+      <t indent="0" pn="section-3-5">TRANSIDは、追加のレジストリーを一切必要とせずにグローバルな一意性を保証するように構造化されています。transid-domainの部分は、SMTPクライアントを一意に識別する有効なドメイン名であるべきです。これは通常、EHLOコマンドとともに指定されるドメイン名と同じですが、常にそうとは限らないことに注意してください。EHLOのドメイン名はSMTPコネクションの発信元である特定のホストを識別しますが、transid-domainは、マルチホームのSMTPクライアントを共同でホストするホストのグループを指すことがあります。transid-localの部分は、このSMTPトランザクションを、このSMTPクライアントから発信される他のすべてのトランザクションと区別する識別子であるべきです。</t>
+      <t indent="0" pn="section-3-6">TRANSIDは構造化されたものですが、サーバーはその値を、大文字と小文字を区別する不透明な文字列として扱うべきです。</t>
+      <t indent="0" pn="section-3-7">RFC822のmessage-idヘッダーの内容は、一般に、TRANSIDパラメーターの値として使用するのに適切では「ない」ことに注意してください。そのような識別子は、同じメッセージの複数のコピーに関連付けられる可能性があり（たとえば、伝送中にメッセージが異なるネットワークパスに分かれて送られる場合）、したがって複数の異なるSMTPトランザクションに関連付けられる可能性があるためです。</t>
+      <t indent="0" pn="section-3-8">チェックポイント拡張をサポートするサーバーは、その後、トランザクション識別子とトランザクションの最新の状態を不揮発性ストレージに保持します。この情報は、クライアントから見てトランザクションが完了したことがわかっている場合にのみ削除すべきです。完了が保証されるのは、クライアントが、トランザクションを明示的に中止するか、新しいトランザクションを開始するか、QUITコマンドでコネクションを閉じるように要求した場合だけです。</t>
+      <t indent="0" pn="section-3-9">トランザクションが完了する前に中断された場合、この保存された状態は、サーバー管理者の運用ポリシーで定められた一定の期間、残ります。特定の時間は要求されませんが、トランザクションの状態情報は少なくとも48時間保存することが推奨されます。</t>
+      <t indent="0" pn="section-3-10">クライアントは、トランザクションが中断されたことを検出したら、再接続する前に一定の期間待たなければなりません。この期間は、サーバーのコネクションがタイムアウトし、そのコネクションに関連付けられたトランザクションの状態が解放されて新しいコネクションで使用できるようになるのに十分な長さでなければなりません。インターネットホスト要件<xref target="ref-5" format="default" sectionFormat="of" derivedContent="5"/>も、再接続の試みをどれだけ早く行えるかについて制限を課しています（セクション5.3.1.1）。</t>
+      <t indent="0" pn="section-3-11">必要な期間が経過したら、クライアントはまず、<xref target="ref-6" format="default" sectionFormat="of" derivedContent="6"/>で説明されているようにDNSを確認し、メッセージを転送できる受け入れ可能なIPアドレスの集合を決定します。元のサーバーへの接続に使用したIPアドレスがまだこのリストにある場合は、それを最初に試すべきです。このサーバーがトランザクションを再開できる可能性が最も高いためです。この接続の試みが失敗した場合、クライアントは、<xref target="ref-6" format="default" sectionFormat="of" derivedContent="6"/>で説明されているように処理を進めて、残りのすべてのIPアドレスを試し、そこでトランザクションを再開しなければなりません。他のサーバーの1つで再開の試みが失敗した場合、クライアントはその時点でトランザクション全体を再送することが要求されます。中断されたトランザクションの状態を持つサーバーがオンラインに戻るのを待つことは、受け入れられません。</t>
+      <t indent="0" pn="section-3-12">注：マルチホームのSMTPサーバーは実際に存在します。つまり、トランザクションが別のサーバーホストで再開されることは十分にありえます。</t>
+      <t indent="0" pn="section-3-13">コネクションが確立されたら、クライアントは、まったく同じトランザクション識別子を付けて同じMAILコマンドを発行します。トランザクションが実際のメッセージデータの転送中または転送の終わりに中断されていた場合、サーバーはまず、中断された時点にできるだけ近い時点までコンテキストを再確立し、それから次のステータスメッセージで応答します。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-3-14"><![CDATA[
+      355 octet-offset is the transaction offset
+]]></artwork>
+      <t indent="0" pn="section-3-15">実際のステータスのテキストは変わることがあります。ただし、octet-offsetフィールドは、応答の最初の行の先頭にあることが要求され、後に続くテキストがあればそれと線形空白で区切られなければならず、次のように構造化されます。</t>
+      <sourcecode type="abnf" markers="false" pn="section-3-16"><![CDATA[
+     octet-offset ::= 1*DIGIT
+]]></sourcecode>
+      <t indent="0" pn="section-3-17">octet-offsetは、サーバーが次に受け取ることを期待している、実際のメッセージデータ内の特定のオクテットへのオフセットを、ゼロから数えて表します（これは、サーバーが正常に受信して格納したオクテット数でもあります）。このオフセットは、エンベロープのデータ、つまりMAIL FROMコマンドとRCPT TOコマンドを考慮に入れ「ません」。値0は、クライアントがメッセージを最初から送り始める必要があることを示し、値1は、クライアントが1オクテットを読み飛ばすべきことを示し、以下同様です。</t>
+      <t indent="0" pn="section-3-18">このオフセットを計算するときは、メッセージのSMTP正規形式を使用します。SMTPのデータスタッフィングのアルゴリズムによって追加されたオクテットは、このオフセットの一部として数えません。DATAコマンドで転送されるデータの場合、オフセットは行の先頭にも対応していなければなりません。</t>
+      <t indent="0" pn="section-3-19">このコンテキストが再確立されたら、クライアントは別のデータ転送コマンド（たとえば、DATA）を発行し、残りのメッセージデータを送ります。このデータが終了すると、トランザクションは通常の方法で完了し、サーバーは不揮発性ストレージからトランザクションのコンテキストを削除します。</t>
+      <t indent="0" pn="section-3-20">octet-offsetのセマンティクスから、特に単純な実装方針が直ちに思い浮かぶことに注意してください。それは、クライアントがメッセージデータを通常どおりに再送するものの、最初のoctet-offsetオクテット分の内容の出力を抑制するというものです。ここで使用するセマンティクスは、そのような実装が可能になるように意図的に設計されていますが、そのような実装方針がクライアントに著しい性能上の不利益を課さないように、注意しなければなりません。</t>
+    </section>
+    <section anchor="usage-example" numbered="true" removeInRFC="false" toc="include" pn="section-5">
+      <name slugifiedName="name-usage-example">使用例</name>
+      <t indent="0" pn="section-5-1">次の対話は、チェックポイントサービス拡張の使用例を示しています。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-5-2"><![CDATA[
+S: <wait for connection on TCP port 25>
+C: <open connection to server>
+S: 220 dbc.mtview.ca.us SMTP service ready
+C: EHLO ymir.claremont.edu
+S: 250-dbc.mtview.ca.us says hello
+S: 250 CHECKPOINT
+C: MAIL FROM:<ned@ymir.claremont.edu> TRANSID=<12345@claremont.edu>
+S: 250 <ned@ymir.claremont.edu>... Sender and TRANSID ok
+C: RCPT TO:<mrose@dbc.mtview.ca.us>
+S: 250 <mrose@dbc.mtview.ca.us>... Recipient ok
+C: DATA
+S: 354 Send checkpointed message, ending in CRLF.CRLF
+<some amount of message data transmitted>
+<session is interrupted and TCP connection is broken>
+
+Some time later a new connection is established:
+S: <wait for connection on TCP port 25>
+C: <open connection to server>
+S: 220 dbc.mtview.ca.us SMTP service ready
+C: EHLO ymir.claremont.edu
+S: 250-dbc.mtview.ca.us says hello
+S: 250 CHECKPOINT
+C: MAIL FROM:<ned@ymir.claremont.edu> TRANSID=<12345@claremont.edu>
+S: 355 6135 is the transaction offset
+C: DATA
+S: 354 Send previously checkpointed message starting at octet 6135
+C: <message data minus first 6135 octets sent>
+C: .
+S: 250 OK
+C: QUIT
+S: 221 Goodbye
+]]></artwork>
+    </section>
+    <section anchor="security-considerations" numbered="true" removeInRFC="false" toc="include" pn="section-6">
+      <name slugifiedName="name-security-considerations">セキュリティーに関する考慮事項</name>
+      <t indent="0" pn="section-6-1">このRFCではセキュリティーの問題を議論しません。また、電子メールにもともと存在し、<xref target="ref-1" format="default" sectionFormat="of" derivedContent="1"/>に完全に準拠した実装にすでに存在するもの以外のセキュリティーの問題を引き起こすことはないと考えられます。</t>
+    </section>
+  </middle>
+  <back>
+    <references anchor="references" pn="section-7">
+      <name slugifiedName="name-references">参考文献</name>
+      <reference anchor="ref-1" quoteTitle="true" derivedAnchor="1">
+        <front>
+          <title>Simple Mail Transfer Protocol</title>
+          <author fullname="J. Postel" initials="J." surname="Postel"/>
+          <date year="1982" month="August"/>
+        </front>
+        <seriesInfo name="RFC" value="821"/>
+        <refcontent>STD 10, USC/Information Sciences Institute</refcontent>
+      </reference>
+      <reference anchor="ref-2" quoteTitle="true" derivedAnchor="2">
+        <front>
+          <title>Standard for the Format of ARPA Internet Text Messages</title>
+          <author fullname="D. Crocker" initials="D." surname="Crocker"/>
+          <date year="1982" month="August"/>
+        </front>
+        <seriesInfo name="RFC" value="822"/>
+        <refcontent>STD 11, UDEL</refcontent>
+      </reference>
+      <reference anchor="ref-3" quoteTitle="true" derivedAnchor="3">
+        <front>
+          <title>Multipurpose Internet Mail Extensions</title>
+          <author fullname="N. Borenstein" initials="N." surname="Borenstein"/>
+          <author fullname="N. Freed" initials="N." surname="Freed"/>
+          <date year="1993" month="September"/>
+        </front>
+        <seriesInfo name="RFC" value="1521"/>
+        <refcontent>Bellcore, Innosoft</refcontent>
+      </reference>
+      <reference anchor="ref-4" quoteTitle="true" derivedAnchor="4">
+        <front>
+          <title>SMTP Service Extensions</title>
+          <author fullname="M. Rose" initials="M." surname="Rose"/>
+          <author fullname="E. Stefferud" initials="E." surname="Stefferud"/>
+          <author fullname="D. Crocker" initials="D." surname="Crocker"/>
+          <author fullname="J. Klensin" initials="J." surname="Klensin"/>
+          <author fullname="N. Freed" initials="N." surname="Freed"/>
+          <date year="1994" month="July"/>
+        </front>
+        <seriesInfo name="RFC" value="1651"/>
+        <refcontent>Dover Beach Consulting, Inc., Network Management Associates, Inc., Silicon Graphics, Inc., MCI, Innosoft</refcontent>
+      </reference>
+      <reference anchor="ref-5" quoteTitle="true" derivedAnchor="5">
+        <front>
+          <title>Requirements for Internet Hosts - Application and Support</title>
+          <author fullname="R. Braden" initials="R." surname="Braden"/>
+          <date year="1989" month="October"/>
+        </front>
+        <seriesInfo name="RFC" value="1123"/>
+        <refcontent>Editor, STD 3, USC/Information Sciences Institute</refcontent>
+      </reference>
+      <reference anchor="ref-6" quoteTitle="true" derivedAnchor="6">
+        <front>
+          <title>Mail Routing and the Domain System</title>
+          <author fullname="C. Partridge" initials="C." surname="Partridge"/>
+          <date year="1986" month="January"/>
+        </front>
+        <seriesInfo name="RFC" value="974"/>
+        <refcontent>STD 14, BBN</refcontent>
+      </reference>
+    </references>
+    <section anchor="authors-addresses" numbered="true" removeInRFC="false" toc="include" pn="section-8">
+      <name slugifiedName="name-authors-addresses">著者の連絡先</name>
+      <author fullname="Dave Crocker" initials="D." surname="Crocker">
+        <organization showOnFrontPage="true">Brandenburg Consulting</organization>
+        <address>
+          <postal>
+            <street>675 Spruce Dr.</street>
+            <city>Sunnyvale</city>
+            <region>CA</region>
+            <code>94086</code>
+            <country>USA</country>
+          </postal>
+          <phone>+1 408 246 8253</phone>
+          <facsimile>+1 408 249 6205</facsimile>
+          <email>dcrocker@mordor.stanford.edu</email>
+        </address>
+      </author>
+      <author fullname="Ned Freed" initials="N." surname="Freed">
+        <organization showOnFrontPage="true">Innosoft International, Inc.</organization>
+        <address>
+          <postal>
+            <street>1050 East Garvey Avenue South</street>
+            <city>West Covina</city>
+            <region>CA</region>
+            <code>91790</code>
+            <country>USA</country>
+          </postal>
+          <phone>+1 818 919 3600</phone>
+          <facsimile>+1 818 919 3614</facsimile>
+          <email>ned@innosoft.com</email>
+        </address>
+      </author>
+    </section>
+  </back>
+</rfc>

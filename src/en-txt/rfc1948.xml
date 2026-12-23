@@ -1,0 +1,209 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" number="1948" symRefs="true" tocDepth="3" tocInclude="false" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc1948" rel="alternate"/>
+  <front>
+    <title>Defending Against Sequence Number Attacks</title>
+    <seriesInfo name="RFC" value="1948" stream="IETF"/>
+    <author fullname="S. Bellovin" initials="S." surname="Bellovin">
+      <organization showOnFrontPage="true">AT&amp;T Research</organization>
+      <address/>
+    </author>
+    <date year="1996" month="May"/>
+    <abstract pn="section-abstract">
+      <t indent="0" pn="section-abstract-1">IP spoofing attacks based on sequence number spoofing have become a serious threat on the Internet (CERT Advisory CA-95:01). While ubiquitous crypgraphic authentication is the right answer, we propose a simple modification to TCP implementations that should be a very substantial block to the current wave of attacks.</t>
+    </abstract>
+    <boilerplate>
+      <section anchor="status-of-memo" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.1">
+        <name slugifiedName="name-status-of-this-memo">Status of This Memo</name>
+        <t indent="0" pn="section-boilerplate.1-1">This memo provides information for the Internet community. This memo does not specify an Internet standard of any kind. Distribution of this memo is unlimited.</t>
+      </section>
+    </boilerplate>
+  </front>
+  <middle>
+    <section anchor="overview-and-rational" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-1">
+      <name slugifiedName="name-overview-and-rational">Overview and Rational</name>
+      <t indent="0" pn="section-unnumbered-1-1">In 1985, Morris <xref target="ref-1" format="default" sectionFormat="of" derivedContent="1"/> described a form of attack based on guessing what sequence numbers TCP <xref target="ref-2" format="default" sectionFormat="of" derivedContent="2"/> will use for new connections. Briefly, the attacker gags a host trusted by the target, impersonates the IP address of the trusted host when talking to the target, and completes the 3-way handshake based on its guess at the next initial sequence number to be used. An ordinary connection to the target is used to gather sequence number state information. This entire sequence, coupled with address-based authentication, allows the attacker to execute commands on the target host.</t>
+      <t indent="0" pn="section-unnumbered-1-2">Clearly, the proper solution is cryptographic authentication <xref target="ref-3" format="default" sectionFormat="of" derivedContent="3"/>, <xref target="ref-4" format="default" sectionFormat="of" derivedContent="4"/>. But it will quite a long time before that is deployed. It has therefore been necessary for many sites to restrict use of protocols that rely on address-based authentication, such as rlogin and rsh. Unfortunately, the prevalence of "sniffer attacks" -- network eavesdropping (CERT Advisory CA-94:01) -- has rendered ordinary TELNET <xref target="ref-5" format="default" sectionFormat="of" derivedContent="5"/> very dangerous as well. The Internet is thus left without a safe, secure mechanism for remote login.</t>
+      <t indent="0" pn="section-unnumbered-1-3">We propose a simple change to TCP implementations that will block most sequence number guessing attacks. More precisely, such attacks will remain possible if and only if the Bad Guy already has the ability to launch even more devastating attacks.</t>
+    </section>
+    <section anchor="details-of-the-attack" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-2">
+      <name slugifiedName="name-details-of-the-attack">Details of the Attack</name>
+      <t indent="0" pn="section-unnumbered-2-1">In order to understand the particular case of sequence number guessing, one must look at the 3-way handshake used in the TCP open sequence <xref target="ref-2" format="default" sectionFormat="of" derivedContent="2"/>. Suppose client machine A wants to talk to rsh server B. It sends the following message:</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-2-2"><![CDATA[
+           A->B: SYN, ISNa
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-2-3">That is, it sends a packet with the SYN ("synchronize sequence number") bit set and an initial sequence number ISNa.</t>
+      <t indent="0" pn="section-unnumbered-2-4">B replies with</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-2-5"><![CDATA[
+           B->A: SYN, ISNb, ACK(ISNa)
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-2-6">In addition to sending its own initial sequence number, it acknowledges A's. Note that the actual numeric value ISNa must appear in the message.</t>
+      <t indent="0" pn="section-unnumbered-2-7">A concludes the handshake by sending</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-2-8"><![CDATA[
+           A->B: ACK(ISNb)
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-2-9">The initial sequence numbers are intended to be more or less random. More precisely, RFC 793 specifies that the 32-bit counter be incremented by 1 in the low-order position about every 4 microseconds. Instead, Berkeley-derived kernels increment it by a constant every second, and by another constant for each new connection. Thus, if you open a connection to a machine, you know to a very high degree of confidence what sequence number it will use for its next connection. And therein lies the attack.</t>
+      <t indent="0" pn="section-unnumbered-2-10">The attacker X first opens a real connection to its target B -- say, to the mail port or the TCP echo port. This gives ISNb. It then impersonates A and sends</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-2-11"><![CDATA[
+        Ax->B: SYN, ISNx
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-2-12">where "Ax" denotes a packet sent by X pretending to be A.</t>
+      <t indent="0" pn="section-unnumbered-2-13">B's response to X's original SYN (so to speak)</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-2-14"><![CDATA[
+        B->A: SYN, ISNb', ACK(ISNx)
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-2-15">goes to the legitimate A, about which more anon. X never sees that message but can still send</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-2-16"><![CDATA[
+        Ax->B: ACK(ISNb')
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-2-17">using the predicted value for ISNb'. If the guess is right -- and usually it will be -- B's rsh server thinks it has a legitimate connection with A, when in fact X is sending the packets. X can't see the output from this session, but it can execute commands as more or less any user -- and in that case, the game is over and X has won.</t>
+      <t indent="0" pn="section-unnumbered-2-18">There is a minor difficulty here. If A sees B's message, it will realize that B is acknowledging something it never sent, and will send a RST packet in response to tear down the connection. There are a variety of ways to prevent this; the easiest is to wait until the real A is down (possibly as a result of enemy action, of course). In actual practice, X can gag A by exploiting a very common implementation bug; this is described below.</t>
+    </section>
+    <section anchor="the-fix" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-3">
+      <name slugifiedName="name-the-fix">The Fix</name>
+      <t indent="0" pn="section-unnumbered-3-1">The choice of initial sequence numbers for a connection is not random. Rather, it must be chosen so as to minimize the probability of old stale packets being accepted by new incarnations of the same connection [6, Appendix A]. Furthermore, implementations of TCP derived from 4.2BSD contain special code to deal with such reincarnations when the server end of the original connection is still in TIMEWAIT state [7, pp. 945]. Accordingly, simple randomization, as suggested in <xref target="ref-8" format="default" sectionFormat="of" derivedContent="8"/>, will not work well.</t>
+      <t indent="0" pn="section-unnumbered-3-2">But duplicate packets, and hence the restrictions on the initial sequence number for reincarnations, are peculiar to individual connections. That is, there is no connection, syntactic or semantic, between the sequence numbers used for two different connections. We can prevent sequence number guessing attacks by giving each connection -- that is, each 4-tuple of &lt;localhost, localport, remotehost, remoteport&gt; -- a separate sequence number space. Within each space, the initial sequence number is incremented according to <xref target="ref-2" format="default" sectionFormat="of" derivedContent="2"/>; however, there is no obvious relationship between the numbering in different spaces.</t>
+      <t indent="0" pn="section-unnumbered-3-3">The obvious way to do this is to maintain state for dead connections, and the easiest way to do that is to change the TCP state transition diagram so that both ends of all connections go to TIMEWAIT state. That would work, but it's inelegant and consumes storage space. Instead, we use the current 4 microsecond timer M and set</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-3-4"><![CDATA[
+           ISN = M + F(localhost, localport, remotehost, remoteport).
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-3-5">It is vital that F not be computable from the outside, or an attacker could still guess at sequence numbers from the initial sequence number used for some other connection. We therefore suggest that F be a cryptographic hash function of the connection-id and some secret data. MD5 <xref target="ref-9" format="default" sectionFormat="of" derivedContent="9"/> is a good choice, since the code is widely available. The secret data can either be a true random number <xref target="ref-10" format="default" sectionFormat="of" derivedContent="10"/>, or it can be the combination of some per-host secret and the boot time of the machine. The boot time is included to ensure that the secret is changed on occasion. Other data, such as the host's IP address and name, may be included in the hash as well; this eases administration by permitting a network of workstations to share the same secret data while still giving them separate sequence number spaces. Our recommendation, in fact, is to use all three of these items: as random a number as the hardware can generate, an administratively-installed pass phrase, and the machine's IP address. This allows for local choice on how secure the secret is.</t>
+      <t indent="0" pn="section-unnumbered-3-6">Note that the secret cannot easily be changed on a live machine. Doing so would change the initial sequence numbers used for reincarnated connections; to maintain safety, either dead connection state must be kept or a quiet time observed for two maximum segment lifetimes after such a change.</t>
+    </section>
+    <section anchor="a-common-tcp-bug" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-4">
+      <name slugifiedName="name-a-common-tcp-bug">A Common TCP Bug</name>
+      <t indent="0" pn="section-unnumbered-4-1">As mentioned earlier, attackers using sequence number guessing have to "gag" the trusted machine first. While a number of strategies are possible, most of the attacks detected thus far rely on an implementation bug.</t>
+      <t indent="0" pn="section-unnumbered-4-2">When SYN packets are received for a connection, the receiving system creates a new TCB in SYN-RCVD state. To avoid overconsumption of resources, 4.2BSD-derived systems permit only a limited number of TCBs in this state per connection. Once this limit is reached, future SYN packets for new connections are discarded; it is assumed that the client will retransmit them as needed.</t>
+      <t indent="0" pn="section-unnumbered-4-3">When a packet is received, the first thing that must be done is a search for the TCB for that connection. If no TCB is found, the kernel searches for a "wild card" TCB used by servers to accept connections from all clients. Unfortunately, in many kernels this code is invoked for any incoming packets, not just for initial SYN packets. If the SYN-RCVD queue is full for the wildcard TCB, any new packets specifying just that host and port number will be discarded, even if they aren't SYN packets.</t>
+      <t indent="0" pn="section-unnumbered-4-4">To gag a host, then, the attacker sends a few dozen SYN packets to the rlogin port from different port numbers on some non-existent machine. This fills up the SYN-RCVD queue, while the SYN+ACK packets go off to the bit bucket. The attack on the target machine then appears to come from the rlogin port on the trusted machine. The replies -- the SYN+ACKs from the target -- will be perceived as packets belonging to a full queue, and will be dropped silently. This could be avoided if the full queue code checked for the ACK bit, which cannot legally be on for legitimate open requests. If it is on, RST should be sent in reply.</t>
+    </section>
+    <section anchor="security-considerations" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-5">
+      <name slugifiedName="name-security-considerations">Security Considerations</name>
+      <t indent="0" pn="section-unnumbered-5-1">Good sequence numbers are not a replacement for cryptographic authentication. At best, they're a palliative measure.</t>
+      <t indent="0" pn="section-unnumbered-5-2">An eavesdropper who can observe the initial messages for a connection can determine its sequence number state, and may still be able to launch sequence number guessing attacks by impersonating that connection. However, such an eavesdropper can also hijack existing connections <xref target="ref-11" format="default" sectionFormat="of" derivedContent="11"/>, so the incremental threat isn't that high. Still, since the offset between a fake connection and a given real connection will be more or less constant for the lifetime of the secret, it is important to ensure that attackers can never capture such packets. Typical attacks that could disclose them include both eavesdropping and the variety of routing attacks discussed in <xref target="ref-8" format="default" sectionFormat="of" derivedContent="8"/>.</t>
+      <t indent="0" pn="section-unnumbered-5-3">If random numbers are used as the sole source of the secret, they MUST be chosen in accordance with the recommendations given in <xref target="ref-10" format="default" sectionFormat="of" derivedContent="10"/>.</t>
+    </section>
+    <section anchor="acknowledgments" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-6">
+      <name slugifiedName="name-acknowledgments">Acknowledgments</name>
+      <t indent="0" pn="section-unnumbered-6-1">Matt Blaze and Jim Ellis contributed some crucial ideas to this RFC. Frank Kastenholz contributed constructive comments to this memo.</t>
+    </section>
+  </middle>
+  <back>
+    <references anchor="references" pn="section-unnumbered-7">
+      <name slugifiedName="name-references">References</name>
+      <reference anchor="ref-1" quoteTitle="true" derivedAnchor="1">
+        <front>
+          <title>A Weakness in the 4.2BSD UNIX TCP/IP Software</title>
+          <author fullname="R.T. Morris" initials="R.T." surname="Morris"/>
+          <date year="1985"/>
+        </front>
+        <refcontent>CSTR 117, AT&amp;T Bell Laboratories, Murray Hill, NJ</refcontent>
+      </reference>
+      <reference anchor="ref-2" quoteTitle="true" derivedAnchor="2">
+        <front>
+          <title>Transmission Control Protocol</title>
+          <author fullname="J. Postel" initials="J." surname="Postel"/>
+          <date year="1981" month="September"/>
+        </front>
+        <seriesInfo name="RFC" value="793"/>
+        <refcontent>STD 7</refcontent>
+      </reference>
+      <reference anchor="ref-3" quoteTitle="true" derivedAnchor="3">
+        <front>
+          <title>The Kerberos Network Authentication Service (V5)</title>
+          <author fullname="J. Kohl" initials="J." surname="Kohl"/>
+          <author fullname="C. Neuman" initials="C." surname="Neuman"/>
+          <date year="1993" month="September"/>
+        </front>
+        <seriesInfo name="RFC" value="1510"/>
+      </reference>
+      <reference anchor="ref-4" quoteTitle="true" derivedAnchor="4">
+        <front>
+          <title>Security Architecture for the Internet Protocol</title>
+          <author fullname="R. Atkinson" initials="R." surname="Atkinson"/>
+          <date year="1995" month="August"/>
+        </front>
+        <seriesInfo name="RFC" value="1825"/>
+      </reference>
+      <reference anchor="ref-5" quoteTitle="true" derivedAnchor="5">
+        <front>
+          <title>Telnet Protocol Specification</title>
+          <author fullname="J. Postel" initials="J." surname="Postel"/>
+          <author fullname="J. Reynolds" initials="J." surname="Reynolds"/>
+          <date year="1983" month="May"/>
+        </front>
+        <seriesInfo name="RFC" value="854"/>
+        <refcontent>STD 8</refcontent>
+      </reference>
+      <reference anchor="ref-6" quoteTitle="true" derivedAnchor="6">
+        <front>
+          <title>TCP Extension for High-Speed Paths</title>
+          <author fullname="V. Jacobson" initials="V." surname="Jacobson"/>
+          <author fullname="R. Braden" initials="R." surname="Braden"/>
+          <author fullname="L. Zhang" initials="L." surname="Zhang"/>
+          <date year="1990" month="October"/>
+        </front>
+        <seriesInfo name="RFC" value="1885"/>
+      </reference>
+      <reference anchor="ref-7" quoteTitle="true" derivedAnchor="7">
+        <front>
+          <title>TCP/IP Illustrated, Volume 2</title>
+          <author fullname="G.R. Wright" initials="G.R." surname="Wright"/>
+          <author fullname="W. R. Stevens" initials="W. R." surname="Stevens"/>
+          <date year="1995"/>
+        </front>
+        <refcontent>Addison-Wesley</refcontent>
+      </reference>
+      <reference anchor="ref-8" quoteTitle="true" derivedAnchor="8">
+        <front>
+          <title>Security Problems in the TCP/IP Protocol Suite</title>
+          <author fullname="S. Bellovin" initials="S." surname="Bellovin"/>
+          <date year="1989" month="April"/>
+        </front>
+        <refcontent>Computer Communications Review, vol. 19, no. 2, pp. 32-48</refcontent>
+      </reference>
+      <reference anchor="ref-9" quoteTitle="true" derivedAnchor="9">
+        <front>
+          <title>The MD5 Message-Digest Algorithm</title>
+          <author fullname="R. Rivest" initials="R." surname="Rivest"/>
+          <date year="1992" month="April"/>
+        </front>
+        <seriesInfo name="RFC" value="1321"/>
+      </reference>
+      <reference anchor="ref-10" quoteTitle="true" derivedAnchor="10">
+        <front>
+          <title>Randomness Recommendations for Security</title>
+          <author fullname="D. Eastlake" initials="D." surname="Eastlake"/>
+          <author fullname="S. Crocker" initials="S." surname="Crocker"/>
+          <author fullname="J. Schiller" initials="J." surname="Schiller"/>
+          <date year="1994" month="December"/>
+        </front>
+        <seriesInfo name="RFC" value="1750"/>
+      </reference>
+      <reference anchor="ref-11" quoteTitle="true" derivedAnchor="11">
+        <front>
+          <title>A Simple Active Attack Against TCP</title>
+          <author fullname="L. Joncheray" initials="L." surname="Joncheray"/>
+          <date year="1995"/>
+        </front>
+        <refcontent>Proc. Fifth Usenix UNIX Security Symposium</refcontent>
+      </reference>
+    </references>
+    <section anchor="authors-address" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-8">
+      <name slugifiedName="name-authors-address">Author's Address</name>
+      <author fullname="Steven M. Bellovin" initials="S." surname="Bellovin">
+        <organization showOnFrontPage="true">AT&amp;T Research</organization>
+        <address>
+          <postal>
+            <street>600 Mountain Avenue</street>
+            <city>Murray Hill</city>
+            <region>NJ</region>
+            <code>07974</code>
+          </postal>
+          <phone>(908) 582-5886</phone>
+          <email>smb@research.att.com</email>
+        </address>
+      </author>
+    </section>
+  </back>
+</rfc>

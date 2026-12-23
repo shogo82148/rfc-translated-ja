@@ -1,0 +1,267 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" number="1682" symRefs="true" tocDepth="3" tocInclude="false" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc1682" rel="alternate"/>
+  <front>
+    <title>IPng BSD Host Implementation Analysis</title>
+    <seriesInfo name="RFC" value="1682" stream="IETF"/>
+    <author fullname="J. Bound" initials="J." surname="Bound">
+      <organization showOnFrontPage="true">Digital Equipment Corporation</organization>
+      <address/>
+    </author>
+    <date year="1994" month="August"/>
+    <abstract pn="section-abstract">
+      <t indent="0" pn="section-abstract-1">This document was submitted to the IETF IPng area in response to RFC 1550. Publication of this document does not imply acceptance by the IPng area of any ideas expressed within. Comments should be submitted to the big-internet@munnari.oz.au mailing list.</t>
+    </abstract>
+    <boilerplate>
+      <section anchor="status-of-memo" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.1">
+        <name slugifiedName="name-status-of-this-memo">Status of this Memo</name>
+        <t indent="0" pn="section-boilerplate.1-1">This memo provides information for the Internet community. This memo does not specify an Internet standard of any kind. Distribution of this memo is unlimited.</t>
+      </section>
+    </boilerplate>
+  </front>
+  <middle>
+    <section anchor="overview" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-1">
+      <name slugifiedName="name-overview">Overview</name>
+      <t indent="0" pn="section-unnumbered-1-1">This IPng white paper, IPng BSD Host Implementation Analysis, was submitted to the IPng Directorate to provide a BSD host point of reference to assist with the engineering considerations during the IETF process to select an IPng proposal. The University of California Berkeley Software Distribution (BSD) TCP/IP (4.3 + 4.4) system implementation on a host is used as a point of reference for the paper.</t>
+      <t indent="0" pn="section-unnumbered-1-2">This document only reflects the author's personal analysis based on research and implementation experience for IPng, and does not represent any product or future product from any host vendor. Nor should it be construed that it is promoting any specific IPng at this time.</t>
+    </section>
+    <section anchor="acknowledgments" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-2">
+      <name slugifiedName="name-acknowledgments">Acknowledgments</name>
+      <t indent="0" pn="section-unnumbered-2-1">The author would like to acknowledge the many host implementation discussions and inherent knowledge gained from discussions with the following persons within Digital over the past year: Peter Grehan, Eric Rosen, Dave Oran, Jeff Mogul, Bill Duane, Tony Lauck, Bill Hawe, Jesse Walker, John Dustin, Alex Conta, and Fred Glover. The author would also like to acknowledge like discussions from outside his company with Bob Hinden (SUN), Bob Gilligan (SUN), Dave Crocker (SGI), Dave Piscitello (Core Competence), Tracy Mallory (3Comm), Rob Ullmann (Lotus), Greg Minshall (Novell), J Allard (Microsoft), Ramesh Govinden (Bellcore), Sue Thompson (Bellcore), John Curran (NEARnet), Christian Huitema (INRIA), and Werner Volgels (INESC). The author would also like to thank Digital Equipment Corporation for the opportunity to work on IPng within the IETF as part of his job.</t>
+    </section>
+    <section anchor="introduction" numbered="true" removeInRFC="false" toc="include" pn="section-1">
+      <name slugifiedName="name-introduction">Introduction</name>
+      <t indent="0" pn="section-1-1">A host in the context of this white paper is a system that contains an operating system supporting a network subsystem as one of its parts, and an interprocess communications facility to access that network subsystem. These hosts are often referenced as a Workstation, Server, PC, Super Computer, Mainframe, or an Embedded System (Realtime Devices).</t>
+      <t indent="0" pn="section-1-2">IPng will require changes to a hosts network software architecture. Those changes should be as transparent as possible to the existing IPv4 applications executing on hosts.</t>
+      <t indent="0" pn="section-1-3">After discussing the network software architecture for a BSD host the paper will discuss the perceived network software alterations, extended capabilities, transition software, and a deployment consideration for IPng hosts.</t>
+      <t indent="0" pn="section-1-4">The inclusive OR of all IPng proposals was used to develop the engineering considerations discussed in this paper.</t>
+    </section>
+    <section anchor="network-software-architecture" numbered="true" removeInRFC="false" toc="include" pn="section-2">
+      <name slugifiedName="name-network-software-architecture">Network Software Architecture</name>
+      <t indent="0" pn="section-2-1">The BSD host network software architecture consists essentially of three components: the interprocess communications facility, the network communications subsystem, and the network protocols supported. These three components are tightly coupled and must be integrated in a way that affords high performance for the applications that are dependent on these components to interoperate efficiently. A BSD host implementation view of the TCP/IP protocol suite is depicted in the following network architecture diagram.</t>
+      <artwork name="" type="" align="left" alt="" pn="section-2-2"><![CDATA[
+   +-----------------------------------------------------------------+
+   |                        Application Layer                        |
+   |                                                                 |
+   |                Socket and Network Library APIs                  |
+   |                                                                 |
+   |  BIND DNS                                                       |
+   |  SNMP Management                                                |
+   |                          User Space                             |
+   +-----------------------------------------------------------------+
+   |                         Kernel Space          AF_INET           |
+   |                                        Communications Domain    |
+   |  Socket Layer                                                   |
+   |                                                                 |
+   |                     Transport Layer TCP & UDP                   |
+   |                                               Queues/Control    |
+   |                                                 Blocks          |
+   |                        Network Layer                            |
+   |              +-----------------------------------+              |
+   |              | IPv4 Modules  Discovery Multicast |              |
+   |              |                ICMP       IGMP    |              |
+   |              |                   Routing         |   Routing    |
+   |              |                RIP        EGP     |   Tables     |
+   |              |                OSPF       BGP     |              |
+   |              |                I-IS-IS    IDRP    |              |
+   |              +-----------------------------------+              |
+   |                     Link Dependent Layer                        |
+   |              +-----------------------------------+              |
+   |              | ARP, RARP, InARP, NCPs, Addr Tbls |              |
+   |              +-----------------------------------+              |
+   |  Discovery & Interface                                          |
+   |      Cache                                                      |
+   |                     Data Link Layer                             |
+   |              +-----------------------------------+              |
+   |              | Ethernet, FDDI, ATM, HIPPI, PPP   |              |
+   |              +-----------------------------------+              |
+   +-----------------------------------------------------------------+
+]]></artwork>
+      <section anchor="interprocess-communications-facility" numbered="true" removeInRFC="false" toc="include" pn="section-2.1">
+        <name slugifiedName="name-interprocess-communications-facility">Interprocess Communications Facility</name>
+        <t indent="0" pn="section-2.1-1">The interprocess communications (IPC) facilities includes three critical parts:</t>
+        <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-2.1-2">
+          <li pn="section-2.1-2.1" derivedCounter="1.">The IPC mechanism to the network communications subsystem.</li>
+          <li pn="section-2.1-2.2" derivedCounter="2.">The ability to access a network protocol set within that subsystem.</li>
+          <li pn="section-2.1-2.3" derivedCounter="3.">The structures supporting the network communications subsystem.</li>
+        </ol>
+        <t indent="0" pn="section-2.1-3">The IPC facility has two implementation parts. The part in user space and the part in kernel space within the operating system. This is often not differentiated and why in the previous network architecture diagram you will see sockets in both user and kernel space. An IPC supports in user space an application program interface (API) which application developers use to access the network communications features of the host. These APIs have corresponding functions in the kernel space which execute the functions requested by the user space requests through the APIs.</t>
+        <t indent="0" pn="section-2.1-4">The sockets paradigm on a BSD host defines the data structure of the network address within a selected protocol family (communications domain) in the network subsystem. This data structure consists of an address family, a port for the protocol selected, and a network address.</t>
+        <t indent="0" pn="section-2.1-5">The IPC facility on a host is dependent upon its interface to the BIND DNS application which is the defacto method when using TCP/IP to retrieve network addresses.</t>
+        <t indent="0" pn="section-2.1-6">Other interfaces that may be required by applications to properly set up the network connection within the IPC facility include: setting/getting options for the protocols used, obtaining/accessing information about networks, protocols, and network services, and sending/transmitting datagrams.</t>
+      </section>
+      <section anchor="network-communications-subsystem" numbered="true" removeInRFC="false" toc="include" pn="section-2.2">
+        <name slugifiedName="name-network-communications-subsystem">Network Communications Subsystem</name>
+        <t indent="0" pn="section-2.2-1">The network communications subsystem consists of the following generic parts as depicted in the previous network architecture diagram: transport layer, network layer, link dependent layer, and data link layer. These may not be implemented as true distinct layers on a BSD host, but they are referenced in this white paper in that manner for purposes of discussion.</t>
+        <t indent="0" pn="section-2.2-2">The transport layer supports the application interface into the network communications subsystem and sets up the parametric pieces to initiate and accept connections. The transport layer performs these functions through requests to the lower layers of the network communications subsystem. The transport layer also supports the queues and protocol control blocks for specific network connections.</t>
+        <t indent="0" pn="section-2.2-3">The network layer supports the modules to build and extend the network layer datagram, the control protocol datagrams, and the routing abstraction on the host. This layer of the network communications subsystem on a BSD host is often extended to provide both interior and exterior routing functionality.</t>
+        <t indent="0" pn="section-2.2-4">The link dependent layer supports the modules that provide an interface for the network communications subsystem to map network addresses to physical addresses, and build the necessary cache so this information is available to the host network software.</t>
+        <t indent="0" pn="section-2.2-5">On a BSD host the network layer and link dependent layer together provide system discovery for hosts and routers.</t>
+        <t indent="0" pn="section-2.2-6">The data link layer supports the modules that define the structures for communicating with the hardware media used by the host on the local network.</t>
+      </section>
+      <section anchor="network-protocols" numbered="true" removeInRFC="false" toc="include" pn="section-2.3">
+        <name slugifiedName="name-network-protocols">Network Protocols</name>
+        <t indent="0" pn="section-2.3-1">The TCP/IP protocol suite as defined by the IETF RFC specifications are the set of network protocols used by this white paper for reference.</t>
+      </section>
+    </section>
+    <section anchor="network-software-alterations" numbered="true" removeInRFC="false" toc="include" pn="section-3">
+      <name slugifiedName="name-network-software-alterations">Network Software Alterations</name>
+      <t indent="0" pn="section-3-1">The IPng network software alterations to a BSD host perceived at this time are as follows:</t>
+      <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-3-2">
+        <li pn="section-3-2.1" derivedCounter="1.">Applications Embedding IPv4 Addresses.</li>
+        <li pn="section-3-2.2" derivedCounter="2.">Transport Interfaces and Network APIs.</li>
+        <li pn="section-3-2.3" derivedCounter="3.">Socket Layer and Structures.</li>
+        <li pn="section-3-2.4" derivedCounter="4.">Transport Layer.</li>
+        <li pn="section-3-2.5" derivedCounter="5.">Network Layer Components.</li>
+        <li pn="section-3-2.6" derivedCounter="6.">Link dependent Layer.</li>
+      </ol>
+      <section anchor="applications-embedding-ipv4-addresses" numbered="true" removeInRFC="false" toc="include" pn="section-3.1">
+        <name slugifiedName="name-applications-embedding-ipv4-addresses">Applications Embedding IPv4 Addresses</name>
+        <t indent="0" pn="section-3.1-1">Internet style applications in this white paper are the set of protocols defined for an end user using TCP/IP to exchange messages, transfer files, and establish remote login sessions.</t>
+        <t indent="0" pn="section-3.1-2">Applications use the sockets network APIs to maintain an opaque view of the network addresses used to support connections across a network. Opaque in this context means that the application determines the network address for the connection and then binds that address to a socket. The application then uses the reference defined for that socket to receive and transmit data across a network.</t>
+        <t indent="0" pn="section-3.1-3">An application that embeds an IPv4 network address within its datagram has made an underlying assumption that the format of that address is permanent. This will cause a great problem when IPng causes addresses to change. Thus far only one Internet style application has been determined to cause this problem and that is FTP <xref target="ref-1" format="default" sectionFormat="of" derivedContent="1"/>, <xref target="ref-2" format="default" sectionFormat="of" derivedContent="2"/>.</t>
+      </section>
+      <section anchor="transport-interfaces-and-network-apis" numbered="true" removeInRFC="false" toc="include" pn="section-3.2">
+        <name slugifiedName="name-transport-interfaces-and-network-apis">Transport Interfaces and Network APIs</name>
+        <t indent="0" pn="section-3.2-1">The transport interface and network API enhancements that must take place on a BSD host because of IPng are alterations that affect the size of the network address used by the socket data structure. Depending on how this is implemented on the host, supporting both IPv4 and IPng could require existing IPv4 applications to be recompiled. In the worst case it could require modifications to the existing IPv4 applications software that accesses the network communications subsystem.</t>
+        <t indent="0" pn="section-3.2-2">There will have to be enhancements to the network APIs that an application uses to retrieve BIND DNS records to differentiate between IPv4 and IPng address requests.</t>
+        <t indent="0" pn="section-3.2-3">The network API enhancements and how they are implemented will affect the capability of any IPng proposal on a BSD host to be able to interoperate between an IPv4 only, an IPng only, and an IPng-IPv4 host system.</t>
+        <t indent="0" pn="section-3.2-4">Depending on the IPng proposal selected the network options, services, and management objects will have to be extended at the transport interface so those features can be accessed by applications software.</t>
+      </section>
+      <section anchor="socket-layer-and-structures" numbered="true" removeInRFC="false" toc="include" pn="section-3.3">
+        <name slugifiedName="name-socket-layer-and-structures">Socket Layer and Structures</name>
+        <t indent="0" pn="section-3.3-1">The socket layer and structures will require changes to support any IPng proposals network address. In addition new or removed options and services will need to be incorporated into the socket abstraction within the network communications subsystem.</t>
+      </section>
+      <section anchor="transport-layer" numbered="true" removeInRFC="false" toc="include" pn="section-3.4">
+        <name slugifiedName="name-transport-layer">Transport Layer</name>
+        <t indent="0" pn="section-3.4-1">The transport layer will need to be modified to support any new or removed services proposed by an IPng solution set. The transport layer will become more overloaded to support the binding of either the IPv4 or IPng network layer components to differentiate the services and structures available to a host application. The overload will also take place to support functionality removed in the network layer and moved to the transport layer if proposed by an IPng solution.</t>
+        <t indent="0" pn="section-3.4-2">It will also take some design thought to implement IPng so the hundreds of man years invested in performance improvements in the host transport layer are maintained. This must be analyzed in depth and should be part of the operational testing of any IPng proposal.</t>
+      </section>
+      <section anchor="network-layer-components" numbered="true" removeInRFC="false" toc="include" pn="section-3.5">
+        <name slugifiedName="name-network-layer-components">Network Layer Components</name>
+        <t indent="0" pn="section-3.5-1">The network layer components for IPng will require the greatest alterations on a host. In addition a host will be required to maintain an integrated network layer below the transport layer software to support either the IPng or IPv4 network layer and associated components.</t>
+        <t indent="0" pn="section-3.5-2">Depending on the IPng selected the host alterations to the network layer components will range from complete replacement with new protocols to extensions to existing IPv4 network layer protocols to support IPng.</t>
+        <t indent="0" pn="section-3.5-3">All IPng proposals will affect the BSD host routing abstraction to maintain host software that supports interior and exterior routing. Depending on the proposal selected those changes can cause either a complete new paradigm or an update to the existing IPv4 paradigm.</t>
+        <t indent="0" pn="section-3.5-4">System discovery of nodes on the local subnetwork or across an internetwork path in all IPng proposals will require changes to the BSD host software network layer component.</t>
+      </section>
+      <section anchor="link-dependent-layer" numbered="true" removeInRFC="false" toc="include" pn="section-3.6">
+        <name slugifiedName="name-link-dependent-layer">Link dependent Layer</name>
+        <t indent="0" pn="section-3.6-1">The link dependent layer on a host will need to accommodate new IPng addresses and the system discovery models of any IPng proposal.</t>
+      </section>
+    </section>
+    <section anchor="extended-capabilities-with-ipng" numbered="true" removeInRFC="false" toc="include" pn="section-4">
+      <name slugifiedName="name-extended-capabilities-with-ipng">Extended Capabilities with IPng</name>
+      <t indent="0" pn="section-4-1">Extended capabilities that could be implemented by BSD hosts are listed below. Many of these capabilities exist today with IPv4, but may require changes with the implementation of IPng. Some of them will be new capabilities.</t>
+      <section anchor="autoconfiguration-and-autoregistration" numbered="true" removeInRFC="false" toc="include" pn="section-4.1">
+        <name slugifiedName="name-autoconfiguration-and-autoregistration">Autoconfiguration and Autoregistration</name>
+        <t indent="0" pn="section-4.1-1">Today hosts can provide autoconfiguration with DHCP using IPv4 addresses. IPng hosts will be faced with having to provide support for existing IPv4 addresses and the new IPng addresses. In addition the boot-strap protocol BOOTP used to boot minimal BSD host configurations (e.g., diskless nodes) will need to be supported by IPng hosts.</t>
+      </section>
+      <section anchor="path-mtu-discovery" numbered="true" removeInRFC="false" toc="include" pn="section-4.2">
+        <name slugifiedName="name-path-mtu-discovery">PATH MTU Discovery</name>
+        <t indent="0" pn="section-4.2-1">PATH MTU discovery appears to be something each proposal is considering. Alterations to the existing implementation of PATH MTU are perceived because changes are expected in system discovery.</t>
+      </section>
+      <section anchor="multicast" numbered="true" removeInRFC="false" toc="include" pn="section-4.3">
+        <name slugifiedName="name-multicast">Multicast</name>
+        <t indent="0" pn="section-4.3-1">Each proposal has depicted alterations to Multicast that will affect present BSD host implementations of IPv4 Multicast. In addition it appears that the IPv4 unicast broadcast will be replaced by a multicast broadcast.</t>
+      </section>
+      <section anchor="flow-specification-and-handling" numbered="true" removeInRFC="false" toc="include" pn="section-4.4">
+        <name slugifiedName="name-flow-specification-and-handling">Flow Specification and Handling</name>
+        <t indent="0" pn="section-4.4-1">This will be an extended capability proposed by all IPngs'.</t>
+      </section>
+      <section anchor="system-discovery" numbered="true" removeInRFC="false" toc="include" pn="section-4.5">
+        <name slugifiedName="name-system-discovery">System Discovery</name>
+        <t indent="0" pn="section-4.5-1">Each proposal has depicted a new model for IPng system discovery of a host.</t>
+      </section>
+      <section anchor="translation-and-encapsulation" numbered="true" removeInRFC="false" toc="include" pn="section-4.6">
+        <name slugifiedName="name-translation-and-encapsulation">Translation and Encapsulation</name>
+        <t indent="0" pn="section-4.6-1">The routing abstraction in a BSD host will have to deal with the affect of any translation or encapsulation of network layer datagrams, if they are required by an IPng.</t>
+      </section>
+      <section anchor="network-layer-security" numbered="true" removeInRFC="false" toc="include" pn="section-4.7">
+        <name slugifiedName="name-network-layer-security">Network Layer Security</name>
+        <t indent="0" pn="section-4.7-1">It is perceived that network layer security will be required at the network layer component of IPng and this will have to be implemented by a BSD host.</t>
+      </section>
+      <section anchor="socket-address-structure" numbered="true" removeInRFC="false" toc="include" pn="section-4.8">
+        <name slugifiedName="name-socket-address-structure">Socket Address Structure</name>
+        <t indent="0" pn="section-4.8-1">The network kernel socket address structure will change because of IPng.</t>
+      </section>
+      <section anchor="network-apis" numbered="true" removeInRFC="false" toc="include" pn="section-4.9">
+        <name slugifiedName="name-network-apis">Network APIs</name>
+        <t indent="0" pn="section-4.9-1">The network APIs for a BSD host will have to be enhanced to support IPng. In addition any new options available to the applications because of the IPng network service will have to be added as an option to the APIs.</t>
+      </section>
+      <section anchor="network-management" numbered="true" removeInRFC="false" toc="include" pn="section-4.10">
+        <name slugifiedName="name-network-management">Network Management</name>
+        <t indent="0" pn="section-4.10-1">Network management for IPng will have to support new network objects as defined by the IPng proposal. In addition the data structures in the BSD host network kernel used as information to display network topology will be altered by a new network layer datagram and associated components.</t>
+      </section>
+    </section>
+    <section anchor="transition-software" numbered="true" removeInRFC="false" toc="include" pn="section-5">
+      <name slugifiedName="name-transition-software">Transition Software</name>
+      <t indent="0" pn="section-5-1">Transition software in this white paper references the network software alterations on a host to support both IPv4 and IPng for applications and the hosts operating system network kernel. It is the subject of another set of papers to identify the transition software required by network managers to transition their users from IPv4 to IPng.</t>
+      <t indent="0" pn="section-5-2">Transition software on a host will be required to maintain compatibility between IPv4 and IPng, and to manage both the existing IPv4 and IPng environments as follows:</t>
+      <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-5-3">
+        <li pn="section-5-3.1" derivedCounter="1.">BIND DNS record updates and handling by the application.</li>
+        <li pn="section-5-3.2" derivedCounter="2.">SNMP management interface and monitoring of host network structures.</li>
+        <li pn="section-5-3.3" derivedCounter="3.">APIs supporting IPv4 and IPng differentiation for the application.</li>
+        <li pn="section-5-3.4" derivedCounter="4.">Defacto network tools altered (e.g., tcpdump, traceroute, netstat).</li>
+        <li pn="section-5-3.5" derivedCounter="5.">ARP to new system discovery.</li>
+        <li pn="section-5-3.6" derivedCounter="6.">BOOTP diskless node support for IPng.</li>
+        <li pn="section-5-3.7" derivedCounter="7.">DHCP integration with IPng Autoconfiguration.</li>
+        <li pn="section-5-3.8" derivedCounter="8.">Routing table configuration on the BSD host (e.g., routed, ifconfig).</li>
+        <li pn="section-5-3.9" derivedCounter="9.">Selection of the network layer (IPv4 or IPng) at the transport layer.</li>
+        <li pn="section-5-3.10" derivedCounter="10.">New options and services provided by an IPng protocol.</li>
+        <li pn="section-5-3.11" derivedCounter="11.">IPv4 and IPng routing protocols in the network layer.</li>
+        <li pn="section-5-3.12" derivedCounter="12.">IPv4 and IPng system discovery in the network layer.</li>
+      </ol>
+      <t indent="0" pn="section-5-4">These are only the highlights of the transition software that a host will have to deal with in its implementation of IPng. The host network architecture diagram depicted previously will require software enhancements to each label in the diagram.</t>
+      <t indent="0" pn="section-5-5">It is very important that each IPng proposal provide a specification for a transition plan from IPv4 to IPng and their technical criteria for the interoperation between IPv4 and IPng.</t>
+      <t indent="0" pn="section-5-6">It should also be a requirement that existing IPv4 applications not have to be recompiled when a host has implemented both an IPv4 and an IPng network layer and associated components.</t>
+      <t indent="0" pn="section-5-7">It is very desirable that when a host implements both an IPv4 and an IPng network layer and associated components that there is no performance degradation on the host compared to the performance of an existing IPv4 only host.</t>
+      <t indent="0" pn="section-5-8">It should not be a requirement by IPng that a host must support both an IPv4 and an IPng network layer.</t>
+    </section>
+    <section anchor="a-deployment-consideration" numbered="true" removeInRFC="false" toc="include" pn="section-6">
+      <name slugifiedName="name-a-deployment-consideration">A Deployment Consideration</name>
+      <t indent="0" pn="section-6-1">Complete and extensive technical specifications must be available for any IPng proposal, and a selection of any proposal must accommodate multiple implementations. The IPng Directorate should review proposed specifications for completeness.</t>
+      <t indent="0" pn="section-6-2">It is important that the IPng Directorate determine how long the CIDR IPv4 address plan can extend the life of IPv4 addresses on the Internet. This variable can affect the time we have to deploy IPng and the proposed transition plans.</t>
+    </section>
+  </middle>
+  <back>
+    <references anchor="references" pn="section-unnumbered-3">
+      <name slugifiedName="name-references">References</name>
+      <reference anchor="ref-1" quoteTitle="true" derivedAnchor="1">
+        <front>
+          <title>IPAE: The SIPP Interoperability and Transition Mechanism</title>
+          <author initials="" surname="Gilligan, B., et. al."/>
+        </front>
+        <refcontent>Work in Progress</refcontent>
+      </reference>
+      <reference anchor="ref-2" quoteTitle="true" derivedAnchor="2">
+        <front>
+          <title>FTP Operation Over Big Address Records (FOOBAR)</title>
+          <author fullname="D. Piscitello" initials="D." surname="Piscitello"/>
+          <date year="1994" month="June"/>
+        </front>
+        <seriesInfo name="RFC" value="1639"/>
+        <refcontent>Core Competence, Inc.</refcontent>
+      </reference>
+    </references>
+    <section anchor="security-considerations" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-4">
+      <name slugifiedName="name-security-considerations">Security Considerations</name>
+      <t indent="0" pn="section-unnumbered-4-1">Security issues are discussed in <xref target="section-4.7" format="default" sectionFormat="of" derivedContent="Section 4.7"/>.</t>
+    </section>
+    <section anchor="authors-address" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-5">
+      <name slugifiedName="name-authors-address">Author's Address</name>
+      <author fullname="Jim Bound" initials="J." surname="Bound">
+        <organization showOnFrontPage="true">Digital Equipment Corporation</organization>
+        <address>
+          <postal>
+            <street>110 Spitbrook Road ZK3-3/U14</street>
+            <city>Nashua</city>
+            <region>NH</region>
+            <code>03062-2698</code>
+          </postal>
+          <phone>+1 603 881 0400</phone>
+          <email>bound@zk3.dec.com</email>
+        </address>
+      </author>
+    </section>
+  </back>
+</rfc>

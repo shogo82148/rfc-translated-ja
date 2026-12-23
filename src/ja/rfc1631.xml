@@ -1,0 +1,263 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" number="1631" symRefs="true" tocDepth="3" tocInclude="false" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc1631" rel="alternate"/>
+  <front>
+    <title>IPネットワークアドレス変換器（NAT）</title>
+    <seriesInfo name="RFC" value="1631" stream="IETF"/>
+    <author fullname="K. Egevang" initials="K." surname="Egevang">
+      <organization showOnFrontPage="true">Cray Communications</organization>
+      <address/>
+    </author>
+    <author fullname="P. Francis" initials="P." surname="Francis">
+      <organization showOnFrontPage="true">NTT</organization>
+      <address/>
+    </author>
+    <date year="1994" month="May"/>
+    <abstract pn="section-abstract">
+      <t indent="0" pn="section-abstract-1">IPインターネットが直面している最も差し迫った2つの問題は、IPアドレスの枯渇と、ルーティングのスケーリングです。これらの問題に対する長期的および短期的な解決策が開発されています。短期的な解決策は、CIDR（クラスレスドメイン間ルーティング、Classless InterDomain Routing）です。長期的な解決策は、より大きなアドレスを持つ新しいインターネットプロトコルに関するさまざまな提案からなります。</t>
+      <t indent="0" pn="section-abstract-2">長期的な解決策が整うまでIPインターネットを維持するのに、CIDRでは十分でない可能性があります。このメモは、CIDRを補完するか、あるいはCIDRを不要にさえする、もう1つの短期的な解決策であるアドレスの再利用を提案します。アドレスの再利用という解決策は、スタブドメインの境界にネットワークアドレス変換器（Network Address Translator、NAT）を配置するというものです。各NAT装置は、ローカルIPアドレスとグローバルに一意なアドレスの対からなるテーブルを持ちます。スタブドメイン内のIPアドレスは、グローバルに一意ではありません。それらは他のドメインで再利用されるため、アドレス枯渇の問題が解決されます。グローバルに一意なIPアドレスは、現在のCIDRアドレス割り当て方式に従って割り当てられます。CIDRはスケーリングの問題を解決します。NATの主な利点は、ルーターやホストを変更せずに導入できることです。このメモは、NATの予備的な設計を示し、その長所と短所を議論します。</t>
+    </abstract>
+    <boilerplate>
+      <section anchor="status-of-memo" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.1">
+        <name slugifiedName="name-status-of-this-memo">このメモのステータス</name>
+        <t indent="0" pn="section-boilerplate.1-1">このメモは、インターネットコミュニティーに情報を提供するものです。いかなる種類のインターネット標準も規定するものではありません。このメモの配布は無制限です。</t>
+      </section>
+    </boilerplate>
+  </front>
+  <middle>
+    <section anchor="acknowledgments" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-1">
+      <name slugifiedName="name-acknowledgments">謝辞</name>
+      <t indent="0" pn="section-unnumbered-1-1">このメモは、Paul Francis（旧姓Tsuchiya）とTony Engによる、Computer Communication Reviewの1993年1月号に掲載された論文に基づいています。Paulは、アドレスの再利用という概念をVan Jacobsonから得ました。</t>
+      <t indent="0" pn="section-unnumbered-1-2">Kjeld Borch Egevangは、その論文を編集してこのメモを作成し、FTPのためのシーケンス番号の調整を導入しました。アイデアと文章についてコメントを寄せてくれたJacob Michael Christensenに感謝します（私たちは長い間、このアイデアを思いついたのは自分たちだけだと思っていました）。</t>
+    </section>
+    <section anchor="introduction" numbered="true" removeInRFC="false" toc="include" pn="section-1">
+      <name slugifiedName="name-introduction">はじめに</name>
+      <t indent="0" pn="section-1-1">IPインターネットが直面している最も差し迫った2つの問題は、IPアドレスの枯渇と、ルーティングのスケーリングです。これらの問題に対する長期的および短期的な解決策が開発されています。短期的な解決策は、CIDR（クラスレスドメイン間ルーティング、Classless InterDomain Routing）<xref target="ref-2" format="default" sectionFormat="of" derivedContent="2"/>です。長期的な解決策は、より大きなアドレスを持つ新しいインターネットプロトコルに関するさまざまな提案からなります。</t>
+      <t indent="0" pn="section-1-2">長期的な解決策の準備が整うまで、IPアドレスの需要を抑える簡単な方法は、アドレスの再利用です。この解決策は、任意の時点でドメインの外部と通信しているのは、スタブドメイン内のホストのごくわずかな割合にすぎないという事実を利用します（スタブドメインとは、企業ネットワークのように、そのドメイン内のホストを発信元または宛先とするトラフィックのみを扱うドメインのことです）。実際、（ほとんどではないとしても）多くのホストは、自身のスタブドメインの外部とはまったく通信しません。このため、外部との通信が必要なときに、グローバルに一意なIPアドレスに変換する必要があるのは、スタブドメイン内のIPアドレスの一部だけです。</t>
+      <t indent="0" pn="section-1-3">この解決策には、IPアドレスのエンドツーエンドの意味を奪い、その埋め合わせとしてネットワーク内の状態を増やすという欠点があります。これによって生じうる落とし穴を最小限に抑えるさまざまな回避策があります。実際、コネクション指向のプロトコルは、本質的にはホップごとにアドレスの再利用を行っています。</t>
+      <t indent="0" pn="section-1-4">この方法の大きな利点は、ホストにもルーターにも変更を加えずに、段階的に導入できることです（少数の特殊なアプリケーションでは変更が必要になるかもしれません）。そのため、この解決策は迅速に実装し、実験することができます。少なくとも、この解決策は、より複雑で広範囲に及ぶ他の解決策が策定されるまでの間、一時的な救済を提供するのに役立ちます。</t>
+    </section>
+    <section anchor="overview-of-nat" numbered="true" removeInRFC="false" toc="include" pn="section-2">
+      <name slugifiedName="name-overview-of-nat">NATの概要</name>
+      <t indent="0" pn="section-2-1">このメモで示す設計は、ネットワークアドレス変換器（Network Address Translator）を略してNATと呼ばれます。NATは、図1に示すように設定できるルーターの機能です。変更が必要なのはスタブ境界ルーターだけです。</t>
+      <t indent="0" pn="section-2-2">NATの基本的な動作は次のとおりです。スタブドメイン内のアドレスは、他のどのスタブドメインでも再利用できます。たとえば、1つのクラスAアドレスを多くのスタブドメインで使用できます。スタブドメインとバックボーンの間の各出口点に、NATを設置します。複数の出口点がある場合、各NATが同じ変換テーブルを持つことが非常に重要です。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-2-3"><![CDATA[
+        \ | /                 .                                /
+   +---------------+  WAN     .           +-----------------+/
+   |Regional Router|----------------------|Stub Router w/NAT|---
+   +---------------+          .           +-----------------+\
+                              .                      |         \
+                              .                      |  LAN
+                              .               ---------------
+                        Stub border
+
+                      Figure 1: NAT Configuration
+]]></artwork>
+      <t indent="0" pn="section-2-4">たとえば、図2の例では、スタブAとスタブBの両方が、内部でクラスAアドレス10.0.0.0を使用しています。スタブAのNATにはクラスCアドレス198.76.29.0が割り当てられ、スタブBのNATにはクラスCアドレス198.76.28.0が割り当てられています。これらのクラスCアドレスはグローバルに一意であり、他のNAT装置が使用することはできません。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-2-5"><![CDATA[
+                                       \ | /
+                                     +---------------+
+                                     |Regional Router|
+                                     +---------------+
+                                   WAN |           | WAN
+                                       |           |
+                   Stub A .............|....   ....|............ Stub B
+                                       |           |
+                     {s=198.76.29.7,^  |           |  v{s=198.76.29.7,
+                      d=198.76.28.4}^  |           |  v d=198.76.28.4}
+                       +-----------------+       +-----------------+
+                       |Stub Router w/NAT|       |Stub Router w/NAT|
+                       +-----------------+       +-----------------+
+                             |                         |
+                             |  LAN               LAN  |
+                       -------------             -------------
+                                 |                 |
+               {s=10.33.96.5, ^  |                 |  v{s=198.76.29.7,
+                d=198.76.28.4}^ +--+             +--+ v d=10.81.13.22}
+                                |--|             |--|
+                               /____\           /____\
+                             10.33.96.5       10.81.13.22
+
+                     Figure 2: Basic NAT Operation
+]]></artwork>
+      <t indent="0" pn="section-2-6">スタブAのホスト10.33.96.5は、スタブBのホスト10.81.13.22にパケットを送信したいとき、グローバルに一意なアドレス198.76.28.4を宛先として使用し、そのパケットを自身のプライマリールーターに送信します。スタブルーターは、ネットワーク198.76.0.0への静的経路を持っているため、パケットはWANリンクに転送されます。ただし、パケットが転送される前に、NATはIPヘッダーの送信元アドレス10.33.96.5を、グローバルに一意な198.76.29.7に変換します。同様に、戻りのパス上のIPパケットも、同じようなアドレス変換を受けます。</t>
+      <t indent="0" pn="section-2-7">これには、ホストやルーターへの変更が必要ないことに注意してください。たとえば、スタブAのホストにとっては、198.76.28.4がスタブBのホストの使用するアドレスです。アドレス変換は完全に透過的です。</t>
+      <t indent="0" pn="section-2-8">もちろん、これは単純な例にすぎません。検討すべき問題は数多くあります。次のセクションでは、NATのさまざまな側面について議論します。</t>
+    </section>
+    <section anchor="various-aspects-of-nat" numbered="true" removeInRFC="false" toc="include" pn="section-3">
+      <name slugifiedName="name-various-aspects-of-nat">NATのさまざまな側面</name>
+      <section anchor="address-spaces" numbered="true" removeInRFC="false" toc="include" pn="section-3.1">
+        <name slugifiedName="name-address-spaces">アドレス空間</name>
+        <section anchor="partitioning-of-reusable-and-non-reusable-addresses" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-2">
+          <name slugifiedName="name-partitioning-of-reusable-and-non-reusable-addresses">再利用可能なアドレスと再利用不可能なアドレスの分割</name>
+          <t indent="0" pn="section-unnumbered-2-1">NATが適切に動作するためには、IPアドレス空間を2つの部分、すなわち、スタブドメインの内部で使用される再利用可能なアドレスと、グローバルに一意なアドレスとに分割する必要があります。再利用可能なアドレスをローカルアドレス、グローバルに一意なアドレスをグローバルアドレスと呼びます。どのアドレスも、ローカルアドレスかグローバルアドレスのいずれかでなければなりません。重複はありません。</t>
+          <t indent="0" pn="section-unnumbered-2-2">重複に伴う問題は次のとおりです。スタブAのホストがスタブBのホストにパケットを送信したいものの、スタブBのローカルアドレスがスタブAのローカルアドレスと重複していたとします。この場合、スタブAのルーターは、スタブBのグローバルアドレスを自身のローカルアドレスと区別できません。</t>
+        </section>
+        <section anchor="initial-assignment-of-local-and-global-addresses" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-3">
+          <name slugifiedName="name-initial-assignment-of-local-and-global-addresses">ローカルアドレスとグローバルアドレスの初期割り当て</name>
+          <t indent="0" pn="section-unnumbered-3-1">ローカルネットワークのために、1つのクラスAアドレスを割り当てるべきです。（RFC 1597 <xref target="ref-3" format="default" sectionFormat="of" derivedContent="3"/>を参照してください。）そうすれば、このアドレスは、インターネット（Internet）に接続していないインターネット（internet）で使用できます。その場合、NATは、実験用のアドレスをグローバルに一意なインターネットアドレスに変換することで、実験用のネットワークを「本物の」ネットワークに変更する簡単な方法を提供します。</t>
+          <t indent="0" pn="section-unnumbered-3-2">内部で一意なアドレスが割り当てられているものの、それが不足しつつある既存のスタブは、サブネットごとにアドレスをローカルアドレスに変更していくことができます。解放されたアドレスは、その後、NATが外部との通信に使用できます。</t>
+        </section>
+      </section>
+      <section anchor="routing-across-nat" numbered="true" removeInRFC="false" toc="include" pn="section-3.2">
+        <name slugifiedName="name-routing-across-nat">NATをまたぐルーティング</name>
+        <t indent="0" pn="section-3.2-1">NATを実行しているルーターは、ローカルネットワークをバックボーンに決して広告すべきではありません。スタブの外部に知られてよいのは、グローバルアドレスを持つネットワークだけです。ただし、NATがスタブ境界ルーターから受信したグローバルな情報は、通常の方法でスタブ内に広告できます。</t>
+        <section anchor="private-networks-that-span-backbones" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-4">
+          <name slugifiedName="name-private-networks-that-span-backbones">バックボーンにまたがるプライベートネットワーク</name>
+          <t indent="0" pn="section-unnumbered-4-1">多くの場合、（企業ネットワークなどの）プライベートネットワークは、さまざまな場所に分散しており、それらの場所の間の通信に公衆バックボーンを使用します。この場合、アドレス変換を行うことは望ましくありません。その理由は、多数のホストがバックボーンをまたいで通信しようとするかもしれず、その結果、大きなアドレステーブルが必要になること、そして、ネームサーバーに問い合わせるのではなく、設定されたアドレスに依存するアプリケーションが多くなることです。このようなプライベートネットワークを、バックボーン分割スタブと呼びます。</t>
+          <t indent="0" pn="section-unnumbered-4-2">バックボーン分割スタブは、分割されていないスタブであるかのように振る舞うべきです。つまり、すべての分割部分のルーターが、すべての分割部分のローカルアドレス空間への経路を維持すべきです。もちろん、（公衆）バックボーンは、いかなるローカルアドレスへの経路も維持しません。したがって、境界ルーターは、カプセル化を使用して、バックボーンを通るトンネルを設けなければなりません。これを行うために、各NAT装置は、トンネリング用に1つのグローバルアドレスを確保します。スタブの分割部分XにあるNAT装置xは、スタブの分割部分Yにパケットを配送したいとき、カプセル化のために予約されたNAT装置yのグローバルアドレスを宛先アドレスに設定したIPヘッダーで、そのパケットをカプセル化します。NAT装置yは、その宛先アドレスを持つパケットを受信すると、IPヘッダーのカプセル化を解除し、パケットを内部でルーティングします。</t>
+        </section>
+      </section>
+      <section anchor="header-manipulations" numbered="true" removeInRFC="false" toc="include" pn="section-3.3">
+        <name slugifiedName="name-header-manipulations">ヘッダーの操作</name>
+        <t indent="0" pn="section-3.3-1">NATは、IPアドレスの変更に加えて、IPチェックサムとTCPチェックサムも変更しなければなりません。TCPのチェックサムは、送信元アドレスと宛先アドレスを含む疑似ヘッダーも対象としていることを思い出してください。NATはまた、ICMPとFTPにも注意を払い、IPアドレスが現れる箇所を変更しなければなりません。変更を行わなければならない箇所が他にもあることは間違いありません。そのようなアプリケーションのほとんどが、NATの実験中に発見されることを期待します。</t>
+        <t indent="0" pn="section-3.3-2">IPとTCPのチェックサムの変更は、単純で効率的です。どちらも1の補数和を使用するため、変換前のアドレスと変換後のアドレスの算術的な差を計算し、それをチェックサムに加算すれば十分です。唯一注意を要する部分は、加算によってチェックサムの（正または負のいずれかの方向の）循環が生じたかどうかを判断することです。生じた場合は、1の補数演算を満たすために、1を加算または減算しなければなりません。このためのサンプルコード（C言語）は次のとおりです。</t>
+        <sourcecode type="c" markers="false" pn="section-3.3-3"><![CDATA[
+   void checksumadjust(unsigned char *chksum, unsigned char *optr,
+   int olen, unsigned char *nptr, int nlen)
+   /* 前提：unsigned charは8ビット、longは32ビットです。
+     - chksumは、パケット内のチェックサムを指します
+     - optrは、パケット内の古いデータを指します
+     - nptrは、パケット内の新しいデータを指します
+   */
+   {
+     long x, old, new;
+     x=chksum[0]*256+chksum[1];
+     x=~x;
+     while (olen) {
+       if (olen==1) {
+         old=optr[0]*256+optr[1];
+         x-=old & 0xff00;
+         if (x<=0) { x--; x&=0xffff; }
+         break;
+       }
+       else {
+         old=optr[0]*256+optr[1]; optr+=2;
+         x-=old & 0xffff;
+         if (x<=0) { x--; x&=0xffff; }
+         olen-=2;
+       }
+     }
+     while (nlen) {
+       if (nlen==1) {
+         new=nptr[0]*256+nptr[1];
+         x+=new & 0xff00;
+         if (x & 0x10000) { x++; x&=0xffff; }
+         break;
+       }
+       else {
+         new=nptr[0]*256+nptr[1]; nptr+=2;
+         x+=new & 0xffff;
+         if (x & 0x10000) { x++; x&=0xffff; }
+         nlen-=2;
+       }
+     }
+     x=~x;
+     chksum[0]=x/256; chksum[1]=x & 0xff;
+   }
+]]></sourcecode>
+        <t indent="0" pn="section-3.3-4">ファイル転送プロトコル（File Transfer Protocol、FTP）のPORTコマンドの引数には、IPアドレスが（ASCIIで！）含まれます。PORTコマンド内のIPアドレスがスタブドメインにローカルなものである場合、NATはこれを置き換えなければなりません。アドレスはASCIIでエンコードされているため、これによってパケットのサイズが変わることがあります（たとえば、10.18.177.42は12文字のASCII文字ですが、193.45.228.137は14文字のASCII文字です）。新しいサイズが以前と同じであれば、調整が必要なのは（再び）TCPチェックサムだけです。新しいサイズが以前より小さい場合は、ASCIIのゼロを挿入してもよいですが、これがうまくいく保証はありません。新しいサイズが以前より大きい場合は、TCPのシーケンス番号も変更しなければなりません。</t>
+        <t indent="0" pn="section-3.3-5">送信元ポートまたは宛先ポートがFTPであるTCPのシーケンス番号と確認応答番号を修正するために、特別なテーブルを使用します。テーブルのエントリーは、送信元、宛先、送信元ポート、宛先ポート、初期シーケンス番号、シーケンス番号の差分、およびタイムスタンプを持つべきです。新しいエントリーは、FTPのPORTコマンドが検出された場合にのみ作成されます。初期シーケンス番号は、パケットのシーケンス番号が最後のFTPのPORTコマンドより前か後かを調べるために使用されます（差分は、FTPのPORTコマンドごとに増加することがあります）。シーケンス番号は増やされ、確認応答番号は減らされます。いずれかのパケットでFINビットが設定されている場合、関連するエントリーはその後まもなく削除してもかまいません（1分後なら安全なはずです）。たとえば24時間使用されていないエントリーも、安全に削除できるはずです。</t>
+        <t indent="0" pn="section-3.3-6">シーケンス番号の調整は、TCP全般の性能を損なわないように、注意深くコーディングしなければなりません。もちろん、FTPセッションが暗号化されている場合、PORTコマンドは失敗します。</t>
+        <t indent="0" pn="section-3.3-7">ICMPメッセージがNATを通過する場合、2つのアドレス変更と3つのチェックサム変更が必要になることがあります。これは、ほとんどのICMPメッセージが、元のIPパケットの一部を本体に含んでいるためです。したがって、NATがホストに対して完全に透過的であるためには、ICMPパケットのデータ部に埋め込まれたIPヘッダーのIPアドレスを変更しなければならず、それに応じて同じIPヘッダーのチェックサムフィールドを変更しなければならず、さらに、ICMP本体内のIPヘッダーとチェックサムへの変更を反映するようにICMPヘッダーのチェックサムを変更しなければなりません。加えて、すでに説明したように、通常のIPヘッダーも変更しなければなりません。</t>
+        <t indent="0" pn="section-3.3-8">ICMPの本体部分にあるIPヘッダー情報を本当に変更する必要があるかどうかは、完全には明らかではありません。これは、このIPヘッダー情報を実際に参照するホストのコードがあるかどうかに依存します。実際、デバッグを助けるために、ICMPメッセージを発行したルーターまたはホストが見たヘッダーをそのまま提供することが有用な場合もあります。いずれにせよ、EchoメッセージとTimestampメッセージについては変更は不要であり、NATがRedirectメッセージを処理する必要は決してないはずです。</t>
+        <t indent="0" pn="section-3.3-9">SNMPメッセージを変更することもできますが、それが必要になるかどうかは、ICMPメッセージの場合よりもさらに疑わしいです。</t>
+        <section anchor="applications-with-ip-address-content" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-5">
+          <name slugifiedName="name-applications-with-ip-address-content">IPアドレスを内容に含むアプリケーション</name>
+          <t indent="0" pn="section-unnumbered-5-1">アプリケーションの内部でIPアドレスを運ぶ（そして使用する）アプリケーションは、NATがそのような事例を知っていて適切な変換を行わない限り、NAT越しには動作しません。NATがそのようなアプリケーションをすべて知ることは可能ではなく、必ずしも望ましいことでさえありません。また、暗号化が使用されている場合、NATが変換を行うことは不可能です。</t>
+          <t indent="0" pn="section-unnumbered-5-2">そのようなシステムが動作しているホストにグローバルアドレスが割り当てられていれば、それらのシステムではNATの使用を避けられる可能性があります。これがうまくいくかどうかは、ドメイン内ルーティングアルゴリズムの能力と、内部のトポロジーに依存します。これは、グローバルアドレスをドメイン内ルーティングアルゴリズムで広告しなければならないためです。RIPのような低機能のルーティングアルゴリズムでは、ホストは自身のクラスCアドレス空間を必要とするかもしれず、そのアドレス空間は内部だけでなく外部にも広告しなければなりません（したがって、グローバルなスケーリングを損ないます）。OSPFのような高機能のルーティングアルゴリズムでは、ホストアドレスを個別に受け渡すことができ、そのアドレスはNATテーブルから取得できます。</t>
+        </section>
+        <section anchor="privacy-security-and-debugging-considerations" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-6">
+          <name slugifiedName="name-privacy-security-and-debugging-considerations">プライバシー、セキュリティー、およびデバッグに関する考慮事項</name>
+          <t indent="0" pn="section-unnumbered-6-1">残念ながら、NATは、セキュリティーを提供するための選択肢の数を減らします。NATを使用する場合、IPアドレス、またはIPアドレスから導出された情報（TCPヘッダーのチェックサムなど）を運ぶものは、一切暗号化できません。ほとんどのアプリケーションレベルの暗号化は問題ないはずですが、これはTCPヘッダーの暗号化を妨げます。</t>
+          <t indent="0" pn="section-unnumbered-6-2">一方で、NAT自体を、一種のプライバシーメカニズムを提供するものと見ることもできます。これは、バックボーン上のマシンが、どのホストがトラフィックを送受信しているかを監視できないという事実によるものです（もちろん、アプリケーションデータが暗号化されていることを前提とします）。</t>
+          <t indent="0" pn="section-unnumbered-6-3">プライバシーを高めるその同じ特性が、（セキュリティー違反を含む）問題のデバッグをより困難にする可能性があります。ホストが何らかの方法でインターネットを悪用している場合（別のマシンを攻撃しようとしたり、さらには大量の迷惑メールなどを送信したりする場合など）、そのホストのIPアドレスが隠されているため、問題の発生源を特定することがより困難になります。</t>
+        </section>
+      </section>
+    </section>
+    <section anchor="conclusions" numbered="true" removeInRFC="false" toc="include" pn="section-4">
+      <name slugifiedName="name-conclusions">結論</name>
+      <t indent="0" pn="section-4-1">NATは、アドレス枯渇とスケーリングの問題に対する優れた短期的な解決策となるかもしれません。これは、必要な変更が非常に少なく、段階的に導入できるためです。NATには、長期的な解決策としては不適切なものとするいくつかの否定的な特性があり、それらは短期的な解決策としてさえNATを不適切なものとするかもしれません。その適切さは、実装と実験によってのみ判断されるでしょう。</t>
+      <t indent="0" pn="section-4-2">否定的な特性は次のとおりです。</t>
+      <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-4-3">
+        <li pn="section-4-3.1" derivedCounter="1.">疎なエンドツーエンドのトラフィックマトリックスを必要とします。そうでない場合、NATテーブルが大きくなり、性能が低下します。エンドツーエンドのトラフィックマトリックスは実際に疎であると期待されますが、実際にそうであるかどうかは、NATの経験によって判断されるでしょう。いずれにせよ、将来のアプリケーションが密なトラフィックマトリックスを必要とし（たとえば、分散リソース探索）、NATの長期的な使用が魅力のないものになるかもしれません。</li>
+        <li pn="section-4-3.2" derivedCounter="2.">アドレスを誤る確率を高めます。</li>
+        <li pn="section-4-3.3" derivedCounter="3.">特定のアプリケーションを動作しなくします（または、少なくとも実行をより困難にします）。</li>
+        <li pn="section-4-3.4" derivedCounter="4.">ホストの身元を隠します。これにはプライバシーの利点がありますが、一般には否定的な影響です。</li>
+        <li pn="section-4-3.5" derivedCounter="5.">SNMP、DNSなど、ありとあらゆるものに関する問題があります。</li>
+      </ol>
+      <section anchor="current-implementations" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-7">
+        <name slugifiedName="name-current-implementations">現在の実装</name>
+        <t indent="0" pn="section-unnumbered-7-1">PaulとTonyは、パブリックドメインのKA9Q TCP/IPソフトウェア<xref target="ref-1" format="default" sectionFormat="of" derivedContent="1"/>上に、NATの実験的なプロトタイプを実装しました。この実装は、アドレスとIPチェックサムを操作します。</t>
+        <t indent="0" pn="section-unnumbered-7-2">Kjeldは、Cray CommunicationsのIPルーターにNATを実装しました。この実装は、TelnetとFTPでテストされました。この実装は、アドレス、IPチェックサム、TCPのシーケンス番号と確認応答番号、およびFTPのPORTコマンドを操作します。</t>
+        <t indent="0" pn="section-unnumbered-7-3">これらのプロトタイプは、この論文で説明した制限の範囲内で、ホストに対して透過的にIPアドレスを変換できることを実証しました。</t>
+      </section>
+    </section>
+  </middle>
+  <back>
+    <references anchor="references" pn="section-unnumbered-8">
+      <name slugifiedName="name-references">参考文献</name>
+      <reference anchor="ref-1" quoteTitle="true" derivedAnchor="1">
+        <front>
+          <title>KA9Q</title>
+          <author fullname="P. Karn" initials="P." surname="Karn"/>
+        </front>
+        <refcontent>anonymous FTP from ucsd.edu (hamradio/packet/ka9q/docs)</refcontent>
+      </reference>
+      <reference anchor="ref-2" quoteTitle="true" derivedAnchor="2">
+        <front>
+          <title>Classless Inter-Domain Routing (CIDR) an Address Assignment and Aggregation Strategy</title>
+          <author fullname="V. Fuller" initials="V." surname="Fuller"/>
+          <author fullname="T. Li" initials="T." surname="Li"/>
+          <author fullname="J. Yu" initials="J." surname="Yu"/>
+          <date year="1993" month="September"/>
+        </front>
+        <seriesInfo name="RFC" value="1519"/>
+        <refcontent>BARRNet, cisco, Merit, OARnet</refcontent>
+      </reference>
+      <reference anchor="ref-3" quoteTitle="true" derivedAnchor="3">
+        <front>
+          <title>Address Allocation for Private Internets</title>
+          <author fullname="Y. Rekhter" initials="Y." surname="Rekhter"/>
+          <author fullname="B. Moskowitz" initials="B." surname="Moskowitz"/>
+          <author fullname="D. Karrenberg" initials="D." surname="Karrenberg"/>
+          <author fullname="G. de Groot" initials="G." surname="de Groot"/>
+          <date year="1994" month="March"/>
+        </front>
+        <seriesInfo name="RFC" value="1597"/>
+        <refcontent>T.J. Watson Research Center, IBM Corp., Chrysler Corp., RIPE NCC</refcontent>
+      </reference>
+    </references>
+    <section anchor="security-considerations" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-9">
+      <name slugifiedName="name-security-considerations">セキュリティーに関する考慮事項</name>
+      <t indent="0" pn="section-unnumbered-9-1">このメモではセキュリティーの問題については議論しません。</t>
+    </section>
+    <section anchor="authors-addresses" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-10">
+      <name slugifiedName="name-authors-addresses">著者の連絡先</name>
+      <author fullname="Kjeld Borch Egevang" initials="K." surname="Egevang">
+        <organization showOnFrontPage="true">Cray Communications</organization>
+        <address>
+          <postal>
+            <street>Smedeholm 12-14</street>
+            <street>DK-2730 Herlev</street>
+            <country>Denmark</country>
+          </postal>
+          <phone>+45 44 53 01 00</phone>
+          <email>kbe@craycom.dk</email>
+        </address>
+      </author>
+      <author fullname="Paul Francis" initials="P." surname="Francis">
+        <organization showOnFrontPage="true">NTT Software Lab</organization>
+        <address>
+          <postal>
+            <street>3-9-11 Midori-cho Musashino-shi</street>
+            <street>Tokyo 180 Japan</street>
+          </postal>
+          <phone>+81-422-59-3843</phone>
+          <facsimile>+81-422-59-3765</facsimile>
+          <email>francis@cactus.ntt.jp</email>
+        </address>
+      </author>
+    </section>
+  </back>
+</rfc>

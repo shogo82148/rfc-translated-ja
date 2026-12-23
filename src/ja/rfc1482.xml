@@ -1,0 +1,360 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" number="1482" symRefs="true" tocDepth="3" tocInclude="false" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc1482" rel="alternate"/>
+  <front>
+    <title>NSFNETポリシーベースルーティングデータベースにおける集約のサポート</title>
+    <seriesInfo name="RFC" value="1482" stream="IETF"/>
+    <author fullname="Mark Knopper" initials="M." surname="Knopper">
+      <organization showOnFrontPage="true">Merit/NSFNET</organization>
+      <address/>
+    </author>
+    <author fullname="Steven J. Richardson" initials="S. J." surname="Richardson">
+      <organization showOnFrontPage="true">Merit/NSFNET</organization>
+      <address/>
+    </author>
+    <date year="1993" month="June"/>
+    <abstract pn="section-abstract">
+      <t indent="0" pn="section-abstract-1">この文書は、クラスレスドメイン間ルーティング（Classless Inter-Domain Routing、CIDR）<xref target="ref-1" format="default" sectionFormat="of" derivedContent="1"/>とBGP-4プロトコル<xref target="ref-2" format="default" sectionFormat="of" derivedContent="2"/>の説明で規定されている経路集約を、NSFNETバックボーンネットワークサービスがサポートする計画について説明します。バックボーンサービスと地域／中間レベルのネットワークとの間で集約経路を交換するためのメカニズムを規定します。さらに、このメモは、ネットワークサービスプロバイダーが集約の使用についての情報を共有するために利用できる集約経路レジストリー（Aggregate Registry）の実装を提案します。最後に、CIDRと集約を取り入れることによる運用上の影響を、ルーティングテーブルのサイズがどのように影響を受けるかの分析を含めて検討します。この影響分析は、運用上の安定性を最大化するために、必要に応じて展開計画を修正するために使われます。</t>
+    </abstract>
+    <boilerplate>
+      <section anchor="status-of-memo" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.1">
+        <name slugifiedName="name-status-of-this-memo">このメモのステータス</name>
+        <t indent="0" pn="section-boilerplate.1-1">このメモは、インターネットコミュニティーに情報を提供するものです。インターネット標準を規定するものではありません。このメモの配布は無制限です。</t>
+      </section>
+    </boilerplate>
+  </front>
+  <middle>
+    <section anchor="introduction" numbered="true" removeInRFC="false" toc="include" pn="section-1">
+      <name slugifiedName="name-introduction">はじめに</name>
+      <t indent="0" pn="section-1-1">インターネットのネットワークサービスプロバイダーのコミュニティーとルーターベンダーは（IESGおよびさまざまなIETFワーキンググループと同様に）、経路集約を展開する時期が到来したことに合意しています。この話題は、何回かのIETF会合においてBGP-D、NJM、およびORADワーキンググループで議論されてきました。また、1993年1月と6月のNSFNET Regional Techs' Meetingsの議題となり、さらに、連邦ネットワーキング評議会（Federal Network Council）の連邦エンジニアリング計画グループ（Federal Engineering Planning Group）とエンジニアリングおよび運用ワーキンググループ（Engineering and Operations Working Group）の何回かの会合の話題にもなりました。</t>
+      <t indent="0" pn="section-1-2">1993年の夏がBGP-4とCIDRの集約を有効にする時期であることに、全員がおおむね合意しています。各当事者は、CIDRの実装と実践のうち、それぞれ自身の側面について責任を負います。このメモは、NSFNETでの経路集約のサポートに関するMeritの計画と、ネットワークプロバイダーが利用するための集約情報のデータベースを実装する提案について説明します。</t>
+    </section>
+    <section anchor="aggregation-support-by-the-backbone-service" numbered="true" removeInRFC="false" toc="include" pn="section-2">
+      <name slugifiedName="name-aggregation-support-by-the-backbone-service">バックボーンサービスによる集約のサポート</name>
+      <t indent="0" pn="section-2-1">NSFNETバックボーンサービスにはポリシーベースルーティングデータベースシステムが含まれており、現在このシステムは、バックボーンサービスが受け入れるネットワーク番号の集合を、それらのネットワーク番号の告知元になると予期される自律システム番号の一覧とともに保持しています。CIDRを実装するために、ルーティング情報の集約を設定できるようにデータベースシステムを変更します。</t>
+      <t indent="0" pn="section-2-2">NSFNETは、（当初は）外向きの告知での集約解除（de-aggregation）をサポートしません。<xref target="section-2.3" format="default" sectionFormat="of" derivedContent="Section 2.3"/>を参照してください。</t>
+      <section anchor="current-configuration-capabilities" numbered="true" removeInRFC="false" toc="include" pn="section-2.1">
+        <name slugifiedName="name-current-configuration-capabilities">現在の設定機能</name>
+        <section anchor="inbound-announcements" numbered="true" removeInRFC="false" toc="include" pn="section-2.1.1">
+          <name slugifiedName="name-inbound-announcements">内向きの告知</name>
+          <t indent="0" pn="section-2.1.1-1">現在のネットワーク番号の設定方法の例は次のとおりです。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-2.1.1-2"><![CDATA[
+         35      1:237   2:233   3:183   4:266   5:267  6:1225
+]]></artwork>
+          <t indent="0" pn="section-2.1.1-3">これは、ネットワーク番号35（すなわち、クラスAのネットワーク番号である35.0.0.0）が、最大6つの自律システムからルーティングの告知が予期されるようにT3バックボーンで設定されていることを示しています。第1のパスはAS 237経由、第2のパスはAS 233経由、などとなります。</t>
+        </section>
+        <section anchor="outbound-announcements" numbered="true" removeInRFC="false" toc="include" pn="section-2.1.2">
+          <name slugifiedName="name-outbound-announcements">外向きの告知</name>
+          <t indent="0" pn="section-2.1.2-1">現在、NSFNETデータベースには、近隣ASごとに、バックボーンがそのASに告知するASまたはネットワーク番号の一覧があります。これらの告知は、現在は「announcetoAS」文（中間レベルのネットワークがMeritに提出したポリシーを実装するもの）によって指定され、その後ANSnetのルーター設定ファイルに組み込まれます。これらの文には2つの形式があります。1つ目の形式は「norestrict」句を使い、一覧にある各AS内のすべてのネットワーク番号を近隣の中間レベルのASに告知すべきであることを示します。たとえば、次のとおりです。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-2.1.2-2"><![CDATA[
+         announcetoAS 42 norestrict ASlist 22 26 38 60 68
+]]></artwork>
+          <t indent="0" pn="section-2.1.2-3">この例では、NSFNETは、ルーティングテーブル内のネットワークのうち、AS 22、26、38、60、および68から告知されたすべてのネットワークを、近隣の中間レベルのAS 42に告知するように設定されています。</t>
+          <t indent="0" pn="section-2.1.2-4">「norestrict」キーワードを「restrict」に変えた場合、これは、そのASについてのネットワーク番号の明示的な告知リストが設定ファイルで指定されていることを示します。NSFNETは、一覧にあるASが告知し、*かつ*中間レベルのネットワークが別途提出したネットワーク番号の「制限リスト」に含まれるネットワーク番号だけを告知します。</t>
+          <t indent="0" pn="section-2.1.2-5">たとえば、</t>
+          <artwork name="" type="" align="left" alt="" pn="section-2.1.2-6"><![CDATA[
+         announcetoAS 42 restrict ASlist 22
+
+         announce 192.135.237 <other info>
+]]></artwork>
+          <t indent="0" pn="section-2.1.2-7">これらの文は、AS 42が、AS 22内のネットワークのうちここに明示的に列挙されたもの（すなわち、ネットワーク192.135.237）についてのみ、バックボーンからの告知を受け取ることを望んでいることを意味します。</t>
+          <t indent="0" pn="section-2.1.2-8">「restrict」キーワードを使う場合は、特定の「noannounce」行を列挙することもできます。これらの行は、そのASについてルーティングテーブルに列挙されているネットワークのうち、noannounce句に列挙されたものを除くすべてを告知すべきであることを示します。（「noannouncetoAS」文もあります<xref target="ref-4" format="default" sectionFormat="of" derivedContent="4"/>。）</t>
+        </section>
+      </section>
+      <section anchor="new-configuration-features-for-aggregation" numbered="true" removeInRFC="false" toc="include" pn="section-2.2">
+        <name slugifiedName="name-new-configuration-features-for-aggregation">集約のための新しい設定機能</name>
+        <t indent="0" pn="section-2.2-1">バックボーンサービスには、集約をサポートするために設定できる新しい機能が3つ加わります。最初の2つは、地域ネットワーク（自律システム、すなわちAS）のピアによる告知に基づいて、集約経路を受け入れてバックボーンのルーティングテーブルに格納できるようにします。3つ目は、近隣ASのピアに集約経路を告知できるようにします。以下のセクションでは、この3つの機能の例を示します。</t>
+        <t indent="0" pn="section-2.2-2">集約経路を表すために、&lt;net-IP prefix-length&gt;という表記を使います。これは、IPプレフィックス「net-IP」と、上位側から数えて「prefix-length」個の1を持つマスクを指します。たとえば、&lt;192.64.128 17&gt;は&lt;192.64.128, 255.255.128.0&gt;と等価です<xref target="ref-5" format="default" sectionFormat="of" derivedContent="5"/>。（マスクではなくprefix-lengthを使う形式のほうが簡潔です。）</t>
+        <section anchor="nsfnet-accepts-aggregates" numbered="true" removeInRFC="false" toc="include" pn="section-2.2.1">
+          <name slugifiedName="name-nsfnet-accepts-aggregates">NSFNETによる集約経路の受け入れ</name>
+          <t indent="0" pn="section-2.2.1-1">この場合、地域ネットワークのピアルーターはCIDRに対応しており（すなわち、BGP-4を実行しており）、告知はIPアドレスプレフィックスとしてバックボーンに入ってきます。</t>
+          <t indent="0" pn="section-2.2.1-2">これを2.1.1節の要領で示すと、次のようになります。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-2.2.1-3"><![CDATA[
+         <192.64.128 17>         1:189 2:24 3:267
+]]></artwork>
+          <t indent="0" pn="section-2.2.1-4">この例では、IPネットワーク番号の「クラス」とは無関係に、最初の17ビットがプレフィックス192.64.128と一致するパターンに合うネットワークアドレスを含む集約経路が、NSFNETサービスへの告知で受け入れられます。このプレフィックスが対象とする宛先への第1のパスはAS 189経由、第2のパスはAS 24経由、などと予期されます。</t>
+        </section>
+        <section anchor="nsfnet-aggregates-by-proxy" numbered="true" removeInRFC="false" toc="include" pn="section-2.2.2">
+          <name slugifiedName="name-nsfnet-aggregates-by-proxy">NSFNETによる代理の集約</name>
+          <t indent="0" pn="section-2.2.2-1">CIDR集約経路の告知をバックボーンのルーティングテーブルに取り込むもう1つの方法は、代理による集約です。この場合、バックボーンは、集約経路をバックボーンに告知するように設定されていないピアAS（すなわち、CIDRに対応したピアを介してバックボーンに接続していないAS）に代わって集約を行うように設定されます。</t>
+          <t indent="0" pn="section-2.2.2-2">この集約手法の例は次のとおりです。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-2.2.2-3"><![CDATA[
+         proxy <192.64.128 17>     1:189  2:24  3:267
+                 if  <192.64.192 24>
+                 or  <192.64.129 24>
+                 or  <192.64.167 24>
+]]></artwork>
+          <t indent="0" pn="section-2.2.2-4">（注：この文書で使う構文は任意のものであり、方法を説明するためだけに使っています。実際のルーティングリクエストで使う構文は今後決定されます。）</t>
+          <t indent="0" pn="section-2.2.2-5">この例では、集約経路&lt;192.64.128 17&gt;は、一連の条件の下で、集約経路としてバックボーン内に格納され、伝搬されます。当初、GateDのサポートは条件の「OR」リストを許容し、リスト内の集約経路の1つが一致すれば代理の集約経路が格納されるようにします<xref target="ref-6" format="default" sectionFormat="of" derivedContent="6"/>。上記の場合、これは、次のCIDR集約経路：</t>
+          <artwork name="" type="" align="left" alt="" pn="section-2.2.2-6"><![CDATA[
+         <192.64.192 24>
+         <192.64.129 24>
+         <192.64.167 24>
+]]></artwork>
+          <t indent="0" pn="section-2.2.2-7">（これらは、現在のクラスに基づくIPアドレス体系の下では、それぞれクラスCのネットワーク番号192.64.192、192.64.129、または192.64.167と等価です）のいずれかを受け取ると、バックボーンルーターは、単一のCIDR集約経路&lt;192.64.128 17&gt;の告知を受け取ったかのように動作することを意味します。</t>
+        </section>
+        <section anchor="nsfnet-announces-aggregates" numbered="true" removeInRFC="false" toc="include" pn="section-2.2.3">
+          <name slugifiedName="name-nsfnet-announces-aggregates">NSFNETによる集約経路の告知</name>
+          <t indent="0" pn="section-2.2.3-1">上記の2.1.2節で概説した現在のシステムの機能は、CIDRが実装された後も引き続き存在します。「norestrict」機能（または新しいソフトウェアでそれに相当するもの）は、一連の自律システムから受け取ったすべてのネットワーク到達可能性情報を、集約経路があればそれも含めて告知することを指定します。また、AS内の集約の告知を任意の望ましい部分集合に制限するために、「restrict」キーワードおよび「announce」（または「noannounce」）文に相当するものを使うこともできるべきです。</t>
+        </section>
+      </section>
+      <section anchor="specifically-unsupported-capabilities-limits-of-initial-depl" numbered="true" removeInRFC="false" toc="include" pn="section-2.3">
+        <name slugifiedName="name-specifically-unsupported-capabilities-limits-of-initial-depl">明確にサポートしない機能、初期展開の制限</name>
+        <t indent="0" pn="section-2.3-1">集約には、NSFNETバックボーンでのCIDR機能の初期展開では明確にサポートされない側面がいくつかあります。特に、NSFNETサービスが中間レベルのピアに経路を告知するとき、集約解除は行われません<xref target="ref-3" format="default" sectionFormat="of" derivedContent="3"/>。したがって、完全なルーティング情報を受け取る必要があるピアは、CIDRをサポートするプロトコル（当初はBGP-4、後にIDRP）を実行すべきです。デフォルトルーティングを使うピアネットワークは、集約されたルーティング情報に含まれるネットワークに、バックボーンを越えて到達できます（<xref target="ref-3" format="default" sectionFormat="of" derivedContent="3"/>のセクション6.4のとおり）。</t>
+      </section>
+    </section>
+    <section anchor="cidr-aggregate-registry" numbered="true" removeInRFC="false" toc="include" pn="section-3">
+      <name slugifiedName="name-cidr-aggregate-registry">CIDR集約経路レジストリー</name>
+      <t indent="0" pn="section-3-1">ネットワークサービスプロバイダーとの議論の中で、集約情報を共有する大きな必要性があることが明らかになりました。これは、2.3節で言及した調整を実現するために必要です。NSFNETポリシーベースルーティングデータベースに（<xref target="section-2" format="default" sectionFormat="of" derivedContent="Section 2"/>で説明したように）CIDRの集約機能を実装する必要性に加えて、任意の自律システムからの集約情報を格納し、電子的に簡単に取得できるようにする別個のデータベースが明らかに必要です。この情報は、NSFNETを中心としない、より大きなドメイン間の文脈で、ルーティングの調整とポリシーの設定に使用できます。</t>
+      <t indent="0" pn="section-3-2">このようなデータベースの予期される用途の1つは、CIDRが成熟するにつれて、ポリシーに関するネットワーク到達可能性情報の集約の粒度を決定するのに役立てることです。集約の有用な範囲は多くの議論の対象となっており<xref target="ref-5" format="default" sectionFormat="of" derivedContent="5"/><xref target="ref-7" format="default" sectionFormat="of" derivedContent="7"/>、ネットワーク番号の割り当てがどのように扱われてきたか、およびネットワークプロバイダーがCIDRの集約の境界に合うようにクライアントネットワークの番号を付け直したかどうかなどの考慮事項に影響されます。CIDRでのネットワーク番号の割り当てに関する規則と問題は、<xref target="ref-8" format="default" sectionFormat="of" derivedContent="8"/>と<xref target="ref-7" format="default" sectionFormat="of" derivedContent="7"/>で議論されています。</t>
+      <t indent="0" pn="section-3-3">これらの目標を推進するために、Meritは、インターネットのドメイン間ルーティングのコミュニティーに集約情報の共有を提供する「CIDR集約経路レジストリー」（CIDR Aggregate Registry）の実装を提案します。当初、これはあまり構造を持たない単純なデータベースになります。これは、NSFNETサービスが告知または受け入れる集約経路だけを保持することを意図したものではありません。むしろ、すべての人が使用し活用するよう招かれる、コミュニティーのレジストリーとなるべきです。</t>
+      <t indent="0" pn="section-3-4">集約経路レジストリーは、集約経路の告知文の一覧で構成されます。各文は、連絡先情報とともに、4種類の情報で構成されます。</t>
+      <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-3-5">
+        <li pn="section-3-5.1" derivedCounter="1)">CIDR集約経路：集約経路の識別子であり、ネットワーク番号のプレフィックスとプレフィックス長で構成されます。たとえば、&lt;192.29.128 16&gt;です。</li>
+        <li pn="section-3-5.2" derivedCounter="2)">ホームAS：集約経路の起点AS番号です。すなわち、近隣に告知するために、最初にネットワーク到達可能性情報を集約経路に集約するネットワークサービスプロバイダーのAS番号です。</li>
+        <li pn="section-3-5.3" derivedCounter="3a)">告知AS：この集約経路を自身の近隣ASに告知するAS番号です。</li>
+        <li pn="section-3-5.4" derivedCounter="3b)">近隣ASの一覧：3aで指定されたASが集約経路を告知する相手となる近隣ASの一覧です。</li>
+        <li pn="section-3-5.5" derivedCounter="4)">連絡先情報：たとえば、起点ASの管理担当者および技術担当者の電子メールアドレスと、名前またはNICハンドルです。</li>
+      </ol>
+      <t indent="0" pn="section-3-6">したがって、特定の集約経路は、その起点ASが告知するものとして1回列挙されます。その後、その集約経路を下流の近隣に告知するトランジットASごとに、もう1回ずつ列挙される場合があります。たとえば、CIDR集約経路&lt;199.29.128 16&gt;は、次のように列挙できます。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-3-7"><![CDATA[
+          CIDR aggregate  home ann  neighbor
+          (prefix-length) AS   AS   AS list         contacts
+         -----------------------------------------------------------
+         <199.29.128 16>  100  100  200 201 690     fred@nowhere.net
+         <199.29.128 16>  100  690  266 267 1225... <contact info>
+         <199.29.128 16>  100  200  297 372         <contact info>
+         <199.29.128 16>  100  201  771 1262        <contact info>
+]]></artwork>
+      <t indent="6" pn="section-3-8">注：これは、RIPE-81の論文<xref target="ref-9" format="default" sectionFormat="of" derivedContent="9"/>でオブジェクトに使われている構文を使って表すことができます。</t>
+      <t indent="0" pn="section-3-9">ここで、AS 100（起点AS）は、集約があればそれを行い、CIDR集約経路&lt;199.29.128 16&gt;を近隣AS 200、201、および690に告知します。次に、AS 200は、この同じ集約経路を自身の近隣AS 297および372に告知します。残りの行は、AS 690とAS 201による、この集約経路の告知を示しています。</t>
+      <t indent="0" pn="section-3-10">このレジストリーは、ネットワークプロバイダー全体でサポートされる集約経路の単純な一覧と、インターネットのドメイン間トポロジーについての情報の両方を反映することに注意してください。Meritは、任意のネットワークプロバイダーの集約経路をレジストリーに登録するための手順を実装します。NSFNETバックボーンを介して運ばれるCIDR集約経路については、Meritは、集約経路のルーティングの告知を更新するプロセスにこのレジストリーを統合するための手順を実装します。情報の更新のリクエストは、電子メールまたはオンライン登録ツールによって処理されます。</t>
+    </section>
+    <section anchor="effects-of-cidr-on-operational-aspects-of-the-internet" numbered="true" removeInRFC="false" toc="include" pn="section-4">
+      <name slugifiedName="name-effects-of-cidr-on-operational-aspects-of-the-internet">インターネットの運用面に対するCIDRの影響</name>
+      <t indent="0" pn="section-4-1">CIDRの導入は、新しいルーターソフトウェアの導入にとどまらない、さまざまな変更を明らかに必要とします。特に、Meritとその他のネットワークサービスプロバイダーは、CIDRが実装され発展するのに合わせてツール、レポート、および手順を修正する必要があり、CIDRに対応したインターネットへの円滑な移行を確実にするために、これらの変更を調整して行う必要があります。</t>
+      <t indent="0" pn="section-4-2">この文書は決して網羅的なものではありませんが、影響を受ける領域のいくつかについて以下で簡単に議論します。その意図は、これらの変更のいくつかについての認識を高め、この移行についての検討と計画を始めるきっかけとすることです。CIDRとポリシールーティングが、多くの運用事項についてより大きな調整を伴うことは明白ですが、これがインターネットの日々の運用にどれほど深く影響するかは明らかではありません。</t>
+      <t indent="0" pn="section-4-3">（注：CIDRの実際の段階的な展開の諸側面については、<xref target="ref-3" format="default" sectionFormat="of" derivedContent="3"/>と<xref target="ref-10" format="default" sectionFormat="of" derivedContent="10"/>で扱っています。）</t>
+      <section anchor="nsfnet-configuration-files-and-reports-neighbor-as-configura" numbered="true" removeInRFC="false" toc="include" pn="section-4.1">
+        <name slugifiedName="name-nsfnet-configuration-files-and-reports-neighbor-as-configura">NSFNETの設定ファイルとレポート、近隣ASの設定</name>
+        <t indent="0" pn="section-4.1-1">2節で概説したように、NSFNETポリシーベースルーティングデータベースにCIDR機能を追加するには、現在Meritが作成している（nic.merit.eduから匿名FTPで入手可能な）少なくとも次のレポートを更新する必要があります。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-4.1-2"><![CDATA[
+         ans_core.now  as-site.now  country.now net-comp.now  net-net.now
+         net-ter.now   non-us.now
+]]></artwork>
+        <t indent="0" pn="section-4.1-3">Meritがリリースした、または他者が開発したさまざまなクライアントやスクリプトなど、この情報にアクセスするツールはすべて変更する必要があります。</t>
+        <t indent="0" pn="section-4.1-4">しかし、最も目立つ変更は、rcp_routedからGateDへの移行に伴うものです。GateDは重要な細部において大きく異なっており、異なる概念上の原則に従っています<xref target="ref-11" format="default" sectionFormat="of" derivedContent="11"/>。</t>
+        <t indent="0" pn="section-4.1-5">NSFNETの設定ファイルまたはレポートを解析して自身の設定ファイルの一部でも作成しているネットワークプロバイダーは、自身とインターネットコミュニティーがCIDRへの円滑な移行を達成するのを助けるために、これらの変更について*計画しなければなりません*。</t>
+      </section>
+      <section anchor="routing-and-administrative-policies" numbered="true" removeInRFC="false" toc="include" pn="section-4.2">
+        <name slugifiedName="name-routing-and-administrative-policies">ルーティングポリシーと管理ポリシー</name>
+        <t indent="0" pn="section-4.2-1">この文書でMeritは、NSFNETの管理に関連するポリシーを変更することと、より広範なインターネットコミュニティーのためにCIDR集約経路レジストリーを開発することの両方を通じて、CIDRのサポートに取り組むことを表明しました。</t>
+        <t indent="0" pn="section-4.2-2">これらの変更に加えて、CIDRの最適な恩恵を得るために調整しなければならない、その他の管理およびルーティングのポリシーのいくつかを次に示します。</t>
+        <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-4.2-3">
+          <li pn="section-4.2-3.1">上述のように、（CIDRの）IPネットワークとブロックの割り当てにおける、InterNICおよびネットワークサービスプロバイダーのポリシー。</li>
+          <li pn="section-4.2-3.2">トランジットポリシーとその他のルーティングポリシーの調整における、さまざまなASのポリシー。</li>
+          <li pn="section-4.2-3.3">InterNICまたはネットワークプロバイダーから、CIDR集約経路レジストリーなどを経る、新しいネットワークの登録のポリシー。</li>
+          <li pn="section-4.2-3.4">ルーティングの変更の調整に関連するポリシー。</li>
+          <li pn="section-4.2-3.5">新しいルーティング方法による新しい種類のルーティングの問題を避けるための、ルーティングポリシー全般の調整。</li>
+        </ul>
+      </section>
+      <section anchor="realtime-issues" numbered="true" removeInRFC="false" toc="include" pn="section-4.3">
+        <name slugifiedName="name-realtime-issues">リアルタイムの問題</name>
+        <t indent="0" pn="section-4.3-1">詳細に検討していない問題は次のとおりです。</t>
+        <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-4.3-2">
+          <li pn="section-4.3-2.1">ルーティング／接続性の問題のデバッグ。</li>
+          <li pn="section-4.3-2.2">CIDRの設定とネットワークトポロジーのさまざまなシナリオにおける、ルーティングの安定性とその他の特性。</li>
+          <li pn="section-4.3-2.3">ルーティングの異常を避けるための、ルーティング決定アルゴリズムの明示的な仕様。</li>
+          <li pn="section-4.3-2.4">CIDR集約経路の「穴」を宛先としているために破棄されるパケットが、破棄される前にNSFNETバックボーンなどのASを通過することによる、ネットワーク負荷の増大。</li>
+        </ul>
+      </section>
+      <section anchor="estimate-of-reductions-in-routing-tables" numbered="true" removeInRFC="false" toc="include" pn="section-4.4">
+        <name slugifiedName="name-estimate-of-reductions-in-routing-tables">ルーティングテーブルの削減量の見積もり</name>
+        <t indent="0" pn="section-4.4-1">CIDRの実装を支持する論拠の1つは、それがNSFNETやその他のルーティングテーブルに与えるはずの効果です<xref target="ref-1" format="default" sectionFormat="of" derivedContent="1"/><xref target="ref-5" format="default" sectionFormat="of" derivedContent="5"/>。差し迫った疑問は、この効果の大きさはどれくらいか、ということです。対処すべきさまざまな問題を考えると、これは重要な考慮事項です。</t>
+        <t indent="0" pn="section-4.4-2">NSFNETバックボーンのルーティングテーブルの削減における即時の節約という点では、一連の集約を一度にすべて行った場合、最近の計算（悲観的なアルゴリズム（NSFNETバックボーンに告知されたアドレスのうち最も長い連続したブロックを探すもの）を使った楽観的な見積もりと言えるかもしれません）では、次の結果が得られます<xref target="ref-12" format="default" sectionFormat="of" derivedContent="12"/>。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-4.4-3"><![CDATA[
+        861 size  2 saving  861 announcements
+        286 size  4 saving  858 announcements
+        117 size  8 saving  819 announcements
+         67 size 16 saving 1005 announcements
+         13 size 32 saving  403 announcements
+          3 size 64 saving  189 announcements
+       1347 total   saving 4135 announcements of 12348 (33%).
+]]></artwork>
+        <t indent="0" pn="section-4.4-4">ここで、最初の列は、特定の「サイズ」のCIDR集約経路の数を表し、この集約経路の採用による、対応するネットワークの告知の減少を示しています。（「size &lt;n&gt;」のCIDR集約経路とは、&lt;n&gt;個のクラスA、B、またはCのネットワークを包含するものです。67個の「size 16」のCIDR集約経路は、実際には16個の別々のネットワークの告知を単一のネットワーク集約経路にまとめます。）現時点では、実際の節約がこの規模になるかどうかは不明ですが、拡張レポートは議論の基礎を提供します<xref target="ref-12" format="default" sectionFormat="of" derivedContent="12"/>。</t>
+        <t indent="0" pn="section-4.4-5">ルーティングテーブルへの影響のもう1つの側面である、増加率の低下（およびそれに伴うIPアドレス空間の枯渇速度の低下）は、まったく別の問題です。クラスBのアドレス空間の枯渇速度に関連する単純な計算は、アドレス割り当てに関するInterNICのCIDRに準拠したポリシーが役立っていることを示しています<xref target="ref-1" format="default" sectionFormat="of" derivedContent="1"/>。</t>
+        <t indent="0" pn="section-4.4-6">CIDRの展開プロセスの現実的な利益を、当初と長期の両方についてよりよく理解するために、より詳細な分析が望ましいことは明らかです。</t>
+      </section>
+    </section>
+    <section anchor="conclusions-and-next-steps" numbered="true" removeInRFC="false" toc="include" pn="section-5">
+      <name slugifiedName="name-conclusions-and-next-steps">結論と次のステップ</name>
+      <t indent="0" pn="section-5-1">CIDRの実装は進行中ですが、移行を成功させるために必要な計画と議論がまだかなり残っています。Meritは、NSFNETがサポートするCIDRの集約のための具体的な機能と、ドメイン間ルーティングの調整の基礎として役立つCIDR集約経路レジストリーを提案しています。</t>
+      <t indent="0" pn="section-5-2">集約経路レジストリーにより、集約ポリシーの設計を容易にする一連のツールを開発できるようになります。特定のネットワークまたは集約経路の集約情報を検索できるクエリーツールは、非常に有用でしょう。より強力なクエリーのために、追加のデータベース機能も望まれるようになります。MeritとRIPEのデータベースの方式に互換性があり、ツールの相互運用が可能であることを確実にするために、RIPEと協力することを特に目標としています。ASトポロジーのデータベースも、ルーティングポリシーの決定と調整において非常に有用でしょう。</t>
+      <t indent="0" pn="section-5-3">これらの領域に加えて、インターネットでCIDRをうまく使うために必要な運用の枠組みを開発するには、他の多くの問題についてもさらなる作業が必要です。アドレス空間とルーティングテーブルの空間を節約するためのCIDRと関連ツールの展開が、NSFNETとより広範なインターネットの運用上の安定性を損なってはならないことが極めて重要です。</t>
+    </section>
+    <section anchor="security-considerations" numbered="true" removeInRFC="false" toc="include" pn="section-6">
+      <name slugifiedName="name-security-considerations">セキュリティーに関する考慮事項</name>
+      <t indent="0" pn="section-6-1">この文書ではセキュリティーの問題は議論しません。</t>
+    </section>
+    <section anchor="acknowledgements" numbered="true" removeInRFC="false" toc="include" pn="section-7">
+      <name slugifiedName="name-acknowledgements">謝辞</name>
+      <t indent="0" pn="section-7-1">著者は、コメントと議論によってこの文書の形成を助けてくれた次の方々に感謝します。</t>
+      <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-7-2">
+        <li pn="section-7-2.1">Dennis Ferguson, Advanced Network and Services, Inc.</li>
+        <li pn="section-7-2.2">Jeffrey Honig, Cornell University</li>
+        <li pn="section-7-2.3">William Manning, Rice University/SESQUINET</li>
+        <li pn="section-7-2.4">MeritのInternet EngineeringグループとNetwork Management Systemsグループ。</li>
+      </ul>
+    </section>
+    <section anchor="authors-addresses" numbered="true" removeInRFC="false" toc="include" pn="section-8">
+      <name slugifiedName="name-authors-addresses">著者の連絡先</name>
+      <author fullname="Mark A. Knopper" initials="M." surname="Knopper">
+        <organization showOnFrontPage="true">Merit Network, Inc.</organization>
+        <address>
+          <postal>
+            <street>1071 Beal Ave.</street>
+            <city>Ann Arbor</city>
+            <region>MI</region>
+            <code>48109-2103</code>
+          </postal>
+          <phone>(313) 763-6061</phone>
+          <facsimile>(313) 747-3745</facsimile>
+          <email>mak@merit.edu</email>
+        </address>
+      </author>
+      <author fullname="Steven J. Richardson" initials="S." surname="Richardson">
+        <organization showOnFrontPage="true">Merit Network, Inc.</organization>
+        <address>
+          <postal>
+            <street>1071 Beal Ave.</street>
+            <city>Ann Arbor</city>
+            <region>MI</region>
+            <code>48109-2103</code>
+          </postal>
+          <phone>(313) 747-4813</phone>
+          <facsimile>(313) 747-3745</facsimile>
+          <email>sjr@merit.edu</email>
+        </address>
+      </author>
+    </section>
+  </middle>
+  <back>
+    <references anchor="references" pn="section-9">
+      <name slugifiedName="name-references">参考文献</name>
+      <reference anchor="ref-1" quoteTitle="true" derivedAnchor="1">
+        <front>
+          <title>Supernetting: an Address Assignment and Aggregation Strategy</title>
+          <author fullname="V. Fuller" initials="V." surname="Fuller"/>
+          <author fullname="T. Li" initials="T." surname="Li"/>
+          <author fullname="J. Yu" initials="J." surname="Yu"/>
+          <author fullname="K. Varadhan" initials="K." surname="Varadhan"/>
+          <date year="1992" month="June"/>
+        </front>
+        <seriesInfo name="RFC" value="1338"/>
+        <refcontent>Update, Work in Progress</refcontent>
+      </reference>
+      <reference anchor="ref-2" quoteTitle="true" derivedAnchor="2">
+        <front>
+          <title>A Border Gateway Protocol 4</title>
+          <author fullname="Y. Rekhter" initials="Y." surname="Rekhter"/>
+          <author fullname="T. Li" initials="T." surname="Li"/>
+          <date year="1993" month="April"/>
+        </front>
+        <refcontent>Work In Progress</refcontent>
+      </reference>
+      <reference anchor="ref-3" quoteTitle="true" derivedAnchor="3">
+        <front>
+          <title>Notes of BGP-4/CIDR Coordination Meeting of 11 March 93</title>
+          <author fullname="C. Topolcic" initials="C." surname="Topolcic"/>
+          <date year="1993" month="March"/>
+        </front>
+        <refcontent>Work in Progress</refcontent>
+      </reference>
+      <reference anchor="ref-4" quoteTitle="true" derivedAnchor="4">
+        <front>
+          <title>Villamizer, C., in a document describing rcp_routed.conf options and syntax, May, 1993.</title>
+          <author/>
+        </front>
+      </reference>
+      <reference anchor="ref-5" quoteTitle="true" derivedAnchor="5">
+        <front>
+          <title>Improving the Routing and Addressing of IP</title>
+          <author fullname="P. Syntax used in Ford" initials="P." surname="Syntax used in Ford"/>
+          <author fullname="Y. Rekhter" initials="Y." surname="Rekhter"/>
+          <author fullname="H-W. Braun" initials="H-W." surname="Braun"/>
+          <date year="1993" month="May"/>
+        </front>
+        <refcontent>IEEE Network, pp. 10-15</refcontent>
+      </reference>
+      <reference anchor="ref-6" quoteTitle="true" derivedAnchor="6">
+        <front>
+          <title>Ferguson, D., private correspondence, March, 1993.</title>
+          <author/>
+        </front>
+      </reference>
+      <reference anchor="ref-7" quoteTitle="true" derivedAnchor="7">
+        <front>
+          <title>An Architecture for IP Address Allocation with CIDR</title>
+          <author fullname="Y. Rekhter" initials="Y." surname="Rekhter"/>
+          <author fullname="T. Li" initials="T." surname="Li"/>
+          <date year="1993" month="February"/>
+        </front>
+        <refcontent>Work in Progress</refcontent>
+      </reference>
+      <reference anchor="ref-8" quoteTitle="true" derivedAnchor="8">
+        <front>
+          <title>Guidelines for Management of IP Address Space</title>
+          <author fullname="E. Gerich" initials="E." surname="Gerich"/>
+          <date year="1993" month="May"/>
+        </front>
+        <seriesInfo name="RFC" value="1466"/>
+      </reference>
+      <reference anchor="ref-9" quoteTitle="true" derivedAnchor="9">
+        <front>
+          <title>Representation of IP Routing Policies in the RIPE Database</title>
+          <author fullname="T. Bates" initials="T." surname="Bates"/>
+          <author fullname="J-M. Jouanigot" initials="J-M." surname="Jouanigot"/>
+          <author fullname="D. Karrenberg" initials="D." surname="Karrenberg"/>
+          <author fullname="P. Lothberg" initials="P." surname="Lothberg"/>
+          <author fullname="M. Terpstra" initials="M." surname="Terpstra"/>
+          <date year="1993" month="February"/>
+        </front>
+        <refcontent>(ripe-81); Work in Progress</refcontent>
+      </reference>
+      <reference anchor="ref-10" quoteTitle="true" derivedAnchor="10">
+        <front>
+          <title>Exchanging Routing Information Across Provider/Subscriber Boundaries in the CIDR Environment</title>
+          <author fullname="Y. Rekhter" initials="Y." surname="Rekhter"/>
+          <author fullname="C. Topolcic" initials="C." surname="Topolcic"/>
+          <date year="1993" month="April"/>
+        </front>
+        <refcontent>Work in Progress</refcontent>
+      </reference>
+      <reference anchor="ref-11" quoteTitle="true" derivedAnchor="11">
+        <front>
+          <title>gated-config(5)</title>
+          <author fullname="M. Fedor" initials="M." surname="Fedor"/>
+          <author fullname="J. Honig" initials="J." surname="Honig"/>
+          <author fullname="R. Coltun" initials="R." surname="Coltun"/>
+          <author fullname="D. Ferguson" initials="D." surname="Ferguson"/>
+          <date year="1992" month="October" day="7"/>
+        </front>
+        <refcontent>manpage, from the "gated-R3_0Beta_2" distribution</refcontent>
+      </reference>
+      <reference anchor="ref-12" quoteTitle="true" derivedAnchor="12">
+        <front>
+          <title>Johnson, D., analysis available via anonymous FTP from merit.edu:/pub/nsfnet/cidr/auto-aggregates, June 1993.</title>
+          <author/>
+        </front>
+      </reference>
+      <reference anchor="ref-13" quoteTitle="true" derivedAnchor="13">
+        <front>
+          <title>Schedule for IP Address Space Management Guidelines</title>
+          <author fullname="C. Topolcic" initials="C." surname="Topolcic"/>
+          <date year="1993" month="October"/>
+        </front>
+        <seriesInfo name="RFC" value="1367"/>
+      </reference>
+    </references>
+  </back>
+</rfc>

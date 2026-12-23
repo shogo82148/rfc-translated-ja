@@ -1,0 +1,511 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" number="1307" symRefs="true" tocDepth="3" tocInclude="false" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc1307" rel="alternate"/>
+  <front>
+    <title>動的交換リンク制御プロトコル</title>
+    <seriesInfo name="RFC" value="1307" stream="IETF"/>
+    <author fullname="J. Young" initials="J." surname="Young">
+      <organization showOnFrontPage="true">Cray Research, Inc.</organization>
+      <address/>
+    </author>
+    <author fullname="A. Nicholson" initials="A." surname="Nicholson">
+      <organization showOnFrontPage="true">Cray Research, Inc.</organization>
+      <address/>
+    </author>
+    <date year="1992" month="March"/>
+    <abstract pn="section-abstract">
+      <t indent="0" pn="section-abstract-1">このメモは、回線交換T3サービスのサポートを実装するにあたって、Cray Research, Inc.のプロジェクトチームが開発した実験的なプロトコルについて説明します。このプロトコルは、ホストの外部にあるがホストに知られているネットワーク接続の制御に使用されます。さらなる研究を行いたいと考える他の人々のために、ここに文書化します。</t>
+      <t indent="0" pn="section-abstract-2">Cray Research, Inc.の開発者は、回線交換T3ネットワークに取り組む中で、ホストがネットワークスイッチのための制御メッセージを生成するモデルを定義しました。この作業については、RFC 1306「Experiences Supporting By-Request Circuit-Switched T3 Networks」で説明しています。モデルを単純にするために、スイッチ制御の不統一さを、制御メッセージを生成するホストから隠すべきであると判断しました。そのために、プロトコルを定義し、実装しました。このRFCは、ホストによる下流のネットワークリンクの作成と制御に使用される、動的交換リンク制御プロトコル（Dynamically Switched Link Control Protocol、DSLCP）を文書化したものです。</t>
+    </abstract>
+    <boilerplate>
+      <section anchor="status-of-memo" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.1">
+        <name slugifiedName="name-status-of-this-memo">このメモのステータス</name>
+        <t indent="0" pn="section-boilerplate.1-1">このメモは、インターネットコミュニティーのための実験的プロトコル（Experimental Protocol）を定義します。改善のための議論と提案を求めます。このプロトコルの標準化の状態とステータスについては、「IAB Official Protocol Standards」の最新版を参照してください。このメモの配布は無制限です。</t>
+      </section>
+    </boilerplate>
+  </front>
+  <middle>
+    <section anchor="introduction" numbered="true" removeInRFC="false" toc="include" pn="section-1.0">
+      <name slugifiedName="name-introduction">はじめに</name>
+      <t indent="0" pn="section-1.0-1">動的交換リンク制御プロトコル（DSLCP）を使用すると、下流の特別なネットワークリンクについて知っているホストが、そのリンクの状態を制御するメッセージを発行できます。</t>
+      <t indent="0" pn="section-1.0-2">この文書は、外部ネットワーク接続を制御するためのDSLCPの機能について説明します。</t>
+      <section anchor="motivation" numbered="true" removeInRFC="false" toc="include" pn="section-1.1">
+        <name slugifiedName="name-motivation">動機</name>
+        <t indent="0" pn="section-1.1-1">回線交換ネットワークが、インターネットコミュニティーで利用可能になりつつあります。これらのネットワークは、スイッチを介した接続を要求することで利用可能になります。通常、回線交換ネットワークのリンクは切断されており、その法外なコストは、常に接続したままにしておくことが非常に高くつくことを示唆しています。</t>
+        <t indent="0" pn="section-1.1-2">インターネットのユーザーとホストは、回線交換ネットワークを介してデータを送信したいと考えていますが、ネットワークリンクを接続するのは、トランスポートコネクションを確立するときだけにしたいと考えています。パケットルーターを使用して、接続のオンとオフを切り替える必要性を識別することも可能でしょうが、トランスポートセッションの開始と終了を確実に識別できるのは、トランスポートプロバイダーだけです。トランスポートセッションの開始時と終了時に、リンクをアクティブおよび非アクティブにするメカニズムがなければなりません。</t>
+        <t indent="0" pn="section-1.1-3">DSLCPは、データ転送を行う前にセットアップしなければならない下流のリンクについて、トランスポートプロバイダーが知っていることを前提とします。しかし、リンクのセットアップの詳細は、リンクの種類（回線交換またはその他）、特定のハードウェア、または管理上の違いによって異なる場合があります。DSLCPは、リンクの準備について単純なリクエスト／解放モデルを提供することで、これらの詳細をトランスポートプロバイダーから隠します。このモデルは、トランスポートプロバイダーのDSLCPコマンドに応答しながら、接続の準備の詳細を扱う、リンクを制御するエンティティーを前提とします。このエンティティーをリンクコントローラーと呼びます。</t>
+        <t indent="0" pn="section-1.1-4">DSLCPを使用すると、インターネットのホストは、新しく作成されるリンクを通過するデータに先立ってインターネットを介してメッセージを送信することで、インターネットの構造を動的に変更できます。</t>
+      </section>
+      <section anchor="scope" numbered="true" removeInRFC="false" toc="include" pn="section-1.2">
+        <name slugifiedName="name-scope">範囲</name>
+        <t indent="0" pn="section-1.2-1">DSLCPは、トランスポートプロバイダーと、データ通信を行う前に作成、制御、セットアップ、または調整を必要とする任意のネットワークリンクとの間のインターフェイスを提供することを目的としています。</t>
+      </section>
+      <section anchor="interfaces" numbered="true" removeInRFC="false" toc="include" pn="section-1.3">
+        <name slugifiedName="name-interfaces">インターフェイス</name>
+        <t indent="0" pn="section-1.3-1">DSLCPへの特定のユーザーレベルのインターフェイスはありませんが、それらが排除されているわけではありません。リンク制御はネットワーク層の機能であり、トランスポートプロバイダーからのリクエストによって開始されます。</t>
+        <t indent="0" pn="section-1.3-2">DSLCPトランザクションは、トランスポートセッションの期間中に、トランスポートプロバイダーがリンクコントローラーと通信することとして定義されます。トランスポートサービスを提供するホストとリンクコントローラーの間のネットワークパスは、DSLCPトランザクションに先立って存在していなければなりません。</t>
+        <t indent="0" pn="section-1.3-3">DSLCPトランザクションのどちらの当事者も、非同期にメッセージを生成できます。</t>
+      </section>
+      <section anchor="operation" numbered="true" removeInRFC="false" toc="include" pn="section-1.4">
+        <name slugifiedName="name-operation">動作</name>
+        <t indent="0" pn="section-1.4-1">DSLCPの目的は、下流のネットワークリンクを介してデータ転送を行えるように、トランスポートプロバイダーがそのリンクのセットアップを要求できるようにすることです。DSLCPメッセージは、トランスポートプロバイダーとリンクコントローラーの間で、UDPやTCPなどのトランスポートサービス、またはIPなどのネットワークサービスを介して伝達されることを前提とします。</t>
+        <t indent="0" pn="section-1.4-2">DSLCPは、リンクのセットアップと切断のためのメッセージを提供します。リンク管理の詳細はすべてリンクコントローラーに任されています。トランスポートプロバイダーが関心を持つのは、リンクがデータを運ぶ準備ができているかどうかだけです。</t>
+      </section>
+      <section anchor="transmission" numbered="true" removeInRFC="false" toc="include" pn="section-1.5">
+        <name slugifiedName="name-transmission">送信</name>
+        <t indent="0" pn="section-1.5-1">DSLCPメッセージは、IPまたはUDPのいずれかを使用して、データグラムでネットワークを介して運ばれます。DSLCPは、信頼性のあるトランスポートプロトコルを必要としないように設計されています。</t>
+      </section>
+    </section>
+    <section anchor="dslcp-architecture" numbered="true" removeInRFC="false" toc="include" pn="section-2.0">
+      <name slugifiedName="name-dslcp-architecture">DSLCPアーキテクチャー</name>
+      <t indent="0" pn="section-2.0-1">DSLCPは、ホスト環境で使用されます。通常、ホスト上のトランスポートユーザーは、他のホストにデータを運ぶようトランスポートプロバイダーにリクエストを行います。これらのリクエストの一部では、下流のネットワークリンクの準備が必要になる場合があります。トランスポートプロバイダーは、これらの特別なネットワークリンクについて知っており、データを運ぶためにリンクを準備するよう、DSLCPにリクエストを発行します。これは、トランスポートユーザーに対して透過的に行われます。</t>
+      <t indent="0" pn="section-2.0-2">トランスポートユーザーがトランスポートサービスを要求すると、トランスポートプロバイダーは通常、コネクションの確立を試みます。コネクションに特別なリンク制御が必要であることをトランスポートプロバイダーが発見した場合、トランスポートプロバイダーはDSLCPを呼び出して、リンクセットアップメッセージをリンクコントローラーに送信させます。トランスポートプロバイダーは、リンクがセットアップされたこと、またはセットアップの試みが失敗したことをDSLCPから通知されるまで、コネクションを使用しようとしません。セットアップが失敗した場合、トランスポートプロバイダーは、コネクションを作成する別の方法を自由に探すことができます。</t>
+      <t indent="0" pn="section-2.0-3">トランスポートユーザーがサービスの使用を終えると、トランスポートプロバイダーはDSLCPを呼び出してリンクを解放します。この時点で、トランスポートプロバイダーは、リンクがもはや利用できないと見なすことができます。</t>
+      <t indent="0" pn="section-2.0-4">一般に、DSLCPは、リンク制御トランザクションの状態を維持し、トランスポートプロバイダーから隠します。これにより、トランスポートプロバイダーは、複数のDSLCPトランザクションを追跡する必要がありません。たとえば、別のトランスポートユーザーがリンクをアクティブにしている間に、トランスポートプロバイダーが新しいトランスポートユーザーのためにリンクのセットアップを要求した場合、リンクが複数のトランスポートコネクションをサポートできるのであれば、DSLCPは、リンクの準備ができていることを遅延なくトランスポートプロバイダーに通知できます。</t>
+    </section>
+    <section anchor="functional-specification" numbered="true" removeInRFC="false" toc="include" pn="section-3.0">
+      <name slugifiedName="name-functional-specification">機能仕様</name>
+      <t indent="0" pn="section-3.0-1">この文書は、DSLCPプロトコルトランザクションのメッセージ形式と状態機械の両方を規定します。</t>
+      <section anchor="control-message-format" numbered="true" removeInRFC="false" toc="include" pn="section-3.1">
+        <name slugifiedName="name-control-message-format">制御メッセージ形式</name>
+        <artwork name="" type="" align="left" alt="" pn="section-3.1-1"><![CDATA[
+        0                   1                   2                   3
+        0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1
+       +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+       |  Identifier                   |   Total length                |
+       +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+       |  Function                     |   Event Status                |
+       +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+       |                Endpoint 1                                     |
+       +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+       |                Endpoint 2                                     |
+       +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+       |                       Message                                 |
+       +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+       |                       Body                                    |
+       +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+]]></artwork>
+        <dl newline="true" spacing="normal" indent="3" pn="section-3.1-2">
+          <dt pn="section-3.1-2.1">識別子（Identifier）：16ビット</dt>
+          <dd pn="section-3.1-2.2">識別子は、リンクセットアップトランザクションを一意に識別するために使用される、DSLCPによって割り当てられる値です。リンクコントローラーがトランザクションを識別するために、エンドポイントアドレスとともに使用することを意図しています。</dd>
+          <dt pn="section-3.1-2.3">全長（Total length）：16ビット</dt>
+          <dd pn="section-3.1-2.4">このDSLCP制御メッセージのヘッダーを含む、オクテット単位の全長です。</dd>
+          <dt pn="section-3.1-2.5">機能（Function）：16ビット</dt>
+          <dd pn="section-3.1-2.6">
+            <t indent="0" pn="section-3.1-2.6.1">処理する操作、または応答の対象となっている操作です。</t>
+            <t indent="0" pn="section-3.1-2.6.2">現在定義されている機能は、次のとおりです：</t>
+            <table align="center" pn="section-3.1-2.6.3">
+              <tbody>
+                <tr>
+                  <td align="left" colspan="1" rowspan="1">Bring up</td>
+                  <td align="left" colspan="1" rowspan="1">値0</td>
+                </tr>
+                <tr>
+                  <td align="left" colspan="1" rowspan="1">Bring down</td>
+                  <td align="left" colspan="1" rowspan="1">値1</td>
+                </tr>
+              </tbody>
+            </table>
+          </dd>
+          <dt pn="section-3.1-2.7">イベント状態（Event Status）：16ビット</dt>
+          <dd pn="section-3.1-2.8">
+            <t indent="0" pn="section-3.1-2.8.1">最後の機能リクエストに関する、制御対象のリンクの状態です。</t>
+            <t indent="0" pn="section-3.1-2.8.2">可能なイベント状態は、次のとおりです：</t>
+            <table align="center" pn="section-3.1-2.8.3">
+              <tbody>
+                <tr>
+                  <td align="left" colspan="1" rowspan="1">セットアップリクエストの成功</td>
+                  <td align="left" colspan="1" rowspan="1">値2</td>
+                </tr>
+                <tr>
+                  <td align="left" colspan="1" rowspan="1">セットアップリクエストの失敗</td>
+                  <td align="left" colspan="1" rowspan="1">値3</td>
+                </tr>
+                <tr>
+                  <td align="left" colspan="1" rowspan="1">切断リクエストの成功</td>
+                  <td align="left" colspan="1" rowspan="1">値4</td>
+                </tr>
+                <tr>
+                  <td align="left" colspan="1" rowspan="1">切断リクエストの失敗</td>
+                  <td align="left" colspan="1" rowspan="1">値5</td>
+                </tr>
+                <tr>
+                  <td align="left" colspan="1" rowspan="1">非同期のネットワークダウン</td>
+                  <td align="left" colspan="1" rowspan="1">値7</td>
+                </tr>
+              </tbody>
+            </table>
+          </dd>
+          <dt pn="section-3.1-2.9">エンドポイントアドレス（Endpoint addresses）：それぞれ32ビット</dt>
+          <dd pn="section-3.1-2.10">リンクを準備する対象となる、通信する2つの当事者のインターネットアドレスです。</dd>
+          <dt pn="section-3.1-2.11">メッセージボディー（Message body）：最大65499オクテットの任意の長さ</dt>
+          <dd pn="section-3.1-2.12">リンクコントローラーにとって意味のあるASCII文字列です。リクエストを行うホストを設定するときに、システム管理者は、リクエストを行うホストがアクセスする可能性のある各ネットワークリンクの制御文字列を設定します。</dd>
+        </dl>
+      </section>
+      <section anchor="state-machine" numbered="true" removeInRFC="false" toc="include" pn="section-3.2">
+        <name slugifiedName="name-state-machine">状態機械</name>
+        <t indent="0" pn="section-3.2-1">トランスポートプロバイダーは、制御対象のリンクについて、アップまたはダウンの2つの可能な状態だけを認識しています。さらに、トランスポートユーザーは、いつでもトランスポートプロバイダーにトランスポートサービスを要求したり、解放したりできます。したがって、トランスポートプロバイダーと制御対象のリンクの間で通信するときに、DSLCPが使用する状態機械がなければなりません。この状態機械は、リンク制御トランザクションの詳細をトランスポートプロバイダーから隠します。この状態機械には、6つの可能な状態があります。</t>
+        <dl newline="false" spacing="normal" indent="3" pn="section-3.2-2">
+          <dt pn="section-3.2-2.1">Down：</dt>
+          <dd pn="section-3.2-2.2">アクティブなトランスポートコネクションがなく、制御対象のリンクはセットアップされていません。</dd>
+          <dt pn="section-3.2-2.3">Coming Up：</dt>
+          <dd pn="section-3.2-2.4">トランスポートユーザーがコネクションを要求し、そのためにトランスポートプロバイダーがDSLCPにセットアップリクエストを渡しています。DSLCPは、リンクコントローラーにセットアップリクエストを送信し、レスポンスを待っています。</dd>
+          <dt pn="section-3.2-2.5">Up：</dt>
+          <dd pn="section-3.2-2.6">少なくとも1つのトランスポートコネクションがアクティブであり、制御対象のリンクがセットアップされています。</dd>
+          <dt pn="section-3.2-2.7">Going Down：</dt>
+          <dd pn="section-3.2-2.8">すべてのトランスポートコネクションが終了しており、トランスポートプロバイダーは、同じ数のアップリクエストとダウンリクエストをDSLCPに送信しています。DSLCPは、リンクコントローラーに切断リクエストを送信し、レスポンスを待っています。</dd>
+          <dt pn="section-3.2-2.9">Bring Down：</dt>
+          <dd pn="section-3.2-2.10">DSLCPがComing Up状態にある間に、トランスポートプロバイダーがリンクの切断を要求しました。リンクのセットアップが成功していた場合、DSLCPは、リンクコントローラーからレスポンスを受信するとすぐに切断リクエストを送信します。</dd>
+          <dt pn="section-3.2-2.11">Bring Up：</dt>
+          <dd pn="section-3.2-2.12">Going Down状態にある間に、トランスポートプロバイダーがコネクションのセットアップを要求しました。リンクコントローラーからレスポンスを受信するとすぐに、DSLCPはセットアップリクエストを送信します。</dd>
+        </dl>
+        <t indent="0" pn="section-3.2-3">DSLCPの状態図：</t>
+        <artwork name="" type="" align="left" alt="" pn="section-3.2-4"><![CDATA[
+              ------- +----------------+
+     Transport        |     Down       |<---------\
+     Connect     ---->+----------------+           \
+     Request    /               ^  ^                \
+     -------  Setup             |  |                 \
+     Send     Failed            |  |         Teardown \ Response Timeout
+     Setup   /------            |  |         Success   \ ---------------
+       /    /                   |  |         --------  |
+       |    |                   |  |                   |
+       |    |                   |  |                   |
+       |    | Teardown Response |  |                   |
+       |    | Success  Timeout  |  |                   |
+       |    | ----------------- |  |     +----------+  |
+       |    |      Send---------|--|-----| Bring Up |--|----\
+       |    |      Setup        |  |     +----------+  |    | Transport
+       |    |     /             |  |               ^   |    | Teardown
+       |    |    /              |  |        Transport  |    | Request
+       |    |   /               |  |        Connect|   |    | ---------
+       |    |  /            Setup  |        Request|   |    |
+       |    |  |           Failed  |        -------|   |    |
+       v    |  v           ------  |               |   |    v
+ +--------------+               |  |              +-------------+
+ | Coming Up    |----------+----|--|--Response--->| Going Down  |
+ +--------------+          ^    |  |  Timeout     +-------------+
+   |    ^      |           |    |  |  --------      ^    ^
+   |    |      Transport   |    |  |  Send          |    |
+   | Transport Teardown    |    |  |  Teardown      |    |
+   |  Connect  Request     |    |  |                /    |
+   |  Request  -------     |    |  |               /     |
+   |  -------  v           |    |  |              /      /
+   |      \ +------------+ -    |  |             /      /
+   |       -| Bring Down | ------  |            /      /
+    \       +------------+ --------|--Setup-----      /
+     \                             |  Success        /
+      \                            |  -------       /
+       \   Setup           Network |  Send         / Transport
+        \  Success         Is Down |  Teardown    /  Teardown
+         \ -------         ------- |             /   Request
+          \                        |            /    --------
+           \                       |           /     Send
+            \             +---------------+   /      Teardown
+             \----------->|   Up          |---
+                          +---------------+
+]]></artwork>
+        <section anchor="events-and-state-transitions" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-1">
+          <name slugifiedName="name-events-and-state-transitions">イベントと状態遷移</name>
+          <t indent="0" pn="section-unnumbered-1-1">DSLCPは、3種類のイベントを処理します：</t>
+          <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-unnumbered-1-2">
+            <li pn="section-unnumbered-1-2.1">トランスポートプロバイダーからのリンク制御リクエスト</li>
+            <li pn="section-unnumbered-1-2.2">リンクコントローラーからのDSLCPメッセージ</li>
+            <li pn="section-unnumbered-1-2.3">DSLCPメッセージのタイムアウト</li>
+          </ul>
+          <t indent="0" pn="section-unnumbered-1-3">トランスポートプロバイダーは、リンク制御操作を必要とするサービスをトランスポートユーザーが要求および解放するときに、DSLCPに対してリンクのセットアップリクエストと切断リクエストを行います。特定のリンクの状態を追跡することはDSLCPの機能なので、トランスポートプロバイダーはこれを追跡すべきではありません。DSLCPが実行する、リンクセットアップリクエストのリダイレクトやその他の処理を、トランスポートプロバイダーは認識していない場合があるため、これはDSLCPに任せるのが最善の機能です。DSLCPは、特定のセットアップリクエストの成功または失敗をトランスポートプロバイダーに通知します。また、トランスポートプロバイダーは、切断リクエストが成功すると見なすことができます（DSLCPは、切断リクエストに対して常に成功のレスポンスを返します）。</t>
+          <t indent="0" pn="section-unnumbered-1-4">DSLCPは、リンクコントローラーとリンク制御トランザクションを行います。これには、リクエストに対するリンクコントローラーからのメッセージに加えて、リンクコントローラーからの予期しないメッセージを受け付けることも含まれます。予期しないメッセージには、タイムアウトの結果として送信された冗長なリクエストに対する、冗長なレスポンスが含まれる場合があります。</t>
+          <t indent="0" pn="section-unnumbered-1-5">リンクやリンクコントローラーが利用できない可能性があるため、DSLCPは、メッセージを送信した相手のリンクコントローラーからのメッセージのレスポンスを無期限に待つべきではありません。DSLCPは、DSLCPメッセージを運ぶために信頼性のあるトランスポートプロトコルの使用を必要としないため、DSLCPにはタイムアウトと再送のメカニズムがなければなりません。私たちは、応答が速い（1秒程度の）スイッチコントローラーを備えたローカルネットワークの環境でDSLCPを使用してきたため、5秒のタイムアウトと3回の再送制限を使用しています。これらの数値は、異なるネットワークやリンクコントローラーの設定に合わせて調整する必要があり、汎用的な解決策としては、自己適応型のアルゴリズムが最も適切でしょう。</t>
+          <t indent="0" pn="section-unnumbered-1-6">DSLCPが関心を持つ具体的なイベントは、次のとおりです：</t>
+          <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-unnumbered-1-7">
+            <li pn="section-unnumbered-1-7.1">トランスポートプロバイダーのリンクセットアップリクエスト</li>
+            <li pn="section-unnumbered-1-7.2">トランスポートプロバイダーのリンク切断リクエスト</li>
+            <li pn="section-unnumbered-1-7.3">リンクセットアップリクエストの失敗</li>
+            <li pn="section-unnumbered-1-7.4">リンクセットアップリクエストの成功</li>
+            <li pn="section-unnumbered-1-7.5">リンク切断リクエストの成功</li>
+            <li pn="section-unnumbered-1-7.6">リンク切断リクエストの失敗</li>
+            <li pn="section-unnumbered-1-7.7">ネットワークリンクのダウン</li>
+            <li pn="section-unnumbered-1-7.8">リンクコントローラーからのDSLCPレスポンス待ちのタイムアウト</li>
+          </ul>
+          <t indent="0" pn="section-unnumbered-1-8">各状態にあるときの各イベントに必要な処理は、次のとおりです：</t>
+          <dl newline="true" spacing="normal" indent="3" pn="section-unnumbered-1-9">
+            <dt pn="section-unnumbered-1-9.1">トランスポートプロバイダーのリンクセットアップリクエスト</dt>
+            <dd pn="section-unnumbered-1-9.2">
+              <dl newline="false" spacing="normal" indent="3" pn="section-unnumbered-1-9.2.1">
+                <dt pn="section-unnumbered-1-9.2.1.1">Down：</dt>
+                <dd pn="section-unnumbered-1-9.2.1.2">
+                  <t indent="0" pn="section-unnumbered-1-9.2.1.2.1">リンクコントローラーにセットアップリクエストを送信します。</t>
+                  <t indent="0" pn="section-unnumbered-1-9.2.1.2.2">Coming Up状態に入ります。</t>
+                  <t indent="0" pn="section-unnumbered-1-9.2.1.2.3">リンクがアップするまで待つよう、トランスポートプロバイダーに通知します。</t>
+                </dd>
+                <dt pn="section-unnumbered-1-9.2.1.3">Coming Up：</dt>
+                <dd pn="section-unnumbered-1-9.2.1.4"></dd>
+                <dt pn="section-unnumbered-1-9.2.1.5">Bring Up：</dt>
+                <dd pn="section-unnumbered-1-9.2.1.6">
+                  <t indent="0" pn="section-unnumbered-1-9.2.1.6.1">リンクがアップするまで待つよう、トランスポートプロバイダーに通知します。</t>
+                </dd>
+                <dt pn="section-unnumbered-1-9.2.1.7">Up：</dt>
+                <dd pn="section-unnumbered-1-9.2.1.8">
+                  <t indent="0" pn="section-unnumbered-1-9.2.1.8.1">リンクがアップしていることを、トランスポートプロバイダーに通知します。</t>
+                </dd>
+                <dt pn="section-unnumbered-1-9.2.1.9">Bring Down：</dt>
+                <dd pn="section-unnumbered-1-9.2.1.10">
+                  <t indent="0" pn="section-unnumbered-1-9.2.1.10.1">Coming Up状態に入ります。</t>
+                  <t indent="0" pn="section-unnumbered-1-9.2.1.10.2">リンクがアップするまで待つよう、トランスポートプロバイダーに通知します。</t>
+                </dd>
+                <dt pn="section-unnumbered-1-9.2.1.11">Going Down：</dt>
+                <dd pn="section-unnumbered-1-9.2.1.12">
+                  <t indent="0" pn="section-unnumbered-1-9.2.1.12.1">Bring Up状態に入ります。</t>
+                  <t indent="0" pn="section-unnumbered-1-9.2.1.12.2">リンクがアップするまで待つよう、トランスポートプロバイダーに通知します。</t>
+                </dd>
+                <dt pn="section-unnumbered-1-9.2.1.13">議論：</dt>
+                <dd pn="section-unnumbered-1-9.2.1.14">
+                  <t indent="0" pn="section-unnumbered-1-9.2.1.14.1">制御対象のリンクが複数のトランスポートコネクションをサポートできない場合、DSLCPは、そのリンクに対する複数のトランスポートセットアップリクエストを検出したときに、適切なエラーを返さなければなりません。</t>
+                </dd>
+              </dl>
+            </dd>
+            <dt pn="section-unnumbered-1-9.3">トランスポートプロバイダーのリンク切断リクエスト</dt>
+            <dd pn="section-unnumbered-1-9.4">
+              <dl newline="false" spacing="normal" indent="3" pn="section-unnumbered-1-9.4.1">
+                <dt pn="section-unnumbered-1-9.4.1.1">Down：</dt>
+                <dd pn="section-unnumbered-1-9.4.1.2"></dd>
+                <dt pn="section-unnumbered-1-9.4.1.3">Bring Down：</dt>
+                <dd pn="section-unnumbered-1-9.4.1.4"></dd>
+                <dt pn="section-unnumbered-1-9.4.1.5">Going Down：</dt>
+                <dd pn="section-unnumbered-1-9.4.1.6">
+                  <t indent="0" pn="section-unnumbered-1-9.4.1.6.1">リンクがダウンしていることを、トランスポートプロバイダーに通知します。</t>
+                </dd>
+                <dt pn="section-unnumbered-1-9.4.1.7">Coming Up：</dt>
+                <dd pn="section-unnumbered-1-9.4.1.8">
+                  <t indent="0" pn="section-unnumbered-1-9.4.1.8.1">Bring Down状態に入ります。</t>
+                  <t indent="0" pn="section-unnumbered-1-9.4.1.8.2">リンクがダウンしていることを、トランスポートプロバイダーに通知します。</t>
+                </dd>
+                <dt pn="section-unnumbered-1-9.4.1.9">Bring Down：</dt>
+                <dd pn="section-unnumbered-1-9.4.1.10">
+                  <t indent="0" pn="section-unnumbered-1-9.4.1.10.1">リンクがダウンしていることを、トランスポートプロバイダーに通知します。</t>
+                </dd>
+                <dt pn="section-unnumbered-1-9.4.1.11">Up：</dt>
+                <dd pn="section-unnumbered-1-9.4.1.12">
+                  <t indent="0" pn="section-unnumbered-1-9.4.1.12.1">切断リクエストを送信します。</t>
+                  <t indent="0" pn="section-unnumbered-1-9.4.1.12.2">Going Down状態に入ります。</t>
+                  <t indent="0" pn="section-unnumbered-1-9.4.1.12.3">リンクがダウンしていることを、トランスポートプロバイダーに通知します。</t>
+                </dd>
+              </dl>
+            </dd>
+            <dt pn="section-unnumbered-1-9.5">リンクセットアップリクエストの失敗</dt>
+            <dd pn="section-unnumbered-1-9.6">
+              <dl newline="false" spacing="normal" indent="3" pn="section-unnumbered-1-9.6.1">
+                <dt pn="section-unnumbered-1-9.6.1.1">Down：</dt>
+                <dd pn="section-unnumbered-1-9.6.1.2"></dd>
+                <dt pn="section-unnumbered-1-9.6.1.3">Going Down：</dt>
+                <dd pn="section-unnumbered-1-9.6.1.4"></dd>
+                <dt pn="section-unnumbered-1-9.6.1.5">Bring Up：</dt>
+                <dd pn="section-unnumbered-1-9.6.1.6">
+                  <t indent="0" pn="section-unnumbered-1-9.6.1.6.1">予期しないメッセージです。重複したリクエストが原因である可能性があります - 無視します。</t>
+                </dd>
+                <dt pn="section-unnumbered-1-9.6.1.7">Up：</dt>
+                <dd pn="section-unnumbered-1-9.6.1.8">
+                  <t indent="0" pn="section-unnumbered-1-9.6.1.8.1">予期しないメッセージです。タイムアウトのために送信された複数のセットアップリクエストを、リンクコントローラーが拒否している可能性があります - 無視します。</t>
+                </dd>
+                <dt pn="section-unnumbered-1-9.6.1.9">Coming Up：</dt>
+                <dd pn="section-unnumbered-1-9.6.1.10"></dd>
+                <dt pn="section-unnumbered-1-9.6.1.11">Bring Down：</dt>
+                <dd pn="section-unnumbered-1-9.6.1.12">
+                  <t indent="0" pn="section-unnumbered-1-9.6.1.12.1">down状態に入ります。</t>
+                </dd>
+              </dl>
+            </dd>
+            <dt pn="section-unnumbered-1-9.7">リンクセットアップリクエストの成功</dt>
+            <dd pn="section-unnumbered-1-9.8">
+              <dl newline="false" spacing="normal" indent="3" pn="section-unnumbered-1-9.8.1">
+                <dt pn="section-unnumbered-1-9.8.1.1">Down：</dt>
+                <dd pn="section-unnumbered-1-9.8.1.2">
+                  <t indent="0" pn="section-unnumbered-1-9.8.1.2.1">予期しないメッセージです。重複したリクエストと、ネットワークによるリクエストパケットの順序の入れ替わりが原因である可能性があります。</t>
+                  <t indent="0" pn="section-unnumbered-1-9.8.1.2.2">切断リクエストを送信します。</t>
+                </dd>
+                <dt pn="section-unnumbered-1-9.8.1.3">Going Down：</dt>
+                <dd pn="section-unnumbered-1-9.8.1.4"></dd>
+                <dt pn="section-unnumbered-1-9.8.1.5">Bring Up：</dt>
+                <dd pn="section-unnumbered-1-9.8.1.6"></dd>
+                <dt pn="section-unnumbered-1-9.8.1.7">Up：</dt>
+                <dd pn="section-unnumbered-1-9.8.1.8">
+                  <t indent="0" pn="section-unnumbered-1-9.8.1.8.1">予期しないメッセージです。重複したリクエストが原因である可能性があります - 無視します。</t>
+                </dd>
+                <dt pn="section-unnumbered-1-9.8.1.9">Coming Up：</dt>
+                <dd pn="section-unnumbered-1-9.8.1.10">
+                  <t indent="0" pn="section-unnumbered-1-9.8.1.10.1">Up状態に入ります。</t>
+                  <t indent="0" pn="section-unnumbered-1-9.8.1.10.2">リンクを待っているトランスポートプロバイダーに、リンクが利用可能であることを通知します。</t>
+                </dd>
+                <dt pn="section-unnumbered-1-9.8.1.11">Bring Down：</dt>
+                <dd pn="section-unnumbered-1-9.8.1.12">
+                  <t indent="0" pn="section-unnumbered-1-9.8.1.12.1">切断リクエストを送信します。</t>
+                  <t indent="0" pn="section-unnumbered-1-9.8.1.12.2">Going Down状態に入ります。</t>
+                </dd>
+              </dl>
+            </dd>
+            <dt pn="section-unnumbered-1-9.9">リンク切断リクエストの成功</dt>
+            <dd pn="section-unnumbered-1-9.10">
+              <dl newline="false" spacing="normal" indent="3" pn="section-unnumbered-1-9.10.1">
+                <dt pn="section-unnumbered-1-9.10.1.1">Down：</dt>
+                <dd pn="section-unnumbered-1-9.10.1.2"></dd>
+                <dt pn="section-unnumbered-1-9.10.1.3">Coming Up：</dt>
+                <dd pn="section-unnumbered-1-9.10.1.4"></dd>
+                <dt pn="section-unnumbered-1-9.10.1.5">Bring Down：</dt>
+                <dd pn="section-unnumbered-1-9.10.1.6">
+                  <t indent="0" pn="section-unnumbered-1-9.10.1.6.1">予期しないメッセージです。重複したリクエストが原因である可能性があります - 無視します。</t>
+                </dd>
+                <dt pn="section-unnumbered-1-9.10.1.7">Up：</dt>
+                <dd pn="section-unnumbered-1-9.10.1.8">
+                  <t indent="0" pn="section-unnumbered-1-9.10.1.8.1">予期しないメッセージです。重複したリクエストと、ネットワークによるリクエストパケットの順序の入れ替わりが原因である可能性があります。</t>
+                  <t indent="0" pn="section-unnumbered-1-9.10.1.8.2">切断リクエストを送信します。</t>
+                  <t indent="0" pn="section-unnumbered-1-9.10.1.8.3">Going Down状態に入ります。</t>
+                  <t indent="0" pn="section-unnumbered-1-9.10.1.8.4">リンクがダウンしたことを、トランスポートプロバイダーに通知します。</t>
+                </dd>
+                <dt pn="section-unnumbered-1-9.10.1.9">Bring Up：</dt>
+                <dd pn="section-unnumbered-1-9.10.1.10">
+                  <t indent="0" pn="section-unnumbered-1-9.10.1.10.1">セットアップリクエストを送信します</t>
+                  <t indent="0" pn="section-unnumbered-1-9.10.1.10.2">Coming Up状態に入ります</t>
+                </dd>
+                <dt pn="section-unnumbered-1-9.10.1.11">Going Down：</dt>
+                <dd pn="section-unnumbered-1-9.10.1.12">
+                  <t indent="0" pn="section-unnumbered-1-9.10.1.12.1">Down状態に入ります</t>
+                </dd>
+                <dt pn="section-unnumbered-1-9.10.1.13">議論：</dt>
+                <dd pn="section-unnumbered-1-9.10.1.14">
+                  <t indent="0" pn="section-unnumbered-1-9.10.1.14.1">DSLCPがUP状態にあるときに切断リクエスト成功のメッセージが到着した場合は、何らかのエラーが発生しており、保守的なアプローチは、接続を切断して再同期することです。ただし、メッセージを無視しても悪影響がなく、それで十分な場合もあります。</t>
+                </dd>
+              </dl>
+            </dd>
+            <dt pn="section-unnumbered-1-9.11">リンク切断リクエストの失敗</dt>
+            <dd pn="section-unnumbered-1-9.12">
+              <dl newline="false" spacing="normal" indent="3" pn="section-unnumbered-1-9.12.1">
+                <dt pn="section-unnumbered-1-9.12.1.1">Down：</dt>
+                <dd pn="section-unnumbered-1-9.12.1.2"></dd>
+                <dt pn="section-unnumbered-1-9.12.1.3">Coming up：</dt>
+                <dd pn="section-unnumbered-1-9.12.1.4"></dd>
+                <dt pn="section-unnumbered-1-9.12.1.5">Bring Down：</dt>
+                <dd pn="section-unnumbered-1-9.12.1.6"></dd>
+                <dt pn="section-unnumbered-1-9.12.1.7">Bring Up：</dt>
+                <dd pn="section-unnumbered-1-9.12.1.8"></dd>
+                <dt pn="section-unnumbered-1-9.12.1.9">Going Down：</dt>
+                <dd pn="section-unnumbered-1-9.12.1.10"></dd>
+                <dt pn="section-unnumbered-1-9.12.1.11">Up：</dt>
+                <dd pn="section-unnumbered-1-9.12.1.12">
+                  <t indent="0" pn="section-unnumbered-1-9.12.1.12.1">DSLCPが、無効なトランザクションに対する切断リクエストメッセージを送信しました。リンクコントローラーには、そのリクエストに対する識別子／エンドポイントのトランザクションの記録がありません。</t>
+                  <t indent="0" pn="section-unnumbered-1-9.12.1.12.2">リクエストが成功したかのように続行します。</t>
+                </dd>
+              </dl>
+            </dd>
+            <dt pn="section-unnumbered-1-9.13">ネットワークリンクのダウン</dt>
+            <dd pn="section-unnumbered-1-9.14">
+              <dl newline="false" spacing="normal" indent="3" pn="section-unnumbered-1-9.14.1">
+                <dt pn="section-unnumbered-1-9.14.1.1">Down：</dt>
+                <dd pn="section-unnumbered-1-9.14.1.2">
+                  <t indent="0" pn="section-unnumbered-1-9.14.1.2.1">メッセージを無視します。</t>
+                </dd>
+                <dt pn="section-unnumbered-1-9.14.1.3">Bring Down：</dt>
+                <dd pn="section-unnumbered-1-9.14.1.4"></dd>
+                <dt pn="section-unnumbered-1-9.14.1.5">Going Down：</dt>
+                <dd pn="section-unnumbered-1-9.14.1.6">
+                  <t indent="0" pn="section-unnumbered-1-9.14.1.6.1">Down状態に入ります。</t>
+                </dd>
+                <dt pn="section-unnumbered-1-9.14.1.7">Coming up：</dt>
+                <dd pn="section-unnumbered-1-9.14.1.8"></dd>
+                <dt pn="section-unnumbered-1-9.14.1.9">Bring Up：</dt>
+                <dd pn="section-unnumbered-1-9.14.1.10"></dd>
+                <dt pn="section-unnumbered-1-9.14.1.11">Up：</dt>
+                <dd pn="section-unnumbered-1-9.14.1.12">
+                  <t indent="0" pn="section-unnumbered-1-9.14.1.12.1">down状態に入ります。</t>
+                  <t indent="0" pn="section-unnumbered-1-9.14.1.12.2">リンクがダウンしていることを、トランスポートプロバイダーに通知します。</t>
+                </dd>
+              </dl>
+            </dd>
+            <dt pn="section-unnumbered-1-9.15">コントローラーからのDSLCPレスポンス待ちのタイムアウト</dt>
+            <dd pn="section-unnumbered-1-9.16">
+              <dl newline="false" spacing="normal" indent="3" pn="section-unnumbered-1-9.16.1">
+                <dt pn="section-unnumbered-1-9.16.1.1">Down：</dt>
+                <dd pn="section-unnumbered-1-9.16.1.2"></dd>
+                <dt pn="section-unnumbered-1-9.16.1.3">Up：</dt>
+                <dd pn="section-unnumbered-1-9.16.1.4">
+                  <t indent="0" pn="section-unnumbered-1-9.16.1.4.1">DSLCPのプロトコルエラーです - バグを修正し、未処理のリクエストがないときにはタイマーを設定しないでください。</t>
+                </dd>
+                <dt pn="section-unnumbered-1-9.16.1.5">Coming Up：</dt>
+                <dd pn="section-unnumbered-1-9.16.1.6"></dd>
+                <dt pn="section-unnumbered-1-9.16.1.7">Bring Down：</dt>
+                <dd pn="section-unnumbered-1-9.16.1.8">
+                  <t indent="0" pn="section-unnumbered-1-9.16.1.8.1">切断リクエストを送信します。</t>
+                  <t indent="0" pn="section-unnumbered-1-9.16.1.8.2">Going down状態に入ります。</t>
+                </dd>
+                <dt pn="section-unnumbered-1-9.16.1.9">Going Down：</dt>
+                <dd pn="section-unnumbered-1-9.16.1.10">
+                  <t indent="0" pn="section-unnumbered-1-9.16.1.10.1">Down状態に入ります。</t>
+                </dd>
+                <dt pn="section-unnumbered-1-9.16.1.11">Bring Up：</dt>
+                <dd pn="section-unnumbered-1-9.16.1.12">
+                  <t indent="0" pn="section-unnumbered-1-9.16.1.12.1">セットアップリクエストを送信します。</t>
+                  <t indent="0" pn="section-unnumbered-1-9.16.1.12.2">Coming Up状態に入ります。</t>
+                </dd>
+              </dl>
+            </dd>
+          </dl>
+        </section>
+      </section>
+    </section>
+  </middle>
+  <back>
+    <references anchor="references" pn="section-unnumbered-2">
+      <name slugifiedName="name-references">参考文献</name>
+      <reference anchor="ref-1" quoteTitle="true" derivedAnchor="1">
+        <front>
+          <title>High Speed Networking at Cray Research</title>
+          <author initials="" surname="Nicholson, et. al."/>
+          <date year="1991" month="January"/>
+        </front>
+        <refcontent>Computer Communications Review</refcontent>
+      </reference>
+      <reference anchor="ref-2" quoteTitle="true" derivedAnchor="2">
+        <front>
+          <title>Experiences Supporting By-Request Circuit-Switched T3 Networks</title>
+          <author fullname="A. Nicholson" initials="A." surname="Nicholson"/>
+          <author fullname="J. Young" initials="J." surname="Young"/>
+          <date year="1992" month="March"/>
+        </front>
+        <seriesInfo name="RFC" value="1306"/>
+        <refcontent>Cray Research, Inc.</refcontent>
+      </reference>
+    </references>
+    <section anchor="security-considerations" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-3">
+      <name slugifiedName="name-security-considerations">セキュリティーに関する考慮事項</name>
+      <t indent="0" pn="section-unnumbered-3-1">このメモではセキュリティーの問題については議論しません。</t>
+    </section>
+    <section anchor="authors-addresses" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-4">
+      <name slugifiedName="name-authors-addresses">著者の連絡先</name>
+      <author fullname="Jeff Young" initials="J." surname="Young">
+        <organization showOnFrontPage="true">Cray Research, Inc.</organization>
+        <address>
+          <postal>
+            <street>655F Lone Oak Drive</street>
+            <city>Eagan</city>
+            <region>MN</region>
+            <code>55123</code>
+          </postal>
+          <phone>(612) 452-6650</phone>
+          <email>jsy@cray.com</email>
+        </address>
+      </author>
+      <author fullname="Andy Nicholson" initials="A." surname="Nicholson">
+        <organization showOnFrontPage="true">Cray Research, Inc.</organization>
+        <address>
+          <postal>
+            <street>655F Lone Oak Drive</street>
+            <city>Eagan</city>
+            <region>MN</region>
+            <code>55123</code>
+          </postal>
+          <phone>(612) 452-6650</phone>
+          <email>droid@cray.com</email>
+        </address>
+      </author>
+    </section>
+  </back>
+</rfc>

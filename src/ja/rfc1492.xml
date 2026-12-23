@@ -1,0 +1,828 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" number="1492" symRefs="true" tocDepth="3" tocInclude="false" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc1492" rel="alternate"/>
+  <front>
+    <title>TACACSと呼ばれることもあるアクセス制御プロトコル</title>
+    <seriesInfo name="RFC" value="1492" stream="IETF"/>
+    <author fullname="C. Finseth" initials="C." surname="Finseth">
+      <organization showOnFrontPage="true">University of Minnesota</organization>
+      <address/>
+    </author>
+    <date year="1993" month="July"/>
+    <abstract pn="section-abstract">
+    </abstract>
+    <boilerplate>
+      <section anchor="status-of-memo" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.1">
+        <name slugifiedName="name-status-of-this-memo">このメモのステータス</name>
+        <t indent="0" pn="section-boilerplate.1-1">このメモは、インターネットコミュニティーに情報を提供するものです。インターネット標準を規定するものではありません。このメモの配布は無制限です。</t>
+      </section>
+    </boilerplate>
+  </front>
+  <middle>
+    <section anchor="background" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-1">
+      <name slugifiedName="name-background">背景</name>
+      <t indent="0" pn="section-unnumbered-1-1">かつて、ARPANETと呼ばれるネットワークがありました。このネットワークは、エンドノード（ホスト）、ルーティングノード（IMP）、およびリンクで構成されていました。IMPには（少なくとも）2つの種類がありました。専用回線のみを接続するものと、ダイヤルアップ回線を受け入れることができるものです。後者は「TIP」と呼ばれていました。</t>
+      <t indent="0" pn="section-unnumbered-1-2">人間とはそういうものなので、ダイヤルアップ回線を使用できる人を制御したいという要望がありました。誰かが「TACACS」（Terminal Access Controller Access Control System？）と呼ばれるプロトコルを考案しました。これにより、TIPはユーザー名とパスワードを受け付け、TACACS認証サーバー（TACACSデーモン、または単にTACACSDと呼ばれることもあります）にクエリーを送信できるようになりました。このサーバーは通常、ホスト上で動作するプログラムでした。ホストは、リクエストを受理するか拒否するかを決定し、レスポンスを送り返しました。TIPは、そのレスポンスに基づいてアクセスを許可したり、しなかったりしました。</t>
+      <t indent="0" pn="section-unnumbered-1-3">TIPは、いわば、もはやインターネット上の主要な存在ではありませんが、ターミナルサーバーは主要な存在です。Cisco Systemsのターミナルサーバーは、このTACACSプロトコルの拡張版を実装しています。したがって、アクセス制御の決定はホストに委任されます。このようにして、決定を行うプロセスは「開放」され、決定に使用されるアルゴリズムとデータは、TACACSデーモンを実行している者の完全な管理下に置かれます。たとえば、「ファーストネームがJoeの人は、ラストネームがSmithであるか、Susanという人がすでにログインしている場合を除き、月曜日から金曜日の午後10時より後にのみログインできる」といったものです。</t>
+      <t indent="0" pn="section-unnumbered-1-4">このプロトコルの拡張は、元の仕様にあったものよりも多くの種類の認証リクエストと、より多くの種類のレスポンスコードを提供します。</t>
+      <t indent="0" pn="section-unnumbered-1-5">元のTACACSプロトコル仕様は確かに存在します。しかし、著作権の問題により、私はその文書の写しを入手できませんでした。このように入手できないことが、この文書を執筆した主な理由です。この版の仕様は、Cisco Systemsの支援を受けて作成されました。同社は、元の仕様と互換性があると考えられているTACACSプロトコルの実装を持っています。正確に言うと、Cisco Systemsの実装は、単純（非拡張）版と拡張版の両方をサポートしています。元のものと互換性があると考えられるのは、単純版の方です。</t>
+      <t indent="0" pn="section-unnumbered-1-6">これは情報提供のRFCであり、標準を規定するものではないこと、また、将来さらに多くの情報が明らかになり（すなわち、元の仕様が入手可能になる可能性があり）、それによってこの文書の一部が誤りであると判明する可能性があることに留意してください。</t>
+      <t indent="0" pn="section-unnumbered-1-7">このRFCは、Cisco Systemsのターミナルサーバーで使用されている拡張TACACSプロトコルを文書化したものです。これと同じプロトコルが、ミネソタ大学の分散認証システムでも使用されています。</t>
+    </section>
+    <section anchor="protocol-semantics" numbered="true" removeInRFC="false" toc="include" pn="section-1">
+      <name slugifiedName="name-protocol-semantics">プロトコルのセマンティクス</name>
+      <t indent="0" pn="section-1-1">このセクションでは、リクエストとレスポンスについて説明します。続く2つのセクションでは、プロトコルをエンコードする2つの異なる方法について説明します。</t>
+      <t indent="0" pn="section-1-2">リクエスト/レスポンスのペアが、やり取りの基本単位です。このペアでは、クライアントがリクエストを送信し、サーバーがレスポンスで応答します。すべてのリクエストは、レスポンスで確認応答されなければなりません。この要件は、すべてのリクエストが拒否され得ることを意味しますが、「ログアウト」リクエストを拒否しようとしても、おそらく無駄です。</t>
+      <section anchor="connections" numbered="true" removeInRFC="false" toc="include" pn="section-1.1">
+        <name slugifiedName="name-connections">コネクション</name>
+        <t indent="0" pn="section-1.1-1">場合によっては、一連のリクエスト/レスポンスのペアが、「コネクション」と呼ばれるより大きな単位を形成します。</t>
+        <t indent="0" pn="section-1.1-2">コネクションには3つの種類があります。</t>
+        <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-1.1-3">
+          <li pn="section-1.1-3.1" derivedCounter="1)">
+            <t indent="0" pn="section-1.1-3.1.1">認証のみ、コネクションなし：</t>
+            <dl newline="false" spacing="normal" indent="3" pn="section-1.1-3.1.2">
+              <dt pn="section-1.1-3.1.2.1">クライアント：</dt>
+              <dd pn="section-1.1-3.1.2.2">AUTHパケットを送信します</dd>
+              <dt pn="section-1.1-3.1.2.3">サーバー：</dt>
+              <dd pn="section-1.1-3.1.2.4">REPLYで応答します</dd>
+            </dl>
+          </li>
+          <li pn="section-1.1-3.2" derivedCounter="2)">
+            <t indent="0" pn="section-1.1-3.2.1">ログインコネクション：</t>
+            <dl newline="true" spacing="normal" indent="3" pn="section-1.1-3.2.2">
+              <dt pn="section-1.1-3.2.2.1">クライアント：</dt>
+              <dd pn="section-1.1-3.2.2.2">LOGINパケットを送信します</dd>
+              <dt pn="section-1.1-3.2.2.3">サーバー：</dt>
+              <dd pn="section-1.1-3.2.2.4">REPLYで応答します</dd>
+              <dt pn="section-1.1-3.2.2.5">0回以上繰り返します：</dt>
+              <dd pn="section-1.1-3.2.2.6">
+                <dl newline="false" spacing="normal" indent="3" pn="section-1.1-3.2.2.6.1">
+                  <dt pn="section-1.1-3.2.2.6.1.1">クライアント：</dt>
+                  <dd pn="section-1.1-3.2.2.6.1.2">CONNECTパケットを送信します</dd>
+                  <dt pn="section-1.1-3.2.2.6.1.3">サーバー：</dt>
+                  <dd pn="section-1.1-3.2.2.6.1.4">REPLYで応答します</dd>
+                </dl>
+              </dd>
+              <dt pn="section-1.1-3.2.2.7">クライアント：</dt>
+              <dd pn="section-1.1-3.2.2.8">LOGOUTパケットを送信します</dd>
+              <dt pn="section-1.1-3.2.2.9">サーバー：</dt>
+              <dd pn="section-1.1-3.2.2.10">REPLYで応答します</dd>
+            </dl>
+          </li>
+          <li pn="section-1.1-3.3" derivedCounter="3)">
+            <t indent="0" pn="section-1.1-3.3.1">SLIPコネクション：</t>
+            <dl newline="true" spacing="normal" indent="3" pn="section-1.1-3.3.2">
+              <dt pn="section-1.1-3.3.2.1">クライアント：</dt>
+              <dd pn="section-1.1-3.3.2.2">LOGINパケットを送信します</dd>
+              <dt pn="section-1.1-3.3.2.3">サーバー：</dt>
+              <dd pn="section-1.1-3.3.2.4">REPLYで応答します</dd>
+              <dt pn="section-1.1-3.3.2.5">0回以上繰り返します：</dt>
+              <dd pn="section-1.1-3.3.2.6">
+                <dl newline="false" spacing="normal" indent="3" pn="section-1.1-3.3.2.6.1">
+                  <dt pn="section-1.1-3.3.2.6.1.1">クライアント：</dt>
+                  <dd pn="section-1.1-3.3.2.6.1.2">CONNECTパケットを送信します</dd>
+                  <dt pn="section-1.1-3.3.2.6.1.3">サーバー：</dt>
+                  <dd pn="section-1.1-3.3.2.6.1.4">REPLYで応答します</dd>
+                </dl>
+              </dd>
+              <dt pn="section-1.1-3.3.2.7">クライアント：</dt>
+              <dd pn="section-1.1-3.3.2.8">SLIPADDRパケットを送信します</dd>
+              <dt pn="section-1.1-3.3.2.9">サーバー：</dt>
+              <dd pn="section-1.1-3.3.2.10">REPLYで応答します</dd>
+              <dt pn="section-1.1-3.3.2.11">0回以上繰り返します：</dt>
+              <dd pn="section-1.1-3.3.2.12">
+                <dl newline="false" spacing="normal" indent="3" pn="section-1.1-3.3.2.12.1">
+                  <dt pn="section-1.1-3.3.2.12.1.1">クライアント：</dt>
+                  <dd pn="section-1.1-3.3.2.12.1.2">CONNECTパケットを送信します</dd>
+                  <dt pn="section-1.1-3.3.2.12.1.3">サーバー：</dt>
+                  <dd pn="section-1.1-3.3.2.12.1.4">REPLYで応答します</dd>
+                </dl>
+              </dd>
+              <dt pn="section-1.1-3.3.2.13">クライアント：</dt>
+              <dd pn="section-1.1-3.3.2.14">SLIPONパケットを送信します</dd>
+              <dt pn="section-1.1-3.3.2.15">サーバー：</dt>
+              <dd pn="section-1.1-3.3.2.16">REPLYで応答します</dd>
+              <dt pn="section-1.1-3.3.2.17">クライアント：</dt>
+              <dd pn="section-1.1-3.3.2.18">LOGOUTパケットを（直ちに）送信します</dd>
+              <dt pn="section-1.1-3.3.2.19">サーバー：</dt>
+              <dd pn="section-1.1-3.3.2.20">REPLYで応答します</dd>
+              <dt pn="section-1.1-3.3.2.21">クライアント：</dt>
+              <dd pn="section-1.1-3.3.2.22">SLIPOFFパケットを送信します</dd>
+              <dt pn="section-1.1-3.3.2.23">サーバー：</dt>
+              <dd pn="section-1.1-3.3.2.24">REPLYで応答します</dd>
+            </dl>
+          </li>
+        </ol>
+      </section>
+      <section anchor="requests" numbered="true" removeInRFC="false" toc="include" pn="section-1.2">
+        <name slugifiedName="name-requests">リクエスト</name>
+        <t indent="0" pn="section-1.2-1">このセクションでは、このプロトコルがサポートするリクエストを列挙します。レスポンスについては、後のエンコーディングのセクションで説明します。</t>
+        <dl newline="true" spacing="normal" indent="3" pn="section-1.2-2">
+          <dt pn="section-1.2-2.1">AUTH(username, password, line, style)</dt>
+          <dd pn="section-1.2-2.2">
+            <t indent="0" pn="section-1.2-2.2.1">このリクエストは、認証を求めます。パラメーターは次のとおりです。</t>
+            <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-1.2-2.2.2">
+              <li pn="section-1.2-2.2.2.1">ユーザー名</li>
+              <li pn="section-1.2-2.2.2.2">パスワード</li>
+              <li pn="section-1.2-2.2.2.3">リクエストがどの回線に対するものかを示す値</li>
+              <li pn="section-1.2-2.2.2.4">認証のスタイル</li>
+            </ul>
+            <t indent="0" pn="section-1.2-2.2.3">ユーザー名は、ユーザーを識別する文字列です。原則として、任意の長さで、任意の文字を含むことができます。実際には、128文字以下とし、「!」（10進数で33）から「~」（10進数で126）まで（両端を含む）のASCII文字のみを含むべきです。</t>
+            <t indent="0" pn="section-1.2-2.2.4">パスワードは、ユーザー名で識別されるユーザーを認証するために使用される文字列です。原則として、任意の長さで、任意の文字を含むことができます。実際には、128文字以下とし、「!」（10進数で33）から「~」（10進数で126）まで（両端を含む）のASCII文字のみを含むべきです。</t>
+            <t indent="0" pn="section-1.2-2.2.5">回線は、非負の10進整数です。クライアントが複数の物理アクセスチャネルをサポートする場合、この値は特定のチャネルを識別します。慣例により、回線には1から順に番号が付けられますが、これは割り引いて受け止めてください。たとえば、Cisco Systemsの実装では、コンソールポートを示すために0を使用し、「メイン」のシリアル回線には1から続けて番号を付けています。1つのチャネルのみをサポートするクライアントは、回線0を使用すべきです。</t>
+            <t indent="0" pn="section-1.2-2.2.6">認証スタイルは、空の可能性もある文字列です。実行する認証の特定のスタイルを識別します。その構文とセマンティクスはローカルなものです。</t>
+            <t indent="0" pn="section-1.2-2.2.7">例：</t>
+            <t indent="3" pn="section-1.2-2.2.8">AUTH("fin@unet.umn.edu", "fake-password", 0, "staff")</t>
+            <t indent="0" pn="section-1.2-2.2.9">これは、「fin@unet.umn.edu」というユーザー名（たまたま私のメールアドレスです）、パスワード、このリクエストに関連する回線がないことを示す値、および「staff」というスタイルを指定しています。このスタイルのセマンティクスは、（もちろん、有効なユーザー名とパスワードを提供することに加えて）私が職員でなければならない、というものかもしれません。サーバーはおそらく、職員の身分を検証するために外部のデータベースを参照するでしょう。</t>
+            <t indent="0" pn="section-1.2-2.2.10">ローカルな選択肢として、実装は、別のポート番号を使用してスタイル情報をエンコードすることを選択してもかまいません。たとえば、ポート4001はスタイル1、4002はスタイル2を意味する、といった具合です。</t>
+            <t indent="0" pn="section-1.2-2.2.11">AUTHリクエストタイプは、UDPエンコーディングを使用して送信できないことに注意してください。</t>
+          </dd>
+          <dt pn="section-1.2-2.3">LOGIN(username, password, line) returns (result1, result2, result3)</dt>
+          <dd pn="section-1.2-2.4">
+            <t indent="0" pn="section-1.2-2.4.1">このリクエストは、認証を求めるとともに、認証が成功した場合にログインコネクションが開始されることを通知します。パラメーターは次のとおりです。</t>
+            <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-1.2-2.4.2">
+              <li pn="section-1.2-2.4.2.1">ユーザー名</li>
+              <li pn="section-1.2-2.4.2.2">パスワード</li>
+              <li pn="section-1.2-2.4.2.3">リクエストがどの回線に対するものかを示す値</li>
+            </ul>
+            <t indent="0" pn="section-1.2-2.4.3">入力フィールドの意味は、AUTHリクエストと同じです。リクエストが成功した場合、このリクエストは、成功のステータスに加えて3つの結果値を返します。結果値は非負の整数です。その解釈はローカルなものです。たとえば、Cisco Systemsのターミナルサーバーは、result3を、追加の検証に使用するローカルアクセスリストの識別子として解釈します。</t>
+          </dd>
+          <dt pn="section-1.2-2.5">CONNECT(username, password, line, destinationIP, destinationPort) returns (result1, result2, result3)</dt>
+          <dd pn="section-1.2-2.6">
+            <t indent="0" pn="section-1.2-2.6.1">このリクエストは、ユーザー名と回線がすでに存在するコネクションを指定している場合にのみ発行できます。そのため、認証は必要なく、パスワードは一般に空文字列になります。このリクエストは、そのコネクションのコンテキストにおいて、指定された宛先IPアドレスとポートへのTCPコネクションを開くことができるかどうかを尋ねます。</t>
+            <t indent="0" pn="section-1.2-2.6.2">戻り値は、LOGINの場合と同じです。</t>
+          </dd>
+          <dt pn="section-1.2-2.7">SUPERUSER(username, password, line)</dt>
+          <dd pn="section-1.2-2.8">
+            <t indent="0" pn="section-1.2-2.8.1">このリクエストは、ユーザー名と回線がすでに存在するコネクションを指定している場合にのみ発行できます。そのため、認証は必要なく、パスワードは一般に空文字列になります。このリクエストは、そのコネクションのコンテキストにおいて、ユーザーがターミナルサーバー上で「super-user」または「enable」モードに入ることができるかどうかを尋ねます。</t>
+            <t indent="0" pn="section-1.2-2.8.2">この方式全体に備わる柔軟性の例として、Cisco Systemsが提供するTACACSDは、ユーザー名の部分を無視し、代わりに、パスワードが特別なユーザー「$enable$」のパスワードと一致するかどうかを確認します。</t>
+          </dd>
+          <dt pn="section-1.2-2.9">LOGOUT(username, password, line, reason)</dt>
+          <dd pn="section-1.2-2.10">このリクエストは、ユーザー名と回線がすでに存在するコネクションを指定している場合にのみ発行できます。そのため、認証は必要なく、パスワードは一般に空文字列になります。このリクエストは、コネクションを終了すべきであることを示します（ただし、SLIPONを参照してください）。このリクエストは確認応答されなければなりませんが、確認応答の成功/失敗のステータスは問題になりません。reasonの値は、コネクションが終了する理由を示します。コネクションがSLIPモードに入るときは、ヌルのreason値が渡されます。</dd>
+          <dt pn="section-1.2-2.11">SLIPON(username, password, line, SLIPaddress) returns (result1, result2, result3)</dt>
+          <dd pn="section-1.2-2.12">
+            <t indent="0" pn="section-1.2-2.12.1">このリクエストは、ユーザー名と回線がすでに存在するコネクションを指定している場合にのみ発行できます。そのため、認証は必要なく、パスワードは一般に空文字列になります。このリクエストは、そのコネクションのコンテキストにおいて、指定されたSLIPaddressをコネクションのリモート側に使用できるかどうかを尋ねます。</t>
+            <t indent="0" pn="section-1.2-2.12.2">サーバーが成功を応答した場合、クライアントはSLIPONリクエストに進むことができます。（ただし、すぐに進む必要はありません。）</t>
+            <t indent="0" pn="section-1.2-2.12.3">「username」のセマンティクスは厄介なものになり得ることに注意してください。たとえば、Cisco Systemsの実装では、次のように情報をエンコードします。</t>
+            <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-1.2-2.12.4">
+              <li pn="section-1.2-2.12.4.1">ユーザーがデフォルトのアドレスの割り当てを要求しただけの場合、このフィールドはユーザー名を小文字で保持します。</li>
+              <li pn="section-1.2-2.12.4.2">ユーザーがSLIPコネクション用に特定のIPアドレスまたはホスト名を要求した場合、このフィールドには、要求されたホスト名が大文字で入ります。</li>
+            </ul>
+            <t indent="0" pn="section-1.2-2.12.5">サーバーが成功を応答した場合、クライアントは直ちにLOGOUTリクエストを送信します。ただし、コネクションは、SLIPOFFリクエストが送信されるまで確立されたままになります。そのコネクションについて、他の認証リクエストは送信されません。</t>
+            <t indent="0" pn="section-1.2-2.12.6">SLIPaddressは、リモートホストが使用するIPアドレスを指定します。SLIPADDRリクエストが行われていた場合は、そのアドレスになります。それ以外の場合は、クライアント（たとえば、Ciscoターミナルサーバー）が割り当てたデフォルトのアドレスになります。</t>
+            <t indent="0" pn="section-1.2-2.12.7">戻り値は、LOGINの場合と同じです。</t>
+          </dd>
+          <dt pn="section-1.2-2.13">SLIPOFF(username, password, line, reason)</dt>
+          <dd pn="section-1.2-2.14">このリクエストは、ユーザー名と回線が、すでに存在し「SLIP」モードにあるコネクションを指定している場合にのみ発行できます。そのため、認証は必要なく、パスワードは一般に空文字列になります。このリクエストは、コネクションを終了すべきであることを示します。このリクエストは確認応答されなければなりませんが、確認応答の成功/失敗のステータスは問題になりません。reasonの値は、コネクションが終了する理由を示します。</dd>
+        </dl>
+      </section>
+    </section>
+    <section anchor="udp-encoding-tacacs" numbered="true" removeInRFC="false" toc="include" pn="section-2.0">
+      <name slugifiedName="name-udp-encoding-tacacs">UDPエンコーディング：TACACS</name>
+      <t indent="0" pn="section-2.0-1">このセクションでは、ここまでに説明したリクエストのUDPエンコーディングについて説明します。また、レスポンスについても説明します。このUDPエンコーディングは、歴史的なTACACSプロトコルの基礎となっています。</t>
+      <t indent="0" pn="section-2.0-2">このプロトコルはポート49を使用します。この割り当ては、Assigned NumbersのRFCにおいて、IANAによって引き続き確認されています。（割り当てはIANAという組織の成立より前に行われたので、IANAが割り当てたとは言えません。）</t>
+      <t indent="0" pn="section-2.0-3">基本的なパケット形式をここに示します。複数バイトの値はすべてネットワークバイト順です。特に指定がない限り、示されている値はすべて10進数です。未使用のフィールドは0に設定すべきですが、受信者はその設定に依存すべきではありません。</t>
+      <t indent="0" pn="section-2.0-4">前述のとおり、単純形式と拡張形式の両方があり、単純形式は拡張形式の真部分集合です。サーバーは両方をサポートすべきです。ここでは、両方の形式を並行して説明します。</t>
+      <t indent="0" pn="section-2.0-5">単純形式</t>
+      <t indent="0" pn="section-2.0-6">フィールドは次のとおりです。</t>
+      <table align="center" pn="section-2.0-7">
+        <thead>
+          <tr>
+            <th align="left" colspan="1" rowspan="1">オフセット</th>
+            <th align="left" colspan="1" rowspan="1">長さ</th>
+            <th align="left" colspan="1" rowspan="1">フィールド</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">0</td>
+            <td align="left" colspan="1" rowspan="1">1</td>
+            <td align="left" colspan="1" rowspan="1">バージョン</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">1</td>
+            <td align="left" colspan="1" rowspan="1">1</td>
+            <td align="left" colspan="1" rowspan="1">タイプ</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">2</td>
+            <td align="left" colspan="1" rowspan="1">2</td>
+            <td align="left" colspan="1" rowspan="1">ノンス値</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">4</td>
+            <td align="left" colspan="1" rowspan="1">1</td>
+            <td align="left" colspan="1" rowspan="1">ユーザー名の長さ（サーバー宛て） / レスポンス（クライアント宛て）</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">5</td>
+            <td align="left" colspan="1" rowspan="1">1</td>
+            <td align="left" colspan="1" rowspan="1">パスワードの長さ（サーバー宛て） / 理由（クライアント宛て）</td>
+          </tr>
+        </tbody>
+      </table>
+      <t indent="0" pn="section-2.0-8">通常のパケットレイアウト形式では、次のようになります。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-2.0-9"><![CDATA[
+    0                   1                   2                   3
+    0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1
+   +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+   :    Version    :     Type      :             Nonce             :
+   +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+   : User len/Resp : PW len/Reason :            data...            :
+   +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+]]></artwork>
+      <t indent="0" pn="section-2.0-10">拡張形式</t>
+      <t indent="0" pn="section-2.0-11">フィールドは次のとおりです。</t>
+      <table align="center" pn="section-2.0-12">
+        <thead>
+          <tr>
+            <th align="left" colspan="1" rowspan="1">オフセット</th>
+            <th align="left" colspan="1" rowspan="1">長さ</th>
+            <th align="left" colspan="1" rowspan="1">フィールド</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">0</td>
+            <td align="left" colspan="1" rowspan="1">1</td>
+            <td align="left" colspan="1" rowspan="1">バージョン</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">1</td>
+            <td align="left" colspan="1" rowspan="1">1</td>
+            <td align="left" colspan="1" rowspan="1">タイプ</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">2</td>
+            <td align="left" colspan="1" rowspan="1">2</td>
+            <td align="left" colspan="1" rowspan="1">ノンス値</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">4</td>
+            <td align="left" colspan="1" rowspan="1">1</td>
+            <td align="left" colspan="1" rowspan="1">ユーザー名の長さ</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">5</td>
+            <td align="left" colspan="1" rowspan="1">1</td>
+            <td align="left" colspan="1" rowspan="1">パスワードの長さ</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">6</td>
+            <td align="left" colspan="1" rowspan="1">1</td>
+            <td align="left" colspan="1" rowspan="1">レスポンス</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">7</td>
+            <td align="left" colspan="1" rowspan="1">1</td>
+            <td align="left" colspan="1" rowspan="1">理由</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">8</td>
+            <td align="left" colspan="1" rowspan="1">4</td>
+            <td align="left" colspan="1" rowspan="1">result1</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">12</td>
+            <td align="left" colspan="1" rowspan="1">4</td>
+            <td align="left" colspan="1" rowspan="1">宛先ホスト、IPアドレス</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">16</td>
+            <td align="left" colspan="1" rowspan="1">2</td>
+            <td align="left" colspan="1" rowspan="1">宛先ポート</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">18</td>
+            <td align="left" colspan="1" rowspan="1">2</td>
+            <td align="left" colspan="1" rowspan="1">回線</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">20</td>
+            <td align="left" colspan="1" rowspan="1">4</td>
+            <td align="left" colspan="1" rowspan="1">result2</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">24</td>
+            <td align="left" colspan="1" rowspan="1">2</td>
+            <td align="left" colspan="1" rowspan="1">result3</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">26</td>
+            <td align="left" colspan="1" rowspan="1">可変</td>
+            <td align="left" colspan="1" rowspan="1">データ：ユーザー名 + パスワード</td>
+          </tr>
+        </tbody>
+      </table>
+      <t indent="0" pn="section-2.0-13">通常のパケットレイアウト形式では、次のようになります。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-2.0-14"><![CDATA[
+    0                   1                   2                   3
+    0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1
+   +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+   :    Version    :     Type      :             Nonce             :
+   +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+   :   User len    : Password len  :   Response    :    Reason     :
+   +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+   :                           Result 1                            :
+   +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+   :                      Destination Address                      :
+   +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+   :           Dest Port           :             Line              :
+   +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+   :                           Result 2                            :
+   +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+   :           Result 3            :            data...            :
+   +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+]]></artwork>
+      <section anchor="fields" numbered="true" removeInRFC="false" toc="include" pn="section-2.1">
+        <name slugifiedName="name-fields">フィールド</name>
+        <t indent="0" pn="section-2.1-1">VERSIONフィールドは、バージョン番号を指定します。単純形式の場合は0、拡張形式の場合は128（16進数で80）でなければなりません。</t>
+        <t indent="0" pn="section-2.1-2">TYPEフィールドは、リクエストタイプをエンコードします。値は次のとおりです。</t>
+        <table align="center" pn="section-2.1-3">
+          <tbody>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">LOGIN</td>
+              <td align="left" colspan="1" rowspan="1">1</td>
+              <td align="left" colspan="1" rowspan="1"></td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">RESPONSE</td>
+              <td align="left" colspan="1" rowspan="1">2</td>
+              <td align="left" colspan="1" rowspan="1">（サーバーからクライアントへのみ）</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">CHANGE</td>
+              <td align="left" colspan="1" rowspan="1">3</td>
+              <td align="left" colspan="1" rowspan="1"></td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">FOLLOW</td>
+              <td align="left" colspan="1" rowspan="1">4</td>
+              <td align="left" colspan="1" rowspan="1"></td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">CONNECT</td>
+              <td align="left" colspan="1" rowspan="1">5</td>
+              <td align="left" colspan="1" rowspan="1"></td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">SUPERUSER</td>
+              <td align="left" colspan="1" rowspan="1">6</td>
+              <td align="left" colspan="1" rowspan="1"></td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">LOGOUT</td>
+              <td align="left" colspan="1" rowspan="1">7</td>
+              <td align="left" colspan="1" rowspan="1"></td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">RELOAD</td>
+              <td align="left" colspan="1" rowspan="1">8</td>
+              <td align="left" colspan="1" rowspan="1"></td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">SLIPON</td>
+              <td align="left" colspan="1" rowspan="1">9</td>
+              <td align="left" colspan="1" rowspan="1"></td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">SLIPOFF</td>
+              <td align="left" colspan="1" rowspan="1">10</td>
+              <td align="left" colspan="1" rowspan="1"></td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">SLIPADDR</td>
+              <td align="left" colspan="1" rowspan="1">11</td>
+              <td align="left" colspan="1" rowspan="1"></td>
+            </tr>
+          </tbody>
+        </table>
+        <t indent="0" pn="section-2.1-4">128未満の他の値は、将来の使用のために予約されています。128から255までの値は、ローカルでの使用のために予約されています。</t>
+        <t indent="0" pn="section-2.1-5">CHANGE、FOLLOW、RELOADリクエストのセマンティクスは決定されていないことに注意してください。</t>
+        <t indent="0" pn="section-2.1-6">NONCEフィールドは、クライアントが任意の値に設定します。その目的は、複数の未処理のリクエストを持つ可能性があるクライアントが、レスポンスがどのリクエストに対するものかを判断できるようにすることです。サーバーは、この値を変更せずに応答にコピーしなければなりません。</t>
+        <t indent="0" pn="section-2.1-7">USERNAME LENGTHフィールドは、クライアントがユーザー名の長さ（文字数）に設定します。正当な値は0から255まで（両端を含む）です。サーバーは、この値を変更せずに応答にコピーしなければなりません。</t>
+        <t indent="0" pn="section-2.1-8">PASSWORD LENGTHは、クライアントがパスワードの長さ（文字数）に設定します。正当な値は0から255まで（両端を含む）です。サーバーは、この値を変更せずに応答にコピーしなければなりません。</t>
+        <t indent="0" pn="section-2.1-9">RESPONSEフィールドは、クライアントが0に設定すべきです。サーバーは、値を次のいずれかに設定します。</t>
+        <table align="center" pn="section-2.1-10">
+          <thead>
+            <tr>
+              <th align="left" colspan="1" rowspan="1">値</th>
+              <th align="left" colspan="1" rowspan="1">意味</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">1</td>
+              <td align="left" colspan="1" rowspan="1">受理</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">2</td>
+              <td align="left" colspan="1" rowspan="1">拒否</td>
+            </tr>
+          </tbody>
+        </table>
+        <t indent="0" pn="section-2.1-11">128未満の他の値は、将来の使用のために予約されています。128から255までの値は、ローカルでの使用のために予約されています。</t>
+        <t indent="0" pn="section-2.1-12">REASONフィールドは、クライアントが0に設定すべきです。ただし、LOGOUTおよびSLIPOFFリクエストは例外で、4、5、または6の値を使用してもかまいません。サーバーは、値を次のいずれかに設定します。</t>
+        <table align="center" pn="section-2.1-13">
+          <thead>
+            <tr>
+              <th align="left" colspan="1" rowspan="1">値</th>
+              <th align="left" colspan="1" rowspan="1">意味</th>
+              <th align="left" colspan="1" rowspan="1">備考</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">0</td>
+              <td align="left" colspan="1" rowspan="1">なし</td>
+              <td align="left" colspan="1" rowspan="1">ACCEPTEDの場合、またはサーバーの機嫌が悪い場合に使用します</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">1</td>
+              <td align="left" colspan="1" rowspan="1">期限切れ間近</td>
+              <td align="left" colspan="1" rowspan="1"></td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">2</td>
+              <td align="left" colspan="1" rowspan="1">パスワード</td>
+              <td align="left" colspan="1" rowspan="1"></td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">3</td>
+              <td align="left" colspan="1" rowspan="1">拒否</td>
+              <td align="left" colspan="1" rowspan="1"></td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">4</td>
+              <td align="left" colspan="1" rowspan="1">終了</td>
+              <td align="left" colspan="1" rowspan="1">ユーザーが正常に終了しました</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">5</td>
+              <td align="left" colspan="1" rowspan="1">アイドル</td>
+              <td align="left" colspan="1" rowspan="1">アイドルタイムアウト</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">6</td>
+              <td align="left" colspan="1" rowspan="1">切断</td>
+              <td align="left" colspan="1" rowspan="1">キャリアが失われました</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">7</td>
+              <td align="left" colspan="1" rowspan="1">不正</td>
+              <td align="left" colspan="1" rowspan="1">不正なパスワードが多すぎます</td>
+            </tr>
+          </tbody>
+        </table>
+        <t indent="0" pn="section-2.1-14">4から6までの値は、LOGOUTまたはSLIPOFFリクエストの理由にのみ使用されます。サーバーがこれらを返すことはありません。128未満の他の値は、将来の使用のために予約されています。128から255までの値は、ローカルでの使用のために予約されています。</t>
+        <t indent="0" pn="section-2.1-15">RESULT1フィールドは、クライアントが0に設定すべきです。LOGINまたはCONNECTリクエストの場合は、リクエストの説明で規定されているとおりにサーバーが設定します。他のすべてのリクエストの場合は、サーバーが0に設定すべきです。</t>
+        <t indent="0" pn="section-2.1-16">DESTINATION HOSTフィールドは、クライアントが設定します。CONNECT、SLIPON、およびSLIPOFFリクエストでは、IPアドレスを指定します。他のすべてのリクエストでは、0に設定すべきです。SLIPONおよびSLIPOFFリクエストの場合、この値は回線に割り当てられたIPアドレスであるべきです。CONNECTリクエストの場合、この値は、ユーザーが接続しようとしているホストのIPアドレスです。サーバーは、この値を応答にコピーします。</t>
+        <t indent="0" pn="section-2.1-17">DESTINATION PORTフィールドは、クライアントが設定します。CONNECTリクエストでは、ユーザーが接続しようとしているポート番号を指定します。他のすべてのリクエストでは、0に設定すべきです。サーバーは、この値を応答にコピーします。</t>
+        <t indent="0" pn="section-2.1-18">LINEフィールドは、クライアントが、リクエストの対象となる回線番号に設定します。サーバーは、この値を応答にコピーします。</t>
+        <t indent="0" pn="section-2.1-19">RESULT2フィールドは、クライアントが0に設定すべきです。LOGINまたはCONNECTリクエストの場合は、リクエストの説明で規定されているとおりにサーバーが設定します。他のすべてのリクエストの場合は、サーバーが0に設定すべきです。</t>
+        <t indent="0" pn="section-2.1-20">RESULT3フィールドは、クライアントが0に設定すべきです。LOGINまたはCONNECTリクエストの場合は、リクエストの説明で規定されているとおりにサーバーが設定します。他のすべてのリクエストの場合は、サーバーが0に設定すべきです。</t>
+        <t indent="0" pn="section-2.1-21">DATAフィールドには、ユーザー名とパスワードのテキストだけが、区切り文字なしで含まれます（それらを分けるには、ユーザー名の長さとパスワードの長さを使用します）。サーバーは、これらの値を応答にコピーしません。（ただし、サーバーは、ユーザー名の長さとパスワードの長さのフィールドは応答にコピーします。）ユーザー名のデータは大文字の場合があります。比較は大文字と小文字を区別せずに行うべきです。</t>
+      </section>
+      <section anchor="what-a-client-does" numbered="true" removeInRFC="false" toc="include" pn="section-2.2">
+        <name slugifiedName="name-what-a-client-does">クライアントが行うこと</name>
+        <t indent="0" pn="section-2.2-1">クライアントは、UDPリクエストを組み立ててポート49に送信しなければなりません。クライアントは、次の手順に従ってリクエストを構築します。</t>
+        <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-2.2-2">
+          <li pn="section-2.2-2.1">バージョンを128に設定します</li>
+          <li pn="section-2.2-2.2">タイプをリクエストのタイプに設定します</li>
+          <li pn="section-2.2-2.3">ノンスを、すべての未処理のリクエストと異なる一意な値に設定します</li>
+          <li pn="section-2.2-2.4">ユーザー名の長さを設定します</li>
+          <li pn="section-2.2-2.5">パスワードの長さを設定します</li>
+          <li pn="section-2.2-2.6">レスポンスを0に設定します</li>
+          <li pn="section-2.2-2.7">理由を0に設定します（LOGOUTとSLIPOFFを除きます）</li>
+          <li pn="section-2.2-2.8">result1を0に設定します</li>
+          <li pn="section-2.2-2.9">CONNECT、SLIPON、またはSLIPOFFの場合は、宛先アドレスをそのIPアドレスに設定し、それ以外の場合は0に設定します</li>
+          <li pn="section-2.2-2.10">CONNECTの場合は、宛先ポートをそのポートに設定し、それ以外の場合は0に設定します</li>
+          <li pn="section-2.2-2.11">回線を設定します</li>
+          <li pn="section-2.2-2.12">result2を0に設定します</li>
+          <li pn="section-2.2-2.13">result3を0に設定します</li>
+          <li pn="section-2.2-2.14">ユーザー名をresult3の直後の位置にコピーします</li>
+          <li pn="section-2.2-2.15">パスワードをユーザー名の末尾の直後の位置にコピーします</li>
+        </ul>
+        <t indent="0" pn="section-2.2-3">リクエストを送信します。妥当な（そして、できれば設定可能な）時間だけ待ちます。レスポンスを受信しなかった場合は、妥当な（そして、できれば設定可能な）回数だけ再試行します。妥当なデフォルトは、待ち時間が5秒、再試行が2回です。</t>
+        <t indent="0" pn="section-2.2-4">レスポンスを受信した場合は、ノンス値（および、好きなだけの数の他のフィールド）を使用して、未処理のリクエストと照合します。一致する未処理のリクエストがない場合は、パケットの破棄やログへの記録など、適切な（そして、できれば設定可能な）措置を取ります。</t>
+        <t indent="0" pn="section-2.2-5">レスポンスが未処理のリクエストと一致した場合は、レスポンスコードと理由コードを調べ、正しいと考える措置を取ります。LOGINおよびCONNECTリクエストに対するレスポンスの場合は、result1、result2、およびresult3の値も、正しいと考えるように取り入れます。</t>
+      </section>
+      <section anchor="what-a-server-does" numbered="true" removeInRFC="false" toc="include" pn="section-2.3">
+        <name slugifiedName="name-what-a-server-does">サーバーが行うこと</name>
+        <t indent="0" pn="section-2.3-1">UDP形式のリクエストを受信すると、サーバーはリクエストパケットのデータを調べ、レスポンスを決定します。サーバーは、次の手順に従って応答を構築します。</t>
+        <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-2.3-2">
+          <li pn="section-2.3-2.1">バージョンを128に設定します</li>
+          <li pn="section-2.3-2.2">タイプをRESPONSE（2）に設定します</li>
+          <li pn="section-2.3-2.3">ノンス値をコピーします</li>
+          <li pn="section-2.3-2.4">ユーザー名の長さの値をコピーします</li>
+          <li pn="section-2.3-2.5">パスワードの長さの値をコピーします</li>
+          <li pn="section-2.3-2.6">レスポンスの値を目的のレスポンスに設定します</li>
+          <li pn="section-2.3-2.7">理由の値を目的の理由に設定します</li>
+          <li pn="section-2.3-2.8">LOGINまたはCONNECTの場合はresult1を設定し、それ以外の場合はresult1を0にします</li>
+          <li pn="section-2.3-2.9">宛先ホストの値をコピーします</li>
+          <li pn="section-2.3-2.10">宛先ポートの値をコピーします</li>
+          <li pn="section-2.3-2.11">回線の値をコピーします</li>
+          <li pn="section-2.3-2.12">LOGINまたはCONNECTの場合はresult2を設定し、それ以外の場合はresult2を0にします</li>
+          <li pn="section-2.3-2.13">LOGINまたはCONNECTの場合はresult3を設定し、それ以外の場合はresult3を0にします</li>
+          <li pn="section-2.3-2.14">ユーザー名とパスワードのデータはコピーしません</li>
+        </ul>
+        <t indent="0" pn="section-2.3-3">（いつものように、期待するものには寛容に、送信するものには保守的になってください。）レスポンスを送信します。再試行が必要かどうかを判断する根拠がないので、再試行を試みてはいけません。再試行はすべてクライアントに任されています。これは当然、リクエストが冪等であることを意味します。もちろん実際には冪等ではないので、リクエストをコネクションに組み立てようとするときには、再試行を考慮しなければなりません。</t>
+      </section>
+    </section>
+    <section anchor="tcp-encoding" numbered="true" removeInRFC="false" toc="include" pn="section-3.0">
+      <name slugifiedName="name-tcp-encoding">TCPエンコーディング</name>
+      <t indent="0" pn="section-3.0-1">このセクションでは、リクエストとレスポンスのTCPエンコーディングについて説明します。このエンコーディングは、歴史的なTACACSプロトコルとは互換性がありません。しかし、現在の機能上のニーズに対応するように更新されているという点で、いくらか「現代的」です。</t>
+      <t indent="0" pn="section-3.0-2">このプロトコルは、予約済みのポートを使用しません。代わりに、クライアントとサーバーの両方が使用するポートを設定できなければなりません。</t>
+      <t indent="0" pn="section-3.0-3">基本的なリクエスト形式をここに示します。リクエストは、4行のASCIIテキストで構成されます。すべての数値は、10進整数としてASCIIで表されます。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-3.0-4"><![CDATA[
+           <version> <type> <parameters>
+           <username>
+           <password>
+           <line>
+]]></artwork>
+      <t indent="0" pn="section-3.0-5">この例の各行は、テキストの1行に対応します。つまり、行は&lt;CR&gt;/&lt;LF&gt;（10進数で13/10）のペアで区切られます。いかなる場合も、「裸の」&lt;CR&gt;または&lt;LF&gt;文字がフィールド内に現れてはいけません。さらに、&lt;NUL&gt;（10進数で0）文字を送信してはいけません。</t>
+      <t indent="0" pn="section-3.0-6">&lt;version&gt;フィールドと&lt;type&gt;フィールドは、1つ以上の&lt;SPACE&gt;（10進数で32）または&lt;TAB&gt;（10進数で9）文字で区切られます。</t>
+      <t indent="0" pn="section-3.0-7">&lt;parameters&gt;フィールドは省略可能です。存在する場合、このフィールドは&lt;type&gt;フィールドから、また内部のパラメーターは互いに、1つ以上の&lt;SPACE&gt;または&lt;TAB&gt;文字で区切られます。この行の末尾に存在する&lt;SPACE&gt;または&lt;TAB&gt;文字は、サーバーが無視すべきです。これらを、末尾に空のフィールドがあることを意味するものと解釈すべきではありません。</t>
+      <t indent="0" pn="section-3.0-8">理論上は、行の長さに制限はありません。実際には、行は（&lt;CR&gt;と&lt;LF&gt;を数えて）255文字を超えるべきではなく、おそらく80文字以下にすべきです。</t>
+      <section anchor="fields-2" numbered="true" removeInRFC="false" toc="include" pn="section-3.1">
+        <name slugifiedName="name-fields-2">フィールド</name>
+        <t indent="0" pn="section-3.1-1">VERSIONフィールドは、バージョン番号を指定します。これは1でなければなりません。128未満の他の値は、将来の使用のために予約されています。128から255までの値は、ローカルでの使用のために予約されています。</t>
+        <t indent="0" pn="section-3.1-2">TYPEフィールドは、リクエストタイプをエンコードします。値は次のとおりです。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-3.1-3"><![CDATA[
+           AUTH
+           LOGIN
+           CONNECT
+           SUPERUSER
+           LOGOUT
+           SLIPON
+           SLIPOFF
+]]></artwork>
+        <t indent="0" pn="section-3.1-4">すなわち、キーワードは単にそれ自体をエンコードします。キーワードは大文字でなければなりません。文字「X」で始まるキーワードは、ローカルでの使用のために予約されています。</t>
+        <t indent="0" pn="section-3.1-5">USERNAMEフィールドには、ユーザー名のテキストが含まれます。先頭と末尾の&lt;SPACE&gt;または&lt;TAB&gt;文字は、意味を持つものとみなされます。ユーザー名のデータは大文字の場合があります。比較は大文字と小文字を区別せずに行うべきです。</t>
+        <t indent="0" pn="section-3.1-6">PASSWORDフィールドには、パスワードのテキストが含まれます。先頭と末尾の&lt;SPACE&gt;または&lt;TAB&gt;文字は、意味を持つものとみなされます。</t>
+        <t indent="0" pn="section-3.1-7">LINEフィールドは、クライアントが、リクエストの対象となる回線番号に設定します。</t>
+      </section>
+      <section anchor="responses" numbered="true" removeInRFC="false" toc="include" pn="section-3.2">
+        <name slugifiedName="name-responses">レスポンス</name>
+        <t indent="0" pn="section-3.2-1">STD 10、RFC 821の付録Eでは、応答コードの一般理論が説明されています。このプロトコルは、その文書で説明されている形式に従います。簡単に言うと、応答は次の形式です。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-3.2-2"><![CDATA[
+           <number> <text>
+]]></artwork>
+        <t indent="0" pn="section-3.2-3">ここで、&lt;number&gt;は3桁の10進値であり、&lt;text&gt;は任意のテキスト文字列で、おそらく印字可能なテキスト文字（&lt;SP&gt;（10進数で32）から「~」（10進数で126）まで）のみを含みます。少なくとも1つの&lt;SP&gt;（10進数で32）文字が、数値とテキストを区切ります。テキストの後には&lt;CR&gt;/&lt;LF&gt;シーケンスが続きます。</t>
+        <t indent="0" pn="section-3.2-4">3桁のコードによって、レスポンスは完全に決まります。テキストは、人間が理解するための説明的なコメントとみなすべきです。ただし、すべての値を知らなくても、最初の桁を使用して、レスポンスの全体的な性質を判断できます。エンコーディングは次のとおりです。</t>
+        <dl newline="false" spacing="normal" indent="3" pn="section-3.2-5">
+          <dt pn="section-3.2-5.1">1</dt>
+          <dd pn="section-3.2-5.2">肯定的予備応答（Positive Preliminary）：リクエストは受け入れ可能ですが、追加のリクエストが行われるまで何の動作も行われません（このバージョンのプロトコルでは使用しません）</dd>
+          <dt pn="section-3.2-5.3">2</dt>
+          <dd pn="section-3.2-5.4">肯定的完了応答（Positive Completion）</dd>
+          <dt pn="section-3.2-5.5">3</dt>
+          <dd pn="section-3.2-5.6">肯定的中間応答（Positive Intermediate）：リクエストはここまでのところ受け入れ可能ですが、完全には転送されていません（このバージョンのプロトコルでは使用しません）</dd>
+          <dt pn="section-3.2-5.7">4</dt>
+          <dd pn="section-3.2-5.8">一時的否定応答（Transient Negative）：リクエストは今のところ受け入れられません。別の機会には異なる結果になる可能性があるので、再試行してもかまいません。</dd>
+          <dt pn="section-3.2-5.9">5</dt>
+          <dd pn="section-3.2-5.10">永続的否定応答（Permanent Negative）：リクエストは受け入れられません</dd>
+        </dl>
+        <t indent="0" pn="section-3.2-6">テキスト部分は省略可能であり（すなわち、空文字列でもよく）、メッセージの意味を人間が読める形式で説明します。</t>
+        <t indent="0" pn="section-3.2-7">サーバーの実装が異なればメッセージも異なりますが、次のものを推奨します。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-3.2-8"><![CDATA[
+           201 accepted: # # #
+           202 accepted, password is expiring: # # #
+           401 no response; retry
+           501 invalid format
+           502 access denied
+]]></artwork>
+        <t indent="0" pn="section-3.2-9">最初の2つのメッセージの「: # # #」は、LOGINおよびCONNECTリクエストに対する3つの結果コードを返す方法として推奨するものです。</t>
+      </section>
+      <section anchor="what-a-client-does-2" numbered="true" removeInRFC="false" toc="include" pn="section-3.3">
+        <name slugifiedName="name-what-a-client-does-2">クライアントが行うこと</name>
+        <t indent="0" pn="section-3.3-1">クライアントは、ローカルに設定されたアドレスとポートへのTCPコネクションを開きます。クライアントは、次のものを送信することによってリクエストを送信します。</t>
+        <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-3.3-2">
+          <li pn="section-3.3-2.1">文字「1」</li>
+          <li pn="section-3.3-2.2">1つ以上の&lt;SPACE&gt;または&lt;TAB&gt;文字</li>
+          <li pn="section-3.3-2.3">ASCII文字列としてのリクエストタイプ</li>
+          <li pn="section-3.3-2.4">AUTHの場合は、1つ以上の&lt;SPACE&gt;または&lt;TAB&gt;文字と認証スタイルを送信します</li>
+          <li pn="section-3.3-2.5">CONNECT、SLIPON、またはSLIPOFFの場合は、1つ以上の&lt;SPACE&gt;または&lt;TAB&gt;文字と、ドット付き10進表記のIPアドレスを送信します</li>
+          <li pn="section-3.3-2.6">CONNECTの場合は、1つ以上の&lt;SPACE&gt;または&lt;TAB&gt;文字と、10進数のポート番号を送信します</li>
+          <li pn="section-3.3-2.7">a &lt;CR&gt;/&lt;LF&gt;</li>
+          <li pn="section-3.3-2.8">ユーザー名（SLIPADDRの場合はホスト名）</li>
+          <li pn="section-3.3-2.9">a &lt;CR&gt;/&lt;LF&gt;</li>
+          <li pn="section-3.3-2.10">パスワード</li>
+          <li pn="section-3.3-2.11">a &lt;CR&gt;/&lt;LF&gt;</li>
+          <li pn="section-3.3-2.12">回線</li>
+          <li pn="section-3.3-2.13">a &lt;CR&gt;/&lt;LF&gt;</li>
+        </ul>
+        <t indent="0" pn="section-3.3-3">その後、コネクションから1行を読み取り、コネクションを閉じます。このエンコーディングでは、待機、再試行、およびリクエストとレスポンスの照合をTCPに任せることができます。</t>
+        <t indent="0" pn="section-3.3-4">レスポンス行を調べ、正しいと考える措置を取ります。</t>
+      </section>
+      <section anchor="what-the-server-does" numbered="true" removeInRFC="false" toc="include" pn="section-3.4">
+        <name slugifiedName="name-what-the-server-does">サーバーが行うこと</name>
+        <t indent="0" pn="section-3.4-1">サーバーは、ローカルに指定されたポートでリクエストを待ちます。リクエストが行われると、4行の入力を読み取ります。</t>
+        <t indent="0" pn="section-3.4-2">サーバーは最初の行を調べ、有効なバージョン番号とリクエストがあるかどうかを確認します。また、省略可能なパラメーターがあれば記録します。</t>
+        <t indent="0" pn="section-3.4-3">サーバーは、ユーザー名、パスワード、回線番号を、適切と考える他の情報とともに使用して、レスポンスを決定します。</t>
+        <t indent="0" pn="section-3.4-4">その後、サーバーは、&lt;CR&gt;/&lt;LF&gt;で終わるちょうど1行のレスポンスを送信し、コネクションを閉じます。</t>
+      </section>
+    </section>
+    <section anchor="pros-and-cons" numbered="true" removeInRFC="false" toc="include" pn="section-4.0">
+      <name slugifiedName="name-pros-and-cons">長所と短所</name>
+      <t indent="0" pn="section-4.0-1">UDP形式を使用する利点：</t>
+      <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-4.0-2">
+        <li pn="section-4.0-2.1">オーバーヘッドが低いこと</li>
+        <li pn="section-4.0-2.2">歴史的な標準と互換性があること</li>
+        <li pn="section-4.0-2.3">一部の既存の機器がサポートしていること</li>
+      </ul>
+      <t indent="0" pn="section-4.0-3">TCP形式を使用する利点：</t>
+      <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-4.0-4">
+        <li pn="section-4.0-4.1">実装がより容易であること（特に、UDPのサポートがないか貧弱なマシンの場合）</li>
+        <li pn="section-4.0-4.2">構文がより単純で、より整然としていること</li>
+        <li pn="section-4.0-4.3">エラーコードの範囲がより広くなる可能性があること、および、一時的な認証シーケンスとネゴシエートされた認証シーケンスをサポートすること</li>
+      </ul>
+    </section>
+    <section anchor="security-notes" numbered="true" removeInRFC="false" toc="include" pn="section-5.0">
+      <name slugifiedName="name-security-notes">セキュリティーに関する注記</name>
+      <t indent="0" pn="section-5.0-1">プロトコル自体の説明は終わりましたが、他にも言及する価値のある考慮事項がいくつかあります。</t>
+      <t indent="0" pn="section-5.0-2">第1に、このプロトコルは、単一のUDPパケットまたはTCPストリームのいずれかで、ユーザー名とパスワードを平文で運びます。そのため、攻撃者がそのデータを監視できる場合、攻撃者はユーザー名とパスワードのペアを取得できる可能性があります。実装は、この危険を最小限に抑えるために、いくつかの対策を講じることができます。</t>
+      <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-5.0-3">
+        <li pn="section-5.0-3.1">可能な場合は、ポイントツーポイントリンクを使用します。</li>
+        <li pn="section-5.0-3.2">伝送媒体を物理的に保護します。</li>
+        <li pn="section-5.0-3.3">
+          <t indent="0" pn="section-5.0-3.3.1">パケットが複数のネットワークセグメントを通過しなければならない場合は、安全なルーティングサブシステムを使用します。これは、次のことを意味します。</t>
+          <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-5.0-3.3.2">
+            <li pn="section-5.0-3.3.2.1">ルーターの設定を厳格に管理します。</li>
+            <li pn="section-5.0-3.3.2.2">ルーティングプロトコルを厳格に管理します。</li>
+            <li pn="section-5.0-3.3.2.3">ブリッジは、気付かれないうちにだまされてパケットを複製する可能性があるので、使用を避けます。</li>
+          </ul>
+        </li>
+      </ul>
+      <t indent="0" pn="section-5.0-4">第2に、このプロトコルは、ユーザー名とパスワードを探る新しい手段を与えてしまう可能性があります。したがって、実装は、サーバーに次のことを行わせるとよいかもしれません。</t>
+      <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-5.0-5">
+        <li pn="section-5.0-5.1">レスポンスの送信先を、管理されたクライアントの一覧に限定します。</li>
+        <li pn="section-5.0-5.2">リクエストに応答する頻度を抑制します。</li>
+        <li pn="section-5.0-5.3">すべての失敗を（場合によっては成功も）ログに記録します。</li>
+      </ul>
+      <t indent="0" pn="section-5.0-6">第3に、このプロトコルでは本質的に、クライアントが受理/拒否の決定をサーバーに肩代わりさせることができます。分かりやすい実装では、単にサーバー固有のログインメカニズムを使用して判断を行うでしょうが、実装をそのメカニズムに限定する理由はありません。サーバーは、次のことを行うことができます。</t>
+      <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-5.0-7">
+        <li pn="section-5.0-7.1">アカウントの別の一覧（たとえば、パスワードファイル）を使用します。</li>
+        <li pn="section-5.0-7.2">アカウントにアクセスするための別のメカニズム（たとえば、データベース、NIS）を使用します。</li>
+        <li pn="section-5.0-7.3">別のアルゴリズム（たとえば、SecureIDカード）を使用します。</li>
+        <li pn="section-5.0-7.4">リクエストを別のプロトコルに変換し、そのプロトコルを使用して判断を行います（たとえば、Kerberos）。</li>
+      </ul>
+      <t indent="0" pn="section-5.0-8">第4に、「ファンアウト」サーバー（次のセクションで説明します）を使用すると、次のことが可能になります。</t>
+      <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-5.0-9">
+        <li pn="section-5.0-9.1">攻撃を分析するための、使用状況の集中ログ記録</li>
+        <li pn="section-5.0-9.2">
+          <t indent="0" pn="section-5.0-9.2.1">集中ポリシー：</t>
+          <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-5.0-9.2.2">
+            <li pn="section-5.0-9.2.2.1">選択した特定のユーザーを遮断する能力</li>
+            <li pn="section-5.0-9.2.2.2">選択したユーザー名を遮断する能力（たとえば、「root」や「guest」を許可しません）</li>
+            <li pn="section-5.0-9.2.2.3">貧弱なパスワードを遮断する能力（たとえば、パスワードなしや弱いパスワード）</li>
+          </ul>
+        </li>
+      </ul>
+    </section>
+    <section anchor="case-study" numbered="true" removeInRFC="false" toc="include" pn="section-6.0">
+      <name slugifiedName="name-case-study">事例研究</name>
+      <t indent="0" pn="section-6.0-1">このセクションでは、ミネソタ大学の実装で使用されている基本的な手順を示します。2つの例を使用します。1つ目は基本的なターミナルログインです。2つ目はデータベースアクセスの検証です。</t>
+      <t indent="0" pn="section-6.0-2">ユーザー名は、次の3つの形式のいずれかです。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-6.0-3"><![CDATA[
+           First.M.Last-#@umn.edu
+           First.M.Last-#
+           user@host
+]]></artwork>
+      <t indent="0" pn="section-6.0-4">1番目の形式の名前は、2番目の形式に変換されます。</t>
+      <t indent="0" pn="section-6.0-5">2番目の形式の名前は、大学全体のディレクトリーシステムで検索されます。見つかった場合、関連付けられたメールアドレスは、3番目の形式が入力されたかのように扱われます。</t>
+      <t indent="0" pn="section-6.0-6">3番目の形式は、検証を行うことに管理者が同意したコンピューターの名前と、そのコンピューター上のアカウントの名前を指定します。</t>
+      <t indent="0" pn="section-6.0-7">私たちが使用しているシステムでは、多数のリクエスト元クライアント（通常はモデムプール）を使用できます。さらに、各クライアントは、複数の異なるユーザープールをサポートできます。たとえば、回線1～20は一般のアクセス用とし、回線21～25は有効なユーザーの集合が制限された800番の番号とすることができます。このシステムは、各モデムプールについてどの検証コンピューターが正当であるかを指定することによって、この区別をサポートします。</t>
+      <section anchor="terminal-login" numbered="true" removeInRFC="false" toc="include" pn="section-6.1">
+        <name slugifiedName="name-terminal-login">ターミナルログイン</name>
+        <t indent="0" pn="section-6.1-1">Ciscoターミナルサーバーでは、次のことを行います。</t>
+        <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-6.1-2">
+          <li pn="section-6.1-2.1">接続を受け入れます</li>
+          <li pn="section-6.1-2.2">ユーザー名とパスワードを要求します</li>
+          <li pn="section-6.1-2.3">リクエストをUDP TACACSパケットに詰め、中央のファンアウトに送信します</li>
+        </ul>
+        <t indent="0" pn="section-6.1-3">中央のファンアウト：</t>
+        <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-6.1-4">
+          <li pn="section-6.1-4.1">リクエストを受け付けます</li>
+          <li pn="section-6.1-4.2">リクエストが有効な形式でない場合は、「nope」を返します</li>
+          <li pn="section-6.1-4.3">リクエストをログに記録します</li>
+          <li pn="section-6.1-4.4">送信元IPアドレスが有効なクライアントの一覧にない場合は、status = "nope"とします</li>
+          <li pn="section-6.1-4.5">そうでなく、ユーザー名に無効な文字が含まれている場合は、status = "nope"とします</li>
+          <li pn="section-6.1-4.6">
+            <t indent="0" pn="section-6.1-4.6.1">それ以外の場合：</t>
+            <t indent="0" pn="section-6.1-4.6.2">ユーザー名がFirst.M.Last-#@umn.eduの形式の場合は、First.M.Last-#に変換します</t>
+            <t indent="0" pn="section-6.1-4.6.3">ユーザー名がFirst.M.Last-#の形式の場合は、次のことを行います</t>
+            <t indent="3" pn="section-6.1-4.6.4">ディレクトリーで名前を検索します</t>
+            <t indent="3" pn="section-6.1-4.6.5">名前が見つからない場合は、status = "nope"とします</t>
+            <t indent="3" pn="section-6.1-4.6.6">それ以外の場合は、メールアドレスをユーザー名として使用します</t>
+            <t indent="0" pn="section-6.1-4.6.7">ユーザーが特別な「遮断」リストに載っている場合は、status = "nope"とし、遮断されたアカウントへのアクセスが試みられたことを警告するメールを送信します</t>
+            <t indent="0" pn="section-6.1-4.6.8">ユーザー名をユーザー部分とホスト部分に分割します</t>
+            <t indent="0" pn="section-6.1-4.6.9">ホストが既知のサーバーの一覧にない場合は、status = "nope"とします</t>
+            <t indent="0" pn="section-6.1-4.6.10">そうでなく、このプールに対するこのタイプのリクエストを検証することがホストに許可されていない場合は、status = "nope"とします</t>
+            <t indent="0" pn="section-6.1-4.6.11">ここで、ユーザーの検証を求めるリクエストを組み立て、指定されたホストに送信します</t>
+            <t indent="0" pn="section-6.1-4.6.12">レスポンスがない場合は、status = "nope"とします</t>
+            <t indent="0" pn="section-6.1-4.6.13">それ以外の場合は、ステータスを返されたステータスに設定します</t>
+          </li>
+          <li pn="section-6.1-4.7">どのようなレスポンスを返そうとしているかをログに記録します</li>
+          <li pn="section-6.1-4.8">レスポンスを返します</li>
+        </ul>
+        <t indent="0" pn="section-6.1-5">検証ホスト：</t>
+        <t indent="0" pn="section-6.1-6">このマシンでは、中央のファンアウトの「機能を絞った」バージョンを実行できます。1つの例外を除き、特別な検証やログ記録を行う必要はありません。</t>
+        <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-6.1-7">
+          <li pn="section-6.1-7.1">リクエストを受け付けます</li>
+          <li pn="section-6.1-7.2">リクエストが有効な形式でない場合は、「nope」を返します</li>
+          <li pn="section-6.1-7.3">リクエストが中央のファンアウトからのものでない場合は、「nope」を返します</li>
+          <li pn="section-6.1-7.4">返すステータスを判断します</li>
+          <li pn="section-6.1-7.5">レスポンスを返します</li>
+        </ul>
+      </section>
+      <section anchor="database-access-verification" numbered="true" removeInRFC="false" toc="include" pn="section-6.2">
+        <name slugifiedName="name-database-access-verification">データベースアクセスの検証</name>
+        <t indent="0" pn="section-6.2-1">この例では、データベースには教員と職員のみがアクセスできるものと仮定します。</t>
+        <t indent="0" pn="section-6.2-2">メインフレーム：</t>
+        <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-6.2-3">
+          <li pn="section-6.2-3.1">ユーザーがメインフレーム上にいて、リクエストを行います</li>
+          <li pn="section-6.2-3.2">プログラムがユーザー名とパスワードを要求します</li>
+          <li pn="section-6.2-3.3">プログラムがリクエストをUDP TACACSパケットに詰め、中央のファンアウトに送信します</li>
+        </ul>
+        <t indent="0" pn="section-6.2-4">中央のファンアウト：</t>
+        <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-6.2-5">
+          <li pn="section-6.2-5.1">リクエストを受け付けます</li>
+          <li pn="section-6.2-5.2">リクエストが有効な形式でない場合は、「nope」を返します</li>
+          <li pn="section-6.2-5.3">リクエストをログに記録します</li>
+          <li pn="section-6.2-5.4">送信元IPアドレスが有効なクライアントの一覧にない場合は、status = "nope"とします</li>
+          <li pn="section-6.2-5.5">そうでなく、ユーザー名に無効な文字が含まれている場合は、status = "nope"とします</li>
+          <li pn="section-6.2-5.6">
+            <t indent="0" pn="section-6.2-5.6.1">それ以外の場合：</t>
+            <t indent="0" pn="section-6.2-5.6.2">ユーザー名がFirst.M.Last-#@umn.eduの形式の場合は、First.M.Last-#に変換します</t>
+            <t indent="0" pn="section-6.2-5.6.3">ユーザー名がFirst.M.Last-#の形式の場合は、次のことを行います</t>
+            <t indent="3" pn="section-6.2-5.6.4">ディレクトリーで名前を検索します</t>
+            <t indent="3" pn="section-6.2-5.6.5">名前が見つからない場合は、status = "nope"とします</t>
+            <t indent="3" pn="section-6.2-5.6.6">それ以外の場合は、メールアドレスをユーザー名として使用し、ディレクトリーから職員の身分を取得します</t>
+            <t indent="0" pn="section-6.2-5.6.7">ユーザーが特別な「遮断」リストに載っている場合は、status = "nope"とし、遮断されたアカウントへのアクセスが試みられたことを警告するメールを送信します</t>
+            <t indent="0" pn="section-6.2-5.6.8">ユーザー名をユーザー部分とホスト部分に分割します</t>
+            <t indent="0" pn="section-6.2-5.6.9">ホストが既知のサーバーの一覧にない場合は、status = "nope"とします</t>
+            <t indent="0" pn="section-6.2-5.6.10">そうでなく、このプールに対するこのタイプのリクエストを検証することがホストに許可されていない場合は、status = "nope"とします</t>
+            <t indent="0" pn="section-6.2-5.6.11">ここで、ユーザーの検証を求めるリクエストを組み立て、指定されたホストに送信します</t>
+            <t indent="0" pn="section-6.2-5.6.12">レスポンスがない場合、またはステータスが「nope」の場合は、status = "nope"とします</t>
+            <t indent="0" pn="section-6.2-5.6.13">そうでなく、ユーザーが最初にuser@host形式のメールアドレスを指定した場合は、ディレクトリーを検索し、職員の身分を取得します</t>
+            <t indent="0" pn="section-6.2-5.6.14">ステータスを職員の身分に設定します</t>
+          </li>
+          <li pn="section-6.2-5.7">どのようなレスポンスを返そうとしているかをログに記録します</li>
+          <li pn="section-6.2-5.8">レスポンスを返します</li>
+        </ul>
+        <t indent="0" pn="section-6.2-6">検証ホストに変更はないことに注意してください。</t>
+      </section>
+    </section>
+  </middle>
+  <back>
+    <references anchor="references" pn="section-unnumbered-2">
+      <name slugifiedName="name-references">参考文献</name>
+      <t indent="0" pn="section-unnumbered-2-1">Anderson, Brian; Ruth, Greg; Ditmars, Peter; Eisner, Sharon; Delsignore, John (1985) TAC Access Control System Protocols, Second Edition: August 16 1985. BBN Tech Memo CC-0045.</t>
+      <t indent="0" pn="section-unnumbered-2-2">Cisco Systems, Inc. (September 1992) Communications Server Configuration and Reference.  Menlo Park, California.</t>
+      <reference anchor="ref-rfc821" quoteTitle="true" derivedAnchor="RFC821">
+        <front>
+          <title>Simple Mail Transfer Protocol</title>
+          <author fullname="J. Postel" initials="J." surname="Postel"/>
+          <date year="1982" month="August"/>
+        </front>
+        <seriesInfo name="RFC" value="821"/>
+        <refcontent>STD 10, USC/Information Sciences Institute</refcontent>
+      </reference>
+      <reference anchor="ref-rfc1340" quoteTitle="true" derivedAnchor="RFC1340">
+        <front>
+          <title>Assigned Numbers</title>
+          <author fullname="J. Reynolds" initials="J." surname="Reynolds"/>
+          <author fullname="J. Postel" initials="J." surname="Postel"/>
+          <date year="1992" month="July"/>
+        </front>
+        <seriesInfo name="RFC" value="1340"/>
+        <refcontent>STD 2, USC/Information Sciences Institute</refcontent>
+      </reference>
+    </references>
+    <section anchor="security-considerations" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-3">
+      <name slugifiedName="name-security-considerations">セキュリティーに関する考慮事項</name>
+      <t indent="0" pn="section-unnumbered-3-1">セキュリティーの問題は、このメモの主題です。</t>
+    </section>
+    <section anchor="authors-address" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-4">
+      <name slugifiedName="name-authors-address">著者の連絡先</name>
+      <author fullname="Craig A. Finseth" initials="C." surname="Finseth">
+        <organization showOnFrontPage="true">Networking Services</organization>
+        <address>
+          <postal>
+            <street>Computer and Information Services</street>
+            <street>University of Minnesota</street>
+            <street>130 Lind Hall</street>
+            <street>207 Church St SE</street>
+            <city>Minneapolis</city>
+            <region>MN</region>
+            <code>55455-0134</code>
+          </postal>
+          <phone>+1 612 624 3375</phone>
+          <facsimile>+1 612 626 1002</facsimile>
+          <email>Craig.A.Finseth-1@umn.edu</email>
+          <email>fin@unet.umn.edu</email>
+        </address>
+      </author>
+    </section>
+  </back>
+</rfc>

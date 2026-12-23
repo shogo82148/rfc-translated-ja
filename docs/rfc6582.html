@@ -1,0 +1,1211 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="initial-scale=1.0">
+<title>RFC 6582: TCPの高速回復アルゴリズムに対するNewReno修正（日本語訳）</title>
+<link rel="stylesheet" href="xml2rfc-ja.css">
+</head>
+<body>
+<nav id="site-nav"><a href="index.html">RFC日本語訳の一覧</a></nav><div id="external-metadata"><dl id="external-updates">
+<dt>ステータス:</dt>
+<dd>PROPOSED STANDARD</dd>
+<dt>発行日:</dt>
+<dd><time datetime="2012-04">2012年4月</time></dd>
+<dt>廃止:</dt>
+<dd><span>RFC3782</span></dd>
+<dt>原文:</dt>
+<dd><a href="https://www.rfc-editor.org/rfc/rfc6582.html">RFC 6582</a></dd>
+<dt>その他の情報:</dt>
+<dd>
+<a href="https://datatracker.ietf.org/doc/rfc6582">Datatracker</a>|<a href="https://www.rfc-editor.org/info/rfc6582">Info page</a>
+</dd>
+</dl></div>
+<div class="row">
+<div lang="en" class="col">
+<span></span><h1 id="rfcnum-en">RFC 6582</h1>
+<h1 id="title-en">The NewReno Modification to TCP's Fast Recovery Algorithm</h1>
+</div>
+<div lang="ja" class="col">
+<span></span><h1 id="rfcnum-ja">RFC 6582</h1>
+<h1 id="title-ja">TCPの高速回復アルゴリズムに対するNewReno修正</h1>
+</div>
+</div>
+<div class="row">
+<div lang="en" class="col"><h2>Abstract</h2></div>
+<div lang="ja" class="col"><h2>概要</h2></div>
+</div>
+<section><div class="row">
+<div lang="en" class="col"><p id="section-abstract-1-en">RFC 5681 documents the following four intertwined TCP congestion
+control algorithms: slow start, congestion avoidance, fast
+retransmit, and fast recovery.  RFC 5681 explicitly allows certain
+modifications of these algorithms, including modifications that use
+the TCP Selective Acknowledgment (SACK) option (RFC 2883), and
+modifications that respond to "partial acknowledgments" (ACKs that
+cover new data, but not all the data outstanding when loss was
+detected) in the absence of SACK.  This document describes a specific
+algorithm for responding to partial acknowledgments, referred to as
+"NewReno".  This response to partial acknowledgments was first
+proposed by Janey Hoe.  This document obsoletes RFC 3782.</p></div>
+<div lang="ja" class="col"><p id="section-abstract-1-ja">RFC 5681は、互いに絡み合う次の4つのTCP輻輳制御アルゴリズムを文書化しています。スロースタート、輻輳回避、高速再送、高速回復です。RFC 5681は、これらのアルゴリズムに対する特定の修正を明示的に許可しています。これには、TCP選択的確認応答（Selective Acknowledgment; SACK）オプション（RFC 2883）を使用する修正や、SACKがない場合に「部分確認応答（partial acknowledgment）」（新しいデータをカバーするものの、損失が検出された時点で未確認だったデータのすべてはカバーしないACK）に応答する修正が含まれます。この文書は、部分確認応答に応答するための、「NewReno」と呼ばれる特定のアルゴリズムを説明します。部分確認応答に対するこの応答は、Janey Hoeによって最初に提案されました。この文書はRFC 3782を廃止します。</p></div>
+</div></section><section><span id="section-boilerplate.1"></span><span id="status-of-memo-en"></span><span id="status-of-memo-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-status-of-this-memo-en" lang="en">
+<span id="section-boilerplate.1-en"></span><a href="#name-status-of-this-memo-en" class="section-name selfRef">Status of This Memo</a>
+        </h2></div>
+<div lang="ja" class="col"><h2 id="name-status-of-this-memo-ja" lang="ja">
+<span id="section-boilerplate.1-ja"></span><a href="#name-status-of-this-memo-ja" class="section-name selfRef">このメモのステータス</a>
+        </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-boilerplate.1.1-en">This is an Internet Standards Track document.</p></div>
+<div lang="ja" class="col"><p id="section-boilerplate.1.1-ja">これはインターネット標準化過程（Internet Standards Track）の文書です。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-boilerplate.1.2-en">This document is a product of the Internet Engineering Task Force
+(IETF).  It represents the consensus of the IETF community.  It has
+received public review and has been approved for publication by the
+Internet Engineering Steering Group (IESG).  Further information on
+Internet Standards is available in Section 2 of RFC 5741.</p></div>
+<div lang="ja" class="col"><p id="section-boilerplate.1.2-ja">この文書は、インターネット技術タスクフォース（IETF）の成果物です。
+この文書は、IETFコミュニティーのコンセンサスを代表するものです。
+この文書は公開レビューを受けており、インターネット技術運営グループ（IESG）により発行が承認されています。
+インターネット標準に関する詳しい情報は、RFC 5741のセクション2に記載されています。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-boilerplate.1.3-en">Information about the current status of this document, any errata,
+and how to provide feedback on it may be obtained at
+<span><a href="http://www.rfc-editor.org/info/rfc6582" class="eref">http://www.rfc-editor.org/info/rfc6582</a>.</span></p></div>
+<div lang="ja" class="col"><p id="section-boilerplate.1.3-ja">この文書の現在の状態、正誤表、それに対するフィードバックの提供方法に関する情報は、
+<span><a href="http://www.rfc-editor.org/info/rfc6582" class="eref">http://www.rfc-editor.org/info/rfc6582</a>で入手できます。</span></p></div>
+</div></section><section><span id="section-boilerplate.2"></span><span id="copyright-en"></span><span id="copyright-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-copyright-notice-en" lang="en">
+<span id="section-boilerplate.2-en"></span><a href="#name-copyright-notice-en" class="section-name selfRef">Copyright Notice</a>
+        </h2></div>
+<div lang="ja" class="col"><h2 id="name-copyright-notice-ja" lang="ja">
+<span id="section-boilerplate.2-ja"></span><a href="#name-copyright-notice-ja" class="section-name selfRef">著作権表示</a>
+        </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-boilerplate.2-1-en">Copyright (c) 2012 IETF Trust and the persons identified as the
+document authors.  All rights reserved.</p></div>
+<div lang="ja" class="col"><p id="section-boilerplate.2-1-ja">Copyright (c) 2012 IETF Trust and the persons identified as the
+document authors.  All rights reserved.</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-boilerplate.2-2-en">This document is subject to BCP 78 and the IETF Trust's Legal
+Provisions Relating to IETF Documents
+(<span><a href="http://trustee.ietf.org/license-info" class="eref">http://trustee.ietf.org/license-info</a>) in effect on the date of
+publication of this document.  Please review these documents
+carefully, as they describe your rights and restrictions with respect
+to this document.  Code Components extracted from this document must
+include Simplified BSD License text as described in Section 4.e of
+the Trust Legal Provisions and are provided without warranty as
+described in the Simplified BSD License.</span></p></div>
+<div lang="ja" class="col"><p id="section-boilerplate.2-2-ja">この文書は、この文書の発行日に有効なBCP 78およびIETFトラストのIETF文書に関する法的規定（<span><a href="http://trustee.ietf.org/license-info" class="eref">http://trustee.ietf.org/license-info</a>）に従うものとします。これらの文書は、この文書に関するあなたの権利と制限を記述しているので、注意深く確認してください。この文書から抽出されたコードコンポーネントには、Trust Legal Provisionsのセクション4.eに記載されているように、Simplified BSD Licenseのテキストを含める必要があり、Simplified BSD Licenseに記載されているように保証なしで提供されます。</span></p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-boilerplate.2-3-en">This document may contain material from IETF Documents or IETF
+Contributions published or made publicly available before November
+10, 2008.  The person(s) controlling the copyright in some of this
+material may not have granted the IETF Trust the right to allow
+modifications of such material outside the IETF Standards Process.
+Without obtaining an adequate license from the person(s) controlling
+the copyright in such materials, this document may not be modified
+outside the IETF Standards Process, and derivative works of it may
+not be created outside the IETF Standards Process, except to format
+it for publication as an RFC or to translate it into languages other
+than English.</p></div>
+<div lang="ja" class="col"><p id="section-boilerplate.2-3-ja">この文書には、2008年11月10日より前に公開または一般利用可能となったIETF文書またはIETF Contributionsに由来する素材が含まれている場合があります。これらの素材の一部について著作権を管理する者は、そのような素材をIETF Standards Processの外で改変することを許可する権利をIETFトラストに付与していない可能性があります。そのような素材の著作権を管理する者から適切な許諾を得ない限り、英語以外の言語への翻訳、またはRFCとして公開するための整形を除き、IETF Standards Processの外でこの文書を改変したり、この文書の派生物を作成したりしてはなりません。</p></div>
+</div></section><section><span id="section-toc.1"></span><span id="toc-en"></span><span id="toc-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-table-of-contents-en" lang="en">
+<span id="section-toc.1-en"></span><a href="#name-table-of-contents-en" class="section-name selfRef">Table of Contents</a>
+        </h2></div>
+<div lang="ja" class="col"><h2 id="name-table-of-contents-ja" lang="ja">
+<span id="section-toc.1-ja"></span><a href="#name-table-of-contents-ja" class="section-name selfRef">目次</a>
+        </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><ul class="empty bare compact" style="padding-left: 1em" id="section-toc.1-1-en">
+<li id="section-toc.1-1.1-en">
+            <p id="section-toc.1-1.1.1-en"><a href="#section-1-en">1</a>.  <a href="#name-introduction-en">Introduction</a></p>
+</li>
+          <li id="section-toc.1-1.2-en">
+            <p id="section-toc.1-1.2.1-en"><a href="#section-2-en">2</a>.  <a href="#name-terminology-and-definitions-en">Terminology and Definitions</a></p>
+</li>
+          <li id="section-toc.1-1.3-en">
+            <p id="section-toc.1-1.3.1-en"><a href="#section-3-en">3</a>.  <a href="#name-the-fast-retransmit-and-fast-recovery-algorithms-in-newreno-en">The Fast Retransmit and Fast Recovery Algorithms in NewReno</a></p>
+<ul class="empty bare compact" style="padding-left: 1em">
+<li>
+                <p id="section-toc.1-1.3.1.1-en"><a href="#section-3.1-en">3.1</a>.  <a href="#name-protocol-overview-en">Protocol Overview</a></p>
+</li>
+              <li id="section-toc.1-1.3.2-en">
+                <p id="section-toc.1-1.3.2.1-en"><a href="#section-3.2-en">3.2</a>.  <a href="#name-specification-en">Specification</a></p>
+</li>
+            </ul>
+</li>
+          <li id="section-toc.1-1.4-en">
+            <p id="section-toc.1-1.4.1-en"><a href="#section-4-en">4</a>.  <a href="#name-handling-duplicate-acknowledgments-after-a-timeout-en">Handling Duplicate Acknowledgments after a Timeout</a></p>
+<ul class="empty bare compact" style="padding-left: 1em">
+<li>
+                <p id="section-toc.1-1.4.1.1-en"><a href="#section-4.1-en">4.1</a>.  <a href="#name-ack-heuristic-en">ACK Heuristic</a></p>
+</li>
+              <li id="section-toc.1-1.4.2-en">
+                <p id="section-toc.1-1.4.2.1-en"><a href="#section-4.2-en">4.2</a>.  <a href="#name-timestamp-heuristic-en">Timestamp Heuristic</a></p>
+</li>
+            </ul>
+</li>
+          <li id="section-toc.1-1.5-en">
+            <p id="section-toc.1-1.5.1-en"><a href="#section-5-en">5</a>.  <a href="#name-implementation-issues-for-the-data-receiver-en">Implementation Issues for the Data Receiver</a></p>
+</li>
+          <li id="section-toc.1-1.6-en">
+            <p id="section-toc.1-1.6.1-en"><a href="#section-6-en">6</a>.  <a href="#name-implementation-issues-for-the-data-sender-en">Implementation Issues for the Data Sender</a></p>
+</li>
+          <li id="section-toc.1-1.7-en">
+            <p id="section-toc.1-1.7.1-en"><a href="#section-7-en">7</a>.  <a href="#name-security-considerations-en">Security Considerations</a></p>
+</li>
+          <li id="section-toc.1-1.8-en">
+            <p id="section-toc.1-1.8.1-en"><a href="#section-8-en">8</a>.  <a href="#name-conclusions-en">Conclusions</a></p>
+</li>
+          <li id="section-toc.1-1.9-en">
+            <p id="section-toc.1-1.9.1-en"><a href="#section-9-en">9</a>.  <a href="#name-acknowledgments-en">Acknowledgments</a></p>
+</li>
+          <li id="section-toc.1-1.10-en">
+            <p id="section-toc.1-1.10.1-en"><a href="#section-10-en">10</a>.  <a href="#name-references-en">References</a></p>
+<ul class="empty bare compact" style="padding-left: 1em">
+<li>
+                <p id="section-toc.1-1.10.1.1-en"><a href="#section-10.1-en">10.1</a>.  <a href="#name-normative-references-en">Normative References</a></p>
+</li>
+              <li id="section-toc.1-1.10.2-en">
+                <p id="section-toc.1-1.10.2.1-en"><a href="#section-10.2-en">10.2</a>.  <a href="#name-informative-references-en">Informative References</a></p>
+</li>
+            </ul>
+</li>
+          <li id="section-toc.1-1.A-en">
+            <p id="section-toc.1-1.A.1-en"><a href="#section-appendix.a-en">Appendix A</a>.  <a href="#name-additional-information-en">Additional Information</a></p>
+</li>
+          <li id="section-toc.1-1.B-en">
+            <p id="section-toc.1-1.B.1-en"><a href="#section-appendix.b-en">Appendix B</a>.  <a href="#name-changes-relative-to-rfc-3782-en">Changes Relative to RFC 3782</a></p>
+</li>
+          <li id="section-toc.1-1.c-en">
+            <p id="section-toc.1-1.c.1-en"><a href="#name-authors-addresses-en">Authors' Addresses</a></p>
+</li>
+        </ul></div>
+<div lang="ja" class="col"><ul class="empty bare compact" style="padding-left: 1em" id="section-toc.1-1-ja">
+<li id="section-toc.1-1.1-ja">
+            <p id="section-toc.1-1.1.1-ja"><a href="#section-1-ja">1</a>.  <a href="#name-introduction-ja">はじめに</a></p>
+</li>
+          <li id="section-toc.1-1.2-ja">
+            <p id="section-toc.1-1.2.1-ja"><a href="#section-2-ja">2</a>.  <a href="#name-terminology-and-definitions-ja">用語と定義</a></p>
+</li>
+          <li id="section-toc.1-1.3-ja">
+            <p id="section-toc.1-1.3.1-ja"><a href="#section-3-ja">3</a>.  <a href="#name-the-fast-retransmit-and-fast-recovery-algorithms-in-newreno-ja">NewRenoにおける高速再送アルゴリズムと高速回復アルゴリズム</a></p>
+<ul class="empty bare compact" style="padding-left: 1em">
+<li>
+                <p id="section-toc.1-1.3.1.1-ja"><a href="#section-3.1-ja">3.1</a>.  <a href="#name-protocol-overview-ja">プロトコルの概要</a></p>
+</li>
+              <li id="section-toc.1-1.3.2-ja">
+                <p id="section-toc.1-1.3.2.1-ja"><a href="#section-3.2-ja">3.2</a>.  <a href="#name-specification-ja">仕様</a></p>
+</li>
+            </ul>
+</li>
+          <li id="section-toc.1-1.4-ja">
+            <p id="section-toc.1-1.4.1-ja"><a href="#section-4-ja">4</a>.  <a href="#name-handling-duplicate-acknowledgments-after-a-timeout-ja">タイムアウト後の重複確認応答の処理</a></p>
+<ul class="empty bare compact" style="padding-left: 1em">
+<li>
+                <p id="section-toc.1-1.4.1.1-ja"><a href="#section-4.1-ja">4.1</a>.  <a href="#name-ack-heuristic-ja">ACKヒューリスティック</a></p>
+</li>
+              <li id="section-toc.1-1.4.2-ja">
+                <p id="section-toc.1-1.4.2.1-ja"><a href="#section-4.2-ja">4.2</a>.  <a href="#name-timestamp-heuristic-ja">タイムスタンプヒューリスティック</a></p>
+</li>
+            </ul>
+</li>
+          <li id="section-toc.1-1.5-ja">
+            <p id="section-toc.1-1.5.1-ja"><a href="#section-5-ja">5</a>.  <a href="#name-implementation-issues-for-the-data-receiver-ja">データ受信者の実装上の問題</a></p>
+</li>
+          <li id="section-toc.1-1.6-ja">
+            <p id="section-toc.1-1.6.1-ja"><a href="#section-6-ja">6</a>.  <a href="#name-implementation-issues-for-the-data-sender-ja">データ送信者の実装上の問題</a></p>
+</li>
+          <li id="section-toc.1-1.7-ja">
+            <p id="section-toc.1-1.7.1-ja"><a href="#section-7-ja">7</a>.  <a href="#name-security-considerations-ja">セキュリティーに関する考慮事項</a></p>
+</li>
+          <li id="section-toc.1-1.8-ja">
+            <p id="section-toc.1-1.8.1-ja"><a href="#section-8-ja">8</a>.  <a href="#name-conclusions-ja">結論</a></p>
+</li>
+          <li id="section-toc.1-1.9-ja">
+            <p id="section-toc.1-1.9.1-ja"><a href="#section-9-ja">9</a>.  <a href="#name-acknowledgments-ja">謝辞</a></p>
+</li>
+          <li id="section-toc.1-1.10-ja">
+            <p id="section-toc.1-1.10.1-ja"><a href="#section-10-ja">10</a>.  <a href="#name-references-ja">参考文献</a></p>
+<ul class="empty bare compact" style="padding-left: 1em">
+<li>
+                <p id="section-toc.1-1.10.1.1-ja"><a href="#section-10.1-ja">10.1</a>.  <a href="#name-normative-references-ja">引用規格</a></p>
+</li>
+              <li id="section-toc.1-1.10.2-ja">
+                <p id="section-toc.1-1.10.2.1-ja"><a href="#section-10.2-ja">10.2</a>.  <a href="#name-informative-references-ja">参考文献</a></p>
+</li>
+            </ul>
+</li>
+          <li id="section-toc.1-1.A-ja">
+            <p id="section-toc.1-1.A.1-ja"><a href="#section-appendix.a-ja">付録A</a>.  <a href="#name-additional-information-ja">追加情報</a></p>
+</li>
+          <li id="section-toc.1-1.B-ja">
+            <p id="section-toc.1-1.B.1-ja"><a href="#section-appendix.b-ja">付録B</a>.  <a href="#name-changes-relative-to-rfc-3782-ja">RFC 3782からの変更</a></p>
+</li>
+          <li id="section-toc.1-1.c-ja">
+            <p id="section-toc.1-1.c.1-ja"><a href="#name-authors-addresses-ja">著者の連絡先</a></p>
+</li>
+        </ul></div>
+</div></section><section><span id="section-1"></span><span id="introduction-en"></span><span id="introduction-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-introduction-en" lang="en">
+<a id="section-1-en" href="#section-1-en" class="section-number selfRef">1.</a> <a href="#name-introduction-en" class="section-name selfRef">Introduction</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-introduction-ja" lang="ja">
+<a id="section-1-ja" href="#section-1-ja" class="section-number selfRef">1.</a> <a href="#name-introduction-ja" class="section-name selfRef">はじめに</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-1-1-en">For the typical implementation of the TCP fast recovery algorithm
+described in <span>[<a href="#RFC5681-en">RFC5681</a>]</span> (first implemented in the 1990 BSD Reno
+release, and referred to as the "Reno algorithm" in <span>[<a href="#FF96-en">FF96</a>]</span>), the TCP
+data sender only retransmits a packet after a retransmit timeout has
+occurred, or after three duplicate acknowledgments have arrived
+triggering the fast retransmit algorithm.  A single retransmit
+timeout might result in the retransmission of several data packets,
+but each invocation of the fast retransmit algorithm in RFC 5681
+leads to the retransmission of only a single data packet.</p></div>
+<div lang="ja" class="col"><p id="section-1-1-ja"><span>[<a href="#RFC5681-ja">RFC5681</a>]</span>で説明されているTCPの高速回復アルゴリズムの典型的な実装（1990年のBSD Renoリリースで最初に実装され、<span>[<a href="#FF96-ja">FF96</a>]</span>では「Renoアルゴリズム」と呼ばれているもの）では、TCPデータ送信者がパケットを再送するのは、再送タイムアウトが発生した後か、3つの重複確認応答が到着して高速再送アルゴリズムが起動された後だけです。1回の再送タイムアウトによって複数のデータパケットが再送されることがありますが、RFC 5681の高速再送アルゴリズムの各起動では、単一のデータパケットだけが再送されます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-1-2-en">Two problems arise with Reno TCP when multiple packet losses occur in
+a single window.  First, Reno will often take a timeout, as has been
+documented in <span>[<a href="#Hoe95-en">Hoe95</a>]</span>.  Second, even if a retransmission timeout is
+avoided, multiple fast retransmits and window reductions can occur,
+as documented in <span>[<a href="#F94-en">F94</a>]</span>.  When multiple packet losses occur, if the
+SACK option <span>[<a href="#RFC2883-en">RFC2883</a>]</span> is available, the TCP sender has the
+information to make intelligent decisions about which packets to
+retransmit and which packets not to retransmit during fast recovery.
+This document applies to TCP connections that are unable to use the
+TCP Selective Acknowledgment (SACK) option, either because the option
+is not locally supported or because the TCP peer did not indicate a
+willingness to use SACK.</p></div>
+<div lang="ja" class="col"><p id="section-1-2-ja">単一のウィンドウ内で複数のパケット損失が発生すると、Reno TCPでは2つの問題が生じます。第一に、<span>[<a href="#Hoe95-ja">Hoe95</a>]</span>で文書化されているように、Renoではしばしばタイムアウトが発生します。第二に、再送タイムアウトが回避された場合でも、<span>[<a href="#F94-ja">F94</a>]</span>で文書化されているように、複数回の高速再送とウィンドウの縮小が発生することがあります。複数のパケット損失が発生したとき、SACKオプション<span>[<a href="#RFC2883-ja">RFC2883</a>]</span>が利用可能であれば、TCP送信者は、高速回復中にどのパケットを再送し、どのパケットを再送しないかについて賢明な決定を下すための情報を持っています。この文書は、TCP選択的確認応答（SACK）オプションを使用できないTCPコネクションに適用されます。使用できない理由は、このオプションがローカルでサポートされていないためか、TCPピアがSACKを使用する意思を示さなかったためです。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-1-3-en">In the absence of SACK, there is little information available to the
+TCP sender in making retransmission decisions during fast recovery.
+From the three duplicate acknowledgments, the sender infers a packet
+loss, and retransmits the indicated packet.  After this, the data
+sender could receive additional duplicate acknowledgments, as the
+data receiver acknowledges additional data packets that were already
+in flight when the sender entered fast retransmit.</p></div>
+<div lang="ja" class="col"><p id="section-1-3-ja">SACKがない場合、高速回復中に再送の決定を下す際にTCP送信者が利用できる情報はほとんどありません。3つの重複確認応答から、送信者はパケット損失を推測し、示されたパケットを再送します。この後、データ送信者は追加の重複確認応答を受信することがあります。送信者が高速再送に入ったときにすでに転送中だった追加のデータパケットに対して、データ受信者が確認応答するためです。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-1-4-en">In the case of multiple packets dropped from a single window of data,
+the first new information available to the sender comes when the
+sender receives an acknowledgment for the retransmitted packet (that
+is, the packet retransmitted when fast retransmit was first entered).
+If there is a single packet drop and no reordering, then the
+acknowledgment for this packet will acknowledge all of the packets
+transmitted before fast retransmit was entered.  However, if there
+are multiple packet drops, then the acknowledgment for the
+retransmitted packet will acknowledge some but not all of the packets
+transmitted before the fast retransmit.  We call this acknowledgment
+a partial acknowledgment.</p></div>
+<div lang="ja" class="col"><p id="section-1-4-ja">単一のデータウィンドウから複数のパケットが廃棄された場合、送信者が利用できる最初の新しい情報は、再送されたパケット（つまり、最初に高速再送に入ったときに再送されたパケット）に対する確認応答を送信者が受信したときに得られます。廃棄されたパケットが1つだけで、順序の入れ替わりがなければ、このパケットに対する確認応答は、高速再送に入る前に送信されたすべてのパケットに確認応答します。しかし、複数のパケットが廃棄された場合、再送されたパケットに対する確認応答は、高速再送の前に送信されたパケットの一部に確認応答しますが、すべてには確認応答しません。この確認応答を部分確認応答と呼びます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-1-5-en">Along with several other suggestions, <span>[<a href="#Hoe95-en">Hoe95</a>]</span> suggested that during
+fast recovery the TCP data sender respond to a partial acknowledgment
+by inferring that the next in-sequence packet has been lost and
+retransmitting that packet.  This document describes a modification
+to the fast recovery algorithm in RFC 5681 that incorporates a
+response to partial acknowledgments received during fast recovery.
+We call this modified fast recovery algorithm NewReno, because it is
+a slight but significant variation of the behavior that has been
+historically referred to as Reno.  This document does not discuss the
+other suggestions in <span>[<a href="#Hoe95-en">Hoe95</a>]</span> and <span>[<a href="#Hoe96-en">Hoe96</a>]</span>, such as a change to the
+ssthresh parameter during slow start, or the proposal to send a new
+packet for every two duplicate acknowledgments during fast recovery.
+The version of NewReno in this document also draws on other
+discussions of NewReno in the literature <span>[<a href="#LM97-en">LM97</a>]</span> <span>[<a href="#Hen98-en">Hen98</a>]</span>.</p></div>
+<div lang="ja" class="col"><p id="section-1-5-ja"><span>[<a href="#Hoe95-ja">Hoe95</a>]</span>は、他のいくつかの提案とともに、高速回復中にTCPデータ送信者が、部分確認応答に対して、シーケンス順で次のパケットが失われたと推測し、そのパケットを再送することで応答することを提案しました。この文書は、高速回復中に受信した部分確認応答に対する応答を組み込んだ、RFC 5681の高速回復アルゴリズムに対する修正を説明します。この修正された高速回復アルゴリズムをNewRenoと呼びます。これは、歴史的にRenoと呼ばれてきた振る舞いの、わずかながら重要な変形であるためです。この文書では、スロースタート中のssthreshパラメーターの変更や、高速回復中に2つの重複確認応答ごとに1つの新しいパケットを送信するという提案など、<span>[<a href="#Hoe95-ja">Hoe95</a>]</span>および<span>[<a href="#Hoe96-ja">Hoe96</a>]</span>の他の提案については論じません。この文書のNewRenoのバージョンは、文献におけるNewRenoの他の議論<span>[<a href="#LM97-ja">LM97</a>]</span> <span>[<a href="#Hen98-ja">Hen98</a>]</span>も参考にしています。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-1-6-en">We do not claim that the NewReno version of fast recovery described
+here is an optimal modification of fast recovery for responding to
+partial acknowledgments, for TCP connections that are unable to use
+SACK.  Based on our experiences with the NewReno modification in the
+network simulator known as ns-2 <span>[<a href="#NS-en">NS</a>]</span> and with numerous
+implementations of NewReno, we believe that this modification
+improves the performance of the fast retransmit and fast recovery
+algorithms in a wide variety of scenarios.  Previous versions of this
+RFC <span>[<a href="#RFC2582-en">RFC2582</a>]</span> <span>[<a href="#RFC3782-en">RFC3782</a>]</span> provide simulation-based evidence of the
+possible performance gains.</p></div>
+<div lang="ja" class="col"><p id="section-1-6-ja">ここで説明する高速回復のNewRenoバージョンが、SACKを使用できないTCPコネクションについて、部分確認応答に応答するための高速回復の最適な修正であるとは主張しません。ns-2 <span>[<a href="#NS-ja">NS</a>]</span>として知られるネットワークシミュレーターでのNewReno修正と、NewRenoの多数の実装に関する経験に基づき、この修正は、さまざまなシナリオで高速再送アルゴリズムと高速回復アルゴリズムの性能を向上させると考えています。このRFCの以前のバージョン<span>[<a href="#RFC2582-ja">RFC2582</a>]</span> <span>[<a href="#RFC3782-ja">RFC3782</a>]</span>は、考えられる性能向上について、シミュレーションに基づく証拠を提供しています。</p></div>
+</div></section><section><span id="section-2"></span><span id="terminology-and-definitions-en"></span><span id="terminology-and-definitions-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-terminology-and-definitions-en" lang="en">
+<a id="section-2-en" href="#section-2-en" class="section-number selfRef">2.</a> <a href="#name-terminology-and-definitions-en" class="section-name selfRef">Terminology and Definitions</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-terminology-and-definitions-ja" lang="ja">
+<a id="section-2-ja" href="#section-2-ja" class="section-number selfRef">2.</a> <a href="#name-terminology-and-definitions-ja" class="section-name selfRef">用語と定義</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-2-1-en">This document assumes that the reader is familiar with the terms
+SENDER MAXIMUM SEGMENT SIZE (SMSS), CONGESTION WINDOW (cwnd), and
+FLIGHT SIZE (FlightSize) defined in <span>[<a href="#RFC5681-en">RFC5681</a>]</span>.</p></div>
+<div lang="ja" class="col"><p id="section-2-1-ja">この文書は、<span>[<a href="#RFC5681-ja">RFC5681</a>]</span>で定義されている、SENDER MAXIMUM SEGMENT SIZE（SMSS）、CONGESTION WINDOW（cwnd）、FLIGHT SIZE（FlightSize）という用語に読者が精通していることを前提としています。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-2-2-en">This document defines an additional sender-side state variable called
+"recover":</p></div>
+<div lang="ja" class="col"><p id="section-2-2-ja">この文書は、「recover」と呼ばれる、送信者側の追加の状態変数を定義します。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><dl class="newline" id="section-2-3-en">
+<dt id="section-2-3.1-en">recover:</dt>
+        <dd style="margin-left: 1.5em" id="section-2-3.2-en">When in fast recovery, this variable records the send sequence
+number that must be acknowledged before the fast recovery
+procedure is declared to be over.</dd>
+      </dl></div>
+<div lang="ja" class="col"><dl class="newline" id="section-2-3-ja">
+<dt id="section-2-3.1-ja">recover：</dt>
+        <dd style="margin-left: 1.5em" id="section-2-3.2-ja">高速回復中に、高速回復手順が終了したと宣言されるまでに確認応答されなければならない送信シーケンス番号を記録する変数です。</dd>
+      </dl></div>
+</div></section><section><span id="section-3"></span><span id="the-fast-retransmit-and-fast-recovery-algorithms-in-newreno-en"></span><span id="the-fast-retransmit-and-fast-recovery-algorithms-in-newreno-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-the-fast-retransmit-and-fast-recovery-algorithms-in-newreno-en" lang="en">
+<a id="section-3-en" href="#section-3-en" class="section-number selfRef">3.</a> <a href="#name-the-fast-retransmit-and-fast-recovery-algorithms-in-newreno-en" class="section-name selfRef">The Fast Retransmit and Fast Recovery Algorithms in NewReno</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-the-fast-retransmit-and-fast-recovery-algorithms-in-newreno-ja" lang="ja">
+<a id="section-3-ja" href="#section-3-ja" class="section-number selfRef">3.</a> <a href="#name-the-fast-retransmit-and-fast-recovery-algorithms-in-newreno-ja" class="section-name selfRef">NewRenoにおける高速再送アルゴリズムと高速回復アルゴリズム</a>
+      </h2></div>
+</div>
+<section><span id="section-3.1"></span><span id="protocol-overview-en"></span><span id="protocol-overview-ja"></span><div class="row">
+<div lang="en" class="col"><h3 id="name-protocol-overview-en" lang="en">
+<a id="section-3.1-en" href="#section-3.1-en" class="section-number selfRef">3.1.</a> <a href="#name-protocol-overview-en" class="section-name selfRef">Protocol Overview</a>
+        </h3></div>
+<div lang="ja" class="col"><h3 id="name-protocol-overview-ja" lang="ja">
+<a id="section-3.1-ja" href="#section-3.1-ja" class="section-number selfRef">3.1.</a> <a href="#name-protocol-overview-ja" class="section-name selfRef">プロトコルの概要</a>
+        </h3></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3.1-1-en">The basic idea of these extensions to the fast retransmit and fast
+recovery algorithms described in <span><a href="https://www.rfc-editor.org/rfc/rfc5681#section-3.2">Section 3.2</a> of [<a href="#RFC5681-en">RFC5681</a>]</span> is as
+follows.  The TCP sender can infer, from the arrival of duplicate
+acknowledgments, whether multiple losses in the same window of data
+have most likely occurred, and avoid taking a retransmit timeout or
+making multiple congestion window reductions due to such an event.</p></div>
+<div lang="ja" class="col"><p id="section-3.1-1-ja"><span>[<a href="#RFC5681-ja">RFC5681</a>]の<a href="https://www.rfc-editor.org/rfc/rfc5681#section-3.2">セクション3.2</a></span>で説明されている高速再送アルゴリズムと高速回復アルゴリズムに対するこれらの拡張の基本的な考え方は、次のとおりです。TCP送信者は、重複確認応答の到着から、同じデータウィンドウ内で複数の損失が発生した可能性が高いかどうかを推測し、そのような事象によって再送タイムアウトが発生したり、輻輳ウィンドウの縮小が複数回行われたりすることを回避できます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3.1-2-en">The NewReno modification applies to the fast recovery procedure that
+begins when three duplicate ACKs are received and ends when either a
+retransmission timeout occurs or an ACK arrives that acknowledges all
+of the data up to and including the data that was outstanding when
+the fast recovery procedure began.</p></div>
+<div lang="ja" class="col"><p id="section-3.1-2-ja">NewReno修正は、高速回復手順に適用されます。この手順は、3つの重複ACKを受信したときに始まり、再送タイムアウトが発生したとき、または、高速回復手順の開始時に未確認だったデータまでの（そのデータを含む）すべてのデータに確認応答するACKが到着したときに終わります。</p></div>
+</div></section><section><span id="section-3.2"></span><span id="specification-en"></span><span id="specification-ja"></span><div class="row">
+<div lang="en" class="col"><h3 id="name-specification-en" lang="en">
+<a id="section-3.2-en" href="#section-3.2-en" class="section-number selfRef">3.2.</a> <a href="#name-specification-en" class="section-name selfRef">Specification</a>
+        </h3></div>
+<div lang="ja" class="col"><h3 id="name-specification-ja" lang="ja">
+<a id="section-3.2-ja" href="#section-3.2-ja" class="section-number selfRef">3.2.</a> <a href="#name-specification-ja" class="section-name selfRef">仕様</a>
+        </h3></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3.2-1-en">The procedures specified in <span><a href="https://www.rfc-editor.org/rfc/rfc5681#section-3.2">Section 3.2</a> of [<a href="#RFC5681-en">RFC5681</a>]</span> are followed,
+with the modifications listed below.  Note that this specification
+avoids the use of the key words defined in RFC 2119 <span>[<a href="#RFC2119-en">RFC2119</a>]</span>, since
+it mainly provides sender-side implementation guidance for
+performance improvement, and does not affect interoperability.</p></div>
+<div lang="ja" class="col"><p id="section-3.2-1-ja"><span>[<a href="#RFC5681-ja">RFC5681</a>]の<a href="https://www.rfc-editor.org/rfc/rfc5681#section-3.2">セクション3.2</a></span>で規定されている手順に、以下に挙げる修正を加えて従います。この仕様は、主に性能向上のための送信者側の実装ガイダンスを提供するものであり、相互運用性には影響しないため、RFC 2119 <span>[<a href="#RFC2119-ja">RFC2119</a>]</span>で定義されているキーワードの使用を避けていることに注意してください。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><ol style="padding-left: 2em" id="section-3.2-2-en">
+<li style='list-style-type: "1) "' id="section-3.2-2.1-en">Initialization of TCP protocol control block:
+When the TCP protocol control block is initialized, recover is
+set to the initial send sequence number.</li>
+          <li style='list-style-type: "2) "' id="section-3.2-2.2-en">Three duplicate ACKs:
+When the third duplicate ACK is received, the TCP sender first
+checks the value of recover to see if the Cumulative
+Acknowledgment field covers more than recover.  If so, the value
+of recover is incremented to the value of the highest sequence
+number transmitted by the TCP so far.  The TCP then enters fast
+retransmit (step 2 of <span><a href="https://www.rfc-editor.org/rfc/rfc5681#section-3.2">Section 3.2</a> of [<a href="#RFC5681-en">RFC5681</a>]</span>).  If not, the TCP
+does not enter fast retransmit and does not reset ssthresh.</li>
+          <li style='list-style-type: "3) "' id="section-3.2-2.3-en">
+            <p id="section-3.2-2.3.1-en">Response to newly acknowledged data:
+Step 6 of <span>[<a href="#RFC5681-en">RFC5681</a>]</span> specifies the response to the next ACK that
+acknowledges previously unacknowledged data.  When an ACK arrives
+that acknowledges new data, this ACK could be the acknowledgment
+elicited by the initial retransmission from fast retransmit, or
+elicited by a later retransmission.  There are two cases:</p>
+<p id="section-3.2-2.3.2-en">Full acknowledgments:
+If this ACK acknowledges all of the data up to and including
+recover, then the ACK acknowledges all the intermediate segments
+sent between the original transmission of the lost segment and
+the receipt of the third duplicate ACK.  Set cwnd to either (1)
+min (ssthresh, max(FlightSize, SMSS) + SMSS) or (2) ssthresh,
+where ssthresh is the value set when fast retransmit was entered,
+and where FlightSize in (1) is the amount of data presently
+outstanding.  This is termed "deflating" the window.  If the
+second option is selected, the implementation is encouraged to
+take measures to avoid a possible burst of data, in case the
+amount of data outstanding in the network is much less than the
+new congestion window allows.  A simple mechanism is to limit the
+number of data packets that can be sent in response to a single
+acknowledgment.  Exit the fast recovery procedure.</p>
+<p id="section-3.2-2.3.3-en">Partial acknowledgments:
+If this ACK does *not* acknowledge all of the data up to and
+including recover, then this is a partial ACK.  In this case,
+retransmit the first unacknowledged segment.  Deflate the
+congestion window by the amount of new data acknowledged by the
+Cumulative Acknowledgment field.  If the partial ACK acknowledges
+at least one SMSS of new data, then add back SMSS bytes to the
+congestion window.  This artificially inflates the congestion
+window in order to reflect the additional segment that has left
+the network.  Send a new segment if permitted by the new value of
+cwnd.  This "partial window deflation" attempts to ensure that,
+when fast recovery eventually ends, approximately ssthresh amount
+of data will be outstanding in the network.  Do not exit the fast
+recovery procedure (i.e., if any duplicate ACKs subsequently
+arrive, execute step 4 of <span><a href="https://www.rfc-editor.org/rfc/rfc5681#section-3.2">Section 3.2</a> of [<a href="#RFC5681-en">RFC5681</a>]</span>).</p>
+<p id="section-3.2-2.3.4-en">For the first partial ACK that arrives during fast recovery, also
+reset the retransmit timer.  Timer management is discussed in
+more detail in <a href="#section-4-en">Section 4</a>.</p>
+</li>
+          <li style='list-style-type: "4) "' id="section-3.2-2.4-en">Retransmit timeouts:
+After a retransmit timeout, record the highest sequence number
+transmitted in the variable recover, and exit the fast recovery
+procedure if applicable.</li>
+        </ol></div>
+<div lang="ja" class="col"><ol style="padding-left: 2em" id="section-3.2-2-ja">
+<li style='list-style-type: "1) "' id="section-3.2-2.1-ja">TCPプロトコル制御ブロックの初期化：TCPプロトコル制御ブロックが初期化されるとき、recoverは初期送信シーケンス番号に設定されます。</li>
+          <li style='list-style-type: "2) "' id="section-3.2-2.2-ja">3つの重複ACK：3番目の重複ACKを受信したとき、TCP送信者はまずrecoverの値を調べ、Cumulative Acknowledgmentフィールドがrecoverを超える範囲をカバーしているかどうかを確認します。カバーしている場合、recoverの値は、これまでにそのTCPが送信した最大のシーケンス番号の値まで増やされます。その後、TCPは高速再送に入ります（<span>[<a href="#RFC5681-ja">RFC5681</a>]の<a href="https://www.rfc-editor.org/rfc/rfc5681#section-3.2">セクション3.2</a></span>の手順2）。カバーしていない場合、TCPは高速再送に入らず、ssthreshをリセットしません。</li>
+          <li style='list-style-type: "3) "' id="section-3.2-2.3-ja">
+            <p id="section-3.2-2.3.1-ja">新たに確認応答されたデータへの応答：<span>[<a href="#RFC5681-ja">RFC5681</a>]</span>の手順6は、それまで確認応答されていなかったデータに確認応答する、次のACKへの応答を規定しています。新しいデータに確認応答するACKが到着した場合、このACKは、高速再送による最初の再送によって引き出された確認応答であることも、その後の再送によって引き出された確認応答であることもあります。次の2つのケースがあります。</p>
+<p id="section-3.2-2.3.2-ja">完全確認応答（Full acknowledgment）：このACKがrecoverまでの（recoverを含む）すべてのデータに確認応答する場合、このACKは、失われたセグメントの最初の送信から3番目の重複ACKの受信までの間に送信された、すべての中間セグメントに確認応答します。cwndを、（1）min (ssthresh, max(FlightSize, SMSS) + SMSS)または（2）ssthreshのいずれかに設定します。ここで、ssthreshは高速再送に入ったときに設定された値であり、（1）のFlightSizeは現在未確認のデータ量です。これは、ウィンドウを「収縮させる（deflating）」と呼ばれます。2番目の選択肢を選んだ場合、ネットワーク内で未確認のデータ量が新しい輻輳ウィンドウで許可される量よりはるかに少ないときに備えて、実装は、起こりうるデータのバーストを避けるための対策を講じることが推奨されます。単純なメカニズムは、単一の確認応答に応答して送信できるデータパケットの数を制限することです。高速回復手順を終了します。</p>
+<p id="section-3.2-2.3.3-ja">部分確認応答（Partial acknowledgment）：このACKがrecoverまでの（recoverを含む）すべてのデータに確認応答*しない*場合、これは部分ACKです。この場合、最初の未確認のセグメントを再送します。Cumulative Acknowledgmentフィールドによって確認応答された新しいデータの量だけ、輻輳ウィンドウを収縮させます。部分ACKが少なくとも1 SMSSの新しいデータに確認応答する場合は、輻輳ウィンドウにSMSSバイトを加え戻します。これは、ネットワークから出ていった追加のセグメントを反映するために、輻輳ウィンドウを人為的に膨張させるものです。cwndの新しい値で許可される場合は、新しいセグメントを送信します。この「部分的なウィンドウの収縮（partial window deflation）」は、高速回復が最終的に終了したときに、おおよそssthreshの量のデータがネットワーク内で未確認となることを確実にしようとするものです。高速回復手順は終了しません（つまり、その後に重複ACKが到着した場合は、<span>[<a href="#RFC5681-ja">RFC5681</a>]の<a href="https://www.rfc-editor.org/rfc/rfc5681#section-3.2">セクション3.2</a></span>の手順4を実行します）。</p>
+<p id="section-3.2-2.3.4-ja">高速回復中に到着した最初の部分ACKについては、再送タイマーもリセットします。タイマー管理については、<a href="#section-4-ja">セクション4</a>でより詳しく論じます。</p>
+</li>
+          <li style='list-style-type: "4) "' id="section-3.2-2.4-ja">再送タイムアウト：再送タイムアウトの後、送信した最大のシーケンス番号を変数recoverに記録し、該当する場合は高速回復手順を終了します。</li>
+        </ol></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3.2-3-en">Step 2 above specifies a check that the Cumulative Acknowledgment
+field covers more than recover.  Because the acknowledgment field
+contains the sequence number that the sender next expects to receive,
+the acknowledgment "ack_number" covers more than recover when</p></div>
+<div lang="ja" class="col"><p id="section-3.2-3-ja">上記の手順2は、Cumulative Acknowledgmentフィールドがrecoverを超える範囲をカバーしているかどうかの確認を規定しています。確認応答フィールドには、送信者が次に受信することを期待するシーケンス番号が入るため、確認応答「ack_number」がrecoverを超える範囲をカバーするのは、次の場合です。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><div lang="" id="section-3.2-4-en"><pre tabindex="0" role="region" aria-label="Figure">
+ack_number - 1 &gt; recover;
+</pre></div></div>
+<div lang="ja" class="col"><div lang="" id="section-3.2-4-ja"><pre tabindex="0" role="region" aria-label="図">
+ack_number - 1 &gt; recover;
+</pre></div></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3.2-5-en">i.e., at least one byte more of data is acknowledged beyond the
+highest byte that was outstanding when fast retransmit was last
+entered.</p></div>
+<div lang="ja" class="col"><p id="section-3.2-5-ja">つまり、最後に高速再送に入ったときに未確認だった最大のバイトを超えて、少なくとも1バイト多くのデータが確認応答された場合です。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3.2-6-en">Note that in step 3 above, the congestion window is deflated after a
+partial acknowledgment is received.  The congestion window was likely
+to have been inflated considerably when the partial acknowledgment
+was received.  In addition, depending on the original pattern of
+packet losses, the partial acknowledgment might acknowledge nearly a
+window of data.  In this case, if the congestion window was not
+deflated, the data sender might be able to send nearly a window of
+data back-to-back.</p></div>
+<div lang="ja" class="col"><p id="section-3.2-6-ja">上記の手順3では、部分確認応答を受信した後に輻輳ウィンドウが収縮されることに注意してください。部分確認応答を受信した時点で、輻輳ウィンドウはかなり膨張していた可能性が高いです。さらに、パケット損失の元のパターンによっては、部分確認応答がほぼ1ウィンドウ分のデータに確認応答することがあります。この場合、輻輳ウィンドウが収縮されなければ、データ送信者は、ほぼ1ウィンドウ分のデータを立て続けに送信できてしまう可能性があります。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3.2-7-en">This document does not specify the sender's response to duplicate
+ACKs when the fast retransmit/fast recovery algorithm is not invoked.
+This is addressed in other documents, such as those describing the
+Limited Transmit procedure <span>[<a href="#RFC3042-en">RFC3042</a>]</span>.  This document also does not
+address issues of adjusting the duplicate acknowledgment threshold,
+but assumes the threshold specified in the IETF standards; the
+current standard is <span>[<a href="#RFC5681-en">RFC5681</a>]</span>, which specifies a threshold of three
+duplicate acknowledgments.</p></div>
+<div lang="ja" class="col"><p id="section-3.2-7-ja">この文書は、高速再送／高速回復アルゴリズムが起動されていないときの、重複ACKに対する送信者の応答を規定しません。これは、Limited Transmit手順<span>[<a href="#RFC3042-ja">RFC3042</a>]</span>を説明する文書など、他の文書で扱われています。また、この文書は、重複確認応答のしきい値の調整に関する問題は扱わず、IETF標準で規定されているしきい値を前提としています。現在の標準は<span>[<a href="#RFC5681-ja">RFC5681</a>]</span>であり、3つの重複確認応答というしきい値を規定しています。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3.2-8-en">As a final note, we would observe that in the absence of the SACK
+option, the data sender is working from limited information.  When
+the issue of recovery from multiple dropped packets from a single
+window of data is of particular importance, the best alternative
+would be to use the SACK option.</p></div>
+<div lang="ja" class="col"><p id="section-3.2-8-ja">最後の注記として、SACKオプションがない場合、データ送信者は限られた情報に基づいて動作していることを述べておきます。単一のデータウィンドウからの複数の廃棄パケットからの回復の問題が特に重要である場合、最良の代替手段は、SACKオプションを使用することでしょう。</p></div>
+</div></section></section><section><span id="section-4"></span><span id="handling-duplicate-acknowledgments-after-a-timeout-en"></span><span id="handling-duplicate-acknowledgments-after-a-timeout-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-handling-duplicate-acknowledgments-after-a-timeout-en" lang="en">
+<a id="section-4-en" href="#section-4-en" class="section-number selfRef">4.</a> <a href="#name-handling-duplicate-acknowledgments-after-a-timeout-en" class="section-name selfRef">Handling Duplicate Acknowledgments after a Timeout</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-handling-duplicate-acknowledgments-after-a-timeout-ja" lang="ja">
+<a id="section-4-ja" href="#section-4-ja" class="section-number selfRef">4.</a> <a href="#name-handling-duplicate-acknowledgments-after-a-timeout-ja" class="section-name selfRef">タイムアウト後の重複確認応答の処理</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4-1-en">After each retransmit timeout, the highest sequence number
+transmitted so far is recorded in the variable recover.  If, after a
+retransmit timeout, the TCP data sender retransmits three consecutive
+packets that have already been received by the data receiver, then
+the TCP data sender will receive three duplicate acknowledgments that
+do not cover more than recover.  In this case, the duplicate
+acknowledgments are not an indication of a new instance of
+congestion.  They are simply an indication that the sender has
+unnecessarily retransmitted at least three packets.</p></div>
+<div lang="ja" class="col"><p id="section-4-1-ja">各再送タイムアウトの後、これまでに送信された最大のシーケンス番号が変数recoverに記録されます。再送タイムアウトの後、データ受信者がすでに受信していた3つの連続するパケットをTCPデータ送信者が再送した場合、TCPデータ送信者は、recoverを超える範囲をカバーしない3つの重複確認応答を受信することになります。この場合、重複確認応答は、輻輳が新たに発生したことを示すものではありません。単に、送信者が少なくとも3つのパケットを不必要に再送したことを示すものです。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4-2-en">However, when a retransmitted packet is itself dropped, the sender
+can also receive three duplicate acknowledgments that do not cover
+more than recover.  In this case, the sender would have been better
+off if it had initiated fast retransmit.  For a TCP sender that
+implements the algorithm specified in <a href="#section-3.2-en">Section 3.2</a> of this document,
+the sender does not infer a packet drop from duplicate
+acknowledgments in this scenario.  As always, the retransmit timer is
+the backup mechanism for inferring packet loss in this case.</p></div>
+<div lang="ja" class="col"><p id="section-4-2-ja">しかし、再送されたパケット自体が廃棄された場合にも、送信者は、recoverを超える範囲をカバーしない3つの重複確認応答を受信することがあります。この場合、送信者は高速再送を開始していたほうがよかったことになります。この文書の<a href="#section-3.2-ja">セクション3.2</a>で規定されているアルゴリズムを実装するTCP送信者の場合、このシナリオでは、送信者は重複確認応答からパケットの廃棄を推測しません。いつもどおり、この場合にパケット損失を推測するための予備のメカニズムは再送タイマーです。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4-3-en">There are several heuristics, based on timestamps or on the amount of
+advancement of the Cumulative Acknowledgment field, that allow the
+sender to distinguish, in some cases, between three duplicate
+acknowledgments following a retransmitted packet that was dropped,
+and three duplicate acknowledgments from the unnecessary
+retransmission of three packets <span>[<a href="#Gur03-en">Gur03</a>]</span> <span>[<a href="#GF04-en">GF04</a>]</span>.  The TCP sender may
+use such a heuristic to decide to invoke a fast retransmit in some
+cases, even when the three duplicate acknowledgments do not cover
+more than recover.</p></div>
+<div lang="ja" class="col"><p id="section-4-3-ja">タイムスタンプに基づくヒューリスティックや、Cumulative Acknowledgmentフィールドの前進量に基づくヒューリスティックがいくつかあります。これらによって、送信者は、再送パケットが廃棄された後の3つの重複確認応答と、3つのパケットの不必要な再送による3つの重複確認応答とを、場合によっては区別できます<span>[<a href="#Gur03-ja">Gur03</a>]</span> <span>[<a href="#GF04-ja">GF04</a>]</span>。TCP送信者は、このようなヒューリスティックを使用して、3つの重複確認応答がrecoverを超える範囲をカバーしない場合でも、場合によっては高速再送を起動することを決定してもかまいません。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4-4-en">For example, when three duplicate acknowledgments are caused by the
+unnecessary retransmission of three packets, this is likely to be
+accompanied by the Cumulative Acknowledgment field advancing by at
+least four segments.  Similarly, a heuristic based on timestamps uses
+the fact that when there is a hole in the sequence space, the
+timestamp echoed in the duplicate acknowledgment is the timestamp of
+the most recent data packet that advanced the Cumulative
+Acknowledgment field <span>[<a href="#RFC1323-en">RFC1323</a>]</span>.  If timestamps are used, and the
+sender stores the timestamp of the last acknowledged segment, then
+the timestamp echoed by duplicate acknowledgments can be used to
+distinguish between a retransmitted packet that was dropped and three
+duplicate acknowledgments from the unnecessary retransmission of
+three packets.</p></div>
+<div lang="ja" class="col"><p id="section-4-4-ja">たとえば、3つの重複確認応答が3つのパケットの不必要な再送によって引き起こされた場合、それに伴ってCumulative Acknowledgmentフィールドが少なくとも4セグメント前進している可能性が高いです。同様に、タイムスタンプに基づくヒューリスティックは、シーケンス空間に穴がある場合、重複確認応答でエコーされるタイムスタンプが、Cumulative Acknowledgmentフィールドを前進させた最新のデータパケットのタイムスタンプであるという事実を利用します<span>[<a href="#RFC1323-ja">RFC1323</a>]</span>。タイムスタンプが使用され、送信者が最後に確認応答されたセグメントのタイムスタンプを保存している場合、重複確認応答によってエコーされるタイムスタンプを使用して、再送パケットが廃棄されたことと、3つのパケットの不必要な再送による3つの重複確認応答とを区別できます。</p></div>
+</div>
+<section><span id="section-4.1"></span><span id="ack-heuristic-en"></span><span id="ack-heuristic-ja"></span><div class="row">
+<div lang="en" class="col"><h3 id="name-ack-heuristic-en" lang="en">
+<a id="section-4.1-en" href="#section-4.1-en" class="section-number selfRef">4.1.</a> <a href="#name-ack-heuristic-en" class="section-name selfRef">ACK Heuristic</a>
+        </h3></div>
+<div lang="ja" class="col"><h3 id="name-ack-heuristic-ja" lang="ja">
+<a id="section-4.1-ja" href="#section-4.1-ja" class="section-number selfRef">4.1.</a> <a href="#name-ack-heuristic-ja" class="section-name selfRef">ACKヒューリスティック</a>
+        </h3></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4.1-1-en">If the ACK-based heuristic is used, then following the advancement of
+the Cumulative Acknowledgment field, the sender stores the value of
+the previous cumulative acknowledgment as prev_highest_ack, and
+stores the latest cumulative ACK as highest_ack.  In addition, the
+following check is performed if, in step 2 of <a href="#section-3.2-en">Section 3.2</a>, the
+Cumulative Acknowledgment field does not cover more than recover.</p></div>
+<div lang="ja" class="col"><p id="section-4.1-1-ja">ACKに基づくヒューリスティックを使用する場合、Cumulative Acknowledgmentフィールドの前進に伴い、送信者は以前の累積確認応答の値をprev_highest_ackとして保存し、最新の累積ACKをhighest_ackとして保存します。さらに、<a href="#section-3.2-ja">セクション3.2</a>の手順2で、Cumulative Acknowledgmentフィールドがrecoverを超える範囲をカバーしない場合は、次の確認を行います。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><dl id="section-4.1-2-en">
+<dt id="section-4.1-2.1-en">2*)</dt>
+          <dd style="margin-left: 1.5em" id="section-4.1-2.2-en">If the Cumulative Acknowledgment field didn't cover more than
+recover, check to see if the congestion window is greater than
+SMSS bytes and the difference between highest_ack and
+prev_highest_ack is at most 4*SMSS bytes.  If true, duplicate
+ACKs indicate a lost segment (enter fast retransmit).
+Otherwise, duplicate ACKs likely result from unnecessary
+retransmissions (do not enter fast retransmit).</dd>
+        </dl></div>
+<div lang="ja" class="col"><dl id="section-4.1-2-ja">
+<dt id="section-4.1-2.1-ja">2*)</dt>
+          <dd style="margin-left: 1.5em" id="section-4.1-2.2-ja">Cumulative Acknowledgmentフィールドがrecoverを超える範囲をカバーしていなかった場合は、輻輳ウィンドウがSMSSバイトより大きく、かつhighest_ackとprev_highest_ackの差が最大で4*SMSSバイトであるかどうかを確認します。真の場合、重複ACKは失われたセグメントを示します（高速再送に入ります）。それ以外の場合、重複ACKは不必要な再送の結果である可能性が高いです（高速再送に入りません）。</dd>
+        </dl></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4.1-3-en">The congestion window check serves to protect against fast retransmit
+immediately after a retransmit timeout.</p></div>
+<div lang="ja" class="col"><p id="section-4.1-3-ja">輻輳ウィンドウの確認は、再送タイムアウトの直後に高速再送が行われるのを防ぐ役割を果たします。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4.1-4-en">If several ACKs are lost, the sender can see a jump in the cumulative
+ACK of more than three segments, and the heuristic can fail.
+<span>[<a href="#RFC5681-en">RFC5681</a>]</span> recommends that a receiver should send duplicate ACKs for
+every out-of-order data packet, such as a data packet received during
+fast recovery.  The ACK heuristic is more likely to fail if the
+receiver does not follow this advice, because then a smaller number
+of ACK losses are needed to produce a sufficient jump in the
+cumulative ACK.</p></div>
+<div lang="ja" class="col"><p id="section-4.1-4-ja">複数のACKが失われた場合、送信者には累積ACKが3セグメントを超えて跳躍したように見えることがあり、ヒューリスティックが失敗することがあります。<span>[<a href="#RFC5681-ja">RFC5681</a>]</span>は、受信者が、高速回復中に受信したデータパケットなど、順序どおりでないデータパケットのそれぞれに対して重複ACKを送信すべきことを推奨しています。受信者がこの助言に従わない場合、ACKヒューリスティックは失敗しやすくなります。その場合、累積ACKに十分な跳躍を生じさせるのに必要なACK損失の数が、より少なくて済むからです。</p></div>
+</div></section><section><span id="section-4.2"></span><span id="timestamp-heuristic-en"></span><span id="timestamp-heuristic-ja"></span><div class="row">
+<div lang="en" class="col"><h3 id="name-timestamp-heuristic-en" lang="en">
+<a id="section-4.2-en" href="#section-4.2-en" class="section-number selfRef">4.2.</a> <a href="#name-timestamp-heuristic-en" class="section-name selfRef">Timestamp Heuristic</a>
+        </h3></div>
+<div lang="ja" class="col"><h3 id="name-timestamp-heuristic-ja" lang="ja">
+<a id="section-4.2-ja" href="#section-4.2-ja" class="section-number selfRef">4.2.</a> <a href="#name-timestamp-heuristic-ja" class="section-name selfRef">タイムスタンプヒューリスティック</a>
+        </h3></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4.2-1-en">If this heuristic is used, the sender stores the timestamp of the
+last acknowledged segment.  In addition, the last sentence of step 2
+in <a href="#section-3.2-en">Section 3.2</a> of this document is replaced as follows:</p></div>
+<div lang="ja" class="col"><p id="section-4.2-1-ja">このヒューリスティックを使用する場合、送信者は、最後に確認応答されたセグメントのタイムスタンプを保存します。さらに、この文書の<a href="#section-3.2-ja">セクション3.2</a>の手順2の最後の文は、次のように置き換えられます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><dl id="section-4.2-2-en">
+<dt id="section-4.2-2.1-en">2**)</dt>
+          <dd style="margin-left: 1.5em" id="section-4.2-2.2-en">If the Cumulative Acknowledgment field didn't cover more than
+recover, check to see if the echoed timestamp in the last
+non-duplicate acknowledgment equals the stored timestamp.  If
+true, duplicate ACKs indicate a lost segment (enter fast
+retransmit).  Otherwise, duplicate ACKs likely result from
+unnecessary retransmissions (do not enter fast retransmit).</dd>
+        </dl></div>
+<div lang="ja" class="col"><dl id="section-4.2-2-ja">
+<dt id="section-4.2-2.1-ja">2**)</dt>
+          <dd style="margin-left: 1.5em" id="section-4.2-2.2-ja">Cumulative Acknowledgmentフィールドがrecoverを超える範囲をカバーしていなかった場合は、最後の重複でない確認応答でエコーされたタイムスタンプが、保存されているタイムスタンプと等しいかどうかを確認します。真の場合、重複ACKは失われたセグメントを示します（高速再送に入ります）。それ以外の場合、重複ACKは不必要な再送の結果である可能性が高いです（高速再送に入りません）。</dd>
+        </dl></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4.2-3-en">The timestamp heuristic works correctly, both when the receiver
+echoes timestamps, as specified by <span>[<a href="#RFC1323-en">RFC1323</a>]</span>, and by its revision
+attempts.  However, if the receiver arbitrarily echoes timestamps,
+the heuristic can fail.  The heuristic can also fail if a timeout was
+spurious and returning ACKs are not from retransmitted segments.
+This can be prevented by detection algorithms such as the Eifel
+detection algorithm <span>[<a href="#RFC3522-en">RFC3522</a>]</span>.</p></div>
+<div lang="ja" class="col"><p id="section-4.2-3-ja">タイムスタンプヒューリスティックは、受信者が<span>[<a href="#RFC1323-ja">RFC1323</a>]</span>の規定に従ってタイムスタンプをエコーする場合にも、その改訂の試みの規定に従ってエコーする場合にも、正しく機能します。しかし、受信者が任意にタイムスタンプをエコーする場合、ヒューリスティックは失敗することがあります。また、タイムアウトが誤ったものであり、返ってくるACKが再送されたセグメントに対するものでない場合にも、ヒューリスティックは失敗することがあります。これは、Eifel検出アルゴリズム<span>[<a href="#RFC3522-ja">RFC3522</a>]</span>などの検出アルゴリズムによって防ぐことができます。</p></div>
+</div></section></section><section><span id="section-5"></span><span id="implementation-issues-for-the-data-receiver-en"></span><span id="implementation-issues-for-the-data-receiver-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-implementation-issues-for-the-data-receiver-en" lang="en">
+<a id="section-5-en" href="#section-5-en" class="section-number selfRef">5.</a> <a href="#name-implementation-issues-for-the-data-receiver-en" class="section-name selfRef">Implementation Issues for the Data Receiver</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-implementation-issues-for-the-data-receiver-ja" lang="ja">
+<a id="section-5-ja" href="#section-5-ja" class="section-number selfRef">5.</a> <a href="#name-implementation-issues-for-the-data-receiver-ja" class="section-name selfRef">データ受信者の実装上の問題</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5-1-en"><span>[<a href="#RFC5681-en">RFC5681</a>]</span> specifies that "Out-of-order data segments <span class="bcp14">SHOULD</span> be
+acknowledged immediately, in order to accelerate loss recovery".
+Neal Cardwell has noted that some data receivers do not send an
+immediate acknowledgment when they send a partial acknowledgment, but
+instead wait first for their delayed acknowledgment timer to expire
+<span>[<a href="#C98-en">C98</a>]</span>.  As <span>[<a href="#C98-en">C98</a>]</span> notes, this severely limits the potential benefit of
+NewReno by delaying the receipt of the partial acknowledgment at the
+data sender.  Echoing <span>[<a href="#RFC5681-en">RFC5681</a>]</span>, our recommendation is that the data
+receiver send an immediate acknowledgment for an out-of-order
+segment, even when that out-of-order segment fills a hole in the
+buffer.</p></div>
+<div lang="ja" class="col"><p id="section-5-1-ja"><span>[<a href="#RFC5681-ja">RFC5681</a>]</span>は、「順序どおりでないデータセグメントは、損失からの回復を早めるために、直ちに確認応答<span class="bcp14">すべきです（SHOULD）</span>」と規定しています。Neal Cardwellは、一部のデータ受信者が、部分確認応答を送信する際に直ちに確認応答を送信せず、代わりに、まず遅延確認応答タイマーが切れるのを待つことを指摘しています<span>[<a href="#C98-ja">C98</a>]</span>。<span>[<a href="#C98-ja">C98</a>]</span>が指摘しているように、これはデータ送信者での部分確認応答の受信を遅らせることで、NewRenoの潜在的な利点を大きく制限します。<span>[<a href="#RFC5681-ja">RFC5681</a>]</span>と同様に、私たちの推奨は、順序どおりでないセグメントがバッファーの穴を埋める場合であっても、データ受信者がそのセグメントに対して直ちに確認応答を送信することです。</p></div>
+</div></section><section><span id="section-6"></span><span id="implementation-issues-for-the-data-sender-en"></span><span id="implementation-issues-for-the-data-sender-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-implementation-issues-for-the-data-sender-en" lang="en">
+<a id="section-6-en" href="#section-6-en" class="section-number selfRef">6.</a> <a href="#name-implementation-issues-for-the-data-sender-en" class="section-name selfRef">Implementation Issues for the Data Sender</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-implementation-issues-for-the-data-sender-ja" lang="ja">
+<a id="section-6-ja" href="#section-6-ja" class="section-number selfRef">6.</a> <a href="#name-implementation-issues-for-the-data-sender-ja" class="section-name selfRef">データ送信者の実装上の問題</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-6-1-en">In <a href="#section-3.2-en">Section 3.2</a>, step 3 above, it is noted that implementations should
+take measures to avoid a possible burst of data when leaving fast
+recovery, in case the amount of new data that the sender is eligible
+to send due to the new value of the congestion window is large.  This
+can arise during NewReno when ACKs are lost or treated as pure window
+updates, thereby causing the sender to underestimate the number of
+new segments that can be sent during the recovery procedure.
+Specifically, bursts can occur when the FlightSize is much less than
+the new congestion window when exiting from fast recovery.  One
+simple mechanism to avoid a burst of data when leaving fast recovery
+is to limit the number of data packets that can be sent in response
+to a single acknowledgment.  (This is known as "maxburst_" in ns-2
+<span>[<a href="#NS-en">NS</a>]</span>.)  Other possible mechanisms for avoiding bursts include rate-based pacing, or setting the slow start threshold to the resultant
+congestion window and then resetting the congestion window to
+FlightSize.  A recommendation on the general mechanism to avoid
+excessively bursty sending patterns is outside the scope of this
+document.</p></div>
+<div lang="ja" class="col"><p id="section-6-1-ja">上記の<a href="#section-3.2-ja">セクション3.2</a>の手順3では、輻輳ウィンドウの新しい値によって送信者が送信できる新しいデータの量が大きい場合に備えて、実装は、高速回復を抜けるときに起こりうるデータのバーストを避ける対策を講じるべきであると述べています。これは、NewRenoの実行中に、ACKが失われるか、純粋なウィンドウ更新として扱われ、その結果、回復手順中に送信できる新しいセグメントの数を送信者が過小評価する場合に生じることがあります。具体的には、高速回復を終了するときに、FlightSizeが新しい輻輳ウィンドウよりはるかに小さい場合に、バーストが発生することがあります。高速回復を抜けるときのデータのバーストを避けるための単純なメカニズムの1つは、単一の確認応答に応答して送信できるデータパケットの数を制限することです。（これは、ns-2 <span>[<a href="#NS-ja">NS</a>]</span>では「maxburst_」として知られています。）バーストを避けるために考えられる他のメカニズムには、レートベースのペーシングや、スロースタートしきい値を結果の輻輳ウィンドウに設定してから、輻輳ウィンドウをFlightSizeにリセットすることがあります。過度にバースト的な送信パターンを避けるための一般的なメカニズムに関する推奨事項は、この文書の範囲外です。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-6-2-en">An implementation may want to use a separate flag to record whether
+or not it is presently in the fast recovery procedure.  The use of
+the value of the duplicate acknowledgment counter for this purpose is
+not reliable, because it can be reset upon window updates and out-of-order acknowledgments.</p></div>
+<div lang="ja" class="col"><p id="section-6-2-ja">実装は、現在高速回復手順中であるかどうかを記録するために、別個のフラグを使用するとよいかもしれません。この目的で重複確認応答カウンターの値を使用することは、信頼性がありません。このカウンターは、ウィンドウの更新や順序どおりでない確認応答によってリセットされることがあるためです。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-6-3-en">When updating the Cumulative Acknowledgment field outside of fast
+recovery, the state variable recover may also need to be updated in
+order to continue to permit possible entry into fast recovery
+(<a href="#section-3.2-en">Section 3.2</a>, step 2).  This issue arises when an update of the
+Cumulative Acknowledgment field results in a sequence wraparound that
+affects the ordering between the Cumulative Acknowledgment field and
+the state variable recover.  Entry into fast recovery is only
+possible when the Cumulative Acknowledgment field covers more than
+the state variable recover.</p></div>
+<div lang="ja" class="col"><p id="section-6-3-ja">高速回復の外でCumulative Acknowledgmentフィールドを更新する場合、高速回復に入ることを引き続き可能にするために、状態変数recoverも更新する必要があることがあります（<a href="#section-3.2-ja">セクション3.2</a>の手順2）。この問題は、Cumulative Acknowledgmentフィールドの更新によってシーケンスの周回が生じ、Cumulative Acknowledgmentフィールドと状態変数recoverとの間の順序に影響する場合に生じます。高速回復に入ることができるのは、Cumulative Acknowledgmentフィールドが状態変数recoverを超える範囲をカバーしている場合だけです。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-6-4-en">It is important for the sender to respond correctly to duplicate ACKs
+received when the sender is no longer in fast recovery (e.g., because
+of a retransmit timeout).  The Limited Transmit procedure <span>[<a href="#RFC3042-en">RFC3042</a>]</span>
+describes possible responses to the first and second duplicate
+acknowledgments.  When three or more duplicate acknowledgments are
+received, the Cumulative Acknowledgment field doesn't cover more than
+recover, and a new fast recovery is not invoked, the sender should
+follow the guidance in <a href="#section-4-en">Section 4</a>.  Otherwise, the sender could end up
+in a chain of spurious timeouts.  We mention this only because
+several NewReno implementations had this bug, including the
+implementation in ns-2 <span>[<a href="#NS-en">NS</a>]</span>.</p></div>
+<div lang="ja" class="col"><p id="section-6-4-ja">送信者がもはや高速回復中でないとき（再送タイムアウトのためなど）に受信した重複ACKに、送信者が正しく応答することは重要です。Limited Transmit手順<span>[<a href="#RFC3042-ja">RFC3042</a>]</span>は、1番目と2番目の重複確認応答に対する可能な応答を説明しています。3つ以上の重複確認応答を受信し、Cumulative Acknowledgmentフィールドがrecoverを超える範囲をカバーせず、新しい高速回復が起動されない場合、送信者は<a href="#section-4-ja">セクション4</a>のガイダンスに従うべきです。そうしなければ、送信者は誤ったタイムアウトの連鎖に陥る可能性があります。これに言及するのは、ns-2 <span>[<a href="#NS-ja">NS</a>]</span>の実装を含むいくつかのNewReno実装にこのバグがあったからにすぎません。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-6-5-en">It has been observed that some TCP implementations enter a slow start
+or congestion avoidance window updating algorithm immediately after
+the cwnd is set by the equation found in <a href="#section-3.2-en">Section 3.2</a>, step 3, even
+without a new external event generating the cwnd change.  Note that
+after cwnd is set based on the procedure for exiting fast recovery
+(<a href="#section-3.2-en">Section 3.2</a>, step 3), cwnd should not be updated until a further
+event occurs (e.g., arrival of an ack, or timeout) after this
+adjustment.</p></div>
+<div lang="ja" class="col"><p id="section-6-5-ja">一部のTCP実装は、<a href="#section-3.2-ja">セクション3.2</a>の手順3にある式によってcwndが設定された直後に、cwndの変更を生じさせる新しい外部イベントがなくても、スロースタートまたは輻輳回避のウィンドウ更新アルゴリズムに入ることが観測されています。高速回復を終了する手順（<a href="#section-3.2-ja">セクション3.2</a>の手順3）に基づいてcwndが設定された後は、この調整の後にさらなるイベント（ACKの到着やタイムアウトなど）が発生するまで、cwndを更新すべきではないことに注意してください。</p></div>
+</div></section><section><span id="section-7"></span><span id="security-considerations-en"></span><span id="security-considerations-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-security-considerations-en" lang="en">
+<a id="section-7-en" href="#section-7-en" class="section-number selfRef">7.</a> <a href="#name-security-considerations-en" class="section-name selfRef">Security Considerations</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-security-considerations-ja" lang="ja">
+<a id="section-7-ja" href="#section-7-ja" class="section-number selfRef">7.</a> <a href="#name-security-considerations-ja" class="section-name selfRef">セキュリティーに関する考慮事項</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-7-1-en"><span>[<a href="#RFC5681-en">RFC5681</a>]</span> discusses general security considerations concerning TCP
+congestion control.  This document describes a specific algorithm
+that conforms with the congestion control requirements of <span>[<a href="#RFC5681-en">RFC5681</a>]</span>,
+and so those considerations apply to this algorithm, too.  There are
+no known additional security concerns for this specific algorithm.</p></div>
+<div lang="ja" class="col"><p id="section-7-1-ja"><span>[<a href="#RFC5681-ja">RFC5681</a>]</span>は、TCP輻輳制御に関する一般的なセキュリティー上の考慮事項を論じています。この文書は、<span>[<a href="#RFC5681-ja">RFC5681</a>]</span>の輻輳制御の要件に準拠した特定のアルゴリズムを説明するものであるため、それらの考慮事項はこのアルゴリズムにも適用されます。この特定のアルゴリズムについて、既知の追加のセキュリティー上の懸念はありません。</p></div>
+</div></section><section><span id="section-8"></span><span id="conclusions-en"></span><span id="conclusions-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-conclusions-en" lang="en">
+<a id="section-8-en" href="#section-8-en" class="section-number selfRef">8.</a> <a href="#name-conclusions-en" class="section-name selfRef">Conclusions</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-conclusions-ja" lang="ja">
+<a id="section-8-ja" href="#section-8-ja" class="section-number selfRef">8.</a> <a href="#name-conclusions-ja" class="section-name selfRef">結論</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-8-1-en">This document specifies the NewReno fast retransmit and fast recovery
+algorithms for TCP.  This NewReno modification to TCP can even be
+important for TCP implementations that support the SACK option,
+because the SACK option can only be used for TCP connections when
+both TCP end-nodes support the SACK option.  NewReno performs better
+than Reno in a number of scenarios discussed in previous versions of
+this RFC (<span>[<a href="#RFC2582-en">RFC2582</a>]</span> <span>[<a href="#RFC3782-en">RFC3782</a>]</span>).</p></div>
+<div lang="ja" class="col"><p id="section-8-1-ja">この文書は、TCPのNewReno高速再送アルゴリズムと高速回復アルゴリズムを規定します。TCPに対するこのNewReno修正は、SACKオプションをサポートするTCP実装にとっても重要になりえます。SACKオプションをTCPコネクションで使用できるのは、両方のTCPエンドノードがSACKオプションをサポートしている場合だけだからです。NewRenoは、このRFCの以前のバージョン（<span>[<a href="#RFC2582-ja">RFC2582</a>]</span> <span>[<a href="#RFC3782-ja">RFC3782</a>]</span>）で論じられている多くのシナリオで、Renoよりも優れた性能を発揮します。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-8-2-en">A number of options for the basic algorithms presented in <a href="#section-3-en">Section 3</a>
+are also referenced in <a href="#section-appendix.a-en">Appendix A</a> of this document.  These include
+the handling of the retransmission timer, the response to partial
+acknowledgments, and whether or not the sender must maintain a state
+variable called recover.  Our belief is that the differences between
+these variants of NewReno are small compared to the differences
+between Reno and NewReno.  That is, the important thing is to
+implement NewReno instead of Reno for a TCP connection without SACK;
+it is less important exactly which variant of NewReno is implemented.</p></div>
+<div lang="ja" class="col"><p id="section-8-2-ja"><a href="#section-3-ja">セクション3</a>で提示した基本アルゴリズムに対する多くの選択肢は、この文書の<a href="#section-appendix.a-ja">付録A</a>でも参照されています。これには、再送タイマーの処理、部分確認応答に対する応答、および送信者がrecoverと呼ばれる状態変数を維持しなければならないかどうかが含まれます。私たちは、これらのNewRenoの変形間の違いは、RenoとNewRenoの違いに比べて小さいと考えています。つまり、重要なのは、SACKを使用しないTCPコネクションにRenoではなくNewRenoを実装することです。NewRenoのどの変形を実装するかは、それほど重要ではありません。</p></div>
+</div></section><section><span id="section-9"></span><span id="acknowledgments-en"></span><span id="acknowledgments-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-acknowledgments-en" lang="en">
+<a id="section-9-en" href="#section-9-en" class="section-number selfRef">9.</a> <a href="#name-acknowledgments-en" class="section-name selfRef">Acknowledgments</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-acknowledgments-ja" lang="ja">
+<a id="section-9-ja" href="#section-9-ja" class="section-number selfRef">9.</a> <a href="#name-acknowledgments-ja" class="section-name selfRef">謝辞</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-9-1-en">Many thanks to Anil Agarwal, Mark Allman, Armando Caro, Jeffrey Hsu,
+Vern Paxson, Kacheong Poon, Keyur Shah, and Bernie Volz for detailed
+feedback on the precursor RFCs 2582 and 3782.  Jeffrey Hsu provided
+clarifications on the handling of the variable recover; these
+clarifications were applied to RFC 3782 via an erratum and are
+incorporated into the text of <a href="#section-6-en">Section 6</a> of this document.  Yoshifumi
+Nishida contributed a modification to the fast recovery algorithm to
+account for the case in which FlightSize is 0 when the TCP sender
+leaves fast recovery and the TCP receiver uses delayed
+acknowledgments.  Alexander Zimmermann provided several suggestions
+to improve the clarity of the document.</p></div>
+<div lang="ja" class="col"><p id="section-9-1-ja">前身であるRFC 2582と3782に対する詳細なフィードバックについて、Anil Agarwal、Mark Allman、Armando Caro、Jeffrey Hsu、Vern Paxson、Kacheong Poon、Keyur Shah、Bernie Volzに深く感謝します。Jeffrey Hsuは、変数recoverの扱いについて明確化を提供しました。これらの明確化は、正誤表を通じてRFC 3782に適用され、この文書の<a href="#section-6-ja">セクション6</a>の本文に組み込まれています。Yoshifumi Nishidaは、TCP送信者が高速回復を抜けるときにFlightSizeが0で、TCP受信者が遅延確認応答を使用する場合を考慮するための、高速回復アルゴリズムに対する修正を提供しました。Alexander Zimmermannは、この文書をより明確にするためのいくつかの提案を提供しました。</p></div>
+</div></section><div class="row">
+<div lang="en" class="col"><section id="references-en"><h2 id="name-references-en" lang="en">
+<span id="section-10-en"></span><a href="#name-references-en" class="section-name selfRef">References</a>
+      </h2>
+<section id="normative-references-en"><h3 id="name-normative-references-en" lang="en">
+<span id="section-10.1-en"></span><a href="#name-normative-references-en" class="section-name selfRef">Normative References</a>
+        </h3>
+<dl class="references">
+<dt id="RFC2119-en">[RFC2119]</dt>
+<dd class="break">
+<span class="refAuthor">Bradner, S.</span>, <span></span><span class="refTitle">"Key words for use in RFCs to Indicate Requirement Levels"</span>, <span class="seriesInfo">BCP 14</span>, <span class="seriesInfo">RFC 2119</span>, <time datetime="1997-03" class="refDate">March 1997</time>
+</dd>
+<dt id="RFC5681-en">[RFC5681]</dt>
+<dd class="break">
+<span class="refAuthor">Allman, M.</span>, <span class="refAuthor">Paxson, V.</span>, and <span class="refAuthor">E. Blanton</span>, <span></span><span class="refTitle">"TCP Congestion Control"</span>, <span class="seriesInfo">RFC 5681</span>, <time datetime="2009-09" class="refDate">September 2009</time>
+</dd>
+</dl></section><section id="informative-references-en"><h3 id="name-informative-references-en" lang="en">
+<span id="section-10.2-en"></span><a href="#name-informative-references-en" class="section-name selfRef">Informative References</a>
+        </h3>
+<dl class="references">
+<dt id="C98-en">[C98]</dt>
+<dd class="break">
+<span class="refAuthor">Cardwell, N.</span>, <span></span><span class="refTitle">"delayed ACKs for retransmitted packets: ouch!"</span>, <span class="refContent">Email to the tcpimpl mailing list, archived at</span>, <time datetime="1998-11" class="refDate">November 1998</time>, <span>&lt;<a href="http://groups.yahoo.com/group/tcp-impl/message/1428">http://groups.yahoo.com/group/tcp-impl/message/1428</a>&gt;</span>
+</dd>
+<dt id="F94-en">[F94]</dt>
+<dd class="break">
+<span class="refAuthor">Floyd, S.</span>, <span></span><span class="refTitle">"TCP and Successive Fast Retransmits"</span>, <span class="refContent">Technical report</span>, <time datetime="1995-05" class="refDate">May 1995</time>, <span>&lt;<a href="ftp://ftp.ee.lbl.gov/papers/fastretrans.ps">ftp://ftp.ee.lbl.gov/papers/fastretrans.ps</a>&gt;</span>
+</dd>
+<dt id="FF96-en">[FF96]</dt>
+<dd class="break">
+<span class="refAuthor">Fall, K.</span> and <span class="refAuthor">S. Floyd</span>, <span></span><span class="refTitle">"Simulation-based Comparisons of Tahoe, Reno and SACK TCP"</span>, <span class="refContent">Computer Communication Review</span>, <time datetime="1996-07" class="refDate">July 1996</time>, <span>&lt;<a href="ftp://ftp.ee.lbl.gov/papers/sacks.ps.Z">ftp://ftp.ee.lbl.gov/papers/sacks.ps.Z</a>&gt;</span>
+</dd>
+<dt id="GF04-en">[GF04]</dt>
+<dd class="break">
+<span class="refAuthor">Gurtov, A.</span> and <span class="refAuthor">S. Floyd</span>, <span></span><span class="refTitle">"Resolving Acknowledgment Ambiguity in non-SACK TCP"</span>, <span class="refContent">NExt Generation Teletraffic and Wired/Wireless Advanced Networking (NEW2AN'04)</span>, <time datetime="2004-02" class="refDate">February 2004</time>, <span>&lt;<a href="http://www.cs.helsinki.fi/u/gurtov/papers/heuristics.html">http://www.cs.helsinki.fi/u/gurtov/papers/heuristics.html</a>&gt;</span>
+</dd>
+<dt id="Gur03-en">[Gur03]</dt>
+<dd class="break">
+<span class="refAuthor">Gurtov, A.</span>, <span></span><span class="refTitle">"[Tsvwg] resolving the problem of unnecessary fast retransmits in go-back-N"</span>, <span class="refContent">email to the tsvwg mailing list</span>, <time datetime="2003-07-28" class="refDate">July 28, 2003</time>, <span>&lt;<a href="http://www.ietf.org/mail-archive/web/tsvwg/current/msg04334.html">http://www.ietf.org/mail-archive/web/tsvwg/current/msg04334.html</a>&gt;</span>
+</dd>
+<dt id="Hen98-en">[Hen98]</dt>
+<dd class="break">
+<span class="refAuthor">Henderson, T.</span>, <span></span><span class="refTitle">"Re: NewReno and the 2001 Revision"</span>, <span class="refContent">Email to the tcpimpl mailing list, archived at</span>, <time datetime="1998-09" class="refDate">September 1998</time>, <span>&lt;<a href="http://groups.yahoo.com/group/tcp-impl/message/1321">http://groups.yahoo.com/group/tcp-impl/message/1321</a>&gt;</span>
+</dd>
+<dt id="Hoe95-en">[Hoe95]</dt>
+<dd class="break">
+<span class="refAuthor">Hoe, J.</span>, <span></span><span class="refTitle">"Startup Dynamics of TCP's Congestion Control and Avoidance Schemes"</span>, <span class="refContent">Master's Thesis, MIT</span>, <time datetime="1995-06" class="refDate">June 1995</time>
+</dd>
+<dt id="Hoe96-en">[Hoe96]</dt>
+<dd class="break">
+<span class="refAuthor">Hoe, J.</span>, <span></span><span class="refTitle">"Improving the Start-up Behavior of a Congestion Control Scheme for TCP"</span>, <span class="refContent">ACM SIGCOMM</span>, <time datetime="1996-08" class="refDate">August 1996</time>, <span>&lt;<a href="http://ccr.sigcomm.org/archive/1996/conf/hoe.pdf">http://ccr.sigcomm.org/archive/1996/conf/hoe.pdf</a>&gt;</span>
+</dd>
+<dt id="LM97-en">[LM97]</dt>
+<dd class="break">
+<span class="refAuthor">Lin, D.</span> and <span class="refAuthor">R. Morris</span>, <span></span><span class="refTitle">"Dynamics of Random Early Detection"</span>, <span class="refContent">SIGCOMM 97</span>, <time datetime="1997-10" class="refDate">October 1997</time>
+</dd>
+<dt id="NS-en">[NS]</dt>
+<dd class="break">
+<span></span><span class="refTitle">"The Network Simulator version 2 (ns-2)"</span>, <span>&lt;<a href="http://www.isi.edu/nsnam/ns/">http://www.isi.edu/nsnam/ns/</a>&gt;</span>
+</dd>
+<dt id="RFC1323-en">[RFC1323]</dt>
+<dd class="break">
+<span class="refAuthor">Jacobson, V.</span>, <span class="refAuthor">Braden, R.</span>, and <span class="refAuthor">D. Borman</span>, <span></span><span class="refTitle">"TCP Extensions for High Performance"</span>, <span class="seriesInfo">RFC 1323</span>, <time datetime="1992-05" class="refDate">May 1992</time>
+</dd>
+<dt id="RFC2582-en">[RFC2582]</dt>
+<dd class="break">
+<span class="refAuthor">Floyd, S.</span> and <span class="refAuthor">T. Henderson</span>, <span></span><span class="refTitle">"The NewReno Modification to TCP's Fast Recovery Algorithm"</span>, <span class="seriesInfo">RFC 2582</span>, <time datetime="1999-04" class="refDate">April 1999</time>
+</dd>
+<dt id="RFC2883-en">[RFC2883]</dt>
+<dd class="break">
+<span class="refAuthor">Floyd, S.</span>, <span class="refAuthor">Mahdavi, J.</span>, <span class="refAuthor">Mathis, M.</span>, and <span class="refAuthor">M. Podolsky</span>, <span></span><span class="refTitle">"An Extension to the Selective Acknowledgement (SACK) Option for TCP"</span>, <span class="seriesInfo">RFC 2883</span>, <time datetime="2000-07" class="refDate">July 2000</time>
+</dd>
+<dt id="RFC3042-en">[RFC3042]</dt>
+<dd class="break">
+<span class="refAuthor">Allman, M.</span>, <span class="refAuthor">Balakrishnan, H.</span>, and <span class="refAuthor">S. Floyd</span>, <span></span><span class="refTitle">"Enhancing TCP's Loss Recovery Using Limited Transmit"</span>, <span class="seriesInfo">RFC 3042</span>, <time datetime="2001-01" class="refDate">January 2001</time>
+</dd>
+<dt id="RFC3522-en">[RFC3522]</dt>
+<dd class="break">
+<span class="refAuthor">Ludwig, R.</span> and <span class="refAuthor">M. Meyer</span>, <span></span><span class="refTitle">"The Eifel Detection Algorithm for TCP"</span>, <span class="seriesInfo">RFC 3522</span>, <time datetime="2003-04" class="refDate">April 2003</time>
+</dd>
+<dt id="RFC3782-en">[RFC3782]</dt>
+<dd class="break">
+<span class="refAuthor">Floyd, S.</span>, <span class="refAuthor">Henderson, T.</span>, and <span class="refAuthor">A. Gurtov</span>, <span></span><span class="refTitle">"The NewReno Modification to TCP's Fast Recovery Algorithm"</span>, <span class="seriesInfo">RFC 3782</span>, <time datetime="2004-04" class="refDate">April 2004</time>
+</dd>
+</dl></section></section></div>
+<div lang="ja" class="col"><section id="references-ja"><h2 id="name-references-ja" lang="ja">
+<span id="section-10-ja"></span><a href="#name-references-ja" class="section-name selfRef">参考文献</a>
+      </h2>
+<section id="normative-references-ja"><h3 id="name-normative-references-ja" lang="ja">
+<span id="section-10.1-ja"></span><a href="#name-normative-references-ja" class="section-name selfRef">引用規格</a>
+        </h3>
+<dl class="references">
+<dt id="RFC2119-ja">[RFC2119]</dt>
+<dd class="break">
+<span class="refAuthor">Bradner, S.</span>, <span></span><span class="refTitle">"Key words for use in RFCs to Indicate Requirement Levels"</span>, <span class="seriesInfo">BCP 14</span>, <span class="seriesInfo">RFC 2119</span>, <time datetime="1997-03" class="refDate">March 1997</time>
+</dd>
+<dt id="RFC5681-ja">[RFC5681]</dt>
+<dd class="break">
+<span class="refAuthor">Allman, M.</span>, <span class="refAuthor">Paxson, V.</span>, and <span class="refAuthor">E. Blanton</span>, <span></span><span class="refTitle">"TCP Congestion Control"</span>, <span class="seriesInfo">RFC 5681</span>, <time datetime="2009-09" class="refDate">September 2009</time>
+</dd>
+</dl></section><section id="informative-references-ja"><h3 id="name-informative-references-ja" lang="ja">
+<span id="section-10.2-ja"></span><a href="#name-informative-references-ja" class="section-name selfRef">参考文献</a>
+        </h3>
+<dl class="references">
+<dt id="C98-ja">[C98]</dt>
+<dd class="break">
+<span class="refAuthor">Cardwell, N.</span>, <span></span><span class="refTitle">"delayed ACKs for retransmitted packets: ouch!"</span>, <span class="refContent">Email to the tcpimpl mailing list, archived at</span>, <time datetime="1998-11" class="refDate">November 1998</time>, <span>&lt;<a href="http://groups.yahoo.com/group/tcp-impl/message/1428">http://groups.yahoo.com/group/tcp-impl/message/1428</a>&gt;</span>
+</dd>
+<dt id="F94-ja">[F94]</dt>
+<dd class="break">
+<span class="refAuthor">Floyd, S.</span>, <span></span><span class="refTitle">"TCP and Successive Fast Retransmits"</span>, <span class="refContent">Technical report</span>, <time datetime="1995-05" class="refDate">May 1995</time>, <span>&lt;<a href="ftp://ftp.ee.lbl.gov/papers/fastretrans.ps">ftp://ftp.ee.lbl.gov/papers/fastretrans.ps</a>&gt;</span>
+</dd>
+<dt id="FF96-ja">[FF96]</dt>
+<dd class="break">
+<span class="refAuthor">Fall, K.</span> and <span class="refAuthor">S. Floyd</span>, <span></span><span class="refTitle">"Simulation-based Comparisons of Tahoe, Reno and SACK TCP"</span>, <span class="refContent">Computer Communication Review</span>, <time datetime="1996-07" class="refDate">July 1996</time>, <span>&lt;<a href="ftp://ftp.ee.lbl.gov/papers/sacks.ps.Z">ftp://ftp.ee.lbl.gov/papers/sacks.ps.Z</a>&gt;</span>
+</dd>
+<dt id="GF04-ja">[GF04]</dt>
+<dd class="break">
+<span class="refAuthor">Gurtov, A.</span> and <span class="refAuthor">S. Floyd</span>, <span></span><span class="refTitle">"Resolving Acknowledgment Ambiguity in non-SACK TCP"</span>, <span class="refContent">NExt Generation Teletraffic and Wired/Wireless Advanced Networking (NEW2AN'04)</span>, <time datetime="2004-02" class="refDate">February 2004</time>, <span>&lt;<a href="http://www.cs.helsinki.fi/u/gurtov/papers/heuristics.html">http://www.cs.helsinki.fi/u/gurtov/papers/heuristics.html</a>&gt;</span>
+</dd>
+<dt id="Gur03-ja">[Gur03]</dt>
+<dd class="break">
+<span class="refAuthor">Gurtov, A.</span>, <span></span><span class="refTitle">"[Tsvwg] resolving the problem of unnecessary fast retransmits in go-back-N"</span>, <span class="refContent">email to the tsvwg mailing list</span>, <time datetime="2003-07-28" class="refDate">July 28, 2003</time>, <span>&lt;<a href="http://www.ietf.org/mail-archive/web/tsvwg/current/msg04334.html">http://www.ietf.org/mail-archive/web/tsvwg/current/msg04334.html</a>&gt;</span>
+</dd>
+<dt id="Hen98-ja">[Hen98]</dt>
+<dd class="break">
+<span class="refAuthor">Henderson, T.</span>, <span></span><span class="refTitle">"Re: NewReno and the 2001 Revision"</span>, <span class="refContent">Email to the tcpimpl mailing list, archived at</span>, <time datetime="1998-09" class="refDate">September 1998</time>, <span>&lt;<a href="http://groups.yahoo.com/group/tcp-impl/message/1321">http://groups.yahoo.com/group/tcp-impl/message/1321</a>&gt;</span>
+</dd>
+<dt id="Hoe95-ja">[Hoe95]</dt>
+<dd class="break">
+<span class="refAuthor">Hoe, J.</span>, <span></span><span class="refTitle">"Startup Dynamics of TCP's Congestion Control and Avoidance Schemes"</span>, <span class="refContent">Master's Thesis, MIT</span>, <time datetime="1995-06" class="refDate">June 1995</time>
+</dd>
+<dt id="Hoe96-ja">[Hoe96]</dt>
+<dd class="break">
+<span class="refAuthor">Hoe, J.</span>, <span></span><span class="refTitle">"Improving the Start-up Behavior of a Congestion Control Scheme for TCP"</span>, <span class="refContent">ACM SIGCOMM</span>, <time datetime="1996-08" class="refDate">August 1996</time>, <span>&lt;<a href="http://ccr.sigcomm.org/archive/1996/conf/hoe.pdf">http://ccr.sigcomm.org/archive/1996/conf/hoe.pdf</a>&gt;</span>
+</dd>
+<dt id="LM97-ja">[LM97]</dt>
+<dd class="break">
+<span class="refAuthor">Lin, D.</span> and <span class="refAuthor">R. Morris</span>, <span></span><span class="refTitle">"Dynamics of Random Early Detection"</span>, <span class="refContent">SIGCOMM 97</span>, <time datetime="1997-10" class="refDate">October 1997</time>
+</dd>
+<dt id="NS-ja">[NS]</dt>
+<dd class="break">
+<span></span><span class="refTitle">"The Network Simulator version 2 (ns-2)"</span>, <span>&lt;<a href="http://www.isi.edu/nsnam/ns/">http://www.isi.edu/nsnam/ns/</a>&gt;</span>
+</dd>
+<dt id="RFC1323-ja">[RFC1323]</dt>
+<dd class="break">
+<span class="refAuthor">Jacobson, V.</span>, <span class="refAuthor">Braden, R.</span>, and <span class="refAuthor">D. Borman</span>, <span></span><span class="refTitle">"TCP Extensions for High Performance"</span>, <span class="seriesInfo">RFC 1323</span>, <time datetime="1992-05" class="refDate">May 1992</time>
+</dd>
+<dt id="RFC2582-ja">[RFC2582]</dt>
+<dd class="break">
+<span class="refAuthor">Floyd, S.</span> and <span class="refAuthor">T. Henderson</span>, <span></span><span class="refTitle">"The NewReno Modification to TCP's Fast Recovery Algorithm"</span>, <span class="seriesInfo">RFC 2582</span>, <time datetime="1999-04" class="refDate">April 1999</time>
+</dd>
+<dt id="RFC2883-ja">[RFC2883]</dt>
+<dd class="break">
+<span class="refAuthor">Floyd, S.</span>, <span class="refAuthor">Mahdavi, J.</span>, <span class="refAuthor">Mathis, M.</span>, and <span class="refAuthor">M. Podolsky</span>, <span></span><span class="refTitle">"An Extension to the Selective Acknowledgement (SACK) Option for TCP"</span>, <span class="seriesInfo">RFC 2883</span>, <time datetime="2000-07" class="refDate">July 2000</time>
+</dd>
+<dt id="RFC3042-ja">[RFC3042]</dt>
+<dd class="break">
+<span class="refAuthor">Allman, M.</span>, <span class="refAuthor">Balakrishnan, H.</span>, and <span class="refAuthor">S. Floyd</span>, <span></span><span class="refTitle">"Enhancing TCP's Loss Recovery Using Limited Transmit"</span>, <span class="seriesInfo">RFC 3042</span>, <time datetime="2001-01" class="refDate">January 2001</time>
+</dd>
+<dt id="RFC3522-ja">[RFC3522]</dt>
+<dd class="break">
+<span class="refAuthor">Ludwig, R.</span> and <span class="refAuthor">M. Meyer</span>, <span></span><span class="refTitle">"The Eifel Detection Algorithm for TCP"</span>, <span class="seriesInfo">RFC 3522</span>, <time datetime="2003-04" class="refDate">April 2003</time>
+</dd>
+<dt id="RFC3782-ja">[RFC3782]</dt>
+<dd class="break">
+<span class="refAuthor">Floyd, S.</span>, <span class="refAuthor">Henderson, T.</span>, and <span class="refAuthor">A. Gurtov</span>, <span></span><span class="refTitle">"The NewReno Modification to TCP's Fast Recovery Algorithm"</span>, <span class="seriesInfo">RFC 3782</span>, <time datetime="2004-04" class="refDate">April 2004</time>
+</dd>
+</dl></section></section></div>
+</div>
+<section><span id="appendix-A"></span><span id="additional-information-en"></span><span id="additional-information-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-additional-information-en" lang="en">
+<span id="section-appendix.a-en"></span><a id="appendix-A-en" href="#appendix-A-en" class="section-number selfRef">Appendix A.</a> <a href="#name-additional-information-en" class="section-name selfRef">Additional Information</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-additional-information-ja" lang="ja">
+<span id="section-appendix.a-ja"></span><a id="appendix-A-ja" href="#appendix-A-ja" class="section-number selfRef">付録A.</a> <a href="#name-additional-information-ja" class="section-name selfRef">追加情報</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-appendix.a-1-en">Previous versions of this RFC (<span>[<a href="#RFC2582-en">RFC2582</a>]</span> <span>[<a href="#RFC3782-en">RFC3782</a>]</span>) contained
+additional informative material on the following subjects, and may be
+consulted by readers who may want more information about possible
+variants to the algorithms and who may want references to specific
+<span>[<a href="#NS-en">NS</a>]</span> simulations that provide NewReno test cases.</p></div>
+<div lang="ja" class="col"><p id="section-appendix.a-1-ja">このRFCの以前のバージョン（<span>[<a href="#RFC2582-ja">RFC2582</a>]</span> <span>[<a href="#RFC3782-ja">RFC3782</a>]</span>）には、次の主題に関する追加の参考資料が含まれていました。アルゴリズムの考えられる変形についてより多くの情報を求める読者や、NewRenoのテストケースを提供する特定の<span>[<a href="#NS-ja">NS</a>]</span>シミュレーションへの参照を求める読者は、それらを参照できます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-appendix.a-2-en"><span><a href="https://www.rfc-editor.org/rfc/rfc3782#section-4">Section 4</a> of [<a href="#RFC3782-en">RFC3782</a>]</span> discusses some alternative behaviors for
+resetting the retransmit timer after a partial acknowledgment.</p></div>
+<div lang="ja" class="col"><p id="section-appendix.a-2-ja"><span>[<a href="#RFC3782-ja">RFC3782</a>]の<a href="https://www.rfc-editor.org/rfc/rfc3782#section-4">セクション4</a></span>は、部分確認応答の後に再送タイマーをリセットするための、いくつかの代替の振る舞いを論じています。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-appendix.a-3-en"><span><a href="https://www.rfc-editor.org/rfc/rfc3782#section-5">Section 5</a> of [<a href="#RFC3782-en">RFC3782</a>]</span> discusses some alternative behaviors for
+performing retransmission after a partial acknowledgment.</p></div>
+<div lang="ja" class="col"><p id="section-appendix.a-3-ja"><span>[<a href="#RFC3782-ja">RFC3782</a>]の<a href="https://www.rfc-editor.org/rfc/rfc3782#section-5">セクション5</a></span>は、部分確認応答の後に再送を行うための、いくつかの代替の振る舞いを論じています。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-appendix.a-4-en"><span><a href="https://www.rfc-editor.org/rfc/rfc3782#section-6">Section 6</a> of [<a href="#RFC3782-en">RFC3782</a>]</span> describes more information about the
+motivation for the sender's state variable recover.</p></div>
+<div lang="ja" class="col"><p id="section-appendix.a-4-ja"><span>[<a href="#RFC3782-ja">RFC3782</a>]の<a href="https://www.rfc-editor.org/rfc/rfc3782#section-6">セクション6</a></span>は、送信者の状態変数recoverの動機についてのより多くの情報を説明しています。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-appendix.a-5-en"><span><a href="https://www.rfc-editor.org/rfc/rfc3782#section-9">Section 9</a> of [<a href="#RFC3782-en">RFC3782</a>]</span> introduces some NS simulation test suites for
+NewReno.  In addition, references to simulation results can be found
+throughout <span>[<a href="#RFC3782-en">RFC3782</a>]</span>.</p></div>
+<div lang="ja" class="col"><p id="section-appendix.a-5-ja"><span>[<a href="#RFC3782-ja">RFC3782</a>]の<a href="https://www.rfc-editor.org/rfc/rfc3782#section-9">セクション9</a></span>は、NewRenoのためのいくつかのNSシミュレーションテストスイートを紹介しています。さらに、シミュレーション結果への参照は、<span>[<a href="#RFC3782-ja">RFC3782</a>]</span>の全体にわたって見られます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-appendix.a-6-en"><span><a href="https://www.rfc-editor.org/rfc/rfc3782#section-10">Section 10</a> of [<a href="#RFC3782-en">RFC3782</a>]</span> provides a comparison of Reno and
+NewReno TCP.</p></div>
+<div lang="ja" class="col"><p id="section-appendix.a-6-ja"><span>[<a href="#RFC3782-ja">RFC3782</a>]の<a href="https://www.rfc-editor.org/rfc/rfc3782#section-10">セクション10</a></span>は、Reno TCPとNewReno TCPの比較を提供しています。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-appendix.a-7-en"><span><a href="https://www.rfc-editor.org/rfc/rfc3782#section-11">Section 11</a> of [<a href="#RFC3782-en">RFC3782</a>]</span> lists changes relative to <span>[<a href="#RFC2582-en">RFC2582</a>]</span>.</p></div>
+<div lang="ja" class="col"><p id="section-appendix.a-7-ja"><span>[<a href="#RFC3782-ja">RFC3782</a>]の<a href="https://www.rfc-editor.org/rfc/rfc3782#section-11">セクション11</a></span>は、<span>[<a href="#RFC2582-ja">RFC2582</a>]</span>からの変更を一覧にしています。</p></div>
+</div></section><section><span id="appendix-B"></span><span id="changes-relative-to-rfc-3782-en"></span><span id="changes-relative-to-rfc-3782-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-changes-relative-to-rfc-3782-en" lang="en">
+<span id="section-appendix.b-en"></span><a id="appendix-B-en" href="#appendix-B-en" class="section-number selfRef">Appendix B.</a> <a href="#name-changes-relative-to-rfc-3782-en" class="section-name selfRef">Changes Relative to RFC 3782</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-changes-relative-to-rfc-3782-ja" lang="ja">
+<span id="section-appendix.b-ja"></span><a id="appendix-B-ja" href="#appendix-B-ja" class="section-number selfRef">付録B.</a> <a href="#name-changes-relative-to-rfc-3782-ja" class="section-name selfRef">RFC 3782からの変更</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-appendix.b-1-en">In <span>[<a href="#RFC3782-en">RFC3782</a>]</span>, the cwnd after Full ACK reception will be set to
+(1) min (ssthresh, FlightSize + SMSS) or (2) ssthresh.  However, the
+first option carries a risk of performance degradation: With the
+first option, if FlightSize is zero, the result will be 1 SMSS.  This
+means TCP can transmit only 1 segment at that moment, which can cause
+a delay in ACK transmission at the receiver due to a delayed ACK
+algorithm.</p></div>
+<div lang="ja" class="col"><p id="section-appendix.b-1-ja"><span>[<a href="#RFC3782-ja">RFC3782</a>]</span>では、完全ACK受信後のcwndは、（1）min (ssthresh, FlightSize + SMSS)または（2）ssthreshに設定されます。しかし、最初の選択肢には性能低下のリスクがあります。最初の選択肢では、FlightSizeがゼロの場合、結果は1 SMSSになります。これは、その時点でTCPが1つのセグメントしか送信できないことを意味し、遅延ACKアルゴリズムのために、受信者でのACK送信に遅延が生じる可能性があります。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-appendix.b-2-en">The FlightSize on Full ACK reception can be zero in some situations.
+A typical example is where the sending window size during fast
+recovery is small.  In this case, the retransmitted packet and new
+data packets can be transmitted within a short interval.  If all
+these packets successfully arrive, the receiver may generate a Full
+ACK that acknowledges all outstanding data.  Even if the window size
+is not small, loss of ACK packets or a receive buffer shortage during
+fast recovery can also increase the possibility of falling into this
+situation.</p></div>
+<div lang="ja" class="col"><p id="section-appendix.b-2-ja">完全ACK受信時のFlightSizeは、状況によってはゼロになりえます。典型的な例は、高速回復中の送信ウィンドウサイズが小さい場合です。この場合、再送パケットと新しいデータパケットは、短い間隔内に送信される可能性があります。これらのパケットがすべて正常に到着した場合、受信者は、未確認のデータすべてに確認応答する完全ACKを生成することがあります。ウィンドウサイズが小さくない場合でも、高速回復中のACKパケットの損失や受信バッファーの不足によって、この状況に陥る可能性が高まることがあります。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-appendix.b-3-en">The proposed fix in this document, which sets cwnd to at least 2*SMSS
+if the implementation uses option 1 in the Full ACK case
+(<a href="#section-3.2-en">Section 3.2</a>, step 3, option 1), ensures that the sender TCP
+transmits at least two segments on Full ACK reception.</p></div>
+<div lang="ja" class="col"><p id="section-appendix.b-3-ja">この文書で提案する修正は、実装が完全ACKの場合に選択肢1（<a href="#section-3.2-ja">セクション3.2</a>の手順3の選択肢1）を使用するときに、cwndを少なくとも2*SMSSに設定するものです。これにより、完全ACKの受信時に、送信側のTCPが少なくとも2つのセグメントを送信することが保証されます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-appendix.b-4-en">In addition, an erratum was reported for RFC 3782 (an editorial
+clarification to Section 8); this erratum has been addressed in
+<a href="#section-6-en">Section 6</a> of this document.</p></div>
+<div lang="ja" class="col"><p id="section-appendix.b-4-ja">さらに、RFC 3782に対して正誤が1件報告されました（セクション8に対する編集上の明確化）。この正誤は、この文書の<a href="#section-6-ja">セクション6</a>で対処されています。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-appendix.b-5-en">The specification text (<a href="#section-3.2-en">Section 3.2</a> herein) was rewritten to more
+closely track <span><a href="https://www.rfc-editor.org/rfc/rfc5681#section-3.2">Section 3.2</a> of [<a href="#RFC5681-en">RFC5681</a>]</span>.</p></div>
+<div lang="ja" class="col"><p id="section-appendix.b-5-ja">仕様の本文（この文書の<a href="#section-3.2-ja">セクション3.2</a>）は、<span>[<a href="#RFC5681-ja">RFC5681</a>]の<a href="https://www.rfc-editor.org/rfc/rfc5681#section-3.2">セクション3.2</a></span>により密接に沿うように書き直されました。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-appendix.b-6-en">Sections 4, 5, and 9-11 of <span>[<a href="#RFC3782-en">RFC3782</a>]</span> were removed, and instead
+<a href="#section-appendix.a-en">Appendix A</a> of this document was added to back-reference this
+informative material.  A few references that have no citation in the
+main body of the document have been removed.</p></div>
+<div lang="ja" class="col"><p id="section-appendix.b-6-ja"><span>[<a href="#RFC3782-ja">RFC3782</a>]</span>のセクション4、5、および9～11は削除され、代わりに、この参考資料への参照を示すために、この文書の<a href="#section-appendix.a-ja">付録A</a>が追加されました。この文書の本文で引用されていないいくつかの参考文献は削除されました。</p></div>
+</div></section><section><span id="appendix-C"></span><span id="authors-addresses-en"></span><span id="authors-addresses-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-authors-addresses-en" lang="en">
+<span id="section-appendix.c-en"></span><a href="#name-authors-addresses-en" class="section-name selfRef">Authors' Addresses</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-authors-addresses-ja" lang="ja">
+<span id="section-appendix.c-ja"></span><a href="#name-authors-addresses-ja" class="section-name selfRef">著者の連絡先</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col">
+<address>
+<div class="author-name">Tom Henderson</div>
+<div class="author-org">The Boeing Company</div>
+<div class="author-email"><a href="mailto:thomas.r.henderson@boeing.com">thomas.r.henderson@boeing.com</a></div>
+</address>
+      </div>
+<div lang="ja" class="col">
+<address>
+<div class="author-name">Tom Henderson</div>
+<div class="author-org">The Boeing Company</div>
+<div class="author-email"><a href="mailto:thomas.r.henderson@boeing.com">thomas.r.henderson@boeing.com</a></div>
+</address>
+      </div>
+</div>
+<div class="row">
+<div lang="en" class="col">
+<address>
+<div class="author-name">Sally Floyd</div>
+<div class="author-org">International Computer Science Institute</div>
+<div class="author-phone">
+<span>Phone:</span> <a href="tel:+15106662989">+1 (510) 666-2989</a>
+</div>
+<div class="author-email"><a href="mailto:floyd@acm.org">floyd@acm.org</a></div>
+<div class="author-uri"><a href="http://www.icir.org/floyd/">http://www.icir.org/floyd/</a></div>
+</address>
+      </div>
+<div lang="ja" class="col">
+<address>
+<div class="author-name">Sally Floyd</div>
+<div class="author-org">International Computer Science Institute</div>
+<div class="author-phone">
+<span>Phone:</span> <a href="tel:+15106662989">+1 (510) 666-2989</a>
+</div>
+<div class="author-email"><a href="mailto:floyd@acm.org">floyd@acm.org</a></div>
+<div class="author-uri"><a href="http://www.icir.org/floyd/">http://www.icir.org/floyd/</a></div>
+</address>
+      </div>
+</div>
+<div class="row">
+<div lang="en" class="col">
+<address>
+<div class="author-name">Andrei Gurtov</div>
+<div class="author-org">University of Oulu</div>
+<div class="author-postal"><span class="extended-address">Centre for Wireless Communications CWC</span></div>
+<div class="author-postal"><span class="extended-address">P.O. Box 4500</span></div>
+<div class="author-postal"><span class="extended-address">FI-90014 University of Oulu</span></div>
+<div class="author-postal"><span class="extended-address">Finland</span></div>
+<div class="author-email"><a href="mailto:gurtov@ee.oulu.fi">gurtov@ee.oulu.fi</a></div>
+</address>
+      </div>
+<div lang="ja" class="col">
+<address>
+<div class="author-name">Andrei Gurtov</div>
+<div class="author-org">University of Oulu</div>
+<div class="author-postal"><span class="extended-address">Centre for Wireless Communications CWC</span></div>
+<div class="author-postal"><span class="extended-address">P.O. Box 4500</span></div>
+<div class="author-postal"><span class="extended-address">FI-90014 University of Oulu</span></div>
+<div class="author-postal"><span class="extended-address">Finland</span></div>
+<div class="author-email"><a href="mailto:gurtov@ee.oulu.fi">gurtov@ee.oulu.fi</a></div>
+</address>
+      </div>
+</div>
+<div class="row">
+<div lang="en" class="col">
+<address>
+<div class="author-name">Yoshifumi Nishida</div>
+<div class="author-org">WIDE Project</div>
+<div class="author-postal"><span class="extended-address">Endo 5322</span></div>
+<div class="author-postal"><span class="extended-address">Fujisawa, Kanagawa  252-8520</span></div>
+<div class="author-postal"><span class="extended-address">Japan</span></div>
+<div class="author-email"><a href="mailto:nishida@wide.ad.jp">nishida@wide.ad.jp</a></div>
+</address>
+    </div>
+<div lang="ja" class="col">
+<address>
+<div class="author-name">Yoshifumi Nishida</div>
+<div class="author-org">WIDE Project</div>
+<div class="author-postal"><span class="extended-address">Endo 5322</span></div>
+<div class="author-postal"><span class="extended-address">Fujisawa, Kanagawa  252-8520</span></div>
+<div class="author-postal"><span class="extended-address">Japan</span></div>
+<div class="author-email"><a href="mailto:nishida@wide.ad.jp">nishida@wide.ad.jp</a></div>
+</address>
+    </div>
+</div></section>
+</body>
+</html>

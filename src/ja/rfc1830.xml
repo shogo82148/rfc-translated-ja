@@ -1,0 +1,236 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" number="1830" symRefs="true" tocDepth="3" tocInclude="false" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc1830" rel="alternate"/>
+  <front>
+    <title>大容量およびバイナリーのMIMEメッセージの送信のためのSMTPサービス拡張</title>
+    <seriesInfo name="RFC" value="1830" stream="IETF"/>
+    <author fullname="G. Vaudreuil" initials="G." surname="Vaudreuil">
+      <organization showOnFrontPage="true">Octel Network Services</organization>
+      <address/>
+    </author>
+    <date year="1995" month="August"/>
+    <abstract pn="section-abstract">
+    </abstract>
+    <boilerplate>
+      <section anchor="status-of-memo" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.1">
+        <name slugifiedName="name-status-of-this-memo">このメモのステータス</name>
+        <t indent="0" pn="section-boilerplate.1-1">このメモは、インターネットコミュニティーのための実験的プロトコル（Experimental Protocol）を定義します。このメモは、いかなる種類のインターネット標準も規定しません。改善のための議論と提案を求めます。このメモの配布は無制限です。</t>
+      </section>
+    </boilerplate>
+  </front>
+  <middle>
+    <section anchor="abstract" numbered="true" removeInRFC="false" toc="include" pn="section-1">
+      <name slugifiedName="name-abstract">概要</name>
+      <t indent="0" pn="section-1-1">このメモは、SMTPサービスに対する2つの拡張を定義します。1つ目のサービスは、大容量のMIMEメッセージを効率的に送信するために、代替のDATAコマンドである「BDAT」の使用をSMTPクライアントとサーバーがネゴシエートできるようにします。2つ目の拡張は、BDATコマンドを利用して、エンコードされていないバイナリーデータをネゴシエーションに基づいて送信できるようにします。</t>
+    </section>
+    <section anchor="introduction" numbered="true" removeInRFC="false" toc="include" pn="section-2">
+      <name slugifiedName="name-introduction">はじめに</name>
+      <t indent="0" pn="section-2-1">インターネットメッセージプロトコルに対するMIME拡張は、以前はインターネットメールでサポートされていなかった多くの種類のデータの送信を可能にします。MIMEによって可能になった新しいメディアをより効率的に転送する必要性を見越して、SMTPプロトコルは、新しいメッセージタイプの転送を提供するように拡張されてきました。RFC 1426は、エンコードされていない8ビットMIMEメッセージの送信のための、そのような拡張の1つを定義しています<xref target="ref-8bit" format="default" sectionFormat="of" derivedContent="8BIT"/>。このサービス拡張によって、受信側SMTPは8ビットのボディーパートのサポートを宣言でき、送信者は特定のメッセージの8ビット送信を要求できます。</t>
+      <t indent="0" pn="section-2-2">MIMEの使用によって予想される結果の1つは、インターネットメールシステムが非常に大きなメールメッセージを運ぶことを期待されるようになることです。そのようなトランザクションでは、メッセージの終わりを検出するために、送信時と受信時にメッセージを走査して「CR LF . CR LF」のシーケンスを探すという要件をなくす必要があります。</t>
+      <t indent="0" pn="section-2-3">大容量のメッセージを送信する必要性とは別に、インターネットメールはますますマルチメディア化しており、バイナリーメッセージの処理をサポートするホスト間で、MIMEメッセージ形式を使ってSMTP上で送信されるバイナリーオブジェクトについて、base64およびquoted-printableエンコーディングのオーバーヘッドを避ける必要があります。</t>
+      <t indent="0" pn="section-2-4">このメモは、<xref target="ref-esmtp" format="default" sectionFormat="of" derivedContent="ESMTP"/>で定義されたメカニズムを使用して、SMTPサービスに対する2つの拡張を定義します。これらの拡張によって、クライアント（「送信側SMTP」）は、BDATコマンドを使用するメッセージのチャンク化送信モードのサポートと、バイナリーメッセージの送信のサポートを宣言できます。</t>
+    </section>
+    <section anchor="framework-for-the-large-message-extensions" numbered="true" removeInRFC="false" toc="include" pn="section-3">
+      <name slugifiedName="name-framework-for-the-large-message-extensions">大容量メッセージ拡張のフレームワーク</name>
+      <t indent="0" pn="section-3-1">ここに、次のサービス拡張を定義します。</t>
+      <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-3-2">
+        <li pn="section-3-2.1" derivedCounter="1)">データチャンク化サービス拡張の名前は「CHUNKING」です。</li>
+        <li pn="section-3-2.2" derivedCounter="2)">この拡張に関連付けられたEHLOキーワードの値は「CHUNKING」です。</li>
+        <li pn="section-3-2.3" derivedCounter="3)">
+          <t indent="0" pn="section-3-2.3.1"><xref target="ref-rfc821" format="default" sectionFormat="of" derivedContent="RFC821"/>の「DATA」コマンドの代替として、新しいSMTP動詞「BDAT」を定義します。BDAT動詞は2つの引数を取ります。1つ目の引数は、バイナリーデータパケットの長さを示します。2つ目の省略可能な引数は、そのデータパケットが最後のものであることを示します。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-3-2.3.2"><![CDATA[
+               bdat-cmd   ::= "BDAT" SP chunk-size
+                              [ SP end-marker ] CR LF
+               chunk-size ::= 1*DIGIT
+               end-marker ::= "LAST"
+]]></artwork>
+        </li>
+      </ol>
+      <t indent="0" pn="section-3-3">CHUNKINGサービス拡張によって、DATAコマンドの代替であるBDATを使用できるようになります。この拡張は、7ビット、8BITMIME、BINARYMIMEのいずれであっても、任意のメッセージに使用できます。</t>
+      <t indent="0" pn="section-3-4">クライアントSMTPが、CHUNKING拡張を使用して大容量のメッセージを（MAILコマンドを使って）送信したい場合、まずサーバーSMTPにEHLOコマンドを発行します。サーバーSMTPがEHLOコマンドにコード250で応答し、その応答にEHLOキーワードの値CHUNKINGが含まれていれば、サーバーSMTPは、BDATコマンドをサポートし、チャンクでのメッセージの送信を受け付けることを示しています。</t>
+      <t indent="0" pn="section-3-5">MAIL FROMとRCPT TOのすべての応答を収集して処理した後、一連のBDATコマンドを使用してメッセージを送信します。BDATコマンドは、データセグメントの正確な長さをオクテット単位で示す1つの引数を取ります。メッセージデータは、BDATコマンドの直後に送信されます。受信側SMTPは、指定された数のオクテットを受信すると、250応答コードを返します。</t>
+      <t indent="0" pn="section-3-6">BDATコマンドのLASTパラメーターは、これが送信されるメッセージデータの最後のチャンクであることを示します。BDAT LASTの後に送信されたBDATコマンドはすべて不正であり、503「Bad sequence of commands」応答コードで応答しなければなりません。このエラーの結果として生じる状態は不定です。続行する前に、RSETコマンドを送信してトランザクションをクリアしなければなりません。</t>
+      <t indent="0" pn="section-3-7">各BDATデータブロックに対して250応答を送信すべきです。BDATチャンクへの応答として5XXコードが送信された場合、そのメッセージは失敗したとみなすべきであり、送信側SMTPは追加のBDATセグメントを送信してはなりません。ESMTPのパイプライン処理拡張<xref target="ref-pipe" format="default" sectionFormat="of" derivedContent="PIPE"/>を使用している場合、送信側SMTPは、現在のセグメントの送信を完了し、それ以上BDATを送信しないようにしなければなりません。ストリーミングの場合、受信側SMTPは、失敗したBDATの後の追加のBDATチャンクを受け付けて破棄しなければなりません。BDATコマンドへの応答として5XXエラーを受信した後、結果として生じる状態は不定です。追加のコマンドを送信できるようにする前に、RSETコマンドを発行してトランザクションをクリアしなければなりません。</t>
+      <t indent="3" pn="section-3-8">ディスクフルや差し迫ったシャットダウンなどの受信側SMTPでのエラーは、BDATセグメントが送信された後でなければ報告できないことに注意してください。したがって、予想されるエンドツーエンドの帯域幅を考慮して、妥当なチャンクサイズを選択することが重要です。</t>
+      <t indent="0" pn="section-3-9">RSETコマンドは、最初のBDATの後、BDAT LASTの前に発行された場合、そのトランザクションの間に送信されたすべてのセグメントをクリアし、セッションをリセットします。</t>
+      <t indent="0" pn="section-3-10">DATAコマンドとBDATコマンドを同じトランザクションで使用することはできません。現在のトランザクションでBDATの後にDATA文が発行された場合、503「Bad sequence of commands」を発行しなければなりません。このエラーの結果として生じる状態は不定です。続行する前に、RSETコマンドを送信してトランザクションをクリアしなければなりません。同じトランザクションで混在させない限り、同じセッションでDATAとBDATを使用することは禁止されていません。</t>
+      <t indent="0" pn="section-3-11">メッセージのローカルでの格納サイズは、ローカルの格納規約のために、送信されるメッセージの実際のサイズを正確に反映していないことがあります。特に、BDATコマンドで送信されるテキストメッセージは、行が&lt;CR&gt;&lt;LF&gt;で区切られた正規のMIME形式で送信しなければなりません。メッセージ全体を一度に正規の形式に変換することは、できない場合があります。チャンク化は、メッセージを正規形に変換し、バイト数を正確に数え、メッセージを一度に1チャンクずつ送信するためのメカニズムを提供します。</t>
+      <t indent="3" pn="section-3-12">バイト数を正しく数えることが不可欠であることに注意してください。送信側SMTPが示したバイト数が多すぎる場合、受信側SMTPは、残りのデータを待ち続けるか、後続のコマンドを追加のメッセージデータとして読み取ります。前のコマンドの一部がデータとして読み取られた場合、不完全なコマンドが読み取られたときに、パーサーは構文エラーを返します。</t>
+      <t indent="3" pn="section-3-13">送信側SMTPが示したバイト数が少なすぎる場合、受信側SMTPは、残りのメッセージデータを無効なコマンドとして解釈します。残りのメッセージデータはバイナリーである可能性があるため、字句解析パーサーは、任意のオクテットからなる行を受信し、処理し、拒否する準備ができていなければならないことに注意してください。</t>
+    </section>
+    <section anchor="framework-for-the-binary-service-extension" numbered="true" removeInRFC="false" toc="include" pn="section-4">
+      <name slugifiedName="name-framework-for-the-binary-service-extension">バイナリーサービス拡張のフレームワーク</name>
+      <t indent="0" pn="section-4-1">ここに、次のサービス拡張を定義します。</t>
+      <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-4-2">
+        <li pn="section-4-2.1" derivedCounter="1)">バイナリーサービス拡張の名前は「BINARYMIME」です。</li>
+        <li pn="section-4-2.2" derivedCounter="2)">この拡張に関連付けられたEHLOキーワードの値は「BINARYMIME」です。</li>
+        <li pn="section-4-2.3" derivedCounter="3)">BINARYMIMEサービス拡張は、「CHUNKING」サービス拡張とともにのみ使用できます。</li>
+        <li pn="section-4-2.4" derivedCounter="4)">BINARYMIMEキーワードにはパラメーターを使用しません。</li>
+        <li pn="section-4-2.5" derivedCounter="5)">
+          <t indent="0" pn="section-4-2.5.1"><xref target="ref-8bit" format="default" sectionFormat="of" derivedContent="8BIT"/>でMAIL FROMコマンドについて定義されたBODYキーワードに対する追加のパラメーター「BINARYMIME」を1つ定義します。このパラメーターに関連付けられた値「BINARYMIME」は、このメッセージが、任意のオクテットの内容を持つ、送信中の（<xref target="ref-mime" format="default" sectionFormat="of" derivedContent="MIME"/>に厳密に準拠した）バイナリーMIMEメッセージであることを示します。この値の改訂された構文は、<xref target="ref-rfc822" format="default" sectionFormat="of" derivedContent="RFC822"/>のABNF記法を使って次のように表します。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-4-2.5.2"><![CDATA[
+         body-value ::= "7BIT" / "8BITMIME" / "BINARYMIME"
+]]></artwork>
+        </li>
+        <li pn="section-4-2.6" derivedCounter="6)">BINARYMIME拡張では、新しい動詞を定義しません。</li>
+      </ol>
+      <t indent="0" pn="section-4-3">送信側SMTPは、MAIL FROMコマンドでBINARYMIMEパラメーターを送信することによって、バイナリーMIMEメッセージを転送エンコーディングなしで送信することを要求できます。受信側SMTPは、BINARYMIMEボディータイプが要求されたMAIL FROMコマンドを受け付けた場合、BDATコマンドを使用して渡される各オクテットのすべてのビットを保持することに同意します。</t>
+      <t indent="0" pn="section-4-4">BINARYMIMEをDATAコマンドとともに使用することはできません。「BINARYMIME」というbody-valueを含むMAIL FROMコマンドの後にDATAコマンドが発行された場合、501応答を送信すべきです。このエラー条件の結果として生じる状態は不定であり、RSETコマンドでトランザクションをリセットすべきです。</t>
+      <t indent="3" pn="section-4-5">BINARYMIMEを使用する場合、MIMEメッセージ自体が適切な形式であることを保証することが特に重要であることに注意してください。特に、各行が&lt;CR&gt; &lt;LF&gt;で適切に終端された正規の形でテキストがエンコードされていることが不可欠です。ローカルの格納規約に従うためにテキストを正規でないMIMEに変換した場合は、BINARYMIMEとして送信する前に、その変換を元に戻さなければなりません。通常の行指向の簡便法は、BINARYMIMEとともに使用すると破綻します。</t>
+      <t indent="0" pn="section-4-6">拡張されたMAILコマンドの構文は、アドレスの後にBODYパラメーターが現れなければならないことを除いて、<xref target="ref-rfc821" format="default" sectionFormat="of" derivedContent="RFC821"/>のMAILコマンドと同一です。この拡張されたコマンドの完全な構文は<xref target="ref-esmtp" format="default" sectionFormat="of" derivedContent="ESMTP"/>で定義されています。ESMTP-keywordはBODYであり、ESMTP-valueの構文は<xref target="ref-esmtp" format="default" sectionFormat="of" derivedContent="ESMTP"/>のbody-valueの構文で与えられます。</t>
+      <t indent="0" pn="section-4-7">受信側SMTPが（EHLOコマンドにコード250で応答しないか、MAIL FROMコマンドに対するBINARYMIMEパラメーターを拒否することによって）BINARYMIMEメッセージ形式をサポートしていない場合、クライアントSMTPは、いかなる状況でも、DATAコマンドまたはBDATコマンドを使ってバイナリーデータを送信してはなりません。</t>
+      <t indent="0" pn="section-4-8">受信側SMTPがBINARYMIMEをサポートしておらず、メッセージコンテンツがバイナリーエンコーディングのMIMEオブジェクトである場合、クライアントSMTPには2つの選択肢があります。1つ目は、メッセージを有効な7ビットでエンコードされたMIMEに変換するゲートウェイ変換を実装することです。2つ目は、これを永続的なエラーとして扱い、配送失敗の通常の方法で処理することです。バイナリーMIMEから7ビットMIMEへの変換の詳細はこのRFCでは説明しませんが、変換には次のような制約があります。</t>
+      <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-4-9">
+        <li pn="section-4-9.1">変換によって情報を失ってはなりません。これを保証するために、必要に応じてMIMEの転送エンコーディングを使用しなければなりません。</li>
+        <li pn="section-4-9.2">変換結果のメッセージは有効な7ビットMIMEでなければなりません。</li>
+      </ul>
+      <t indent="0" pn="section-4-10">現時点では、バイナリーMIMEオブジェクトを8ビットMIMEオブジェクトに変換するメカニズムはありません。そのような変換には、新しいMIMEコンテンツ転送エンコーディングの仕様が必要になりますが、その標準化は<xref target="ref-mime" format="default" sectionFormat="of" derivedContent="MIME"/>によって推奨されていません。</t>
+    </section>
+    <section anchor="examples" numbered="true" removeInRFC="false" toc="include" pn="section-5">
+      <name slugifiedName="name-examples">例</name>
+      <section anchor="simple-chunking" numbered="true" removeInRFC="false" toc="include" pn="section-5.1">
+        <name slugifiedName="name-simple-chunking">単純なチャンク化</name>
+        <t indent="0" pn="section-5.1-1">次の単純な対話は、大容量メッセージ拡張の使用例として、CHUNKING拡張を使用して短い疑似RFC822メッセージを1人の受信者に送信する様子を示しています。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-5.1-2"><![CDATA[
+          R: <wait for connection on TCP port 25>
+          S: <open connection to server>
+          R: 220 cnri.reston.va.us SMTP service ready
+          S: EHLO ymir.claremont.edu
+          R: 250-cnri.reston.va.us says hello
+          R: 250 CHUNKING
+          S: MAIL FROM:<Sam@Random.com>
+          R: 250 <Sam@Random.com>... Sender ok
+          S: RCPT TO:<Susan@Random.com>
+          R: 250 <Susan@random.com>... Recipient ok
+          S: BDAT 69 LAST
+          S: To: Susan@random.com<CR><LF>
+          S: From: Sam@random.com<CR><LF>
+          S: Subject: This is a bodyless test message<CR><LF>
+          R: 250 Message OK, 69 octets received
+          S: QUIT
+          R: 221 Goodbye
+]]></artwork>
+      </section>
+      <section anchor="pipelining-binarymime" numbered="true" removeInRFC="false" toc="include" pn="section-5.2">
+        <name slugifiedName="name-pipelining-binarymime">BINARYMIMEのパイプライン処理</name>
+        <t indent="0" pn="section-5.2-1">次の対話は、大容量メッセージ拡張の使用例として、CHUNKING拡張とPIPELINING拡張を使用してBINARYMIMEオブジェクトを2人の受信者に送信する様子を示しています。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-5.2-2"><![CDATA[
+          R: <wait for connection on TCP port 25>
+          S: <open connection to server>
+          R: 220 cnri.reston.va.us SMTP service ready
+          S: EHLO ymir.claremont.edu
+          R: 250-cnri.reston.va.us says hello
+          R: 250-PIPELINING
+          R: 250-BINARYMIME
+          R: 250 CHUNKING
+          S: MAIL FROM:<ned@ymir.claremont.edu> BODY=BINARYMIME
+          S: RCPT TO:<gvaudre@cnri.reston.va.us>
+          S: RCPT TO:<jstewart@cnri.reston.va.us>
+          R: 250 <ned@ymir.claremont.edu>... Sender and BINARYMIME ok
+          R: 250 <gvaudre@cnri.reston.va.us>... Recipient ok
+          R: 250 <jstewart@cnri.reston.va.us>... Recipient ok
+          S: BDAT 100000
+          S: (First 10000 octets of canonical MIME message data)
+          S: BDAT 324 LAST
+          S: (Remaining 324 octets of canonical MIME message data)
+          R: 250 100000 bytes received
+          R: 250 Message OK, 100324 octets received
+          S: QUIT
+          R: 221 Goodbye
+]]></artwork>
+      </section>
+    </section>
+    <section anchor="security-considerations" numbered="true" removeInRFC="false" toc="include" pn="section-6">
+      <name slugifiedName="name-security-considerations">セキュリティーに関する考慮事項</name>
+      <t indent="0" pn="section-6-1">このRFCではセキュリティーの問題を議論しません。また、電子メールにもともと存在し、<xref target="ref-rfc821" format="default" sectionFormat="of" derivedContent="RFC821"/>に完全に準拠した実装にすでに存在するもの、または<xref target="ref-mime" format="default" sectionFormat="of" derivedContent="MIME"/>によって別の形で可能になるもの以外のセキュリティーの問題を引き起こすことはないと考えられます。</t>
+    </section>
+    <section anchor="acknowledgments" numbered="true" removeInRFC="false" toc="include" pn="section-7">
+      <name slugifiedName="name-acknowledgments">謝辞</name>
+      <t indent="0" pn="section-7-1">この文書は、IETF SMTP拡張ワーキンググループでの数多くの議論の結果であり、特に、Neil Katin氏が「チャンク化」を提唱し続けたことによるものです。</t>
+    </section>
+  </middle>
+  <back>
+    <references anchor="references" pn="section-8">
+      <name slugifiedName="name-references">参考文献</name>
+      <reference anchor="ref-rfc821" quoteTitle="true" derivedAnchor="RFC821">
+        <front>
+          <title>Simple Mail Transfer Protocol</title>
+          <author fullname="J. Postel" initials="J." surname="Postel"/>
+          <date year="1982" month="August"/>
+        </front>
+        <seriesInfo name="RFC" value="821"/>
+        <refcontent>STD 10, USC/Information Sciences Institute</refcontent>
+      </reference>
+      <reference anchor="ref-rfc822" quoteTitle="true" derivedAnchor="RFC822">
+        <front>
+          <title>Standard for the Format of ARPA Internet Text Messages</title>
+          <author fullname="D. Crocker" initials="D." surname="Crocker"/>
+          <date year="1982" month="August"/>
+        </front>
+        <seriesInfo name="RFC" value="822"/>
+        <refcontent>STD 11, UDEL</refcontent>
+      </reference>
+      <reference anchor="ref-mime" quoteTitle="true" derivedAnchor="MIME">
+        <front>
+          <title>Multipurpose Internet Mail Extensions</title>
+          <author fullname="N. Borenstein" initials="N." surname="Borenstein"/>
+          <author fullname="N. Freed" initials="N." surname="Freed"/>
+          <date year="1992" month="June"/>
+        </front>
+        <seriesInfo name="RFC" value="1521"/>
+        <refcontent>Bellcore, Innosoft</refcontent>
+      </reference>
+      <reference anchor="ref-esmtp" quoteTitle="true" derivedAnchor="ESMTP">
+        <front>
+          <title>SMTP Service Extensions</title>
+          <author initials="" surname="Klensin, J., WG Chair"/>
+          <author initials="" surname="Freed, N., Editor"/>
+          <author fullname="M. Rose" initials="M." surname="Rose"/>
+          <author fullname="E. Stefferud" initials="E." surname="Stefferud"/>
+          <author fullname="D. Crocker" initials="D." surname="Crocker"/>
+          <date year="1993" month="February"/>
+        </front>
+        <seriesInfo name="RFC" value="1425"/>
+        <refcontent>United Nations University, Innosoft International, Inc., Dover Beach Consulting, Inc., Network Management Associates, Inc., The Branch Office</refcontent>
+      </reference>
+      <reference anchor="ref-8bit" quoteTitle="true" derivedAnchor="8BIT">
+        <front>
+          <title>SMTP Service Extension for 8bit-MIMEtransport</title>
+          <author initials="" surname="Klensin, J., WG Chair"/>
+          <author initials="" surname="Freed, N., Editor"/>
+          <author fullname="M. Rose" initials="M." surname="Rose"/>
+          <author fullname="E. Stefferud" initials="E." surname="Stefferud"/>
+          <author fullname="D. Crocker" initials="D." surname="Crocker"/>
+          <date year="1993" month="February"/>
+        </front>
+        <seriesInfo name="RFC" value="1426"/>
+        <refcontent>United Nations University, Innosoft International, Inc., Dover Beach Consulting, Inc., Network Management Associates, Inc., The Branch Office</refcontent>
+      </reference>
+      <reference anchor="ref-pipe" quoteTitle="true" derivedAnchor="PIPE">
+        <front>
+          <title>SMTP Service Extensions for Command Pipelining</title>
+          <author fullname="N. Freed" initials="N." surname="Freed"/>
+        </front>
+        <refcontent>Innosoft International, Work in Progress</refcontent>
+      </reference>
+    </references>
+    <section anchor="authors-address" numbered="true" removeInRFC="false" toc="include" pn="section-9">
+      <name slugifiedName="name-authors-address">著者の連絡先</name>
+      <author fullname="Gregory M. Vaudreuil" initials="G." surname="Vaudreuil">
+        <organization showOnFrontPage="true">Octel Network Services</organization>
+        <address>
+          <postal>
+            <street>17060 Dallas Parkway</street>
+            <street>Suite 214</street>
+            <city>Dallas</city>
+            <region>TX</region>
+            <code>75248-1905</code>
+          </postal>
+          <phone>214-733-2722</phone>
+          <facsimile>214-733-2722</facsimile>
+          <email>Greg.Vaudreuil@Octel.com</email>
+        </address>
+      </author>
+    </section>
+  </back>
+</rfc>

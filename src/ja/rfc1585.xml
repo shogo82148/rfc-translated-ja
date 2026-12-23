@@ -1,0 +1,339 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" number="1585" symRefs="true" tocDepth="3" tocInclude="false" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc1585" rel="alternate"/>
+  <front>
+    <title>MOSPF：分析と経験</title>
+    <seriesInfo name="RFC" value="1585" stream="IETF"/>
+    <author fullname="J. Moy" initials="J." surname="Moy">
+      <organization showOnFrontPage="true">Proteon, Inc.</organization>
+      <address/>
+    </author>
+    <date year="1994" month="March"/>
+    <abstract pn="section-abstract">
+      <t indent="0" pn="section-abstract-1">このメモは、「Internet Engineering Task Force internet routing protocol standardization criteria」（<xref target="ref-rfc-1264" format="default" sectionFormat="of" derivedContent="RFC 1264"/>）によってインターネットルーティングプロトコルに課された要件を、MOSPFプロトコルがどのように満たしているかを文書化したものです。</t>
+      <t indent="0" pn="section-abstract-2">コメントはmospf@gated.cornell.eduに送ってください。</t>
+    </abstract>
+    <boilerplate>
+      <section anchor="status-of-memo" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.1">
+        <name slugifiedName="name-status-of-this-memo">このメモのステータス</name>
+        <t indent="0" pn="section-boilerplate.1-1">このメモは、インターネットコミュニティーに情報を提供するものです。いかなる種類のインターネット標準も規定するものではありません。このメモの配布は無制限です。</t>
+      </section>
+    </boilerplate>
+  </front>
+  <middle>
+    <section anchor="summary-of-mospf-features-and-algorithms" numbered="true" removeInRFC="false" toc="include" pn="section-1">
+      <name slugifiedName="name-summary-of-mospf-features-and-algorithms">MOSPFの機能とアルゴリズムの要約</name>
+      <t indent="0" pn="section-1-1">MOSPFはOSPF V2の拡張であり、IPマルチキャストデータグラムのルーティングを可能にします。OSPFはリンクステート型の（ユニキャスト）ルーティングプロトコルであり、自律システムのトポロジーを記述するデータベースを提供します。IPマルチキャストは、LANのマルチキャストをTCP/IPインターネットに拡張したものです。IPマルチキャストを使うと、IPホストは、複数の宛先に配送される単一のデータグラム（IPマルチキャストデータグラムと呼ばれます）を送信できます。IPマルチキャストデータグラムは、宛先がクラスDのIPアドレス（つまり、最初のバイトが224～239の範囲（両端を含む）にあるアドレス）であるパケットとして識別されます。各クラスDアドレスは、1つのマルチキャストグループを定義します。</t>
+      <t indent="0" pn="section-1-2">IPマルチキャストに参加するためにIPホストに求められる拡張は、「Host extensions for IP multicasting」（<xref target="ref-rfc-1112" format="default" sectionFormat="of" derivedContent="RFC 1112"/>）で規定されています。その文書は、ホストがマルチキャストグループに動的に参加および離脱できるようにするプロトコルである、インターネットグループ管理プロトコル（Internet Group Management Protocol、IGMP）を定義しています。</t>
+      <t indent="0" pn="section-1-3">MOSPFルーターは、IGMP Host Membership Queryの送信とIGMP Host Membership Reportの受信を通じて、IGMPプロトコルを使用してローカルLAN上のマルチキャストグループメンバーシップを監視します。次に、MOSPFルーターは、新しいタイプのOSPFリンクステート広告であるgroup-membership-LSA（タイプ6）をフラッディングすることで、このグループの位置情報をルーティングドメイン全体に配布します。これにより、MOSPFルーターは、マルチキャストデータグラムを複数の宛先に最も効率的に転送できるようになります。各ルーターは、マルチキャストデータグラムのパスを、ルートがデータグラムの送信元で、末端の枝がグループメンバーを含むLANである最短パスツリーとして計算します。</t>
+      <t indent="0" pn="section-1-4">[送信元ネットワーク, マルチキャスト宛先]の組み合わせごとに、別々のツリーが構築されます。ルーターの計算負荷を軽くするため、これらのツリーは「オンデマンド」で、つまり、送信元ネットワークとマルチキャスト宛先の特定の組み合わせを持つデータグラムを初めて受信したときに構築されます。これらの「オンデマンド」のツリー計算の結果はキャッシュされ、後続の一致するデータグラムが後で使用できるようになります。</t>
+      <t indent="0" pn="section-1-5">MOSPFは、単一の自律システムの内部で使用することを意図しています。インターネット全体でIPマルチキャストをサポートする場合、MOSPFはAS間マルチキャストルーティングプロトコルと連携して使用する必要があるでしょう（DVMRPのようなものであれば機能するでしょう）。</t>
+      <t indent="0" pn="section-1-6">MOSPFプロトコルは、<xref target="ref-deering" format="default" sectionFormat="of" derivedContent="Deering"/>におけるSteve Deeringの研究に基づいています。MOSPFの仕様は<xref target="ref-mospf" format="default" sectionFormat="of" derivedContent="MOSPF"/>に文書化されています。</t>
+      <section anchor="characteristics-of-the-multicast-datagrams-path" numbered="true" removeInRFC="false" toc="include" pn="section-1.1">
+        <name slugifiedName="name-characteristics-of-the-multicast-datagrams-path">マルチキャストデータグラムのパスの特性</name>
+        <t indent="0" pn="section-1.1-1">マルチキャストデータグラムが最短パスツリーに沿って転送されるにつれて、データグラムは宛先マルチキャストグループの各メンバーに配送されます。MOSPFでは、マルチキャストデータグラムの転送には次の特性があります。</t>
+        <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-1.1-2">
+          <li pn="section-1.1-2.1">マルチキャストデータグラムがたどるパスは、データグラムの送信元とマルチキャスト宛先の両方に依存します。送信元/宛先ルーティングと呼ばれるこの方式は、宛先のみに基づいてルーティングする（OSPFのような）ほとんどのユニキャストデータグラム転送アルゴリズムとは対照的です。</li>
+          <li pn="section-1.1-2.2">データグラムの送信元と任意の特定の宛先グループメンバーとの間でたどるパスは、利用可能な最小コストのパスです。コストは、OSPFのリンクステートメトリックで表されます。</li>
+          <li pn="section-1.1-2.3">MOSPFは、宛先グループメンバーへの最小コストパスの共通部分を活用します。ただし、マルチキャストグループのメンバーが複数のネットワークに分散している場合、マルチキャストデータグラムを複製しなければならないことがあります。この複製は、共通のパスセグメントを最大限に活用して、可能な限り少ない回数で（ツリーの分岐点で）行われます。</li>
+          <li pn="section-1.1-2.4">ある特定のマルチキャストデータグラムについて、すべてのルーターは同一の最短パスツリーを計算します。これが可能なのは、最短パスツリーのルートが（ユニキャストの場合のように）計算を行うルーターではなく、データグラムの送信元にあるためです。複数の等コストのパスが存在する場合に、どの単一のパスを使用するかについてすべてのルーターが一致するように、同点解消の規則が定義されています。その結果、データグラムの送信元と任意の特定の宛先グループメンバーとの間には、単一のパスが存在します。これは、通常の（ユニキャストの）IPデータトラフィックに対するOSPFの扱いとは異なり、等コストマルチパスのための規定がないことを意味します。</li>
+          <li pn="section-1.1-2.5">MOSPFは任意の特定のグループメンバーへのパスを最適化しますが、インターネットワーク全体の使用を必ずしも最適化するわけではありません。全体を最適化するには、送信元ベースの最短パスツリーを計算する代わりに、（グループメンバーだけを含む）最小全域木に似たものを計算する必要があります。この種の最小全域木は、文献ではシュタイナー木と呼ばれています。最短パスツリーによるルーティングとシュタイナー木を使用したルーティングの比較については、<xref target="ref-deering2" format="default" sectionFormat="of" derivedContent="Deering2"/>と<xref target="ref-bharath-kumar" format="default" sectionFormat="of" derivedContent="Bharath-Kumar"/>を参照してください。</li>
+          <li pn="section-1.1-2.6">マルチキャストデータグラムを転送するとき、MOSPFは、「Host extensions for IP multicasting」（<xref target="ref-rfc-1112" format="default" sectionFormat="of" derivedContent="RFC 1112"/>）、「Transmission of IP datagrams over the SMDS Service」（<xref target="ref-rfc-1209" format="default" sectionFormat="of" derivedContent="RFC 1209"/>）、「Transmission of IP and ARP over FDDI Networks」（<xref target="ref-rfc-1390" format="default" sectionFormat="of" derivedContent="RFC 1390"/>）で規定されている、IPマルチキャストデータグラムのリンク層カプセル化の標準に準拠します。特に、イーサネットとFDDIでは、IPマルチキャストアドレスとデータリンクマルチキャストアドレスとの間の明示的なマッピングが使用されます。</li>
+        </ul>
+      </section>
+      <section anchor="miscellaneous-features" numbered="true" removeInRFC="false" toc="include" pn="section-1.2">
+        <name slugifiedName="name-miscellaneous-features">その他の機能</name>
+        <t indent="0" pn="section-1.2-1">このセクションでは、MOSPFプロトコルがサポートするその他のさまざまな機能を、順不同で列挙します。</t>
+        <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-1.2-2">
+          <li pn="section-1.2-2.1">MOSPFルーターは、自律システム内で（さらには単一のOSPFエリア内でも）、非マルチキャストのOSPFルーターと混在させることができます。その場合、すべてのルーターはユニキャストのルーティングにおいて相互運用します。ユニキャストルーティングはこの混在の影響を受けず、すべてのユニキャストのパスはマルチキャストの導入前と同じになります。このようにマルチキャストルーターと非マルチキャストルーターを混在させることで、マルチキャスト機能をインターネットワークに段階的に導入できます。ただし、MOSPFルーターと非MOSPFルーターの構成によっては、マルチキャストルーティングで予期しない障害が発生する場合があることに注意すべきです（<xref target="ref-mospf" format="default" sectionFormat="of" derivedContent="MOSPF"/>のセクション6.1を参照）。</li>
+          <li pn="section-1.2-2.2">MOSPFには、非マルチキャストルーターを通してマルチキャストデータグラムをトンネリングする機能は含まれていません。トンネリング機能は、MBONEでDVMRPプロトコルによって使用され、有用であることが証明されています。しかし、MOSPFはAS内プロトコルなので、トンネリングに頼らずに必要な接続性を達成するのに十分な数の自律システムのルーターでマルチキャストを有効にできると想定しています。インターネット全体と比較すると、ほとんどの自律システムにはより集中的な管理が存在するので、これは可能なはずです。</li>
+          <li pn="section-1.2-2.3">[送信元ネットワーク, マルチキャスト宛先]の組み合わせごとに別々のデータグラムのパスを計算することに加えて、MOSPFはIPのサービスタイプ（Type of Service、TOS）に基づいてパスを変えることもできます。OSPFのユニキャストルーティングと同様に、TOSに基づくマルチキャストルーティングは任意であり、それをサポートするルーターは、サポートしないルーターと自由に混在させることができます。</li>
+          <li pn="section-1.2-2.4">MOSPFは、基本のOSPFプロトコルがサポートするすべてのネットワークタイプ、すなわちブロードキャストネットワーク、ポイントツーポイントネットワーク、非ブロードキャストマルチアクセス（NBMA）ネットワークをサポートします。ただし、IGMPはNBMAネットワーク上では定義されていないため、これらのネットワークはマルチキャストデータグラムの転送をサポートできますが、直接接続されたグループメンバーをサポートできないことに注意してください。</li>
+          <li pn="section-1.2-2.5">MOSPFは、基本のOSPFプロトコルがサポートするすべての自律システムの構成をサポートします。特に、OSPFエリア間でマルチキャストデータグラムを転送するアルゴリズムが含まれています。また、仮想リンクが設定されたエリアを、通過するマルチキャストトラフィックに使用できます。</li>
+          <li pn="section-1.2-2.6">自律システムの境界を越えてマルチキャストデータグラムを転送する方法が定義されています。これは、外部の送信元を持つマルチキャストデータグラムであっても、自律システム全体に転送できることを意味します。ローカルで生成されたデータグラムを自律システムの出口点に転送する機能もあり、データグラムはそこからさらに配布できます。このサポートの有効性は、AS間マルチキャストルーティングプロトコルの性質に依存します。置かれている唯一の前提は、AS間マルチキャストルーティングプロトコルがリバースパス転送（RPF）方式で動作することです。すなわち、外部の送信元から発信されたマルチキャストデータグラムは、その送信元を宛先とするユニキャストデータグラムが出ていくのと同じ場所から自律システムに入るということです。</li>
+          <li pn="section-1.2-2.7">外部のユニキャストトポロジーとマルチキャストトポロジーが今後しばらくの間は異なるという事実に対処するため、ある経路がマルチキャストには利用できるがユニキャストには利用できないこと（またはその逆）を示す方法が定義されています。たとえばこれにより、MOSPFシステムは、AS間ユニキャストルーティングプロトコルとしてBGPを使用しながら、AS間マルチキャストルーティングプロトコルとしてDVMRPを使用できるようになります。</li>
+          <li pn="section-1.2-2.8">複数のIPネットワーク/サブネット番号が割り当てられている物理ネットワークでは、その物理ネットワークへのOSPFインターフェイスのうち1つを除くすべてでマルチキャストルーティングを無効にできます。これにより、マルチキャストデータグラムの不要な複製を避けられます。</li>
+          <li pn="section-1.2-2.9">自律システムの境界にあり、複数のマルチキャストルーティングプロトコル（または同じマルチキャストルーティングプロトコルの複数のコピー）が動作している可能性のあるネットワークでは、（マルチキャストではなく）ユニキャストのリンクレベルの宛先でマルチキャストデータグラムをカプセル化するようにMOSPFを設定できます。これによっても、マルチキャストデータグラムの不要な複製を避けられます。</li>
+          <li pn="section-1.2-2.10">MOSPFは、IPマルチキャストの「拡大リング探索」（「TTLスコーピング」と呼ばれることもあります）の手順に対する最適化を提供します。拡大リング探索では、アプリケーションは、TTLを順に大きくしながらマルチキャストを連続して送信することで、最も近いサーバーを見つけます。そうすると、最初に応答したサーバーが最も近いサーバー（ホップ数の点での話であり、OSPFメトリックの点では必ずしもそうとは限りません）になります。MOSPFは、TTLが小さすぎてグループメンバーに決して到達できないマルチキャストデータグラムの転送を拒否することで、拡大リング探索が消費するネットワーク帯域幅を最小限に抑えます。</li>
+        </ul>
+      </section>
+    </section>
+    <section anchor="security-architecture" numbered="true" removeInRFC="false" toc="include" pn="section-2">
+      <name slugifiedName="name-security-architecture">セキュリティーアーキテクチャー</name>
+      <t indent="0" pn="section-2-1">MOSPFプロトコルのパケット交換は（IGMPを除いて）すべて、基本のOSPFプロトコルで規定されており、したがって認証されます。OSPFの認証メカニズムの説明については、<xref target="ref-ospf" format="default" sectionFormat="of" derivedContent="OSPF"/>の付録Dを参照してください。</t>
+    </section>
+    <section anchor="mib-support" numbered="true" removeInRFC="false" toc="include" pn="section-3">
+      <name slugifiedName="name-mib-support">MIBのサポート</name>
+      <t indent="0" pn="section-3-1">MOSPFの管理のサポートは、基本のOSPF V2 MIB <xref target="ref-ospf-mib" format="default" sectionFormat="of" derivedContent="OSPF MIB"/>に追加されています。これらの追加は、<xref target="ref-mospf" format="default" sectionFormat="of" derivedContent="MOSPF"/>のセクションBで規定されている設定パラメーターを読み書きする機能と、新しいgroup-membership-LSAをダンプする機能からなります。</t>
+    </section>
+    <section anchor="implementations" numbered="true" removeInRFC="false" toc="include" pn="section-4">
+      <name slugifiedName="name-implementations">実装</name>
+      <t indent="0" pn="section-4-1">現在、MOSPFの実装は、Proteon, Inc.が作成したものが1つあります。これは1992年4月に一般利用向けにリリースされました。TOSに基づくマルチキャストルーティングを除いて、MOSPFの完全な実装です。また、AS間マルチキャストルーティングプロトコルも含まれていません。</t>
+      <t indent="0" pn="section-4-2">ProteonのMOSPF実装に含まれるマルチキャストアプリケーションには、マルチキャスト用のpingプログラム、ルーター自体がマルチキャストグループに参加および離脱できる（したがってマルチキャストのpingに応答できる）ようにするコンソールコマンド、SNMPトラップをマルチキャストアドレスに送信する機能があります。Proteonは、IP上での他のプロトコルのトンネリングをサポートするためにもIPマルチキャストを使用しています。たとえば、ソースルートブリッジングはMOSPFドメイン上でトンネリングされます。その際、エクスプローラーフレームには1つのIPマルチキャストアドレスを使用し、特定経路指定フレーム（specifically-routed frame）のRIFフィールドにあるセグメント/ブリッジを他のIPマルチキャストアドレスにマッピングします。この最後のアプリケーションは、順序の入れ替わりに強い軽量なトランスポートを提供するため、好評を得ています。</t>
+      <t indent="0" pn="section-4-3">ProteonのMOSPF実装は現在、約12のサイトで動作しており、各サイトは10～20台のルーターで構成されています。</t>
+      <t indent="0" pn="section-4-4">表1は、Proteonの基本OSPF実装とMOSPF実装のコードサイズを比較したものです。サイズは、Cの行数（コメントと空行を含む）と68020オブジェクトコードのバイト数という2つの尺度で示されています。どちらの場合も、OSPFへのマルチキャスト拡張によってサイズが30%増加しています。</t>
+      <table align="center" pn="table-1">
+        <name slugifiedName="name-table-1">OSPFとMOSPFのコードサイズの比較</name>
+        <thead>
+          <tr>
+            <th align="left" colspan="1" rowspan="1"></th>
+            <th align="left" colspan="1" rowspan="1">Cの行数</th>
+            <th align="left" colspan="1" rowspan="1">68020オブジェクトコードのバイト数</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">基本のOSPF</td>
+            <td align="left" colspan="1" rowspan="1">11,693</td>
+            <td align="left" colspan="1" rowspan="1">63,160</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">MOSPF</td>
+            <td align="left" colspan="1" rowspan="1">15,247</td>
+            <td align="left" colspan="1" rowspan="1">81,956</td>
+          </tr>
+        </tbody>
+      </table>
+      <t indent="0" pn="section-4-6">これらのサイズには、実装の設定と監視に使用するコードが含まれていることに注意してください。また、MOSPFのコードサイズの数値には、IGMPの実装が含まれています。</t>
+    </section>
+    <section anchor="testing" numbered="true" removeInRFC="false" toc="include" pn="section-5">
+      <name slugifiedName="name-testing">テスト</name>
+      <t indent="0" pn="section-5-1">図1は、ProteonのMOSPF実装の初期デバッグに使用されたトポロジーを示しています。これは、イーサネット、トークンリング、FDDI、シリアル回線で相互接続された7台のMOSPFルーターで構成されています。ルーティングのテストに使用されたアプリケーションは、マルチキャストのpingと、マルチキャストアドレスへのトラップの送信でした（「NAZ」と記された箱はネットワークアナライザーであり、IGMP Host Membership Reportを時折送信し、その後マルチキャストのSNMPトラップを継続的に受信していました）。「vat」アプリケーションも、MOSPFドメインを越えてパケット音声をマルチキャストするワークステーション上で使用されました（DVMRPの「mrouted」デーモンは動作させていません。「Distance Vector Multicast Routing Protocol」、<xref target="ref-rfc-1075" format="default" sectionFormat="of" derivedContent="RFC 1075"/>を参照）。</t>
+      <t indent="0" pn="section-5-2">この構成でテストされたMOSPFの機能は次のとおりです。</t>
+      <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-5-3">
+        <li pn="section-5-3.1">トポロジーの変更に応じた再ルーティング。</li>
+        <li pn="section-5-3.2">コスト変更後のパスの検証。</li>
+        <li pn="section-5-3.3">エリア間でのマルチキャストデータグラムのルーティング。</li>
+        <li pn="section-5-3.4">外部アドレスとの間のマルチキャストデータグラムのルーティング。</li>
+        <li pn="section-5-3.5">データグラム最短パスツリーを構築するときに使用されるさまざまな同点解消の規則。</li>
+        <li pn="section-5-3.6">非ブロードキャストマルチアクセスネットワーク上のMOSPF。</li>
+        <li pn="section-5-3.7">MOSPFルーターと非マルチキャストOSPFルーターの相互運用性。</li>
+      </ul>
+      <figure anchor="figure-1" align="left" suppress-title="false" pn="figure-1">
+        <name slugifiedName="name-figure-1">初期のMOSPFテスト構成</name>
+        <artwork name="" type="" align="left" alt="" pn="figure-1.1"><![CDATA[
+                                              +---+
+              +-------------------------------|RT1|
+              |                               +---+
+              |             +---------+         |
+              |                  |              |
+              |  +---+         +---+    +---+   |
+              |  |RT5|---------|RT2|    |NAZ|   |
+              |  +---+    +----+---+    +---+   |
+              |           |      |        |     |
+              |           |   +------------------------+
+              |           |                         |      +
+              |           |                         |      |
+              |           |                         |      |  +---+
+              |   +------------+      +             |      |--|RT7|
+              |            |          |             |      |  +---+
+              |          +---+        |           +---+    |
+              |          |RT4|--------|-----------|RT3|----|
+              |          +---+        |           +---+    |
+              |                       |                    |
+              |               +       +                    |
+              |               |           +---+            |
+              +---------------|-----------|RT6|------------|
+                              |           +---+            |
+                              +                            +
+]]></artwork>
+      </figure>
+      <t indent="0" pn="section-5-5">Proteonが開発した、IPマルチキャストを使用する商用トンネリングアプリケーションのため、MOSPFは、運用中ではあるがインターネットには接続されていないいくつかのサイトに展開されています。MOSPFは、インターネットに接続されたいくつかのサイト（たとえばOARnet）にもテスト目的で展開されています。これらのサイトの要望は、MOSPFを使用して「mbone」に接続することです。しかし、それには同じ装置にMOSPFとDVMRPの両方を実装する必要があります。それがない状態では、MOSPF実装にマルチキャストの静的経路を設定することで、（vatの講義モードのような）一方向の通信が達成されています。問題は、MOSPFの送信元情報をDVMRPに注入する方法が現在ないことです。</t>
+      <t indent="0" pn="section-5-6">まだテストされていないMOSPFの機能は次のとおりです。</t>
+      <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-5-7">
+        <li pn="section-5-7.1">MOSPFと仮想リンクの相互作用。</li>
+        <li pn="section-5-7.2">MOSPFと他のマルチキャストルーティングプロトコル（たとえばDVMRP）の相互作用。</li>
+        <li pn="section-5-7.3">MOSPFにおけるTOSに基づくルーティング。</li>
+      </ul>
+    </section>
+    <section anchor="a-brief-analysis-of-mospf-scaling" numbered="true" removeInRFC="false" toc="include" pn="section-6">
+      <name slugifiedName="name-a-brief-analysis-of-mospf-scaling">MOSPFのスケーリングの簡単な分析</name>
+      <t indent="0" pn="section-6-1">MOSPFは、ダイクストラのアルゴリズムを使用して、任意の特定のOSPFエリアを通るマルチキャストデータグラムのパスを計算します。この計算は、エリア内のすべてのトランジットノード（ルーターとネットワーク）を対象とします。そのコストは、Nをトランジットノードの数とするとO(N*log(N))で増大します（OSPFユニキャストのエリア内ルーティング計算のコストと同じです）。これは1回のパス計算のコストですが、MOSPFは[送信元ネットワーク, マルチキャスト宛先, TOS]の組ごとに別々のパスを計算します。これは、潜在的に大量のダイクストラ計算になります。</t>
+      <t indent="0" pn="section-6-2">MOSPFは、データグラムのパスを「オンデマンド」方式で計算することで、この計算負荷に対処することを提案しています。つまり、パスは、ストリームの最初のデータグラムを受信したときにのみ計算されます。計算後、その結果は、後から来る一致するデータグラムで使用するためにキャッシュされます。このオンデマンド計算は、2つの点でルーティング計算のコストを軽減します。1）ルーティング計算を時間的に分散させます。2）ルーターは、パスが自身をまったく通らないデータグラムについてはパスの計算さえしないため、行う計算が少なくなります。</t>
+      <t indent="0" pn="section-6-3">キャッシュエントリーは、トポロジーの変更時には削除されますが、タイムアウトさせる必要はまったくありません。実装が、おそらくは選択したエントリーを削除することによって、キャッシュが消費するメモリーの量を制限することを選ぶ場合は、キャッシュのスラッシングが発生しないように注意しなければなりません。</t>
+      <t indent="0" pn="section-6-4">この「オンデマンド」計算の有効性は、マルチキャストの使用状況とトラフィックパターンがより明らかになるにつれて、時間をかけて証明される必要があります。</t>
+      <t indent="0" pn="section-6-5">簡単な例として、OSPFエリアが200台のルーターで構成されているとします。各ルーターが1つのサイトを表し、各サイトは（エリア内の）他の3つのローカルサイトと同時にビデオ会議に参加しているとします。この場合、200/4 = 50個のグループと、200個の別々のデータグラムツリーになります。各データグラムツリーがすべてのルーターを通ると仮定すると（おそらくそうはならないでしょうが）、各ルーターは最初に（および内部トポロジーの変更時に）200回のダイクストラ計算を行うことになります。10mipsのプロセッサーで200ノードのダイクストラ計算を実行する時間は、「OSPF protocol analysis」（<xref target="ref-rfc-1245" format="default" sectionFormat="of" derivedContent="RFC 1245"/>）で15ミリ秒と見積もられています。したがって、200回のダイクストラ計算をすべて一度に行う必要がある場合、10mipsのプロセッサーでは合計3秒かかります。これに対して、各ビデオストリームが64Kb/秒であると仮定すると、ルーターは12Mb/秒のアプリケーションデータを絶えず転送することになります（このコストは、すぐにダイクストラ計算のコストをはるかに上回ります）。</t>
+      <t indent="0" pn="section-6-6">この例では、エリア内に200個のgroup-membership-LSAもあります。各group membership-LSAは約64バイトなので、これによりOSPFリンクステートデータベースに64*200 = 12Kバイトが追加されます。</t>
+      <t indent="0" pn="section-6-7">MOSPFのルーティング計算のコストを評価するときに留意すべきその他の点は次のとおりです。</t>
+      <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-6-8">
+        <li pn="section-6-8.1">「OSPF protocol analysis」（<xref target="ref-rfc-1245" format="default" sectionFormat="of" derivedContent="RFC 1245"/>）のガイドラインに従い、エリアが200ノードに制限されていると仮定すると、ダイクストラ計算のコストは際限なく増大することはなく、200ノードのダイクストラ計算のコストが上限になります。そうすると、気にする必要があるのはダイクストラ計算の回数であり、これは[データグラムの送信元, マルチキャスト宛先]の組み合わせの数によって決まります。</li>
+        <li pn="section-6-8.2">宛先のグループメンバーがドメイン内に存在しないデータグラムも、MOSPFシステムを通して転送される可能性があります。しかし、そのデータグラムは「ワイルドカード受信者」にのみ転送されるため、この場合のダイクストラ計算は[データグラムの送信元, TOS]だけに依存します。200ルーターのエリア内のグループメンバーの数もおそらく有限なので、計算が際限なく増大する可能性は、考えられるデータグラムの送信元の数にあります。（ただし、分散コンピューティングなど、将来の一部のマルチキャストアプリケーションは、短命なマルチキャストグループを大量に生成する可能性があることに注意すべきです）。</li>
+        <li pn="section-6-8.3">ルーティング情報をエリア/ASにインポートする前に集約することで、送信元の数を大幅に減らすことができます。特に、ASがデフォルトの外部経路に依存している場合、ほとんどの外部の送信元は、単一のダイクストラ計算（0.0.0.0を送信元として使用するもの）でカバーされます。</li>
+      </ul>
+      <t indent="0" pn="section-6-9">MOSPFのスケーリングで考慮すべきもう1つの要因は、ネットワークトポロジーの変更の結果として、キャッシュエントリーをどのくらいの頻度で再計算する必要があるかです。MOSPFのキャッシュ維持の規則は、<xref target="ref-mospf" format="default" sectionFormat="of" derivedContent="MOSPF"/>のセクション13で説明されています。トポロジーの変更が計算を行うルーターから遠いところで起こるほど、再計算が必要なキャッシュエントリーは少なくなることに注意してください。たとえば、外部経路が変更された場合にパージする必要があるキャッシュエントリーは、MOSPFドメインの内部リンクの変更と比べてはるかに少なくなります。スケーリングの観点からは、これはまさに望ましい振る舞いです。「OSPF protocol analysis」（<xref target="ref-rfc-1245" format="default" sectionFormat="of" derivedContent="RFC 1245"/>）は、外部経路の変更（調査対象のネットワークでは1分に1回程度）が内部の変更（調査対象のネットワークでは15分から50分の間）よりもはるかに頻繁であることを示しており、これを裏付けていることに注意してください。</t>
+    </section>
+    <section anchor="known-difficulties" numbered="true" removeInRFC="false" toc="include" pn="section-7">
+      <name slugifiedName="name-known-difficulties">既知の問題点</name>
+      <t indent="0" pn="section-7-1">MOSPFプロトコルの既知の問題点は次のとおりです。</t>
+      <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-7-2">
+        <li pn="section-7-2.1">
+          <t indent="0" pn="section-7-2.1.1">MOSPFルーター自体にマルチキャストアプリケーションが含まれている場合、そのアプリケーションのデータグラムの送信元アドレスは注意して選択すべきです。OSPFにおけるシリアル回線の表現のため、シリアル回線のインターフェイスアドレスを送信元として使用すると、そのシリアル回線に余分なデータトラフィックが生じる可能性があります。実際には、転送処理の一部としてパケットを常に送信元ネットワークにマルチキャストするというMOSPFの決定（<xref target="ref-mospf" format="default" sectionFormat="of" derivedContent="MOSPF"/>のセクション11.3を参照）のため、どのインターフェイスアドレスを送信元として使用しても、余分なトラフィックが生じる可能性があります。しかし、ルーターにインターフェイスから独立したアドレスを割り当て、それをデータグラムの送信元として使用することで、最適な振る舞いを達成できます。</t>
+          <t indent="0" pn="section-7-2.1.2">この懸念は、通常のIPホスト（つまり、MOSPFルーターではないもの）には当てはまりません。</t>
+        </li>
+        <li pn="section-7-2.2">LAN上でMOSPFルーターと非マルチキャストルーターを混在させる場合、MOSPFルーターが指定ルーターになるようにする必要があります。そうしないと、そのLANではマルチキャストデータグラムが転送されず、グループメンバーシップも監視されず、group-membership-LSAもフラッディングされません。これは運用上の厄介な問題になる可能性があります。OSPFの指定ルーター選出アルゴリズムは、特定のルーターが指定ルーターになることを保証するのではなく、指定ルーターの交代を抑制するように設計されているためです。しかし、すべての非マルチキャストルーターにDR優先度0を割り当てれば、MOSPFルーターが指定ルーターとして選択されることが常に保証されます。</li>
+      </ul>
+    </section>
+    <section anchor="future-work" numbered="true" removeInRFC="false" toc="include" pn="section-8">
+      <name slugifiedName="name-future-work">今後の課題</name>
+      <t indent="0" pn="section-8-1">将来、MOSPFプロトコルについて次の作業が行われることが期待されます。</t>
+      <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-8-2">
+        <li pn="section-8-2.1">MOSPFのルーティング計算がマルチキャストルーターに過度の処理負荷をかけるかどうかを確認するために、マルチキャストトラフィックパターンのさらなる分析を行う必要があります。必要に応じて、この負荷を軽くするさらなる方法を定義する必要があるかもしれません。これまでに出された提案の1つは、ルーターが詳細なMOSPF転送キャッシュエントリーを計算できない場合に、リバースパス転送に戻すというものです。</li>
+        <li pn="section-8-2.2">複数のマルチキャストルーティングアルゴリズム（たとえばMOSPFとDVMRP）の間の相互作用について、経験を積む必要があります。</li>
+        <li pn="section-8-2.3">「IP forwarding table MIB」（<xref target="ref-rfc-1354" format="default" sectionFormat="of" derivedContent="RFC 1354"/>）にならって、転送キャッシュエントリーを取得するための追加のMIBサポートがあれば有用でしょう。</li>
+      </ul>
+    </section>
+  </middle>
+  <back>
+    <references anchor="references" pn="section-9">
+      <name slugifiedName="name-references">参考文献</name>
+      <reference anchor="ref-bharath-kumar" quoteTitle="true" derivedAnchor="Bharath-Kumar">
+        <front>
+          <title>Routing to multiple destinations in Computer Networks</title>
+          <author fullname="K. Bharath-Kumar" initials="K." surname="Bharath-Kumar"/>
+          <author fullname="J. Jaffe" initials="J." surname="Jaffe"/>
+          <date year="1983" month="March"/>
+        </front>
+        <refcontent>IEEE Transactions on Communications, COM-31[3]</refcontent>
+      </reference>
+      <reference anchor="ref-deering" quoteTitle="true" derivedAnchor="Deering">
+        <front>
+          <title>Multicast Routing in Internetworks and Extended LANs</title>
+          <author fullname="S. Deering" initials="S." surname="Deering"/>
+          <date year="1988" month="August"/>
+        </front>
+        <refcontent>SIGCOMM Summer 1988 Proceedings</refcontent>
+      </reference>
+      <reference anchor="ref-deering2" quoteTitle="true" derivedAnchor="Deering2">
+        <front>
+          <title>Multicast Routing in a Datagram Internetwork</title>
+          <author fullname="S. Deering" initials="S." surname="Deering"/>
+          <date year="1991" month="December"/>
+        </front>
+        <refcontent>Stanford Technical Report STAN-CS-92-1415, Department of Computer Science, Stanford University</refcontent>
+      </reference>
+      <reference anchor="ref-ospf" quoteTitle="true" derivedAnchor="OSPF">
+        <front>
+          <title>OSPF Version 2</title>
+          <author fullname="J. Moy" initials="J." surname="Moy"/>
+          <date year="1994" month="March"/>
+        </front>
+        <seriesInfo name="RFC" value="1583"/>
+        <refcontent>Proteon, Inc.</refcontent>
+      </reference>
+      <reference anchor="ref-ospf-mib" quoteTitle="true" derivedAnchor="OSPF MIB">
+        <front>
+          <title>OSPF Version 2 Management Information Base</title>
+          <author fullname="F. Baker" initials="F." surname="Baker"/>
+          <author fullname="R. Coltun" initials="R." surname="Coltun"/>
+          <date year="1991" month="August"/>
+        </front>
+        <seriesInfo name="RFC" value="1253"/>
+        <refcontent>ACC, Computer Science Center</refcontent>
+      </reference>
+      <reference anchor="ref-mospf" quoteTitle="true" derivedAnchor="MOSPF">
+        <front>
+          <title>Multicast Extensions to OSPF</title>
+          <author fullname="J. Moy" initials="J." surname="Moy"/>
+          <date year="1994" month="March"/>
+        </front>
+        <seriesInfo name="RFC" value="1584"/>
+        <refcontent>Proteon, Inc.</refcontent>
+      </reference>
+      <reference anchor="ref-rfc-1075" quoteTitle="true" derivedAnchor="RFC 1075">
+        <front>
+          <title>Distance Vector Multicast Routing Protocol</title>
+          <author fullname="D. Waitzman" initials="D." surname="Waitzman"/>
+          <author fullname="C. Partridge" initials="C." surname="Partridge"/>
+          <author fullname="S. Deering" initials="S." surname="Deering"/>
+          <date year="1988" month="November"/>
+        </front>
+        <seriesInfo name="RFC" value="1075"/>
+        <refcontent>BBN STC, Stanford University</refcontent>
+      </reference>
+      <reference anchor="ref-rfc-1112" quoteTitle="true" derivedAnchor="RFC 1112">
+        <front>
+          <title>Host Extensions for IP Multicasting</title>
+          <author fullname="S. Deering" initials="S." surname="Deering"/>
+          <date year="1988" month="May"/>
+        </front>
+        <seriesInfo name="RFC" value="1112"/>
+        <refcontent>Stanford University</refcontent>
+      </reference>
+      <reference anchor="ref-rfc-1209" quoteTitle="true" derivedAnchor="RFC 1209">
+        <front>
+          <title>Transmission of IP Datagrams over the SMDS Service</title>
+          <author fullname="D. Piscitello" initials="D." surname="Piscitello"/>
+          <author fullname="J. Lawrence" initials="J." surname="Lawrence"/>
+          <date year="1991" month="March"/>
+        </front>
+        <seriesInfo name="RFC" value="1209"/>
+        <refcontent>Bell Communications Research</refcontent>
+      </reference>
+      <reference anchor="ref-rfc-1245" quoteTitle="true" derivedAnchor="RFC 1245">
+        <front>
+          <title>OSPF Protocol Analysis</title>
+          <author initials="" surname="Moy, J., Editor"/>
+          <date year="1991" month="July"/>
+        </front>
+        <seriesInfo name="RFC" value="1245"/>
+        <refcontent>Proteon, Inc.</refcontent>
+      </reference>
+      <reference anchor="ref-rfc-1246" quoteTitle="true" derivedAnchor="RFC 1246">
+        <front>
+          <title>Experience with the OSPF Protocol</title>
+          <author initials="" surname="Moy, J., Editor"/>
+          <date year="1991" month="July"/>
+        </front>
+        <seriesInfo name="RFC" value="1245"/>
+        <refcontent>Proteon, Inc.</refcontent>
+      </reference>
+      <reference anchor="ref-rfc-1264" quoteTitle="true" derivedAnchor="RFC 1264">
+        <front>
+          <title>Internet Routing Protocol Standardization Criteria</title>
+          <author fullname="R. Hinden" initials="R." surname="Hinden"/>
+          <date year="1991" month="October"/>
+        </front>
+        <seriesInfo name="RFC" value="1264"/>
+        <refcontent>BBN</refcontent>
+      </reference>
+      <reference anchor="ref-rfc-1390" quoteTitle="true" derivedAnchor="RFC 1390">
+        <front>
+          <title>Transmission of IP and ARP over FDDI Networks</title>
+          <author fullname="D. Katz" initials="D." surname="Katz"/>
+          <date year="1993" month="January"/>
+        </front>
+        <seriesInfo name="RFC" value="1390"/>
+        <refcontent>cisco Systems, Inc.</refcontent>
+      </reference>
+      <reference anchor="ref-rfc-1354" quoteTitle="true" derivedAnchor="RFC 1354">
+        <front>
+          <title>IP Forwarding Table MIB</title>
+          <author fullname="F. Baker" initials="F." surname="Baker"/>
+          <date year="1992" month="July"/>
+        </front>
+        <seriesInfo name="RFC" value="1354"/>
+        <refcontent>ACC</refcontent>
+      </reference>
+    </references>
+    <section anchor="security-considerations" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-1">
+      <name slugifiedName="name-security-considerations">セキュリティーに関する考慮事項</name>
+      <t indent="0" pn="section-unnumbered-1-1">このメモではセキュリティーの問題については議論しませんが、<xref target="section-2" format="default" sectionFormat="of" derivedContent="Section 2"/>を参照してください。</t>
+    </section>
+    <section anchor="authors-address" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-2">
+      <name slugifiedName="name-authors-address">著者の連絡先</name>
+      <author fullname="John Moy" initials="J." surname="Moy">
+        <organization showOnFrontPage="true">Proteon, Inc.</organization>
+        <address>
+          <postal>
+            <street>9 Technology Drive</street>
+            <city>Westborough</city>
+            <region>MA</region>
+            <code>01581</code>
+          </postal>
+          <phone>(508) 898-2800</phone>
+          <email>jmoy@proteon.com</email>
+        </address>
+      </author>
+    </section>
+  </back>
+</rfc>

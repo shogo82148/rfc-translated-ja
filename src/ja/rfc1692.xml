@@ -1,0 +1,337 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" number="1692" symRefs="true" tocDepth="3" tocInclude="false" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc1692" rel="alternate"/>
+  <front>
+    <title>トランスポート多重化プロトコル（TMux）</title>
+    <seriesInfo name="RFC" value="1692" stream="IETF"/>
+    <author fullname="P. Cameron" initials="P." surname="Cameron">
+      <organization showOnFrontPage="true">Xylogics, International Ltd.</organization>
+      <address/>
+    </author>
+    <author fullname="D. Crocker" initials="D." surname="Crocker">
+      <organization showOnFrontPage="true">Silicon Graphics, Inc.</organization>
+      <address/>
+    </author>
+    <author fullname="D. Cohen" initials="D." surname="Cohen">
+      <organization showOnFrontPage="true">Myricom</organization>
+      <address/>
+    </author>
+    <author fullname="J. Postel" initials="J." surname="Postel">
+      <organization showOnFrontPage="true">ISI</organization>
+      <address/>
+    </author>
+    <date year="1994" month="August"/>
+    <abstract pn="section-abstract">
+      <t indent="0" pn="section-abstract-1">ターミナルサーバーの使用に伴う問題の1つは、ターミナルサーバーが大量の小さなパケットを生成しうることです。多くの場合、これらのパケットのほとんどは、わずか1つか2つのホストに宛てられています。TMuxは、アプリケーションの種類によらず、複数の短いトランスポートセグメントをサーバーとホストの組の間でまとめられるようにするプロトコルです。</t>
+    </abstract>
+    <boilerplate>
+      <section anchor="status-of-memo" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.1">
+        <name slugifiedName="name-status-of-this-memo">このメモのステータス</name>
+        <t indent="0" pn="section-boilerplate.1-1">この文書は、インターネットコミュニティーのためのインターネット標準化過程（Internet Standards Track）のプロトコルを規定し、改善のための議論と提案を求めるものです。このプロトコルの標準化の状態とステータスについては、「Internet Official Protocol Standards」（STD 1）の最新版を参照してください。このメモの配布は無制限です。</t>
+      </section>
+    </boilerplate>
+  </front>
+  <middle>
+    <section anchor="acknowledgments" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-1">
+      <name slugifiedName="name-acknowledgments">謝辞</name>
+      <t indent="0" pn="section-unnumbered-1-1">この仕様は、2つの文書を統合した結果です。1つは、IETFのワーキンググループを通じたいくつかの議論と関連する取り組みの結果として生まれた、最初のTMuxの提案です。もう1つは、1979年5月にDanny CohenとJon Postelが最初に提案したIEN 90 <xref target="ref-1" format="default" sectionFormat="of" derivedContent="1"/>です。</t>
+    </section>
+    <section anchor="applicability-statement" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-2">
+      <name slugifiedName="name-applicability-statement">適用性声明</name>
+      <t indent="0" pn="section-unnumbered-2-1">TMuxプロトコルは、多くの対話型のTelnetセッションやRloginセッションがネットワーク上の少数のホストに接続されている状況で生成される、大量の小さなデータパケットの伝送を最適化することを目的としています。このような状況では、TMuxはネットワークとホストの両方の性能を改善できます。TMuxは、FTPのようなアプリケーションが通常伝送する、大きなデータブロックで構成される長いストリームの多重化を目的としたものではありません。</t>
+      <t indent="0" pn="section-unnumbered-2-2">TMuxプロトコルは、小さなパケットが生成される他の状況にも適用できるかもしれませんが、これは設計では考慮されていません。</t>
+      <t indent="0" pn="section-unnumbered-2-3">それ以外の状況でTMuxプロトコルを使用するには、何らかの修正が必要になるかもしれません。</t>
+    </section>
+    <section anchor="introduction" numbered="true" removeInRFC="false" toc="include" pn="section-1">
+      <name slugifiedName="name-introduction">はじめに</name>
+      <t indent="0" pn="section-1-1">ネットワークの設計者は、どのプロトコルが最も多くの負荷を生み出すかを考えるとき、当然のように、大きなデータブロックを転送するプロトコル（FTPやNFSなど）を考えがちです。しばしば考慮されないのが、TelnetとRloginが生み出す負荷です。これは、ユーザーの入力はゆっくりで、パケットは非常に小さいという前提があるためです。これは、複数のターミナルサーバー上に多くのTelnetポートとRloginポートを持つネットワークとホストにかかる負荷を、著しく過小評価しています。</t>
+      <t indent="0" pn="section-1-2">この問題は、1オクテットのパケットを処理するためにホストが行わなければならない作業が、1500オクテットのパケットを処理するために行わなければならない作業とほとんど同じ量であるという事実に起因します。つまり、ホストのリソースを消費するのは、データの処理ではなく、パケットを処理するオーバーヘッドなのです。</t>
+      <t indent="0" pn="section-1-3">特に、通信の負荷は、ビット毎秒だけでなくパケット毎秒でも測られ、多くの状況では、前者ではなく後者が真の性能の限界となります。提案する多重化は、この状況を緩和することを目的としています。</t>
+      <t indent="0" pn="section-1-4">ターミナルサーバーに接続しているほとんどのユーザーが少数のホストだけに接続すると仮定すれば、同じホストに宛てた複数のユーザーからのトラフィックを同じパケットで送信できれば、ネットワークとホストの負荷を大幅に減らせることは明らかでしょう。</t>
+      <t indent="0" pn="section-1-5">TMuxは、多くの短いパケットを伴う複数のセッションを行うホストについて、ネットワークの利用効率を改善し、割り込みの負荷を減らすように設計されています。TMuxは、トランスポートのトラフィックを単一のIPデータグラム<xref target="ref-2" format="default" sectionFormat="of" derivedContent="2"/>に多重化し、それによってパケットをより少なく、より大きくすることで、これを実現します。TMuxは、この作業を達成する方法を厳しく制約しており、精巧さよりも単純さを追求しています。</t>
+    </section>
+    <section anchor="protocol-design" numbered="true" removeInRFC="false" toc="include" pn="section-2">
+      <name slugifiedName="name-protocol-design">プロトコルの設計</name>
+      <t indent="0" pn="section-2-1">IPホストは、TMuxを透過的に使用してもよく、TMuxの使用と、通常の独立したIPデータグラムによるトランスポートセグメントの伝送との間を、行き来して切り替えることさえできます。</t>
+      <t indent="0" pn="section-2-2">TMuxは、一組のトランスポートセグメントを同じIPデータグラムに入れることによって動作します。各セグメントの前には、セグメント長と、そのセグメントの実際のトランスポートプロトコルを指定するTMuxミニヘッダーが置かれます。受信側のホストは、個々のトランスポートセグメントを多重分離し、通常のIP/トランスポートのパッケージ化で受信したかのように、それらをトランスポート層に渡します。したがって、トランスポート層は、使用された特別なカプセル化を意識しません。</t>
+      <t indent="0" pn="section-2-3">したがって、TMuxメッセージは次のようになります。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-2-4"><![CDATA[
+     | IP hdr | TM hdr | Tport segment | TM hdr | Tport segment| ...|
+]]></artwork>
+      <t indent="0" pn="section-2-5">ここで、</t>
+      <dl newline="false" spacing="normal" indent="3" pn="section-2-6">
+        <dt pn="section-2-6.1">TM hdr</dt>
+        <dd pn="section-2-6.2">TMuxミニヘッダーであり、後続のTport segmentを指定します。</dd>
+        <dt pn="section-2-6.3">Tport segment</dt>
+        <dd pn="section-2-6.4">トランスポートヘッダーを含む、トランスポートセグメント全体を指します。</dd>
+      </dl>
+      <t indent="0" pn="section-2-7">TMuxプロトコルは、異なる上位プロトコルの伝送単位を、下位プロトコルの1つの伝送単位にまとめられるように定義されています。まとめることができるのは、同じインターネットプロトコル（IP）ヘッダーを持つセグメントだけです（プロトコルフィールドとチェックサムフィールドは例外となる可能性があります）。たとえば、セグメント(H1, B1)とセグメント(H2, B2)は（HiとBiは、それぞれセグメントのヘッダーと本体）、H=H1=H2の場合に限り、まとめる（多重化する）ことができます。まとめられたTMuxメッセージは、(H, B1, B2)または(H, B2, B1)のいずれかになります。</t>
+      <t indent="0" pn="section-2-8">このまとめられたメッセージの受信者は、元の2つのセグメント(H,B1)と(H,B2)が別々に到着したかのように扱うべきです。要件ではありませんが、TMuxメッセージ内のセグメントは、TMuxメッセージ内の順序と同じ順序で処理することが推奨されます。</t>
+      <t indent="0" pn="section-2-9">多重化は、(H,B1)から(H,Bn)までの個々のセグメントを単一のメッセージにまとめることで実現されます。この単一のメッセージのIPヘッダーはHと同じですが、PROTOCOLフィールドには、TMuxプロトコルのプロトコル番号である値18が入ります。このIPヘッダーの後に、B1からBnまでのすべてのセグメントが続きます。各セグメントBiの前には、4オクテットのTMuxミニヘッダーが置かれます。これには、このセグメントの宛先であるプロトコルの番号が含まれます。また、このミニヘッダーを含む、このセグメントの全長も含まれます。このミニヘッダーは他の方法ではチェックサムで保護されないため、このミニヘッダーだけを対象とするチェックサムフィールドも含まれます。</t>
+      <section anchor="ip-protocol-field-value" numbered="true" removeInRFC="false" toc="include" pn="section-2.1">
+        <name slugifiedName="name-ip-protocol-field-value">IPのProtocolフィールドの値</name>
+        <t indent="0" pn="section-2.1-1">TMuxは、IPデータグラムにおいて、Protocol（ID）の値18（8進数で22）によって示されます。<xref target="ref-3" format="default" sectionFormat="of" derivedContent="3"/>を参照してください。</t>
+      </section>
+      <section anchor="header-format" numbered="true" removeInRFC="false" toc="include" pn="section-2.2">
+        <name slugifiedName="name-header-format">ヘッダーの形式</name>
+        <t indent="0" pn="section-2.2-1">4オクテットの各TMuxミニヘッダーは、次の一般形式を持ちます。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-2.2-2"><![CDATA[
+                     +-------------------------------+
+                     |         Length high           |
+                     +-------------------------------+
+                     |          Length low           |
+                     +-------------------------------+
+                     |         Protocol ID           |
+                     +-------------------------------+
+                     |          Checksum             |
+                     +-------------------------------+
+                     |      Transport segment        |
+                     |       ...                     |
+                     |       ...                     |
+]]></artwork>
+        <t indent="0" pn="section-2.2-3">LENGTHフィールドは、このミニヘッダーと後続のトランスポートセグメントのオクテット数を、0～65535オクテットの範囲で指定します。したがって、長さフィールドの最小値は4です。TMuxで許される最大値より大きいセグメントについては（<xref target="section-5.1" format="default" sectionFormat="of" derivedContent="Section 5.1"/>を参照）、個別のIPデータグラムを送信すべきです。</t>
+        <t indent="0" pn="section-2.2-4">Protocol IDフィールドには、通常であればIPヘッダーのProtocolフィールドに入れられていた値が含まれます。</t>
+        <t indent="0" pn="section-2.2-5">「Checksum」フィールドは、最初の3オクテットのXORです。</t>
+        <t indent="0" pn="section-2.2-6">TCP、UDP、その他のセグメントが32ビットの整列を保つようにするため、多重化されるセグメントの長さが32ビットの倍数でない場合には、余分なオクテットを追加して、そのセグメントの末尾を、ひいては次のセグメントを整列し直します。これらのオクテットは入力時に無視されます。このパディングはLENGTHフィールドに影響せず、このフィールドには引き続きセグメントの実際の長さが入ります。</t>
+      </section>
+      <section anchor="sending-data" numbered="true" removeInRFC="false" toc="include" pn="section-2.3">
+        <name slugifiedName="name-sending-data">データの送信</name>
+        <t indent="0" pn="section-2.3-1">ホストのエンドポイントは、任意の時点で、いずれか（または両方）の方向でTMuxを使用することを選択できます。また、個々のトランスポートアソシエーションについて、TMuxのパッケージ化の使用と、通常の個別のIPデータグラムの使用との間を行き来して切り替えることもできます。TMuxの使用に対する唯一の障壁は、受信者がTMuxをサポートしているかどうかを送信者が知る必要があることです。TMuxの初期の使用は限定的である可能性が高いため、これは重要です。</t>
+        <t indent="0" pn="section-2.3-2">TMUXのサポートを検出する最も簡単な方法は、有効なTMuxメッセージをすでに受信したことがあるホストにだけTMuxメッセージを送信することです。すると、一方のホストがTMuxコネクションをどのように開始するかという問題が残ります。これを最も簡単に実現するには、ホストが、データを含まない（つまり、IPの全長フィールドが20の）IPデータグラムを、IPのProtocolフィールドの値をTMuxを示す18にして送信します。これをTMux ENQ（enquiry）メッセージと呼びます。すると、このメッセージを受信したホストは、発信者がTMuxをサポートしていることを知り、TMuxメッセージの送信を開始できます。これにより、今度はENQメッセージの発信者がTMuxの使用を開始します。何らかの理由で、受信者が発信者にTMuxメッセージを送信するつもりはないものの、受け入れる用意はある場合、受信者は別のENQメッセージで応答できます。</t>
+        <t indent="0" pn="section-2.3-3">ENQメッセージに対する応答がない場合、元のENQメッセージが失われた場合に備えて、しばらくしてからENQを再送するのが妥当です。これも失われた場合、ENQは必要なだけ何度でも繰り返してかまいませんが、リクエスト間の時間は、約1時間の上限まで指数関数的に増やすべきです。ENQ間の適切な時間は、15秒、30秒、60秒、120秒などでしょう。</t>
+        <t indent="0" pn="section-2.3-4">この確認プロセスがトランスポート（ユーザー）データを妨げる必要はまったくないことに注意してください。このデータは、より効率の低いIPデータグラムの形にはなりますが、都合に応じて送信できます。</t>
+        <t indent="0" pn="section-2.3-5">この方式の唯一の問題は、TMuxをサポートするホストがサポートをやめる場合があることです。これは、ホストが再起動されたときに起こる可能性があります。他のホストは、この変化を知る必要があります。これに対する解決策は、TMuxメッセージを受信したことがあるホストについて、有効期間（Time To Live、TTL）の値を維持することです。このTTLは、IPのTTLフィールドで使われるようなカウントではなく、時間によるTTLであり、このタイムスタンプは、TMuxメッセージを受信するたびに更新されます。これを使って、TMuxが保持するそのホストに関する情報を、適切な時間（たとえば1分）の後に期限切れにできます。</t>
+        <t indent="0" pn="section-2.3-6">このTTLのタイムスタンプは、次のように使用されます。TMuxに、あるホストに送信するセグメントが渡されると、有効期間が期限切れになったかどうかを確認します。TTLが期限切れになっていない場合、セグメントは通常どおりTMuxメッセージで送信されます。TTLが期限切れになっている場合、そのホストはTMuxを行えないものとして印を付けられますが、それでもセグメントはTMuxメッセージとして（つまり、他のセグメントを多重化できるようにする通常の遅延を伴って）送信されます。ホストが本当にもうTMuxを行えない場合（まれな事象です）、このセグメントはトランスポートプロバイダー、つまりTCPによってタイムアウトとされ、再試行されます。ホストはTMuxを行えないものとして印を付けられているため、再試行は通常のIPデータグラムとして送信されます。リモートホストがまだTMuxを行える場合、リモートホストは（再起動されていたとしても）TMuxのトラフィック、典型的にはTCPのウィンドウ更新を送り返すはずであり、ローカルホストはそのホストを再びTMuxを行えるものとして印を付けます。この動作方法により、TMuxの使用から絶えず抜け落ちてプローブメッセージを送信しなければならないことによる性能上の問題がなくなります。送信するIPデータグラムがUDPからのものである場合、リモートホストは応答として何も送信しないかもしれません。そのため、UDPについては、この方式は、そのホストへのTMuxメッセージの送信を単に停止するのと比べて少しも優れていませんが、劣ってもいません。</t>
+      </section>
+    </section>
+    <section anchor="protocol-behavior" numbered="true" removeInRFC="false" toc="include" pn="section-3">
+      <name slugifiedName="name-protocol-behavior">プロトコルの振る舞い</name>
+      <section anchor="transport-flow-control" numbered="true" removeInRFC="false" toc="include" pn="section-3.1">
+        <name slugifiedName="name-transport-flow-control">トランスポートのフロー制御</name>
+        <t indent="0" pn="section-3.1-1">TMuxは、IPデータグラムプロトコルの拡張として動作します。したがって、ほとんどのフロー制御メカニズムには影響しません。それらは、TMuxの上位にあるトランスポート層で動作するためです。</t>
+      </section>
+      <section anchor="connection-management" numbered="true" removeInRFC="false" toc="include" pn="section-3.2">
+        <name slugifiedName="name-connection-management">コネクションの管理</name>
+        <t indent="0" pn="section-3.2-1">コネクションの概念は、特定のトランスポートプロトコルに関係するものであり、IPやTMuxには関係しません。したがって、TMuxを使用するトランスポートプロトコルがコネクションの管理を必要とする場合、それはIPの場合と同じ方法で行われます。実際、トランスポートプロトコルは、TMuxが使用されていることを意識しないものとされています。</t>
+      </section>
+      <section anchor="multiplexed-message-construction" numbered="true" removeInRFC="false" toc="include" pn="section-3.3">
+        <name slugifiedName="name-multiplexed-message-construction">多重化メッセージの構築</name>
+        <t indent="0" pn="section-3.3-1">トランスポートプロバイダー（TCPやUDPなど）がセグメントを送信すると、TMuxはまずIPヘッダーを（あれば）取り除き、セグメントの宛先アドレスで指定されたホスト向けに構築中の多重化メッセージに、TMuxミニヘッダーとそのセグメントを追加します。</t>
+        <t indent="0" pn="section-3.3-2">伝送する最初のメッセージが構築中の多重化メッセージに入れられると、タイマーが開始されます。タイマーが期限切れになると、構築中の多重化メッセージが伝送されます。これにより、タイマーが期限切れになる前に送信可能なすべてのセグメントが、単一の多重化メッセージで送信されることが保証されます。多重化メッセージの構築中に、メッセージを保持するバッファーがいっぱいになった場合、多重化メッセージは直ちに伝送されます。</t>
+        <t indent="0" pn="section-3.3-3">遅延時間は、ユーザーが設定できるようにすべきです。妥当な時間は20～30ミリ秒です。この時間は、複数のセグメントを送信できる妥当な確率が得られるだけの長さにすべきですが、エコーの応答時間が問題になるほど長くすべきではありません。このことから、タイマーの上限はおそらく1/10秒であると考えられます。多くのシステムではタイムアウトを使用するコストがかなり大きいため、単一のタイマーを使用し、そのタイマーが期限切れになったときに、構築中のすべてのTMuxメッセージを送信することが推奨されます。</t>
+        <t indent="0" pn="section-3.3-4">さらに、設定オプションによって、多重化メッセージが伝送されるまでに含められるデータセグメントの数や、多重化メッセージの最大サイズを制限してもかまいません。また、より大きなセグメント（たとえば700オクテットを超えるもの）は、多重化せずに、標準のIPデータグラムとして送信すべきであることも提案されています。これは、TMuxのタイマーによる遅延が、遅延させることが望ましくないセグメントに及ばないようにするためです。多重化する最大のセグメントのサイズは、（可能であれば）設定できるようにすべきです。</t>
+      </section>
+    </section>
+    <section anchor="protocol-example" numbered="true" removeInRFC="false" toc="include" pn="section-4">
+      <name slugifiedName="name-protocol-example">プロトコルの例</name>
+      <t indent="0" pn="section-4-1">この例は、3つの多重化されたセグメントで構成されるTMuxメッセージを示しています。</t>
+      <t indent="0" pn="section-4-2">20オクテットのTCPヘッダー、5オクテットのデータ、3オクテットのパディングで構成されるTCPセグメント。したがって、長さフィールドは次のようになります。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-4-3"><![CDATA[
+             Mini header + TCP header + data
+           =     4       +     20     +  5
+           =     29
+]]></artwork>
+      <t indent="0" pn="section-4-4">パディングは長さに含まれません。</t>
+      <t indent="0" pn="section-4-5">20オクテットのTCPヘッダーと4オクテットのデータで構成されるTCPセグメント。このセグメントにパディングは必要ありません。</t>
+      <t indent="0" pn="section-4-6">4オクテットのUDPヘッダー、41オクテットのデータ、3オクテットのパディングで構成されるUDPセグメント。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-4-7"><![CDATA[
+                     +-------------------------------+
+                     |         Length = 29           |
+                     |         (2 octets)            |
+                     +-------------------------------+
+                     |     Protocol ID = 6 (TCP)     |
+                     +-------------------------------+
+                     |          Checksum             |
+                     +-------------------------------+
+                     |         TCP Header            |
+                     |        (20 octets)            |
+                     +-------------------------------+
+                     |          TCP data             |
+                     |         (5 octets)            |
+                     +-------------------------------+
+                     |          Padding              |
+                     |         (3 octets)            |
+                     +-------------------------------+
+                     |         Length = 28           |
+                     |         (2 octets)            |
+                     +-------------------------------+
+                     |     Protocol ID = 6 (TCP)     |
+                     +-------------------------------+
+                     |          Checksum             |
+                     +-------------------------------+
+                     |         TCP Header            |
+                     |        (20 octets)            |
+                     +-------------------------------+
+                     |          TCP data             |
+                     |         (4 octets)            |
+                     +-------------------------------+
+                     |         Length = 49           |
+                     |         (2 octets)            |
+                     +-------------------------------+
+                     |    Protocol ID = 17 (UDP)     |
+                     +-------------------------------+
+                     |          Checksum             |
+                     +-------------------------------+
+                     |         UDP Header            |
+                     |         (4 octets)            |
+                     +-------------------------------+
+                     |          UDP data             |
+                     |         (41 octets)           |
+                     +-------------------------------+
+                     |          Padding              |
+                     |         (3 octets)            |
+                     +-------------------------------+
+]]></artwork>
+    </section>
+    <section anchor="implementation-suggestion" numbered="true" removeInRFC="false" toc="include" pn="section-5">
+      <name slugifiedName="name-implementation-suggestion">実装の提案</name>
+      <section anchor="maximum-tmux-message-size" numbered="true" removeInRFC="false" toc="include" pn="section-5.1">
+        <name slugifiedName="name-maximum-tmux-message-size">TMuxメッセージの最大サイズ</name>
+        <t indent="0" pn="section-5.1-1"><xref target="section-3.3" format="default" sectionFormat="of" derivedContent="Section 3.3"/>では、TMuxメッセージのサイズの制限に達した場合に、メッセージを直ちに送信することについて述べています。パスMTU探索（RFC 1191 <xref target="ref-4" format="default" sectionFormat="of" derivedContent="4"/>による）が実装されているシステムでは、これを使用して伝送可能な最大メッセージサイズを発見すべきであり、それをTMuxメッセージの最大サイズとして使用すべきです。</t>
+      </section>
+      <section anchor="deciding-which-segments-to-multiplex" numbered="true" removeInRFC="false" toc="include" pn="section-5.2">
+        <name slugifiedName="name-deciding-which-segments-to-multiplex">多重化するセグメントの決定</name>
+        <t indent="0" pn="section-5.2-1">どのセグメントをTMuxの対象とすべきか、どのセグメントを対象とすべきでないかを決定するのは、送信者の責任です。たとえば、FTPが送信するセグメントは、通常は多重化すべきではありません。多くの状況では、送信元と宛先のTCPポート番号を調べることにより、多重化できるセッションを、対話型のトラフィック（TelnetとRlogin）に関わるものだけに制限するのが賢明かもしれません。ただし、通常は多重化されないセグメントを送信する必要があり、すでにTMuxメッセージが構築中である場合は、その余分なセグメントを構築中のTMuxメッセージに追加できます。そして、この完成したメッセージは、タイマーが期限切れになるのを待たずに、直ちに送信すべきです。</t>
+      </section>
+    </section>
+    <section anchor="implementation-notes" numbered="true" removeInRFC="false" toc="include" pn="section-6">
+      <name slugifiedName="name-implementation-notes">実装に関する注記</name>
+      <t indent="0" pn="section-6-1">次の注記は、TMuxの初期の実装をテストする間に得られた経験の結果です。これらは実際の標準の一部を構成するものではありませんが、他の実装との互換性を確保するために、可能であれば従うべきです。</t>
+      <t indent="0" pn="section-6-2">TMuxミニヘッダーにはTOSフィールドが含まれないため、単一のTMuxメッセージには、IPのTOSフィールドが同じセグメントだけを含めるべきです。ほとんどのシステムはTOS機能を使用しないため、これは大きな制約ではありません。TOSフィールドが使用される場合は、1つのホストに対して、TOSの値ごとに1つずつ、複数の構築中のメッセージを保持することが望ましいかもしれません。</t>
+      <t indent="0" pn="section-6-3">IPオプションを含むセグメントは、多重化すべきではありません。</t>
+      <t indent="0" pn="section-6-4">ユニキャストアドレスだけを多重化の対象として考慮すべきです。</t>
+      <t indent="0" pn="section-6-5">ループバックアドレス（127.0.0.1）宛てのセグメントは、多重化の候補ではありません。</t>
+      <t indent="0" pn="section-6-6">送信元ポートまたは宛先ポートが対話型セッション（つまり、TelnetとRlogin）用であるセグメントだけを、TMuxを使用した多重化の対象として考慮すべきです。</t>
+      <t indent="0" pn="section-6-7">TMuxヘッダーのチェックサムに誤りが発見された場合、そこから始まるメッセージの残りの部分は無視されます。いずれかのTMuxヘッダーで未知のPROTOCOLフィールドが発見された場合、そのセグメントが、そしてそのセグメントだけが無視されます。</t>
+      <t indent="0" pn="section-6-8">（多重化するトラフィックがほとんどないために）TMuxの実装が、セグメントをちょうど1つだけ含むTMuxメッセージを送信し続けている場合、TMuxをオフにしてもかまいません。これは、輻輳がないときにはTMuxをオフにしてもかまわないことを意味します。</t>
+      <t indent="0" pn="section-6-9">中間ノードがTMuxフレームを断片化して再構成することを防ぐために、実装は、TMuxメッセージのIPデータグラムで「断片化禁止」（do not fragment）フラグを設定するとよいかもしれません。</t>
+      <t indent="0" pn="section-6-10">ホストBがホストAからTMux ENQメッセージを受信したものの、ホストAに送るデータがない場合、ホストBもENQメッセージを送り返してかまいません。ただし、ホストAはこれに応答して別のENQメッセージを送信するかもしれず、それによってホストBが応答する、ということが続きます。したがって、この機能を使用する場合は、このループする振る舞いの発生を防ぐコードを含めなければなりません。ENQに応答してENQを送信することは、特別な状況を除いて推奨されません。</t>
+      <t indent="0" pn="section-6-11">TMuxプロトコルの次の側面は、ユーザーが設定できるようにすることが推奨されます。</t>
+      <t indent="3" pn="section-6-12">TMuxで多重化できるセグメントの最大サイズ。</t>
+      <t indent="3" pn="section-6-13">最初のセグメントが構築中のメッセージに入れられてから、メッセージが送信されるまでの遅延。</t>
+    </section>
+    <section anchor="security-considerations" numbered="true" removeInRFC="false" toc="include" pn="section-7">
+      <name slugifiedName="name-security-considerations">セキュリティーに関する考慮事項</name>
+      <t indent="0" pn="section-7-1">TMuxは事実上IPの拡張であるため、サイトのセキュリティーに与える影響がIPより大きいということはありません。セキュリティーは上位層のプロトコルで扱うべきです。</t>
+      <t indent="0" pn="section-7-2">一部のルーターはTCPポート番号に基づいてパケットをフィルタリングしますが、TMuxを使用して送信されたセグメントは、TMuxがTCPポート番号を見えなくするため、このフィルタリングの対象になりません。しかし、同じTCPコネクションのより大きなセグメントは引き続きIPデータグラムとして送信され、フィルタリングの対象となるため、潜在的な問題が生じます。このため、TMuxをサポートせず、この種のフィルタリングをサポートするルーターは、（いずれの方向にも）TMuxメッセージを通過させるべきではありません。これにより、両方のホストは相手がTMuxをサポートしていないと考えるようになり、すべてのセグメントがIPデータグラムとして送信されるため、この問題は解消されます。</t>
+      <t indent="0" pn="section-7-3">この問題に対するより良い解決策は、ルーターがTMuxプロトコルを理解し、多重化された各セグメントを検査して、フィルタリングを通らないセグメントを取り除くことです。</t>
+    </section>
+  </middle>
+  <back>
+    <references anchor="references" pn="section-8">
+      <name slugifiedName="name-references">参考文献</name>
+      <reference anchor="ref-1" quoteTitle="true" derivedAnchor="1">
+        <front>
+          <title>Multiplexing Protocol</title>
+          <author fullname="D. Cohen" initials="D." surname="Cohen"/>
+          <author fullname="J. Postel" initials="J." surname="Postel"/>
+          <date year="1979" month="May"/>
+        </front>
+        <refcontent>IEN 90, USC/Information Sciences Institute</refcontent>
+      </reference>
+      <reference anchor="ref-2" quoteTitle="true" derivedAnchor="2">
+        <front>
+          <title>Internet Protocol</title>
+          <author fullname="J. Postel" initials="J." surname="Postel"/>
+          <date year="1981" month="September"/>
+        </front>
+        <seriesInfo name="RFC" value="791"/>
+        <refcontent>STD 5, USC/Information Sciences Institute</refcontent>
+      </reference>
+      <reference anchor="ref-3" quoteTitle="true" derivedAnchor="3">
+        <front>
+          <title>Assigned Numbers</title>
+          <author fullname="J. Reynolds" initials="J." surname="Reynolds"/>
+          <author fullname="J. Postel" initials="J." surname="Postel"/>
+          <date year="1990" month="March"/>
+        </front>
+        <seriesInfo name="RFC" value="1340"/>
+        <refcontent>STD 2, USC/Information Sciences Institute</refcontent>
+      </reference>
+      <reference anchor="ref-4" quoteTitle="true" derivedAnchor="4">
+        <front>
+          <title>Path MTU discovery</title>
+          <author fullname="J. Mogul" initials="J." surname="Mogul"/>
+          <author fullname="S. Deering" initials="S." surname="Deering"/>
+          <date year="1990" month="November"/>
+        </front>
+        <seriesInfo name="RFC" value="1191"/>
+        <refcontent>DECWRL and Stanford University</refcontent>
+      </reference>
+    </references>
+    <section anchor="authors-addresses" numbered="true" removeInRFC="false" toc="include" pn="section-9">
+      <name slugifiedName="name-authors-addresses">著者の連絡先</name>
+      <author fullname="Peter Cameron" initials="P." surname="Cameron">
+        <organization showOnFrontPage="true">Xylogics International, Ltd.</organization>
+        <address>
+          <postal>
+            <street>Featherstone Rd.</street>
+            <street>Wolverton Mill</street>
+            <city>Milton Keynes</city>
+            <code>MK12 5RD</code>
+            <country>United Kingdom</country>
+          </postal>
+          <phone>+44  908 222112</phone>
+          <facsimile>+44  908 222115</facsimile>
+          <email>cameron@xylint.co.uk</email>
+        </address>
+      </author>
+      <author fullname="David Crocker" initials="D." surname="Crocker">
+        <organization showOnFrontPage="true">Silicon Graphics, Inc.</organization>
+        <address>
+          <postal>
+            <street>2011 N. Shoreline Blvd.</street>
+            <street>P.O. Box 7311</street>
+            <city>Mountain View</city>
+            <region>CA</region>
+            <code>94039-7311</code>
+            <country>USA</country>
+          </postal>
+          <phone>+1 415 390 1804</phone>
+          <facsimile>+1 415 962 8404</facsimile>
+          <email>dcrocker@sgi.com</email>
+        </address>
+      </author>
+      <author fullname="Danny Cohen" initials="D." surname="Cohen">
+        <organization showOnFrontPage="true">Myricom</organization>
+        <address>
+          <postal>
+            <street>325 N. Santa Anita Ave.</street>
+            <city>Arcadia</city>
+            <region>CA</region>
+            <code>91006</code>
+            <country>USA</country>
+          </postal>
+          <phone>+1 818 821 5555</phone>
+          <email>Cohen@myricom.com</email>
+        </address>
+      </author>
+      <author fullname="Jon Postel" initials="J." surname="Postel">
+        <organization showOnFrontPage="true">USC/Information Sciences Institute</organization>
+        <address>
+          <postal>
+            <street>4676 Admiralty Way</street>
+            <city>Marina del Rey</city>
+            <region>CA</region>
+            <code>90292-6695</code>
+            <country>USA</country>
+          </postal>
+          <phone>+1 310 822 1511</phone>
+          <facsimile>+1 310 823 6714</facsimile>
+          <email>Postel@ISI.EDU</email>
+        </address>
+      </author>
+    </section>
+    <section anchor="discussion-list" numbered="true" removeInRFC="false" toc="include" pn="section-10">
+      <name slugifiedName="name-discussion-list">議論用メーリングリスト</name>
+      <t indent="4" pn="section-10-1">このプロトコルのための議論用メーリングリストがあり、歴史的な理由から次の名前で呼ばれています。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-10-2"><![CDATA[
+           cmp-id@xylint.co.uk
+]]></artwork>
+      <t indent="0" pn="section-10-3">メーリングリストへの参加のリクエストは、次の宛先に送ってください。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-10-4"><![CDATA[
+           cmp-id-request@xylint.co.uk
+]]></artwork>
+    </section>
+  </back>
+</rfc>

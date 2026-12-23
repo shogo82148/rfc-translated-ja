@@ -1,0 +1,1922 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="initial-scale=1.0">
+<title>RFC 1589: 精密な時刻管理のためのカーネルモデル（日本語訳）</title>
+<link rel="stylesheet" href="xml2rfc-ja.css">
+</head>
+<body>
+<nav id="site-nav"><a href="index.html">RFC日本語訳の一覧</a></nav><div id="external-metadata"><dl id="external-updates">
+<dt>ステータス:</dt>
+<dd>INFORMATIONAL</dd>
+<dt>発行日:</dt>
+<dd><time datetime="1994-03">1994年3月</time></dd>
+<dt>原文:</dt>
+<dd><a href="https://www.rfc-editor.org/rfc/rfc1589.html">RFC 1589</a></dd>
+<dt>その他の情報:</dt>
+<dd>
+<a href="https://datatracker.ietf.org/doc/rfc1589">Datatracker</a>|<a href="https://www.rfc-editor.org/info/rfc1589">Info page</a>
+</dd>
+</dl></div>
+<div class="row">
+<div lang="en" class="col">
+<span></span><h1 id="rfcnum-en">RFC 1589</h1>
+<h1 id="title-en">A Kernel Model for Precision Timekeeping</h1>
+</div>
+<div lang="ja" class="col">
+<span></span><h1 id="rfcnum-ja">RFC 1589</h1>
+<h1 id="title-ja">精密な時刻管理のためのカーネルモデル</h1>
+</div>
+</div>
+<section><span id="section-boilerplate.1"></span><span id="status-of-memo-en"></span><span id="status-of-memo-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-status-of-this-memo-en" lang="en">
+<span id="section-boilerplate.1-en"></span><a href="#name-status-of-this-memo-en" class="section-name selfRef">Status of this Memo</a>
+        </h2></div>
+<div lang="ja" class="col"><h2 id="name-status-of-this-memo-ja" lang="ja">
+<span id="section-boilerplate.1-ja"></span><a href="#name-status-of-this-memo-ja" class="section-name selfRef">このメモのステータス</a>
+        </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-boilerplate.1-1-en">This memo provides information for the Internet community. This memo does not specify an Internet standard of any kind. Distribution of this memo is unlimited.</p></div>
+<div lang="ja" class="col"><p id="section-boilerplate.1-1-ja">このメモは、インターネットコミュニティーに情報を提供するものです。いかなる種類のインターネット標準も規定するものではありません。このメモの配布は無制限です。</p></div>
+</div></section><section><span id="section-unnumbered-1"></span><span id="overview-en"></span><span id="overview-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-overview-en" lang="en">
+<span id="section-unnumbered-1-en"></span><a href="#name-overview-en" class="section-name selfRef">Overview</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-overview-ja" lang="ja">
+<span id="section-unnumbered-1-ja"></span><a href="#name-overview-ja" class="section-name selfRef">概要</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-unnumbered-1-1-en">This memorandum describes an engineering model which implements a precision time-of-day function for a generic operating system. The model is based on the principles of disciplined oscillators and phase-lock loops (PLL) often found in the engineering literature. It has been implemented in the Unix kernel for several workstations, including those made by Sun Microsystems and Digital Equipment. The model changes the way the system clock is adjusted in time and frequency, as well as provides mechanisms to discipline its frequency to an external precision timing source. The model incorporates a generic system-call interface for use with the Network Time Protocol (NTP) or similar time synchronization protocol. The NTP Version 3 daemon xntpd operates with this model to provide synchronization limited in principle only by the accuracy and stability of the external timing source.</p></div>
+<div lang="ja" class="col"><p id="section-unnumbered-1-1-ja">このメモは、汎用のオペレーティングシステムのための精密な時刻機能を実装する工学モデルについて説明します。このモデルは、工学の文献によく見られる、規律された発振器と位相ロックループ（PLL）の原理に基づいています。このモデルは、Sun MicrosystemsとDigital Equipmentが製造したものを含む、いくつかのワークステーション向けのUnixカーネルに実装されています。このモデルは、システムクロックの時刻と周波数の調整方法を変更するとともに、その周波数を外部の精密なタイミングソースに合わせて規律するためのメカニズムを提供します。このモデルには、ネットワークタイムプロトコル（NTP）または同様の時刻同期プロトコルで使うための汎用のシステムコールインターフェイスが組み込まれています。NTPバージョン3のデーモンxntpdは、このモデルとともに動作し、原理的には外部のタイミングソースの正確さと安定性によってのみ制限される同期を提供します。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-unnumbered-1-2-en">This memorandum does not obsolete or update any RFC. It does not propose a standard protocol, specification or algorithm. It is intended to provoke comment, refinement and alternative implementations. While a working knowledge of NTP is not required for an understanding of the design principles or implementation of the model, it may be helpful in understanding how the model behaves in a fully functional timekeeping system. The architecture and design of NTP is described in <span>[<a href="#ref-1-en">1</a>]</span>, while the current NTP Version 3 protocol specification is given in RFC-1305 <span>[<a href="#ref-2-en">2</a>]</span> and a subset of the protocol, the Simple Network Time Protocol (SNTP), in RFC-1361 <span>[<a href="#ref-4-en">4</a>]</span>.</p></div>
+<div lang="ja" class="col"><p id="section-unnumbered-1-2-ja">このメモは、いかなるRFCも廃止または更新しません。標準プロトコル、仕様、またはアルゴリズムを提案するものでもありません。このメモは、コメント、改良、および代替の実装を促すことを意図しています。このモデルの設計原理や実装を理解するために、NTPの実用的な知識は必要ありませんが、完全に機能する時刻管理システムの中でこのモデルがどのように振る舞うかを理解するうえで役立つかもしれません。NTPのアーキテクチャーと設計は<span>[<a href="#ref-1-ja">1</a>]</span>で説明されています。一方、現在のNTPバージョン3のプロトコル仕様はRFC-1305 <span>[<a href="#ref-2-ja">2</a>]</span>に、このプロトコルのサブセットであるシンプルネットワークタイムプロトコル（SNTP）はRFC-1361 <span>[<a href="#ref-4-ja">4</a>]</span>に示されています。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-unnumbered-1-3-en">The model has been implemented in three Unix kernels for Sun Microsystems and Digital Equipment workstations. In addition, for the Digital machines the model provides improved precision to one microsecond (us). Since these specific implementations involve modifications to licensed code, they cannot be provided directly. Inquiries should be directed to the manufacturer's representatives. However, the engineering model for these implementations, including a simulator with code segments almost identical to the implementations, but not involving licensed code, is available via anonymous FTP from host louie.udel.edu in the directory pub/ntp and compressed tar archive kernel.tar.Z. The NTP Version 3 distribution can be obtained via anonymous ftp from the same host and directory in the compressed tar archive xntp3.3g.tar.Z, where the version number shown as 3.3g may be adjusted for new versions as they occur.</p></div>
+<div lang="ja" class="col"><p id="section-unnumbered-1-3-ja">このモデルは、Sun MicrosystemsとDigital Equipmentのワークステーション向けの3つのUnixカーネルに実装されています。さらに、Digitalのマシンでは、このモデルは1マイクロ秒（us）まで改善された精度を提供します。これらの特定の実装にはライセンスされたコードの変更が含まれるため、直接提供することはできません。問い合わせは、製造業者の代理店に行ってください。ただし、これらの実装の工学モデルは、実装とほぼ同一でありながらライセンスされたコードを含まないコードセグメントを持つシミュレーターを含めて、ホストlouie.udel.eduから、ディレクトリーpub/ntpの圧縮されたtarアーカイブkernel.tar.Zとして、匿名FTPで入手できます。NTPバージョン3の配布物は、同じホストとディレクトリーから、圧縮されたtarアーカイブxntp3.3g.tar.Zとして匿名FTPで入手できます。ここで、3.3gと示したバージョン番号は、新しいバージョンが出るたびに変わるかもしれません。</p></div>
+</div></section><section><span id="section-1"></span><span id="introduction-en"></span><span id="introduction-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-introduction-en" lang="en">
+<a id="section-1-en" href="#section-1-en" class="section-number selfRef">1.</a> <a href="#name-introduction-en" class="section-name selfRef">Introduction</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-introduction-ja" lang="ja">
+<a id="section-1-ja" href="#section-1-ja" class="section-number selfRef">1.</a> <a href="#name-introduction-ja" class="section-name selfRef">はじめに</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-1-1-en">This memorandum describes a model and programming interface for generic operating system software that manages the system clock and timer functions. The model provides improved accuracy and stability for most workstations and servers using the Network Time Protocol (NTP) or similar time synchronization protocol. This memorandum describes the principles of design and implementation of the model. Related technical reports discuss the design approach, engineering analysis and performance evaluation of the model as implemented in Unix kernels for Sun Microsystems and Digital Equipment workstations. The NTP Version 3 daemon xntpd operates with these implementations to provide improved accuracy and stability, together with diminished overhead in the operating system and network. In addition, the model supports the use of external timing sources, such as precision pulse-per-second (PPS) signals and the industry standard IRIG timing signals. The NTP daemon automatically detects the presence of the new features and utilizes them when available.</p></div>
+<div lang="ja" class="col"><p id="section-1-1-ja">このメモは、システムクロックとタイマー機能を管理する汎用のオペレーティングシステムソフトウェアのためのモデルとプログラミングインターフェイスについて説明します。このモデルは、ネットワークタイムプロトコル（NTP）または同様の時刻同期プロトコルを使うほとんどのワークステーションとサーバーに、改善された正確さと安定性を提供します。このメモは、このモデルの設計と実装の原理について説明します。関連する技術報告では、Sun MicrosystemsとDigital Equipmentのワークステーション向けのUnixカーネルに実装されたこのモデルの、設計手法、工学的解析、および性能評価について議論しています。NTPバージョン3のデーモンxntpdは、これらの実装とともに動作し、改善された正確さと安定性を提供するとともに、オペレーティングシステムとネットワークのオーバーヘッドを減らします。さらに、このモデルは、精密な1秒パルス（PPS）信号や業界標準のIRIGタイミング信号などの、外部のタイミングソースの使用をサポートします。NTPデーモンは、新しい機能の存在を自動的に検出し、利用可能な場合にはそれらを利用します。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-1-2-en">There are three prototype implementations of the model presented in this memorandum, one each for the Sun Microsystems SPARCstation with the SunOS 4.1.x kernel, Digital Equipment DECstation 5000 with the Ultrix 4.x kernel and Digital Equipment 3000 AXP Alpha with the OSF/1 V1.x kernel. In addition, for the DECstation 5000/240 and 3000 AXP Alpha machines, a special feature provides improved precision to 1 us (Sun 4.1.x kernels already do provide 1-us precision). Other than improving the system clock accuracy, stability and precision, these implementations do not change the operation of existing Unix system calls which manage the system clock, such as gettimeofday(), settimeofday() and adjtime(); however, if the new features are in use, the operations of gettimeofday() and adjtime() can be controlled instead by new system calls ntp_gettime() and ntp_adjtime() as described below.</p></div>
+<div lang="ja" class="col"><p id="section-1-2-ja">このメモで示すモデルには3つのプロトタイプ実装があり、それぞれ、SunOS 4.1.xカーネルを使うSun MicrosystemsのSPARCstation、Ultrix 4.xカーネルを使うDigital EquipmentのDECstation 5000、およびOSF/1 V1.xカーネルを使うDigital Equipmentの3000 AXP Alpha向けです。さらに、DECstation 5000/240と3000 AXP Alphaのマシンでは、特別な機能が1マイクロ秒まで改善された精度を提供します（Sun 4.1.xカーネルは、すでに1マイクロ秒の精度を提供しています）。システムクロックの正確さ、安定性、および精度を改善することを除いて、これらの実装は、gettimeofday()、settimeofday()、adjtime()などの、システムクロックを管理する既存のUnixシステムコールの動作を変更しません。ただし、新しい機能が使われている場合、gettimeofday()とadjtime()の動作は、以下で説明するように、代わりに新しいシステムコールntp_gettime()とntp_adjtime()によって制御できます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-1-3-en">A detailed description of the variables and algorithms is given in the hope that similar functionality can be incorporated in Unix kernels for other machines. The algorithms involve only minor changes to the system clock and interval timer routines and include interfaces for application programs to learn the system clock status and certain statistics of the time synchronization process. Detailed installation instructions are given in a specific README files included in the kernel distributions.</p></div>
+<div lang="ja" class="col"><p id="section-1-3-ja">同様の機能をほかのマシン向けのUnixカーネルに組み込めることを期待して、変数とアルゴリズムの詳細な説明を示します。これらのアルゴリズムは、システムクロックとインターバルタイマーのルーチンへのわずかな変更だけを伴い、アプリケーションプログラムがシステムクロックの状態と時刻同期プロセスの特定の統計を知るためのインターフェイスを含みます。詳細なインストール手順は、カーネルの配布物に含まれる特定のREADMEファイルに示されています。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-1-4-en">In this memorandum, NTP Version 3 and the Unix implementation xntp3 are used as an example application of the new system calls for use by a synchronization daemon. In principle, the new system calls can be used by other protocols and implementations as well. Even in cases where the local time is maintained by periodic exchanges of messages at relatively long intervals, such as using the NIST Automated Computer Time Service, the ability to precisely adjust the system clock frequency simplifies the synchronization procedures and allows the telephone call frequency to be considerably reduced.</p></div>
+<div lang="ja" class="col"><p id="section-1-4-ja">このメモでは、同期デーモンが使う新しいシステムコールの応用例として、NTPバージョン3とそのUnix実装xntp3を使います。原理的には、新しいシステムコールは、ほかのプロトコルや実装でも同様に使用できます。NISTのAutomated Computer Time Serviceを使う場合のように、比較的長い間隔での定期的なメッセージ交換によってローカル時刻が維持される場合でも、システムクロックの周波数を精密に調整する能力によって、同期の手続きが単純になり、電話をかける頻度をかなり減らすことができます。</p></div>
+</div></section><section><span id="section-2"></span><span id="design-approach-en"></span><span id="design-approach-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-design-approach-en" lang="en">
+<a id="section-2-en" href="#section-2-en" class="section-number selfRef">2.</a> <a href="#name-design-approach-en" class="section-name selfRef">Design Approach</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-design-approach-ja" lang="ja">
+<a id="section-2-ja" href="#section-2-ja" class="section-number selfRef">2.</a> <a href="#name-design-approach-ja" class="section-name selfRef">設計手法</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-2-1-en">While not strictly necessary for an understanding or implementation of the model, it may be helpful to briefly describe how NTP operates to control the system clock in a client workstation. As described in <span>[<a href="#ref-1-en">1</a>]</span>, the NTP protocol exchanges timestamps with one or more peers sharing a synchronization subnet to calculate the time offsets between peer clocks and the local clock. These offsets are processed by several algorithms which refine and combine the offsets to produce an ensemble average, which is then used to adjust the local clock time and frequency. The manner in which the local clock is adjusted represents the main topic of this memorandum. The goal in the enterprise is the most accurate and stable system clock possible with the available kernel software and workstation hardware.</p></div>
+<div lang="ja" class="col"><p id="section-2-1-ja">このモデルの理解や実装に厳密に必要なわけではありませんが、クライアントワークステーションでNTPがどのように動作してシステムクロックを制御するかを簡単に説明しておくと、役立つかもしれません。<span>[<a href="#ref-1-ja">1</a>]</span>で説明されているように、NTPプロトコルは、同期サブネットを共有する1つ以上のピアとタイムスタンプを交換して、ピアのクロックとローカルクロックの間の時刻オフセットを計算します。これらのオフセットは、オフセットを精緻化し結合して集団平均を生成するいくつかのアルゴリズムによって処理され、その集団平均が、ローカルクロックの時刻と周波数を調整するために使われます。ローカルクロックを調整する方法が、このメモの主要な話題です。この取り組みの目標は、利用可能なカーネルソフトウェアとワークステーションのハードウェアで可能な、最も正確で安定したシステムクロックです。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-2-2-en">In order to understand how the new software works, it is useful to review how most Unix kernels maintain the system time. In the Unix design a hardware counter interrupts the kernel at a fixed rate: 100 Hz in the SunOS kernel, 256 Hz in the Ultrix kernel and 1024 Hz in the OSF/1 kernel. Since the Ultrix timer interval (reciprocal of the rate) does not evenly divide one second in microseconds, the Ultrix kernel adds 64 microseconds once each second, so the timescale consists of 255 advances of 3906 us plus one of 3970 us. Similarly, the OSF/1 kernel adds 576 us once each second, so its timescale consists of 1023 advances of 976 us plus one of 1552 us.</p></div>
+<div lang="ja" class="col"><p id="section-2-2-ja">新しいソフトウェアがどのように働くかを理解するために、ほとんどのUnixカーネルがシステム時刻をどのように維持しているかを振り返ることが有用です。Unixの設計では、ハードウェアカウンターが、SunOSカーネルでは100Hz、Ultrixカーネルでは256Hz、OSF/1カーネルでは1024Hzという固定のレートでカーネルに割り込みます。Ultrixのタイマー間隔（レートの逆数）は、マイクロ秒単位で1秒を割り切れないため、Ultrixカーネルは1秒に1回、64マイクロ秒を加えます。そのため、タイムスケールは、3906マイクロ秒の前進255回と、3970マイクロ秒の前進1回で構成されます。同様に、OSF/1カーネルは1秒に1回、576マイクロ秒を加えるため、そのタイムスケールは、976マイクロ秒の前進1023回と、1552マイクロ秒の前進1回で構成されます。</p></div>
+</div>
+<section><span id="section-2.1"></span><span id="mechanisms-to-adjust-time-and-frequency-en"></span><span id="mechanisms-to-adjust-time-and-frequency-ja"></span><div class="row">
+<div lang="en" class="col"><h3 id="name-mechanisms-to-adjust-time-and-frequency-en" lang="en">
+<a id="section-2.1-en" href="#section-2.1-en" class="section-number selfRef">2.1.</a> <a href="#name-mechanisms-to-adjust-time-and-frequency-en" class="section-name selfRef">Mechanisms to Adjust Time and Frequency</a>
+        </h3></div>
+<div lang="ja" class="col"><h3 id="name-mechanisms-to-adjust-time-and-frequency-ja" lang="ja">
+<a id="section-2.1-ja" href="#section-2.1-ja" class="section-number selfRef">2.1.</a> <a href="#name-mechanisms-to-adjust-time-and-frequency-ja" class="section-name selfRef">時刻と周波数を調整するメカニズム</a>
+        </h3></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-2.1-1-en">In most Unix kernels it is possible to slew the system clock to a new offset relative to the current time by using the adjtime() system call. To do this the clock frequency is changed by adding or subtracting a fixed amount (tickadj) at each timer interrupt (tick) for a calculated number of ticks. Since this calculation involves dividing the requested offset by tickadj, it is possible to slew to a new offset with a precision only of tickadj, which is usually in the neighborhood of 5 us, but sometimes much more. This results in a roundoff error which can accumulate to an unacceptable degree, so that special provisions must be made in the clock adjustment procedures of the synchronization daemon.</p></div>
+<div lang="ja" class="col"><p id="section-2.1-1-ja">ほとんどのUnixカーネルでは、adjtime()システムコールを使って、システムクロックを現在の時刻に対する新しいオフセットまでスルーさせることができます。これを行うには、計算された数のティックの間、タイマー割り込み（ティック）ごとに固定量（tickadj）を加算または減算することで、クロックの周波数を変更します。この計算には、要求されたオフセットをtickadjで割ることが含まれるため、新しいオフセットまでスルーさせるときの精度はtickadjまでに限られます。tickadjは通常5マイクロ秒前後ですが、それよりはるかに大きいこともあります。その結果、丸め誤差が生じ、それが許容できない程度まで累積する可能性があるため、同期デーモンのクロック調整手続きに特別な備えが必要になります。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-2.1-2-en">In order to implement a frequency-discipline function, it is necessary to provide time offset adjustments to the kernel at regular adjustment intervals using the adjtime() system call. In order to reduce the system clock jitter to the regime considered in this memorandum, it is necessary that the adjustment interval be relatively small, in the neighborhood of 1 s. However, the Unix adjtime() implementation requires each offset adjustment to complete before another one can be begun, which means that large adjustments must be amortized in possibly many adjustment intervals. The requirement to implement the adjustment interval and compensate for roundoff error considerably complicates the synchronizing daemon implementation.</p></div>
+<div lang="ja" class="col"><p id="section-2.1-2-ja">周波数を規律する機能を実装するには、adjtime()システムコールを使って、規則的な調整間隔で時刻オフセットの調整をカーネルに与える必要があります。システムクロックのジッターを、このメモで考慮する領域まで減らすには、調整間隔を1秒前後という比較的小さいものにする必要があります。しかし、Unixのadjtime()の実装では、次のオフセット調整を開始する前に、それぞれのオフセット調整が完了している必要があります。これは、大きな調整を、多数になり得る調整間隔に配分しなければならないことを意味します。調整間隔を実装し、丸め誤差を補償するという要件は、同期デーモンの実装をかなり複雑にします。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-2.1-3-en">In the new model this scheme is replaced by another that represents the system clock as a multiple-word, precision-time variable in order to provide very precise clock adjustments. At each timer interrupt a precisely calibrated quantity is added to the kernel time variable and overflows propagated as required. The quantity is computed as in the NTP local clock model described in <span>[<a href="#ref-3-en">3</a>]</span>, which operates as an adaptive-parameter, first-order, type-II phase-lock loop (PLL). In principle, this PLL design can provide precision control of the system clock oscillator within 1 us and frequency to within parts in 10^11. While precisions of this order are surely well beyond the capabilities of the CPU clock oscillator used in typical workstations, they are appropriate using precision external oscillators as described below.</p></div>
+<div lang="ja" class="col"><p id="section-2.1-3-ja">新しいモデルでは、非常に精密なクロック調整を提供するために、この方式を、システムクロックを複数ワードの精密な時刻変数として表す別の方式に置き換えます。タイマー割り込みごとに、精密に較正された量がカーネルの時刻変数に加算され、必要に応じてオーバーフローが伝搬されます。この量は、<span>[<a href="#ref-3-ja">3</a>]</span>で説明されているNTPのローカルクロックモデルと同じように計算されます。このモデルは、適応パラメーター型の1次タイプIIの位相ロックループ（PLL）として動作します。原理的には、このPLLの設計は、システムクロック発振器を1マイクロ秒以内で、周波数を10^11分の数以内で精密に制御できます。このオーダーの精度は、典型的なワークステーションで使われるCPUクロック発振器の能力を確実にはるかに超えていますが、以下で説明するような精密な外部発振器を使う場合には適切です。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-2.1-4-en">The PLL design is identical to the one originally implemented in NTP and described in <span>[<a href="#ref-3-en">3</a>]</span>. In this design the software daemon simulates the PLL using the adjtime() system call; however, the daemon implementation is considerably complicated by the considerations described above. The modified kernel routines implement the PLL in the kernel using precision time and frequency representions, so that these complications are avoided. A new system call ntp_adjtime() is called only as each new time update is determined, which in NTP occurs at intervals of from 16 s to 1024 s. In addition, doing frequency compensation in the kernel means that the system time runs true even if the daemon were to cease operation or the network paths to the primary synchronization source fail.</p></div>
+<div lang="ja" class="col"><p id="section-2.1-4-ja">このPLLの設計は、最初にNTPで実装され、<span>[<a href="#ref-3-ja">3</a>]</span>で説明されているものと同一です。その設計では、ソフトウェアデーモンがadjtime()システムコールを使ってPLLをシミュレートしますが、デーモンの実装は、上で説明した考慮事項によってかなり複雑になります。変更されたカーネルルーチンは、精密な時刻と周波数の表現を使ってカーネル内にPLLを実装するため、これらの複雑さが避けられます。新しいシステムコールntp_adjtime()は、新しい時刻の更新が決定されるたびにのみ呼び出されます。NTPでは、これは16秒から1024秒の間隔で発生します。さらに、カーネル内で周波数補償を行うことは、デーモンが動作を停止したり、プライマリーの同期ソースへのネットワークの経路が故障したりした場合でも、システム時刻が正確に進むことを意味します。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-2.1-5-en">In the new model the new ntp_adjtime() operates in a way similar to the original adjtime() system call, but does so independently of adjtime(), which continues to operate in its traditional fashion. When used with NTP, it is the design intent that settimeofday() or adjtime() be used only for system time adjustments greater than +-128 ms, although the dynamic range of the new model is much larger at +-512 ms. It has been the Internet experience that the need to change the system time in increments greater than +-128 ms is extremely rare and is usually associated with a hardware or software malfunction or system reboot.</p></div>
+<div lang="ja" class="col"><p id="section-2.1-5-ja">新しいモデルでは、新しいntp_adjtime()は、元のadjtime()システムコールと同様の方法で動作しますが、adjtime()とは独立して動作します。adjtime()は従来の方法で動作し続けます。NTPとともに使う場合、settimeofday()またはadjtime()は、+-128ミリ秒を超えるシステム時刻の調整にのみ使うことが設計の意図です。ただし、新しいモデルのダイナミックレンジは、+-512ミリ秒とはるかに大きくなっています。インターネットでの経験では、+-128ミリ秒を超える増分でシステム時刻を変更する必要が生じることは極めてまれで、通常は、ハードウェアやソフトウェアの誤動作またはシステムの再起動に関連しています。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-2.1-6-en">The easiest way to set the time is with the settimeofday() system call; however, this can under some conditions cause the clock to jump backward. If this cannot be tolerated, adjtime() can be used to slew the clock to the new value without running backward or affecting the frequency discipline process. Once the system clock has been set within +-128 ms, the ntp_adjtime() system call is used to provide periodic updates including the time offset, maximum error, estimated error and PLL time constant. With NTP the update interval depends on the measured dispersion and time constant; however, the scheme is quite forgiving and neither moderate loss of updates nor variations in the update interval are serious.</p></div>
+<div lang="ja" class="col"><p id="section-2.1-6-ja">時刻を設定する最も簡単な方法は、settimeofday()システムコールを使うことです。しかし、これは条件によってはクロックを後方に跳躍させることがあります。これが許容できない場合は、adjtime()を使って、後戻りしたり周波数を規律するプロセスに影響を与えたりすることなく、クロックを新しい値までスルーさせることができます。システムクロックが+-128ミリ秒以内に設定されたら、ntp_adjtime()システムコールを使って、時刻オフセット、最大誤差、推定誤差、およびPLLの時定数を含む定期的な更新を与えます。NTPでは、更新間隔は、測定された分散と時定数に依存します。ただし、この方式は非常に寛容で、更新の中程度の損失も、更新間隔の変動も、深刻な問題にはなりません。</p></div>
+</div></section><section><span id="section-2.2"></span><span id="daemon-and-application-interface-en"></span><span id="daemon-and-application-interface-ja"></span><div class="row">
+<div lang="en" class="col"><h3 id="name-daemon-and-application-interface-en" lang="en">
+<a id="section-2.2-en" href="#section-2.2-en" class="section-number selfRef">2.2.</a> <a href="#name-daemon-and-application-interface-en" class="section-name selfRef">Daemon and Application Interface</a>
+        </h3></div>
+<div lang="ja" class="col"><h3 id="name-daemon-and-application-interface-ja" lang="ja">
+<a id="section-2.2-ja" href="#section-2.2-ja" class="section-number selfRef">2.2.</a> <a href="#name-daemon-and-application-interface-ja" class="section-name selfRef">デーモンとアプリケーションのインターフェイス</a>
+        </h3></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-2.2-1-en">Unix application programs can read the system clock using the gettimeofday() system call, which returns only the system time and timezone data. For some applications it is useful to know the maximum error of the reported time due to all causes, including clock reading errors, oscillator frequency errors and accumulated latencies on the path to a primary synchronization source. However, in the new model the PLL adjusts the system clock to compensate for its intrinsic frequency error, so that the time errors expected in normal operation will usually be much less than the maximum error. The programming interface includes a new system call ntp_gettime(), which returns the system time, as well as the maximum error and estimated error. This interface is intended to support applications that need such things, including distributed file systems, multimedia teleconferencing and other real-time applications. The programming interface also includes the new system call ntp_adjtime() mentioned previously, which can be used to read and write kernel variables for time and frequency adjustment, PLL time constant, leap-second warning and related data.</p></div>
+<div lang="ja" class="col"><p id="section-2.2-1-ja">Unixアプリケーションプログラムは、gettimeofday()システムコールを使ってシステムクロックを読み取ることができますが、これが返すのはシステム時刻とタイムゾーンのデータだけです。一部のアプリケーションでは、クロックの読み取り誤差、発振器の周波数誤差、プライマリーの同期ソースへの経路上で累積した遅延を含む、あらゆる原因による報告時刻の最大誤差を知ることが有用です。しかし、新しいモデルでは、PLLがシステムクロックを調整して固有の周波数誤差を補償するため、通常の動作で予想される時刻誤差は、通常は最大誤差よりはるかに小さくなります。プログラミングインターフェイスには、システム時刻に加えて最大誤差と推定誤差を返す新しいシステムコールntp_gettime()が含まれています。このインターフェイスは、分散ファイルシステム、マルチメディア遠隔会議、その他のリアルタイムアプリケーションを含む、そのようなものを必要とするアプリケーションをサポートすることを意図しています。プログラミングインターフェイスには、前述の新しいシステムコールntp_adjtime()も含まれています。これは、時刻と周波数の調整、PLLの時定数、うるう秒の警告、および関連するデータのためのカーネル変数の読み書きに使用できます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-2.2-2-en">In addition, the kernel adjusts the maximum error to grow by an amount equal to the oscillator frequency tolerance times the elapsed time since the last update. The default engineering parameters have been optimized for update intervals in the order of 64 s. For other intervals the PLL time constant can be adjusted to optimize the dynamic response over intervals of 16-1024 s. Normally, this is automatically done by NTP. In any case, if updates are suspended, the PLL coasts at the frequency last determined, which usually results in errors increasing only to a few tens of milliseconds over a day using room-temperature quartz oscillators of typical modern workstations.</p></div>
+<div lang="ja" class="col"><p id="section-2.2-2-ja">さらに、カーネルは、発振器の周波数の許容誤差に最後の更新からの経過時間を掛けた量だけ増えるように、最大誤差を調整します。デフォルトの工学パラメーターは、64秒程度の更新間隔に最適化されています。ほかの間隔では、PLLの時定数を調整して、16～1024秒の間隔にわたって動的応答を最適化できます。通常、これはNTPによって自動的に行われます。いずれの場合も、更新が中断されると、PLLは最後に決定された周波数で惰走します。その結果、典型的な最近のワークステーションの室温水晶発振器を使う場合、通常、誤差は1日に数十ミリ秒までしか増加しません。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-2.2-3-en">While any synchronization daemon can in principle be modified to use the new system calls, the most likely will be users of the NTP Version 3 daemon xntpd. The xntpd code determines whether the new system calls are implemented and automatically reconfigures as required. When implemented, the daemon reads the frequency offset from a file and provides it and the initial time constant via ntp_adjtime(). In subsequent calls to ntp_adjtime(), only the time offset and time constant are affected. The daemon reads the frequency from the kernel using ntp_adjtime() at intervals of about one hour and writes it to a system file. This information is recovered when the daemon is restarted after reboot, for example, so the sometimes extensive training period to learn the frequency separately for each system can be avoided.</p></div>
+<div lang="ja" class="col"><p id="section-2.2-3-ja">原理的にはどの同期デーモンも新しいシステムコールを使うように変更できますが、最も可能性が高いのは、NTPバージョン3のデーモンxntpdのユーザーでしょう。xntpdのコードは、新しいシステムコールが実装されているかどうかを判断し、必要に応じて自動的に再設定します。実装されている場合、デーモンはファイルから周波数オフセットを読み取り、それと初期の時定数をntp_adjtime()を介して与えます。その後のntp_adjtime()の呼び出しでは、時刻オフセットと時定数だけが影響を受けます。デーモンは、ntp_adjtime()を使ってカーネルから約1時間間隔で周波数を読み取り、それをシステムファイルに書き込みます。この情報は、たとえば再起動後にデーモンが再び開始されるときに回復されるため、システムごとに個別に周波数を学習するための、ときに長時間に及ぶ訓練期間を避けることができます。</p></div>
+</div></section><section><span id="section-2.3"></span><span id="precision-clocks-for-decstation-5000-240-and-3000-axp-alpha-en"></span><span id="precision-clocks-for-decstation-5000-240-and-3000-axp-alpha-ja"></span><div class="row">
+<div lang="en" class="col"><h3 id="name-precision-clocks-for-decstation-5000-240-and-3000-axp-alpha-en" lang="en">
+<a id="section-2.3-en" href="#section-2.3-en" class="section-number selfRef">2.3.</a> <a href="#name-precision-clocks-for-decstation-5000-240-and-3000-axp-alpha-en" class="section-name selfRef">Precision Clocks for DECstation 5000/240 and 3000 AXP Alpha</a>
+        </h3></div>
+<div lang="ja" class="col"><h3 id="name-precision-clocks-for-decstation-5000-240-and-3000-axp-alpha-ja" lang="ja">
+<a id="section-2.3-ja" href="#section-2.3-ja" class="section-number selfRef">2.3.</a> <a href="#name-precision-clocks-for-decstation-5000-240-and-3000-axp-alpha-ja" class="section-name selfRef">DECstation 5000/240と3000 AXP Alphaのための精密なクロック</a>
+        </h3></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-2.3-1-en">The stock microtime() routine in the Ultrix kernel returns system time to the precision of the timer interrupt interval, which is in the 1-4 ms range. However, in the DECstation 5000/240 and possibly other machines of that family, there is an undocumented IOASIC hardware register that counts system bus cycles at a rate of 25 MHz. The new microtime() routine for the Ultrix kernel uses this register to interpolate system time between timer interrupts. This results in a precision of 1 us for all time values obtained via the gettimeofday() and ntp_gettime() system calls. For the Digital Equipment 3000 AXP Alpha, the architecture provides a hardware Process Cycle Counter and a machine instruction rpcc to read it. This counter operates at the fundamental frequency of the CPU clock or some submultiple of it, 133.333 MHz for the 3000/400 for example. The new microtime() routine for the OSF/1 kernel uses this counter in the same fashion as the Ultrix routine.</p></div>
+<div lang="ja" class="col"><p id="section-2.3-1-ja">Ultrixカーネルの標準のmicrotime()ルーチンは、タイマー割り込み間隔の精度でシステム時刻を返します。この間隔は1～4ミリ秒の範囲です。しかし、DECstation 5000/240と、場合によってはそのファミリーのほかのマシンには、25MHzのレートでシステムバスのサイクルを数える、文書化されていないIOASICハードウェアレジスターがあります。Ultrixカーネル向けの新しいmicrotime()ルーチンは、このレジスターを使って、タイマー割り込みの間のシステム時刻を補間します。その結果、gettimeofday()とntp_gettime()のシステムコールを介して得られるすべての時刻の値は、1マイクロ秒の精度になります。Digital Equipmentの3000 AXP Alphaの場合、このアーキテクチャーは、ハードウェアのプロセスサイクルカウンター（Process Cycle Counter）と、それを読み取る機械命令rpccを提供します。このカウンターは、CPUクロックの基本周波数、またはその何らかの約数（たとえば3000/400では133.333MHz）で動作します。OSF/1カーネル向けの新しいmicrotime()ルーチンは、Ultrixのルーチンと同じ方法でこのカウンターを使います。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-2.3-2-en">In both the Ultrix and OSF/1 kernels the gettimeofday() and ntp_gettime() system call use the new microtime() routine, which returns the actual interpolated value, but does not change the kernel time variable. Therefore, other routines that access the kernel time variable directly and do not call either gettimeofday(), ntp_gettime() or microtime() will continue their present behavior. The microtime() feature is independent of other features described here and is operative even if the kernel PLL or new system calls have not been implemented.</p></div>
+<div lang="ja" class="col"><p id="section-2.3-2-ja">UltrixとOSF/1のどちらのカーネルでも、gettimeofday()とntp_gettime()のシステムコールは新しいmicrotime()ルーチンを使います。このルーチンは、実際の補間された値を返しますが、カーネルの時刻変数は変更しません。したがって、カーネルの時刻変数に直接アクセスし、gettimeofday()、ntp_gettime()、microtime()のいずれも呼び出さないほかのルーチンは、現在の振る舞いを続けます。microtime()の機能は、ここで説明するほかの機能とは独立しており、カーネルのPLLや新しいシステムコールが実装されていない場合でも有効です。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-2.3-3-en">The SunOS kernel already includes a system clock with 1-us resolution; so, in principle, no microtime() routine is necessary. An existing kernel routine uniqtime() implements this function, but it is coded in the C language and is rather slow at 42-85 us per call. A replacement microtime() routine coded in assembler language is available in the NTP Version 3 distribution and is much faster at about 3 us per call.</p></div>
+<div lang="ja" class="col"><p id="section-2.3-3-ja">SunOSカーネルには、分解能が1マイクロ秒のシステムクロックがすでに含まれているため、原理的にはmicrotime()ルーチンは必要ありません。既存のカーネルルーチンuniqtime()がこの機能を実装していますが、C言語で書かれており、1回の呼び出しに42～85マイクロ秒とやや低速です。アセンブラー言語で書かれた代替のmicrotime()ルーチンがNTPバージョン3の配布物で利用でき、1回の呼び出しに約3マイクロ秒とはるかに高速です。</p></div>
+</div></section><section><span id="section-2.4"></span><span id="external-time-and-frequency-discipline-en"></span><span id="external-time-and-frequency-discipline-ja"></span><div class="row">
+<div lang="en" class="col"><h3 id="name-external-time-and-frequency-discipline-en" lang="en">
+<a id="section-2.4-en" href="#section-2.4-en" class="section-number selfRef">2.4.</a> <a href="#name-external-time-and-frequency-discipline-en" class="section-name selfRef">External Time and Frequency Discipline</a>
+        </h3></div>
+<div lang="ja" class="col"><h3 id="name-external-time-and-frequency-discipline-ja" lang="ja">
+<a id="section-2.4-ja" href="#section-2.4-ja" class="section-number selfRef">2.4.</a> <a href="#name-external-time-and-frequency-discipline-ja" class="section-name selfRef">外部の時刻と周波数による規律</a>
+        </h3></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-2.4-1-en">The overall accuracy of a time synchronization subnet with respect to Coordinated Universal Time (UTC) depends on the accuracy and stability of the primary synchronization source, usually a radio or satellite receiver, and the system clock oscillator of the primary server. As discussed in <span>[<a href="#ref-5-en">5</a>]</span>, the traditional interface using an RS232 protocol and serial port precludes the full accuracy of the radio clock. In addition, the poor stability of typical CPU clock oscillators limits the accuracy, whether or not precision time sources are available. There are, however, several ways in which the system clock accuracy and stability can be improved to the degree limited only by the accuracy and stability of the synchronization source and the jitter of the operating system.</p></div>
+<div lang="ja" class="col"><p id="section-2.4-1-ja">協定世界時（UTC）に対する時刻同期サブネットの全体的な正確さは、プライマリーの同期ソース（通常は無線または衛星の受信機）とプライマリーサーバーのシステムクロック発振器の、正確さと安定性に依存します。<span>[<a href="#ref-5-ja">5</a>]</span>で議論されているように、RS232プロトコルとシリアルポートを使う従来のインターフェイスでは、電波時計の完全な正確さは得られません。さらに、典型的なCPUクロック発振器の安定性の低さは、精密な時刻源が利用できるかどうかにかかわらず、正確さを制限します。しかし、システムクロックの正確さと安定性を、同期ソースの正確さと安定性、およびオペレーティングシステムのジッターによってのみ制限される程度まで改善できる方法がいくつかあります。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-2.4-2-en">Many radio clocks produce special signals that can be used by external equipment to precisely synchronize time and frequency. Most produce a pulse-per-second (PPS) signal that can be read via a modem-control lead of a serial port and some produce a special IRIG signal that can be read directly by a bus peripheral, such as the KSI/Odetics TPRO IRIG SBus interface, or indirectly via the audio codec of some workstations, as described in <span>[<a href="#ref-5-en">5</a>]</span>. In the NTP Version 3 distribution, the PPS signal can be used to augment the less precise ASCII serial timecode to improve accuracy to the order of microseconds. Support is also included in the distribution for the TPRO interface as well as the audio codec; however, the latter requires a modified kernel audio driver contained in the bsd_audio.tar.Z distribution in the same host and directory as the NTP Version 3 distribution mentioned previously.</p></div>
+<div lang="ja" class="col"><p id="section-2.4-2-ja">多くの電波時計は、外部の機器が時刻と周波数を精密に同期するために使用できる特別な信号を生成します。ほとんどの電波時計は、シリアルポートのモデム制御線を介して読み取れる1秒パルス（PPS）信号を生成します。また、一部の電波時計は、<span>[<a href="#ref-5-ja">5</a>]</span>で説明されているように、KSI/Odetics TPRO IRIG SBusインターフェイスのようなバス周辺機器によって直接、または一部のワークステーションのオーディオコーデックを介して間接的に読み取れる、特別なIRIG信号を生成します。NTPバージョン3の配布物では、PPS信号を使って、それより精度の低いASCIIシリアルタイムコードを補強し、正確さをマイクロ秒のオーダーまで改善できます。この配布物には、TPROインターフェイスとオーディオコーデックのサポートも含まれています。ただし、後者には、前述のNTPバージョン3の配布物と同じホストとディレクトリーにあるbsd_audio.tar.Z配布物に含まれる、変更されたカーネルオーディオドライバーが必要です。</p></div>
+</div>
+<section><span id="section-2.4.1"></span><span id="pps-signal-en"></span><span id="pps-signal-ja"></span><div class="row">
+<div lang="en" class="col"><h4 id="name-pps-signal-en" lang="en">
+<a id="section-2.4.1-en" href="#section-2.4.1-en" class="section-number selfRef">2.4.1.</a> <a href="#name-pps-signal-en" class="section-name selfRef">PPS Signal</a>
+          </h4></div>
+<div lang="ja" class="col"><h4 id="name-pps-signal-ja" lang="ja">
+<a id="section-2.4.1-ja" href="#section-2.4.1-ja" class="section-number selfRef">2.4.1.</a> <a href="#name-pps-signal-ja" class="section-name selfRef">PPS信号</a>
+          </h4></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-2.4.1-1-en">The NTP Version 3 distribution includes a special ppsclock module for the SunOS 4.1.x kernel that captures the PPS signal presented via a modem-control lead of a serial port. Normally, the ppsclock module produces a timestamp at each transition of the PPS signal and provides it to the synchronization daemon for integration with the serial ASCII timecode, also produced by the radio clock. With the conventional PLL implementation in either the daemon or the kernel as described above, the accuracy of this scheme is limited by the intrinsic stability of the CPU clock oscillator to a millisecond or two, depending on environmental temperature variations.</p></div>
+<div lang="ja" class="col"><p id="section-2.4.1-1-ja">NTPバージョン3の配布物には、シリアルポートのモデム制御線を介して与えられるPPS信号を捕捉する、SunOS 4.1.xカーネル向けの特別なppsclockモジュールが含まれています。通常、ppsclockモジュールは、PPS信号の遷移ごとにタイムスタンプを生成し、同じく電波時計が生成するシリアルASCIIタイムコードと統合するために、それを同期デーモンに提供します。上で説明したようにデーモンまたはカーネルのいずれかで従来のPLLを実装した場合、この方式の正確さは、CPUクロック発振器の固有の安定性によって、環境温度の変動に応じて1～2ミリ秒に制限されます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-2.4.1-2-en">The ppsclock module has been modified to in addition call a new kernel routine hardpps() once each second. The kernel routine compares the timestamp with a sample of the CPU clock oscillator to develop a frequency offset estimate. This offset is used to discipline the oscillator frequency, nominally to within a few parts in 10^8, which is about two orders of magnitude better than the undisciplined oscillator. The new feature is conditionally compiled in the code described below only if the PPS_SYNC option is used in the kernel configuration file.</p></div>
+<div lang="ja" class="col"><p id="section-2.4.1-2-ja">ppsclockモジュールは、さらに1秒に1回、新しいカーネルルーチンhardpps()を呼び出すように変更されました。このカーネルルーチンは、タイムスタンプをCPUクロック発振器のサンプルと比較して、周波数オフセットの推定値を求めます。このオフセットは、発振器の周波数を、公称で10^8分の数以内に規律するために使われます。これは、規律されていない発振器より約2桁優れています。この新しい機能は、カーネル設定ファイルでPPS_SYNCオプションが使われている場合にのみ、以下で説明するコードに条件付きでコンパイルされます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-2.4.1-3-en">When using the PPS signal to adjust the time, there is a problem with the SunOS implementation which is very delicate to fix. The Sun serial port interrupt routine operates at interrupt priority level 12, while the timer interrupt routine operates at priority 10. Thus, it is possible that the PPS signal interrupt can occur during the timer interrupt routine, with result that a tick increment can be missed and the returned time early by one tick. It may happen that, if the CPU clock oscillator is within a few ppm of the PPS oscillator, this condition can persist for two or more successive PPS interrupts. A useful workaround has been to use a median filter to process the PPS sample offsets. In this filter the sample offsets in a window of 20 samples are sorted by offset and the six highest and six lowest outlyers discarded. The average of the eight samples remaining becomes the output of the filter.</p></div>
+<div lang="ja" class="col"><p id="section-2.4.1-3-ja">PPS信号を使って時刻を調整する場合、SunOSの実装には、修正するのが非常に微妙な問題があります。Sunのシリアルポート割り込みルーチンは割り込み優先度レベル12で動作しますが、タイマー割り込みルーチンは優先度10で動作します。そのため、PPS信号の割り込みがタイマー割り込みルーチンの最中に発生する可能性があり、その結果、ティックの増分が欠落して、返される時刻が1ティックだけ早くなることがあります。CPUクロック発振器がPPS発振器の数ppm以内にある場合、この状態が2回以上連続するPPS割り込みにわたって持続することが起こり得ます。有用な回避策は、メディアンフィルターを使ってPPSサンプルのオフセットを処理することでした。このフィルターでは、20個のサンプルからなるウィンドウ内のサンプルオフセットをオフセットの順にソートし、上位6個と下位6個の外れ値を破棄します。残りの8個のサンプルの平均がフィルターの出力になります。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-2.4.1-4-en">The problem is not nearly so serious when using the PPS signal to discipline the frequency of the CPU clock oscillator. In this case the quantity of interest is the contents of the microseconds counter only, which does not depend on the kernel time variable.</p></div>
+<div lang="ja" class="col"><p id="section-2.4.1-4-ja">PPS信号を使ってCPUクロック発振器の周波数を規律する場合、この問題はそれほど深刻ではありません。この場合、関心のある量はマイクロ秒カウンターの内容だけであり、これはカーネルの時刻変数に依存しません。</p></div>
+</div></section><section><span id="section-2.4.2"></span><span id="external-clocks-en"></span><span id="external-clocks-ja"></span><div class="row">
+<div lang="en" class="col"><h4 id="name-external-clocks-en" lang="en">
+<a id="section-2.4.2-en" href="#section-2.4.2-en" class="section-number selfRef">2.4.2.</a> <a href="#name-external-clocks-en" class="section-name selfRef">External Clocks</a>
+          </h4></div>
+<div lang="ja" class="col"><h4 id="name-external-clocks-ja" lang="ja">
+<a id="section-2.4.2-ja" href="#section-2.4.2-ja" class="section-number selfRef">2.4.2.</a> <a href="#name-external-clocks-ja" class="section-name selfRef">外部クロック</a>
+          </h4></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-2.4.2-1-en">It is possible to replace the system clock function with an external bus peripheral. The TPRO device mentioned previously can be used to provide IRIG-synchronized time with a precision of 1 us. A driver for this device tprotime.c and header file tpro.h are included in the kernel.tar.Z distribution mentioned previously. Using this device the system clock is read directly from the interface; however, the device does not record the year, so special provisions have to be made to obtain the year from the kernel time variable and initialize the driver accordingly. This feature is conditionally compiled in the code described below only if the EXT_CLOCK option is used in the kernel configuration file.</p></div>
+<div lang="ja" class="col"><p id="section-2.4.2-1-ja">システムクロック機能を外部のバス周辺機器で置き換えることができます。前述のTPROデバイスを使って、IRIGに同期した時刻を1マイクロ秒の精度で提供できます。このデバイスのドライバーtprotime.cとヘッダーファイルtpro.hは、前述のkernel.tar.Z配布物に含まれています。このデバイスを使うと、システムクロックはインターフェイスから直接読み取られます。ただし、このデバイスは年を記録しないため、カーネルの時刻変数から年を取得し、それに応じてドライバーを初期化するための特別な備えが必要です。この機能は、カーネル設定ファイルでEXT_CLOCKオプションが使われている場合にのみ、以下で説明するコードに条件付きでコンパイルされます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-2.4.2-2-en">While the system clock function is provided directly by the microtime() routine in the driver, the kernel time variable must be disciplined as well, since not all system timing functions use the microtime() routine. This is done by measuring the difference between the microtime() clock and kernel time variable and using the difference to adjust the kernel PLL as if the adjustment were provided by an external peer and NTP.</p></div>
+<div lang="ja" class="col"><p id="section-2.4.2-2-ja">システムクロック機能はドライバーのmicrotime()ルーチンによって直接提供されますが、すべてのシステムタイミング機能がmicrotime()ルーチンを使うわけではないため、カーネルの時刻変数も規律しなければなりません。これは、microtime()クロックとカーネルの時刻変数の差を測定し、その調整が外部のピアとNTPによって与えられたかのように、その差を使ってカーネルのPLLを調整することで行われます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-2.4.2-3-en">A good deal of error checking is done in the TPRO driver, since the system clock is vulnerable to a misbehaving radio clock, IRIG signal source, interface cables and TPRO device itself. Unfortunately, there is no easy way to utilize the extensive diversity and redundancy capabilities available in the NTP synchronization daemon. In order to avoid disruptions that might occur if the TPRO time is far different from the kernel time variable, the latter is used instead of the former if the difference between the two exceeds 1000 s; presumably in that case operator intervention is required.</p></div>
+<div lang="ja" class="col"><p id="section-2.4.2-3-ja">システムクロックは、誤動作している電波時計、IRIG信号源、インターフェイスケーブル、およびTPROデバイス自体に対して脆弱なため、TPROドライバーではかなり多くのエラーチェックが行われます。残念ながら、NTP同期デーモンで利用できる広範な多様性と冗長性の能力を活用する簡単な方法はありません。TPROの時刻がカーネルの時刻変数と大きく異なる場合に起こり得る混乱を避けるため、両者の差が1000秒を超える場合は、前者の代わりに後者が使われます。おそらくその場合には、運用者の介入が必要です。</p></div>
+</div></section><section><span id="section-2.4.3"></span><span id="external-oscillators-en"></span><span id="external-oscillators-ja"></span><div class="row">
+<div lang="en" class="col"><h4 id="name-external-oscillators-en" lang="en">
+<a id="section-2.4.3-en" href="#section-2.4.3-en" class="section-number selfRef">2.4.3.</a> <a href="#name-external-oscillators-en" class="section-name selfRef">External Oscillators</a>
+          </h4></div>
+<div lang="ja" class="col"><h4 id="name-external-oscillators-ja" lang="ja">
+<a id="section-2.4.3-ja" href="#section-2.4.3-ja" class="section-number selfRef">2.4.3.</a> <a href="#name-external-oscillators-ja" class="section-name selfRef">外部発振器</a>
+          </h4></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-2.4.3-1-en">Even if a source of PPS or IRIG signals is not available, it is still possible to improve the stability of the system clock through the use of a specialized bus peripheral. In order to explore the benefits of such an approach, a special SBus peripheral caled HIGHBALL has been constructed. The device includes a pair of 32-bit hardware counters in Unix timeval format, together with a precision, oven-controlled quartz oscillator with a stability of a few parts in 10^9. A driver for this device hightime.c and header file high.h are included in the kernel.tar.Z distribution mentioned previously. This feature is conditionally compiled in the code described below only if the EXT_CLOCK and HIGHBALL options are used in the kernel configuration file.</p></div>
+<div lang="ja" class="col"><p id="section-2.4.3-1-ja">PPS信号やIRIG信号の源が利用できない場合でも、特殊なバス周辺機器を使うことで、システムクロックの安定性を改善できます。このような手法の利点を探るために、HIGHBALLと呼ばれる特別なSBus周辺機器が製作されました。このデバイスには、Unixのtimeval形式の1対の32ビットハードウェアカウンターと、10^9分の数の安定性を持つ、精密な恒温槽制御の水晶発振器が含まれています。このデバイスのドライバーhightime.cとヘッダーファイルhigh.hは、前述のkernel.tar.Z配布物に含まれています。この機能は、カーネル設定ファイルでEXT_CLOCKオプションとHIGHBALLオプションが使われている場合にのみ、以下で説明するコードに条件付きでコンパイルされます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-2.4.3-2-en">Unlike the external clock case, where the system clock function is provided directly by the microtime() routine in the driver, the HIGHBALL counter offsets with respect to UTC must be provided first. This is done using the ordinary kernel PLL, but controlling the counter offsets directly, rather than the kernel time variable. At first, this might seem to defeat the purpose of the design, since the jitter and wander of the synchronization source will affect the counter offsets and thus the accuracy of the time. However, the jitter is much reduced by the PLL and the wander is small, especially if using a radio clock or another primary server disciplined in the same way. In practice, the scheme works to reduce the incidental wander to a few parts in 10^8, or about the same as using the PPS signal.</p></div>
+<div lang="ja" class="col"><p id="section-2.4.3-2-ja">システムクロック機能がドライバーのmicrotime()ルーチンによって直接提供される外部クロックの場合とは異なり、まずUTCに対するHIGHBALLカウンターのオフセットを与えなければなりません。これは通常のカーネルのPLLを使って行われますが、カーネルの時刻変数ではなく、カウンターのオフセットを直接制御します。同期ソースのジッターとワンダーがカウンターのオフセットに、したがって時刻の正確さに影響を与えるため、一見すると、これは設計の目的を損なうように思えるかもしれません。しかし、ジッターはPLLによって大幅に減少し、ワンダーは、特に電波時計や、同じ方法で規律された別のプライマリーサーバーを使う場合には、小さなものです。実際には、この方式は、偶発的なワンダーを10^8分の数、つまりPPS信号を使う場合とほぼ同じ程度まで減らすように働きます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-2.4.3-3-en">As in the previous case, the kernel time variable must be disciplined as well, since not all system timing functions use the microtime() routine. However, the kernel PLL cannot be used for this, since it is already in use providing offsets for the HIGHBALL counters. Therefore, a special correction is calculated from the difference between the microtime() clock and the kernel time variable and used to adjust the kernel time variable at the next timer interrupt. This somewhat roundabout approach is necessary in order that the adjustment does not cause the kernel time variable to jump backwards and possibly lose or duplicate a timer event.</p></div>
+<div lang="ja" class="col"><p id="section-2.4.3-3-ja">前の場合と同様に、すべてのシステムタイミング機能がmicrotime()ルーチンを使うわけではないため、カーネルの時刻変数も規律しなければなりません。しかし、カーネルのPLLは、HIGHBALLカウンターにオフセットを与えるためにすでに使われているため、これには使用できません。したがって、microtime()クロックとカーネルの時刻変数の差から特別な補正を計算し、それを使って、次のタイマー割り込みでカーネルの時刻変数を調整します。このやや回りくどい手法は、調整によってカーネルの時刻変数が後方に跳躍し、場合によってはタイマーイベントが失われたり重複したりすることがないようにするために必要です。</p></div>
+</div></section></section><section><span id="section-2.5"></span><span id="other-features-en"></span><span id="other-features-ja"></span><div class="row">
+<div lang="en" class="col"><h3 id="name-other-features-en" lang="en">
+<a id="section-2.5-en" href="#section-2.5-en" class="section-number selfRef">2.5.</a> <a href="#name-other-features-en" class="section-name selfRef">Other Features</a>
+        </h3></div>
+<div lang="ja" class="col"><h3 id="name-other-features-ja" lang="ja">
+<a id="section-2.5-ja" href="#section-2.5-ja" class="section-number selfRef">2.5.</a> <a href="#name-other-features-ja" class="section-name selfRef">その他の機能</a>
+        </h3></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-2.5-1-en">It is a design feature of the NTP architecture that the system clocks in a synchronization subnet are to read the same or nearly the same values before during and after a leap-second event, as declared by national standards bodies. The new model is designed to implement the leap event upon command by an ntp_adjtime() argument. The intricate and sometimes arcane details of the model and implementation are discussed in <span>[<a href="#ref-3-en">3</a>]</span> and <span>[<a href="#ref-5-en">5</a>]</span>. Further details are given in the technical summary later in this memorandum.</p></div>
+<div lang="ja" class="col"><p id="section-2.5-1-ja">各国の標準機関が宣言するうるう秒イベントの前、最中、および後に、同期サブネット内のシステムクロックが同じ値またはほぼ同じ値を示すことは、NTPのアーキテクチャーの設計上の特徴です。新しいモデルは、ntp_adjtime()の引数による指示に応じてうるうイベントを実装するように設計されています。このモデルと実装の、込み入っていてときに難解な詳細は、<span>[<a href="#ref-3-ja">3</a>]</span>と<span>[<a href="#ref-5-ja">5</a>]</span>で議論されています。さらなる詳細は、このメモの後半の技術的要約で示します。</p></div>
+</div></section></section><section><span id="section-3"></span><span id="technical-summary-en"></span><span id="technical-summary-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-technical-summary-en" lang="en">
+<a id="section-3-en" href="#section-3-en" class="section-number selfRef">3.</a> <a href="#name-technical-summary-en" class="section-name selfRef">Technical Summary</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-technical-summary-ja" lang="ja">
+<a id="section-3-ja" href="#section-3-ja" class="section-number selfRef">3.</a> <a href="#name-technical-summary-ja" class="section-name selfRef">技術的要約</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3-1-en">In order to more fully understand the workings of the model, a standalone simulator kern.c and header file timex.h are included in the kernel.tar.Z distribution mentioned previously. In addition, a complete C program kern_ntptime.c which implements the ntp_gettime() and ntp_adjtime() functions is provided, but with the vendor-specific argument-passing code deleted. Since the distribution is somewhat large, due to copious comments and ornamentation, it is impractical to include a listing of these programs in this memorandum. In any case, implementors may choose to snip portions of the simulator for use in new kernel designs, but, due to formatting conventions, this would be difficult if included in this memorandum.</p></div>
+<div lang="ja" class="col"><p id="section-3-1-ja">モデルの働きをより完全に理解できるように、スタンドアロンのシミュレーターkern.cとヘッダーファイルtimex.hが、前述のkernel.tar.Z配布物に含まれています。さらに、ntp_gettime()とntp_adjtime()の機能を実装する完全なCプログラムkern_ntptime.cも提供されていますが、ベンダー固有の引数渡しのコードは削除されています。この配布物は、豊富なコメントと装飾のためにやや大きいので、このメモにこれらのプログラムのリストを含めるのは現実的ではありません。いずれにせよ、実装者は、新しいカーネルの設計で使うためにシミュレーターの一部を切り取ることを選択するかもしれませんが、このメモに含めた場合、書式の慣例のために、それは困難になるでしょう。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3-2-en">The kern.c program is an implementation of an adaptive-parameter, first-order, type-II phase-lock loop. The system clock is implemented using a set of variables and algorithms defined in the simulator and driven by explicit offsets generated by a driver program also included in the program. The algorithms include code fragments almost identical to those in the machine-specific kernel implementations and operate in the same way, but the operations can be understood separately from any licensed source code into which these fragments may be integrated. The code fragments themselves are not derived from any licensed code. The following discussion assumes that the simulator code is available for inspection.</p></div>
+<div lang="ja" class="col"><p id="section-3-2-ja">kern.cプログラムは、適応パラメーター型の1次タイプIIの位相ロックループの実装です。システムクロックは、シミュレーターで定義された一連の変数とアルゴリズムを使って実装され、同じくこのプログラムに含まれるドライバープログラムが生成する明示的なオフセットによって駆動されます。アルゴリズムには、マシン固有のカーネル実装のものとほぼ同一のコード断片が含まれており、同じ方法で動作しますが、その動作は、これらの断片が統合される可能性のある、ライセンスされたソースコードとは切り離して理解できます。コード断片自体は、ライセンスされたコードから派生したものではありません。以下の議論では、シミュレーターのコードを調べられることを前提とします。</p></div>
+</div>
+<section><span id="section-3.1"></span><span id="pll-simulation-en"></span><span id="pll-simulation-ja"></span><div class="row">
+<div lang="en" class="col"><h3 id="name-pll-simulation-en" lang="en">
+<a id="section-3.1-en" href="#section-3.1-en" class="section-number selfRef">3.1.</a> <a href="#name-pll-simulation-en" class="section-name selfRef">PLL Simulation</a>
+        </h3></div>
+<div lang="ja" class="col"><h3 id="name-pll-simulation-ja" lang="ja">
+<a id="section-3.1-ja" href="#section-3.1-ja" class="section-number selfRef">3.1.</a> <a href="#name-pll-simulation-ja" class="section-name selfRef">PLLのシミュレーション</a>
+        </h3></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3.1-1-en">The simulator operates in conformance with the analytical model described in <span>[<a href="#ref-3-en">3</a>]</span>. The main() program operates as a driver for the fragments hardupdate(), hardclock(), second_overflow(), hardpps() and microtime(), although not all functions implemented in these fragments are simulated. The program simulates the PLL at each timer interrupt and prints a summary of critical program variables at each time update.</p></div>
+<div lang="ja" class="col"><p id="section-3.1-1-ja">シミュレーターは、<span>[<a href="#ref-3-ja">3</a>]</span>で説明されている解析モデルに従って動作します。main()プログラムは、hardupdate()、hardclock()、second_overflow()、hardpps()、microtime()の各断片のドライバーとして動作しますが、これらの断片に実装されているすべての機能がシミュレートされるわけではありません。このプログラムは、タイマー割り込みごとにPLLをシミュレートし、時刻の更新ごとに重要なプログラム変数の要約を出力します。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3.1-2-en">There are three defined options in the kernel configuration file specific to each implementation. The PPS_SYNC option provides support for a pulse-per-second (PPS) signal, which is used to discipline the frequency of the CPU clock oscillator. The EXT_CLOCK option provides support for an external kernel-readable clock, such as the KSI/Odetics TPRO IRIG interface or HIGHBALL precision oscillator, both for the SBus. The TPRO option provides support for the former, while the HIGHBALL option provides support for the latter. External clocks are implemented as the microtime() clock driver, with the specific source code selected by the kernel configuration file.</p></div>
+<div lang="ja" class="col"><p id="section-3.1-2-ja">カーネル設定ファイルには、各実装に固有の3つのオプションが定義されています。PPS_SYNCオプションは、CPUクロック発振器の周波数を規律するために使われる1秒パルス（PPS）信号のサポートを提供します。EXT_CLOCKオプションは、KSI/Odetics TPRO IRIGインターフェイスやHIGHBALL精密発振器（どちらもSBus用）のような、カーネルが読み取れる外部クロックのサポートを提供します。TPROオプションは前者のサポートを提供し、HIGHBALLオプションは後者のサポートを提供します。外部クロックは、microtime()クロックドライバーとして実装され、具体的なソースコードはカーネル設定ファイルによって選択されます。</p></div>
+</div>
+<section><span id="section-3.1.1"></span><span id="the-hardupdate-fragment-en"></span><span id="the-hardupdate-fragment-ja"></span><div class="row">
+<div lang="en" class="col"><h4 id="name-the-hardupdate-fragment-en" lang="en">
+<a id="section-3.1.1-en" href="#section-3.1.1-en" class="section-number selfRef">3.1.1.</a> <a href="#name-the-hardupdate-fragment-en" class="section-name selfRef">The hardupdate() Fragment</a>
+          </h4></div>
+<div lang="ja" class="col"><h4 id="name-the-hardupdate-fragment-ja" lang="ja">
+<a id="section-3.1.1-ja" href="#section-3.1.1-ja" class="section-number selfRef">3.1.1.</a> <a href="#name-the-hardupdate-fragment-ja" class="section-name selfRef">hardupdate()断片</a>
+          </h4></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3.1.1-1-en">The hardupdate() fragment is called by ntp_adjtime() as each update is computed to adjust the system clock phase and frequency. Note that the time constant is in units of powers of two, so that multiplies can be done by simple shifts. The phase variable is computed as the offset divided by the time constant. Then, the time since the last update is computed and clamped to a maximum (for robustness) and to zero if initializing. The offset is multiplied (sorry about the ugly multiply) by the result and divided by the square of the time constant and then added to the frequency variable. Note that all shifts are assumed to be positive and that a shift of a signed quantity to the right requires a little dance.</p></div>
+<div lang="ja" class="col"><p id="section-3.1.1-1-ja">hardupdate()断片は、システムクロックの位相と周波数を調整するために、更新が計算されるたびにntp_adjtime()によって呼び出されます。時定数は2のべき乗の単位なので、乗算は単純なシフトで行えることに注意してください。位相変数は、オフセットを時定数で割ったものとして計算されます。次に、最後の更新からの時間が計算され、（堅牢性のために）最大値にクランプされ、初期化中の場合は0にクランプされます。オフセットにその結果を掛け（不格好な乗算で申し訳ありません）、時定数の2乗で割ってから、周波数変数に加算します。すべてのシフトは正であると想定していること、および符号付きの量の右シフトにはちょっとした小細工が必要であることに注意してください。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3.1.1-2-en">With the defines given, the maximum time offset is determined by the size in bits of the long type (32 or 64) less the SHIFT_UPDATE scale factor (12) or at least 20 bits (signed). The scale factor is chosen so that there is no loss of significance in later steps, which may involve a right shift up to SHIFT_UPDATE bits. This results in a time adjustment range over +-512 ms. Since time_constant must be greater than or equal to zero, the maximum frequency offset is determined by the SHIFT_USEC scale factor (16) or at least 16 bits (signed). This results in a frequency adjustment range over +-31,500 ppm.</p></div>
+<div lang="ja" class="col"><p id="section-3.1.1-2-ja">示されている定義では、時刻オフセットの最大値は、long型のビット単位のサイズ（32または64）からスケール係数SHIFT_UPDATE（12）を引いたもの、すなわち少なくとも20ビット（符号付き）によって決まります。このスケール係数は、SHIFT_UPDATEビットまでの右シフトを伴う可能性のある後の手順で、有効桁が失われないように選ばれています。その結果、時刻の調整範囲は+-512ミリ秒にわたります。time_constantは0以上でなければならないため、周波数オフセットの最大値は、スケール係数SHIFT_USEC（16）、すなわち少なくとも16ビット（符号付き）によって決まります。その結果、周波数の調整範囲は+-31,500ppmにわたります。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3.1.1-3-en">In the addition step, the value of offset * mtemp is not greater than MAXPHASE * MAXSEC = 31 bits (signed), which will not overflow a long add on a 32-bit machine. There could be a loss of precision due to the right shift of up to 12 bits, since time_constant is bounded at 6. This results in a net worst-case frequency resolution of about .063 ppm, which is not significant for most quartz oscillators. The worst case could be realized only if the NTP peer misbehaves according to the protocol specification.</p></div>
+<div lang="ja" class="col"><p id="section-3.1.1-3-ja">加算の手順では、offset * mtempの値はMAXPHASE * MAXSEC = 31ビット（符号付き）より大きくならないため、32ビットマシンでのlongの加算はオーバーフローしません。time_constantの上限は6なので、最大12ビットの右シフトによって精度が失われる可能性があります。その結果、最悪の場合の正味の周波数分解能は約.063ppmになりますが、これはほとんどの水晶発振器では重要ではありません。最悪の場合が現実になり得るのは、プロトコル仕様に照らしてNTPピアが誤動作している場合だけです。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3.1.1-4-en">The time_offset value is clamped upon entry. The time_phase variable is an accumulator, so is clamped to the tolerance on every call. This helps to damp transients before the oscillator frequency has been determined, as well as to satisfy the correctness assertions if the time synchronization protocol or implementation misbehaves.</p></div>
+<div lang="ja" class="col"><p id="section-3.1.1-4-ja">time_offsetの値は、この断片に入るときにクランプされます。time_phase変数はアキュムレーターなので、呼び出しのたびに許容誤差にクランプされます。これは、発振器の周波数が決定される前の過渡現象を減衰させるとともに、時刻同期プロトコルや実装が誤動作した場合に正しさの表明を満たすのに役立ちます。</p></div>
+</div></section><section><span id="section-3.1.2"></span><span id="the-hardclock-fragment-en"></span><span id="the-hardclock-fragment-ja"></span><div class="row">
+<div lang="en" class="col"><h4 id="name-the-hardclock-fragment-en" lang="en">
+<a id="section-3.1.2-en" href="#section-3.1.2-en" class="section-number selfRef">3.1.2.</a> <a href="#name-the-hardclock-fragment-en" class="section-name selfRef">The hardclock() Fragment</a>
+          </h4></div>
+<div lang="ja" class="col"><h4 id="name-the-hardclock-fragment-ja" lang="ja">
+<a id="section-3.1.2-ja" href="#section-3.1.2-ja" class="section-number selfRef">3.1.2.</a> <a href="#name-the-hardclock-fragment-ja" class="section-name selfRef">hardclock()断片</a>
+          </h4></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3.1.2-1-en">The hardclock() fragment is inserted in the hardware timer interrupt routine at the point the system clock is to be incremented. Previous to this fragment the time_update variable has been initialized to the value computed by the adjtime() system call in the stock Unix kernel, normally plus/minus the tickadj value, which is usually in the order of 5 us. The time_phase variable, which represents the instantaneous phase of the system clock, is advanced by time_adj, which is calculated in the second_overflow() fragment described below. If the value of time_phase exceeds 1 us in scaled units, time_update is increased by the (signed) excess and time_phase retains the residue.</p></div>
+<div lang="ja" class="col"><p id="section-3.1.2-1-ja">hardclock()断片は、ハードウェアタイマー割り込みルーチンの、システムクロックをインクリメントする箇所に挿入されます。この断片の前に、time_update変数は、標準のUnixカーネルのadjtime()システムコールが計算した値に初期化されています。これは普通、プラスまたはマイナスのtickadjの値であり、通常は5マイクロ秒程度です。システムクロックの瞬時位相を表すtime_phase変数は、以下で説明するsecond_overflow()断片で計算されるtime_adjだけ進められます。time_phaseの値がスケーリングされた単位で1マイクロ秒を超える場合、time_updateは（符号付きの）超過分だけ増やされ、time_phaseには剰余が残ります。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3.1.2-2-en">Except in the case of an external oscillator such as the HIGHBALL interface, the hardclock() fragment advances the system clock by the value of tick plus time_update. However, in the case of an external oscillator, the system clock is obtained directly from the interface and time_update used to discipline that interface instead. However, the system clock must still be disciplined as explained previously, so the value of clock_cpu computed by the second_overflow() fragment is used instead.</p></div>
+<div lang="ja" class="col"><p id="section-3.1.2-2-ja">HIGHBALLインターフェイスのような外部発振器の場合を除き、hardclock()断片は、tickにtime_updateを加えた値だけシステムクロックを進めます。しかし、外部発振器の場合、システムクロックはインターフェイスから直接得られ、time_updateは代わりにそのインターフェイスを規律するために使われます。ただし、前に説明したように、システムクロックもやはり規律しなければならないため、代わりに、second_overflow()断片が計算したclock_cpuの値が使われます。</p></div>
+</div></section><section><span id="section-3.1.3"></span><span id="the-second-overflow-fragment-en"></span><span id="the-second-overflow-fragment-ja"></span><div class="row">
+<div lang="en" class="col"><h4 id="name-the-second-overflow-fragment-en" lang="en">
+<a id="section-3.1.3-en" href="#section-3.1.3-en" class="section-number selfRef">3.1.3.</a> <a href="#name-the-second-overflow-fragment-en" class="section-name selfRef">The second_overflow() Fragment</a>
+          </h4></div>
+<div lang="ja" class="col"><h4 id="name-the-second-overflow-fragment-ja" lang="ja">
+<a id="section-3.1.3-ja" href="#section-3.1.3-ja" class="section-number selfRef">3.1.3.</a> <a href="#name-the-second-overflow-fragment-ja" class="section-name selfRef">second_overflow()断片</a>
+          </h4></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3.1.3-1-en">The second_overflow() fragment is inserted at the point where the microseconds field of the system time variable is being checked for overflow. Upon overflow the maximum error time_maxerror is increased by time_tolerance to reflect the maximum time offset due to oscillator frequency error. Then, the increment time_adj to advance the kernel time variable is calculated from the (scaled) time_offset and time_freq variables updated at the last call to the hardclock() fragment.</p></div>
+<div lang="ja" class="col"><p id="section-3.1.3-1-ja">second_overflow()断片は、システム時刻変数のマイクロ秒フィールドのオーバーフローをチェックしている箇所に挿入されます。オーバーフローすると、発振器の周波数誤差による時刻オフセットの最大値を反映するために、最大誤差time_maxerrorがtime_toleranceだけ増やされます。次に、カーネルの時刻変数を進める増分time_adjが、hardclock()断片の最後の呼び出しで更新された（スケーリングされた）time_offset変数とtime_freq変数から計算されます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3.1.3-2-en">The phase adjustment is calculated as a (signed) fraction of the time_offset remaining, where the fraction is added to time_adj, then subtracted from time_offset. This technique provides a rapid convergence when offsets are high, together with good resolution when offsets are low. The frequency adjustment is the sum of the (scaled) time_freq variable, an adjustment necessary when the tick interval does not evenly divide one second fixtick and PPS frequency adjustment pps_ybar (if configured).</p></div>
+<div lang="ja" class="col"><p id="section-3.1.3-2-ja">位相の調整は、残りのtime_offsetの（符号付きの）割合として計算され、その割合がtime_adjに加算され、その後time_offsetから減算されます。この手法は、オフセットが大きいときの急速な収束と、オフセットが小さいときの良好な分解能を提供します。周波数の調整は、（スケーリングされた）time_freq変数、ティック間隔が1秒を割り切れない場合に必要な調整fixtick、および（設定されている場合の）PPSの周波数調整pps_ybarの和です。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3.1.3-3-en">The scheme of approximating exact multiply/divide operations with shifts produces good results, except when an exact calculation is required, such as when the PPS signal is being used to discipling the CPU clock oscillator frequency, as described below. As long as the actual oscillator frequency is a power of two in seconds, no correction is required. However, in the SunOS kernel the clock frequency is 100 Hz, which results in an error factor of 0.78. In this case the code increases time_adj by a factor of 1.25, which results in an overall error less than three percent.</p></div>
+<div lang="ja" class="col"><p id="section-3.1.3-3-ja">正確な乗除算の演算をシフトで近似する方式は、以下で説明するようにPPS信号を使ってCPUクロック発振器の周波数を規律する場合のような、正確な計算が必要な場合を除いて、良好な結果をもたらします。実際の発振器の周波数が、秒単位で2のべき乗である限り、補正は必要ありません。しかし、SunOSカーネルではクロックの周波数が100Hzなので、0.78の誤差係数が生じます。この場合、コードはtime_adjを1.25倍に増やし、その結果、全体の誤差は3パーセント未満になります。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3.1.3-4-en">On rollover of the day, the leap-second state machine described below determines whether a second is to be inserted or deleted in the timescale. The microtime() routine insures that the reported time is always monotonically increasing.</p></div>
+<div lang="ja" class="col"><p id="section-3.1.3-4-ja">日付が変わるときに、以下で説明するうるう秒の状態機械が、タイムスケールに1秒を挿入するか、タイムスケールから1秒を削除するかを決定します。microtime()ルーチンは、報告される時刻が常に単調に増加することを保証します。</p></div>
+</div></section><section><span id="section-3.1.4"></span><span id="the-hardpps-fragment-en"></span><span id="the-hardpps-fragment-ja"></span><div class="row">
+<div lang="en" class="col"><h4 id="name-the-hardpps-fragment-en" lang="en">
+<a id="section-3.1.4-en" href="#section-3.1.4-en" class="section-number selfRef">3.1.4.</a> <a href="#name-the-hardpps-fragment-en" class="section-name selfRef">The hardpps() Fragment</a>
+          </h4></div>
+<div lang="ja" class="col"><h4 id="name-the-hardpps-fragment-ja" lang="ja">
+<a id="section-3.1.4-ja" href="#section-3.1.4-ja" class="section-number selfRef">3.1.4.</a> <a href="#name-the-hardpps-fragment-ja" class="section-name selfRef">hardpps()断片</a>
+          </h4></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3.1.4-1-en">The hardpps() fragment is operative only if the PPS_SYNC option is specified in the kernel configuration file. It is called from the serial port driver or equivalent interface at the on-time transition of the PPS signal. The fragment operates as a first-order, type-I frequency-lock loop (FLL) controlled by the difference between the frequency represented by the pps_ybar variable and the frequency of the hardware clock oscillator.</p></div>
+<div lang="ja" class="col"><p id="section-3.1.4-1-ja">hardpps()断片は、カーネル設定ファイルでPPS_SYNCオプションが指定されている場合にのみ有効です。この断片は、PPS信号のオンタイムの遷移で、シリアルポートドライバーまたは同等のインターフェイスから呼び出されます。この断片は、pps_ybar変数が表す周波数とハードウェアクロック発振器の周波数の差によって制御される、1次タイプIの周波数ロックループ（FLL）として動作します。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3.1.4-2-en">In order to avoid calling the microtime() routine more than once for each PPS transition, the interface requires the calling program to capture the system time and hardware counter contents at the on-time transition of the PPS signal and provide a pointer to the timestamp (Unix timeval) and counter contents as arguments to the hardpps() call. The hardware counter contents can be determined by saving the microseconds field of the system time, calling the microtime() routine, and subtracting the saved value. If a counter overflow has occured during the process, the resulting microseconds value will be negative, in which case the caller adds 1000000 to normalize the microseconds field.</p></div>
+<div lang="ja" class="col"><p id="section-3.1.4-2-ja">PPSの遷移ごとにmicrotime()ルーチンを2回以上呼び出すことを避けるために、このインターフェイスは、呼び出し側のプログラムに対して、PPS信号のオンタイムの遷移でシステム時刻とハードウェアカウンターの内容を捕捉し、タイムスタンプ（Unixのtimeval）へのポインターとカウンターの内容を、hardpps()の呼び出しの引数として与えることを要求します。ハードウェアカウンターの内容は、システム時刻のマイクロ秒フィールドを保存し、microtime()ルーチンを呼び出し、保存した値を減算することで決定できます。このプロセスの間にカウンターのオーバーフローが発生した場合、結果のマイクロ秒の値は負になります。その場合、呼び出し側は1000000を加算してマイクロ秒フィールドを正規化します。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3.1.4-3-en">The frequency of the hardware oscillator can be determined from the difference in hardware counter readings at the beginning and end of the calibration interval divided by the duration of the interval. However, the oscillator frequency tolerance, as much as 100 ppm, may cause the difference to exceed the tick value, creating an ambiguity. In order to avoid this ambiguity, the hardware counter value at the beginning of the interval is increased by the current pps_ybar value once each second, but computed modulo the tick value. At the end of the interval, the difference between this value and the value computed from the hardware counter is used as a control signal sample for the FLL.</p></div>
+<div lang="ja" class="col"><p id="section-3.1.4-3-ja">ハードウェア発振器の周波数は、較正間隔の始めと終わりのハードウェアカウンターの読み取り値の差を、その間隔の持続時間で割ることで決定できます。しかし、最大100ppmに及ぶ発振器の周波数の許容誤差によって、差がtickの値を超え、曖昧さが生じることがあります。この曖昧さを避けるために、間隔の始めのハードウェアカウンターの値は、1秒に1回、現在のpps_ybarの値だけ増やされますが、tickの値を法として計算されます。間隔の終わりに、この値とハードウェアカウンターから計算された値の差が、FLLの制御信号サンプルとして使われます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3.1.4-4-en">Control signal samples which exceed the frequency tolerance are discarded, as well as samples resulting from excessive interval duration jitter. Surviving samples are then processed by a three-stage median filter. The signal which drives the FLL is derived from the median sample, while the average of differences between the other two samples is used as a measure of dispersion. If the dispersion is below the threshold pps_dispmax, the median is used to correct the pps_ybar value with a weight expressed as a shift PPS_AVG (2). In addition to the averaging function, pps_disp is increased by the amount pps_dispinc once each second. The result is that, should the dispersion be exceptionally high, or if the PPS signal fails for some reason, the pps_disp will eventually exceed pps_dispmax and raise an alarm.</p></div>
+<div lang="ja" class="col"><p id="section-3.1.4-4-ja">周波数の許容誤差を超える制御信号サンプルは、過度の間隔持続時間のジッターから生じたサンプルとともに破棄されます。残ったサンプルは、次に3段のメディアンフィルターで処理されます。FLLを駆動する信号はメディアンサンプルから導出され、ほかの2つのサンプルの間の差の平均が分散の尺度として使われます。分散がしきい値pps_dispmaxより小さい場合、メディアンは、シフトPPS_AVG（2）として表された重みで、pps_ybarの値を補正するために使われます。平均化の機能に加えて、pps_dispは1秒に1回、pps_dispincの量だけ増やされます。その結果、分散が例外的に大きい場合や、何らかの理由でPPS信号が途絶えた場合、pps_dispは最終的にpps_dispmaxを超え、警報が発せられます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3.1.4-5-en">Initially, an approximate value for pps_ybar is not known, so the duration of the calibration interval must be kept small to avoid overflowing the tick. The time difference at the end of the calibration interval is measured. If greater than a fraction tick/4, the interval is reduced by half. If less than this fraction for four successive calibration intervals, the interval is doubled. This design automatically adapts to nominal jitter in the PPS signal, as well as the value of tick. The duration of the calibration interval is set by the pps_shift variable as a shift in powers of two. The minimum value PPS_SHIFT (2) is chosen so that with the highest CPU oscillator frequency 1024 Hz and frequency tolerance 100 ppm the tick will not overflow. The maximum value PPS_SHIFTMAX (8) is chosen such that the maximum averaging time is about 1000 s as determined by measurements of Allan variance <span>[<a href="#ref-5-en">5</a>]</span>.</p></div>
+<div lang="ja" class="col"><p id="section-3.1.4-5-ja">最初はpps_ybarの近似値がわからないため、tickのオーバーフローを避けるために、較正間隔の持続時間を短く保たなければなりません。較正間隔の終わりの時刻差が測定されます。それが割合tick/4より大きい場合、間隔は半分に減らされます。4回連続する較正間隔でこの割合より小さい場合、間隔は2倍にされます。この設計は、PPS信号の公称のジッターと、tickの値に自動的に適応します。較正間隔の持続時間は、2のべき乗のシフトとしてpps_shift変数によって設定されます。最小値PPS_SHIFT（2）は、最も高いCPU発振器の周波数1024Hzと周波数の許容誤差100ppmでtickがオーバーフローしないように選ばれています。最大値PPS_SHIFTMAX（8）は、アラン分散の測定<span>[<a href="#ref-5-ja">5</a>]</span>によって決定されたように、最大平均化時間が約1000秒になるように選ばれています。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3.1.4-6-en">Should the PPS signal fail, the current frequency estimate pps_ybar continues to be used, so the nominal frequency remains correct subject only to the instability of the undisciplined oscillator. The procedure to save and restore the frequency estimate works as follows. When setting the frequency from a file, the time_freq value is set as the file value minus the pps_ybar value; when retrieving the frequency, the two values are added before saving in the file. This scheme provides a seamless interface should the PPS signal fail or the kernel configuration change. Note that the frequency discipline is active whether or not the synchronization daemon is active. Since all Unix systems take some time after reboot to build a running system, usually by that time the discipline process has already settled down and the initial transients due to frequency discipline have damped out.</p></div>
+<div lang="ja" class="col"><p id="section-3.1.4-6-ja">PPS信号が途絶えた場合、現在の周波数推定値pps_ybarが引き続き使われるため、公称周波数は、規律されていない発振器の不安定性の影響だけを受けて、正しいままになります。周波数推定値を保存および復元する手続きは、次のように働きます。ファイルから周波数を設定する場合、time_freqの値は、ファイルの値からpps_ybarの値を引いたものに設定されます。周波数を取得する場合、2つの値は、ファイルに保存する前に加算されます。この方式は、PPS信号が途絶えたり、カーネルの設定が変わったりした場合に、継ぎ目のないインターフェイスを提供します。周波数の規律は、同期デーモンがアクティブかどうかにかかわらずアクティブであることに注意してください。すべてのUnixシステムでは、再起動後に稼働中のシステムを構築するまでにある程度の時間がかかるため、通常、その時までに規律プロセスはすでに落ち着き、周波数の規律による初期の過渡現象は減衰しています。</p></div>
+</div></section><section><span id="section-3.1.4-2"></span><span id="external-clock-interface-en"></span><span id="external-clock-interface-ja"></span><div class="row">
+<div lang="en" class="col"><h4 id="name-external-clock-interface-en" lang="en">
+<a href="#name-external-clock-interface-en" class="section-name selfRef">3.1.4.  External Clock Interface</a>
+          </h4></div>
+<div lang="ja" class="col"><h4 id="name-external-clock-interface-ja" lang="ja">
+<a href="#name-external-clock-interface-ja" class="section-name selfRef">3.1.4.  外部クロックインターフェイス</a>
+          </h4></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3.1.4-2-1-en">The external clock driver interface is implemented with two routines, microtime(), which returns the current clock time, and clock_set(), which furnishes the apparent system time derived from the kernel time variable. The latter routine is called only when the clock is set using the settimeofday() system call, but can be called from within the driver, such as when the year rolls over, for example.</p></div>
+<div lang="ja" class="col"><p id="section-3.1.4-2-1-ja">外部クロックドライバーのインターフェイスは、現在のクロック時刻を返すmicrotime()と、カーネルの時刻変数から導出された見かけのシステム時刻を提供するclock_set()の、2つのルーチンで実装されます。後者のルーチンは、settimeofday()システムコールを使ってクロックが設定されるときにのみ呼び出されますが、たとえば年が変わるときなどに、ドライバー内から呼び出すこともできます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3.1.4-2-2-en">In the stock SunOS kernel and modified Ultrix and OSF/1 kernels, the microtime() routine returns the kernel time variable plus an interpolation between timer interrupts based on the contents of a hardware counter. In the case of an external clock, such as described above, the system clock is read directly from the hardware clock registers. Examples of external clock drivers are in the tprotime.c and hightime.c routines included in the kernel.tar.Z distribution.</p></div>
+<div lang="ja" class="col"><p id="section-3.1.4-2-2-ja">標準のSunOSカーネルと、変更されたUltrixとOSF/1のカーネルでは、microtime()ルーチンは、カーネルの時刻変数に、ハードウェアカウンターの内容に基づくタイマー割り込みの間の補間を加えたものを返します。上で説明したような外部クロックの場合、システムクロックはハードウェアクロックのレジスターから直接読み取られます。外部クロックドライバーの例は、kernel.tar.Z配布物に含まれるtprotime.cとhightime.cのルーチンにあります。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3.1.4-2-3-en">The external clock routines return a status code which indicates whether the clock is operating correctly and the nature of the problem, if not. The return code is interpreted by the ntp_gettime() system call, which transitions the status state machine to the TIME_ERR state if an error code is returned. This is the only error checking implemented for the external clock in the present version of the code.</p></div>
+<div lang="ja" class="col"><p id="section-3.1.4-2-3-ja">外部クロックのルーチンは、クロックが正しく動作しているかどうか、および正しく動作していない場合は問題の性質を示すステータスコードを返します。この戻りコードはntp_gettime()システムコールによって解釈され、エラーコードが返された場合は、ステータス状態機械がTIME_ERR状態に遷移します。これは、現在のバージョンのコードで外部クロックのために実装されている唯一のエラーチェックです。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3.1.4-2-4-en">The simulator has been used to check the PLL operation over the design envelope of +-512 ms in time error and +-100 ppm in frequency error. This confirms that no overflows occur and that the loop initially converges in about 15 minutes for timer interrupt rates from 50 Hz to 1024 Hz. The loop has a normal overshoot of a few percent and a final convergence time of several hours, depending on the initial time and frequency error.</p></div>
+<div lang="ja" class="col"><p id="section-3.1.4-2-4-ja">シミュレーターは、時刻誤差+-512ミリ秒と周波数誤差+-100ppmの設計範囲にわたってPLLの動作をチェックするために使われています。これにより、オーバーフローが発生しないこと、およびタイマー割り込みのレートが50Hzから1024Hzまでの場合にループが最初に約15分で収束することが確認されています。このループは、通常は数パーセントのオーバーシュートがあり、最終的な収束時間は、初期の時刻と周波数の誤差に応じて数時間です。</p></div>
+</div></section></section><section><span id="section-3.2"></span><span id="leap-seconds-en"></span><span id="leap-seconds-ja"></span><div class="row">
+<div lang="en" class="col"><h3 id="name-leap-seconds-en" lang="en">
+<a id="section-3.2-en" href="#section-3.2-en" class="section-number selfRef">3.2.</a> <a href="#name-leap-seconds-en" class="section-name selfRef">Leap Seconds</a>
+        </h3></div>
+<div lang="ja" class="col"><h3 id="name-leap-seconds-ja" lang="ja">
+<a id="section-3.2-ja" href="#section-3.2-ja" class="section-number selfRef">3.2.</a> <a href="#name-leap-seconds-ja" class="section-name selfRef">うるう秒</a>
+        </h3></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3.2-1-en">It does not seem generally useful in the user application interface to provide additional details private to the kernel and synchronization protocol, such as stratum, reference identifier, reference timestamp and so forth. It would in principle be possible for the application to independently evaluate the quality of time and project into the future how long this time might be "valid." However, to do that properly would duplicate the functionality of the synchronization protocol and require knowledge of many mundane details of the platform architecture, such as the subnet configuration, reachability status and related variables. For the curious, the ntp_adjtime() system call can be used to reveal some of these mysteries.</p></div>
+<div lang="ja" class="col"><p id="section-3.2-1-ja">ストラタム、基準識別子、基準タイムスタンプなど、カーネルと同期プロトコルに固有の追加の詳細を、ユーザーアプリケーションインターフェイスで提供することは、一般には有用と思われません。原理的には、アプリケーションが独自に時刻の品質を評価し、この時刻がどのくらいの間「有効（valid）」であり得るかを将来に向けて予測することは可能でしょう。しかし、それを適切に行うには、同期プロトコルの機能を複製することになり、サブネットの設定、到達可能性の状態、関連する変数など、プラットフォームのアーキテクチャーの多くのありふれた詳細の知識が必要になるでしょう。興味のある方は、ntp_adjtime()システムコールを使って、これらの謎の一部を明らかにできます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3.2-2-en">However, the user application may need to know whether a leap second is scheduled, since this might affect interval calculations spanning the event. A leap-warning condition is determined by the synchronization protocol (if remotely synchronized), by the timecode receiver (if available), or by the operator (if awake). This condition is set by the synchronization daemon on the day the leap second is to occur (30 June or 31 December, as announced) by specifying in a ntp_adjtime() system call a clock status of either TIME_DEL, if a second is to be deleted, or TIME_INS, if a second is to be inserted. Note that, on all occasions since the inception of the leap-second scheme, there has never been a deletion occasion, nor is there likely to be one in future. If the value is TIME_DEL, the kernel adds one second to the system time immediately following second 23:59:58 and resets the clock status to TIME_OK. If the value is TIME_INS, the kernel subtracts one second from the system time immediately following second 23:59:59 and resets the clock status to TIME_OOP, in effect causing system time to repeat second 59. Immediately following the repeated second, the kernel resets the clock status to TIME_OK.</p></div>
+<div lang="ja" class="col"><p id="section-3.2-2-ja">しかし、うるう秒は、そのイベントにまたがる間隔の計算に影響を与える可能性があるため、ユーザーアプリケーションは、うるう秒が予定されているかどうかを知る必要があるかもしれません。うるう警告の状態は、（リモートで同期している場合は）同期プロトコル、（利用可能な場合は）タイムコード受信機、または（起きている場合は）運用者によって決定されます。この状態は、うるう秒が発生する日（発表に従って6月30日または12月31日）に、同期デーモンがntp_adjtime()システムコールで、1秒を削除する場合はTIME_DEL、1秒を挿入する場合はTIME_INSのいずれかのクロックステータスを指定することで設定されます。うるう秒の制度の開始以来、すべての機会において、削除は一度も行われたことがなく、将来行われる可能性も低いことに注意してください。値がTIME_DELの場合、カーネルは、23:59:58の秒の直後にシステム時刻に1秒を加算し、クロックステータスをTIME_OKにリセットします。値がTIME_INSの場合、カーネルは、23:59:59の秒の直後にシステム時刻から1秒を減算し、クロックステータスをTIME_OOPにリセットします。これは事実上、システム時刻に59秒を繰り返させます。繰り返された秒の直後に、カーネルはクロックステータスをTIME_OKにリセットします。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3.2-3-en">Depending upon the system call implementation, the reported time during a leap second may repeat (with the TIME_OOP return code set to advertise that fact) or be monotonically adjusted until system time "catches up" to reported time. With the latter scheme the reported time will be correct before and shortly after the leap second (depending on the number of microtime() calls during the leap second), but freeze or slowly advance during the leap second itself. However, Most programs will probably use the ctime() library routine to convert from timeval (seconds, microseconds) format to tm format (seconds, minutes,...). If this routine is modified to use the ntp_gettime() system call and inspect the return code, it could simply report the leap second as second 60.</p></div>
+<div lang="ja" class="col"><p id="section-3.2-3-ja">システムコールの実装によっては、うるう秒の間に報告される時刻は、（その事実を知らせるために戻りコードTIME_OOPを設定して）繰り返されるか、またはシステム時刻が報告時刻に「追いつく」まで単調に調整されることがあります。後者の方式では、報告時刻は、うるう秒の前と、（うるう秒の間のmicrotime()の呼び出し回数に応じて）うるう秒の少し後には正しくなりますが、うるう秒自体の間は、停止するかゆっくりと進みます。しかし、ほとんどのプログラムは、おそらくctime()ライブラリールーチンを使って、timeval（秒、マイクロ秒）形式からtm（秒、分、...）形式に変換するでしょう。このルーチンが、ntp_gettime()システムコールを使って戻りコードを調べるように変更されていれば、うるう秒を単純に60秒として報告できるでしょう。</p></div>
+</div></section><section><span id="section-3.3"></span><span id="clock-status-state-machine-en"></span><span id="clock-status-state-machine-ja"></span><div class="row">
+<div lang="en" class="col"><h3 id="name-clock-status-state-machine-en" lang="en">
+<a id="section-3.3-en" href="#section-3.3-en" class="section-number selfRef">3.3.</a> <a href="#name-clock-status-state-machine-en" class="section-name selfRef">Clock Status State Machine</a>
+        </h3></div>
+<div lang="ja" class="col"><h3 id="name-clock-status-state-machine-ja" lang="ja">
+<a id="section-3.3-ja" href="#section-3.3-ja" class="section-number selfRef">3.3.</a> <a href="#name-clock-status-state-machine-ja" class="section-name selfRef">クロックステータス状態機械</a>
+        </h3></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3.3-1-en">The various options possible with the system clock model described in this memorandum require a careful examination of the state transitions, status indications and recovery procedures should a crucial signal or interface fail. In this section is presented a prototype state machine designed to support leap second insertion and deletion, as well as reveal various kinds of errors in the synchronization process. The states of this machine are decoded as follows:</p></div>
+<div lang="ja" class="col"><p id="section-3.3-1-ja">このメモで説明するシステムクロックモデルで可能なさまざまなオプションでは、重要な信号やインターフェイスが故障した場合の状態遷移、ステータスの表示、および回復手続きを注意深く検討する必要があります。このセクションでは、うるう秒の挿入と削除をサポートするとともに、同期プロセスにおけるさまざまな種類の誤りを明らかにするように設計された、プロトタイプの状態機械を示します。この状態機械の状態は、次のように解釈されます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><dl id="section-3.3-2-en">
+<dt id="section-3.3-2.1-en">TIME_OK</dt>
+          <dd style="margin-left: 1.5em" id="section-3.3-2.2-en">If an external clock is present, it is working properly and the system clock is derived from it. If no external clock is present, the synchronization daemon is working properly and the system clock is synchronized to a radio clock or one or more peers.</dd>
+          <dt id="section-3.3-2.3-en">TIME_INS</dt>
+          <dd style="margin-left: 1.5em" id="section-3.3-2.4-en">An insertion of one second in the system clock has been declared following the last second of the current day, but has not yet been executed.</dd>
+          <dt id="section-3.3-2.5-en">TIME_DEL</dt>
+          <dd style="margin-left: 1.5em" id="section-3.3-2.6-en">A deletion of the last second of the current day has been declared, but not yet executed.</dd>
+          <dt id="section-3.3-2.7-en">TIME_OOP</dt>
+          <dd style="margin-left: 1.5em" id="section-3.3-2.8-en">An insertion of one second in the system clock has been declared following the last second of the current day. The second is in progress, but not yet completed. Library conversion routines should interpret this second as 23:59:60.</dd>
+          <dt id="section-3.3-2.9-en">TIME_BAD</dt>
+          <dd style="margin-left: 1.5em" id="section-3.3-2.10-en">Either (a) the synchronization daemon has declared the protocol is not working properly, (b) all sources of outside synchronization have been lost or (c) an external clock is present and it has just become operational following a non-operational condition.</dd>
+          <dt id="section-3.3-2.11-en">TIME_ERR</dt>
+          <dd style="margin-left: 1.5em" id="section-3.3-2.12-en">An external clock is present, but is in a non-operational condition.</dd>
+        </dl></div>
+<div lang="ja" class="col"><dl id="section-3.3-2-ja">
+<dt id="section-3.3-2.1-ja">TIME_OK</dt>
+          <dd style="margin-left: 1.5em" id="section-3.3-2.2-ja">外部クロックが存在する場合は、それが正しく動作しており、システムクロックはそれから導出されています。外部クロックが存在しない場合は、同期デーモンが正しく動作しており、システムクロックは電波時計または1つ以上のピアに同期しています。</dd>
+          <dt id="section-3.3-2.3-ja">TIME_INS</dt>
+          <dd style="margin-left: 1.5em" id="section-3.3-2.4-ja">現在の日の最後の秒の後に、システムクロックへの1秒の挿入が宣言されていますが、まだ実行されていません。</dd>
+          <dt id="section-3.3-2.5-ja">TIME_DEL</dt>
+          <dd style="margin-left: 1.5em" id="section-3.3-2.6-ja">現在の日の最後の秒の削除が宣言されていますが、まだ実行されていません。</dd>
+          <dt id="section-3.3-2.7-ja">TIME_OOP</dt>
+          <dd style="margin-left: 1.5em" id="section-3.3-2.8-ja">現在の日の最後の秒の後に、システムクロックへの1秒の挿入が宣言されています。その秒は進行中ですが、まだ完了していません。ライブラリーの変換ルーチンは、この秒を23:59:60と解釈すべきです。</dd>
+          <dt id="section-3.3-2.9-ja">TIME_BAD</dt>
+          <dd style="margin-left: 1.5em" id="section-3.3-2.10-ja">(a) 同期デーモンがプロトコルが正しく動作していないと宣言したか、(b) 外部の同期ソースがすべて失われたか、または(c) 外部クロックが存在し、それが非動作状態の後に動作可能になったばかりであるかの、いずれかです。</dd>
+          <dt id="section-3.3-2.11-ja">TIME_ERR</dt>
+          <dd style="margin-left: 1.5em" id="section-3.3-2.12-ja">外部クロックが存在しますが、非動作状態にあります。</dd>
+        </dl></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3.3-3-en">In all except the TIME_ERR state the system clock is derived from either an external clock, if present, or the kernel time variable, if not. In the TIME_ERR state the external clock is present, but not working properly, so the system clock may be derived from the kernel time variable. The following diagram indicates the normal transitions of the state machine. Not all valid transitions are shown.</p></div>
+<div lang="ja" class="col"><p id="section-3.3-3-ja">TIME_ERR状態を除くすべての状態では、システムクロックは、外部クロックが存在する場合は外部クロックから、存在しない場合はカーネルの時刻変数から導出されます。TIME_ERR状態では、外部クロックは存在しますが正しく動作していないため、システムクロックはカーネルの時刻変数から導出されることがあります。次の図は、状態機械の通常の遷移を示しています。有効な遷移のすべてが示されているわけではありません。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><div lang="" id="section-3.3-4-en"><pre tabindex="0" role="region" aria-label="Figure">
+          +--------+     +--------+     +--------+     +--------+
+          |        |     |        |     |        |     |        |
+          |TIME_BAD|----&gt;|TIME_OK |&lt;----|TIME_OOP|&lt;----|TIME_INS|
+          |        |     |        |     |        |     |        |
+          +--------+     +--------+     +--------+     +--------+
+               A              A
+               |              |
+               |              |
+          +--------+     +--------+
+          |        |     |        |
+          |TIME_ERR|     |TIME_DEL|
+          |        |     |        |
+          +--------+     +--------+
+</pre></div></div>
+<div lang="ja" class="col"><div lang="" id="section-3.3-4-ja"><pre tabindex="0" role="region" aria-label="図">
+          +--------+     +--------+     +--------+     +--------+
+          |        |     |        |     |        |     |        |
+          |TIME_BAD|----&gt;|TIME_OK |&lt;----|TIME_OOP|&lt;----|TIME_INS|
+          |        |     |        |     |        |     |        |
+          +--------+     +--------+     +--------+     +--------+
+               A              A
+               |              |
+               |              |
+          +--------+     +--------+
+          |        |     |        |
+          |TIME_ERR|     |TIME_DEL|
+          |        |     |        |
+          +--------+     +--------+
+</pre></div></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3.3-5-en">The state machine makes a transition once each second at an instant where the microseconds field of the kernel time variable overflows and one second is added to the seconds field. However, this condition is checked at each timer interrupt, which may not exactly coincide with the actual instant of overflow. This may lead to some interesting anomalies, such as a status indication of a leap second in progress (TIME_OOP) when actually the leap second had already expired.</p></div>
+<div lang="ja" class="col"><p id="section-3.3-5-ja">状態機械は、1秒に1回、カーネルの時刻変数のマイクロ秒フィールドがオーバーフローして秒フィールドに1秒が加算される瞬間に遷移します。ただし、この条件はタイマー割り込みごとにチェックされるため、オーバーフローの実際の瞬間と正確には一致しないかもしれません。これは、うるう秒が実際にはすでに終わっているのに、うるう秒が進行中であるというステータス表示（TIME_OOP）が出るなど、いくつかの興味深い異常につながることがあります。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3.3-6-en">The following state transitions are executed automatically by the kernel:</p></div>
+<div lang="ja" class="col"><p id="section-3.3-6-ja">次の状態遷移は、カーネルによって自動的に実行されます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><dl class="newline" id="section-3.3-7-en">
+<dt id="section-3.3-7.1-en">any state -&gt; TIME_ERR</dt>
+          <dd style="margin-left: 1.5em" id="section-3.3-7.2-en">This transition occurs when an external clock is present and an attempt is made to read it when in a non-operational condition.</dd>
+          <dt id="section-3.3-7.3-en">TIME_INS -&gt; TIME_OOP</dt>
+          <dd style="margin-left: 1.5em" id="section-3.3-7.4-en">This transition occurs immediately following second 86,400 of the current day when an insert-second event has been declared.</dd>
+          <dt id="section-3.3-7.5-en">TIME_OOP -&gt; TIME_OK</dt>
+          <dd style="margin-left: 1.5em" id="section-3.3-7.6-en">This transition occurs immediately following second 86,401 of the current day; that is, one second after entry to the TIME_OOP state.</dd>
+          <dt id="section-3.3-7.7-en">TIME_DEL -&gt; TIME_OK</dt>
+          <dd style="margin-left: 1.5em" id="section-3.3-7.8-en">This transition occurs immediately following second 86,399 of the current day when a delete-second event has been declared.</dd>
+        </dl></div>
+<div lang="ja" class="col"><dl class="newline" id="section-3.3-7-ja">
+<dt id="section-3.3-7.1-ja">任意の状態 -&gt; TIME_ERR</dt>
+          <dd style="margin-left: 1.5em" id="section-3.3-7.2-ja">この遷移は、外部クロックが存在し、それが非動作状態にあるときに読み取ろうとした場合に発生します。</dd>
+          <dt id="section-3.3-7.3-ja">TIME_INS -&gt; TIME_OOP</dt>
+          <dd style="margin-left: 1.5em" id="section-3.3-7.4-ja">この遷移は、秒挿入イベントが宣言されている場合に、現在の日の86,400秒目の直後に発生します。</dd>
+          <dt id="section-3.3-7.5-ja">TIME_OOP -&gt; TIME_OK</dt>
+          <dd style="margin-left: 1.5em" id="section-3.3-7.6-ja">この遷移は、現在の日の86,401秒目の直後、つまり、TIME_OOP状態に入ってから1秒後に発生します。</dd>
+          <dt id="section-3.3-7.7-ja">TIME_DEL -&gt; TIME_OK</dt>
+          <dd style="margin-left: 1.5em" id="section-3.3-7.8-ja">この遷移は、秒削除イベントが宣言されている場合に、現在の日の86,399秒目の直後に発生します。</dd>
+        </dl></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3.3-8-en">The following state transitions are executed by specific ntp_adjtime() system calls:</p></div>
+<div lang="ja" class="col"><p id="section-3.3-8-ja">次の状態遷移は、特定のntp_adjtime()システムコールによって実行されます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><dl class="newline" id="section-3.3-9-en">
+<dt id="section-3.3-9.1-en">TIME_OK -&gt; TIME_INS</dt>
+          <dd style="margin-left: 1.5em" id="section-3.3-9.2-en">This transition occurs as the result of a ntp_adjtime() system call to declare an insert-second event.</dd>
+          <dt id="section-3.3-9.3-en">TIME_OK -&gt; TIME_DEL</dt>
+          <dd style="margin-left: 1.5em" id="section-3.3-9.4-en">This transition occurs as the result of a ntp_adjtime() system call to declare a delete-second event.</dd>
+          <dt id="section-3.3-9.5-en">any state -&gt; TIME_BAD</dt>
+          <dd style="margin-left: 1.5em" id="section-3.3-9.6-en">This transition occurs as the result of a ntp_adjtime() system call to declare loss of all sources of synchronization or in other cases of error.</dd>
+        </dl></div>
+<div lang="ja" class="col"><dl class="newline" id="section-3.3-9-ja">
+<dt id="section-3.3-9.1-ja">TIME_OK -&gt; TIME_INS</dt>
+          <dd style="margin-left: 1.5em" id="section-3.3-9.2-ja">この遷移は、秒挿入イベントを宣言するntp_adjtime()システムコールの結果として発生します。</dd>
+          <dt id="section-3.3-9.3-ja">TIME_OK -&gt; TIME_DEL</dt>
+          <dd style="margin-left: 1.5em" id="section-3.3-9.4-ja">この遷移は、秒削除イベントを宣言するntp_adjtime()システムコールの結果として発生します。</dd>
+          <dt id="section-3.3-9.5-ja">任意の状態 -&gt; TIME_BAD</dt>
+          <dd style="margin-left: 1.5em" id="section-3.3-9.6-ja">この遷移は、すべての同期ソースの喪失を宣言するntp_adjtime()システムコールの結果として、またはその他のエラーの場合に発生します。</dd>
+        </dl></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3.3-10-en">The following table summarizes the actions just before, during and just after a leap-second event. Each line in the table shows the UTC and NTP times at the beginning of the second. The left column shows the behavior when no leap event is to occur. In the middle column the state machine is in TIME_INS at the end of UTC second 23:59:59 and the NTP time has just reached 400. The NTP time is set back one second to 399 and the machine enters TIME_OOP. At the end of the repeated second the machine enters TIME_OK and the UTC and NTP times are again in correspondence. In the right column the state machine is in TIME_DEL at the end of UTC second 23:59:58 and the NTP time has just reached 399. The NTP time is incremented, the machine enters TIME_OK and both UTC and NTP times are again in correspondence.</p></div>
+<div lang="ja" class="col"><p id="section-3.3-10-ja">次の表は、うるう秒イベントの直前、最中、および直後の動作をまとめたものです。表の各行は、その秒の始めのUTC時刻とNTP時刻を示しています。左の列は、うるうイベントが発生しない場合の振る舞いを示しています。中央の列では、状態機械はUTCの23:59:59の秒の終わりにTIME_INSにあり、NTP時刻はちょうど400に達したところです。NTP時刻は1秒戻されて399になり、状態機械はTIME_OOPに入ります。繰り返された秒の終わりに、状態機械はTIME_OKに入り、UTC時刻とNTP時刻は再び対応するようになります。右の列では、状態機械はUTCの23:59:58の秒の終わりにTIME_DELにあり、NTP時刻はちょうど399に達したところです。NTP時刻がインクリメントされ、状態機械はTIME_OKに入り、UTC時刻とNTP時刻は再び対応するようになります。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><div lang="" id="section-3.3-11-en"><pre tabindex="0" role="region" aria-label="Figure">
+                   No Leap       Leap Insert    Leap Delete
+                   UTC NTP         UTC NTP        UTC NTP
+              ---------------------------------------------
+              23:59:58|398    23:59:58|398   23:59:58|398
+                      |               |              |
+              23:59:59|399    23:59:59|399   00:00:00|400
+                      |               |              |
+              00:00:00|400    23:59:60|399   00:00:01|401
+                      |               |              |
+              00:00:01|401    00:00:00|400   00:00:02|402
+                      |               |              |
+              00:00:02|402    00:00:01|401   00:00:03|403
+                      |               |              |
+</pre></div></div>
+<div lang="ja" class="col"><div lang="" id="section-3.3-11-ja"><pre tabindex="0" role="region" aria-label="図">
+                   No Leap       Leap Insert    Leap Delete
+                   UTC NTP         UTC NTP        UTC NTP
+              ---------------------------------------------
+              23:59:58|398    23:59:58|398   23:59:58|398
+                      |               |              |
+              23:59:59|399    23:59:59|399   00:00:00|400
+                      |               |              |
+              00:00:00|400    23:59:60|399   00:00:01|401
+                      |               |              |
+              00:00:01|401    00:00:00|400   00:00:02|402
+                      |               |              |
+              00:00:02|402    00:00:01|401   00:00:03|403
+                      |               |              |
+</pre></div></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3.3-12-en">To determine local midnight without fuss, the kernel code simply finds the residue of the time.tv_sec (or time.tv_sec + 1) value mod 86,400, but this requires a messy divide. Probably a better way to do this is to initialize an auxiliary counter in the settimeofday() routine using an ugly divide and increment the counter at the same time the time.tv_sec is incremented in the timer interrupt routine. For future embellishment.</p></div>
+<div lang="ja" class="col"><p id="section-3.3-12-ja">ローカルの午前0時を手間をかけずに決定するために、カーネルコードは単純に、time.tv_sec（またはtime.tv_sec + 1）の値の86,400を法とする剰余を求めますが、これには厄介な除算が必要です。これを行うおそらくより良い方法は、settimeofday()ルーチンで不格好な除算を使って補助カウンターを初期化し、タイマー割り込みルーチンでtime.tv_secをインクリメントするのと同時にそのカウンターをインクリメントすることです。これは将来の改良のためのものです。</p></div>
+</div></section></section><section><span id="section-4"></span><span id="programming-model-and-interfaces-en"></span><span id="programming-model-and-interfaces-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-programming-model-and-interfaces-en" lang="en">
+<a id="section-4-en" href="#section-4-en" class="section-number selfRef">4.</a> <a href="#name-programming-model-and-interfaces-en" class="section-name selfRef">Programming Model and Interfaces</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-programming-model-and-interfaces-ja" lang="ja">
+<a id="section-4-ja" href="#section-4-ja" class="section-number selfRef">4.</a> <a href="#name-programming-model-and-interfaces-ja" class="section-name selfRef">プログラミングモデルとインターフェイス</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4-1-en">This section describes the programming model for the synchronization daemon and user application programs. The ideas are based on suggestions from Jeff Mogul and Philip Gladstone and a similar interface designed by the latter. It is important to point out that the functionality of the original Unix adjtime() system call is preserved, so that the modified kernel will work as the unmodified one, should the new features not be in use. In this case the ntp_adjtime() system call can still be used to read and write kernel variables that might be used by a synchronization daemon other than NTP, for example.</p></div>
+<div lang="ja" class="col"><p id="section-4-1-ja">このセクションでは、同期デーモンとユーザーアプリケーションプログラムのためのプログラミングモデルについて説明します。この考え方は、Jeff MogulとPhilip Gladstoneの提案、および後者が設計した同様のインターフェイスに基づいています。元のUnixのadjtime()システムコールの機能は維持されているため、新しい機能が使われていない場合、変更されたカーネルは変更されていないカーネルと同じように働くことを指摘しておくことが重要です。この場合でも、ntp_adjtime()システムコールを使って、たとえばNTP以外の同期デーモンが使う可能性のあるカーネル変数を読み書きできます。</p></div>
+</div>
+<section><span id="section-4.1"></span><span id="the-ntp-gettime-system-call-en"></span><span id="the-ntp-gettime-system-call-ja"></span><div class="row">
+<div lang="en" class="col"><h3 id="name-the-ntp-gettime-system-call-en" lang="en">
+<a id="section-4.1-en" href="#section-4.1-en" class="section-number selfRef">4.1.</a> <a href="#name-the-ntp-gettime-system-call-en" class="section-name selfRef">The ntp_gettime() System Call</a>
+        </h3></div>
+<div lang="ja" class="col"><h3 id="name-the-ntp-gettime-system-call-ja" lang="ja">
+<a id="section-4.1-ja" href="#section-4.1-ja" class="section-number selfRef">4.1.</a> <a href="#name-the-ntp-gettime-system-call-ja" class="section-name selfRef">ntp_gettime()システムコール</a>
+        </h3></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4.1-1-en">The syntax and semantics of the ntp_gettime() call are given in the following fragment of the timex.h header file. This file is identical, except for the SHIFT_HZ define, in the SunOS, Ultrix and OSF/1 kernel distributions. (The SHIFT_HZ define represents the logarithm to the base 2 of the clock oscillator frequency specific to each system type.) Note that the timex.h file calls the syscall.h system header file, which must be modified to define the SYS_ntp_gettime system call specific to each system type. The kernel distributions include directions on how to do this.</p></div>
+<div lang="ja" class="col"><p id="section-4.1-1-ja">ntp_gettime()呼び出しの構文とセマンティクスは、ヘッダーファイルtimex.hの次の断片に示されています。このファイルは、SHIFT_HZの定義を除いて、SunOS、Ultrix、OSF/1のカーネル配布物で同一です。（SHIFT_HZの定義は、各システムタイプに固有のクロック発振器の周波数の、2を底とする対数を表します。）timex.hファイルはシステムヘッダーファイルsyscall.hを呼び出し、各システムタイプに固有のシステムコールSYS_ntp_gettimeを定義するようにsyscall.hを変更しなければならないことに注意してください。カーネルの配布物には、これを行う方法についての指示が含まれています。</p></div>
+</div>
+<div class="row">
+<div class="col">
+<div class="sourcecode lang-c" lang="en" id="section-4.1-2-en"><pre tabindex="0" role="region" aria-label="Source code">
+      /*
+       * This header file defines the Network Time Protocol (NTP)
+       * interfaces for user and daemon application programs. These are
+       * implemented using private system calls and data structures and
+       * require specific kernel support.
+       *
+       * NAME
+       *   ntp_gettime - NTP user application interface
+       *
+       * SYNOPSIS
+       *   #include &lt;sys/timex.h&gt;
+       *
+       *   int system call(SYS_ntp_gettime, tptr)
+       *
+       *   int SYS_ntp_gettime     defined in syscall.h header file
+       *   struct ntptimeval *tptr pointer to ntptimeval structure
+       *
+       * NTP user interface - used to read kernel clock values
+       * Note: maximum error = NTP synch distance = dispersion + delay /
+       * 2
+       * estimated error = NTP dispersion.
+       */
+      struct ntptimeval {
+           struct timeval time;    /* current time */
+           long maxerror;          /* maximum error (us) */
+           long esterror;          /* estimated error (us) */
+      };
+</pre></div>
+        </div>
+<div class="col">
+<div class="sourcecode lang-c" id="section-4.1-2-ja"><pre tabindex="0" role="region" aria-label="ソースコード">
+      /*
+       * このヘッダーファイルは、ユーザーとデーモンの
+       * アプリケーションプログラムのための、ネットワークタイム
+       * プロトコル（NTP）のインターフェイスを定義します。これらは
+       * 非公開のシステムコールとデータ構造を使って実装され、
+       * 特定のカーネルサポートを必要とします。
+       *
+       * 名前
+       *   ntp_gettime - NTPユーザーアプリケーションインターフェイス
+       *
+       * 書式
+       *   #include &lt;sys/timex.h&gt;
+       *
+       *   int system call(SYS_ntp_gettime, tptr)
+       *
+       *   int SYS_ntp_gettime     syscall.hヘッダーファイルで定義
+       *   struct ntptimeval *tptr ntptimeval構造体へのポインター
+       *
+       * NTPユーザーインターフェイス - カーネルクロックの値の
+       * 読み取りに使用
+       * 注：最大誤差 = NTP同期距離 = 分散 + 遅延 / 2
+       * 推定誤差 = NTP分散。
+       */
+      struct ntptimeval {
+           struct timeval time;    /* 現在の時刻 */
+           long maxerror;          /* 最大誤差（us） */
+           long esterror;          /* 推定誤差（us） */
+      };
+</pre></div>
+        </div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4.1-3-en">The ntp_gettime() system call returns three values in the ntptimeval structure: the current time in unix timeval format plus the maximum and estimated errors in microseconds. While the 32-bit long data type limits the error quantities to something more than an hour, in practice this is not significant, since the protocol itself will declare an unsynchronized condition well below that limit. In the NTP Version 3 specification, if the protocol computes either of these values in excess of 16 seconds, they are clamped to that value and the system clock declared unsynchronized.</p></div>
+<div lang="ja" class="col"><p id="section-4.1-3-ja">ntp_gettime()システムコールは、ntptimeval構造体で3つの値、すなわち、unixのtimeval形式の現在の時刻と、マイクロ秒単位の最大誤差および推定誤差を返します。32ビットのlongデータ型は誤差の量を1時間強に制限しますが、その制限よりはるかに小さい値でプロトコル自体が非同期状態を宣言するため、実際にはこれは重要ではありません。NTPバージョン3の仕様では、プロトコルがこれらの値のいずれかを16秒を超えると計算した場合、その値は16秒にクランプされ、システムクロックは非同期であると宣言されます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4.1-4-en">Following is a detailed description of the ntptimeval structure members.</p></div>
+<div lang="ja" class="col"><p id="section-4.1-4-ja">以下は、ntptimeval構造体のメンバーの詳細な説明です。</p></div>
+</div>
+<div class="row">
+<div class="col">
+<div class="sourcecode lang-c" lang="en" id="section-4.1-5-en"><pre tabindex="0" role="region" aria-label="Source code">
+      struct timeval time;    /* current time */
+</pre></div>
+        </div>
+<div class="col">
+<div class="sourcecode lang-c" id="section-4.1-5-ja"><pre tabindex="0" role="region" aria-label="ソースコード">
+      struct timeval time;    /* 現在の時刻 */
+</pre></div>
+        </div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4.1-6-en">This member returns the current system time, expressed as a Unix timeval structure. The timeval structure consists of two 32-bit words; the first returns the number of seconds past 1 January 1970, while the second returns the number of microseconds.</p></div>
+<div lang="ja" class="col"><p id="section-4.1-6-ja">このメンバーは、現在のシステム時刻を、Unixのtimeval構造体として表して返します。timeval構造体は2つの32ビットワードで構成されます。1つ目は1970年1月1日からの秒数を返し、2つ目はマイクロ秒数を返します。</p></div>
+</div>
+<div class="row">
+<div class="col">
+<div class="sourcecode lang-c" lang="en" id="section-4.1-7-en"><pre tabindex="0" role="region" aria-label="Source code">
+      long maxerror;          /* maximum error (us) */
+</pre></div>
+        </div>
+<div class="col">
+<div class="sourcecode lang-c" id="section-4.1-7-ja"><pre tabindex="0" role="region" aria-label="ソースコード">
+      long maxerror;          /* 最大誤差（us） */
+</pre></div>
+        </div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4.1-8-en">This member returns the time_maxerror kernel variable in microseconds. See the entry for this variable in <a href="#section-5-en">Section 5</a> for additional information.</p></div>
+<div lang="ja" class="col"><p id="section-4.1-8-ja">このメンバーは、カーネル変数time_maxerrorをマイクロ秒単位で返します。追加の情報については、<a href="#section-5-ja">セクション5</a>のこの変数の項目を参照してください。</p></div>
+</div>
+<div class="row">
+<div class="col">
+<div class="sourcecode lang-c" lang="en" id="section-4.1-9-en"><pre tabindex="0" role="region" aria-label="Source code">
+      long esterror;          /* estimated error (us) */
+</pre></div>
+        </div>
+<div class="col">
+<div class="sourcecode lang-c" id="section-4.1-9-ja"><pre tabindex="0" role="region" aria-label="ソースコード">
+      long esterror;          /* 推定誤差（us） */
+</pre></div>
+        </div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4.1-10-en">This member returns the time_esterror kernel variable in microseconds. See the entry for this variable in <a href="#section-5-en">Section 5</a> for additional information.</p></div>
+<div lang="ja" class="col"><p id="section-4.1-10-ja">このメンバーは、カーネル変数time_esterrorをマイクロ秒単位で返します。追加の情報については、<a href="#section-5-ja">セクション5</a>のこの変数の項目を参照してください。</p></div>
+</div></section><section><span id="section-4.2"></span><span id="the-ntp-adjtime-system-call-en"></span><span id="the-ntp-adjtime-system-call-ja"></span><div class="row">
+<div lang="en" class="col"><h3 id="name-the-ntp-adjtime-system-call-en" lang="en">
+<a id="section-4.2-en" href="#section-4.2-en" class="section-number selfRef">4.2.</a> <a href="#name-the-ntp-adjtime-system-call-en" class="section-name selfRef">The ntp_adjtime() System Call</a>
+        </h3></div>
+<div lang="ja" class="col"><h3 id="name-the-ntp-adjtime-system-call-ja" lang="ja">
+<a id="section-4.2-ja" href="#section-4.2-ja" class="section-number selfRef">4.2.</a> <a href="#name-the-ntp-adjtime-system-call-ja" class="section-name selfRef">ntp_adjtime()システムコール</a>
+        </h3></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4.2-1-en">The syntax and semantics of the ntp_adjtime() call are given in the following fragment of the timex.h header file. Note that, as in the ntp_gettime() system call, the syscall.h system header file must be modified to define the SYS_ntp_adjtime system call specific to each system type.</p></div>
+<div lang="ja" class="col"><p id="section-4.2-1-ja">ntp_adjtime()呼び出しの構文とセマンティクスは、ヘッダーファイルtimex.hの次の断片に示されています。ntp_gettime()システムコールの場合と同様に、各システムタイプに固有のシステムコールSYS_ntp_adjtimeを定義するようにシステムヘッダーファイルsyscall.hを変更しなければならないことに注意してください。</p></div>
+</div>
+<div class="row">
+<div class="col">
+<div class="sourcecode lang-c" lang="en" id="section-4.2-2-en"><pre tabindex="0" role="region" aria-label="Source code">
+      /*
+       * NAME
+       *   ntp_adjtime - NTP daemon application interface
+       *
+       * SYNOPSIS
+       *   #include &lt;sys/timex.h&gt;
+       *
+       *   int system call(SYS_ntp_adjtime, mode, tptr)
+       *
+       *   int SYS_ntp_adjtime     defined in syscall.h header file
+       *   struct timex *tptr      pointer to timex structure
+       *
+       * NTP daemon interface - used to discipline kernel clock
+       * oscillator
+       */
+      struct timex {
+          int mode;                /* mode selector */
+          long offset;             /* time offset (us) */
+          long frequency;          /* frequency offset (scaled ppm) */
+          long maxerror;           /* maximum error (us) */
+          long esterror;           /* estimated error (us) */
+          int status;              /* clock command/status */
+          long time_constant;      /* pll time constant */
+          long precision;          /* clock precision (us) (read only)
+                                    */
+          long tolerance;          /* clock frequency tolerance (scaled
+                                    * ppm) (read only) */
+          /*
+           * The following read-only structure members are implemented
+           * only if the PPS signal discipline is configured in the
+           * kernel.
+           */
+          long ybar;               /* frequency estimate (scaled ppm) */
+          long disp;               /* dispersion estimate (scaled ppm)
+                                    */
+          int shift;               /* interval duration (s) (shift) */
+          long calcnt;             /* calibration intervals */
+          long jitcnt;             /* jitter limit exceeded */
+          long discnt;             /* dispersion limit exceeded */
+      };
+</pre></div>
+        </div>
+<div class="col">
+<div class="sourcecode lang-c" id="section-4.2-2-ja"><pre tabindex="0" role="region" aria-label="ソースコード">
+      /*
+       * 名前
+       *   ntp_adjtime - NTPデーモンアプリケーションインターフェイス
+       *
+       * 書式
+       *   #include &lt;sys/timex.h&gt;
+       *
+       *   int system call(SYS_ntp_adjtime, mode, tptr)
+       *
+       *   int SYS_ntp_adjtime     syscall.hヘッダーファイルで定義
+       *   struct timex *tptr      timex構造体へのポインター
+       *
+       * NTPデーモンインターフェイス - カーネルクロック発振器の
+       * 規律に使用
+       */
+      struct timex {
+          int mode;                /* モードセレクター */
+          long offset;             /* 時刻オフセット（us） */
+          long frequency;          /* 周波数オフセット（スケーリングされたppm） */
+          long maxerror;           /* 最大誤差（us） */
+          long esterror;           /* 推定誤差（us） */
+          int status;              /* クロックのコマンド/ステータス */
+          long time_constant;      /* PLLの時定数 */
+          long precision;          /* クロックの精度（us）（読み取り専用）
+                                    */
+          long tolerance;          /* クロックの周波数の許容誤差（スケーリングされた
+                                    * ppm）（読み取り専用） */
+          /*
+           * 次の読み取り専用の構造体メンバーは、カーネルで
+           * PPS信号による規律が設定されている場合にのみ
+           * 実装されます。
+           */
+          long ybar;               /* 周波数の推定値（スケーリングされたppm） */
+          long disp;               /* 分散の推定値（スケーリングされたppm）
+                                    */
+          int shift;               /* 間隔の持続時間（秒）（シフト） */
+          long calcnt;             /* 較正間隔 */
+          long jitcnt;             /* ジッター制限の超過 */
+          long discnt;             /* 分散制限の超過 */
+      };
+</pre></div>
+        </div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4.2-3-en">The ntp_adjtime() system call is used to read and write certain time-related kernel variables summarized in this and subsequent sections. Writing these variables can only be done in superuser mode. To write a variable, the mode structure member is set with one or more bits, one of which is assigned each of the following variables in turn. The current values for all variables are returned in any case; therefore, a mode argument of zero means to return these values without changing anything.</p></div>
+<div lang="ja" class="col"><p id="section-4.2-3-ja">ntp_adjtime()システムコールは、このセクションと以降のセクションでまとめる、時刻に関連する特定のカーネル変数の読み書きに使われます。これらの変数の書き込みは、スーパーユーザーモードでのみ行えます。変数を書き込むには、構造体メンバーmodeに1つ以上のビットをセットします。次の各変数には、順に1つのビットが割り当てられています。いずれの場合も、すべての変数の現在の値が返されます。したがって、mode引数が0の場合は、何も変更せずにこれらの値を返すことを意味します。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4.2-4-en">Following is a description of the timex structure members.</p></div>
+<div lang="ja" class="col"><p id="section-4.2-4-ja">以下は、timex構造体のメンバーの説明です。</p></div>
+</div>
+<div class="row">
+<div class="col">
+<div class="sourcecode lang-c" lang="en" id="section-4.2-5-en"><pre tabindex="0" role="region" aria-label="Source code">
+      int mode;               /* mode selector */
+</pre></div>
+        </div>
+<div class="col">
+<div class="sourcecode lang-c" id="section-4.2-5-ja"><pre tabindex="0" role="region" aria-label="ソースコード">
+      int mode;               /* モードセレクター */
+</pre></div>
+        </div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4.2-6-en">This is a bit-coded variable selecting one or more structure members, with one bit assigned each member. If a bit is set, the value of the associated member variable is copied to the corresponding kernel variable; if not, the member is ignored. The bits are assigned as given in the following fragment of the timex.h header file. Note that the precision and tolerance are determined by the kernel and cannot be changed by ntp_adjtime().</p></div>
+<div lang="ja" class="col"><p id="section-4.2-6-ja">これは、1つ以上の構造体メンバーを選択するビットコード化された変数で、各メンバーに1つのビットが割り当てられています。ビットがセットされている場合、関連付けられたメンバー変数の値が、対応するカーネル変数にコピーされます。セットされていない場合、そのメンバーは無視されます。ビットは、ヘッダーファイルtimex.hの次の断片に示すように割り当てられています。精度と許容誤差はカーネルによって決定され、ntp_adjtime()では変更できないことに注意してください。</p></div>
+</div>
+<div class="row">
+<div class="col">
+<div class="sourcecode lang-c" lang="en" id="section-4.2-7-en"><pre tabindex="0" role="region" aria-label="Source code">
+         /*
+          * Mode codes (timex.mode)
+          */
+         #define ADJ_OFFSET       0x0001    /* time offset */
+         #define ADJ_FREQUENCY    0x0002    /* frequency offset */
+         #define ADJ_MAXERROR     0x0004    /* maximum time error */
+         #define ADJ_ESTERROR     0x0008    /* estimated time error */
+         #define ADJ_STATUS       0x0010    /* clock status */
+         #define ADJ_TIMECONST    0x0020    /* pll time constant */
+</pre></div>
+        </div>
+<div class="col">
+<div class="sourcecode lang-c" id="section-4.2-7-ja"><pre tabindex="0" role="region" aria-label="ソースコード">
+         /*
+          * モードコード（timex.mode）
+          */
+         #define ADJ_OFFSET       0x0001    /* 時刻オフセット */
+         #define ADJ_FREQUENCY    0x0002    /* 周波数オフセット */
+         #define ADJ_MAXERROR     0x0004    /* 最大時刻誤差 */
+         #define ADJ_ESTERROR     0x0008    /* 推定時刻誤差 */
+         #define ADJ_STATUS       0x0010    /* クロックステータス */
+         #define ADJ_TIMECONST    0x0020    /* PLLの時定数 */
+</pre></div>
+        </div>
+</div>
+<div class="row">
+<div class="col">
+<div class="sourcecode lang-c" lang="en" id="section-4.2-8-en"><pre tabindex="0" role="region" aria-label="Source code">
+      long offset;            /* time offset (us) */
+</pre></div>
+        </div>
+<div class="col">
+<div class="sourcecode lang-c" id="section-4.2-8-ja"><pre tabindex="0" role="region" aria-label="ソースコード">
+      long offset;            /* 時刻オフセット（us） */
+</pre></div>
+        </div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4.2-9-en">If selected, this member replaces the value of the time_offset kernel variable in microseconds. The absolute value must be less than MAXPHASE microseconds defined in the timex.h header file. See the entry for this variable in <a href="#section-5-en">Section 5</a> for additional information.</p></div>
+<div lang="ja" class="col"><p id="section-4.2-9-ja">選択された場合、このメンバーは、カーネル変数time_offsetの値をマイクロ秒単位で置き換えます。絶対値は、ヘッダーファイルtimex.hで定義されているMAXPHASEマイクロ秒未満でなければなりません。追加の情報については、<a href="#section-5-ja">セクション5</a>のこの変数の項目を参照してください。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4.2-10-en">If within range and the PPS signal and/or external oscillator are configured and operating properly, the clock status is automatically set to TIME_OK.</p></div>
+<div lang="ja" class="col"><p id="section-4.2-10-ja">範囲内であり、PPS信号と外部発振器の両方またはいずれかが設定されて正しく動作している場合、クロックステータスは自動的にTIME_OKに設定されます。</p></div>
+</div>
+<div class="row">
+<div class="col">
+<div class="sourcecode lang-c" lang="en" id="section-4.2-11-en"><pre tabindex="0" role="region" aria-label="Source code">
+      long time_constant;     /* pll time constant */
+</pre></div>
+        </div>
+<div class="col">
+<div class="sourcecode lang-c" id="section-4.2-11-ja"><pre tabindex="0" role="region" aria-label="ソースコード">
+      long time_constant;     /* PLLの時定数 */
+</pre></div>
+        </div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4.2-12-en">If selected, this member replaces the value of the time_constant kernel variable. The value must be between zero and MAXTC defined in the timex.h header file. See the entry for this variable in <a href="#section-5-en">Section 5</a> for additional information.</p></div>
+<div lang="ja" class="col"><p id="section-4.2-12-ja">選択された場合、このメンバーは、カーネル変数time_constantの値を置き換えます。値は、0とヘッダーファイルtimex.hで定義されているMAXTCの間でなければなりません。追加の情報については、<a href="#section-5-ja">セクション5</a>のこの変数の項目を参照してください。</p></div>
+</div>
+<div class="row">
+<div class="col">
+<div class="sourcecode lang-c" lang="en" id="section-4.2-13-en"><pre tabindex="0" role="region" aria-label="Source code">
+      long frequency;         /* frequency offset (scaled ppm) */
+</pre></div>
+        </div>
+<div class="col">
+<div class="sourcecode lang-c" id="section-4.2-13-ja"><pre tabindex="0" role="region" aria-label="ソースコード">
+      long frequency;         /* 周波数オフセット（スケーリングされたppm） */
+</pre></div>
+        </div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4.2-14-en">If selected, this member replaces the value of the time_frequency kernel variable. The value is in ppm, with the integer part in the high order 16 bits and fraction in the low order 16 bits. The absolute value must be in the range less than MAXFREQ ppm defined in the timex.h header file. See the entry for this variable in <a href="#section-5-en">Section 5</a> for additional information.</p></div>
+<div lang="ja" class="col"><p id="section-4.2-14-ja">選択された場合、このメンバーは、カーネル変数time_frequencyの値を置き換えます。値の単位はppmで、整数部は上位16ビットに、小数部は下位16ビットにあります。絶対値は、ヘッダーファイルtimex.hで定義されているMAXFREQ ppm未満の範囲になければなりません。追加の情報については、<a href="#section-5-ja">セクション5</a>のこの変数の項目を参照してください。</p></div>
+</div>
+<div class="row">
+<div class="col">
+<div class="sourcecode lang-c" lang="en" id="section-4.2-15-en"><pre tabindex="0" role="region" aria-label="Source code">
+      long maxerror;          /* maximum error (us) */
+</pre></div>
+        </div>
+<div class="col">
+<div class="sourcecode lang-c" id="section-4.2-15-ja"><pre tabindex="0" role="region" aria-label="ソースコード">
+      long maxerror;          /* 最大誤差（us） */
+</pre></div>
+        </div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4.2-16-en">If selected, this member replaces the value of the time_maxerror kernel variable in microseconds. See the entry for this variable in <a href="#section-5-en">Section 5</a> for additional information.</p></div>
+<div lang="ja" class="col"><p id="section-4.2-16-ja">選択された場合、このメンバーは、カーネル変数time_maxerrorの値をマイクロ秒単位で置き換えます。追加の情報については、<a href="#section-5-ja">セクション5</a>のこの変数の項目を参照してください。</p></div>
+</div>
+<div class="row">
+<div class="col">
+<div class="sourcecode lang-c" lang="en" id="section-4.2-17-en"><pre tabindex="0" role="region" aria-label="Source code">
+      long esterror;          /* estimated error (us) */
+</pre></div>
+        </div>
+<div class="col">
+<div class="sourcecode lang-c" id="section-4.2-17-ja"><pre tabindex="0" role="region" aria-label="ソースコード">
+      long esterror;          /* 推定誤差（us） */
+</pre></div>
+        </div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4.2-18-en">If selected, this member replaces the value of the time_esterror kernel variable in microseconds. See the entry for this variable in <a href="#section-5-en">Section 5</a> for additional information.</p></div>
+<div lang="ja" class="col"><p id="section-4.2-18-ja">選択された場合、このメンバーは、カーネル変数time_esterrorの値をマイクロ秒単位で置き換えます。追加の情報については、<a href="#section-5-ja">セクション5</a>のこの変数の項目を参照してください。</p></div>
+</div>
+<div class="row">
+<div class="col">
+<div class="sourcecode lang-c" lang="en" id="section-4.2-19-en"><pre tabindex="0" role="region" aria-label="Source code">
+      int status;             /* clock command/status */
+</pre></div>
+        </div>
+<div class="col">
+<div class="sourcecode lang-c" id="section-4.2-19-ja"><pre tabindex="0" role="region" aria-label="ソースコード">
+      int status;             /* クロックのコマンド/ステータス */
+</pre></div>
+        </div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4.2-20-en">If selected, this member replaces the value of the time_status kernel variable. See the entry for this variable in <a href="#section-5-en">Section 5</a> for additional information.</p></div>
+<div lang="ja" class="col"><p id="section-4.2-20-ja">選択された場合、このメンバーは、カーネル変数time_statusの値を置き換えます。追加の情報については、<a href="#section-5-ja">セクション5</a>のこの変数の項目を参照してください。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4.2-21-en">In order to set this variable by ntp_adjtime(), either (a) the current clock status must be TIME_OK or (b) the member value is TIME_BAD; that is, the ntp_adjtime() call can always set the clock to the unsynchronized state or, if the clock is running correctly, can set it to any state. In any case, the ntp_adjtime() call always returns the current state in this member, so the caller can determine whether or not the request succeeded.</p></div>
+<div lang="ja" class="col"><p id="section-4.2-21-ja">ntp_adjtime()でこの変数を設定するには、(a) 現在のクロックステータスがTIME_OKであるか、または(b) メンバーの値がTIME_BADでなければなりません。つまり、ntp_adjtime()の呼び出しは、いつでもクロックを非同期状態に設定でき、クロックが正しく動作している場合は任意の状態に設定できます。いずれの場合も、ntp_adjtime()の呼び出しは常に現在の状態をこのメンバーで返すため、呼び出し側は要求が成功したかどうかを判断できます。</p></div>
+</div>
+<div class="row">
+<div class="col">
+<div class="sourcecode lang-c" lang="en" id="section-4.2-22-en"><pre tabindex="0" role="region" aria-label="Source code">
+      long time_constant;     /* pll time constant */
+</pre></div>
+        </div>
+<div class="col">
+<div class="sourcecode lang-c" id="section-4.2-22-ja"><pre tabindex="0" role="region" aria-label="ソースコード">
+      long time_constant;     /* PLLの時定数 */
+</pre></div>
+        </div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4.2-23-en">If selected, this member replaces the value of the time_constant kernel variable. The value must be between zero and MAXTC defined in the timex.h header file. See the entry for this variable in <a href="#section-5-en">Section 5</a> for additional information.</p></div>
+<div lang="ja" class="col"><p id="section-4.2-23-ja">選択された場合、このメンバーは、カーネル変数time_constantの値を置き換えます。値は、0とヘッダーファイルtimex.hで定義されているMAXTCの間でなければなりません。追加の情報については、<a href="#section-5-ja">セクション5</a>のこの変数の項目を参照してください。</p></div>
+</div>
+<div class="row">
+<div class="col">
+<div class="sourcecode lang-c" lang="en" id="section-4.2-24-en"><pre tabindex="0" role="region" aria-label="Source code">
+      long precision;         /* clock precision (us) (read only) */
+</pre></div>
+        </div>
+<div class="col">
+<div class="sourcecode lang-c" id="section-4.2-24-ja"><pre tabindex="0" role="region" aria-label="ソースコード">
+      long precision;         /* クロックの精度（us）（読み取り専用） */
+</pre></div>
+        </div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4.2-25-en">This member returns the time_precision kernel variable in microseconds. The variable can be written only by the kernel. See the entry for this variable in <a href="#section-5-en">Section 5</a> for additional information.</p></div>
+<div lang="ja" class="col"><p id="section-4.2-25-ja">このメンバーは、カーネル変数time_precisionをマイクロ秒単位で返します。この変数はカーネルだけが書き込めます。追加の情報については、<a href="#section-5-ja">セクション5</a>のこの変数の項目を参照してください。</p></div>
+</div>
+<div class="row">
+<div class="col">
+<div class="sourcecode lang-c" lang="en" id="section-4.2-26-en"><pre tabindex="0" role="region" aria-label="Source code">
+      long tolerance;         /* clock frequency tolerance (scaled ppm)
+                               */
+</pre></div>
+        </div>
+<div class="col">
+<div class="sourcecode lang-c" id="section-4.2-26-ja"><pre tabindex="0" role="region" aria-label="ソースコード">
+      long tolerance;         /* クロックの周波数の許容誤差（スケーリングされたppm）
+                               */
+</pre></div>
+        </div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4.2-27-en">This member returns the time_tolerance kernel variable in microseconds. The variable can be written only by the kernel. See the entry for this variable in <a href="#section-5-en">Section 5</a> for additional information.</p></div>
+<div lang="ja" class="col"><p id="section-4.2-27-ja">このメンバーは、カーネル変数time_toleranceをマイクロ秒単位で返します。この変数はカーネルだけが書き込めます。追加の情報については、<a href="#section-5-ja">セクション5</a>のこの変数の項目を参照してください。</p></div>
+</div>
+<div class="row">
+<div class="col">
+<div class="sourcecode lang-c" lang="en" id="section-4.2-28-en"><pre tabindex="0" role="region" aria-label="Source code">
+      long ybar;              /* frequency estimate (scaled ppm) */
+</pre></div>
+        </div>
+<div class="col">
+<div class="sourcecode lang-c" id="section-4.2-28-ja"><pre tabindex="0" role="region" aria-label="ソースコード">
+      long ybar;              /* 周波数の推定値（スケーリングされたppm） */
+</pre></div>
+        </div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4.2-29-en">This member returns the pps_ybar kernel variable in microseconds. The variable can be written only by the kernel. See the entry for this variable in <a href="#section-5-en">Section 5</a> for additional information.</p></div>
+<div lang="ja" class="col"><p id="section-4.2-29-ja">このメンバーは、カーネル変数pps_ybarをマイクロ秒単位で返します。この変数はカーネルだけが書き込めます。追加の情報については、<a href="#section-5-ja">セクション5</a>のこの変数の項目を参照してください。</p></div>
+</div>
+<div class="row">
+<div class="col">
+<div class="sourcecode lang-c" lang="en" id="section-4.2-30-en"><pre tabindex="0" role="region" aria-label="Source code">
+      long disp;              /* dispersion estimate (scaled ppm) */
+</pre></div>
+        </div>
+<div class="col">
+<div class="sourcecode lang-c" id="section-4.2-30-ja"><pre tabindex="0" role="region" aria-label="ソースコード">
+      long disp;              /* 分散の推定値（スケーリングされたppm） */
+</pre></div>
+        </div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4.2-31-en">This member returns the pps_disp kernel variable in microseconds. The variable can be written only by the kernel. See the entry for this variable in <a href="#section-5-en">Section 5</a> for additional information.</p></div>
+<div lang="ja" class="col"><p id="section-4.2-31-ja">このメンバーは、カーネル変数pps_dispをマイクロ秒単位で返します。この変数はカーネルだけが書き込めます。追加の情報については、<a href="#section-5-ja">セクション5</a>のこの変数の項目を参照してください。</p></div>
+</div>
+<div class="row">
+<div class="col">
+<div class="sourcecode lang-c" lang="en" id="section-4.2-32-en"><pre tabindex="0" role="region" aria-label="Source code">
+      int shift;              /* interval duration (s) (shift) */
+</pre></div>
+        </div>
+<div class="col">
+<div class="sourcecode lang-c" id="section-4.2-32-ja"><pre tabindex="0" role="region" aria-label="ソースコード">
+      int shift;              /* 間隔の持続時間（秒）（シフト） */
+</pre></div>
+        </div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4.2-33-en">This member returns the pps_shift kernel variable in microseconds. The variable can be written only by the kernel. See the entry for this variable in <a href="#section-5-en">Section 5</a> for additional information.</p></div>
+<div lang="ja" class="col"><p id="section-4.2-33-ja">このメンバーは、カーネル変数pps_shiftをマイクロ秒単位で返します。この変数はカーネルだけが書き込めます。追加の情報については、<a href="#section-5-ja">セクション5</a>のこの変数の項目を参照してください。</p></div>
+</div>
+<div class="row">
+<div class="col">
+<div class="sourcecode lang-c" lang="en" id="section-4.2-34-en"><pre tabindex="0" role="region" aria-label="Source code">
+      long calcnt;            /* calibration intervals */
+</pre></div>
+        </div>
+<div class="col">
+<div class="sourcecode lang-c" id="section-4.2-34-ja"><pre tabindex="0" role="region" aria-label="ソースコード">
+      long calcnt;            /* 較正間隔 */
+</pre></div>
+        </div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4.2-35-en">This member returns the pps_calcnt kernel variable in microseconds. The variable can be written only by the kernel. See the entry for this variable in <a href="#section-5-en">Section 5</a> for additional information.</p></div>
+<div lang="ja" class="col"><p id="section-4.2-35-ja">このメンバーは、カーネル変数pps_calcntをマイクロ秒単位で返します。この変数はカーネルだけが書き込めます。追加の情報については、<a href="#section-5-ja">セクション5</a>のこの変数の項目を参照してください。</p></div>
+</div>
+<div class="row">
+<div class="col">
+<div class="sourcecode lang-c" lang="en" id="section-4.2-36-en"><pre tabindex="0" role="region" aria-label="Source code">
+      long jitcnt;            /* jitter limit exceeded */
+</pre></div>
+        </div>
+<div class="col">
+<div class="sourcecode lang-c" id="section-4.2-36-ja"><pre tabindex="0" role="region" aria-label="ソースコード">
+      long jitcnt;            /* ジッター制限の超過 */
+</pre></div>
+        </div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4.2-37-en">This member returns the pps_jittcnt kernel variable in microseconds. The variable can be written only by the kernel. See the entry for this variable in <a href="#section-5-en">Section 5</a> for additional information.</p></div>
+<div lang="ja" class="col"><p id="section-4.2-37-ja">このメンバーは、カーネル変数pps_jittcntをマイクロ秒単位で返します。この変数はカーネルだけが書き込めます。追加の情報については、<a href="#section-5-ja">セクション5</a>のこの変数の項目を参照してください。</p></div>
+</div>
+<div class="row">
+<div class="col">
+<div class="sourcecode lang-c" lang="en" id="section-4.2-38-en"><pre tabindex="0" role="region" aria-label="Source code">
+      long discnt;            /* dispersion limit exceeded */
+</pre></div>
+        </div>
+<div class="col">
+<div class="sourcecode lang-c" id="section-4.2-38-ja"><pre tabindex="0" role="region" aria-label="ソースコード">
+      long discnt;            /* 分散制限の超過 */
+</pre></div>
+        </div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4.2-39-en">This member returns the pps_discnt kernel variable in microseconds. The variable can be written only by the kernel. See the entry for this variable in <a href="#section-5-en">Section 5</a> for additional information.</p></div>
+<div lang="ja" class="col"><p id="section-4.2-39-ja">このメンバーは、カーネル変数pps_discntをマイクロ秒単位で返します。この変数はカーネルだけが書き込めます。追加の情報については、<a href="#section-5-ja">セクション5</a>のこの変数の項目を参照してください。</p></div>
+</div></section><section><span id="section-4.3"></span><span id="command-status-codes-en"></span><span id="command-status-codes-ja"></span><div class="row">
+<div lang="en" class="col"><h3 id="name-command-status-codes-en" lang="en">
+<a id="section-4.3-en" href="#section-4.3-en" class="section-number selfRef">4.3.</a> <a href="#name-command-status-codes-en" class="section-name selfRef">Command/Status Codes</a>
+        </h3></div>
+<div lang="ja" class="col"><h3 id="name-command-status-codes-ja" lang="ja">
+<a id="section-4.3-ja" href="#section-4.3-ja" class="section-number selfRef">4.3.</a> <a href="#name-command-status-codes-ja" class="section-name selfRef">コマンド/ステータスコード</a>
+        </h3></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4.3-1-en">The kernel routines use the system clock status variable time_status, which records whether the clock is synchronized, waiting for a leap second, etc. The value of this variable is returned as the result code by both the ntp_gettime() and ntp_adjtime() system calls. In addition, it can be explicitly read and written using the ntp_adjtime() system call, but can be written only in superuser mode. Values presently defined in the timex.h header file are as follows:</p></div>
+<div lang="ja" class="col"><p id="section-4.3-1-ja">カーネルルーチンは、クロックが同期しているか、うるう秒を待っているかなどを記録する、システムクロックのステータス変数time_statusを使います。この変数の値は、ntp_gettime()とntp_adjtime()の両方のシステムコールによって、結果コードとして返されます。さらに、ntp_adjtime()システムコールを使って明示的に読み書きできますが、書き込めるのはスーパーユーザーモードの場合だけです。ヘッダーファイルtimex.hで現在定義されている値は次のとおりです。</p></div>
+</div>
+<div class="row">
+<div class="col">
+<div class="sourcecode lang-c" lang="en" id="section-4.3-2-en"><pre tabindex="0" role="region" aria-label="Source code">
+      /*
+       * Clock command/status codes (timex.status)
+       */
+      #define TIME_OK    0    /* clock synchronized */
+      #define TIME_INS   1    /* insert leap second */
+      #define TIME_DEL   2    /* delete leap second */
+      #define TIME_OOP   3    /* leap second in progress */
+      #define TIME_BAD   4    /* kernel clock not synchronized */
+      #define TIME_ERR   5    /* external oscillator not
+                                 synchronized */
+</pre></div>
+        </div>
+<div class="col">
+<div class="sourcecode lang-c" id="section-4.3-2-ja"><pre tabindex="0" role="region" aria-label="ソースコード">
+      /*
+       * クロックのコマンド/ステータスコード（timex.status）
+       */
+      #define TIME_OK    0    /* クロックは同期している */
+      #define TIME_INS   1    /* うるう秒を挿入 */
+      #define TIME_DEL   2    /* うるう秒を削除 */
+      #define TIME_OOP   3    /* うるう秒が進行中 */
+      #define TIME_BAD   4    /* カーネルクロックは同期していない */
+      #define TIME_ERR   5    /* 外部発振器は
+                                 同期していない */
+</pre></div>
+        </div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4.3-3-en">A detailed description of these codes as used by the leap-second state machine is given later in this memorandum. In case of a negative result code, the kernel has intercepted an invalid address or (in case of the ntp_adjtime() system call), a superuser violation.</p></div>
+<div lang="ja" class="col"><p id="section-4.3-3-ja">うるう秒の状態機械で使われるこれらのコードの詳細な説明は、このメモの後半で示します。負の結果コードの場合、カーネルは、無効なアドレス、または（ntp_adjtime()システムコールの場合は）スーパーユーザー違反を捕捉しています。</p></div>
+</div></section></section><section><span id="section-5"></span><span id="kernel-variables-en"></span><span id="kernel-variables-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-kernel-variables-en" lang="en">
+<a id="section-5-en" href="#section-5-en" class="section-number selfRef">5.</a> <a href="#name-kernel-variables-en" class="section-name selfRef">Kernel Variables</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-kernel-variables-ja" lang="ja">
+<a id="section-5-ja" href="#section-5-ja" class="section-number selfRef">5.</a> <a href="#name-kernel-variables-ja" class="section-name selfRef">カーネル変数</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5-1-en">This section contains a list of kernel variables and a detailed description of their function, initial value, scaling and limits.</p></div>
+<div lang="ja" class="col"><p id="section-5-1-ja">このセクションには、カーネル変数の一覧と、その機能、初期値、スケーリング、および制限の詳細な説明が含まれています。</p></div>
+</div>
+<section><span id="section-5.1"></span><span id="interface-variables-en"></span><span id="interface-variables-ja"></span><div class="row">
+<div lang="en" class="col"><h3 id="name-interface-variables-en" lang="en">
+<a id="section-5.1-en" href="#section-5.1-en" class="section-number selfRef">5.1.</a> <a href="#name-interface-variables-en" class="section-name selfRef">Interface Variables</a>
+        </h3></div>
+<div lang="ja" class="col"><h3 id="name-interface-variables-ja" lang="ja">
+<a id="section-5.1-ja" href="#section-5.1-ja" class="section-number selfRef">5.1.</a> <a href="#name-interface-variables-ja" class="section-name selfRef">インターフェイス変数</a>
+        </h3></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.1-1-en">The following variables are read and set by the ntp_adjtime() system call. Additional automatic variables are used as temporaries as described in the code fragments.</p></div>
+<div lang="ja" class="col"><p id="section-5.1-1-ja">次の変数は、ntp_adjtime()システムコールによって読み取られ、設定されます。コード断片で説明されているように、追加の自動変数が一時変数として使われます。</p></div>
+</div>
+<div class="row">
+<div class="col">
+<div class="sourcecode lang-c" lang="en" id="section-5.1-2-en"><pre tabindex="0" role="region" aria-label="Source code">
+      int time_status = TIME_BAD;
+</pre></div>
+        </div>
+<div class="col">
+<div class="sourcecode lang-c" lang="en" id="section-5.1-2-ja"><pre tabindex="0" role="region" aria-label="ソースコード">
+      int time_status = TIME_BAD;
+</pre></div>
+        </div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.1-3-en">This variable controls the state machine used to insert or delete leap seconds and show the status of the timekeeping system, PPS signal and external oscillator, if configured.</p></div>
+<div lang="ja" class="col"><p id="section-5.1-3-ja">この変数は、うるう秒を挿入または削除し、時刻管理システム、PPS信号、および（設定されている場合は）外部発振器のステータスを示すために使われる状態機械を制御します。</p></div>
+</div>
+<div class="row">
+<div class="col">
+<div class="sourcecode lang-c" lang="en" id="section-5.1-4-en"><pre tabindex="0" role="region" aria-label="Source code">
+      long time_offset = 0;
+</pre></div>
+        </div>
+<div class="col">
+<div class="sourcecode lang-c" lang="en" id="section-5.1-4-ja"><pre tabindex="0" role="region" aria-label="ソースコード">
+      long time_offset = 0;
+</pre></div>
+        </div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.1-5-en">This variable is used by the PLL to adjust the system time in small increments. It is scaled by (1 &lt;&lt; SHIFT_UPDATE) (12) in microseconds. The maximum value that can be represented is about +-512 ms and the minimum value or precision is a few parts in 10^10 s.</p></div>
+<div lang="ja" class="col"><p id="section-5.1-5-ja">この変数は、PLLがシステム時刻を小さな増分で調整するために使います。マイクロ秒単位で(1 &lt;&lt; SHIFT_UPDATE)（12）によってスケーリングされます。表現できる最大値は約+-512ミリ秒で、最小値、すなわち精度は10^10分の数秒です。</p></div>
+</div>
+<div class="row">
+<div class="col">
+<div class="sourcecode lang-c" lang="en" id="section-5.1-6-en"><pre tabindex="0" role="region" aria-label="Source code">
+      long time_constant = 0;      /* pll time constant */
+</pre></div>
+        </div>
+<div class="col">
+<div class="sourcecode lang-c" id="section-5.1-6-ja"><pre tabindex="0" role="region" aria-label="ソースコード">
+      long time_constant = 0;      /* PLLの時定数 */
+</pre></div>
+        </div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.1-7-en">This variable determines the bandwidth or "stiffness" of the PLL. The value is used as a shift between zero and MAXTC (6), with the effective PLL time constant equal to a multiple of (1 &lt;&lt; time_constant) in seconds. For room-temperature quartz oscillator the recommended default value is 2, which corresponds to a PLL time constant of about 900 s and a maximum update interval of about 64 s. The maximum update interval scales directly with the time constant, so that at the maximum time constant of 6, the update interval can be as large as 1024 s.</p></div>
+<div lang="ja" class="col"><p id="section-5.1-7-ja">この変数は、PLLの帯域幅、すなわち「硬さ（stiffness）」を決定します。この値は0からMAXTC（6）までのシフトとして使われ、実効的なPLLの時定数は、秒単位で(1 &lt;&lt; time_constant)の倍数に等しくなります。室温水晶発振器の場合、推奨されるデフォルト値は2で、これは約900秒のPLLの時定数と、約64秒の最大更新間隔に対応します。最大更新間隔は時定数に正比例するため、最大の時定数6では、更新間隔は1024秒まで大きくできます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.1-8-en">Values of time_constant between zero and 2 can be used if quick convergence is necessary; values between 2 and 6 can be used to reduce network load, but at a modest cost in accuracy. Values above 6 are appropriate only if an external oscillator is present.</p></div>
+<div lang="ja" class="col"><p id="section-5.1-8-ja">素早い収束が必要な場合は、0と2の間のtime_constantの値を使用できます。ネットワークの負荷を減らすために2と6の間の値を使用できますが、正確さがある程度犠牲になります。6を超える値は、外部発振器が存在する場合にのみ適切です。</p></div>
+</div>
+<div class="row">
+<div class="col">
+<div class="sourcecode lang-c" lang="en" id="section-5.1-9-en"><pre tabindex="0" role="region" aria-label="Source code">
+      long time_tolerance = MAXFREQ; /* frequency tolerance (ppm) */
+</pre></div>
+        </div>
+<div class="col">
+<div class="sourcecode lang-c" id="section-5.1-9-ja"><pre tabindex="0" role="region" aria-label="ソースコード">
+      long time_tolerance = MAXFREQ; /* 周波数の許容誤差（ppm） */
+</pre></div>
+        </div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.1-10-en">This variable represents the maximum frequency error or tolerance in ppm of the particular CPU clock oscillator and is a property of the architecture; however, in principle it could change as result of the presence of external discipline signals, for instance. It is expressed as a positive number greater than zero in parts-per-million (ppm).</p></div>
+<div lang="ja" class="col"><p id="section-5.1-10-ja">この変数は、特定のCPUクロック発振器の最大周波数誤差、すなわち許容誤差をppm単位で表すもので、アーキテクチャーの特性です。ただし、原理的には、たとえば外部の規律信号の存在の結果として変化する可能性があります。これは、0より大きい正の数として、百万分率（ppm）で表されます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.1-11-en">The recommended value of MAXFREQ is 200 ppm is appropriate for room-temperature quartz oscillators used in typical workstations. However, it can change due to the operating condition of the PPS signal and/or external oscillator. With either the PPS signal or external oscillator, the recommended value for MAXFREQ is 100 ppm.</p></div>
+<div lang="ja" class="col"><p id="section-5.1-11-ja">MAXFREQの推奨値200ppmは、典型的なワークステーションで使われる室温水晶発振器に適切です。ただし、PPS信号と外部発振器の両方またはいずれかの動作状態によって変化する可能性があります。PPS信号または外部発振器のいずれかがある場合、MAXFREQの推奨値は100ppmです。</p></div>
+</div>
+<div class="row">
+<div class="col">
+<div class="sourcecode lang-c" lang="en" id="section-5.1-12-en"><pre tabindex="0" role="region" aria-label="Source code">
+      long time_precision = 1000000 / HZ; /* clock precision (us) */
+</pre></div>
+        </div>
+<div class="col">
+<div class="sourcecode lang-c" id="section-5.1-12-ja"><pre tabindex="0" role="region" aria-label="ソースコード">
+      long time_precision = 1000000 / HZ; /* クロックの精度（us） */
+</pre></div>
+        </div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.1-13-en">This variable represents the maximum error in reading the system clock in microseconds. It is usually based on the number of microseconds between timer interrupts, 10000 us for the SunOS kernel, 3906 us for the Ultrix kernel, 976 us for the OSF/1 kernel. However, in cases where the time can be interpolated between timer interrupts with microsecond resolution, such as in the unmodified SunOS kernel and modified Ultrix and OSF/1 kernels, the precision is specified as 1 us. In cases where a PPS signal or external oscillator is available, the precision can depend on the operating condition of the signal or oscillator. This variable is determined by the kernel for use by the synchronization daemon, but is otherwise not used by the kernel.</p></div>
+<div lang="ja" class="col"><p id="section-5.1-13-ja">この変数は、システムクロックを読み取るときの最大誤差をマイクロ秒単位で表します。これは通常、タイマー割り込みの間のマイクロ秒数に基づいており、SunOSカーネルでは10000マイクロ秒、Ultrixカーネルでは3906マイクロ秒、OSF/1カーネルでは976マイクロ秒です。ただし、変更されていないSunOSカーネルや、変更されたUltrixとOSF/1のカーネルのように、タイマー割り込みの間の時刻をマイクロ秒の分解能で補間できる場合、精度は1マイクロ秒と指定されます。PPS信号または外部発振器が利用できる場合、精度は、その信号または発振器の動作状態に依存することがあります。この変数は、同期デーモンが使うためにカーネルによって決定されますが、それ以外にカーネルが使うことはありません。</p></div>
+</div>
+<div class="row">
+<div class="col">
+<div class="sourcecode lang-c" lang="en" id="section-5.1-14-en"><pre tabindex="0" role="region" aria-label="Source code">
+      long time_maxerror = MAXPHASE; /* maximum error */
+</pre></div>
+        </div>
+<div class="col">
+<div class="sourcecode lang-c" id="section-5.1-14-ja"><pre tabindex="0" role="region" aria-label="ソースコード">
+      long time_maxerror = MAXPHASE; /* 最大誤差 */
+</pre></div>
+        </div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.1-15-en">This variable establishes the maximum error of the indicated time relative to the primary synchronization source in microseconds. For NTP, the value is initialized by a ntp_adjtime() call to the synchronization distance, which is equal to the root dispersion plus one-half the root delay. It is increased by a small amount (time_tolerance) each second to reflect the clock frequency tolerance. This variable is computed by the synchronization daemon and the kernel, but is otherwise not used by the kernel.</p></div>
+<div lang="ja" class="col"><p id="section-5.1-15-ja">この変数は、プライマリーの同期ソースに対する、示された時刻の最大誤差をマイクロ秒単位で定めます。NTPの場合、この値はntp_adjtime()の呼び出しによって同期距離に初期化されます。同期距離は、ルート分散にルート遅延の2分の1を加えたものに等しくなります。クロックの周波数の許容誤差を反映するために、毎秒わずかな量（time_tolerance）だけ増やされます。この変数は、同期デーモンとカーネルによって計算されますが、それ以外にカーネルが使うことはありません。</p></div>
+</div>
+<div class="row">
+<div class="col">
+<div class="sourcecode lang-c" lang="en" id="section-5.1-16-en"><pre tabindex="0" role="region" aria-label="Source code">
+      long time_esterror = MAXPHASE; /* estimated error */
+</pre></div>
+        </div>
+<div class="col">
+<div class="sourcecode lang-c" id="section-5.1-16-ja"><pre tabindex="0" role="region" aria-label="ソースコード">
+      long time_esterror = MAXPHASE; /* 推定誤差 */
+</pre></div>
+        </div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.1-17-en">This variable establishes the expected error of the indicated time relative to the primary synchronization source in microseconds. For NTP, the value is determined as the root dispersion, which represents the best estimate of the actual error of the system clock based on its past behavior, together with observations of multiple clocks within the peer group. This variable is computed by the synchronization daemon and returned in system calls, but is otherwise not used by the kernel.</p></div>
+<div lang="ja" class="col"><p id="section-5.1-17-ja">この変数は、プライマリーの同期ソースに対する、示された時刻の予想される誤差をマイクロ秒単位で定めます。NTPの場合、この値はルート分散として決定されます。これは、システムクロックの過去の振る舞いと、ピアグループ内の複数のクロックの観測に基づく、システムクロックの実際の誤差の最良の推定値を表します。この変数は、同期デーモンによって計算され、システムコールで返されますが、それ以外にカーネルが使うことはありません。</p></div>
+</div></section><section><span id="section-5.2"></span><span id="phase-lock-loop-variables-en"></span><span id="phase-lock-loop-variables-ja"></span><div class="row">
+<div lang="en" class="col"><h3 id="name-phase-lock-loop-variables-en" lang="en">
+<a id="section-5.2-en" href="#section-5.2-en" class="section-number selfRef">5.2.</a> <a href="#name-phase-lock-loop-variables-en" class="section-name selfRef">Phase-Lock Loop Variables</a>
+        </h3></div>
+<div lang="ja" class="col"><h3 id="name-phase-lock-loop-variables-ja" lang="ja">
+<a id="section-5.2-ja" href="#section-5.2-ja" class="section-number selfRef">5.2.</a> <a href="#name-phase-lock-loop-variables-ja" class="section-name selfRef">位相ロックループの変数</a>
+        </h3></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.2-1-en">The following variables establish the state of the PLL and the residual time and frequency offset of the system clock. Additional automatic variables are used as temporaries as described in the code fragments.</p></div>
+<div lang="ja" class="col"><p id="section-5.2-1-ja">次の変数は、PLLの状態と、システムクロックの残留時刻オフセットおよび残留周波数オフセットを定めます。コード断片で説明されているように、追加の自動変数が一時変数として使われます。</p></div>
+</div>
+<div class="row">
+<div class="col">
+<div class="sourcecode lang-c" lang="en" id="section-5.2-2-en"><pre tabindex="0" role="region" aria-label="Source code">
+      long time_phase = 0;         /* phase offset (scaled us) */
+</pre></div>
+        </div>
+<div class="col">
+<div class="sourcecode lang-c" id="section-5.2-2-ja"><pre tabindex="0" role="region" aria-label="ソースコード">
+      long time_phase = 0;         /* 位相オフセット（スケーリングされたus） */
+</pre></div>
+        </div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.2-3-en">The time_phase variable represents the phase of the kernel time variable at each tick of the clock. This variable is scaled by (1 &lt;&lt; SHIFT_SCALE) (23) in microseconds, giving a maximum adjustment of about +-256 us/tick and a resolution less than one part in 10^12.</p></div>
+<div lang="ja" class="col"><p id="section-5.2-3-ja">time_phase変数は、クロックの各ティックにおけるカーネルの時刻変数の位相を表します。この変数は、マイクロ秒単位で(1 &lt;&lt; SHIFT_SCALE)（23）によってスケーリングされ、最大調整量は約+-256マイクロ秒/ティック、分解能は10^12分の1未満になります。</p></div>
+</div>
+<div class="row">
+<div class="col">
+<div class="sourcecode lang-c" lang="en" id="section-5.2-4-en"><pre tabindex="0" role="region" aria-label="Source code">
+      long time_offset = 0;        /* time offset (scaled us) */
+</pre></div>
+        </div>
+<div class="col">
+<div class="sourcecode lang-c" id="section-5.2-4-ja"><pre tabindex="0" role="region" aria-label="ソースコード">
+      long time_offset = 0;        /* 時刻オフセット（スケーリングされたus） */
+</pre></div>
+        </div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.2-5-en">The time_offset variable represents the time offset of the CPU clock oscillator. It is recalculated as each update to the system clock is received via the hardupdate() routine and at each second in the seconds_overflow routine. This variable is scaled by (1 &lt;&lt; SHIFT_UPDATE) (12) in microseconds, giving a maximum adjustment of about +-512 ms and a resolution of a few parts in 10^10 s.</p></div>
+<div lang="ja" class="col"><p id="section-5.2-5-ja">time_offset変数は、CPUクロック発振器の時刻オフセットを表します。hardupdate()ルーチンを介してシステムクロックの更新を受信するたび、およびseconds_overflowルーチンで毎秒、再計算されます。この変数は、マイクロ秒単位で(1 &lt;&lt; SHIFT_UPDATE)（12）によってスケーリングされ、最大調整量は約+-512ミリ秒、分解能は10^10分の数秒になります。</p></div>
+</div>
+<div class="row">
+<div class="col">
+<div class="sourcecode lang-c" lang="en" id="section-5.2-6-en"><pre tabindex="0" role="region" aria-label="Source code">
+      long time_freq = 0;          /* frequency offset (scaled ppm) */
+</pre></div>
+        </div>
+<div class="col">
+<div class="sourcecode lang-c" id="section-5.2-6-ja"><pre tabindex="0" role="region" aria-label="ソースコード">
+      long time_freq = 0;          /* 周波数オフセット（スケーリングされたppm） */
+</pre></div>
+        </div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.2-7-en">The time_freq variable represents the frequency offset of the CPU clock oscillator. It is recalculated as each update to the system clock is received via the hardupdate() routine. It can also be set via ntp_adjtime() from a value stored in a file when the synchronization daemon is first started. It can be retrieved via ntp_adjtime() and written to the file about once per hour by the daemon. The time_freq variable is scaled by (1 &lt;&lt; SHIFT_KF) (16) ppm, giving it a maximum value well in excess of the limit of +-256 ppm imposed by other constraints. The precision of this representation (frequency resolution) is parts in 10^11, which is adequate for all but the best external oscillators.</p></div>
+<div lang="ja" class="col"><p id="section-5.2-7-ja">time_freq変数は、CPUクロック発振器の周波数オフセットを表します。hardupdate()ルーチンを介してシステムクロックの更新を受信するたびに再計算されます。同期デーモンが最初に開始されるときに、ファイルに保存されている値からntp_adjtime()を介して設定することもできます。デーモンは、約1時間に1回、ntp_adjtime()を介してこれを取得し、ファイルに書き込むことができます。time_freq変数は(1 &lt;&lt; SHIFT_KF)（16）ppmでスケーリングされ、その最大値は、ほかの制約によって課される+-256ppmの制限を十分に超えています。この表現の精度（周波数分解能）は10^11分の数であり、最も優れた外部発振器を除くすべてのものに十分です。</p></div>
+</div>
+<div class="row">
+<div class="col">
+<div class="sourcecode lang-c" lang="en" id="section-5.2-8-en"><pre tabindex="0" role="region" aria-label="Source code">
+      time_adj = 0;                /* tick adjust (scaled 1 / HZ) */
+</pre></div>
+        </div>
+<div class="col">
+<div class="sourcecode lang-c" id="section-5.2-8-ja"><pre tabindex="0" role="region" aria-label="ソースコード">
+      time_adj = 0;                /* ティックの調整（スケーリングされた1 / HZ） */
+</pre></div>
+        </div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.2-9-en">The time_adj variable is the adjustment added to the value of tick at each timer interrupt. It is computed once each second from the time_offset, time_freq and, if the PPS signal is present, the ps_ybar variable once each second.</p></div>
+<div lang="ja" class="col"><p id="section-5.2-9-ja">time_adj変数は、タイマー割り込みごとにtickの値に加算される調整量です。1秒に1回、time_offset、time_freq、および、PPS信号が存在する場合はps_ybar変数から、1秒に1回計算されます。</p></div>
+</div>
+<div class="row">
+<div class="col">
+<div class="sourcecode lang-c" lang="en" id="section-5.2-10-en"><pre tabindex="0" role="region" aria-label="Source code">
+      long time_reftime = 0;       /* time at last adjustment (s) */
+</pre></div>
+        </div>
+<div class="col">
+<div class="sourcecode lang-c" id="section-5.2-10-ja"><pre tabindex="0" role="region" aria-label="ソースコード">
+      long time_reftime = 0;       /* 最後の調整の時刻（秒） */
+</pre></div>
+        </div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.2-11-en">This variable is the seconds portion of the system time on the last update received by the hardupdate() routine. It is used to compute the time_freq variable as the time since the last update increases.</p></div>
+<div lang="ja" class="col"><p id="section-5.2-11-ja">この変数は、hardupdate()ルーチンが受信した最後の更新におけるシステム時刻の秒の部分です。最後の更新からの時間が増加するにつれて、time_freq変数を計算するために使われます。</p></div>
+</div>
+<div class="row">
+<div class="col">
+<div class="sourcecode lang-c" lang="en" id="section-5.2-12-en"><pre tabindex="0" role="region" aria-label="Source code">
+      int fixtick = 1000000 % HZ;  /* amortization factor */
+</pre></div>
+        </div>
+<div class="col">
+<div class="sourcecode lang-c" id="section-5.2-12-ja"><pre tabindex="0" role="region" aria-label="ソースコード">
+      int fixtick = 1000000 % HZ;  /* 配分係数 */
+</pre></div>
+        </div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.2-13-en">In the Ultrix and OSF/1 kernels, the interval between timer interrupts does not evenly divide the number of microseconds in the second. In order that the clock runs at a precise rate, it is necessary to introduce an amortization factor into the local timescale. In the original Unix code, the value of fixtick is amortized once each second, introducing an additional source of jitter; in the new model the value is amortized at each tick of the system clock, reducing the jitter by the reciprocal of the clock oscillator frequency. This is not a new kernel variable, but a new use of an existing kernel variable.</p></div>
+<div lang="ja" class="col"><p id="section-5.2-13-ja">UltrixとOSF/1のカーネルでは、タイマー割り込みの間隔は、1秒のマイクロ秒数を割り切れません。クロックが精密なレートで進むようにするには、ローカルのタイムスケールに配分係数を導入する必要があります。元のUnixのコードでは、fixtickの値は1秒に1回配分され、これがジッターの追加の原因になります。新しいモデルでは、この値はシステムクロックの各ティックで配分され、クロック発振器の周波数の逆数の割合でジッターが減少します。これは新しいカーネル変数ではなく、既存のカーネル変数の新しい使い方です。</p></div>
+</div></section><section><span id="section-5.3"></span><span id="pulse-per-second-pps-frequency-lock-loop-variables-en"></span><span id="pulse-per-second-pps-frequency-lock-loop-variables-ja"></span><div class="row">
+<div lang="en" class="col"><h3 id="name-pulse-per-second-pps-frequency-lock-loop-variables-en" lang="en">
+<a id="section-5.3-en" href="#section-5.3-en" class="section-number selfRef">5.3.</a> <a href="#name-pulse-per-second-pps-frequency-lock-loop-variables-en" class="section-name selfRef">Pulse-per-second (PPS) Frequency-Lock Loop Variables</a>
+        </h3></div>
+<div lang="ja" class="col"><h3 id="name-pulse-per-second-pps-frequency-lock-loop-variables-ja" lang="ja">
+<a id="section-5.3-ja" href="#section-5.3-ja" class="section-number selfRef">5.3.</a> <a href="#name-pulse-per-second-pps-frequency-lock-loop-variables-ja" class="section-name selfRef">1秒パルス（PPS）周波数ロックループの変数</a>
+        </h3></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.3-1-en">The following variables are used only if a pulse-per-second (PPS) signal is available and connected via a modem-control lead, such as produced by the optional ppsclock feature incorporated in the serial port driver. They establish the design parameters of the PPS frequency-lock loop used to discipline the CPU clock oscillator to an external PPS signal. Additional automatic variables are used as temporaries as described in the code fragments.</p></div>
+<div lang="ja" class="col"><p id="section-5.3-1-ja">次の変数は、1秒パルス（PPS）信号が利用でき、シリアルポートドライバーに組み込まれた任意選択のppsclock機能が生成するもののように、モデム制御線を介して接続されている場合にのみ使われます。これらの変数は、CPUクロック発振器を外部のPPS信号に合わせて規律するために使われる、PPS周波数ロックループの設計パラメーターを定めます。コード断片で説明されているように、追加の自動変数が一時変数として使われます。</p></div>
+</div>
+<div class="row">
+<div class="col">
+<div class="sourcecode lang-c" lang="en" id="section-5.3-2-en"><pre tabindex="0" role="region" aria-label="Source code">
+      long pps_usec;          /* microseconds at last pps */
+</pre></div>
+        </div>
+<div class="col">
+<div class="sourcecode lang-c" id="section-5.3-2-ja"><pre tabindex="0" role="region" aria-label="ソースコード">
+      long pps_usec;          /* 最後のPPSでのマイクロ秒 */
+</pre></div>
+        </div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.3-3-en">The pps_usec variable is latched from a high resolution counter or external oscillator at each PPS interrupt. In determining this value, only the hardware counter contents are used, not the contents plus the kernel time variable, as returned by the microtime() routine.</p></div>
+<div lang="ja" class="col"><p id="section-5.3-3-ja">pps_usec変数は、PPS割り込みごとに、高分解能カウンターまたは外部発振器からラッチされます。この値を決定する際には、microtime()ルーチンが返すような、ハードウェアカウンターの内容にカーネルの時刻変数を加えたものではなく、ハードウェアカウンターの内容だけが使われます。</p></div>
+</div>
+<div class="row">
+<div class="col">
+<div class="sourcecode lang-c" lang="en" id="section-5.3-4-en"><pre tabindex="0" role="region" aria-label="Source code">
+      long pps_ybar = 0;      /* pps frequency offset estimate */
+</pre></div>
+        </div>
+<div class="col">
+<div class="sourcecode lang-c" id="section-5.3-4-ja"><pre tabindex="0" role="region" aria-label="ソースコード">
+      long pps_ybar = 0;      /* PPS周波数オフセットの推定値 */
+</pre></div>
+        </div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.3-5-en">The pps_ybar variable is the average CPU clock oscillator frequency offset relative to the PPS disciplining signal. It is scaled in the same units as the time_freq variable.</p></div>
+<div lang="ja" class="col"><p id="section-5.3-5-ja">pps_ybar変数は、PPS規律信号に対する、CPUクロック発振器の平均周波数オフセットです。time_freq変数と同じ単位でスケーリングされます。</p></div>
+</div>
+<div class="row">
+<div class="col">
+<div class="sourcecode lang-c" lang="en" id="section-5.3-6-en"><pre tabindex="0" role="region" aria-label="Source code">
+      pps_disp = MAXFREQ;     /* dispersion estimate (scaled ppm) */
+</pre></div>
+        </div>
+<div class="col">
+<div class="sourcecode lang-c" id="section-5.3-6-ja"><pre tabindex="0" role="region" aria-label="ソースコード">
+      pps_disp = MAXFREQ;     /* 分散の推定値（スケーリングされたppm） */
+</pre></div>
+        </div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.3-7-en">The pps_disp variable represents the average sample dispersion measured over the last three samples. It is scaled in the same units as the time_freq variable.</p></div>
+<div lang="ja" class="col"><p id="section-5.3-7-ja">pps_disp変数は、最後の3つのサンプルにわたって測定された平均サンプル分散を表します。time_freq変数と同じ単位でスケーリングされます。</p></div>
+</div>
+<div class="row">
+<div class="col">
+<div class="sourcecode lang-c" lang="en" id="section-5.3-8-en"><pre tabindex="0" role="region" aria-label="Source code">
+      pps_dispmax = MAXFREQ / 2; /* dispersion threshold */
+</pre></div>
+        </div>
+<div class="col">
+<div class="sourcecode lang-c" id="section-5.3-8-ja"><pre tabindex="0" role="region" aria-label="ソースコード">
+      pps_dispmax = MAXFREQ / 2; /* 分散のしきい値 */
+</pre></div>
+        </div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.3-9-en">The pps_dispmax variable is used as a dispersion threshold. If pps_disp is less than this threshold, the median sample is used to update the pps_ybar estimate; if not, the sample is discarded.</p></div>
+<div lang="ja" class="col"><p id="section-5.3-9-ja">pps_dispmax変数は、分散のしきい値として使われます。pps_dispがこのしきい値未満の場合、メディアンサンプルがpps_ybarの推定値を更新するために使われます。そうでない場合、サンプルは破棄されます。</p></div>
+</div>
+<div class="row">
+<div class="col">
+<div class="sourcecode lang-c" lang="en" id="section-5.3-10-en"><pre tabindex="0" role="region" aria-label="Source code">
+      pps_dispinc = MAXFREQ &gt;&gt; (PPS_SHIFT + 4); /* pps dispersion
+      increment/sec */
+</pre></div>
+        </div>
+<div class="col">
+<div class="sourcecode lang-c" id="section-5.3-10-ja"><pre tabindex="0" role="region" aria-label="ソースコード">
+      pps_dispinc = MAXFREQ &gt;&gt; (PPS_SHIFT + 4); /* PPSの分散の
+      増分/秒 */
+</pre></div>
+        </div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.3-11-en">The pps_dispinc variable is the increment to add to pps_disp once each second. It is computed such that, if no PPS samples have arrived for several calibration intervals, the value of pps_disp will exceed the pps_dispmax threshold and raise an alarm.</p></div>
+<div lang="ja" class="col"><p id="section-5.3-11-ja">pps_dispinc変数は、1秒に1回pps_dispに加算する増分です。これは、数回の較正間隔にわたってPPSサンプルが到着しなかった場合に、pps_dispの値がしきい値pps_dispmaxを超えて警報を発するように計算されます。</p></div>
+</div>
+<div class="row">
+<div class="col">
+<div class="sourcecode lang-c" lang="en" id="section-5.3-12-en"><pre tabindex="0" role="region" aria-label="Source code">
+      int pps_mf[] = {0, 0, 0};    /* pps median filter */
+</pre></div>
+        </div>
+<div class="col">
+<div class="sourcecode lang-c" id="section-5.3-12-ja"><pre tabindex="0" role="region" aria-label="ソースコード">
+      int pps_mf[] = {0, 0, 0};    /* PPSのメディアンフィルター */
+</pre></div>
+        </div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.3-13-en">The pps-mf[] array is used as a median filter to detect and discard jitter in the PPS signal.</p></div>
+<div lang="ja" class="col"><p id="section-5.3-13-ja">pps-mf[]配列は、PPS信号のジッターを検出して破棄するためのメディアンフィルターとして使われます。</p></div>
+</div>
+<div class="row">
+<div class="col">
+<div class="sourcecode lang-c" lang="en" id="section-5.3-14-en"><pre tabindex="0" role="region" aria-label="Source code">
+      int pps_count = 0;           /* pps calibrate interval counter */
+</pre></div>
+        </div>
+<div class="col">
+<div class="sourcecode lang-c" id="section-5.3-14-ja"><pre tabindex="0" role="region" aria-label="ソースコード">
+      int pps_count = 0;           /* PPSの較正間隔カウンター */
+</pre></div>
+        </div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.3-15-en">The pps_count variable measures the length of the calibration interval used to calculate the frequency. It normally counts from zero to the value 1 &lt;&lt; pps_shift.</p></div>
+<div lang="ja" class="col"><p id="section-5.3-15-ja">pps_count変数は、周波数を計算するために使われる較正間隔の長さを測定します。通常は、0から1 &lt;&lt; pps_shiftの値まで数えます。</p></div>
+</div>
+<div class="row">
+<div class="col">
+<div class="sourcecode lang-c" lang="en" id="section-5.3-16-en"><pre tabindex="0" role="region" aria-label="Source code">
+      pps_shift = PPS_SHIFT;       /* interval duration (s) (shift) */
+</pre></div>
+        </div>
+<div class="col">
+<div class="sourcecode lang-c" id="section-5.3-16-ja"><pre tabindex="0" role="region" aria-label="ソースコード">
+      pps_shift = PPS_SHIFT;       /* 間隔の持続時間（秒）（シフト） */
+</pre></div>
+        </div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.3-17-en">The pps_shift variable determines the duration of the calibration interval, 1 &lt;&lt; pps_shift s.</p></div>
+<div lang="ja" class="col"><p id="section-5.3-17-ja">pps_shift変数は、較正間隔の持続時間1 &lt;&lt; pps_shift秒を決定します。</p></div>
+</div>
+<div class="row">
+<div class="col">
+<div class="sourcecode lang-c" lang="en" id="section-5.3-18-en"><pre tabindex="0" role="region" aria-label="Source code">
+      pps_intcnt = 0;              /* intervals at current duration */
+</pre></div>
+        </div>
+<div class="col">
+<div class="sourcecode lang-c" id="section-5.3-18-ja"><pre tabindex="0" role="region" aria-label="ソースコード">
+      pps_intcnt = 0;              /* 現在の持続時間での間隔の数 */
+</pre></div>
+        </div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.3-19-en">The pps_intcnt variable counts the number of calibration intervals at the current interval duration. It is reset to zero after four intervals and when the interval duration is changed.</p></div>
+<div lang="ja" class="col"><p id="section-5.3-19-ja">pps_intcnt変数は、現在の間隔の持続時間での較正間隔の数を数えます。4回の間隔の後と、間隔の持続時間が変更されたときに、0にリセットされます。</p></div>
+</div>
+<div class="row">
+<div class="col">
+<div class="sourcecode lang-c" lang="en" id="section-5.3-20-en"><pre tabindex="0" role="region" aria-label="Source code">
+      long pps_calcnt = 0;         /* calibration intervals */
+</pre></div>
+        </div>
+<div class="col">
+<div class="sourcecode lang-c" id="section-5.3-20-ja"><pre tabindex="0" role="region" aria-label="ソースコード">
+      long pps_calcnt = 0;         /* 較正間隔 */
+</pre></div>
+        </div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.3-21-en">The pps_calcnt variable counts the number of calibration intervals.</p></div>
+<div lang="ja" class="col"><p id="section-5.3-21-ja">pps_calcnt変数は、較正間隔の数を数えます。</p></div>
+</div>
+<div class="row">
+<div class="col">
+<div class="sourcecode lang-c" lang="en" id="section-5.3-22-en"><pre tabindex="0" role="region" aria-label="Source code">
+      long pps_jitcnt = 0;         /* jitter limit exceeded */
+</pre></div>
+        </div>
+<div class="col">
+<div class="sourcecode lang-c" id="section-5.3-22-ja"><pre tabindex="0" role="region" aria-label="ソースコード">
+      long pps_jitcnt = 0;         /* ジッター制限の超過 */
+</pre></div>
+        </div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.3-23-en">The pps_jitcnt variable counts the number of resets due to excessive jitter or frequency offset. These resets are usually due to excessive noise in the PPS signal or interface.</p></div>
+<div lang="ja" class="col"><p id="section-5.3-23-ja">pps_jitcnt変数は、過度のジッターまたは周波数オフセットによるリセットの回数を数えます。これらのリセットは、通常、PPS信号またはインターフェイスの過度のノイズによるものです。</p></div>
+</div>
+<div class="row">
+<div class="col">
+<div class="sourcecode lang-c" lang="en" id="section-5.3-24-en"><pre tabindex="0" role="region" aria-label="Source code">
+      long pps_discnt = 0;         /* dispersion limit exceeded */
+</pre></div>
+        </div>
+<div class="col">
+<div class="sourcecode lang-c" id="section-5.3-24-ja"><pre tabindex="0" role="region" aria-label="ソースコード">
+      long pps_discnt = 0;         /* 分散制限の超過 */
+</pre></div>
+        </div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.3-25-en">The pps_discnt variable counts the number of calibration intervals where the dispersion is above the pps_dispmax limit. These resets are usually due to excessive frequency wander in the PPS signal source.</p></div>
+<div lang="ja" class="col"><p id="section-5.3-25-ja">pps_discnt変数は、分散が制限pps_dispmaxを上回っている較正間隔の数を数えます。これらのリセットは、通常、PPS信号源の過度の周波数ワンダーによるものです。</p></div>
+</div></section><section><span id="section-5.4"></span><span id="external-oscillator-variables-en"></span><span id="external-oscillator-variables-ja"></span><div class="row">
+<div lang="en" class="col"><h3 id="name-external-oscillator-variables-en" lang="en">
+<a id="section-5.4-en" href="#section-5.4-en" class="section-number selfRef">5.4.</a> <a href="#name-external-oscillator-variables-en" class="section-name selfRef">External Oscillator Variables</a>
+        </h3></div>
+<div lang="ja" class="col"><h3 id="name-external-oscillator-variables-ja" lang="ja">
+<a id="section-5.4-ja" href="#section-5.4-ja" class="section-number selfRef">5.4.</a> <a href="#name-external-oscillator-variables-ja" class="section-name selfRef">外部発振器の変数</a>
+        </h3></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.4-1-en">The following variables are used only if an external oscillator (HIGHBALL or TPRO) is present. Additional automatic variables are used as temporaries as described in the code fragments.</p></div>
+<div lang="ja" class="col"><p id="section-5.4-1-ja">次の変数は、外部発振器（HIGHBALLまたはTPRO）が存在する場合にのみ使われます。コード断片で説明されているように、追加の自動変数が一時変数として使われます。</p></div>
+</div>
+<div class="row">
+<div class="col">
+<div class="sourcecode lang-c" lang="en" id="section-5.4-2-en"><pre tabindex="0" role="region" aria-label="Source code">
+      int clock_count = 0;         /* CPU clock counter */
+</pre></div>
+        </div>
+<div class="col">
+<div class="sourcecode lang-c" id="section-5.4-2-ja"><pre tabindex="0" role="region" aria-label="ソースコード">
+      int clock_count = 0;         /* CPUクロックカウンター */
+</pre></div>
+        </div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.4-3-en">The clock_count variable counts the seconds between adjustments to the kernel time variable to discipline it to the external clock.</p></div>
+<div lang="ja" class="col"><p id="section-5.4-3-ja">clock_count変数は、カーネルの時刻変数を外部クロックに合わせて規律するための調整の間の秒数を数えます。</p></div>
+</div>
+<div class="row">
+<div class="col">
+<div class="sourcecode lang-c" lang="en" id="section-5.4-4-en"><pre tabindex="0" role="region" aria-label="Source code">
+      struct timeval clock_offset; /* HIGHBALL clock offset */
+</pre></div>
+        </div>
+<div class="col">
+<div class="sourcecode lang-c" id="section-5.4-4-ja"><pre tabindex="0" role="region" aria-label="ソースコード">
+      struct timeval clock_offset; /* HIGHBALLクロックオフセット */
+</pre></div>
+        </div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.4-5-en">The clock_offset variable defines the offset between system time and the HIGHBALL counters.</p></div>
+<div lang="ja" class="col"><p id="section-5.4-5-ja">clock_offset変数は、システム時刻とHIGHBALLカウンターの間のオフセットを定義します。</p></div>
+</div>
+<div class="row">
+<div class="col">
+<div class="sourcecode lang-c" lang="en" id="section-5.4-6-en"><pre tabindex="0" role="region" aria-label="Source code">
+      long clock_cpu = 0;          /* CPU clock adjust */
+</pre></div>
+        </div>
+<div class="col">
+<div class="sourcecode lang-c" id="section-5.4-6-ja"><pre tabindex="0" role="region" aria-label="ソースコード">
+      long clock_cpu = 0;          /* CPUクロックの調整 */
+</pre></div>
+        </div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.4-7-en">The clock_cpu variable contains the offset between the system clock and the HIGHBALL clock for use in disciplining the kernel time variable.</p></div>
+<div lang="ja" class="col"><p id="section-5.4-7-ja">clock_cpu変数には、カーネルの時刻変数を規律する際に使われる、システムクロックとHIGHBALLクロックの間のオフセットが含まれます。</p></div>
+</div></section></section><section><span id="section-6"></span><span id="architecture-constants-en"></span><span id="architecture-constants-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-architecture-constants-en" lang="en">
+<a id="section-6-en" href="#section-6-en" class="section-number selfRef">6.</a> <a href="#name-architecture-constants-en" class="section-name selfRef">Architecture Constants</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-architecture-constants-ja" lang="ja">
+<a id="section-6-ja" href="#section-6-ja" class="section-number selfRef">6.</a> <a href="#name-architecture-constants-ja" class="section-name selfRef">アーキテクチャー定数</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-6-1-en">Following is a list of the important architecture constants that establish the response and stability of the PLL and provide maximum bounds on behavior in order to satisfy correctness assertions made in the protocol specification. Additional definitions are given in the timex.h header file.</p></div>
+<div lang="ja" class="col"><p id="section-6-1-ja">以下は、プロトコル仕様で述べられている正しさの表明を満たすために、PLLの応答と安定性を定め、振る舞いの最大限度を提供する、重要なアーキテクチャー定数の一覧です。追加の定義は、ヘッダーファイルtimex.hに示されています。</p></div>
+</div>
+<section><span id="section-6.1"></span><span id="phase-lock-loop-pll-definitions-en"></span><span id="phase-lock-loop-pll-definitions-ja"></span><div class="row">
+<div lang="en" class="col"><h3 id="name-phase-lock-loop-pll-definitions-en" lang="en">
+<a id="section-6.1-en" href="#section-6.1-en" class="section-number selfRef">6.1.</a> <a href="#name-phase-lock-loop-pll-definitions-en" class="section-name selfRef">Phase-lock loop (PLL) definitions</a>
+        </h3></div>
+<div lang="ja" class="col"><h3 id="name-phase-lock-loop-pll-definitions-ja" lang="ja">
+<a id="section-6.1-ja" href="#section-6.1-ja" class="section-number selfRef">6.1.</a> <a href="#name-phase-lock-loop-pll-definitions-ja" class="section-name selfRef">位相ロックループ（PLL）の定義</a>
+        </h3></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-6.1-1-en">The following defines establish the performance envelope of the PLL. They establish the maximum phase error (MAXPHASE), maximum frequency error (MAXFREQ), minimum interval between updates (MINSEC) and maximum interval between updates (MAXSEC). The intent of these bounds is to force the PLL to operate within predefined limits in order to satisfy correctness assertions of the synchronization protocol. An excursion which exceeds these bounds is clamped to the bound and operation proceeds normally. In practice, this can occur only if something has failed or is operating out of tolerance, but otherwise the PLL continues to operate in a stable mode.</p></div>
+<div lang="ja" class="col"><p id="section-6.1-1-ja">次の定義は、PLLの性能範囲を定めます。これらは、最大位相誤差（MAXPHASE）、最大周波数誤差（MAXFREQ）、更新の間の最小間隔（MINSEC）、および更新の間の最大間隔（MAXSEC）を定めます。これらの限度の意図は、同期プロトコルの正しさの表明を満たすために、PLLを事前に定義された制限内で強制的に動作させることです。これらの限度を超える逸脱はその限度にクランプされ、動作は通常どおり続行します。実際には、これは、何かが故障したか、許容誤差を外れて動作している場合にのみ起こり得ますが、それ以外ではPLLは安定したモードで動作し続けます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-6.1-2-en">MAXPHASE must be set greater than or equal to CLOCK.MAX (128 ms), as defined in the NTP specification. CLOCK.MAX establishes the maximum time offset allowed before the system time is reset, rather than incrementally adjusted. Here, the maximum offset is clamped to MAXPHASE only in order to prevent overflow errors due to defective programming.</p></div>
+<div lang="ja" class="col"><p id="section-6.1-2-ja">MAXPHASEは、NTPの仕様で定義されているCLOCK.MAX（128ミリ秒）以上に設定しなければなりません。CLOCK.MAXは、システム時刻が増分的に調整されるのではなくリセットされるまでに許容される、最大の時刻オフセットを定めます。ここでは、最大オフセットは、欠陥のあるプログラミングによるオーバーフローエラーを防ぐためにのみ、MAXPHASEにクランプされます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-6.1-3-en">MAXFREQ reflects the manufacturing frequency tolerance of the CPU oscillator plus the maximum slew rate allowed by the protocol. It should be set to at least the intrinsic frequency tolerance of the oscillator plus 100 ppm for vernier frequency adjustments. If the kernel frequency discipline code is installed (PPS_SYNC), the CPU oscillator frequency is disciplined to an external source, presumably with negligible frequency error.</p></div>
+<div lang="ja" class="col"><p id="section-6.1-3-ja">MAXFREQは、CPU発振器の製造上の周波数の許容誤差に、プロトコルで許容される最大スルーレートを加えたものを反映します。これは、少なくとも、発振器の固有の周波数の許容誤差に、周波数の微調整（バーニア調整）のための100ppmを加えた値に設定すべきです。カーネルの周波数を規律するコード（PPS_SYNC）がインストールされている場合、CPU発振器の周波数は外部ソースに合わせて規律され、おそらく周波数誤差は無視できるほど小さくなります。</p></div>
+</div>
+<div class="row">
+<div class="col">
+<div class="sourcecode lang-c" lang="en" id="section-6.1-4-en"><pre tabindex="0" role="region" aria-label="Source code">
+      #define MAXPHASE 512000      /* max phase error (us) */
+      #ifdef PPS_SYNC
+      #define MAXFREQ 100          /* max frequency error (ppm) */
+      #else
+      #define MAXFREQ 200          /* max frequency error (ppm) */
+      #endif /* PPS_SYNC */
+      #define MINSEC 16            /* min interval between updates (s)
+                                    */
+      #define MAXSEC 1200          /* max interval between updates (s)
+                                    */
+</pre></div>
+      </div>
+<div class="col">
+<div class="sourcecode lang-c" id="section-6.1-4-ja"><pre tabindex="0" role="region" aria-label="ソースコード">
+      #define MAXPHASE 512000      /* 最大位相誤差（us） */
+      #ifdef PPS_SYNC
+      #define MAXFREQ 100          /* 最大周波数誤差（ppm） */
+      #else
+      #define MAXFREQ 200          /* 最大周波数誤差（ppm） */
+      #endif /* PPS_SYNC */
+      #define MINSEC 16            /* 更新の間の最小間隔（秒）
+                                    */
+      #define MAXSEC 1200          /* 更新の間の最大間隔（秒）
+                                    */
+</pre></div>
+      </div>
+</div></section><section><span id="section-6.2"></span><span id="pulse-per-second-pps-frequency-lock-loop-fll-definitions-en"></span><span id="pulse-per-second-pps-frequency-lock-loop-fll-definitions-ja"></span><div class="row">
+<div lang="en" class="col"><h3 id="name-pulse-per-second-pps-frequency-lock-loop-fll-definitions-en" lang="en">
+<a id="section-6.2-en" href="#section-6.2-en" class="section-number selfRef">6.2.</a> <a href="#name-pulse-per-second-pps-frequency-lock-loop-fll-definitions-en" class="section-name selfRef">Pulse-per-second (PPS) Frequency-lock Loop (FLL) Definitions</a>
+        </h3></div>
+<div lang="ja" class="col"><h3 id="name-pulse-per-second-pps-frequency-lock-loop-fll-definitions-ja" lang="ja">
+<a id="section-6.2-ja" href="#section-6.2-ja" class="section-number selfRef">6.2.</a> <a href="#name-pulse-per-second-pps-frequency-lock-loop-fll-definitions-ja" class="section-name selfRef">1秒パルス（PPS）周波数ロックループ（FLL）の定義</a>
+        </h3></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-6.2-1-en">The following defines and declarations are used only if a pulse-per-second (PPS) signal is available and connected via a modem-control lead, such as produced by the optional ppsclock feature incorporated in the serial port driver. They establish the design parameters of the frequency-lock loop (FLL) used to discipline the CPU clock oscillator to the PPS oscillator.</p></div>
+<div lang="ja" class="col"><p id="section-6.2-1-ja">次の定義と宣言は、1秒パルス（PPS）信号が利用でき、シリアルポートドライバーに組み込まれた任意選択のppsclock機能が生成するもののように、モデム制御線を介して接続されている場合にのみ使われます。これらは、CPUクロック発振器をPPS発振器に合わせて規律するために使われる、周波数ロックループ（FLL）の設計パラメーターを定めます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-6.2-2-en">PPS_AVG is the averaging constant used to update the FLL from frequency samples measured for each calibration interval. PPS_SHIFT and PPS_SHIFTMAX are the minimum and maximem, respectively, of the calibration interval represented as a power of two. The PPS_DISPINC is the initial increment to pps_disp at each second.</p></div>
+<div lang="ja" class="col"><p id="section-6.2-2-ja">PPS_AVGは、較正間隔ごとに測定された周波数サンプルからFLLを更新するために使われる平均化定数です。PPS_SHIFTとPPS_SHIFTMAXは、それぞれ、2のべき乗として表された較正間隔の最小値と最大値です。PPS_DISPINCは、毎秒のpps_dispの初期増分です。</p></div>
+</div>
+<div class="row">
+<div class="col">
+<div class="sourcecode lang-c" lang="en" id="section-6.2-3-en"><pre tabindex="0" role="region" aria-label="Source code">
+      #define PPS_AVG 2            /* pps averaging constant (shift) */
+      #define PPS_SHIFT 2          /* min interval duration (s) (shift)
+                                    */
+      #define PPS_SHIFTMAX 6       /* max interval duration (s) (shift)
+                                    */
+      #define PPS_DISPINC 0        /* dispersion increment (us/s) */
+</pre></div>
+      </div>
+<div class="col">
+<div class="sourcecode lang-c" id="section-6.2-3-ja"><pre tabindex="0" role="region" aria-label="ソースコード">
+      #define PPS_AVG 2            /* PPSの平均化定数（シフト） */
+      #define PPS_SHIFT 2          /* 間隔の最小持続時間（秒）（シフト）
+                                    */
+      #define PPS_SHIFTMAX 6       /* 間隔の最大持続時間（秒）（シフト）
+                                    */
+      #define PPS_DISPINC 0        /* 分散の増分（us/秒） */
+</pre></div>
+      </div>
+</div></section><section><span id="section-6.3"></span><span id="external-oscillator-definitions-en"></span><span id="external-oscillator-definitions-ja"></span><div class="row">
+<div lang="en" class="col"><h3 id="name-external-oscillator-definitions-en" lang="en">
+<a id="section-6.3-en" href="#section-6.3-en" class="section-number selfRef">6.3.</a> <a href="#name-external-oscillator-definitions-en" class="section-name selfRef">External Oscillator Definitions</a>
+        </h3></div>
+<div lang="ja" class="col"><h3 id="name-external-oscillator-definitions-ja" lang="ja">
+<a id="section-6.3-ja" href="#section-6.3-ja" class="section-number selfRef">6.3.</a> <a href="#name-external-oscillator-definitions-ja" class="section-name selfRef">外部発振器の定義</a>
+        </h3></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-6.3-1-en">The following definitions and declarations are used only if an external oscillator (HIGHBALL or TPRO) is configured on the system.</p></div>
+<div lang="ja" class="col"><p id="section-6.3-1-ja">次の定義と宣言は、システムに外部発振器（HIGHBALLまたはTPRO）が設定されている場合にのみ使われます。</p></div>
+</div>
+<div class="row">
+<div class="col">
+<div class="sourcecode lang-c" lang="en" id="section-6.3-2-en"><pre tabindex="0" role="region" aria-label="Source code">
+      #define CLOCK_INTERVAL 30    /* CPU clock update interval (s) */
+</pre></div>
+      </div>
+<div class="col">
+<div class="sourcecode lang-c" id="section-6.3-2-ja"><pre tabindex="0" role="region" aria-label="ソースコード">
+      #define CLOCK_INTERVAL 30    /* CPUクロックの更新間隔（秒） */
+</pre></div>
+      </div>
+</div></section></section><div class="row">
+<div lang="en" class="col"><section id="references-en"><h2 id="name-references-en" lang="en">
+<span id="section-7-en"></span><a href="#name-references-en" class="section-name selfRef">References</a>
+      </h2>
+<dl class="references">
+<dt id="ref-1-en">[1]</dt>
+<dd class="break">
+<span class="refAuthor">Mills, D.</span>, <span></span><span class="refTitle">"Internet time synchronization: the Network Time Protocol"</span>, <span class="refContent">IEEE Trans. Communications COM-39, 10, 1482-1493. Also in: Yang, Z., and T.A. Marsland (Eds.). Global States and Time in Distributed Systems, IEEE Press, Los Alamitos, CA, 91-102</span>, <time datetime="1991-10" class="refDate">October 1991</time>
+</dd>
+<dt id="ref-2-en">[2]</dt>
+<dd class="break">
+<span class="refAuthor">Mills, D.</span>, <span></span><span class="refTitle">"Network Time Protocol (Version 3) specification, implementation and analysis"</span>, <span class="refContent">University of Delaware, 113 pp</span>, <span class="seriesInfo">RFC 1305</span>, <time datetime="1992-03" class="refDate">March 1992</time>
+</dd>
+<dt id="ref-3-en">[3]</dt>
+<dd class="break">
+<span class="refAuthor">Mills, D.</span>, <span></span><span class="refTitle">"Modelling and analysis of computer network clocks"</span>, <span class="refContent">Electrical Engineering Department Report 92-5-2, University of Delaware, 29 pp</span>, <time datetime="1992-05" class="refDate">May 1992</time>
+</dd>
+<dt id="ref-4-en">[4]</dt>
+<dd class="break">
+<span class="refAuthor">Mills, D.</span>, <span></span><span class="refTitle">"Simple Network Time Protocol (SNTP)"</span>, <span class="refContent">University of Delaware, 10 pp</span>, <span class="seriesInfo">RFC 1361</span>, <time datetime="1992-08" class="refDate">August 1992</time>
+</dd>
+<dt id="ref-5-en">[5]</dt>
+<dd class="break">
+<span class="refAuthor">Mills, D.</span>, <span></span><span class="refTitle">"Precision synchronizatin of computer network clocks"</span>, <span class="refContent">Electrical Engineering Department Report 93-11-1, University of Delaware, 66 pp</span>, <time datetime="1993-11" class="refDate">November 1993</time>
+</dd>
+</dl></section></div>
+<div lang="ja" class="col"><section id="references-ja"><h2 id="name-references-ja" lang="ja">
+<span id="section-7-ja"></span><a href="#name-references-ja" class="section-name selfRef">参考文献</a>
+      </h2>
+<dl class="references">
+<dt id="ref-1-ja">[1]</dt>
+<dd class="break">
+<span class="refAuthor">Mills, D.</span>, <span></span><span class="refTitle">"Internet time synchronization: the Network Time Protocol"</span>, <span class="refContent">IEEE Trans. Communications COM-39, 10, 1482-1493. Also in: Yang, Z., and T.A. Marsland (Eds.). Global States and Time in Distributed Systems, IEEE Press, Los Alamitos, CA, 91-102</span>, <time datetime="1991-10" class="refDate">October 1991</time>
+</dd>
+<dt id="ref-2-ja">[2]</dt>
+<dd class="break">
+<span class="refAuthor">Mills, D.</span>, <span></span><span class="refTitle">"Network Time Protocol (Version 3) specification, implementation and analysis"</span>, <span class="refContent">University of Delaware, 113 pp</span>, <span class="seriesInfo">RFC 1305</span>, <time datetime="1992-03" class="refDate">March 1992</time>
+</dd>
+<dt id="ref-3-ja">[3]</dt>
+<dd class="break">
+<span class="refAuthor">Mills, D.</span>, <span></span><span class="refTitle">"Modelling and analysis of computer network clocks"</span>, <span class="refContent">Electrical Engineering Department Report 92-5-2, University of Delaware, 29 pp</span>, <time datetime="1992-05" class="refDate">May 1992</time>
+</dd>
+<dt id="ref-4-ja">[4]</dt>
+<dd class="break">
+<span class="refAuthor">Mills, D.</span>, <span></span><span class="refTitle">"Simple Network Time Protocol (SNTP)"</span>, <span class="refContent">University of Delaware, 10 pp</span>, <span class="seriesInfo">RFC 1361</span>, <time datetime="1992-08" class="refDate">August 1992</time>
+</dd>
+<dt id="ref-5-ja">[5]</dt>
+<dd class="break">
+<span class="refAuthor">Mills, D.</span>, <span></span><span class="refTitle">"Precision synchronizatin of computer network clocks"</span>, <span class="refContent">Electrical Engineering Department Report 93-11-1, University of Delaware, 66 pp</span>, <time datetime="1993-11" class="refDate">November 1993</time>
+</dd>
+</dl></section></div>
+</div>
+<section><span id="section-unnumbered-2"></span><span id="security-considerations-en"></span><span id="security-considerations-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-security-considerations-en" lang="en">
+<span id="section-unnumbered-2-en"></span><a href="#name-security-considerations-en" class="section-name selfRef">Security Considerations</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-security-considerations-ja" lang="ja">
+<span id="section-unnumbered-2-ja"></span><a href="#name-security-considerations-ja" class="section-name selfRef">セキュリティーに関する考慮事項</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-unnumbered-2-1-en">Security issues are not discussed in this memo.</p></div>
+<div lang="ja" class="col"><p id="section-unnumbered-2-1-ja">このメモではセキュリティーの問題については議論しません。</p></div>
+</div></section><section><span id="section-unnumbered-3"></span><span id="authors-address-en"></span><span id="authors-address-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-authors-address-en" lang="en">
+<span id="section-unnumbered-3-en"></span><a href="#name-authors-address-en" class="section-name selfRef">Author's Address</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-authors-address-ja" lang="ja">
+<span id="section-unnumbered-3-ja"></span><a href="#name-authors-address-ja" class="section-name selfRef">著者の連絡先</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col">
+<address>
+<div class="author-name">David L. Mills</div>
+<div class="author-org">Electrical Engineering Department</div>
+<div class="author-postal"><span class="street-address">University of Delaware</span></div>
+<div class="author-postal">
+<span class="locality">Newark</span>, <span class="region">DE</span> <span class="postal-code">19716</span>
+</div>
+<div class="author-phone">
+<span>Phone:</span> <a href="tel:3028318247">(302) 831-8247</a>
+</div>
+<div class="author-email"><a href="mailto:mills@udel.edu">mills@udel.edu</a></div>
+</address>
+    </div>
+<div lang="ja" class="col">
+<address>
+<div class="author-name">David L. Mills</div>
+<div class="author-org">Electrical Engineering Department</div>
+<div class="author-postal"><span class="street-address">University of Delaware</span></div>
+<div class="author-postal">
+<span class="locality">Newark</span>, <span class="region">DE</span> <span class="postal-code">19716</span>
+</div>
+<div class="author-phone">
+<span>Phone:</span> <a href="tel:3028318247">(302) 831-8247</a>
+</div>
+<div class="author-email"><a href="mailto:mills@udel.edu">mills@udel.edu</a></div>
+</address>
+    </div>
+</div></section>
+</body>
+</html>

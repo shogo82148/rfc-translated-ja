@@ -1,0 +1,237 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" updates="1035" number="1995" symRefs="true" tocDepth="3" tocInclude="false" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc1995" rel="alternate"/>
+  <front>
+    <title>DNSにおける差分ゾーン転送</title>
+    <seriesInfo name="RFC" value="1995" stream="IETF"/>
+    <author fullname="M. Ohta" initials="M." surname="Ohta">
+      <organization showOnFrontPage="true">Tokyo Institute of Technology</organization>
+      <address/>
+    </author>
+    <date year="1996" month="August"/>
+    <abstract pn="section-abstract">
+      <t indent="0" pn="section-abstract-1">この文書は、差分ゾーン転送（incremental zone transfer、IXFR）のメカニズムを提供するための、DNSプロトコルの拡張を提案します。</t>
+    </abstract>
+    <boilerplate>
+      <section anchor="status-of-memo" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.1">
+        <name slugifiedName="name-status-of-this-memo">このメモのステータス</name>
+        <t indent="0" pn="section-boilerplate.1-1">この文書は、インターネットコミュニティーのためのインターネット標準化過程（Internet Standards Track）のプロトコルを規定し、改善のための議論と提案を求めるものです。このプロトコルの標準化の状態とステータスについては、「Internet Official Protocol Standards」（STD 1）の最新版を参照してください。このメモの配布は無制限です。</t>
+      </section>
+    </boilerplate>
+  </front>
+  <middle>
+    <section anchor="introduction" numbered="true" removeInRFC="false" toc="include" pn="section-1">
+      <name slugifiedName="name-introduction">はじめに</name>
+      <t indent="0" pn="section-1-1">DNSデータベース<xref target="ref-std13" format="default" sectionFormat="of" derivedContent="STD13"/>への変更を迅速に伝播させるには、変更をサーバーに能動的に通知することで遅延を減らす必要があります。これは、DNSのNOTIFY拡張<xref target="ref-notify" format="default" sectionFormat="of" derivedContent="NOTIFY"/>によって実現されます。</t>
+      <t indent="0" pn="section-1-2">現在の完全ゾーン転送のメカニズム（AXFR）は、ゾーンファイル全体を転送するため、ゾーンの小さな部分に対する変更を伝播させるのに効率的な手段ではありません。</t>
+      <t indent="0" pn="section-1-3">ここで提案する差分転送（IXFR）は、ゾーンのうち変更された部分のみを転送するため、より効率的なメカニズムです。</t>
+      <t indent="0" pn="section-1-4">この文書では、IXFRを要求するセカンダリーネームサーバーをIXFRクライアントと呼び、そのリクエストに応答するプライマリーまたはセカンダリーのネームサーバーをIXFRサーバーと呼びます。</t>
+    </section>
+    <section anchor="brief-description-of-the-protocol" numbered="true" removeInRFC="false" toc="include" pn="section-2">
+      <name slugifiedName="name-brief-description-of-the-protocol">プロトコルの簡単な説明</name>
+      <t indent="0" pn="section-2-1">ゾーンの古いバージョンを持っている可能性が高いIXFRクライアントは、（通常はSOAのリフレッシュのタイムアウトまたはNOTIFYメカニズムを通じて）ゾーンに関する新しい情報が必要だと考えると、自身が持つ、おそらくは古くなったゾーンのコピーのSOAシリアル番号を含むIXFRメッセージを送信します。</t>
+      <t indent="0" pn="section-2-2">IXFRサーバーは、ゾーンの最新バージョンと、そのコピーといくつかの古いバージョンとの間の差分を記録しておくべきです。古いバージョン番号を持つIXFRリクエストを受信した場合、IXFRサーバーは、そのバージョンを最新にするために必要な差分のみを送信すれば済みます。あるいは、サーバーは、通常の完全ゾーン転送と同じように、ゾーン全体を転送することを選択してもかまいません。</t>
+      <t indent="0" pn="section-2-3">ゾーンが更新された場合は、新しいバージョンをIXFR（またはAXFR）クエリーへの応答に使用する前に、それを安定ストレージに保存すべきです。そうしないと、サーバーがクラッシュした場合に、もはや利用できないデータがセカンダリーサーバーに配布されてしまっている可能性があり、データベースの永続的な不整合を引き起こすことがあります。</t>
+      <t indent="0" pn="section-2-4">サーバーのバージョン番号と同じか、それより新しいバージョン番号を持つIXFRクエリーを受信した場合は、AXFRの場合と同じように、サーバーの現在のバージョンの単一のSOAレコードで応答します。</t>
+      <t indent="0" pn="section-2-5">クエリーのトランスポートは、UDPまたはTCPのいずれでもかまいません。IXFRクエリーがUDPによるものである場合、レスポンス全体を単一のDNSパケットに収めることができるなら、IXFRサーバーはUDPを使った応答を試みてもかまいません。UDPの応答が収まらない場合は、TCPクエリーを開始すべきであることをクライアントに知らせるために、サーバーの現在のバージョンの単一のSOAレコードでクエリーに応答します。</t>
+      <t indent="0" pn="section-2-6">したがって、クライアントは、最初にUDPを使ってIXFRクエリーを行うべきです。サーバーがそのクエリータイプを認識しない場合は、（先にUDPのSOAクエリーを行ったうえで）AXFRを試みるべきです。これにより後方互換性が確保されます。クエリーのレスポンスが新しいゾーン全体を含む単一のパケットである場合、またはサーバーがクライアントより新しいバージョンを持っていない場合は、これですべて完了です。それ以外の場合は、TCPのIXFRクエリーを試みるべきです。</t>
+      <t indent="0" pn="section-2-7">完全性を確保するため、サーバーは、すべてのUDPレスポンスでUDPチェックサムを使用すべきです。慎重なクライアントは、チェックサムの値がゼロのUDPパケットを受信した場合、その結果を無視し、代わりにTCPのIXFRを試みるべきです。</t>
+      <t indent="0" pn="section-2-8">IANAによって割り当てられたIXFRのクエリータイプの値は251です。</t>
+    </section>
+    <section anchor="query-format" numbered="true" removeInRFC="false" toc="include" pn="section-3">
+      <name slugifiedName="name-query-format">クエリーの形式</name>
+      <t indent="0" pn="section-3-1">IXFRクエリーのパケット形式は、通常のDNSクエリーのものと同じですが、クエリータイプがIXFRであり、クライアントが持つゾーンのバージョンのSOAレコードが権威セクションに含まれます。</t>
+    </section>
+    <section anchor="response-format" numbered="true" removeInRFC="false" toc="include" pn="section-4">
+      <name slugifiedName="name-response-format">レスポンスの形式</name>
+      <t indent="0" pn="section-4-1">差分ゾーン転送が利用できない場合は、ゾーン全体が返されます。レスポンスの最初と最後のRRは、そのゾーンのSOAレコードです。つまり、クエリータイプがIXFRであることを除いて、振る舞いはAXFRレスポンスと同じです。</t>
+      <t indent="0" pn="section-4-2">差分ゾーン転送が利用できる場合は、1つ以上の差分シーケンスが返されます。差分シーケンスのリストの前と後には、サーバーの現在のバージョンのSOAのコピーが置かれます。</t>
+      <t indent="0" pn="section-4-3">各差分シーケンスは、ゾーンに対する1回の更新（1回のSOAシリアル番号の変更）を表し、削除されたRRと追加されたRRで構成されます。削除されたRRの最初のRRは古い方のSOA RRであり、追加されたRRの最初のRRは新しい方のSOA RRです。</t>
+      <t indent="0" pn="section-4-4">RRの変更は、まず元のRRを削除し、次に変更後のRRを追加することで行います。</t>
+      <t indent="0" pn="section-4-5">差分情報のシーケンスは、最も古いものを最初に、最も新しいものを最後に並べます。したがって、差分シーケンスは、IXFRクライアントが知っているバージョンから、サーバーの現在のバージョンまでに行われた変更の履歴となります。</t>
+      <t indent="0" pn="section-4-6">差分転送メッセージ内のRRは、部分的なものである場合があります。つまり、同じRRタイプの複数のRRのうち1つのRRが変更された場合、変更されたRRのみが転送されます。</t>
+      <t indent="0" pn="section-4-7">IXFRクライアントは、すべての差分の処理に成功した後でのみ、古いバージョンを新しいバージョンに置き換えるべきです。</t>
+      <t indent="0" pn="section-4-8">差分レスポンスは、サーバーの現在のSOAと、それに続く、これから置き換えられるクライアントのバージョンのSOAという、2つのSOA RRで始まるという点で、差分でないレスポンスと異なります。</t>
+    </section>
+    <section anchor="purging-strategy" numbered="true" removeInRFC="false" toc="include" pn="section-5">
+      <name slugifiedName="name-purging-strategy">消去の戦略</name>
+      <t indent="0" pn="section-5-1">IXFRサーバーに、以前のバージョンをすべて永久に保持することを要求することはできず、IXFRサーバーはそれらをいつ削除してもかまいません。一般に、ストレージ領域の大きさとIXFRを使用できる可能性との間にはトレードオフがあります。</t>
+      <t indent="0" pn="section-5-2">IXFRレスポンスの全長がAXFRレスポンスの全長より長くなる場合は、古いバージョンに関する情報を消去すべきです。IXFRの目的がAXFRのオーバーヘッドを減らすことであることを考えると、この戦略はきわめて合理的です。この戦略により、必要なストレージの量は、最大でも現在のゾーン情報の量の2倍であることが保証されます。</t>
+      <t indent="0" pn="section-5-3">SOAのexpire期間より古い情報も、消去してかまいません。</t>
+    </section>
+    <section anchor="optional-condensation-of-multiple-versions" numbered="true" removeInRFC="false" toc="include" pn="section-6">
+      <name slugifiedName="name-optional-condensation-of-multiple-versions">任意選択の複数バージョンの凝縮</name>
+      <t indent="0" pn="section-6-1">IXFRサーバーは、任意選択で、複数の差分シーケンスを単一の差分シーケンスに凝縮し、中間のバージョンに関する情報を取り除いてもかまいません。</t>
+      <t indent="0" pn="section-6-2">これは、多数のバージョンが生成され、そのすべてが有用というわけではない場合に有益かもしれません。たとえば、複数のftpサーバーが単一のDNS名を共有しており、ftpサーバー間で負荷を分散するために、その名前に関連付けられたIPアドレスを1分に1回変更する場合、変更の履歴をすべて記録しておくことはそれほど重要ではありません。</t>
+      <t indent="0" pn="section-6-3">しかし、IXFRクライアントがAとBという2つのIXFRサーバーにアクセスでき、それらの凝縮の結果が一致していない場合、この機能はそれほど有用ではないかもしれません。サーバーAから受信した、IXFRクライアントの現在のバージョンが、サーバーBには未知である可能性があります。そのような場合、サーバーBは未知のバージョンからの差分データを提供できず、完全ゾーン転送が必要になります。</t>
+      <t indent="0" pn="section-6-4">凝縮は完全に任意です。クライアントは、サーバーが応答を凝縮したかどうかを、レスポンスから検出することはできません。</t>
+      <t indent="0" pn="section-6-5">相互運用性のため、IXFRサーバーは、凝縮機能を持たないものも含め、未知のバージョン番号を持つクライアントのIXFRリクエストを受信した場合でも、エラーを通知すべきではなく、代わりに完全ゾーン転送の実行を試みるべきです。</t>
+    </section>
+    <section anchor="example" numbered="true" removeInRFC="false" toc="include" pn="section-7">
+      <name slugifiedName="name-example">例</name>
+      <t indent="0" pn="section-7-1">現在のシリアル番号が3である、次の3世代のデータがあるとします。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-7-2"><![CDATA[
+      JAIN.AD.JP.         IN SOA NS.JAIN.AD.JP. mohta.jain.ad.jp. (
+                                        1 600 600 3600000 604800)
+                          IN NS  NS.JAIN.AD.JP.
+      NS.JAIN.AD.JP.      IN A   133.69.136.1
+      NEZU.JAIN.AD.JP.    IN A   133.69.136.5
+]]></artwork>
+      <t indent="0" pn="section-7-3">NEZU.JAIN.AD.JP.が削除され、JAIN-BB.JAIN.AD.JP.が追加されます。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-7-4"><![CDATA[
+      jain.ad.jp.         IN SOA ns.jain.ad.jp. mohta.jain.ad.jp. (
+                                        2 600 600 3600000 604800)
+                          IN NS  NS.JAIN.AD.JP.
+      NS.JAIN.AD.JP.      IN A   133.69.136.1
+      JAIN-BB.JAIN.AD.JP. IN A   133.69.136.4
+                          IN A   192.41.197.2
+]]></artwork>
+      <t indent="0" pn="section-7-5">JAIN-BB.JAIN.AD.JP.のIPアドレスの1つが変更されます。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-7-6"><![CDATA[
+      JAIN.AD.JP.         IN SOA ns.jain.ad.jp. mohta.jain.ad.jp. (
+                                        3 600 600 3600000 604800)
+                          IN NS  NS.JAIN.AD.JP.
+      NS.JAIN.AD.JP.      IN A   133.69.136.1
+      JAIN-BB.JAIN.AD.JP. IN A   133.69.136.3
+                          IN A   192.41.197.2
+]]></artwork>
+      <t indent="0" pn="section-7-7">次のIXFRクエリーに対しては、</t>
+      <artwork name="" type="" align="left" alt="" pn="section-7-8"><![CDATA[
+                 +---------------------------------------------------+
+      Header     | OPCODE=SQUERY                                     |
+                 +---------------------------------------------------+
+      Question   | QNAME=JAIN.AD.JP., QCLASS=IN, QTYPE=IXFR          |
+                 +---------------------------------------------------+
+      Answer     | <empty>                                           |
+                 +---------------------------------------------------+
+      Authority  | JAIN.AD.JP.         IN SOA serial=1               |
+                 +---------------------------------------------------+
+      Additional | <empty>                                           |
+                 +---------------------------------------------------+
+]]></artwork>
+      <t indent="0" pn="section-7-9">次の完全ゾーン転送メッセージで応答できます。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-7-10"><![CDATA[
+                 +---------------------------------------------------+
+      Header     | OPCODE=SQUERY, RESPONSE                           |
+                 +---------------------------------------------------+
+      Question   | QNAME=JAIN.AD.JP., QCLASS=IN, QTYPE=IXFR          |
+                 +---------------------------------------------------+
+      Answer     | JAIN.AD.JP.         IN SOA serial=3               |
+                 | JAIN.AD.JP.         IN NS  NS.JAIN.AD.JP.         |
+                 | NS.JAIN.AD.JP.      IN A   133.69.136.1           |
+                 | JAIN-BB.JAIN.AD.JP. IN A   133.69.136.3           |
+                 | JAIN-BB.JAIN.AD.JP. IN A   192.41.197.2           |
+                 | JAIN.AD.JP.         IN SOA serial=3               |
+                 +---------------------------------------------------+
+      Authority  | <empty>                                           |
+                 +---------------------------------------------------+
+      Additional | <empty>                                           |
+                 +---------------------------------------------------+
+]]></artwork>
+      <t indent="0" pn="section-7-11">または、次の差分メッセージで応答できます。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-7-12"><![CDATA[
+                 +---------------------------------------------------+
+      Header     | OPCODE=SQUERY, RESPONSE                           |
+                 +---------------------------------------------------+
+      Question   | QNAME=JAIN.AD.JP., QCLASS=IN, QTYPE=IXFR          |
+                 +---------------------------------------------------+
+      Answer     | JAIN.AD.JP.         IN SOA serial=3               |
+                 | JAIN.AD.JP.         IN SOA serial=1               |
+                 | NEZU.JAIN.AD.JP.    IN A   133.69.136.5           |
+                 | JAIN.AD.JP.         IN SOA serial=2               |
+                 | JAIN-BB.JAIN.AD.JP. IN A   133.69.136.4           |
+                 | JAIN-BB.JAIN.AD.JP. IN A   192.41.197.2           |
+                 | JAIN.AD.JP.         IN SOA serial=2               |
+                 | JAIN-BB.JAIN.AD.JP. IN A   133.69.136.4           |
+                 | JAIN.AD.JP.         IN SOA serial=3               |
+                 | JAIN-BB.JAIN.AD.JP. IN A   133.69.136.3           |
+                 | JAIN.AD.JP.         IN SOA serial=3               |
+                 +---------------------------------------------------+
+      Authority  | <empty>                                           |
+                 +---------------------------------------------------+
+      Additional | <empty>                                           |
+                 +---------------------------------------------------+
+]]></artwork>
+      <t indent="0" pn="section-7-13">または、次の凝縮された差分メッセージで応答できます。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-7-14"><![CDATA[
+                 +---------------------------------------------------+
+      Header     | OPCODE=SQUERY, RESPONSE                           |
+                 +---------------------------------------------------+
+      Question   | QNAME=JAIN.AD.JP., QCLASS=IN, QTYPE=IXFR          |
+                 +---------------------------------------------------+
+      Answer     | JAIN.AD.JP.         IN SOA serial=3               |
+                 | JAIN.AD.JP.         IN SOA serial=1               |
+                 | NEZU.JAIN.AD.JP.    IN A   133.69.136.5           |
+                 | JAIN.AD.JP.         IN SOA serial=3               |
+                 | JAIN-BB.JAIN.AD.JP. IN A   133.69.136.3           |
+                 | JAIN-BB.JAIN.AD.JP. IN A   192.41.197.2           |
+                 | JAIN.AD.JP.         IN SOA serial=3               |
+                 +---------------------------------------------------+
+      Authority  | <empty>                                           |
+                 +---------------------------------------------------+
+      Additional | <empty>                                           |
+                 +---------------------------------------------------+
+]]></artwork>
+      <t indent="0" pn="section-7-15">または、UDPパケットのオーバーフローが発生する場合は、次のメッセージで応答できます。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-7-16"><![CDATA[
+                 +---------------------------------------------------+
+      Header     | OPCODE=SQUERY, RESPONSE                           |
+                 +---------------------------------------------------+
+      Question   | QNAME=JAIN.AD.JP., QCLASS=IN, QTYPE=IXFR          |
+                 +---------------------------------------------------+
+      Answer     | JAIN.AD.JP.         IN SOA serial=3               |
+                 +---------------------------------------------------+
+      Authority  | <empty>                                           |
+                 +---------------------------------------------------+
+      Additional | <empty>                                           |
+                 +---------------------------------------------------+
+]]></artwork>
+    </section>
+    <section anchor="acknowledgements" numbered="true" removeInRFC="false" toc="include" pn="section-8">
+      <name slugifiedName="name-acknowledgements">謝辞</name>
+      <t indent="0" pn="section-8-1">IXFRの最初のアイデアは、Anant Kumar、Steve Hotz、Jon Postelによって考案されました。</t>
+      <t indent="0" pn="section-8-2">プロトコルと文書の改良には、多くの方々が貢献しました。その中には、Anant Kumar、Robert Austein、Paul Vixie、Randy Bush、Mark Andrews、Robert Elz、およびIETFのDNSINDワーキンググループのメンバーが含まれますが、これらに限定されません。</t>
+    </section>
+  </middle>
+  <back>
+    <references anchor="references" pn="section-9">
+      <name slugifiedName="name-references">参考文献</name>
+      <reference anchor="ref-notify" quoteTitle="true" derivedAnchor="NOTIFY">
+        <front>
+          <title>DNS NOTIFY: A Mechanism for Prompt Notification of Zone Changes</title>
+          <author fullname="P. Vixie" initials="P." surname="Vixie"/>
+          <date year="1996" month="August"/>
+        </front>
+        <seriesInfo name="RFC" value="1996"/>
+      </reference>
+      <reference anchor="ref-std13" quoteTitle="true" derivedAnchor="STD13">
+        <front>
+          <title>Domain Name System</title>
+          <author fullname="P. Mockapetris" initials="P." surname="Mockapetris"/>
+          <date year="1987" month="November"/>
+        </front>
+        <refcontent>STD 13, RFC 1034 and RFC 1035)</refcontent>
+      </reference>
+    </references>
+    <section anchor="security-considerations" numbered="true" removeInRFC="false" toc="include" pn="section-10">
+      <name slugifiedName="name-security-considerations">セキュリティーに関する考慮事項</name>
+      <t indent="0" pn="section-10-1">DNSはいくつかのセキュリティー上の問題に関係していますが、この文書ではそれらの修正は試みません。</t>
+      <t indent="0" pn="section-10-2">この文書は、現在のDNSプロトコルに新たなセキュリティー上の問題をもたらすことはないと考えられます。</t>
+    </section>
+    <section anchor="authors-address" numbered="true" removeInRFC="false" toc="include" pn="section-11">
+      <name slugifiedName="name-authors-address">著者の連絡先</name>
+      <author fullname="Masataka Ohta" initials="M." surname="Ohta">
+        <organization showOnFrontPage="true">Computer Center</organization>
+        <address>
+          <postal>
+            <street>Tokyo Institute of Technology</street>
+            <street>2-12-1, O-okayama, Meguro-ku, Tokyo 152, JAPAN</street>
+          </postal>
+          <phone>+81-3-5734-3299</phone>
+          <facsimile>+81-3-5734-3415</facsimile>
+          <email>mohta@necom830.hpcl.titech.ac.jp</email>
+        </address>
+      </author>
+    </section>
+  </back>
+</rfc>

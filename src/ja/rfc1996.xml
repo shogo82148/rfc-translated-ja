@@ -1,0 +1,186 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" updates="1035" number="1996" symRefs="true" tocDepth="3" tocInclude="false" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc1996" rel="alternate"/>
+  <front>
+    <title>ゾーン変更を迅速に通知するメカニズム（DNS NOTIFY）</title>
+    <seriesInfo name="RFC" value="1996" stream="IETF"/>
+    <author fullname="P. Vixie" initials="P." surname="Vixie">
+      <organization showOnFrontPage="true">ISC</organization>
+      <address/>
+    </author>
+    <date year="1996" month="August"/>
+    <abstract pn="section-abstract">
+      <t indent="0" pn="section-abstract-1">このメモは、DNSのNOTIFYオペコードについて説明します。マスターサーバーは、これを使って、マスターのデータが変更されたことと、新しいデータを発見するためにクエリーを開始すべきであることを、一群のスレーブサーバーに知らせます。</t>
+    </abstract>
+    <boilerplate>
+      <section anchor="status-of-memo" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.1">
+        <name slugifiedName="name-status-of-this-memo">このメモのステータス</name>
+        <t indent="0" pn="section-boilerplate.1-1">この文書は、インターネットコミュニティーのためのインターネット標準化過程（Internet Standards Track）のプロトコルを規定し、改善のための議論と提案を求めるものです。このプロトコルの標準化の状態とステータスについては、「Internet Official Protocol Standards」（STD 1）の最新版を参照してください。このメモの配布は無制限です。</t>
+      </section>
+    </boilerplate>
+  </front>
+  <middle>
+    <section anchor="rationale-and-scope" numbered="true" removeInRFC="false" toc="include" pn="section-1">
+      <name slugifiedName="name-rationale-and-scope">根拠と範囲</name>
+      <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-1-1">
+        <li pn="section-1-1.1" derivedCounter="1.1.">DNSゾーンにおける新しいデータや変更されたデータの伝播が遅いのは、ゾーンのリフレッシュ時間が比較的長いことが原因である場合があります。リフレッシュ時間が長いことは、マスターサーバーの負荷を減らすという点では有益ですが、その利点には、ゾーンが更新されるたびに権威サーバー間で不整合が長い時間続くという代償が伴います。</li>
+        <li pn="section-1-1.2" derivedCounter="1.2.">DNS NOTIFYトランザクションにより、マスターサーバーは、ゾーンが変更されたときにスレーブサーバーに知らせることができます。これはポーリングモデルに対する割り込みモデルであり、マスターの負荷を過度に増やすことなく伝播遅延を減らすことが期待されています。この仕様では、スレーブへの通知はSOA RRの変更についてのみ可能ですが、NOTIFYのアーキテクチャーは、ほかのRRタイプにも拡張可能であることを意図しています。</li>
+        <li pn="section-1-1.3" derivedCounter="1.3.">この文書では、「マスター（Master）」、「スレーブ（Slave）」、「ステルス（Stealth）」の各サーバーの役割、NS RRでのそれらの列挙、およびSOAのMNAMEフィールドについて、意図的により明確な定義を与えます。その意味で、この文書は<xref target="ref-rfc1035" format="default" sectionFormat="of" derivedContent="RFC1035"/>への補遺とみなすことができます。</li>
+      </ol>
+    </section>
+    <section anchor="definitions-and-invariants" numbered="true" removeInRFC="false" toc="include" pn="section-2">
+      <name slugifiedName="name-definitions-and-invariants">定義と不変条件</name>
+      <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-2-1">
+        <li pn="section-2-1.1" derivedCounter="2.1.">
+          <t indent="0" pn="section-2-1.1.1">この文書では、次の定義を使用します。</t>
+          <dl newline="false" spacing="normal" indent="3" pn="section-2-1.1.2">
+            <dt pn="section-2-1.1.2.1">スレーブ（Slave）</dt>
+            <dd pn="section-2-1.1.2.2">ゾーン転送を使ってゾーンを取得する権威サーバーです。すべてのスレーブサーバーは、ゾーンのNS RRで名前が挙げられます。</dd>
+            <dt pn="section-2-1.1.2.3">マスター（Master）</dt>
+            <dd pn="section-2-1.1.2.4">1つ以上のスレーブサーバーに対するゾーン転送の転送元となるように設定された任意の権威サーバーです。</dd>
+            <dt pn="section-2-1.1.2.5">プライマリーマスター（Primary Master）</dt>
+            <dd pn="section-2-1.1.2.6">ゾーン転送の依存関係グラフの根にあるマスターサーバーです。プライマリーマスターは、ゾーンのSOAのMNAMEフィールドで名前が挙げられ、任意でNS RRでも名前が挙げられます。定義上、プライマリーマスターサーバーはゾーンごとに1つだけです。</dd>
+            <dt pn="section-2-1.1.2.7">ステルス（Stealth）</dt>
+            <dd pn="section-2-1.1.2.8">スレーブサーバーに似ていますが、ゾーンのNS RRに掲載されていないものです。ステルスサーバーは、そうしないように明示的に設定されていない限り、レスポンスでAAビットを設定し、マスターとして動作できます。ステルスサーバーがほかのサーバーに知られるのは、その存在を示す静的な設定データがそれらのサーバーに与えられている場合だけです。</dd>
+            <dt pn="section-2-1.1.2.9">通知セット（Notify Set）</dt>
+            <dd pn="section-2-1.1.2.10">あるゾーンの変更の通知先となるサーバーの集合です。デフォルトは、NS RRsetで名前が挙げられたすべてのサーバーから、SOAのMNAMEでも名前が挙げられたサーバーを除いたものです。実装によっては、ネームサーバーの管理者がこの集合を上書きしたり、要素（たとえばステルスサーバーなど）を追加したりすることを許可します。</dd>
+          </dl>
+        </li>
+        <li pn="section-2-1.2" derivedCounter="2.2.">ゾーンのサーバーは、1つのプライマリーマスターがあり、ほかのすべてのサーバーが、プライマリーマスターから、またはマスターでもあるいずれかのスレーブからAXFRまたはIXFRを使用しなければならないような、依存関係グラフとして構成されなければなりません。AXFRの依存関係グラフでは、ループは許可されません。</li>
+      </ol>
+    </section>
+    <section anchor="notify-message" numbered="true" removeInRFC="false" toc="include" pn="section-3">
+      <name slugifiedName="name-notify-message">NOTIFYメッセージ</name>
+      <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-3-1">
+        <li pn="section-3-1.1" derivedCounter="3.1.">スレーブサーバーが関心を持つ可能性のある1つ以上のRRをマスターが更新した場合、マスターは、NOTIFYオペコードに基づくベストエフォートのプロトコルを使って、変更されたRRの名前、クラス、タイプ、および任意で新しいRDATAを、既知の各スレーブサーバーに送信してもかまいません。</li>
+        <li pn="section-3-1.2" derivedCounter="3.2.">NOTIFYはDNSメッセージ形式を使用しますが、利用可能なフィールドの一部のみを使用します。ここで特に説明していないフィールドは、2進数のゼロ（0）で埋めることになっており、実装は、そうなっていないすべてのメッセージを無視しなければなりません。</li>
+        <li pn="section-3-1.3" derivedCounter="3.3.">NOTIFYは、ヘッダーのQRフラグが「クリア」されたリクエストメッセージと、QRが「設定」されたレスポンスメッセージを持つという点で、QUERYに似ています。レスポンスメッセージに有用な情報は含まれませんが、マスターがそれを受信することは、スレーブがNOTIFYを受信したこと、およびマスターがこのNOTIFYイベントのあらゆる再試行キューからそのスレーブを削除できることを示します。</li>
+        <li pn="section-3-1.4" derivedCounter="3.4.">NOTIFYトランザクションに使用されるトランスポートプロトコルは、TCPが必要だと信じる理由がマスターにない限り、UDPになります。TCPが必要になるのは、たとえば、マスターとスレーブの間にファイアウォールが設置されており、TCPのみが許可されている場合や、変更されたRRが大きすぎてUDP/DNSデータグラムに収まらない場合です。</li>
+        <li pn="section-3-1.5" derivedCounter="3.5.">TCPを使用する場合、マスターとスレーブの両方は、TCPトランザクションが進んでいないときでも、トランザクションの間、ネームサービスを提供し続けなければなりません。NOTIFYリクエストは1回だけ送信され、妥当な時間内にNOTIFYレスポンスを受信しなかった場合に「タイムアウト」が発生したとされます。</li>
+        <li pn="section-3-1.6" derivedCounter="3.6.">
+          <t indent="0" pn="section-3-1.6.1">UDPを使用する場合、マスターは、送信したコピーが多くなりすぎる（「タイムアウト」）か、ポートが到達不能であることを示すICMPメッセージを受け取るか、またはクエリーID、QNAME、IP送信元アドレス、UDP送信元ポート番号が一致するNOTIFYレスポンスをスレーブから受信するまで、NOTIFYリクエストを定期的にスレーブに送信します。</t>
+          <dl newline="false" spacing="normal" indent="3" pn="section-3-1.6.2">
+            <dt pn="section-3-1.6.2.1">注：</dt>
+            <dd pn="section-3-1.6.2.2">送信の間隔と再送の総回数は、ネームサーバーの管理者が、場合によってはゾーンごとに指定できる運用パラメーターとすべきです。妥当なデフォルトは、60秒の間隔（TCPを使用する場合はタイムアウト）と、最大5回の再送（UDPの場合）です。再試行の間隔に加算的または指数的なバックオフを使用することは、妥当とみなされます。</dd>
+          </dl>
+        </li>
+        <li pn="section-3-1.7" derivedCounter="3.7.">NOTIFYリクエストでは、QDCOUNT&gt;0、ANCOUNT&gt;=0、AUCOUNT&gt;=0、ADCOUNT&gt;=0です。ANCOUNT&gt;0の場合、回答セクションは、この&lt;QNAME,QCLASS,QTYPE&gt;の新しいRRsetについての安全でないヒントを表します。そうしたヒントを受信したスレーブは、この回答セクションが自身のローカルデータと等しいことを、「これ以上の作業は必要ない」ことを示すものとして自由に扱うことができます。ANCOUNT=0の場合、またはANCOUNT&gt;0であり回答セクションがスレーブのローカルデータと異なる場合、スレーブは、新しいデータを取得するために、既知のマスターに問い合わせるべきです。</li>
+        <li pn="section-3-1.8" derivedCounter="3.8.">いかなる場合も、NOTIFYリクエストの回答セクションを、スレーブのローカルデータを更新するため、ゾーン転送を行う必要があることを示すため、またはスレーブのゾーンのリフレッシュタイマーを変更するために使用してはなりません。ANCOUNT&gt;0の場合にスレーブの動作がANCOUNT=0の場合と異なりうるのは、「データあり、データは同じ」という条件のときだけです。</li>
+        <li pn="section-3-1.9" derivedCounter="3.9.">このバージョンのNOTIFYの仕様では、権威セクションと追加データセクションを使用しません。そのため、準拠する実装は、リクエストを送信する際にAUCOUNT=0およびADCOUNT=0と設定すべきです。この仕様の将来の改訂版が、これらのセクションの一方または両方について後方互換性のある用途を定義する可能性があるため、現在の実装は、AUCOUNT&gt;0とADCOUNT&gt;0の一方または両方が成り立つ場合、これらのセクションを無視しなければなりませんが、メッセージ全体を無視するわけではありません。</li>
+        <li pn="section-3-1.10" derivedCounter="3.10.">
+          <t indent="0" pn="section-3-1.10.1">スレーブは、QNAMEを含むゾーンの既知のマスターではないホストからNOTIFYリクエストを受信した場合、そのリクエストを無視し、運用ログにエラーメッセージを出力すべきです。</t>
+          <dl newline="false" spacing="normal" indent="3" pn="section-3-1.10.2">
+            <dt pn="section-3-1.10.2.1">注：</dt>
+            <dd pn="section-3-1.10.2.2">これは、マルチホームのマスターのスレーブが、マスターのインターフェイスアドレスのうち「最も近い」ものによってマスターを知っているか、またはマスターのすべてのインターフェイスアドレスを知っていなければならないことを意味します。そうでなければ、有効なNOTIFYリクエストが、スレーブの状態にあるそのゾーンのマスターのリストに載っていないアドレスから届く可能性があり、それはエラーとなります。</dd>
+          </dl>
+        </li>
+        <li pn="section-3-1.11" derivedCounter="3.11.">
+          <t indent="0" pn="section-3-1.11.1">現時点で定義されているNOTIFYイベントは、SOA RRが変更されたというものだけです。QTYPE=SOAのNOTIFYトランザクションが完了すると、スレーブは、QNAMEで指定されたゾーンがREFRESH間隔（<xref target="ref-rfc1035" format="default" sectionFormat="of" derivedContent="RFC1035"/>を参照）に達したかのように振る舞うべきです。つまり、NOTIFYのQNAMEで指定されたゾーンのSOAをマスターに問い合わせ、その回答を調べて、前回ゾーンを取得したとき以降にSOAのSERIALが増加しているかどうかを確認すべきです。増加している場合は、ゾーン転送（AXFRまたはIXFRのいずれか）を開始すべきです。</t>
+          <dl newline="false" spacing="normal" indent="3" pn="section-3-1.11.2">
+            <dt pn="section-3-1.11.2.1">注：</dt>
+            <dd pn="section-3-1.11.2.2">サーバーの依存関係グラフが深い場合、プライマリーマスターから特定のスレーブまで複数の経路が存在することがあるため、スレーブは、残りの既知のマスターがまだゾーンのコピーを更新していないにもかかわらず、既知のマスターの1つからNOTIFYを受信する可能性があります。したがって、ゾーンのSOAに対するQUERYを発行する場合、そのクエリーは、NOTIFYイベントの発信元である既知のマスターに向けるべきであり、ほかの既知のマスターに向けるべきではありません。これは、SOAのREFRESH間隔が満了したときに、すべての既知のマスターに順番に問い合わせるべきであると規定している<xref target="ref-rfc1035" format="default" sectionFormat="of" derivedContent="RFC1035"/>からの逸脱となります。</dd>
+          </dl>
+        </li>
+        <li pn="section-3-1.12" derivedCounter="3.12.">NOTIFYオペコードを実装していないスレーブがNOTIFYリクエストを受信した場合、そのスレーブはNOTIMP（未実装機能エラー）メッセージで応答します。そのようなNOTIMPを受信したマスターサーバーは、そのスレーブについてはNOTIFYトランザクションが完了したとみなすべきです。</li>
+      </ol>
+    </section>
+    <section anchor="details-and-examples" numbered="true" removeInRFC="false" toc="include" pn="section-4">
+      <name slugifiedName="name-details-and-examples">詳細と例</name>
+      <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-4-1">
+        <li pn="section-4-1.1" derivedCounter="4.1.">ホストの再起動をまたいでクエリーの状態情報を保持することは任意ですが、サーバーが最初に起動したときに、権威を持つ各ゾーンについて単純にSOA NOTIFYトランザクションを実行することは妥当です。</li>
+        <li pn="section-4-1.2" derivedCounter="4.2.">各スレーブは、同じNOTIFYリクエストのコピーをいくつか受信する可能性が高いです。1つはプライマリーマスターからのもので、ほかの各スレーブからも、そのスレーブが新しいゾーンを転送し、潜在的なピアに通知する際に1つずつ届きます。NOTIFYプロトコルは、スレーブ兼マスターがNOTIFYを送信するのは、SOA RRを更新したか、または更新が不要であると判断した「後」に限るよう要求することで、この多重性をサポートします。これは実際には、ゾーン転送が成功した後を意味します。したがって、配送順序の入れ替わりがなければ、どのスレーブが受信する最後のNOTIFYも、最新の変更を示すものになります。スレーブは常に既知のマスターにのみSOAとAXFR/IXFRを要求するため、各マスターがそれぞれのゾーン更新を完了した後に、SOAに対するQUERYを再試行する機会があります。</li>
+        <li pn="section-4-1.3" derivedCounter="4.3.">
+          <t indent="0" pn="section-4-1.3.1">マスターサーバーは、多数の外向きゾーン転送が同時に発生するのを避けようとする場合、特定のスレーブにNOTIFYメッセージを送信する前に、任意の長さの時間だけ遅延させてもかまいません。各スレーブがそれぞれ異なる時刻に転送を開始するように、この時間は無作為に選択されることが期待されます。この遅延は、いかなる場合も、SOAのREFRESH時間より長くしてはなりません。</t>
+          <dl newline="false" spacing="normal" indent="3" pn="section-4-1.3.2">
+            <dt pn="section-4-1.3.2.1">注：</dt>
+            <dd pn="section-4-1.3.2.2">この遅延は、各プライマリーマスターネームサーバーが、場合によってはゾーンごとに指定できるパラメーターとすべきです。サーバーがLANを共有しており、ゾーンが中程度の大きさであれば、30秒から60秒の間のランダムな遅延が適切だと思われます。</dd>
+          </dl>
+        </li>
+        <li pn="section-4-1.4" derivedCounter="4.4.">有効なNOTIFYを受信したスレーブは、最初のNOTIFYによって開始されたトランザクションを完了するまで、同じ&lt;QNAME,QCLASS,QTYPE&gt;を持つ後続のNOTIFYに対する動作を延期すべきです。この重複の拒否は、複数の通知によってマスターサーバーを攻め立てる結果になるのを避けるために必要です。</li>
+      </ol>
+      <section anchor="zone-has-updated-on-primary-master" numbered="true" removeInRFC="false" toc="include" pn="section-4.5">
+        <name slugifiedName="name-zone-has-updated-on-primary-master">プライマリーマスターでゾーンが更新された場合</name>
+        <t indent="0" pn="section-4.5-1">プライマリーマスターは、通知セットで名前が挙げられたすべてのサーバーにNOTIFYリクエストを送信します。NOTIFYリクエストには次の特性があります。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-4.5-2"><![CDATA[
+      query ID:   (new)
+      op:         NOTIFY (4)
+      resp:       NOERROR
+      flags:      AA
+      qcount:     1
+      qname:      (zone name)
+      qclass:     (zone class)
+      qtype:      T_SOA
+]]></artwork>
+      </section>
+      <section anchor="zone-has-updated-on-a-slave-that-is-also-a-master" numbered="true" removeInRFC="false" toc="include" pn="section-4.6">
+        <name slugifiedName="name-zone-has-updated-on-a-slave-that-is-also-a-master">マスターでもあるスレーブでゾーンが更新された場合</name>
+        <t indent="0" pn="section-4.6-1">上記の4.5と同様ですが、ローカルのステルスサーバーが任意で静的に指定されることにより、このサーバーの通知セットがプライマリーマスターのものと異なる場合があります。</t>
+      </section>
+      <section anchor="slave-receives-a-notify-request-from-a-master" numbered="true" removeInRFC="false" toc="include" pn="section-4.7">
+        <name slugifiedName="name-slave-receives-a-notify-request-from-a-master">スレーブがマスターからNOTIFYリクエストを受信した場合</name>
+        <t indent="0" pn="section-4.7-1">スレーブサーバーは、指定されたQNAMEを包含するゾーンについてローカルで指定されたマスターの1つから、QTYPE=SOAかつQR=0のNOTIFYリクエストを受信した場合、そのゾーンのリフレッシュタイマーが満了した場合に移行する状態に入るべきです。また、NOTIFYリクエストの送信元に、次の特性を持つNOTIFYレスポンスを返送します。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-4.7-2"><![CDATA[
+      query ID:   (same)
+      op:         NOTIFY (4)
+      resp:       NOERROR
+      flags:      QR AA
+      qcount:     1
+      qname:      (zone name)
+      qclass:     (zone class)
+      qtype:      T_SOA
+]]></artwork>
+        <t indent="0" pn="section-4.7-3">これは、QRビットも設定されることを除いて、NOTIFYリクエストと同一であることを意図しています。レスポンスのクエリーIDは、リクエストで受信したものと同じでなければなりません。</t>
+      </section>
+      <section anchor="master-receives-a-notify-response-from-slave" numbered="true" removeInRFC="false" toc="include" pn="section-4.8">
+        <name slugifiedName="name-master-receives-a-notify-response-from-slave">マスターがスレーブからNOTIFYレスポンスを受信した場合</name>
+        <t indent="0" pn="section-4.8-1">マスターサーバーは、NOTIFYレスポンスを受信すると、このクエリーを再試行キューから削除します。これにより、「この」RRsetの変更についての「その」サーバーへの「通知プロセス」が完了します。</t>
+      </section>
+    </section>
+    <section anchor="security-considerations" numbered="true" removeInRFC="false" toc="include" pn="section-5">
+      <name slugifiedName="name-security-considerations">セキュリティーに関する考慮事項</name>
+      <t indent="0" pn="section-5-1">NOTIFY操作に関するセキュリティー上の考慮事項は、次のものだけであると考えています。</t>
+      <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-5-2">
+        <li pn="section-5-2.1" derivedCounter="1.">偽造されたIP/UDP送信元アドレスを持つNOTIFYリクエストによって、スレーブがマスターに不要なSOAクエリーを送信する可能性があること。偽造されたリクエストが非常に頻繁に送信された場合、これは害の少ないサービス拒否攻撃につながります。</li>
+        <li pn="section-5-2.2" derivedCounter="2.">NOTIFYをSOAクエリーの同期を取る手段とし、UDP/DNSのなりすましをゾーン転送を強制する手段とすることで、スレーブサーバーに対してTCPのなりすましが使用される可能性があること。</li>
+      </ol>
+    </section>
+  </middle>
+  <back>
+    <references anchor="references" pn="section-6">
+      <name slugifiedName="name-references">参考文献</name>
+      <reference anchor="ref-rfc1035" quoteTitle="true" derivedAnchor="RFC1035">
+        <front>
+          <title>Domain Names - Implementation and Specification</title>
+          <author fullname="P. Mockapetris" initials="P." surname="Mockapetris"/>
+          <date year="1987" month="November"/>
+        </front>
+        <seriesInfo name="RFC" value="1035"/>
+        <refcontent>STD 13</refcontent>
+      </reference>
+      <reference anchor="ref-ixfr" quoteTitle="true" derivedAnchor="IXFR">
+        <front>
+          <title>Incremental Zone Transfer</title>
+          <author fullname="M. Ohta" initials="M." surname="Ohta"/>
+          <date year="1996" month="August"/>
+        </front>
+        <seriesInfo name="RFC" value="1995"/>
+      </reference>
+    </references>
+    <section anchor="authors-address" numbered="true" removeInRFC="false" toc="include" pn="section-7">
+      <name slugifiedName="name-authors-address">著者の連絡先</name>
+      <author fullname="Paul Vixie" initials="P." surname="Vixie">
+        <organization showOnFrontPage="true">Internet Software Consortium</organization>
+        <address>
+          <postal>
+            <street>Star Route Box 159A</street>
+            <city>Woodside</city>
+            <region>CA</region>
+            <code>94062</code>
+          </postal>
+          <phone>+1 415 747 0204</phone>
+          <email>paul@vix.com</email>
+        </address>
+      </author>
+    </section>
+  </back>
+</rfc>

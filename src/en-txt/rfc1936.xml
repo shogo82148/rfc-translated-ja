@@ -1,0 +1,890 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" number="1936" symRefs="true" tocDepth="3" tocInclude="false" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc1936" rel="alternate"/>
+  <front>
+    <title>Implementing the Internet Checksum in Hardware</title>
+    <seriesInfo name="RFC" value="1936" stream="IETF"/>
+    <author fullname="J. Touch" initials="J." surname="Touch">
+      <organization showOnFrontPage="true">ISI</organization>
+      <address/>
+    </author>
+    <author fullname="B. Parham" initials="B." surname="Parham">
+      <organization showOnFrontPage="true">ISI</organization>
+      <address/>
+    </author>
+    <date year="1996" month="April"/>
+    <abstract pn="section-abstract">
+      <t indent="0" pn="section-abstract-1">This memo presents a techniques for efficiently implementing the Internet Checksum in hardware. It includes PLD code for programming a single, low cost part to perform checksumming at 1.26 Gbps.</t>
+    </abstract>
+    <boilerplate>
+      <section anchor="status-of-memo" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.1">
+        <name slugifiedName="name-status-of-this-memo">Status of This Memo</name>
+        <t indent="0" pn="section-boilerplate.1-1">This memo provides information for the Internet community. This memo does not specify an Internet standard of any kind. Distribution of this memo is unlimited.</t>
+      </section>
+    </boilerplate>
+  </front>
+  <middle>
+    <section anchor="introduction" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-1">
+      <name slugifiedName="name-introduction">Introduction</name>
+      <t indent="0" pn="section-unnumbered-1-1">The Internet Checksum is used in various Internet protocols to check for data corruption in headers (e.g., IP) <xref target="ref-4" format="default" sectionFormat="of" derivedContent="4"/> and packet bodies (e.g, UDP, TCP) <xref target="ref-5" format="default" sectionFormat="of" derivedContent="5"/><xref target="ref-6" format="default" sectionFormat="of" derivedContent="6"/>. Efficient software implementation of this checksum has been addressed in previous RFCs <xref target="ref-1" format="default" sectionFormat="of" derivedContent="1"/><xref target="ref-2" format="default" sectionFormat="of" derivedContent="2"/><xref target="ref-3" format="default" sectionFormat="of" derivedContent="3"/><xref target="ref-7" format="default" sectionFormat="of" derivedContent="7"/>.</t>
+      <t indent="0" pn="section-unnumbered-1-2">Efficient software implementations of the Internet Checksum algorithm are often embedded in data copying operations (<xref target="ref-1" format="default" sectionFormat="of" derivedContent="1"/>, Section 2). This copy operation is increasingly being performed by dedicated direct memory access (DMA) hardware. As a result, DMA hardware designs are beginning to incorporate dedicated hardware to compute the Internet Checksum during the data transfer.</t>
+      <t indent="0" pn="section-unnumbered-1-3">This note presents the architecture of an efficient, pipelined Internet Checksum mechanism, suitable for inclusion in DMA hardware <xref target="ref-8" format="default" sectionFormat="of" derivedContent="8"/>. This design can be implemented in a relatively inexpensive programmable logic device (PLD) (1995 cost of $40), and is capable of supporting 1.26 Gbps transfer rates, at 26 ns per 32-bit word. <xref target="section-appendix.a" format="default" sectionFormat="of" derivedContent="Appendix A"/> provides the pseudocode for such a device. This design has been implemented in the PC-ATOMIC host interface hardware <xref target="ref-8" format="default" sectionFormat="of" derivedContent="8"/>. We believe this design is of general use to the Internet community.</t>
+      <t indent="0" pn="section-unnumbered-1-4">The remainder of this document is organized as follows:</t>
+      <t indent="9" pn="section-unnumbered-1-5">Review of the Internet Checksum</t>
+      <t indent="9" pn="section-unnumbered-1-6">One's Complement vs. Two's Complement Addition</t>
+      <t indent="9" pn="section-unnumbered-1-7">Interfaces</t>
+      <t indent="9" pn="section-unnumbered-1-8">Summary</t>
+      <t indent="9" pn="section-unnumbered-1-9"><xref target="section-appendix.a" format="default" sectionFormat="of" derivedContent="Appendix A"/> - PLD source code</t>
+    </section>
+    <section anchor="a-review-of-the-internet-checksum" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-2">
+      <name slugifiedName="name-a-review-of-the-internet-checksum">A Review of the Internet Checksum</name>
+      <t indent="0" pn="section-unnumbered-2-1">The Internet Checksum is used for detecting corruption in a block of data <xref target="ref-1" format="default" sectionFormat="of" derivedContent="1"/>. It is initialized to zero, and computed as the complement of the ones-complement sum of the data, taken in 16-bit units. A subsequent checksum of the data and checksum together should generate a zero checksum if no errors are detected.</t>
+      <t indent="0" pn="section-unnumbered-2-2">The checksum allows <xref target="ref-1" format="default" sectionFormat="of" derivedContent="1"/>:</t>
+      <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-unnumbered-2-3">
+        <li pn="section-unnumbered-2-3.1">
+          <t indent="0" pn="section-unnumbered-2-3.1.1">byte order "independence"</t>
+          <t indent="0" pn="section-unnumbered-2-3.1.2">reordered output is equivalent to reordered input</t>
+        </li>
+        <li pn="section-unnumbered-2-3.2">
+          <t indent="0" pn="section-unnumbered-2-3.2.1">16-bit word-order independence</t>
+          <t indent="0" pn="section-unnumbered-2-3.2.2">reordering 16-bit words preserves the output</t>
+        </li>
+        <li pn="section-unnumbered-2-3.3">incremental computation</li>
+        <li pn="section-unnumbered-2-3.4">deferred carries</li>
+        <li pn="section-unnumbered-2-3.5">
+          <t indent="0" pn="section-unnumbered-2-3.5.1">parallel summation</t>
+          <t indent="0" pn="section-unnumbered-2-3.5.2">a result of deferred carries, incremental computation, and 16-bit word order independence</t>
+        </li>
+      </ul>
+      <t indent="0" pn="section-unnumbered-2-4">This note describes an implementation that computes two partial checksums in parallel, over the odd and even 16-bit half-words of 32-bit data. The result is a pair of partial checksums (odd and even), which can be combined, and the result inverted to generate the true Internet Checksum. This technique is related to the long-word parallel summation used in efficient software implementations <xref target="ref-1" format="default" sectionFormat="of" derivedContent="1"/>.</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-2-5"><![CDATA[
+            +------------------+     +------------------+
+            |  high half-word  |     |  low half-word   |
+            | ones-complement  |     | ones-complement  |
+            | partial checksum |     | partial checksum |
+            +------------------+     +------------------+
+                                \   /
+                                  * (ones-complement sum)
+                                  |
+                         +------------------+
+                         | partial checksum |
+                         +------------------+
+                                  |
+                                  * (ones-complement negative)
+                                  |
+                        +-------------------+
+                        |       final       |
+                        | Internet Checksum |
+                        +-------------------+
+]]></artwork>
+    </section>
+    <section anchor="ones-complement-vs-twos-complement-addition" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-3">
+      <name slugifiedName="name-ones-complement-vs-twos-complement-addition">One's Complement vs. Two's Complement Addition</name>
+      <t indent="0" pn="section-unnumbered-3-1">The Internet Checksum is composed of a ones-complement lookahead adder and a bit-wise inverter. A ones-complement adder can be built either using twos-complement components, or natively.</t>
+      <t indent="0" pn="section-unnumbered-3-2">A twos-complement implementation of a ones-complement adder requires either two twos-complement adders, or two cycles per add. The sum is performed, then the high-bit carry-out is propagated to the carry-in, and a second sum is performed. (ones-complement addition is {+1s} and twos-complement is {+2s})</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-3-3"><![CDATA[
+            a {+1s} b == (a {+2s} b) + carry(a {+2s} b)
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-3-4">e.g.,</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-3-5"><![CDATA[
+                    halfword16 a,b;
+                    word32 c;
+                    a {+1s} b == r
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-3-6">such that:</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-3-7"><![CDATA[
+                    c = a {+2s} b;                          # sum value
+                    r = (c & 0xFFFF) {+2s} (c >> 16);       # sum carry
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-3-8">Bits of a twos-complement lookahead adder are progressively more complex in carry lookahead. (OR the contents of each row, where terms are AND'd or XOR'd {^})</t>
+      <t indent="9" pn="section-unnumbered-3-9">4-bit carry-lookahead 2's complement adder:</t>
+      <dl newline="false" spacing="normal" indent="3" pn="section-unnumbered-3-10">
+        <dt pn="section-unnumbered-3-10.1">a,b</dt>
+        <dd pn="section-unnumbered-3-10.2">input data</dd>
+        <dt pn="section-unnumbered-3-10.3">p</dt>
+        <dd pn="section-unnumbered-3-10.4">carry propagate, where pi = ai*bi = (ai)(bi)</dd>
+        <dt pn="section-unnumbered-3-10.5">g</dt>
+        <dd pn="section-unnumbered-3-10.6">carry generate, where gi = ai + bi</dd>
+      </dl>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-3-11"><![CDATA[
+            Out0 := a0 ^ b0 ^ ci
+
+            Out1 := a1 ^ b1 ^ (cip0     + g0)
+
+            Out2 := a2 ^ b2 ^ (cip0p1   + g0p1   + g1)
+
+            Out3 := a3 ^ b3 ^ (cip0p1p2 + g0p1p2 + g1p2 + g2)
+
+            Cout := cip0p1p2p3 + g0p1p2p3 + g1p2p3 + g2p3 + g3
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-3-12">The true ones-complement lookahead adder recognizes that the carry-wrap of the twos-complement addition is equivalent to a toroidal carry-lookahead. Bits of a ones-complement lookahead adder are all the same complexity, that of the high-bit of a twos-complement lookahead adder. Thus the ones-complement sum (and thus the Internet Checksum) is bit-position independent. We replace `ci' with the `co' expression and reduce. (OR terms in each row pair).</t>
+      <t indent="9" pn="section-unnumbered-3-13">4-bit carry-lookahead 1's complement ring adder:</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-3-14"><![CDATA[
+            Out0 = a0 ^ b0 ^ (g3       + g2p3     + g1p2p3   + g0p1p2p3)
+
+            Out1 = a1 ^ b1 ^ (g3p0     + g2p3p0   + g1p2p3p0 + g0)
+
+            Out2 = a2 ^ b2 ^ (g3p0p1   + g2p3p0p1 + g1       + g0p1)
+
+            Out3 = a3 ^ b3 ^ (g3p0p1p2 + g2       + g1p2     + g0p1p2)
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-3-15">A hardware implementation can use this toroidal design directly, together with conventional twos-complement fast-adder internal components, to perform a pipelined ones-complement adder <xref target="ref-8" format="default" sectionFormat="of" derivedContent="8"/>.</t>
+      <t indent="0" pn="section-unnumbered-3-16">A VLSI implementation could use any full-lookahead adder, adapted to be toroidal and bit-equivalent, as above. In our PLD implementation, we implement the adders via 2- and 3-bit full-lookahead sub-components. The adder components are chained in a ring via carry bit registers. This relies on delayed carry-propagation to implement a carry pipeline between the fast-adder stages.</t>
+      <t indent="9" pn="section-unnumbered-3-17">Full-lookahead adders in a toroidal pipeline</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-3-18"><![CDATA[
+         +-+-+-+   +-+-+-+   +-+-+   +-+-+-+   +-+-+-+   +-+-+
+         |i|i|i|   |i|i|i|   |i|i|   |i|i|i|   |i|i|i|   |i|i|
+         |F|E|D|   |C|B|A|   |9|8|   |7|6|5|   |4|3|2|   |1|0|
+         +-+-+-+   +-+-+-+   +-+-+   +-+-+-+   +-+-+-+   +-+-+
+           "+"       "+"      "+"      "+"       "+"      "+"
+         +-+-+-+   +-+-+-+   +-+-+   +-+-+-+   +-+-+-+   +-+-+
+         |s|s|s|   |s|s|s|   |s|s|   |s|s|s|   |s|s|s|   |s|s|
+         |F|E|D|   |C|B|A|   |9|8|   |7|6|5|   |4|3|2|   |1|0|
+         +-+-+-+   +-+-+-+   +-+-+   +-+-+-+   +-+-+-+   +-+-+
+         v     |   v     |   v   |   v     |   v     |   v   |   +--+
+         |     ^   |     ^   |   ^   |     ^   |     ^   |   ^   v  |
+         |      +-+       +-+     +-+       +-+       +-+     +-+   |
+         |      |c|       |c|     |c|       |c|       |c|     |c|   |
+         |      |5|       |4|     |3|       |2|       |1|     |0|   |
+         |      +-+       +-+     +-+       +-+       +-+     +-+   |
+         +----------------------------------------------------------+
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-3-19">Implementation of fast-adders in PLD hardware is currently limited to 3-bits, because an i-bit adder requires 4+2^i product terms, and current PLDs support only 16 product terms. The resulting device takes at most 5 "idle" clock periods for the carries to propagate through the accumulation pipeline.</t>
+    </section>
+    <section anchor="interfaces" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-4">
+      <name slugifiedName="name-interfaces">Interfaces</name>
+      <t indent="0" pn="section-unnumbered-4-1">The above device has been installed in a VL-Bus PC host interface card <xref target="ref-8" format="default" sectionFormat="of" derivedContent="8"/>. It has a hardware and software interface, defined as follows.</t>
+      <section anchor="hardware-interface" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-5">
+        <name slugifiedName="name-hardware-interface">Hardware Interface</name>
+        <t indent="0" pn="section-unnumbered-5-1">The Internet Checksum hardware appears as a single-port 32-bit register, with clock and control signals <xref target="ref-8" format="default" sectionFormat="of" derivedContent="8"/>:</t>
+        <artwork name="" type="" align="left" alt="" pn="section-unnumbered-5-2"><![CDATA[
+                   +----------------------+
+            CLR--->|                      |
+            OE---->|  32-bit register as  |
+            CLK--->|  2 adjacent 16-bit   |<---/---> 32-bit data bus
+            ICLK-->| ones-complement sums |
+            ADD--->|                      |
+                   +----------------------+
+]]></artwork>
+        <dl newline="false" spacing="normal" indent="3" pn="section-unnumbered-5-3">
+          <dt pn="section-unnumbered-5-3.1">CLR</dt>
+          <dd pn="section-unnumbered-5-3.2">zero the register</dd>
+          <dt pn="section-unnumbered-5-3.3">OE</dt>
+          <dd pn="section-unnumbered-5-3.4">write the register onto the data bus</dd>
+          <dt pn="section-unnumbered-5-3.5">CLK</dt>
+          <dd pn="section-unnumbered-5-3.6">clock to cycle the pipeline operation</dd>
+          <dt pn="section-unnumbered-5-3.7">ICLK</dt>
+          <dd pn="section-unnumbered-5-3.8">input data latch clock</dd>
+          <dt pn="section-unnumbered-5-3.9">ADD</dt>
+          <dd pn="section-unnumbered-5-3.10">initiating an add of latched input data</dd>
+        </dl>
+        <t indent="0" pn="section-unnumbered-5-4">CLR causes the contents of the checksum register and input latch to be zeroed. There is no explicit load; a CLR followed by a write of the load value to a dummy location is equivalent.</t>
+        <t indent="0" pn="section-unnumbered-5-5">The OE causes the register to be written to the data bus, or tri-stated.</t>
+        <t indent="0" pn="section-unnumbered-5-6">The CLK causes the pipeline to operate. If no new input data is latched to be added (via ICLK, ADD), a virtual "zero" is summed into the register, to permit the pipeline to empty.</t>
+        <t indent="0" pn="section-unnumbered-5-7">The ICLK (transparently) latches the value on the data bus to be latched internally, to be summed into the accumulator on the next ADD signal. The ADD signal causes the latched input data (ICLK) to be accumulated into the checksum pipeline. ADD and ICLK are commonly tied together. One 32-bit data value can be latched and accumulated into the pipeline adder every 26-ns clock, assuming data is stable when the ADD/ICLK signal occurs.</t>
+        <t indent="0" pn="section-unnumbered-5-8">The internal 32-bit register is organized as two 16-bit ones-complement sums, over the even and odd 16-bit words of the data stream. To compute the Internet Checksum from this quantity, ones-complement add the halves together, and invert the result.</t>
+      </section>
+      <section anchor="software-interface" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-6">
+        <name slugifiedName="name-software-interface">Software Interface</name>
+        <t indent="0" pn="section-unnumbered-6-1">The device is used as a memory-mapped register. The register is read by performing a read on its equivalent memory location.</t>
+        <t indent="0" pn="section-unnumbered-6-2">The device is controlled via an external memory-mapped register. Bits in this control register clear the device (set/clear the CLR line), and enable and disable the device (set/clear the ADD line). The CLR line can alternatively be mapped to a memory write, e.g., such that reading the location is a non-destructive read of the checksum register, and a write of any value clears the checksum register. The enable/disable control must be stored in an external register.</t>
+        <t indent="0" pn="section-unnumbered-6-3">The device is designed to operate in background during memory transfers (either DMA or programmed I/O). Once enabled, all transfers across that bus are summed into the checksum register. The checksum is available 5 clocks after the last enabled data accumulation. This delay is often hidden by memory access mechanisms and bus arbitration. If required, "stall" instructions can be executed for the appropriate delay.</t>
+        <t indent="0" pn="section-unnumbered-6-4">For the following example, we assume that the device is located at CKSUMLOC. We assume that reading that location reads the checksum register, and writing any value to that location clears the register. The control register is located at CTLLOC, and the checksum enable/disable bit is CKSUMBIT, where 1 is enabled, and 0 is disabled. To perform a checksum, a programmer would clear the register, (optionally initialize the checksum), initiate a series of transfers, and use the result:</t>
+        <sourcecode type="c" markers="false" pn="section-unnumbered-6-5"><![CDATA[
+            /******* initialization *******/
+            *(CTLLOC) &= ~((ctlsize)(CKSUMBIT));     /* disable sum */
+            (word32)(*(CKSUMLOC)) = 0;               /* clear reg   */
+            *(CTLLOC) |= CKSUMBIT;                   /* enable sum  */
+            { (optional) write initial value to a dummy location }
+
+            /***** perform a transfer *****/
+            { do one or more DMA or PIO transfers - read or write }
+
+            /***** gather the results *****/
+            *(CTLLOC) &= ~((ctlsize)(CKSUMBIT));     /* disable sum  */
+            sum = (word32)(*(CKSUMLOC));             /* read sum     */
+            sum = (sum & 0xFFFF) + (sum >> 16);      /* fold halves  */
+            sum = (sum & 0xFFFF) + (sum >> 16);      /* add in carry */
+            ipcksum = (halfword16)(~(sum & 0xFFFF)); /* 1's negative */
+]]></sourcecode>
+      </section>
+    </section>
+    <section anchor="summary" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-7">
+      <name slugifiedName="name-summary">Summary</name>
+      <t indent="0" pn="section-unnumbered-7-1">This note describes the design of a hardware Internet Checksum that can be implemented in an inexpensive PLD, achieving 1.26 Gbps. This design has been implemented in the PC-ATOMIC host interface hardware <xref target="ref-8" format="default" sectionFormat="of" derivedContent="8"/>. We believe this design is of general use to the Internet community.</t>
+    </section>
+    <section anchor="security-considerations" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-8">
+      <name slugifiedName="name-security-considerations">Security Considerations</name>
+      <t indent="0" pn="section-unnumbered-8-1">Security considerations are not addressed here. The Internet Checksum is not intended as a security measure.</t>
+    </section>
+    <section anchor="acknowledgements" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-9">
+      <name slugifiedName="name-acknowledgements">Acknowledgements</name>
+      <t indent="0" pn="section-unnumbered-9-1">The authors would like to thank the members of the "High-Performance Computing and Communications", notably Mike Carlton, and "Advanced Systems" Divisions at ISI for their assistance in the development of the hardware, and this memo.</t>
+    </section>
+  </middle>
+  <back>
+    <references anchor="references" pn="section-unnumbered-10">
+      <name slugifiedName="name-references">References</name>
+      <reference anchor="ref-1" quoteTitle="true" derivedAnchor="1">
+        <front>
+          <title>Computing the Internet Checksum</title>
+          <author fullname="R. Braden" initials="R." surname="Braden"/>
+          <author fullname="D. Borman" initials="D." surname="Borman"/>
+          <author fullname="C. Partridge" initials="C." surname="Partridge"/>
+          <date year="1988" month="September"/>
+        </front>
+        <seriesInfo name="RFC" value="1071"/>
+        <refcontent>Network Working Group, ISI, Cray Research, and BBN Labs</refcontent>
+      </reference>
+      <reference anchor="ref-2" quoteTitle="true" derivedAnchor="2">
+        <front>
+          <title>Incremental Updating of the Internet Checksum</title>
+          <author fullname="T. Mallory" initials="T." surname="Mallory"/>
+          <author fullname="A. Kullberg" initials="A." surname="Kullberg"/>
+          <date year="1990" month="January"/>
+        </front>
+        <seriesInfo name="RFC" value="1141"/>
+        <refcontent>Network Working Group, BBN Comm.</refcontent>
+      </reference>
+      <reference anchor="ref-3" quoteTitle="true" derivedAnchor="3">
+        <front>
+          <title>TCP Checksum Function Design</title>
+          <author fullname="W. Plummer" initials="W." surname="Plummer"/>
+          <date year="1978"/>
+        </front>
+        <refcontent>IEN-45, BBN, included as an appendix in RFC-1071</refcontent>
+      </reference>
+      <reference anchor="ref-4" quoteTitle="true" derivedAnchor="4">
+        <front>
+          <title>Internet Protocol</title>
+          <author initials="" surname="Postel, Jon"/>
+          <date year="1981" month="September"/>
+        </front>
+        <seriesInfo name="RFC" value="791"/>
+        <refcontent>Network Working Group, STD-5, ISI</refcontent>
+      </reference>
+      <reference anchor="ref-5" quoteTitle="true" derivedAnchor="5">
+        <front>
+          <title>User Datagram Protocol</title>
+          <author initials="" surname="Postel, Jon"/>
+          <date year="1980" month="August"/>
+        </front>
+        <seriesInfo name="RFC" value="768"/>
+        <refcontent>Network Working Group, STD-6, ISI</refcontent>
+      </reference>
+      <reference anchor="ref-6" quoteTitle="true" derivedAnchor="6">
+        <front>
+          <title>Transmission Control Protocol</title>
+          <author initials="" surname="Postel, Jon"/>
+          <date year="1981" month="September"/>
+        </front>
+        <seriesInfo name="RFC" value="793"/>
+        <refcontent>Network Working Group, STD-7, ISI</refcontent>
+      </reference>
+      <reference anchor="ref-7" quoteTitle="true" derivedAnchor="7">
+        <front>
+          <title>Computation of the Internet Checksum via Incremental Update</title>
+          <author fullname="A. Rijsinghani" initials="A." surname="Rijsinghani"/>
+          <date year="1994" month="May"/>
+        </front>
+        <seriesInfo name="RFC" value="1624"/>
+        <refcontent>Network Working Group, Digital Equipment Corp.</refcontent>
+      </reference>
+      <reference anchor="ref-8" quoteTitle="true" derivedAnchor="8">
+        <front>
+          <title>PC-ATOMIC</title>
+          <author fullname="J. Touch" initials="J." surname="Touch"/>
+          <date year="1995" month="June"/>
+        </front>
+        <refcontent>ISI Tech. Report. SR-95-407</refcontent>
+      </reference>
+    </references>
+    <section anchor="authors-addresses" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-11">
+      <name slugifiedName="name-authors-addresses">Authors' Addresses</name>
+      <author fullname="Joe Touch" initials="J." surname="Touch">
+        <organization showOnFrontPage="true">University of Southern California/Information Sciences Institute</organization>
+        <address>
+          <postal>
+            <street>4676 Admiralty Way</street>
+            <city>Marina del Rey</city>
+            <region>CA</region>
+            <code>90292-6695</code>
+            <country>USA</country>
+          </postal>
+          <phone>+1 310-822-1511 x151</phone>
+          <facsimile>+1 310-823-6714</facsimile>
+          <email>touch@isi.edu</email>
+          <uri>http://www.isi.edu/~touch</uri>
+        </address>
+      </author>
+      <author fullname="Bruce Parham" initials="B." surname="Parham">
+        <organization showOnFrontPage="true">University of Southern California/Information Sciences Institute</organization>
+        <address>
+          <postal>
+            <street>4676 Admiralty Way</street>
+            <city>Marina del Rey</city>
+            <region>CA</region>
+            <code>90292-6695</code>
+            <country>USA</country>
+          </postal>
+          <phone>+1 310-822-1511 x101</phone>
+          <facsimile>+1 310-823-6714</facsimile>
+          <email>bparham@isi.edu</email>
+        </address>
+      </author>
+    </section>
+    <section anchor="pld-source-code" numbered="true" removeInRFC="false" toc="include" pn="section-appendix.a">
+      <name slugifiedName="name-pld-source-code">PLD source code</name>
+      <t indent="0" pn="section-appendix.a-1">The following is the PLD source code for an AMD MACH-435 PLD. The MACH-435 is composed of 8 22V10-equivalent PLD blocks, connected by a configurable internal matrix.</t>
+      <t indent="0" pn="section-appendix.a-2">---- (PLD source code follows) ----</t>
+      <sourcecode type="pld" markers="false" pn="section-appendix.a-3"><![CDATA[
+TITLE    PC-ATOMIC IP Sum Accelerator - 1-clock 2- and 3-bit 26 ns version
+PATTERN  ip_sum
+REVISION 1.01
+AUTHOR   J. Touch & B. Parham
+COMPANY  USC/ISI
+DATE     06/21/94
+
+CHIP    ip_sum          MACH435
+
+; accumulates in 1 clock (1 level of logic)
+;
+; resources allocated to reduce fitting time
+;
+; uses an input register "dl" to latch the data bus values on rising edge
+; accumulates a hi/lo ones-complement sum in register "q"
+; the input and output are accessed via bidirectional pins "dq"
+;
+; uses 2 groups of 6 carry bit registers "cy"
+;
+; use 3-bit full-adders with carry lookahead (settles in 6 clocks)
+; group 16 bits as      [000102 030405 0607 080910 111213 1415]
+;                       [161718 192021 2223 242526 272829 3031]
+;
+; locking the pins down speeds up fitting and is designed to force
+; 4-bit components into single "segments" of the PLD.
+; we could have indicated the same thing via:
+;       GROUP MACH_SEG_A        dq[6..0]
+;       GROUP MACH_SEG_B        dq[14..8]
+;       GROUP MACH_SEG_C        dq[22..16]
+;       GROUP MACH_SEG_D        dq[30..24]
+
+;
+; control pins:
+;
+PIN     20      clk             ; adder clock
+PIN     62      ip_add          ; add current data to sum
+PIN     83      ip_sum_ena      ; output current sum
+PIN     41      ip_clr          ; clear current sum
+PIN 23  ip_dclk                 ; input data latch (tied to clk, or not)
+
+;
+; dq are data bus pins
+; dl is the input register
+;
+PIN     [9..3]          dq[6..0] IPAIR dl[6..0]         ; IO port
+PIN     [18..12]        dq[14..8] IPAIR dl[14..8]       ; IO port
+PIN     [30..24]        dq[22..16] IPAIR dl[22..16]     ; IO port
+PIN     [39..33]        dq[30..24] IPAIR dl[30..24]     ; IO port
+PIN     ?       dq[31,23,15,7] IPAIR dl[31,23,15,7]     ; IO port
+
+;
+; q  is the partial checksum register
+; dl is the input register
+; dq are the data bus pins
+;
+NODE    ?       q[31..0] OPAIR dq[31..0]        ; internal data in reg
+NODE    ?       dl[31..0] REG                   ; input reg
+
+;
+; cy are the carry register bits
+;
+NODE    ?       cy[31,29,26,23,21,18,15,13,10,7,5,2] REG
+                                                ;1-bit internal carry bits
+
+EQUATIONS
+
+;
+; .trst is the tri-state control, 0 means these are always inputs
+;
+ip_add.trst             = 0
+ip_clr.trst             = 0
+ip_sum_ena.trst         = 0
+
+;
+; grab data to the input register on every clock (irrelevant if invalid)
+;
+dl[31..0].clkf          = ip_dclk       ; grab data all the time
+        ; don't use setf, rstf, or trst for dl
+        ; we want dl to map to input registers, not internal cells
+        ; besides, input registers don't need setf, rstf, or trst
+
+;
+; control of the checksum register
+;
+dq[31..0].clkf          = clk                   ; clk clocks everything
+dq[31..0].setf          = gnd                   ; never preset registers
+dq[31..0].rstf          = ip_clr                ; clear on reset
+dq[31..0].trst          = ip_sum_ena            ; ena outputs sum - read
+
+;
+; control for the carry register
+;
+cy[31,29,26,23,21,18,15,13,10,7,5,2].clkf       = clk
+cy[31,29,26,23,21,18,15,13,10,7,5,2].setf       = gnd    ; never preset
+cy[31,29,26,23,21,18,15,13,10,7,5,2].rstf       = ip_clr ; clear on reset
+
+;
+; INPUT DATA LATCH
+; nothing fancy here - grab all inputs when ip_add signal is high
+; i.e., grab data in input register
+;
+dl[31..0]             := dq[31..0]
+
+;
+; COMBINATORIAL ADDER
+;
+; built as a series of 2-bit and 3-bit (carry-lookahead) full-adders
+; with carries sent to the carry register "pipeline"
+;
+; sum[n] are sum bits
+; cy[m] are carry bits
+; ":+:" is XOR
+
+;
+; SUM[0] = (A0 :+: B0 :+: CARRY_IN)
+;
+; CY[0] = ((A0 * B0) + ((A0 :+: B0) * CARRY_IN))
+;
+; actually, the latter can be rewritten as
+;
+; CY[0] = ((A0 * B0) + ((A0 + B0) * CARRY_IN))
+;
+; because the XOR won't be invalidated by the AND case, since the
+; result is always 1 from the first term then anyway
+; this helps reduce the number of XOR terms required, which are
+; a limited resource in PLDs
+;
+
+; SUM THE LOW-ORDER WORD
+;
+
+;
+; the first 5 bits [0..4] of the low-order word
+;
+q[0]    := (q[0] :+: (ip_add * dl[0]) :+: cy[15])
+
+q[1]    := (q[1] :+: (ip_add * dl[1]) :+:
+        ((ip_add *
+                (q[0] * dl[0] +
+                dl[0] * cy[15])) +
+        (q[0] * cy[15])))
+
+q[2]    := (q[2] :+: (ip_add * dl[2]) :+:
+        ((ip_add *
+                (q[1] * dl[1] +
+                 q[1] *  q[0] *  dl[0] +
+                dl[1] *  q[0] *  dl[0] +
+                 q[1] * dl[0] * cy[15] +
+                dl[1] * dl[0] * cy[15] +
+                dl[1] *  q[0] * cy[15])) +
+        (q[1] * q[0] * cy[15])))
+
+cy[2]   := ((ip_add *
+                (q[2] * dl[2] +
+                 q[2] *  q[1] * dl[1] +
+                dl[2] *  q[1] * dl[1] +
+                 q[2] *  q[1] *  q[0] *  dl[0] +
+                 q[2] * dl[1] *  q[0] *  dl[0] +
+                dl[2] *  q[1] *  q[0] *  dl[0] +
+                dl[2] * dl[1] *  q[0] *  dl[0] +
+                 q[2] *  q[1] * dl[0] * cy[15] +
+                 q[2] * dl[1] *  q[0] * cy[15] +
+                 q[2] * dl[1] * dl[0] * cy[15] +
+                dl[2] *  q[1] *  q[0] * cy[15] +
+                dl[2] *  q[1] * dl[0] * cy[15] +
+                dl[2] * dl[1] *  q[0] * cy[15] +
+                dl[2] * dl[1] * dl[0] * cy[15])) +
+        (q[2] * q[1] * q[0] * cy[15]))
+
+q[3]    := (q[3] :+: (ip_add * dl[3]) :+: cy[2])
+
+q[4]    := (q[4] :+: (ip_add * dl[4]) :+:
+        ((ip_add *
+                (q[3] * dl[3] +
+                dl[3] * cy[2])) +
+        (q[3] * cy[2])))
+
+;
+; the next 3 bits [5..7] of the low-order word
+;
+q[5]    := (q[5] :+: (ip_add * dl[5]) :+:
+        ((ip_add *
+                (q[4] * dl[4] +
+                 q[4] *  q[3] * dl[3] +
+                dl[4] *  q[3] * dl[3] +
+                 q[4] * dl[3] * cy[2] +
+                dl[4] * dl[3] * cy[2] +
+                dl[4] *  q[3] * cy[2])) +
+        (q[4] * q[3] * cy[2])))
+
+cy[5]   := ((ip_add * (
+                 q[5] * dl[5] +
+                 q[5] *  q[4] * dl[4] +
+                dl[5] *  q[4] * dl[4] +
+                 q[5] *  q[4] *  q[3] * dl[3] +
+                 q[5] * dl[4] *  q[3] * dl[3] +
+                dl[5] *  q[4] *  q[3] * dl[3] +
+                dl[5] * dl[4] *  q[3] * dl[3] +
+                 q[5] *  q[4] * dl[3] * cy[2] +
+                 q[5] * dl[4] *  q[3] * cy[2] +
+                 q[5] * dl[4] * dl[3] * cy[2] +
+                dl[5] *  q[4] *  q[3] * cy[2] +
+                dl[5] *  q[4] * dl[3] * cy[2] +
+                dl[5] * dl[4] *  q[3] * cy[2] +
+                dl[5] * dl[4] * dl[3] * cy[2])) +
+        (q[5] * q[4] * q[3] * cy[2]))
+
+q[6]    := (q[6] :+: (ip_add * dl[6]) :+: cy[5])
+
+q[7]    := (q[7] :+: (ip_add * dl[7]) :+:
+        ((ip_add *
+                (q[6] * dl[6] +
+                dl[6] * cy[5])) +
+        (q[6] * cy[5])))
+
+cy[7]   := ((ip_add *
+                (q[7] * dl[7] +
+                 q[7] *  q[6] * dl[6] +
+                dl[7] *  q[6] * dl[6] +
+                 q[7] * dl[6] * cy[5] +
+                dl[7] * dl[6] * cy[5] +
+                dl[7] *  q[6] * cy[5])) +
+        (q[7] * q[6] * cy[5]))
+
+;
+; the next 5 bits [8..12] of the low-order word
+;
+q[8]    := (q[8] :+: (ip_add * dl[8]) :+: cy[7])
+
+q[9]    := (q[9] :+: (ip_add * dl[9]) :+:
+        ((ip_add *
+                (q[8] * dl[8] +
+                dl[8] * cy[7])) +
+        (q[8] * cy[7])))
+
+q[10]   := (q[10] :+: (ip_add * dl[10]) :+:
+        ((ip_add *
+                (q[9] * dl[9] +
+                 q[9] *  q[8] * dl[8] +
+                dl[9] *  q[8] * dl[8] +
+                 q[9] * dl[8] * cy[7] +
+                dl[9] * dl[8] * cy[7] +
+                dl[9] *  q[8] * cy[7])) +
+        (q[9] * q[8] * cy[7])))
+
+cy[10]  := ((ip_add *
+                (q[10] * dl[10] +
+                 q[10] *  q[9] * dl[9] +
+                dl[10] *  q[9] * dl[9] +
+                 q[10] *  q[9] *  q[8] * dl[8] +
+                 q[10] * dl[9] *  q[8] * dl[8] +
+                dl[10] *  q[9] *  q[8] * dl[8] +
+                dl[10] * dl[9] *  q[8] * dl[8] +
+                 q[10] *  q[9] * dl[8] * cy[7] +
+                 q[10] * dl[9] *  q[8] * cy[7] +
+                 q[10] * dl[9] * dl[8] * cy[7] +
+                dl[10] *  q[9] *  q[8] * cy[7] +
+                dl[10] *  q[9] * dl[8] * cy[7] +
+                dl[10] * dl[9] *  q[8] * cy[7] +
+                dl[10] * dl[9] * dl[8] * cy[7])) +
+        (q[10] * q[9] * q[8] * cy[7]))
+
+q[11]   := (q[11] :+: (ip_add * dl[11]) :+: cy[10])
+
+q[12]   := (q[12] :+: (ip_add * dl[12]) :+:
+        ((ip_add *
+                (q[11] * dl[11] +
+                dl[11] * cy[10])) +
+        (q[11] * cy[10])))
+
+;
+; the final 3 bits [13..15] of the low-order word
+;
+q[13]   := (q[13] :+: (ip_add * dl[13]) :+:
+        ((ip_add *
+                (q[12] * dl[12] +
+                 q[12] *  q[11] * dl[11] +
+                dl[12] *  q[11] * dl[11] +
+                 q[12] * dl[11] * cy[10] +
+                dl[12] * dl[11] * cy[10] +
+                dl[12] *  q[11] * cy[10])) +
+        (q[12] * q[11] * cy[10])))
+
+cy[13]  := ((ip_add * (
+                 q[13] * dl[13] +
+                 q[13] *  q[12] * dl[12] +
+                dl[13] *  q[12] * dl[12] +
+                 q[13] *  q[12] *  q[11] * dl[11] +
+                 q[13] * dl[12] *  q[11] * dl[11] +
+                dl[13] *  q[12] *  q[11] * dl[11] +
+                dl[13] * dl[12] *  q[11] * dl[11] +
+                 q[13] *  q[12] * dl[11] * cy[10] +
+                 q[13] * dl[12] *  q[11] * cy[10] +
+                 q[13] * dl[12] * dl[11] * cy[10] +
+                dl[13] *  q[12] *  q[11] * cy[10] +
+                dl[13] *  q[12] * dl[11] * cy[10] +
+                dl[13] * dl[12] *  q[11] * cy[10] +
+                dl[13] * dl[12] * dl[11] * cy[10])) +
+        (q[13] * q[12] *  q[11] * cy[10]))
+
+q[14]   := (q[14] :+: (ip_add * dl[14]) :+: cy[13])
+
+q[15]   := (q[15] :+: (ip_add * dl[15]) :+:
+        ((ip_add *
+                (q[14] * dl[14] +
+                dl[14] * cy[13])) +
+        (q[14] * cy[13])))
+
+cy[15]  := ((ip_add *
+                (q[15] * dl[15] +
+                 q[15] *  q[14] * dl[14] +
+                dl[15] *  q[14] * dl[14] +
+                 q[15] * dl[14] * cy[13] +
+                dl[15] * dl[14] * cy[13] +
+                dl[15] *  q[14] * cy[13])) +
+        (q[15] * q[14] * cy[13]))
+
+; SUM THE HIGH-ORDER WORD
+;
+
+;
+; the first 5 bits [16..20] of the high-order word
+;
+q[16]   := (q[16] :+: (ip_add * dl[16]) :+: cy[31])
+
+q[17]   := (q[17] :+: (ip_add * dl[17]) :+:
+        ((ip_add *
+                (q[16] * dl[16] +
+                dl[16] * cy[31])) +
+        (q[16] * cy[31])))
+
+q[18]   := (q[18] :+: (ip_add * dl[18]) :+:
+        ((ip_add *
+                (q[17] * dl[17] +
+                 q[17] *  q[16] * dl[16] +
+                dl[17] *  q[16] * dl[16] +
+                 q[17] * dl[16] * cy[31] +
+                dl[17] * dl[16] * cy[31] +
+                dl[17] *  q[16] * cy[31])) +
+        (q[17] * q[16] * cy[31])))
+
+cy[18]  := ((ip_add *
+                (q[18] * dl[18] +
+                 q[18] *  q[17] * dl[17] +
+                dl[18] *  q[17] * dl[17] +
+                 q[18] *  q[17] *  q[16] * dl[16] +
+                 q[18] * dl[17] *  q[16] * dl[16] +
+                dl[18] *  q[17] *  q[16] * dl[16] +
+                dl[18] * dl[17] *  q[16] * dl[16] +
+                 q[18] *  q[17] * dl[16] * cy[31] +
+                 q[18] * dl[17] *  q[16] * cy[31] +
+                 q[18] * dl[17] * dl[16] * cy[31] +
+                dl[18] *  q[17] *  q[16] * cy[31] +
+                dl[18] *  q[17] * dl[16] * cy[31] +
+                dl[18] * dl[17] *  q[16] * cy[31] +
+                dl[18] * dl[17] * dl[16] * cy[31])) +
+        (q[18] * q[17] * q[16] * cy[31]))
+
+q[19]   := (q[19] :+: (ip_add * dl[19]) :+: cy[18])
+
+q[20]   := (q[20] :+: (ip_add * dl[20]) :+:
+        ((ip_add *
+                (q[19] * dl[19] +
+                dl[19] * cy[18])) +
+        (q[19] * cy[18])))
+
+;
+; the next 3 bits [21..23] of the high-order word
+;
+q[21]   := (q[21] :+: (ip_add * dl[21]) :+:
+        ((ip_add *
+                (q[20] * dl[20] +
+                 q[20] *  q[19] * dl[19] +
+                dl[20] *  q[19] * dl[19] +
+                 q[20] * dl[19] * cy[18] +
+                dl[20] * dl[19] * cy[18] +
+                dl[20] *  q[19] * cy[18])) +
+        (q[20] * q[19] * cy[18])))
+
+cy[21]  := ((ip_add * (
+                 q[21] * dl[21] +
+                 q[21] *  q[20] * dl[20] +
+                dl[21] *  q[20] * dl[20] +
+                 q[21] *  q[20] *  q[19] * dl[19] +
+                 q[21] * dl[20] *  q[19] * dl[19] +
+                dl[21] *  q[20] *  q[19] * dl[19] +
+                dl[21] * dl[20] *  q[19] * dl[19] +
+                 q[21] *  q[20] * dl[19] * cy[18] +
+                 q[21] * dl[20] *  q[19] * cy[18] +
+                 q[21] * dl[20] * dl[19] * cy[18] +
+                dl[21] *  q[20] *  q[19] * cy[18] +
+                dl[21] *  q[20] * dl[19] * cy[18] +
+                dl[21] * dl[20] *  q[19] * cy[18] +
+                dl[21] * dl[20] * dl[19] * cy[18])) +
+        (q[21] * q[20] * q[19] * cy[18]))
+
+q[22]   := (q[22] :+: (ip_add * dl[22]) :+: cy[21])
+
+q[23]   := (q[23] :+: (ip_add * dl[23]) :+:
+        ((ip_add *
+                (q[22] * dl[22] +
+                dl[22] * cy[21])) +
+        (q[22] * cy[21])))
+
+cy[23]  := ((ip_add *
+                (q[23] * dl[23] +
+                 q[23] *  q[22] * dl[22] +
+                dl[23] *  q[22] * dl[22] +
+                 q[23] * dl[22] * cy[21] +
+                dl[23] * dl[22] * cy[21] +
+                dl[23] *  q[22] * cy[21])) +
+        (q[23] * q[22] * cy[21]))
+
+;
+; the next 5 bits [24..28] of the high-order word
+;
+q[24]   := (q[24] :+: (ip_add * dl[24]) :+: cy[23])
+
+q[25]   := (q[25] :+: (ip_add * dl[25]) :+:
+        ((ip_add *
+                (q[24] * dl[24] +
+                dl[24] * cy[23])) +
+        (q[24] * cy[23])))
+
+q[26]   := (q[26] :+: (ip_add * dl[26]) :+:
+        ((ip_add *
+                (q[25] * dl[25] +
+                 q[25] *  q[24] * dl[24] +
+                dl[25] *  q[24] * dl[24] +
+                 q[25] * dl[24] * cy[23] +
+                dl[25] * dl[24] * cy[23] +
+                dl[25] *  q[24] * cy[23])) +
+        (q[25] * q[24] * cy[23])))
+
+cy[26]  := ((ip_add *
+                (q[26] * dl[26] +
+                 q[26] *  q[25] * dl[25] +
+                dl[26] *  q[25] * dl[25] +
+                 q[26] *  q[25] *  q[24] * dl[24] +
+                 q[26] * dl[25] *  q[24] * dl[24] +
+                dl[26] *  q[25] *  q[24] * dl[24] +
+                dl[26] * dl[25] *  q[24] * dl[24] +
+                 q[26] *  q[25] * dl[24] * cy[23] +
+                 q[26] * dl[25] *  q[24] * cy[23] +
+                 q[26] * dl[25] * dl[24] * cy[23] +
+                dl[26] *  q[25] *  q[24] * cy[23] +
+                dl[26] *  q[25] * dl[24] * cy[23] +
+                dl[26] * dl[25] *  q[24] * cy[23] +
+                dl[26] * dl[25] * dl[24] * cy[23])) +
+        (q[26] * q[25] * q[24] * cy[23]))
+
+q[27]   := (q[27] :+: (ip_add * dl[27]) :+: cy[26])
+
+q[28]   := (q[28] :+: (ip_add * dl[28]) :+:
+        ((ip_add *
+                (q[27] * dl[27] +
+                dl[27] * cy[26])) +
+        (q[27] * cy[26])))
+
+;
+; the final 3 bits [29..31] of the high-order word
+;
+q[29]   := (q[29] :+: (ip_add * dl[29]) :+:
+        ((ip_add *
+                (q[28] * dl[28] +
+                 q[28] *  q[27] * dl[27] +
+                dl[28] *  q[27] * dl[27] +
+                 q[28] * dl[27] * cy[26] +
+                dl[28] * dl[27] * cy[26] +
+                dl[28] *  q[27] * cy[26])) +
+        (q[28] * q[27] * cy[26])))
+
+cy[29]  := ((ip_add * (
+                 q[29] * dl[29] +
+                 q[29] *  q[28] * dl[28] +
+                dl[29] *  q[28] * dl[28] +
+                 q[29] *  q[28] *  q[27] * dl[27] +
+                 q[29] * dl[28] *  q[27] * dl[27] +
+                dl[29] *  q[28] *  q[27] * dl[27] +
+                dl[29] * dl[28] *  q[27] * dl[27] +
+                 q[29] *  q[28] * dl[27] * cy[26] +
+                 q[29] * dl[28] *  q[27] * cy[26] +
+                 q[29] * dl[28] * dl[27] * cy[26] +
+                dl[29] *  q[28] *  q[27] * cy[26] +
+                dl[29] *  q[28] * dl[27] * cy[26] +
+                dl[29] * dl[28] *  q[27] * cy[26] +
+                dl[29] * dl[28] * dl[27] * cy[26])) +
+        (q[29] * q[28] * q[27] * cy[26]))
+
+q[30]   := (q[30] :+: (ip_add * dl[30]) :+: cy[29])
+
+q[31]   := (q[31] :+: (ip_add * dl[31]) :+:
+        ((ip_add *
+                (q[30] * dl[30] +
+                dl[30] * cy[29])) +
+        (q[30] * cy[29])))
+
+cy[31]  := ((ip_add *
+                (q[31] * dl[31] +
+                 q[31] *  q[30] * dl[30] +
+                dl[31] *  q[30] * dl[30] +
+                 q[31] * dl[30] * cy[29] +
+                dl[31] * dl[30] * cy[29] +
+                dl[31] *  q[30] * cy[29])) +
+        (q[31] * q[30] * cy[29]))
+
+;
+; output nodes onto output pins (pending enable..)
+;
+dq[0]   := {q[0]}
+dq[1]   := {q[1]}
+dq[2]   := {q[2]}
+dq[3]   := {q[3]}
+dq[4]   := {q[4]}
+dq[5]   := {q[5]}
+dq[6]   := {q[6]}
+dq[7]   := {q[7]}
+dq[8]   := {q[8]}
+dq[9]   := {q[9]}
+dq[10]  := {q[10]}
+dq[11]  := {q[11]}
+dq[12]  := {q[12]}
+dq[13]  := {q[13]}
+dq[14]  := {q[14]}
+dq[15]  := {q[15]}
+
+dq[16]  := {q[16]}
+dq[17]  := {q[17]}
+dq[18]  := {q[18]}
+dq[19]  := {q[19]}
+dq[20]  := {q[20]}
+dq[21]  := {q[21]}
+dq[22]  := {q[22]}
+dq[23]  := {q[23]}
+dq[24]  := {q[24]}
+dq[25]  := {q[25]}
+dq[26]  := {q[26]}
+dq[27]  := {q[27]}
+dq[28]  := {q[28]}
+dq[29]  := {q[29]}
+dq[30]  := {q[30]}
+dq[31]  := {q[31]}
+
+;
+; end.
+;
+]]></sourcecode>
+    </section>
+  </back>
+</rfc>

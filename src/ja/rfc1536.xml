@@ -1,0 +1,342 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" number="1536" symRefs="true" tocDepth="3" tocInclude="false" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc1536" rel="alternate"/>
+  <front>
+    <title>よくあるDNS実装の誤りと修正の提案</title>
+    <seriesInfo name="RFC" value="1536" stream="IETF"/>
+    <author fullname="A. Kumar" initials="A." surname="Kumar">
+      <organization showOnFrontPage="true">ISI</organization>
+      <address/>
+    </author>
+    <author fullname="J. Postel" initials="J." surname="Postel">
+      <organization showOnFrontPage="true">ISI</organization>
+      <address/>
+    </author>
+    <author fullname="C. Neuman" initials="C." surname="Neuman">
+      <organization showOnFrontPage="true">ISI</organization>
+      <address/>
+    </author>
+    <author fullname="P. Danzig" initials="P." surname="Danzig">
+      <organization showOnFrontPage="true">USC</organization>
+      <address/>
+    </author>
+    <author fullname="S. Miller" initials="S." surname="Miller">
+      <organization showOnFrontPage="true">USC</organization>
+      <address/>
+    </author>
+    <date year="1993" month="October"/>
+    <abstract pn="section-abstract">
+      <t indent="0" pn="section-abstract-1">このメモでは、DNSの実装に見られるよくある誤りについて説明し、いくつかの修正を提案します。該当する場合には、STD 13、RFC 1034およびSTD 13、RFC 1035の推奨事項への違反に言及します。また、このメモでは、関連する場合には、例として役立てるために、BIND（著者らが参照したバージョン4.8.3と4.9）が従っているアルゴリズムについても説明します。</t>
+    </abstract>
+    <boilerplate>
+      <section anchor="status-of-memo" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.1">
+        <name slugifiedName="name-status-of-this-memo">このメモのステータス</name>
+        <t indent="0" pn="section-boilerplate.1-1">このメモは、インターネットコミュニティーに情報を提供するものです。インターネット標準を規定するものではありません。このメモの配布は無制限です。</t>
+      </section>
+    </boilerplate>
+  </front>
+  <middle>
+    <section anchor="introduction" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-1">
+      <name slugifiedName="name-introduction">はじめに</name>
+      <t indent="0" pn="section-unnumbered-1-1">ここ数年、NSFnetバックボーンでは、DNSトラフィックが事実上爆発的に増加しています。さまざまなDNS実装と、それらの実装のさまざまなバージョンが互いにやり取りし、膨大な量の不要なトラフィックを生み出しています。これらの相互作用の性質と、その兆候となるトラフィックパターンを文書化し、病んだソフトウェアに対する治療法を考案しようとする試みが、インターネット中の研究者によって行われています。</t>
+      <t indent="0" pn="section-unnumbered-1-2">この草案は、既知のDNSの問題に対する修正を文書化する試みです。これにより、どのような問題に注意すべきか、また、壊れたソフトウェアをどのように修復すればよいかを人々が知ることができるようにします。</t>
+    </section>
+    <section anchor="fast-retransmissions" numbered="true" removeInRFC="false" toc="include" pn="section-1">
+      <name slugifiedName="name-fast-retransmissions">高速な再送</name>
+      <t indent="0" pn="section-1-1">DNSは、クライアントとサーバーのやり取りの古典的なリクエスト・レスポンス方式を実装しています。したがって、通信のプロトコルとしてはUDPが選択されていますが、ゾーン転送にはTCPが使用されます。「妥当な」時間内にレスポンスが見られない場合に再度問い合わせる責任は、クライアントにあります。RFC 1034と1035は再送ポリシーを何も推奨していませんが、RFC 1035は、リゾルバーがサーバーのリストを順に巡回すべきであることを推奨しています。したがって、ネームサーバーとスタブリゾルバーはどちらも、ネームサーバーの往復時間の推定値に基づく、何らかの再送ポリシーを実装すべきです。クライアントは、おそらくは最大のタイムアウト値まで、指数的にバックオフすべきです。</t>
+      <t indent="0" pn="section-1-2">しかし、クライアントは、この2つのどちらも実装していないかもしれません。再送する前に十分な時間待たないかもしれませんし、クエリー間の時間を十分にバックオフしないかもしれません。</t>
+      <t indent="0" pn="section-1-3">その結果、サーバーから見えるのは、同じ問い合わせ元のエンティティーからの、非常に短い間隔で並んだ一連のクエリーということになります。もちろん、正しく実装されたサーバーは重複したクエリーをすべて破棄しますが、それでもなお、それらのクエリーは広域のトラフィックの一因となります。</t>
+      <t indent="0" pn="section-1-4">一連のクエリーパケットが次の条件を満たす場合、クエリーの再送を、純粋な高速再試行タイムアウト問題に分類します。</t>
+      <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-1-5">
+        <li pn="section-1-5.1" derivedCounter="a.">クエリーパケットが、互いに「妥当な待ち時間」より短い時間内に見られること。</li>
+        <li pn="section-1-5.2" derivedCounter="b.">元のクエリーに対するレスポンスが見られなかったこと。つまり、2つ以上のクエリーが立て続けに見られること。</li>
+        <li pn="section-1-5.3" derivedCounter="c.">クエリーパケットが同じクエリー識別子を共有していること。</li>
+        <li pn="section-1-5.4" derivedCounter="d.">サーバーが最終的にそのクエリーに応答すること。</li>
+      </ol>
+      <section anchor="a-good-implementation" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-2">
+        <name slugifiedName="name-a-good-implementation">よい実装：</name>
+        <t indent="0" pn="section-unnumbered-2-1">BIND（バージョン4.8.3と4.9を調べました）は、これらの問題のすべてを解決または抑制する、よい再送アルゴリズムを実装しています。Berkeleyのスタブリゾルバーは、4秒と、5秒をそのリゾルバーが問い合わせるサーバーの数で割った値のうち、大きいほうから始まる間隔でサーバーに問い合わせます。リゾルバーはサーバーを順に巡回し、1巡の終わりに、タイムアウトを指数的にバックオフします。</t>
+        <t indent="0" pn="section-unnumbered-2-2">Berkeleyのフルサービスリゾルバー（プログラム「named」に組み込まれています）は、4秒と、サーバーの往復時間の推定値の2倍のうち、大きいほうに等しいタイムアウトから始めます。タイムアウトは、1巡ごとに、上限値の45秒まで指数的にバックオフされます。</t>
+      </section>
+      <section anchor="fixes" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-3">
+        <name slugifiedName="name-fixes">修正：</name>
+        <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-unnumbered-3-1">
+          <li pn="section-unnumbered-3-1.1" derivedCounter="a.">往復時間を推定するか、適度に大きな初期タイムアウトを設定します。</li>
+          <li pn="section-unnumbered-3-1.2" derivedCounter="b.">タイムアウト期間を指数的にバックオフします。</li>
+          <li pn="section-unnumbered-3-1.3" derivedCounter="c.">困難ではありますが、もう1つの根本的な修正は、往復時間の推定値を付けて、クエリーの確認応答をクライアントに送信することです。</li>
+        </ol>
+        <t indent="0" pn="section-unnumbered-3-2">UDPが使用されるため、クライアントは、クエリーが完了するまでレスポンスを期待しません。そのため、クエリーをまたいで状態を維持し、同じサーバーへの後続のクエリーが以前のクエリーの情報を使用するようにしない限り、バックオフ時間を推定するための、以前のパケットに関する情報を持っている可能性は低くなります。残念ながら、連鎖したリクエストでは分散が大きくなりがちなため、そのような推定値は不正確になりがちです。</t>
+        <t indent="0" pn="section-unnumbered-3-3">Prosperoが使用するARDPライブラリーで選択された修正は、サーバーが、クエリーに長い時間がかかると予想する場合に（連鎖したクエリーではそうなるかもしれません）、最初の確認応答をクライアントに送信するというものです。この最初の確認応答には、再試行するまでに待つべき予想時間を含めることができます。</t>
+        <t indent="0" pn="section-unnumbered-3-4">この修正は、クライアントソフトウェアにも確認応答パケットを期待するように教え込む必要があるため、より困難です。これは、数百万のホストからなるインターネットでは、最善の場合でも難しい問題です。</t>
+      </section>
+    </section>
+    <section anchor="recursion-bugs" numbered="true" removeInRFC="false" toc="include" pn="section-2">
+      <name slugifiedName="name-recursion-bugs">再帰のバグ</name>
+      <t indent="0" pn="section-2-1">サーバーは、クライアントのリクエストを受信すると、まず自身のゾーンデータとキャッシュを調べて、そのクエリーに回答できるかどうかを確認します。どちらの場所でも回答が得られない場合、サーバーは、その情報を持っている可能性がより高いサーバーの名前を、自身のキャッシュまたはゾーンデータから探します。その後、サーバーは2つのうちの1つを行います。クライアントがサーバーによる再帰を望んでおり、サーバーのアーキテクチャーが再帰を許している場合、サーバーは、問い合わせられた名前に最も近い、これらの既知のサーバーに、このリクエストを連鎖させます。クライアントが再帰を求めていない場合、またはサーバーが再帰を処理できない場合、サーバーは、クライアントがそれらのレコードをどう扱えばよいかを知っているものと想定して、ネームサーバーのリストをクライアントに返します。</t>
+      <t indent="0" pn="section-2-2">クライアントは、この新しいネームサーバーのリストに問い合わせて、回答か、問い合わせるべき別の一群のネームサーバーの名前のいずれかを得ます。この過程は、クライアントが満足するまで繰り返されます。サーバーが、問い合わせられた名前についてCNAMEレコードを返す場合、サーバーもこの連鎖の過程をたどることがあります。一部のサーバーは、この名前を再処理して、望まれているレコードタイプを取得しようとします。</t>
+      <t indent="0" pn="section-2-3">しかし、場合によっては、この一連の出来事は好ましくないかもしれません。たとえば、壊れたネームサーバーや悪意のあるネームサーバーは、次に問い合わせるべきネームサーバーの1つとして自分自身を挙げるかもしれません。疑うことを知らないクライアントは、同じクエリーを同じサーバーに再送します。</t>
+      <t indent="0" pn="section-2-4">検出がより難しい別の状況では、一群のサーバーがループを形成し、AがBを参照し、BがAを参照するかもしれません。このループには、2つより多いサーバーが関与することもあります。</t>
+      <t indent="0" pn="section-2-5">さらに別の誤りは、クライアントが、返されたネームサーバーのリストの処理方法を知らず、自分が知っている（数少ない）サーバーの1つであるという理由で、同じサーバーに再度問い合わせる場合です。</t>
+      <t indent="0" pn="section-2-6">したがって、再帰のバグを、3つの異なるカテゴリーに分類します。</t>
+      <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-2-7">
+        <li pn="section-2-7.1" derivedCounter="a.">無視された委任応答：クライアントが、AUTHORITYセクションのNSレコードの扱い方を知らなかった場合です。</li>
+        <li pn="section-2-7.2" derivedCounter="b.">多すぎる委任応答：クライアントが、同じクエリーで、「妥当な」回数を超えて、1つのサーバーに何度も問い合わせすぎた場合です。これは、すべてのクエリーに対してレスポンスが見られるという点で、高速な再送の問題やサーバー障害検出の問題とは異なります。また、識別子は常に異なります。これは、クライアントがループに陥っており、それを検出して断ち切るべきであったことを意味します。（RFC 1035は、クライアントが一定の深さを超えて再帰すべきではないと述べています。）</li>
+        <li pn="section-2-7.3" derivedCounter="c.">悪意のあるサーバー：サーバーが、権威セクションで自分自身を参照する場合です。サーバーが現時点で回答を持っていない場合、次に問い合わせたときに状況がよくなっている可能性は非常に低く、特に、そのサーバーがドメインについて権威を持つと主張している場合にはそうです。</li>
+      </ol>
+      <t indent="3" pn="section-2-8">RFC 1034は、35ページで、そのような状況に対して警告しています。</t>
+      <t indent="3" pn="section-2-9">「たとえ誰かがデータを誤って設定したとしても、リクエストが無限ループに陥ったり、他の実装とのリクエストやクエリーの連鎖反応を引き起こしたりしないように、作業量（送信するパケット、開始する並行プロセス）に上限を設けます。」</t>
+      <section anchor="a-good-implementation-2" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-4">
+        <name slugifiedName="name-a-good-implementation-2">よい実装：</name>
+        <t indent="0" pn="section-unnumbered-4-1">BINDは、これらの問題のうち少なくとも1つを修正しています。BINDは、質問に回答するために行う再帰クエリーの数に上限を設けています。BINDは、最大で20個の委任応答のリンクと8個の正規名の変換をたどります。</t>
+      </section>
+      <section anchor="fixes-2" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-5">
+        <name slugifiedName="name-fixes-2">修正：</name>
+        <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-unnumbered-5-1">
+          <li pn="section-unnumbered-5-1.1" derivedCounter="a.">
+            <t indent="0" pn="section-unnumbered-5-1.1.1">たどってもよいと考える委任応答のリンクとCNAMEのリンクの数に上限を設定します。</t>
+            <t indent="0" pn="section-unnumbered-5-1.1.2">これは、再帰のループだけを断ち切ることが保証されているわけではないことに注意してください。まれに、非常に長い検索経路を途中で打ち切ってしまう可能性があります。しかし、リンクの数がある一定の基準（DNSツリーの深さの2倍）を超えた場合、それは高い確率で再帰の問題であることがわかっています。</t>
+          </li>
+          <li pn="section-unnumbered-5-1.2" derivedCounter="b.">自分自身を参照するサーバーに注意します。可能な限りそれらを避けます。</li>
+          <li pn="section-unnumbered-5-1.3" derivedCounter="c.">自分自身の名前が記載された権威のNSレコードを決して渡さないようにします！</li>
+          <li pn="section-unnumbered-5-1.4" derivedCounter="d.">再帰を提供するように作られていないサーバーからの反復的な回答を受け入れるように、クライアントを修正します。そのようなクライアントは、権威のない回答で満足するか、委任応答のリンクを自分でたどることをいとわないかのどちらかであるべきです。</li>
+        </ol>
+      </section>
+    </section>
+    <section anchor="zero-answer-bugs" numbered="true" removeInRFC="false" toc="include" pn="section-3">
+      <name slugifiedName="name-zero-answer-bugs">ゼロ回答のバグ：</name>
+      <t indent="0" pn="section-3-1">ネームサーバーは、ANSWER、AUTHORITY、ADDITIONALのどのレコードも含まない、権威のあるNOERRORを返すことがあります。これは、問い合わせられた名前は有効であるものの、その名前が望まれているタイプのレコードを持たない場合に起こります。もちろん、サーバーはそのドメインについて権威を持っています。</t>
+      <t indent="0" pn="section-3-2">しかし、ここでもまた、一部のリゾルバーの実装は、この種のレスポンスを合理的に解釈しません。それらは、権威のあるNOERRORを見ると、常に回答レコードを期待します。これらのエンティティーは、場合によっては際限なく、クエリーを再送し続けます。</t>
+      <section anchor="a-good-implementation-3" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-6">
+        <name slugifiedName="name-a-good-implementation-3">よい実装</name>
+        <t indent="0" pn="section-unnumbered-6-1">BINDのリゾルバーのコードは、1つのサーバーに3回を超えて問い合わせることはありません。4つのサーバーにそれぞれ3回ずつ問い合わせても回答を得られない場合は、エラーを返します。</t>
+        <t indent="0" pn="section-unnumbered-6-2">もちろん、BINDは、ゼロ回答のレスポンスを、扱われるべきように、すなわち敬意をもって扱います！</t>
+      </section>
+      <section anchor="fixes-3" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-7">
+        <name slugifiedName="name-fixes-3">修正：</name>
+        <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-unnumbered-7-1">
+          <li pn="section-unnumbered-7-1.1" derivedCounter="a.">少なくとも、あるクエリーについての再送の回数に上限を設定します。</li>
+          <li pn="section-unnumbered-7-1.2" derivedCounter="b.">そのようなレスポンスを、与えられた名前についてそのレコードタイプが存在しないことを示す、権威のある表明として解釈するように、リゾルバーを修正します。</li>
+        </ol>
+      </section>
+    </section>
+    <section anchor="inability-to-detect-server-failure" numbered="true" removeInRFC="false" toc="include" pn="section-4">
+      <name slugifiedName="name-inability-to-detect-server-failure">サーバーの障害を検出できないこと：</name>
+      <t indent="0" pn="section-4-1">インターネットのサーバーはそれほど信頼できるものではなく（ときどき停止します）、リゾルバーは、しばらくの間そのサーバーに問い合わせないようにすることで、変化した状況に適応することが期待されています。したがって、サーバーがクエリーに応答しない場合、リゾルバーは別のサーバーを試すべきです。また、スタブではないリゾルバーは、ほかのより高速なサーバーより先にそのサーバーが再び試されることのないように、そのサーバーの往復時間の推定値を大きな値に更新すべきです。</t>
+      <t indent="0" pn="section-4-2">しかし、スタブリゾルバーは、固定された一群のサーバーを順に巡回します。そして、不運にも、あるサーバーが停止していて、ほかのサーバーが別の理由（高負荷、クエリーの再帰的な解決にリゾルバーのタイムアウトより長い時間がかかっている、……）で応答しない場合、リゾルバーは停止しているサーバーに再び問い合わせます！実際、一部のリゾルバーは、送信するクエリーの再送の回数に上限を設定せず、停止しているサーバーに無期限に問い合わせ続けるかもしれません。</t>
+      <t indent="0" pn="section-4-3">システムのクエリーや連鎖したクエリーを実行しているネームサーバーも、同じ問題を抱えることがあります。ネームサーバーは、与えられたドメインについて問い合わせるべきサーバーの名前を保存しています。ネームサーバーはこれらの名前を順に巡回し、どれも回答しない場合には、それぞれに2回以上問い合わせます。ここでもまた、ネットワークの過負荷を防ぐために、再送の回数に上限があることが重要です。</t>
+      <t indent="0" pn="section-4-4">この振る舞いは、RFC 1035（46ページ）の次の言明に明らかに違反しています。</t>
+      <t indent="3" pn="section-4-5">「リゾルバーは、ネームサーバーからサーバーエラーやその他の奇妙なレスポンスを受け取った場合、そのネームサーバーをSLISTから取り除くべきであり、次の候補のサーバーアドレスへの即時の送信を予定したいと考えるかもしれません。」</t>
+      <t indent="0" pn="section-4-6">SLISTから取り除くということは、しばらくの間、そのサーバーに再び問い合わせないことを意味します。</t>
+      <t indent="0" pn="section-4-7">正しく実装されたフルサービスリゾルバーは、前に指摘したように、応答しないサーバーの往復時間の値を更新し、ほかの正常なサーバーの後にのみ、それらに問い合わせるべきです。しかし、フルサービスリゾルバーは、これらの常識的な指示のどれにも従わないかもしれません。それらは停止しているサーバーに問い合わせ、しかも際限なく問い合わせます。</t>
+      <section anchor="a-good-implementation-4" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-8">
+        <name slugifiedName="name-a-good-implementation-4">よい実装：</name>
+        <t indent="0" pn="section-unnumbered-8-1">BINDは、1つのサーバーに問い合わせる回数に上限を設けています。スタブリゾルバーとフルサービスリゾルバーのどちらのコードもこれを行います。また、フルサービスリゾルバーは、往復時間を推定し、その推定値によってネームサーバーのアドレスを並べ替えるため、リスト内のほかのすべてのサーバーも停止しているのでない限り、停止しているサーバーに再び問い合わせることはありません！さらに、BINDは指数バックオフも実装しています。</t>
+      </section>
+      <section anchor="fixes-4" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-9">
+        <name slugifiedName="name-fixes-4">修正：</name>
+        <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-unnumbered-9-1">
+          <li pn="section-unnumbered-9-1.1" derivedCounter="a.">再送の回数に上限を設定します。</li>
+          <li pn="section-unnumbered-9-1.2" derivedCounter="b.">サーバーからの往復時間を測定します（何らかの推定値があるほうが、何もないよりもましです）。レスポンスがないことを、「非常に大きな」往復時間として扱います。</li>
+          <li pn="section-unnumbered-9-1.3" derivedCounter="c.">重み付きのrttの推定値を維持し、「大きな」値を時間とともにゆっくりと減衰させて、そのサーバーがいずれ再び試されるように、ただし、際限なく長い期間が経ってからにはならないようにします。</li>
+          <li pn="section-unnumbered-9-1.4" derivedCounter="d.">クエリーの数を制限しない場合でもネットワークに過度な負荷をかけないように、指数バックオフ方式に従います。</li>
+        </ol>
+      </section>
+    </section>
+    <section anchor="cache-leaks" numbered="true" removeInRFC="false" toc="include" pn="section-5">
+      <name slugifiedName="name-cache-leaks">キャッシュの漏れ：</name>
+      <t indent="0" pn="section-5-1">サーバーから返されたすべてのリソースレコードは、TTL秒の間キャッシュされます。ここで、TTL値はRRとともに返されるものです。フルサービス（またはスタブ）リゾルバーは、RRをキャッシュし、TTLが期限切れになるまで、その後のすべてのクエリーに、このキャッシュされた情報に基づいて回答します。その後は、広域ネットワークへのクエリーをもう1回行うことで、そのRRが再びキャッシュに入ります。</t>
+      <t indent="0" pn="section-5-2">フルサービスリゾルバーは、このキャッシュのメカニズムをうまく実装していないかもしれません。キャッシュのサイズに制限を課しているかもしれませんし、TTL値を正しく解釈しないかもしれません。どちらの場合も、RRのTTL期間内に繰り返されるクエリーは、キャッシュの漏れに当たります。</t>
+      <section anchor="a-good-bad-implementation" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-10">
+        <name slugifiedName="name-a-good-bad-implementation">よい実装／悪い実装：</name>
+        <t indent="0" pn="section-unnumbered-10-1">BINDにはキャッシュのサイズに関する制約がなく、そのサイズは、BINDが動作しているマシンの仮想アドレス空間の制限によって決まります。BINDは、各レコードとともに返されたTTLの期間、RRをキャッシュします。</t>
+        <t indent="0" pn="section-unnumbered-10-2">しかし、BINDは、0というTTL値の解釈に関しては、RFCに従っていません。レコードのTTL値が0秒の場合、BINDは、SOAレコードから得たそのゾーンの最小TTL値を使用し、その期間レコードをキャッシュします。これは、広域ネットワークのトラフィックをいくらか節約しますが、正しい振る舞いではありません。</t>
+      </section>
+      <section anchor="fixes-5" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-11">
+        <name slugifiedName="name-fixes-5">修正：</name>
+        <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-unnumbered-11-1">
+          <li pn="section-unnumbered-11-1.1" derivedCounter="a.">自分のキャッシュのメカニズムを見直して、TTLが正しく解釈されるようにします。</li>
+          <li pn="section-unnumbered-11-1.2" derivedCounter="b.">キャッシュのサイズを制限しないでください（ほら、メモリーは安いのですから！）。期限切れのエントリーは、いずれにせよ定期的に回収されます。もちろん、キャッシュのサイズには、必ず何らかの物理的な限界があります。しかし、可能な場合には、この限界は大きくすべきです（大量の物理メモリーを備えたマシンでネームサーバーを実行してください）。</li>
+          <li pn="section-unnumbered-11-1.3" derivedCounter="c.">情報が変更されたことがわかっている場合、またはその疑いがあるだけの場合でも、キャッシュをフラッシュするメカニズムが必要かもしれません。</li>
+        </ol>
+      </section>
+    </section>
+    <section anchor="name-error-bugs" numbered="true" removeInRFC="false" toc="include" pn="section-6">
+      <name slugifiedName="name-name-error-bugs">名前エラーのバグ：</name>
+      <t indent="0" pn="section-6-1">このバグは、ゼロ回答のバグに非常によく似ています。否定キャッシュがない場合、問い合わせられた名前が不正であることを、そのドメインについて権威を持つサーバーが知っているとき、サーバーは権威のあるNXDOMAINを返します。この権威のあるNXDOMAINレスポンスは、通常、権威セクションに、そのドメインのSOAレコードを伴います。</t>
+      <t indent="0" pn="section-6-2">リゾルバーは、自分が問い合わせた名前が不正な名前であったことを認識すべきであり、それ以上問い合わせるのをやめるべきです。</t>
+      <t indent="0" pn="section-6-3">しかし、一部のリゾルバーは、これを正しく解釈せず、回答レコードを期待してサーバーに問い合わせ続けるかもしれません。</t>
+      <t indent="0" pn="section-6-4">実際、一部のアプリケーションは、NXDOMAINの回答を誘発します！それらは、解決すべきまったく正しい名前を与えられると、ローカルドメインを付け加えます。たとえば、ドメイン「foo.bar.com」のアプリケーションは、名前「usc.edu」を解決しようとするとき、まず「usc.edu.foo.bar.com」を、次に「usc.edu.bar.com」を試し、最後に正しい名前「usc.edu」を試します。これにより、正しいクエリー1つごとに、NXDOMAINを返すクエリーが少なくとも2つ発生します。以前のクエリーに対する否定的な回答がキャッシュされないため、問題はさらに悪化します。同じ名前が再び求められると、この過程が繰り返されます。</t>
+      <t indent="0" pn="section-6-5">一部のDNSリゾルバーの実装も、この問題を抱えています。それらは、特定の条件が満たされると、暗黙の検索リストのメカニズムを使用して、ローカルドメインの部分を順に付け加え、この最初の一連の反復が失敗したときにのみ、元の名前を試します。この振る舞いは、最近、ドメイン「edu.com」が登録され、ワイルドカードの「CNAME」レコードが最上位に置かれたときに、インターネットに大混乱を引き起こしました。「com」ドメインのマシンのうち、「edu」ドメインのホストに接続しようとしたものはすべて、「edu.com」ドメインのローカルマシンに接続してしまうことになりました！</t>
+      <section anchor="good-bad-implementations" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-12">
+        <name slugifiedName="name-good-bad-implementations">よい実装／悪い実装：</name>
+        <t indent="0" pn="section-unnumbered-12-1">BINDのローカル版の中には、すでに否定キャッシュを実装しているものがあります。それらは通常、非常に小さいTTLで否定的な回答をキャッシュします。このTTLは、典型的に見られるような、短い間隔で並んだクエリーのバーストに回答するのに十分なものです。</t>
+        <t indent="0" pn="section-unnumbered-12-2">BINDの次の公式の公開リリース（4.9.2）では、否定キャッシュがifdefによる機能として含まれる予定です。</t>
+        <t indent="0" pn="section-unnumbered-12-3">BINDのリゾルバーは、次の2つの条件のいずれかが満たされると、与えられた名前にローカルドメインを付け加えます。</t>
+        <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-unnumbered-12-4">
+          <li pn="section-unnumbered-12-4.1" derivedCounter="i.">名前にピリオドが含まれておらず、フラグRES_DEFNAMEが設定されています。</li>
+          <li pn="section-unnumbered-12-4.2" derivedCounter="ii.">末尾のピリオドがなく、フラグRES_DNSRCHが設定されています。</li>
+        </ol>
+        <t indent="0" pn="section-unnumbered-12-5">フラグRES_DEFNAMEとRES_DNSRCHは、BINDではデフォルトのリゾルバーオプションですが、コンパイル時に変更できます。</t>
+        <t indent="0" pn="section-unnumbered-12-6">このようにして生成された名前がNXDOMAINを返した場合にのみ、元の名前が完全修飾ドメイン名として試されます。しかも、その名前が少なくとも1つのピリオドを含む場合に限られます。</t>
+      </section>
+      <section anchor="fixes-6" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-13">
+        <name slugifiedName="name-fixes-6">修正：</name>
+        <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-unnumbered-13-1">
+          <li pn="section-unnumbered-13-1.1" derivedCounter="a.">リゾルバーのコードを修正します。</li>
+          <li pn="section-unnumbered-13-1.2" derivedCounter="b.">否定キャッシュ。否定キャッシュを行うサーバーは、広域ネットワークで見られるトラフィックを、完全に抑えることはできないとしても、制限します。</li>
+          <li pn="section-unnumbered-13-1.3" derivedCounter="c.">
+            <t indent="0" pn="section-unnumbered-13-1.3.1">アプリケーションとリゾルバーは、可能な限り、解決しようとする名前にローカルドメインを付け加えるべきではありません。途中にピリオドを含む名前は、完全修飾ドメイン名として扱われるべきです。</t>
+            <t indent="0" pn="section-unnumbered-13-1.3.2">言い換えると、検索リストは、明示的に指定された場合にのみ使用してください。暗黙の検索リストは使用されるべきではありません。ドットを含む名前は、まずFQDNとして試されるべきであり、それが失敗した場合は、ローカルドメイン名（または、指定されている場合は検索リスト）を付け加えて試されるべきです。ドットを含まない名前には、すぐに検索リストを付け加えることができますが、ここでもまた、暗黙の検索リストは使用されるべきではありません。</t>
+          </li>
+        </ol>
+        <t indent="0" pn="section-unnumbered-13-2">名前エラーのバグに関連して、名前が有効であるにもかかわらず、サーバーが権威のあるNXDOMAINを返すことがあるという、別の問題があります。セカンダリーサーバーは、起動時に、ゾーン転送によってプライマリーからゾーン情報を読み取ります。ゾーンを読み込んでいる最中は、セカンダリーサーバーは、それらのゾーンについて権威を持っているにもかかわらず、それらに関する情報を持っていません。そのため、そのドメインの名前に対するすべてのクエリーには、NXDOMAINレスポンスコードで回答します。この回答をキャッシュし、それによってインターネット中に誤った情報を伝播させる、否定キャッシュを行うサーバーがなければ、この問題は壊滅的なものにはならないかもしれません。</t>
+      </section>
+      <section anchor="bad-implementation" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-14">
+        <name slugifiedName="name-bad-implementation">悪い実装：</name>
+        <t indent="0" pn="section-unnumbered-14-1">BINDは、どうやらこの問題を抱えているようです。</t>
+        <t indent="0" pn="section-unnumbered-14-2">また、プライマリーのデータベースに追加された新しい名前がセカンダリーに伝播するまでには、しばらく時間がかかります。それまでの間、セカンダリーは、正しい名前に対してNXDOMAINの回答を返します。否定キャッシュを行うサーバーはこの回答も保存し、この問題をさらに悪化させます。これはおそらくより一般的なDNSの問題ですが、この状況ではより有害であるようです。</t>
+      </section>
+      <section anchor="fix" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-15">
+        <name slugifiedName="name-fix">修正：</name>
+        <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-unnumbered-15-1">
+          <li pn="section-unnumbered-15-1.1" derivedCounter="a.">サーバーは、すべてのゾーンデータを読み込んだ後にのみ、回答を始めるべきです。障害を起こしたサーバーのほうが、誤った情報を配るサーバーよりもましです。</li>
+          <li pn="section-unnumbered-15-1.2" derivedCounter="b.">同じ不正な名前に対するリクエストのバーストをかわすのに十分なだけの、非常に短い時間だけ、レコードを否定キャッシュします。この時間は、否定的な回答を受信したサーバーの往復時間に関連付けることができます。あるいは、そのような名前に対するクエリーを受信する時間の長さの統計的な尺度を使用することもできます。SOAレコードの最小TTL値は、かなり大きい傾向があるため、お勧めできません。</li>
+          <li pn="section-unnumbered-15-1.3" derivedCounter="c.">プライマリーサーバーが、最後にゾーンデータを転送した後にデータベースが変更されたことをセカンダリーに知らせることができるように、「PUSH」（または、少なくとも「NOTIFY」）のメカニズムが許可され、実装されるべきです。これが引き起こすかもしれない「多すぎるゾーン転送」の問題を軽減するために、差分ゾーン転送もDNSの一部となるべきです。また、プライマリーは、更新のたびにNOTIFY／PUSHを行うのではなく、かなりの数の更新をまとめて行うべきです。</li>
+        </ol>
+      </section>
+    </section>
+    <section anchor="format-errors" numbered="true" removeInRFC="false" toc="include" pn="section-7">
+      <name slugifiedName="name-format-errors">形式エラー：</name>
+      <t indent="0" pn="section-7-1">一部のリゾルバーは、関連するRFCに定められている標準に必ずしも準拠していないクエリーパケットを発行します。これにより、ネットワークのトラフィックが不必要に増加し、サーバーの時間が無駄になります。</t>
+      <section anchor="fixes-7" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-16">
+        <name slugifiedName="name-fixes-7">修正：</name>
+        <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-unnumbered-16-1">
+          <li pn="section-unnumbered-16-1.1" derivedCounter="a.">リゾルバーを修正します。</li>
+          <li pn="section-unnumbered-16-1.2" derivedCounter="b.">各リゾルバーは、リゾルバーの外部のメカニズムを使用して、パケットを送信する前にその形式を検証します。これが必要なのは、明らかに、ステップ1に従うことができない場合だけです。</li>
+        </ol>
+      </section>
+    </section>
+  </middle>
+  <back>
+    <references anchor="references" pn="section-unnumbered-17">
+      <name slugifiedName="name-references">参考文献</name>
+      <reference anchor="ref-1" quoteTitle="true" derivedAnchor="1">
+        <front>
+          <title>Domain Names Concepts and Facilities</title>
+          <author fullname="P. Mockapetris" initials="P." surname="Mockapetris"/>
+          <date year="1987" month="November"/>
+        </front>
+        <seriesInfo name="RFC" value="1034"/>
+        <refcontent>STD 13, USC/Information Sciences Institute</refcontent>
+      </reference>
+      <reference anchor="ref-2" quoteTitle="true" derivedAnchor="2">
+        <front>
+          <title>Domain Names Implementation and Specification</title>
+          <author fullname="P. Mockapetris" initials="P." surname="Mockapetris"/>
+          <date year="1987" month="November"/>
+        </front>
+        <seriesInfo name="RFC" value="1035"/>
+        <refcontent>STD 13, USC/Information Sciences Institute</refcontent>
+      </reference>
+      <reference anchor="ref-3" quoteTitle="true" derivedAnchor="3">
+        <front>
+          <title>Mail Routing and the Domain System</title>
+          <author fullname="C. Partridge" initials="C." surname="Partridge"/>
+          <date year="1986" month="January"/>
+        </front>
+        <seriesInfo name="RFC" value="974"/>
+        <refcontent>STD 14, CSNET CIC BBN</refcontent>
+      </reference>
+      <reference anchor="ref-4" quoteTitle="true" derivedAnchor="4">
+        <front>
+          <title>A Security Problem and Proposed Correction With Widely Deployed DNS Software</title>
+          <author fullname="E. Gavron" initials="E." surname="Gavron"/>
+          <date year="1993" month="October"/>
+        </front>
+        <seriesInfo name="RFC" value="1535"/>
+        <refcontent>ACES Research Inc</refcontent>
+      </reference>
+      <reference anchor="ref-5" quoteTitle="true" derivedAnchor="5">
+        <front>
+          <title>Common DNS Data File Configuration Errors</title>
+          <author fullname="P. Beertema" initials="P." surname="Beertema"/>
+          <date year="1993" month="October"/>
+        </front>
+        <seriesInfo name="RFC" value="1537"/>
+        <refcontent>CWI</refcontent>
+      </reference>
+    </references>
+    <section anchor="security-considerations" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-18">
+      <name slugifiedName="name-security-considerations">セキュリティーに関する考慮事項</name>
+      <t indent="0" pn="section-unnumbered-18-1">このメモではセキュリティーの問題については議論しません。</t>
+    </section>
+    <section anchor="authors-addresses" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-19">
+      <name slugifiedName="name-authors-addresses">著者の連絡先</name>
+      <author fullname="Anant Kumar" initials="A." surname="Kumar">
+        <organization showOnFrontPage="true">USC Information Sciences Institute</organization>
+        <address>
+          <postal>
+            <street>4676 Admiralty Way</street>
+            <city>Marina Del Rey</city>
+            <region>CA</region>
+            <code>90292-6695</code>
+          </postal>
+          <phone>(310) 822-1511</phone>
+          <facsimile>(310) 823-6741</facsimile>
+          <email>anant@isi.edu</email>
+        </address>
+      </author>
+      <author fullname="Jon Postel" initials="J." surname="Postel">
+        <organization showOnFrontPage="true">USC Information Sciences Institute</organization>
+        <address>
+          <postal>
+            <street>4676 Admiralty Way</street>
+            <city>Marina Del Rey</city>
+            <region>CA</region>
+            <code>90292-6695</code>
+          </postal>
+          <phone>(310) 822-1511</phone>
+          <facsimile>(310) 823-6714</facsimile>
+          <email>postel@isi.edu</email>
+        </address>
+      </author>
+      <author fullname="Cliff Neuman" initials="C." surname="Neuman">
+        <organization showOnFrontPage="true">USC Information Sciences Institute</organization>
+        <address>
+          <postal>
+            <street>4676 Admiralty Way</street>
+            <city>Marina Del Rey</city>
+            <region>CA</region>
+            <code>90292-6695</code>
+          </postal>
+          <phone>(310) 822-1511</phone>
+          <facsimile>(310) 823-6714</facsimile>
+          <email>bcn@isi.edu</email>
+        </address>
+      </author>
+      <author fullname="Peter Danzig" initials="P." surname="Danzig">
+        <organization showOnFrontPage="true">Computer Science Department</organization>
+        <address>
+          <postal>
+            <street>University of Southern California</street>
+            <street>University Park</street>
+          </postal>
+          <email>danzig@caldera.usc.edu</email>
+        </address>
+      </author>
+      <author fullname="Steve Miller" initials="S." surname="Miller">
+        <organization showOnFrontPage="true">Computer Science Department</organization>
+        <address>
+          <postal>
+            <street>University of Southern California</street>
+            <street>University Park</street>
+            <city>Los Angeles</city>
+            <region>CA</region>
+            <code>90089</code>
+          </postal>
+          <email>smiller@caldera.usc.edu</email>
+        </address>
+      </author>
+    </section>
+  </back>
+</rfc>

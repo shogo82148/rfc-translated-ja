@@ -1,0 +1,985 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="initial-scale=1.0">
+<title>RFC 6356: マルチパストランスポートプロトコルのための連動型輻輳制御（日本語訳）</title>
+<link rel="stylesheet" href="xml2rfc-ja.css">
+</head>
+<body>
+<nav id="site-nav"><a href="index.html">RFC日本語訳の一覧</a></nav><div id="external-metadata"><dl id="external-updates">
+<dt>ステータス:</dt>
+<dd>EXPERIMENTAL</dd>
+<dt>発行日:</dt>
+<dd><time datetime="2011-10">2011年10月</time></dd>
+<dt>原文:</dt>
+<dd><a href="https://www.rfc-editor.org/rfc/rfc6356.html">RFC 6356</a></dd>
+<dt>その他の情報:</dt>
+<dd>
+<a href="https://datatracker.ietf.org/doc/rfc6356">Datatracker</a>|<a href="https://www.rfc-editor.org/info/rfc6356">Info page</a>
+</dd>
+</dl></div>
+<div class="row">
+<div lang="en" class="col">
+<span></span><h1 id="rfcnum-en">RFC 6356</h1>
+<h1 id="title-en">Coupled Congestion Control for Multipath Transport Protocols</h1>
+</div>
+<div lang="ja" class="col">
+<span></span><h1 id="rfcnum-ja">RFC 6356</h1>
+<h1 id="title-ja">マルチパストランスポートプロトコルのための連動型輻輳制御</h1>
+</div>
+</div>
+<div class="row">
+<div lang="en" class="col"><h2>Abstract</h2></div>
+<div lang="ja" class="col"><h2>概要</h2></div>
+</div>
+<section><div class="row">
+<div lang="en" class="col"><p id="section-abstract-1-en">Often endpoints are connected by multiple paths, but communications
+are usually restricted to a single path per connection.  Resource
+usage within the network would be more efficient were it possible for
+these multiple paths to be used concurrently.  Multipath TCP is a
+proposal to achieve multipath transport in TCP.</p></div>
+<div lang="ja" class="col"><p id="section-abstract-1-ja">エンドポイントは複数のパスで接続されていることがよくありますが、通信は通常、コネクションごとに1つのパスに制限されています。これらの複数のパスを同時に使用できれば、ネットワーク内のリソースの使用はより効率的になります。Multipath TCPは、TCPでマルチパストランスポートを実現するための提案です。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-abstract-2-en">New congestion control algorithms are needed for multipath transport
+protocols such as Multipath TCP, as single path algorithms have a
+series of issues in the multipath context.  One of the prominent
+problems is that running existing algorithms such as standard TCP
+independently on each path would give the multipath flow more than
+its fair share at a bottleneck link traversed by more than one of its
+subflows.  Further, it is desirable that a source with multiple paths
+available will transfer more traffic using the least congested of the
+paths, achieving a property called "resource pooling" where a bundle
+of links effectively behaves like one shared link with bigger
+capacity.  This would increase the overall efficiency of the network
+and also its robustness to failure.</p></div>
+<div lang="ja" class="col"><p id="section-abstract-2-ja">Multipath TCPのようなマルチパストランスポートプロトコルには、新しい輻輳制御アルゴリズムが必要です。単一パスのアルゴリズムは、マルチパスの状況では一連の問題を抱えるためです。顕著な問題の1つは、標準TCPなどの既存のアルゴリズムを各パスで独立に実行すると、マルチパスフローの複数のサブフローが通過するボトルネックリンクで、そのマルチパスフローが公平な取り分を超える割り当てを得てしまうことです。さらに、複数のパスを利用できる送信元は、最も輻輳の少ないパスを使ってより多くのトラフィックを転送することが望まれます。これにより、リンクの束が、より大きな容量を持つ1つの共有リンクのように実質的に振る舞う「リソースプーリング」と呼ばれる特性が実現されます。これは、ネットワークの全体的な効率を高め、障害に対する堅牢性も高めます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-abstract-3-en">This document presents a congestion control algorithm that couples
+the congestion control algorithms running on different subflows by
+linking their increase functions, and dynamically controls the
+overall aggressiveness of the multipath flow.  The result is a
+practical algorithm that is fair to TCP at bottlenecks while moving
+traffic away from congested links.</p></div>
+<div lang="ja" class="col"><p id="section-abstract-3-ja">この文書では、異なるサブフローで動作する輻輳制御アルゴリズムを、それらの増加関数を結び付けることによって連動させ、マルチパスフローの全体的な積極性を動的に制御する輻輳制御アルゴリズムを示します。その結果、輻輳したリンクからトラフィックを移動させながら、ボトルネックにおいてTCPに対して公平な、実用的なアルゴリズムが得られます。</p></div>
+</div></section><section><span id="section-boilerplate.1"></span><span id="status-of-memo-en"></span><span id="status-of-memo-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-status-of-this-memo-en" lang="en">
+<span id="section-boilerplate.1-en"></span><a href="#name-status-of-this-memo-en" class="section-name selfRef">Status of This Memo</a>
+        </h2></div>
+<div lang="ja" class="col"><h2 id="name-status-of-this-memo-ja" lang="ja">
+<span id="section-boilerplate.1-ja"></span><a href="#name-status-of-this-memo-ja" class="section-name selfRef">このメモのステータス</a>
+        </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-boilerplate.1.1-en">This document is not an Internet Standards Track specification; it is
+published for examination, experimental implementation, and
+evaluation.</p></div>
+<div lang="ja" class="col"><p id="section-boilerplate.1.1-ja">この文書はインターネット標準化過程（Internet Standards Track）の仕様ではなく、検討、実験的な実装、評価のために公開されています。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-boilerplate.1.2-en">This document defines an Experimental Protocol for the Internet
+community.  This document is a product of the Internet Engineering
+Task Force (IETF).  It represents the consensus of the IETF
+community.  It has received public review and has been approved for
+publication by the Internet Engineering Steering Group (IESG).  Not
+all documents approved by the IESG are a candidate for any level of
+Internet Standard; see Section 2 of RFC 5741.</p></div>
+<div lang="ja" class="col"><p id="section-boilerplate.1.2-ja">この文書は、インターネットコミュニティーのための実験的プロトコル（Experimental Protocol）を定義しています。
+この文書は、インターネット技術タスクフォース（IETF）の成果物です。
+この文書は、IETFコミュニティーのコンセンサスを代表するものです。
+この文書は公開レビューを受けており、インターネット技術運営グループ（IESG）により発行が承認されています。
+IESGによって承認された文書のすべてが、いずれかのレベルのインターネット標準の候補となるわけではありません。
+RFC 5741のセクション2を参照してください。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-boilerplate.1.3-en">Information about the current status of this document, any errata,
+and how to provide feedback on it may be obtained at
+<span><a href="http://www.rfc-editor.org/info/rfc6356" class="eref">http://www.rfc-editor.org/info/rfc6356</a>.</span></p></div>
+<div lang="ja" class="col"><p id="section-boilerplate.1.3-ja">この文書の現在の状態、正誤表、それに対するフィードバックの提供方法に関する情報は、
+<span><a href="http://www.rfc-editor.org/info/rfc6356" class="eref">http://www.rfc-editor.org/info/rfc6356</a>で入手できます。</span></p></div>
+</div></section><section><span id="section-boilerplate.2"></span><span id="copyright-en"></span><span id="copyright-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-copyright-notice-en" lang="en">
+<span id="section-boilerplate.2-en"></span><a href="#name-copyright-notice-en" class="section-name selfRef">Copyright Notice</a>
+        </h2></div>
+<div lang="ja" class="col"><h2 id="name-copyright-notice-ja" lang="ja">
+<span id="section-boilerplate.2-ja"></span><a href="#name-copyright-notice-ja" class="section-name selfRef">著作権表示</a>
+        </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-boilerplate.2-1-en">Copyright (c) 2011 IETF Trust and the persons identified as the
+document authors.  All rights reserved.</p></div>
+<div lang="ja" class="col"><p id="section-boilerplate.2-1-ja">Copyright (c) 2011 IETF Trust and the persons identified as the
+document authors.  All rights reserved.</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-boilerplate.2-2-en">This document is subject to BCP 78 and the IETF Trust's Legal
+Provisions Relating to IETF Documents
+(<span><a href="http://trustee.ietf.org/license-info" class="eref">http://trustee.ietf.org/license-info</a>) in effect on the date of
+publication of this document.  Please review these documents
+carefully, as they describe your rights and restrictions with respect
+to this document.  Code Components extracted from this document must
+include Simplified BSD License text as described in Section 4.e of
+the Trust Legal Provisions and are provided without warranty as
+described in the Simplified BSD License.</span></p></div>
+<div lang="ja" class="col"><p id="section-boilerplate.2-2-ja">この文書は、この文書の発行日に有効なBCP 78およびIETFトラストのIETF文書に関する法的規定（<span><a href="http://trustee.ietf.org/license-info" class="eref">http://trustee.ietf.org/license-info</a>）に従うものとします。これらの文書は、この文書に関するあなたの権利と制限を記述しているので、注意深く確認してください。この文書から抽出されたコードコンポーネントには、Trust Legal Provisionsのセクション4.eに記載されているように、Simplified BSD Licenseのテキストを含める必要があり、Simplified BSD Licenseに記載されているように保証なしで提供されます。</span></p></div>
+</div></section><section><span id="section-toc.1"></span><span id="toc-en"></span><span id="toc-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-table-of-contents-en" lang="en">
+<span id="section-toc.1-en"></span><a href="#name-table-of-contents-en" class="section-name selfRef">Table of Contents</a>
+        </h2></div>
+<div lang="ja" class="col"><h2 id="name-table-of-contents-ja" lang="ja">
+<span id="section-toc.1-ja"></span><a href="#name-table-of-contents-ja" class="section-name selfRef">目次</a>
+        </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><ul class="empty bare compact" style="padding-left: 1em" id="section-toc.1-1-en">
+<li id="section-toc.1-1.1-en">
+            <p id="section-toc.1-1.1.1-en"><a href="#section-1-en">1</a>.  <a href="#name-introduction-en">Introduction</a></p>
+</li>
+          <li id="section-toc.1-1.2-en">
+            <p id="section-toc.1-1.2.1-en"><a href="#section-2-en">2</a>.  <a href="#name-requirements-language-en">Requirements Language</a></p>
+</li>
+          <li id="section-toc.1-1.3-en">
+            <p id="section-toc.1-1.3.1-en"><a href="#section-3-en">3</a>.  <a href="#name-coupled-congestion-control-algorithm-en">Coupled Congestion Control Algorithm</a></p>
+</li>
+          <li id="section-toc.1-1.4-en">
+            <p id="section-toc.1-1.4.1-en"><a href="#section-4-en">4</a>.  <a href="#name-implementation-considerations-en">Implementation Considerations</a></p>
+<ul class="empty bare compact" style="padding-left: 1em">
+<li>
+                <p id="section-toc.1-1.4.1.1-en"><a href="#section-4.1-en">4.1</a>.  <a href="#name-computing-alpha-in-practice-en">Computing "alpha" in Practice</a></p>
+</li>
+              <li id="section-toc.1-1.4.2-en">
+                <p id="section-toc.1-1.4.2.1-en"><a href="#section-4.2-en">4.2</a>.  <a href="#name-implementation-considerations-when-cwnd-is-expressed-in-packets-en">Implementation Considerations when CWND is Expressed in Packets</a></p>
+</li>
+            </ul>
+</li>
+          <li id="section-toc.1-1.5-en">
+            <p id="section-toc.1-1.5.1-en"><a href="#section-5-en">5</a>.  <a href="#name-discussion-en">Discussion</a></p>
+</li>
+          <li id="section-toc.1-1.6-en">
+            <p id="section-toc.1-1.6.1-en"><a href="#section-6-en">6</a>.  <a href="#name-security-considerations-en">Security Considerations</a></p>
+</li>
+          <li id="section-toc.1-1.7-en">
+            <p id="section-toc.1-1.7.1-en"><a href="#section-7-en">7</a>.  <a href="#name-acknowledgements-en">Acknowledgements</a></p>
+</li>
+          <li id="section-toc.1-1.8-en">
+            <p id="section-toc.1-1.8.1-en"><a href="#section-8-en">8</a>.  <a href="#name-references-en">References</a></p>
+<ul class="empty bare compact" style="padding-left: 1em">
+<li>
+                <p id="section-toc.1-1.8.1.1-en"><a href="#section-8.1-en">8.1</a>.  <a href="#name-normative-references-en">Normative References</a></p>
+</li>
+              <li id="section-toc.1-1.8.2-en">
+                <p id="section-toc.1-1.8.2.1-en"><a href="#section-8.2-en">8.2</a>.  <a href="#name-informative-references-en">Informative References</a></p>
+</li>
+            </ul>
+</li>
+          <li id="section-toc.1-1.a-en">
+            <p id="section-toc.1-1.a.1-en"><a href="#name-authors-addresses-en">Authors' Addresses</a></p>
+</li>
+        </ul></div>
+<div lang="ja" class="col"><ul class="empty bare compact" style="padding-left: 1em" id="section-toc.1-1-ja">
+<li id="section-toc.1-1.1-ja">
+            <p id="section-toc.1-1.1.1-ja"><a href="#section-1-ja">1</a>.  <a href="#name-introduction-ja">はじめに</a></p>
+</li>
+          <li id="section-toc.1-1.2-ja">
+            <p id="section-toc.1-1.2.1-ja"><a href="#section-2-ja">2</a>.  <a href="#name-requirements-language-ja">要件言語</a></p>
+</li>
+          <li id="section-toc.1-1.3-ja">
+            <p id="section-toc.1-1.3.1-ja"><a href="#section-3-ja">3</a>.  <a href="#name-coupled-congestion-control-algorithm-ja">連動型輻輳制御アルゴリズム</a></p>
+</li>
+          <li id="section-toc.1-1.4-ja">
+            <p id="section-toc.1-1.4.1-ja"><a href="#section-4-ja">4</a>.  <a href="#name-implementation-considerations-ja">実装に関する考慮事項</a></p>
+<ul class="empty bare compact" style="padding-left: 1em">
+<li>
+                <p id="section-toc.1-1.4.1.1-ja"><a href="#section-4.1-ja">4.1</a>.  <a href="#name-computing-alpha-in-practice-ja">実際の「alpha」の計算</a></p>
+</li>
+              <li id="section-toc.1-1.4.2-ja">
+                <p id="section-toc.1-1.4.2.1-ja"><a href="#section-4.2-ja">4.2</a>.  <a href="#name-implementation-considerations-when-cwnd-is-expressed-in-packets-ja">CWNDをパケット単位で表す場合の実装に関する考慮事項</a></p>
+</li>
+            </ul>
+</li>
+          <li id="section-toc.1-1.5-ja">
+            <p id="section-toc.1-1.5.1-ja"><a href="#section-5-ja">5</a>.  <a href="#name-discussion-ja">考察</a></p>
+</li>
+          <li id="section-toc.1-1.6-ja">
+            <p id="section-toc.1-1.6.1-ja"><a href="#section-6-ja">6</a>.  <a href="#name-security-considerations-ja">セキュリティーに関する考慮事項</a></p>
+</li>
+          <li id="section-toc.1-1.7-ja">
+            <p id="section-toc.1-1.7.1-ja"><a href="#section-7-ja">7</a>.  <a href="#name-acknowledgements-ja">謝辞</a></p>
+</li>
+          <li id="section-toc.1-1.8-ja">
+            <p id="section-toc.1-1.8.1-ja"><a href="#section-8-ja">8</a>.  <a href="#name-references-ja">参考文献</a></p>
+<ul class="empty bare compact" style="padding-left: 1em">
+<li>
+                <p id="section-toc.1-1.8.1.1-ja"><a href="#section-8.1-ja">8.1</a>.  <a href="#name-normative-references-ja">引用規格</a></p>
+</li>
+              <li id="section-toc.1-1.8.2-ja">
+                <p id="section-toc.1-1.8.2.1-ja"><a href="#section-8.2-ja">8.2</a>.  <a href="#name-informative-references-ja">参考文献</a></p>
+</li>
+            </ul>
+</li>
+          <li id="section-toc.1-1.a-ja">
+            <p id="section-toc.1-1.a.1-ja"><a href="#name-authors-addresses-ja">著者の連絡先</a></p>
+</li>
+        </ul></div>
+</div></section><section><span id="section-1"></span><span id="introduction-en"></span><span id="introduction-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-introduction-en" lang="en">
+<a id="section-1-en" href="#section-1-en" class="section-number selfRef">1.</a> <a href="#name-introduction-en" class="section-name selfRef">Introduction</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-introduction-ja" lang="ja">
+<a id="section-1-ja" href="#section-1-ja" class="section-number selfRef">1.</a> <a href="#name-introduction-ja" class="section-name selfRef">はじめに</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-1-1-en">Multipath TCP (MPTCP, <span>[<a href="#MPTCP-MULTIADDRESSED-en">MPTCP-MULTIADDRESSED</a>]</span>) is a set of extensions
+to regular TCP <span>[<a href="#RFC0793-en">RFC0793</a>]</span> that allows one TCP connection to be spread
+across multiple paths.  MPTCP distributes load through the creation
+of separate "subflows" across potentially disjoint paths.</p></div>
+<div lang="ja" class="col"><p id="section-1-1-ja">Multipath TCP（MPTCP、<span>[<a href="#MPTCP-MULTIADDRESSED-ja">MPTCP-MULTIADDRESSED</a>]</span>）は、1つのTCPコネクションを複数のパスに分散できるようにする、通常のTCP<span>[<a href="#RFC0793-ja">RFC0793</a>]</span>への一連の拡張です。MPTCPは、互いに素である可能性のあるパスにわたって個別の「サブフロー」を作成することで、負荷を分散します。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-1-2-en">How should congestion control be performed for multipath TCP?  First,
+each subflow must have its own congestion control state (i.e., cwnd)
+so that capacity on that path is matched by offered load.  The
+simplest way to achieve this goal is to simply run standard TCP
+congestion control on each subflow.  However, this solution is
+unsatisfactory as it gives the multipath flow an unfair share when
+the paths taken by its different subflows share a common bottleneck.</p></div>
+<div lang="ja" class="col"><p id="section-1-2-ja">マルチパスTCPでは、輻輳制御をどのように行うべきでしょうか。まず、各サブフローは、そのパスの容量が提供負荷と釣り合うように、独自の輻輳制御状態（すなわちcwnd）を持たなければなりません。この目標を達成する最も簡単な方法は、単に各サブフローで標準のTCP輻輳制御を実行することです。しかし、この解決策は満足できるものではありません。異なるサブフローが通るパスが共通のボトルネックを共有する場合に、マルチパスフローに不公平な取り分を与えるためです。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-1-3-en">Bottleneck fairness is just one requirement multipath congestion
+control should meet.  The following three goals capture the desirable
+properties of a practical multipath congestion control algorithm:</p></div>
+<div lang="ja" class="col"><p id="section-1-3-ja">ボトルネックでの公平性は、マルチパス輻輳制御が満たすべき要件の1つにすぎません。次の3つの目標は、実用的なマルチパス輻輳制御アルゴリズムの望ましい特性を捉えたものです。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><ul style="padding-left: 1.5em" id="section-1-4-en">
+<li id="section-1-4.1-en">Goal 1 (Improve Throughput) A multipath flow should perform at
+least as well as a single path flow would on the best of the paths
+available to it.</li>
+        <li id="section-1-4.2-en">Goal 2 (Do no harm) A multipath flow should not take up more
+capacity from any of the resources shared by its different paths
+than if it were a single flow using only one of these paths.  This
+guarantees it will not unduly harm other flows.</li>
+        <li id="section-1-4.3-en">Goal 3 (Balance congestion) A multipath flow should move as much
+traffic as possible off its most congested paths, subject to
+meeting the first two goals.</li>
+      </ul></div>
+<div lang="ja" class="col"><ul style="padding-left: 1.5em" id="section-1-4-ja">
+<li id="section-1-4.1-ja">目標1（スループットの向上）　マルチパスフローは、利用可能なパスのうち最良のものを使った単一パスフローと、少なくとも同程度の性能を発揮すべきです。</li>
+        <li id="section-1-4.2-ja">目標2（害を与えない）　マルチパスフローは、その異なるパスが共有するどのリソースからも、それらのパスの1つだけを使用する単一のフローである場合より多くの容量を占有すべきではありません。これにより、他のフローに過度の害を与えないことが保証されます。</li>
+        <li id="section-1-4.3-ja">目標3（輻輳の均衡化）　マルチパスフローは、最初の2つの目標を満たすことを条件として、最も輻輳しているパスからできるだけ多くのトラフィックを移動させるべきです。</li>
+      </ul></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-1-5-en">Goals 1 and 2 together ensure fairness at the bottleneck.  Goal 3
+captures the concept of resource pooling <span>[<a href="#WISCHIK-en">WISCHIK</a>]</span>: if each multipath
+flow sends more data through its least congested path, the traffic in
+the network will move away from congested areas.  This improves
+robustness and overall throughput, among other things.  The way to
+achieve resource pooling is to effectively "couple" the congestion
+control loops for the different subflows.</p></div>
+<div lang="ja" class="col"><p id="section-1-5-ja">目標1と2は、合わせてボトルネックでの公平性を保証します。目標3は、リソースプーリング<span>[<a href="#WISCHIK-ja">WISCHIK</a>]</span>の概念を捉えたものです。各マルチパスフローが最も輻輳の少ないパスを通じてより多くのデータを送信すれば、ネットワーク内のトラフィックは輻輳した領域から離れていきます。これにより、とりわけ堅牢性と全体的なスループットが向上します。リソースプーリングを実現する方法は、異なるサブフローの輻輳制御ループを実質的に「連動」させることです。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-1-6-en">We propose an algorithm that couples the additive increase function
+of the subflows, and uses unmodified TCP behavior in case of a drop.
+The algorithm relies on the traditional TCP mechanisms to detect
+drops, to retransmit data, etc.</p></div>
+<div lang="ja" class="col"><p id="section-1-6-ja">私たちは、サブフローの加法的増加関数を連動させ、損失が発生した場合には変更のないTCPの振る舞いを使用するアルゴリズムを提案します。このアルゴリズムは、損失の検出、データの再送などを従来のTCPのメカニズムに依存します。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-1-7-en">Detecting shared bottlenecks reliably is quite difficult, but is just
+one part of a bigger question.  This bigger question is how much
+bandwidth a multipath user should use in total, even if there is no
+shared bottleneck.</p></div>
+<div lang="ja" class="col"><p id="section-1-7-ja">共有ボトルネックを確実に検出することはかなり困難ですが、それはより大きな問題の一部にすぎません。このより大きな問題とは、共有ボトルネックがない場合でも、マルチパスユーザーが合計でどれだけの帯域幅を使用すべきかということです。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-1-8-en">The congestion controller aims to set the multipath flow's aggregate
+bandwidth to be the same as that of a regular TCP flow would get on
+the best path available to the multipath flow.  To estimate the
+bandwidth of a regular TCP flow, the multipath flow estimates loss
+rates and round-trip times (RTTs) and computes the target rate.
+Then, it adjusts the overall aggressiveness (parameter alpha) to
+achieve the desired rate.</p></div>
+<div lang="ja" class="col"><p id="section-1-8-ja">輻輳コントローラーは、マルチパスフローの総帯域幅を、通常のTCPフローがそのマルチパスフローで利用可能な最良のパスで得る帯域幅と同じにすることを目指します。通常のTCPフローの帯域幅を推定するために、マルチパスフローは損失率と往復時間（RTT）を推定し、目標レートを計算します。次に、望ましいレートを達成するように、全体的な積極性（パラメーターalpha）を調整します。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-1-9-en">While the mechanism above applies always, its effect depends on
+whether the multipath TCP flow influences or does not influence the
+link loss rates (low versus high statistical multiplexing).  If MPTCP
+does not influence link loss rates, MPTCP will get the same
+throughput as TCP on the best path.  In cases with low statistical
+multiplexing, where the multipath flow influences the loss rates on
+the path, the multipath throughput will be strictly higher than that
+a single TCP would get on any of the paths.  In particular, if using
+two idle paths, multipath throughput will be sum of the two paths'
+throughput.</p></div>
+<div lang="ja" class="col"><p id="section-1-9-ja">上記のメカニズムは常に適用されますが、その効果は、マルチパスTCPフローがリンクの損失率に影響を与えるかどうか（統計的多重化が低いか高いか）によって異なります。MPTCPがリンクの損失率に影響を与えない場合、MPTCPは最良のパス上のTCPと同じスループットを得ます。マルチパスフローがパス上の損失率に影響を与える、統計的多重化が低い場合には、マルチパスのスループットは、単一のTCPがいずれかのパスで得るスループットよりも厳密に高くなります。特に、2つのアイドル状態のパスを使用する場合、マルチパスのスループットは2つのパスのスループットの合計になります。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-1-10-en">This algorithm ensures bottleneck fairness and fairness in the
+broader, network sense.  We acknowledge that current TCP fairness
+criteria are far from ideal, but a multipath TCP needs to be
+deployable in the current Internet.  If needed, new fairness criteria
+can be implemented by the same algorithm we propose by appropriately
+scaling the overall aggressiveness.</p></div>
+<div lang="ja" class="col"><p id="section-1-10-ja">このアルゴリズムは、ボトルネックでの公平性と、より広いネットワークの意味での公平性を保証します。現在のTCPの公平性の基準が理想からほど遠いことは認識していますが、マルチパスTCPは現在のインターネットに展開可能である必要があります。必要に応じて、全体的な積極性を適切にスケーリングすることにより、私たちが提案するものと同じアルゴリズムで新しい公平性の基準を実装できます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-1-11-en">It is intended that the algorithm presented here can be applied to
+other multipath transport protocols, such as alternative multipath
+extensions to TCP, or indeed any other congestion-aware transport
+protocols.  However, for the purposes of example, this document will,
+where appropriate, refer to the MPTCP.</p></div>
+<div lang="ja" class="col"><p id="section-1-11-ja">ここで示すアルゴリズムは、TCPの別のマルチパス拡張など、他のマルチパストランスポートプロトコルにも、さらには他のあらゆる輻輳対応トランスポートプロトコルにも適用できることを意図しています。ただし、例示の目的で、この文書では適宜MPTCPに言及します。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-1-12-en">The design decisions and evaluation of the congestion control
+algorithm are published in <span>[<a href="#NSDI-en">NSDI</a>]</span>.</p></div>
+<div lang="ja" class="col"><p id="section-1-12-ja">この輻輳制御アルゴリズムの設計上の決定と評価は、<span>[<a href="#NSDI-ja">NSDI</a>]</span>で公開されています。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-1-13-en">The algorithm presented here only extends standard TCP congestion
+control for multipath operation.  It is foreseeable that other
+congestion controllers will be implemented for multipath transport to
+achieve the bandwidth-scaling properties of the newer congestion
+control algorithms for regular TCP (such as Compound TCP and Cubic).</p></div>
+<div lang="ja" class="col"><p id="section-1-13-ja">ここで示すアルゴリズムは、標準のTCP輻輳制御をマルチパス動作向けに拡張するだけのものです。通常のTCP用の新しい輻輳制御アルゴリズム（Compound TCPやCubicなど）が持つ帯域幅スケーリング特性を実現するために、マルチパストランスポート向けに他の輻輳コントローラーが実装されることが予想されます。</p></div>
+</div></section><section><span id="section-2"></span><span id="requirements-language-en"></span><span id="requirements-language-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-requirements-language-en" lang="en">
+<a id="section-2-en" href="#section-2-en" class="section-number selfRef">2.</a> <a href="#name-requirements-language-en" class="section-name selfRef">Requirements Language</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-requirements-language-ja" lang="ja">
+<a id="section-2-ja" href="#section-2-ja" class="section-number selfRef">2.</a> <a href="#name-requirements-language-ja" class="section-name selfRef">要件言語</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-2-1-en">The key words "<span class="bcp14">MUST</span>", "<span class="bcp14">MUST NOT</span>", "<span class="bcp14">REQUIRED</span>", "<span class="bcp14">SHALL</span>", "<span class="bcp14">SHALL NOT</span>",
+"<span class="bcp14">SHOULD</span>", "<span class="bcp14">SHOULD NOT</span>", "<span class="bcp14">RECOMMENDED</span>", "<span class="bcp14">MAY</span>", and "<span class="bcp14">OPTIONAL</span>" in this
+document are to be interpreted as described in RFC 2119 <span>[<a href="#RFC2119-en">RFC2119</a>]</span> .</p></div>
+<div lang="ja" class="col"><p id="section-2-1-ja">この文書における「<span class="bcp14">しなければなりません（MUST）</span>」、「<span class="bcp14">してはなりません（MUST NOT）</span>」、「<span class="bcp14">要求されています（REQUIRED）</span>」、「<span class="bcp14">することになります（SHALL）</span>」、「<span class="bcp14">することはありません（SHALL NOT）</span>」、「<span class="bcp14">すべきです（SHOULD）</span>」、「<span class="bcp14">すべきではありません（SHOULD NOT）</span>」、「<span class="bcp14">推奨されます（RECOMMENDED）</span>」、「<span class="bcp14">してもよいです（MAY）</span>」、「<span class="bcp14">選択できます（OPTIONAL）</span>」というキーワードは、RFC 2119 <span>[<a href="#RFC2119-ja">RFC2119</a>]</span>に記載されているとおりに解釈されるものとします。</p></div>
+</div></section><section><span id="section-3"></span><span id="coupled-congestion-control-algorithm-en"></span><span id="coupled-congestion-control-algorithm-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-coupled-congestion-control-algorithm-en" lang="en">
+<a id="section-3-en" href="#section-3-en" class="section-number selfRef">3.</a> <a href="#name-coupled-congestion-control-algorithm-en" class="section-name selfRef">Coupled Congestion Control Algorithm</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-coupled-congestion-control-algorithm-ja" lang="ja">
+<a id="section-3-ja" href="#section-3-ja" class="section-number selfRef">3.</a> <a href="#name-coupled-congestion-control-algorithm-ja" class="section-name selfRef">連動型輻輳制御アルゴリズム</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3-1-en">The algorithm we present only applies to the increase phase of the
+congestion avoidance state specifying how the window inflates upon
+receiving an ACK.  The slow start, fast retransmit, and fast recovery
+algorithms, as well as the multiplicative decrease of the congestion
+avoidance state are the same as in standard TCP <span>[<a href="#RFC5681-en">RFC5681</a>]</span>.</p></div>
+<div lang="ja" class="col"><p id="section-3-1-ja">私たちが示すアルゴリズムは、輻輳回避状態の増加フェーズ、すなわちACKの受信時にウィンドウをどのように拡大するかを規定する部分にのみ適用されます。スロースタート、高速再送、高速回復の各アルゴリズムと、輻輳回避状態の乗法的減少は、標準TCP<span>[<a href="#RFC5681-ja">RFC5681</a>]</span>と同じです。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3-2-en">Let cwnd_i be the congestion window on the subflow i.  Let cwnd_total
+be the sum of the congestion windows of all subflows in the
+connection.  Let p_i, rtt_i, and MSS_i be the loss rate, round-trip
+time (i.e., smoothed round-trip time estimate used by TCP), and
+maximum segment size on subflow i.</p></div>
+<div lang="ja" class="col"><p id="section-3-2-ja">cwnd_iをサブフローi上の輻輳ウィンドウとします。cwnd_totalを、コネクション内のすべてのサブフローの輻輳ウィンドウの合計とします。p_i、rtt_i、MSS_iを、それぞれサブフローiの損失率、往復時間（すなわち、TCPが使用する平滑化された往復時間の推定値）、最大セグメントサイズとします。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3-3-en">We assume throughout this document that the congestion window is
+maintained in bytes, unless otherwise specified.  We briefly describe
+the algorithm for packet-based implementations of cwnd in section
+<a href="#section-4.2-en">Section 4.2</a>.</p></div>
+<div lang="ja" class="col"><p id="section-3-3-ja">この文書全体を通じて、特に指定がない限り、輻輳ウィンドウはバイト単位で維持されるものと仮定します。cwndをパケット単位で扱う実装向けのアルゴリズムについては、<a href="#section-4.2-ja">セクション4.2</a>で簡単に説明します。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3-4-en">Our proposed "Linked Increases" algorithm <span class="bcp14">MUST</span>:</p></div>
+<div lang="ja" class="col"><p id="section-3-4-ja">私たちが提案する「Linked Increases」アルゴリズムは、次のことを行わ<span class="bcp14">なければなりません（MUST）</span>。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><ul style="padding-left: 1.5em" id="section-3-5-en">
+<li id="section-3-5.1-en">
+          <p id="section-3-5.1.1-en">For each ACK received on subflow i, increase cwnd_i by</p>
+<div lang="" id="section-3-5.1.2-en"><pre tabindex="0" role="region" aria-label="Figure">
+      alpha * bytes_acked * MSS_i   bytes_acked * MSS_i
+min ( --------------------------- , ------------------- )  (1)
+               cwnd_total                   cwnd_i
+</pre></div>
+</li>
+      </ul></div>
+<div lang="ja" class="col"><ul style="padding-left: 1.5em" id="section-3-5-ja">
+<li id="section-3-5.1-ja">
+          <p id="section-3-5.1.1-ja">サブフローiでACKを受信するたびに、cwnd_iを次の値だけ増やします。</p>
+<div lang="" id="section-3-5.1.2-ja"><pre tabindex="0" role="region" aria-label="図">
+      alpha * bytes_acked * MSS_i   bytes_acked * MSS_i
+min ( --------------------------- , ------------------- )  (1)
+               cwnd_total                   cwnd_i
+</pre></div>
+</li>
+      </ul></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3-6-en">The increase formula (1) takes the minimum between the computed
+increase for the multipath subflow (first argument to min), and the
+increase TCP would get in the same scenario (the second argument).
+In this way, we ensure that any multipath subflow cannot be more
+aggressive than a TCP flow in the same circumstances, hence achieving
+Goal 2 (do no harm).</p></div>
+<div lang="ja" class="col"><p id="section-3-6-ja">増加の式（1）は、マルチパスのサブフローについて計算された増加量（minの第1引数）と、同じシナリオでTCPが得る増加量（第2引数）の最小値を取ります。このようにして、どのマルチパスのサブフローも同じ状況のTCPフローより積極的にならないことを保証し、目標2（害を与えない）を達成します。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3-7-en">"alpha" is a parameter of the algorithm that describes the
+aggressiveness of the multipath flow.  To meet Goal 1 (improve
+throughput), the value of alpha is chosen such that the aggregate
+throughput of the multipath flow is equal to the throughput a TCP
+flow would get if it ran on the best path.</p></div>
+<div lang="ja" class="col"><p id="section-3-7-ja">「alpha」は、マルチパスフローの積極性を表すアルゴリズムのパラメーターです。目標1（スループットの向上）を満たすために、alphaの値は、マルチパスフローの総スループットが、TCPフローが最良のパスで動作した場合に得るスループットと等しくなるように選択します。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3-8-en">To get an idea of what the algorithm is trying to do, let's take the
+case where all the subflows have the same round-trip time and Maximum
+Segment Size (MSS).  In this case, the algorithm will grow the total
+window by approximately alpha*MSS per RTT.  This increase is
+distributed to the individual flows according to their instantaneous
+window size.  Subflow i will increase by alpha*cwnd_i/cwnd_total
+segments per RTT.</p></div>
+<div lang="ja" class="col"><p id="section-3-8-ja">このアルゴリズムが何をしようとしているのかを理解するために、すべてのサブフローの往復時間と最大セグメントサイズ（MSS）が同じである場合を考えてみましょう。この場合、アルゴリズムは合計ウィンドウをRTTごとにおよそalpha*MSSだけ拡大します。この増加は、個々のフローにその瞬間のウィンドウサイズに応じて分配されます。サブフローiは、RTTごとにalpha*cwnd_i/cwnd_totalセグメントだけ増加します。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3-9-en">Note that, as in standard TCP, when cwnd_total is large the increase
+may be 0.  In this case, the increase <span class="bcp14">MUST</span> be set to 1.  We discuss
+how to implement this formula in practice in the next section.</p></div>
+<div lang="ja" class="col"><p id="section-3-9-ja">標準TCPと同様に、cwnd_totalが大きい場合、増加量が0になる可能性があることに注意してください。この場合、増加量は1に設定<span class="bcp14">しなければなりません（MUST）</span>。この式を実際に実装する方法については、次のセクションで説明します。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3-10-en">We assume implementations use an approach similar to appropriate byte
+counting (ABC, <span>[<a href="#RFC3465-en">RFC3465</a>]</span>), where the bytes_acked variable records the
+number of bytes newly acknowledged.  If this is not the case,
+bytes_acked <span class="bcp14">SHOULD</span> be set to MSS_i.</p></div>
+<div lang="ja" class="col"><p id="section-3-10-ja">実装は、bytes_acked変数に新たに確認応答されたバイト数を記録する、適切なバイトカウント（ABC、<span>[<a href="#RFC3465-ja">RFC3465</a>]</span>）に似た方法を使用するものと仮定します。そうでない場合、bytes_ackedはMSS_iに設定<span class="bcp14">すべきです（SHOULD）</span>。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3-11-en">To compute cwnd_total, it is an easy mistake to sum up cwnd_i across
+all subflows: when a flow is in fast retransmit, its cwnd is
+typically inflated and no longer represents the real congestion
+window.  The correct behavior is to use the ssthresh (slow start
+threshold) value for flows in fast retransmit when computing
+cwnd_total.  To cater to connections that are app limited, the
+computation should consider the minimum between flight_size_i and
+cwnd_i, and flight_size_i and ssthresh_i, where appropriate.</p></div>
+<div lang="ja" class="col"><p id="section-3-11-ja">cwnd_totalを計算する際に、すべてのサブフローのcwnd_iを単純に合計するのは、陥りやすい誤りです。フローが高速再送中の場合、そのcwndは通常膨張しており、もはや実際の輻輳ウィンドウを表していないからです。正しい振る舞いは、cwnd_totalを計算するときに、高速再送中のフローについてはssthresh（スロースタートしきい値）の値を使用することです。アプリケーションによって制限されているコネクションに対応するために、計算では、適宜、flight_size_iとcwnd_iの最小値、およびflight_size_iとssthresh_iの最小値を考慮すべきです。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3-12-en">The total throughput of a multipath flow depends on the value of
+alpha and the loss rates, maximum segment sizes, and round-trip times
+of its paths.  Since we require that the total throughput is no worse
+than the throughput a single TCP would get on the best path, it is
+impossible to choose, a priori, a single value of alpha that achieves
+the desired throughput in every occasion.  Hence, alpha must be
+computed based on the observed properties of the paths.</p></div>
+<div lang="ja" class="col"><p id="section-3-12-ja">マルチパスフローの合計スループットは、alphaの値と、そのパスの損失率、最大セグメントサイズ、往復時間に依存します。合計スループットが、単一のTCPが最良のパスで得るスループットより悪くならないことを要求しているため、あらゆる場合に望ましいスループットを達成する単一のalphaの値を事前に選択することは不可能です。したがって、alphaは、観測されたパスの特性に基づいて計算しなければなりません。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3-13-en">The formula to compute alpha is:</p></div>
+<div lang="ja" class="col"><p id="section-3-13-ja">alphaを計算する式は次のとおりです。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><div lang="" id="section-3-14-en"><pre tabindex="0" role="region" aria-label="Figure">
+                     MAX (cwnd_i/rtt_i^2)
+alpha = cwnd_total * -------------------------           (2)
+                     (SUM (cwnd_i/rtt_i))^2
+</pre></div></div>
+<div lang="ja" class="col"><div lang="" id="section-3-14-ja"><pre tabindex="0" role="region" aria-label="図">
+                     MAX (cwnd_i/rtt_i^2)
+alpha = cwnd_total * -------------------------           (2)
+                     (SUM (cwnd_i/rtt_i))^2
+</pre></div></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3-15-en">Note:</p></div>
+<div lang="ja" class="col"><p id="section-3-15-ja">注：</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3-16-en">MAX (x_i) means the maximum value for any possible value of i.</p></div>
+<div lang="ja" class="col"><p id="section-3-16-ja">MAX (x_i)は、iのあらゆる可能な値に対する最大値を意味します。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3-17-en">SUM (x_i) means the summation for all possible values of i.</p></div>
+<div lang="ja" class="col"><p id="section-3-17-ja">SUM (x_i)は、iのすべての可能な値についての総和を意味します。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3-18-en">The formula (2) is derived by equalizing the rate of the multipath
+flow with the rate of a TCP running on the best path, and solving for
+alpha.</p></div>
+<div lang="ja" class="col"><p id="section-3-18-ja">式（2）は、マルチパスフローのレートと、最良のパスで動作するTCPのレートを等しいと置き、alphaについて解くことで導出されます。</p></div>
+</div></section><section><span id="section-4"></span><span id="implementation-considerations-en"></span><span id="implementation-considerations-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-implementation-considerations-en" lang="en">
+<a id="section-4-en" href="#section-4-en" class="section-number selfRef">4.</a> <a href="#name-implementation-considerations-en" class="section-name selfRef">Implementation Considerations</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-implementation-considerations-ja" lang="ja">
+<a id="section-4-ja" href="#section-4-ja" class="section-number selfRef">4.</a> <a href="#name-implementation-considerations-ja" class="section-name selfRef">実装に関する考慮事項</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4-1-en">Equation (2) implies that alpha is a floating point value.  This
+would require performing costly floating point operations whenever an
+ACK is received.  Further, in many kernels, floating point operations
+are disabled.  There is an easy way to approximate the above
+calculations using integer arithmetic.</p></div>
+<div lang="ja" class="col"><p id="section-4-1-ja">式（2）は、alphaが浮動小数点値であることを意味します。このため、ACKを受信するたびに、コストのかかる浮動小数点演算を実行することが必要になります。さらに、多くのカーネルでは浮動小数点演算が無効になっています。整数演算を使用して上記の計算を近似する簡単な方法があります。</p></div>
+</div>
+<section><span id="section-4.1"></span><span id="computing-alpha-in-practice-en"></span><span id="computing-alpha-in-practice-ja"></span><div class="row">
+<div lang="en" class="col"><h3 id="name-computing-alpha-in-practice-en" lang="en">
+<a id="section-4.1-en" href="#section-4.1-en" class="section-number selfRef">4.1.</a> <a href="#name-computing-alpha-in-practice-en" class="section-name selfRef">Computing "alpha" in Practice</a>
+        </h3></div>
+<div lang="ja" class="col"><h3 id="name-computing-alpha-in-practice-ja" lang="ja">
+<a id="section-4.1-ja" href="#section-4.1-ja" class="section-number selfRef">4.1.</a> <a href="#name-computing-alpha-in-practice-ja" class="section-name selfRef">実際の「alpha」の計算</a>
+        </h3></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4.1-1-en">Let alpha_scale be an integer.  When computing alpha, use alpha_scale
+* cwnd_total instead of cwnd_total and do all the operations in
+integer arithmetic.</p></div>
+<div lang="ja" class="col"><p id="section-4.1-1-ja">alpha_scaleを整数とします。alphaを計算するときは、cwnd_totalの代わりにalpha_scale * cwnd_totalを使用し、すべての演算を整数演算で行います。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4.1-2-en">Then, scale down the increase per ACK by alpha_scale.  The resulting
+algorithm is a simple change from Equation (1):</p></div>
+<div lang="ja" class="col"><p id="section-4.1-2-ja">次に、ACKごとの増加量をalpha_scaleで割って縮小します。その結果得られるアルゴリズムは、式（1）を単純に変更したものです。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><ul style="padding-left: 1.5em" id="section-4.1-3-en">
+<li id="section-4.1-3.1-en">
+            <p id="section-4.1-3.1.1-en">For each ACK received on subflow i, increase cwnd_i by:</p>
+<div lang="" id="section-4.1-3.1.2-en"><pre tabindex="0" role="region" aria-label="Figure">
+      alpha * bytes_acked * MSS_i   bytes_acked * MSS_i
+min ( --------------------------- , ------------------- )  (3)
+       alpha_scale * cwnd_total              cwnd_i
+</pre></div>
+</li>
+        </ul></div>
+<div lang="ja" class="col"><ul style="padding-left: 1.5em" id="section-4.1-3-ja">
+<li id="section-4.1-3.1-ja">
+            <p id="section-4.1-3.1.1-ja">サブフローiでACKを受信するたびに、cwnd_iを次の値だけ増やします。</p>
+<div lang="" id="section-4.1-3.1.2-ja"><pre tabindex="0" role="region" aria-label="図">
+      alpha * bytes_acked * MSS_i   bytes_acked * MSS_i
+min ( --------------------------- , ------------------- )  (3)
+       alpha_scale * cwnd_total              cwnd_i
+</pre></div>
+</li>
+        </ul></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4.1-4-en">The alpha_scale parameter denotes the precision we want for computing
+alpha.  Observe that the errors in computing the numerator or the
+denominator in the formula for alpha are quite small, as the cwnd in
+bytes is typically much larger than the RTT (measured in ms).</p></div>
+<div lang="ja" class="col"><p id="section-4.1-4-ja">alpha_scaleパラメーターは、alphaの計算に求める精度を表します。alphaの式の分子または分母の計算における誤差は、非常に小さいことに注目してください。通常、バイト単位のcwndはRTT（ミリ秒単位で測定）よりはるかに大きいためです。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4.1-5-en">With these changes, all the operations can be done using integer
+arithmetic.  We propose alpha_scale be a small power of two, to allow
+using faster shift operations instead of multiplication and division.
+Our experiments show that using alpha_scale=512 works well in a wide
+range of scenarios.  Increasing alpha_scale increases precision, but
+also increases the risk of overflow when computing alpha.  Using 64-bit operations would solve this issue.  Another option is to
+dynamically adjust alpha_scale when computing alpha; in this way, we
+avoid overflow and obtain maximum precision.</p></div>
+<div lang="ja" class="col"><p id="section-4.1-5-ja">これらの変更により、すべての演算を整数演算で実行できます。乗算や除算の代わりにより高速なシフト演算を使用できるように、alpha_scaleを小さな2のべき乗とすることを提案します。私たちの実験では、alpha_scale=512を使用すると、幅広いシナリオでうまく機能することが示されています。alpha_scaleを大きくすると精度は上がりますが、alphaの計算時にオーバーフローするリスクも高まります。64ビット演算を使用すれば、この問題は解決します。別の選択肢は、alphaの計算時にalpha_scaleを動的に調整することです。この方法では、オーバーフローを回避し、最大の精度を得られます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4.1-6-en">It is possible to implement the algorithm by calculating cwnd_total
+on each ack; however, this would be costly especially when the number
+of subflows is large.  To avoid this overhead, the implementation <span class="bcp14">MAY</span>
+choose to maintain a new per-connection state variable called
+"cwnd_total".  If it does so, the implementation will update the
+cwnd_total value whenever the individual subflow's windows are
+updated.  Updating only requires one more addition or subtraction
+operation compared to the regular, per-subflow congestion control
+code, so its performance impact should be minimal.</p></div>
+<div lang="ja" class="col"><p id="section-4.1-6-ja">ACKごとにcwnd_totalを計算してアルゴリズムを実装することは可能です。しかし、特にサブフローの数が多い場合、これはコストがかかります。このオーバーヘッドを避けるために、実装は、「cwnd_total」という新しいコネクションごとの状態変数を維持することを選択<span class="bcp14">してもよいです（MAY）</span>。その場合、実装は、個々のサブフローのウィンドウが更新されるたびにcwnd_totalの値を更新します。更新に必要なのは、通常のサブフローごとの輻輳制御コードと比べて加算または減算が1回増えるだけなので、性能への影響は最小限のはずです。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4.1-7-en">Computing alpha per ACK is also costly.  We propose alpha be a per-connection variable, computed whenever there is a drop and once per
+RTT otherwise.  More specifically, let cwnd_new be the new value of
+the congestion window after it is inflated or after a drop.  Update
+alpha only if the quotient of cwnd_i/MSS_i differs from the quotient
+of cwnd_new_i/MSS_i.</p></div>
+<div lang="ja" class="col"><p id="section-4.1-7-ja">ACKごとにalphaを計算することもコストがかかります。私たちは、alphaをコネクションごとの変数とし、損失が発生するたびに計算し、それ以外の場合はRTTごとに1回計算することを提案します。より具体的には、cwnd_newを、輻輳ウィンドウが拡大された後、または損失の後の新しい値とします。cwnd_i/MSS_iの商がcwnd_new_i/MSS_iの商と異なる場合にのみ、alphaを更新します。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4.1-8-en">In certain cases with small RTTs, computing alpha can still be
+expensive.  We observe that if RTTs were constant, it is sufficient
+to compute alpha once per drop, as alpha does not change between
+drops (the insight here is that cwnd_i/cwnd_j = constant as long as
+both windows increase).  Experimental results show that even if
+round-trip times are not constant, using average round-trip time per
+sawtooth instead of instantaneous round-trip time (i.e., TCP's
+smoothed RTT estimator) gives good precision for computing alpha.
+Hence, it is possible to compute alpha only once per drop using a
+modified version of equation (2) where rtt_i is replaced with
+rtt_avg_i.</p></div>
+<div lang="ja" class="col"><p id="section-4.1-8-ja">RTTが小さい特定の場合には、alphaの計算は依然として高コストになる可能性があります。RTTが一定であれば、alphaは損失と損失の間で変化しないため、損失ごとに1回alphaを計算すれば十分です（ここでの洞察は、両方のウィンドウが増加している限り、cwnd_i/cwnd_j = 一定であるということです）。実験結果は、往復時間が一定でない場合でも、瞬間的な往復時間（すなわち、TCPの平滑化されたRTT推定値）の代わりに、のこぎり波ごとの平均往復時間を使用すると、alphaの計算で良好な精度が得られることを示しています。したがって、rtt_iをrtt_avg_iに置き換えた式（2）の修正版を使用して、損失ごとに1回だけalphaを計算することが可能です。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4.1-9-en">If using average round-trip time, rtt_avg_i will be computed by
+sampling the rtt_i whenever the window can accommodate one more
+packet, i.e., when cwnd / MSS &lt; (cwnd+increase)/MSS.  The samples are
+averaged once per sawtooth into rtt_avg_i.  This sampling ensures
+that there is no sampling bias for larger windows.</p></div>
+<div lang="ja" class="col"><p id="section-4.1-9-ja">平均往復時間を使用する場合、rtt_avg_iは、ウィンドウがもう1つパケットを収容できるようになるたびに、すなわちcwnd / MSS &lt; (cwnd+increase)/MSSとなるときに、rtt_iをサンプリングすることによって計算します。サンプルは、のこぎり波ごとに1回平均され、rtt_avg_iになります。このサンプリングにより、より大きなウィンドウに対するサンプリングバイアスが生じないことが保証されます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4.1-10-en">Given cwnd_total and alpha, the congestion control algorithm is run
+for each subflow independently, with similar complexity to the
+standard TCP increase code <span>[<a href="#RFC5681-en">RFC5681</a>]</span>.</p></div>
+<div lang="ja" class="col"><p id="section-4.1-10-ja">cwnd_totalとalphaが与えられると、輻輳制御アルゴリズムは各サブフローについて独立に実行され、その複雑さは標準TCPの増加コード<span>[<a href="#RFC5681-ja">RFC5681</a>]</span>と同程度です。</p></div>
+</div></section><section><span id="section-4.2"></span><span id="implementation-considerations-when-cwnd-is-expressed-in-packets-en"></span><span id="implementation-considerations-when-cwnd-is-expressed-in-packets-ja"></span><div class="row">
+<div lang="en" class="col"><h3 id="name-implementation-considerations-when-cwnd-is-expressed-in-packets-en" lang="en">
+<a id="section-4.2-en" href="#section-4.2-en" class="section-number selfRef">4.2.</a> <a href="#name-implementation-considerations-when-cwnd-is-expressed-in-packets-en" class="section-name selfRef">Implementation Considerations when CWND is Expressed in Packets</a>
+        </h3></div>
+<div lang="ja" class="col"><h3 id="name-implementation-considerations-when-cwnd-is-expressed-in-packets-ja" lang="ja">
+<a id="section-4.2-ja" href="#section-4.2-ja" class="section-number selfRef">4.2.</a> <a href="#name-implementation-considerations-when-cwnd-is-expressed-in-packets-ja" class="section-name selfRef">CWNDをパケット単位で表す場合の実装に関する考慮事項</a>
+        </h3></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4.2-1-en">When the congestion control algorithm maintains cwnd in packets
+rather than bytes, the algorithms above must change to take into
+account path MSS.</p></div>
+<div lang="ja" class="col"><p id="section-4.2-1-ja">輻輳制御アルゴリズムがcwndをバイト単位ではなくパケット単位で維持する場合、上記のアルゴリズムは、パスのMSSを考慮するように変更しなければなりません。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4.2-2-en">To compute the increase when an ACK is received, the implementation
+for multipath congestion control is a simple extension of the
+standard TCP code.  In standard, TCP cwnd_cnt is an additional state
+variable that tracks the number of segments acked since the last cwnd
+increment; cwnd is incremented only when cwnd_cnt &gt; cwnd; then,
+cwnd_cnt is set to 0.</p></div>
+<div lang="ja" class="col"><p id="section-4.2-2-ja">ACKの受信時に増加量を計算するためのマルチパス輻輳制御の実装は、標準のTCPコードを単純に拡張したものです。標準では、TCPのcwnd_cntは、最後にcwndを増加させてから確認応答されたセグメントの数を追跡する追加の状態変数です。cwndは、cwnd_cnt &gt; cwndの場合にのみ増加し、その後、cwnd_cntは0に設定されます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4.2-3-en">In the multipath case, cwnd_cnt_i is maintained for each subflow as
+above, and cwnd_i is increased by 1 when cwnd_cnt_i &gt; max(alpha_scale
+* cwnd_total / alpha, cwnd_i).</p></div>
+<div lang="ja" class="col"><p id="section-4.2-3-ja">マルチパスの場合、cwnd_cnt_iは上記のようにサブフローごとに維持され、cwnd_cnt_i &gt; max(alpha_scale * cwnd_total / alpha, cwnd_i)のときに、cwnd_iが1だけ増加します。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4.2-4-en">When computing alpha for packet-based stacks, the errors in computing
+the terms in the denominator are larger (this is because cwnd is much
+smaller and rtt may be comparatively large).  Let max be the index of
+the subflow used in the numerator.  To reduce errors, it is easiest
+to move rtt_max (once calculated) from the numerator to the
+denominator, changing equation (2) to obtain the equivalent formula
+below.</p></div>
+<div lang="ja" class="col"><p id="section-4.2-4-ja">パケットベースのスタックでalphaを計算する場合、分母の項の計算における誤差が大きくなります（これは、cwndがはるかに小さく、rttが比較的大きい可能性があるためです）。maxを、分子で使用されるサブフローのインデックスとします。誤差を減らすには、（計算済みの）rtt_maxを分子から分母に移し、式（2）を変更して以下の等価な式を得るのが最も簡単です。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><div lang="" id="section-4.2-5-en"><pre tabindex="0" role="region" aria-label="Figure">
+                                                                 (4)
+
+                                              cwnd_max
+alpha = alpha_scale * cwnd_total * ------------------------------------
+                                   (SUM ((rtt_max * cwnd_i) / rtt_i))^2
+</pre></div></div>
+<div lang="ja" class="col"><div lang="" id="section-4.2-5-ja"><pre tabindex="0" role="region" aria-label="図">
+                                                                 (4)
+
+                                              cwnd_max
+alpha = alpha_scale * cwnd_total * ------------------------------------
+                                   (SUM ((rtt_max * cwnd_i) / rtt_i))^2
+</pre></div></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4.2-6-en">Note that the calculation of alpha does not take into account path
+MSS and is the same for stacks that keep cwnd in bytes or packets.
+With this formula, the algorithm for computing alpha will match the
+rate of TCP on the best path in B/s for byte-oriented stacks, and in
+packets/s in packet-based stacks.  In practice, MSS rarely changes
+between paths so this shouldn't be a problem.</p></div>
+<div lang="ja" class="col"><p id="section-4.2-6-ja">alphaの計算はパスのMSSを考慮しておらず、cwndをバイト単位で保持するスタックでもパケット単位で保持するスタックでも同じであることに注意してください。この式を使用すると、alphaを計算するアルゴリズムは、バイト指向のスタックではB/s単位で、パケットベースのスタックではパケット/s単位で、最良のパス上のTCPのレートに一致します。実際には、MSSがパス間で異なることはほとんどないため、これは問題にはならないはずです。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4.2-7-en">However, it is simple to derive formulae allowing packet-based stacks
+to achieve byte rate fairness (and vice versa) if needed.  In
+particular, for packet-based stacks wanting byte-rate fairness,
+equation (4) above changes as follows: cwnd_max is replaced by
+cwnd_max * MSS_max * MSS_max, while cwnd_i is replaced with cwnd_i *
+MSS_i.</p></div>
+<div lang="ja" class="col"><p id="section-4.2-7-ja">ただし、必要に応じて、パケットベースのスタックがバイトレートの公平性を達成できるようにする式（およびその逆の式）を導出するのは簡単です。特に、バイトレートの公平性を必要とするパケットベースのスタックでは、上記の式（4）は次のように変わります。cwnd_maxはcwnd_max * MSS_max * MSS_maxに置き換えられ、cwnd_iはcwnd_i * MSS_iに置き換えられます。</p></div>
+</div></section></section><section><span id="section-5"></span><span id="discussion-en"></span><span id="discussion-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-discussion-en" lang="en">
+<a id="section-5-en" href="#section-5-en" class="section-number selfRef">5.</a> <a href="#name-discussion-en" class="section-name selfRef">Discussion</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-discussion-ja" lang="ja">
+<a id="section-5-ja" href="#section-5-ja" class="section-number selfRef">5.</a> <a href="#name-discussion-ja" class="section-name selfRef">考察</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5-1-en">The algorithm we've presented fully achieves Goals 1 and 2, but does
+not achieve full resource pooling (Goal 3).  Resource pooling
+requires that no traffic should be transferred on links with higher
+loss rates.  To achieve perfect resource pooling, one must couple
+both increase and decrease of congestion windows across subflows, as
+in <span>[<a href="#KELLY-en">KELLY</a>]</span>.</p></div>
+<div lang="ja" class="col"><p id="section-5-1-ja">私たちが示したアルゴリズムは、目標1と2を完全に達成しますが、完全なリソースプーリング（目標3）は達成しません。リソースプーリングでは、損失率がより高いリンクでトラフィックを転送すべきではないことが求められます。完全なリソースプーリングを実現するには、<span>[<a href="#KELLY-ja">KELLY</a>]</span>のように、サブフロー間で輻輳ウィンドウの増加と減少の両方を連動させなければなりません。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5-2-en">There are a few problems with such a fully coupled controller.
+First, it will insufficiently probe paths with high loss rates and
+will fail to detect free capacity when it becomes available.  Second,
+such controllers tend to exhibit "flappiness": when the paths have
+similar levels of congestion, the congestion controller will tend to
+allocate all the window to one random subflow and allocate zero
+window to the other subflows.  The controller will perform random
+flips between these stable points.  This doesn't seem desirable in
+general, and is particularly bad when the achieved rates depend on
+the RTT (as in the current Internet): in such a case, the resulting
+rate with fluctuate unpredictably depending on which state the
+controller is in, hence violating Goal 1.</p></div>
+<div lang="ja" class="col"><p id="section-5-2-ja">このような完全に連動したコントローラーには、いくつかの問題があります。第1に、損失率の高いパスを十分に探査せず、空き容量が利用可能になってもそれを検出できません。第2に、このようなコントローラーは「フラッピネス（flappiness）」を示す傾向があります。パスの輻輳レベルが同程度の場合、輻輳コントローラーは、ウィンドウのすべてをランダムな1つのサブフローに割り当て、他のサブフローにはゼロのウィンドウを割り当てる傾向があります。コントローラーは、これらの安定点の間をランダムに切り替わります。これは一般に望ましいとは思えず、（現在のインターネットのように）達成されるレートがRTTに依存する場合には特に問題です。そのような場合、結果として得られるレートは、コントローラーがどの状態にあるかによって予測不能に変動するため、目標1に違反します。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5-3-en">By only coupling increases our proposal probes high loss paths,
+detecting free capacity quicker.  Our proposal does not suffer from
+flappiness but also achieves less resource pooling.  The algorithm
+will allocate window to the subflows such that p_i * cwnd_i =
+constant, for all i.  Thus, when the loss rates of the subflows are
+equal, each subflow will get an equal window, removing flappiness.
+When the loss rates differ, progressively more windows will be
+allocated to the flow with the lower loss rate.  In contrast, perfect
+resource pooling requires that all the window should be allocated on
+the path with the lowest loss rate.  Further details can be found in
+<span>[<a href="#NSDI-en">NSDI</a>]</span>.</p></div>
+<div lang="ja" class="col"><p id="section-5-3-ja">増加だけを連動させることにより、私たちの提案は損失の多いパスを探査し、空き容量をより早く検出します。私たちの提案はフラッピネスの影響を受けませんが、達成できるリソースプーリングの程度も小さくなります。このアルゴリズムは、すべてのiについてp_i * cwnd_i = 一定となるように、サブフローにウィンドウを割り当てます。したがって、サブフローの損失率が等しい場合、各サブフローは等しいウィンドウを得ることになり、フラッピネスが取り除かれます。損失率が異なる場合、損失率がより低いフローに、より多くのウィンドウが漸進的に割り当てられます。対照的に、完全なリソースプーリングでは、損失率が最も低いパスにウィンドウのすべてを割り当てることが求められます。詳細は<span>[<a href="#NSDI-ja">NSDI</a>]</span>に記載されています。</p></div>
+</div></section><section><span id="section-6"></span><span id="security-considerations-en"></span><span id="security-considerations-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-security-considerations-en" lang="en">
+<a id="section-6-en" href="#section-6-en" class="section-number selfRef">6.</a> <a href="#name-security-considerations-en" class="section-name selfRef">Security Considerations</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-security-considerations-ja" lang="ja">
+<a id="section-6-ja" href="#section-6-ja" class="section-number selfRef">6.</a> <a href="#name-security-considerations-ja" class="section-name selfRef">セキュリティーに関する考慮事項</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-6-1-en">One security concern relates to what we call the traffic-shifting
+attack: on-path attackers can drop packets belonging to a multipath
+subflow, which, in turn, makes the path seem congested and will force
+the sender's congestion controller to avoid that path and push more
+data over alternate subflows.</p></div>
+<div lang="ja" class="col"><p id="section-6-1-ja">セキュリティー上の懸念の1つは、私たちがトラフィックシフト攻撃と呼ぶものに関係します。経路上の攻撃者は、マルチパスのサブフローに属するパケットを破棄することができ、その結果、そのパスは輻輳しているように見え、送信者の輻輳コントローラーは、そのパスを避けて代替のサブフローにより多くのデータを送るよう強いられます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-6-2-en">The attacker's goal is to create congestion on the corresponding
+alternative paths.  This behavior is entirely feasible but will only
+have minor effects: by design, the coupled congestion controller is
+less (or similarly) aggressive on any of its paths than a single TCP
+flow.  Thus, the biggest effect this attack can have is to make a
+multipath subflow be as aggressive as a single TCP flow.</p></div>
+<div lang="ja" class="col"><p id="section-6-2-ja">攻撃者の目標は、対応する代替パスに輻輳を引き起こすことです。この振る舞いは十分に起こり得ますが、影響は軽微なものにとどまります。設計上、連動型輻輳コントローラーは、どのパスにおいても単一のTCPフローより積極性が低い（または同程度である）ためです。したがって、この攻撃が及ぼし得る最大の影響は、マルチパスのサブフローを単一のTCPフローと同程度に積極的にすることです。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-6-3-en">Another effect of the traffic-shifting attack is that the new path
+can monitor all the traffic, whereas before it could only see a
+subset of traffic.  We believe that if privacy is needed, splitting
+traffic across multiple paths with MPTCP is not the right solution in
+the first place; end-to-end encryption should be used instead.</p></div>
+<div lang="ja" class="col"><p id="section-6-3-ja">トラフィックシフト攻撃のもう1つの影響は、以前はトラフィックの一部しか見ることができなかったのに対し、新しいパスではすべてのトラフィックを監視できることです。プライバシーが必要な場合、MPTCPでトラフィックを複数のパスに分割することは、そもそも適切な解決策ではないと私たちは考えています。代わりにエンドツーエンドの暗号化を使用すべきです。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-6-4-en">Besides the traffic-shifting attack mentioned above, the coupled
+congestion control algorithm defined in this document adds no other
+security considerations to those found in <span>[<a href="#MPTCP-MULTIADDRESSED-en">MPTCP-MULTIADDRESSED</a>]</span> and
+<span>[<a href="#RFC6181-en">RFC6181</a>]</span>.  Detailed security analysis for the Multipath TCP protocol
+itself is included in <span>[<a href="#MPTCP-MULTIADDRESSED-en">MPTCP-MULTIADDRESSED</a>]</span> and <span>[<a href="#RFC6181-en">RFC6181</a>]</span>.</p></div>
+<div lang="ja" class="col"><p id="section-6-4-ja">上記のトラフィックシフト攻撃を除けば、この文書で定義する連動型輻輳制御アルゴリズムは、<span>[<a href="#MPTCP-MULTIADDRESSED-ja">MPTCP-MULTIADDRESSED</a>]</span>と<span>[<a href="#RFC6181-ja">RFC6181</a>]</span>に記載されているもの以外のセキュリティーに関する考慮事項を追加しません。Multipath TCPプロトコル自体の詳細なセキュリティー分析は、<span>[<a href="#MPTCP-MULTIADDRESSED-ja">MPTCP-MULTIADDRESSED</a>]</span>と<span>[<a href="#RFC6181-ja">RFC6181</a>]</span>に含まれています。</p></div>
+</div></section><section><span id="section-7"></span><span id="acknowledgements-en"></span><span id="acknowledgements-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-acknowledgements-en" lang="en">
+<a id="section-7-en" href="#section-7-en" class="section-number selfRef">7.</a> <a href="#name-acknowledgements-en" class="section-name selfRef">Acknowledgements</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-acknowledgements-ja" lang="ja">
+<a id="section-7-ja" href="#section-7-ja" class="section-number selfRef">7.</a> <a href="#name-acknowledgements-ja" class="section-name selfRef">謝辞</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-7-1-en">We thank Christoph Paasch for his suggestions for computing alpha in
+packet-based stacks.  The authors are supported by Trilogy
+(<span><a href="http://www.trilogy-project.org" class="eref">http://www.trilogy-project.org</a>), a research project (ICT-216372)
+partially funded by the European Community under its Seventh
+Framework Program.  The views expressed here are those of the
+author(s) only.  The European Commission is not liable for any use
+that may be made of the information in this document.</span></p></div>
+<div lang="ja" class="col"><p id="section-7-1-ja">パケットベースのスタックでのalphaの計算について提案してくれたChristoph Paaschに感謝します。著者らは、欧州共同体の第7次フレームワークプログラムから一部資金提供を受けた研究プロジェクト（ICT-216372）であるTrilogy（<span><a href="http://www.trilogy-project.org" class="eref">http://www.trilogy-project.org</a>）の支援を受けています。ここで述べられた見解は、著者のみのものです。欧州委員会は、この文書に含まれる情報のいかなる利用についても責任を負いません。</span></p></div>
+</div></section><div class="row">
+<div lang="en" class="col"><section id="references-en"><h2 id="name-references-en" lang="en">
+<span id="section-8-en"></span><a href="#name-references-en" class="section-name selfRef">References</a>
+      </h2>
+<section id="normative-references-en"><h3 id="name-normative-references-en" lang="en">
+<span id="section-8.1-en"></span><a href="#name-normative-references-en" class="section-name selfRef">Normative References</a>
+        </h3>
+<dl class="references">
+<dt id="RFC0793-en">[RFC0793]</dt>
+<dd class="break">
+<span class="refAuthor">Postel, J.</span>, <span></span><span class="refTitle">"Transmission Control Protocol"</span>, <span class="seriesInfo">STD 7</span>, <span class="seriesInfo">RFC 793</span>, <time datetime="1981-09" class="refDate">September 1981</time>
+</dd>
+<dt id="RFC2119-en">[RFC2119]</dt>
+<dd class="break">
+<span class="refAuthor">Bradner, S.</span>, <span></span><span class="refTitle">"Key words for use in RFCs to Indicate Requirement Levels"</span>, <span class="seriesInfo">BCP 14</span>, <span class="seriesInfo">RFC 2119</span>, <time datetime="1997-03" class="refDate">March 1997</time>
+</dd>
+<dt id="RFC5681-en">[RFC5681]</dt>
+<dd class="break">
+<span class="refAuthor">Allman, M.</span>, <span class="refAuthor">Paxson, V.</span>, and <span class="refAuthor">E. Blanton</span>, <span></span><span class="refTitle">"TCP Congestion Control"</span>, <span class="seriesInfo">RFC 5681</span>, <time datetime="2009-09" class="refDate">September 2009</time>
+</dd>
+</dl></section><section id="informative-references-en"><h3 id="name-informative-references-en" lang="en">
+<span id="section-8.2-en"></span><a href="#name-informative-references-en" class="section-name selfRef">Informative References</a>
+        </h3>
+<dl class="references">
+<dt id="KELLY-en">[KELLY]</dt>
+<dd class="break">
+<span class="refAuthor">Kelly, F.</span> and <span class="refAuthor">T. Voice</span>, <span></span><span class="refTitle">"Stability of end-to-end algorithms for joint routing and rate control"</span>, <span class="refContent">ACM SIGCOMM CCR vol. 35 num. 2, pp. 5-12</span>, <time datetime="2005" class="refDate">2005</time>, <span>&lt;<a href="http://portal.acm.org/citation.cfm?id=1064415">http://portal.acm.org/citation.cfm?id=1064415</a>&gt;</span>
+</dd>
+<dt id="MPTCP-MULTIADDRESSED-en">[MPTCP-MULTIADDRESSED]</dt>
+<dd class="break">
+<span class="refAuthor">Ford, A.</span>, <span class="refAuthor">Raiciu, C.</span>, <span class="refAuthor">Handley, M.</span>, and <span class="refAuthor">O. Bonaventure</span>, <span></span><span class="refTitle">"TCP Extensions for Multipath Operation with Multiple Addresses"</span>, <span class="refContent">Work in Progress</span>, <time datetime="2011-07" class="refDate">July 2011</time>
+</dd>
+<dt id="NSDI-en">[NSDI]</dt>
+<dd class="break">
+<span class="refAuthor">Wischik, D.</span>, <span class="refAuthor">Raiciu, C.</span>, <span class="refAuthor">Greenhalgh, A.</span>, and <span class="refAuthor">M. Handley</span>, <span></span><span class="refTitle">"Design, Implementation and Evaluation of Congestion Control for Multipath TCP"</span>, <span class="refContent">Usenix NSDI, &lt;htt p://www.cs.ucl.ac.uk/staff/c.raiciu/files/mptcp-nsdi.pdf&gt;</span>, <time datetime="2011-03" class="refDate">March 2011</time>
+</dd>
+<dt id="RFC3465-en">[RFC3465]</dt>
+<dd class="break">
+<span class="refAuthor">Allman, M.</span>, <span></span><span class="refTitle">"TCP Congestion Control with Appropriate Byte Counting (ABC)"</span>, <span class="seriesInfo">RFC 3465</span>, <time datetime="2003-02" class="refDate">February 2003</time>
+</dd>
+<dt id="RFC6181-en">[RFC6181]</dt>
+<dd class="break">
+<span class="refAuthor">Bagnulo, M.</span>, <span></span><span class="refTitle">"Threat Analysis for TCP Extensions for Multipath Operation with Multiple Addresses"</span>, <span class="seriesInfo">RFC 6181</span>, <time datetime="2011-03" class="refDate">March 2011</time>
+</dd>
+<dt id="WISCHIK-en">[WISCHIK]</dt>
+<dd class="break">
+<span class="refAuthor">Wischik, D.</span>, <span class="refAuthor">Handley, M.</span>, and <span class="refAuthor">M. Bagnulo Braun</span>, <span></span><span class="refTitle">"The Resource Pooling Principle"</span>, <span class="refContent">ACM SIGCOMM CCR vol. 38 num. 5, pp. 47-52</span>, <time datetime="2008-10" class="refDate">October 2008</time>, <span>&lt;<a href="http://ccr.sigcomm.org/online/files/p47-handleyA4.pdf">http://ccr.sigcomm.org/online/files/p47-handleyA4.pdf</a>&gt;</span>
+</dd>
+</dl></section></section></div>
+<div lang="ja" class="col"><section id="references-ja"><h2 id="name-references-ja" lang="ja">
+<span id="section-8-ja"></span><a href="#name-references-ja" class="section-name selfRef">参考文献</a>
+      </h2>
+<section id="normative-references-ja"><h3 id="name-normative-references-ja" lang="ja">
+<span id="section-8.1-ja"></span><a href="#name-normative-references-ja" class="section-name selfRef">引用規格</a>
+        </h3>
+<dl class="references">
+<dt id="RFC0793-ja">[RFC0793]</dt>
+<dd class="break">
+<span class="refAuthor">Postel, J.</span>, <span></span><span class="refTitle">"Transmission Control Protocol"</span>, <span class="seriesInfo">STD 7</span>, <span class="seriesInfo">RFC 793</span>, <time datetime="1981-09" class="refDate">September 1981</time>
+</dd>
+<dt id="RFC2119-ja">[RFC2119]</dt>
+<dd class="break">
+<span class="refAuthor">Bradner, S.</span>, <span></span><span class="refTitle">"Key words for use in RFCs to Indicate Requirement Levels"</span>, <span class="seriesInfo">BCP 14</span>, <span class="seriesInfo">RFC 2119</span>, <time datetime="1997-03" class="refDate">March 1997</time>
+</dd>
+<dt id="RFC5681-ja">[RFC5681]</dt>
+<dd class="break">
+<span class="refAuthor">Allman, M.</span>, <span class="refAuthor">Paxson, V.</span>, and <span class="refAuthor">E. Blanton</span>, <span></span><span class="refTitle">"TCP Congestion Control"</span>, <span class="seriesInfo">RFC 5681</span>, <time datetime="2009-09" class="refDate">September 2009</time>
+</dd>
+</dl></section><section id="informative-references-ja"><h3 id="name-informative-references-ja" lang="ja">
+<span id="section-8.2-ja"></span><a href="#name-informative-references-ja" class="section-name selfRef">参考文献</a>
+        </h3>
+<dl class="references">
+<dt id="KELLY-ja">[KELLY]</dt>
+<dd class="break">
+<span class="refAuthor">Kelly, F.</span> and <span class="refAuthor">T. Voice</span>, <span></span><span class="refTitle">"Stability of end-to-end algorithms for joint routing and rate control"</span>, <span class="refContent">ACM SIGCOMM CCR vol. 35 num. 2, pp. 5-12</span>, <time datetime="2005" class="refDate">2005</time>, <span>&lt;<a href="http://portal.acm.org/citation.cfm?id=1064415">http://portal.acm.org/citation.cfm?id=1064415</a>&gt;</span>
+</dd>
+<dt id="MPTCP-MULTIADDRESSED-ja">[MPTCP-MULTIADDRESSED]</dt>
+<dd class="break">
+<span class="refAuthor">Ford, A.</span>, <span class="refAuthor">Raiciu, C.</span>, <span class="refAuthor">Handley, M.</span>, and <span class="refAuthor">O. Bonaventure</span>, <span></span><span class="refTitle">"TCP Extensions for Multipath Operation with Multiple Addresses"</span>, <span class="refContent">Work in Progress</span>, <time datetime="2011-07" class="refDate">July 2011</time>
+</dd>
+<dt id="NSDI-ja">[NSDI]</dt>
+<dd class="break">
+<span class="refAuthor">Wischik, D.</span>, <span class="refAuthor">Raiciu, C.</span>, <span class="refAuthor">Greenhalgh, A.</span>, and <span class="refAuthor">M. Handley</span>, <span></span><span class="refTitle">"Design, Implementation and Evaluation of Congestion Control for Multipath TCP"</span>, <span class="refContent">Usenix NSDI, &lt;htt p://www.cs.ucl.ac.uk/staff/c.raiciu/files/mptcp-nsdi.pdf&gt;</span>, <time datetime="2011-03" class="refDate">March 2011</time>
+</dd>
+<dt id="RFC3465-ja">[RFC3465]</dt>
+<dd class="break">
+<span class="refAuthor">Allman, M.</span>, <span></span><span class="refTitle">"TCP Congestion Control with Appropriate Byte Counting (ABC)"</span>, <span class="seriesInfo">RFC 3465</span>, <time datetime="2003-02" class="refDate">February 2003</time>
+</dd>
+<dt id="RFC6181-ja">[RFC6181]</dt>
+<dd class="break">
+<span class="refAuthor">Bagnulo, M.</span>, <span></span><span class="refTitle">"Threat Analysis for TCP Extensions for Multipath Operation with Multiple Addresses"</span>, <span class="seriesInfo">RFC 6181</span>, <time datetime="2011-03" class="refDate">March 2011</time>
+</dd>
+<dt id="WISCHIK-ja">[WISCHIK]</dt>
+<dd class="break">
+<span class="refAuthor">Wischik, D.</span>, <span class="refAuthor">Handley, M.</span>, and <span class="refAuthor">M. Bagnulo Braun</span>, <span></span><span class="refTitle">"The Resource Pooling Principle"</span>, <span class="refContent">ACM SIGCOMM CCR vol. 38 num. 5, pp. 47-52</span>, <time datetime="2008-10" class="refDate">October 2008</time>, <span>&lt;<a href="http://ccr.sigcomm.org/online/files/p47-handleyA4.pdf">http://ccr.sigcomm.org/online/files/p47-handleyA4.pdf</a>&gt;</span>
+</dd>
+</dl></section></section></div>
+</div>
+<section><span id="appendix-A"></span><span id="authors-addresses-en"></span><span id="authors-addresses-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-authors-addresses-en" lang="en">
+<span id="section-appendix.a-en"></span><a href="#name-authors-addresses-en" class="section-name selfRef">Authors' Addresses</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-authors-addresses-ja" lang="ja">
+<span id="section-appendix.a-ja"></span><a href="#name-authors-addresses-ja" class="section-name selfRef">著者の連絡先</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col">
+<address>
+<div class="author-name">Costin Raiciu</div>
+<div class="author-org">University Politehnica of Bucharest</div>
+<div class="author-postal"><span class="extended-address">Splaiul Independentei 313</span></div>
+<div class="author-postal"><span class="extended-address">Bucharest</span></div>
+<div class="author-postal"><span class="extended-address">Romania</span></div>
+<div class="author-email"><a href="mailto:costin.raiciu@cs.pub.ro">costin.raiciu@cs.pub.ro</a></div>
+</address>
+      </div>
+<div lang="ja" class="col">
+<address>
+<div class="author-name">Costin Raiciu</div>
+<div class="author-org">University Politehnica of Bucharest</div>
+<div class="author-postal"><span class="extended-address">Splaiul Independentei 313</span></div>
+<div class="author-postal"><span class="extended-address">Bucharest</span></div>
+<div class="author-postal"><span class="extended-address">Romania</span></div>
+<div class="author-email"><a href="mailto:costin.raiciu@cs.pub.ro">costin.raiciu@cs.pub.ro</a></div>
+</address>
+      </div>
+</div>
+<div class="row">
+<div lang="en" class="col">
+<address>
+<div class="author-name">Mark Handley</div>
+<div class="author-org">University College London</div>
+<div class="author-postal"><span class="extended-address">Gower Street</span></div>
+<div class="author-postal"><span class="extended-address">London  WC1E 6BT</span></div>
+<div class="author-postal"><span class="extended-address">UK</span></div>
+<div class="author-email"><a href="mailto:m.handley@cs.ucl.ac.uk">m.handley@cs.ucl.ac.uk</a></div>
+</address>
+      </div>
+<div lang="ja" class="col">
+<address>
+<div class="author-name">Mark Handley</div>
+<div class="author-org">University College London</div>
+<div class="author-postal"><span class="extended-address">Gower Street</span></div>
+<div class="author-postal"><span class="extended-address">London  WC1E 6BT</span></div>
+<div class="author-postal"><span class="extended-address">UK</span></div>
+<div class="author-email"><a href="mailto:m.handley@cs.ucl.ac.uk">m.handley@cs.ucl.ac.uk</a></div>
+</address>
+      </div>
+</div>
+<div class="row">
+<div lang="en" class="col">
+<address>
+<div class="author-name">Damon Wischik</div>
+<div class="author-org">University College London</div>
+<div class="author-postal"><span class="extended-address">Gower Street</span></div>
+<div class="author-postal"><span class="extended-address">London  WC1E 6BT</span></div>
+<div class="author-postal"><span class="extended-address">UK</span></div>
+<div class="author-email"><a href="mailto:d.wischik@cs.ucl.ac.uk">d.wischik@cs.ucl.ac.uk</a></div>
+</address>
+    </div>
+<div lang="ja" class="col">
+<address>
+<div class="author-name">Damon Wischik</div>
+<div class="author-org">University College London</div>
+<div class="author-postal"><span class="extended-address">Gower Street</span></div>
+<div class="author-postal"><span class="extended-address">London  WC1E 6BT</span></div>
+<div class="author-postal"><span class="extended-address">UK</span></div>
+<div class="author-email"><a href="mailto:d.wischik@cs.ucl.ac.uk">d.wischik@cs.ucl.ac.uk</a></div>
+</address>
+    </div>
+</div></section>
+</body>
+</html>

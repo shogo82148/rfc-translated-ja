@@ -1,0 +1,225 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" number="2671" symRefs="true" tocDepth="3" tocInclude="false" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc2671" rel="alternate"/>
+  <front>
+    <title>DNSの拡張メカニズム（EDNS0）</title>
+    <seriesInfo name="RFC" value="2671" stream="IETF"/>
+    <author fullname="P. Vixie" initials="P." surname="Vixie">
+      <organization showOnFrontPage="true">ISC</organization>
+      <address/>
+    </author>
+    <date year="1999" month="August"/>
+    <abstract pn="section-abstract">
+      <t indent="0" pn="section-abstract-1">ドメインネームシステムのワイヤープロトコルには、範囲をすでに使い切ったか、まもなく使い切る固定フィールドがいくつか含まれており、クライアントが自身の能力をサーバーに広告することができません。この文書では、プロトコルを発展させるための、後方互換性のあるメカニズムについて説明します。</t>
+    </abstract>
+    <boilerplate>
+      <section anchor="status-of-memo" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.1">
+        <name slugifiedName="name-status-of-this-memo">このメモのステータス</name>
+        <t indent="0" pn="section-boilerplate.1-1">この文書は、インターネットコミュニティーのためのインターネット標準化過程（Internet Standards Track）のプロトコルを規定し、改善のための議論と提案を求めるものです。このプロトコルの標準化の状態とステータスについては、「Internet Official Protocol Standards」（STD 1）の最新版を参照してください。このメモの配布は無制限です。</t>
+      </section>
+      <section anchor="copyright-notice-bp" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.2">
+        <name slugifiedName="name-copyright-notice-bp">著作権表示</name>
+        <t indent="0" pn="section-boilerplate.2-1">Copyright (C) The Internet Society (1999).  All Rights Reserved.</t>
+      </section>
+    </boilerplate>
+  </front>
+  <middle>
+    <section anchor="rationale-and-scope" numbered="true" removeInRFC="false" toc="include" pn="section-1">
+      <name slugifiedName="name-rationale-and-scope">根拠と範囲</name>
+      <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-1-1">
+        <li pn="section-1-1.1" derivedCounter="1.1.">DNS（<xref target="ref-rfc1035" format="default" sectionFormat="of" derivedContent="RFC1035"/>を参照）はメッセージ形式を規定しており、そのようなメッセージの中には、オプション、エラー、および名前圧縮をエンコードするための標準形式があります。DNSメッセージの最大許容サイズは固定されています。DNSのプロトコル上の制限の多くは、一般的になっている用途、または一般的になることが望まれている用途には小さすぎます。実装が自身の能力を広告する方法はありません。</li>
+        <li pn="section-1-1.2" derivedCounter="1.2.">既存のクライアントは、ここで詳述するプロトコル拡張を解釈する方法を知りません。実際には、これらのクライアントは新しい機能が必要になったときにアップグレードされ、新しい機能だけがこの拡張を利用することになります。しかし、余分なフィールドに直面したときのクライアントの振る舞いを考慮し、これらのクライアントとの相互運用性のためのフォールバック方式を設計しなければなりません。</li>
+      </ol>
+    </section>
+    <section anchor="affected-protocol-elements" numbered="true" removeInRFC="false" toc="include" pn="section-2">
+      <name slugifiedName="name-affected-protocol-elements">影響を受けるプロトコル要素</name>
+      <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-2-1">
+        <li pn="section-2-1.1" derivedCounter="2.1.">DNSメッセージヘッダー（[RFC1035 4.1.1]を参照）の2番目の完全な16ビットワードは、4ビットのOPCODE、4ビットのRCODE、およびいくつかの1ビットのフラグに分割されています。もともと予約されていたZビットは、さまざまな目的に割り当てられ、RCODE値のほとんどは現在使用されています。より多くのフラグと、より多くの使用可能なRCODEが必要です。</li>
+        <li pn="section-2-1.2" derivedCounter="2.2.">ワイヤー形式のドメインラベルの最初の2ビットは、ラベルのタイプを示すために使用されます。[RFC1035 4.1.4]は、4つの使用可能なタイプのうち2つを割り当て、残りの2つを予約しています。残りのタイプの使用に関する提案は、利用可能な数をはるかに上回っています。より多くのラベルタイプが必要です。</li>
+        <li pn="section-2-1.3" derivedCounter="2.3.">DNSメッセージは、UDPで送信される場合、サイズが512オクテットに制限されています。最大再構成バッファーサイズの最小値は、依然としてUDPペイロードを512オクテットに制限するものですが、現在インターネットに接続されているホストのほとんどは、より大きなデータグラムを再構成できます。リクエスターがより大きなバッファーサイズをレスポンダーに広告できるようにする何らかのメカニズムを作成しなければなりません。</li>
+      </ol>
+    </section>
+    <section anchor="extended-label-types" numbered="true" removeInRFC="false" toc="include" pn="section-3">
+      <name slugifiedName="name-extended-label-types">拡張ラベルタイプ</name>
+      <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-3-1">
+        <li pn="section-3-1.1" derivedCounter="3.1.">「0 1」のラベルタイプは、今後、拡張ラベルタイプを示します。その値は、ラベルの最初のオクテットの下位6ビットにエンコードされます。今後開発されるすべてのラベルタイプは、拡張ラベルタイプを使用してエンコードすべきです。</li>
+        <li pn="section-3-1.2" derivedCounter="3.2.">「1 1 1 1 1 1」の拡張ラベルタイプは、拡張ラベルタイプのコード空間の将来の拡張のために予約されます。</li>
+      </ol>
+    </section>
+    <section anchor="opt-pseudo-rr" numbered="true" removeInRFC="false" toc="include" pn="section-4">
+      <name slugifiedName="name-opt-pseudo-rr">OPT疑似RR</name>
+      <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-4-1">
+        <li pn="section-4-1.1" derivedCounter="4.1.">リクエストまたはレスポンスのいずれの追加データセクションにも、1つのOPT疑似RRを追加できます。OPTが疑似RRと呼ばれるのは、特定のトランスポートレベルのメッセージに関係するものであり、実際のDNSデータには関係しないためです。OPT RRは、決してキャッシュ、転送、マスターファイルへの保存、またはマスターファイルからの読み込みをしてはなりません。メッセージごとのOPT疑似RRの数は、0または1のいずれかでなければならず、それを超えてはなりません。</li>
+        <li pn="section-4-1.2" derivedCounter="4.2.">OPT RRは、固定部分と、{属性, 値}のペアとして表現される可変のオプションの集合を持ちます。固定部分は、いくつかのDNSメタデータと、新しいプロトコル要素の小さな集まりを保持します。後者は、非常に広く使われるため、{属性, 値}のペアとしてエンコードするのはワイヤー上のスペースの無駄になると予想されるものです。</li>
+        <li pn="section-4-1.3" derivedCounter="4.3.">
+          <t indent="0" pn="section-4-1.3.1">OPT RRの固定部分は、次のような構造になっています。</t>
+          <table align="center" pn="section-4-1.3.2">
+            <thead>
+              <tr>
+                <th align="left" colspan="1" rowspan="1">フィールド名</th>
+                <th align="left" colspan="1" rowspan="1">フィールドタイプ</th>
+                <th align="left" colspan="1" rowspan="1">説明</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">NAME</td>
+                <td align="left" colspan="1" rowspan="1">ドメイン名</td>
+                <td align="left" colspan="1" rowspan="1">空（ルートドメイン）</td>
+              </tr>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">TYPE</td>
+                <td align="left" colspan="1" rowspan="1">u_int16_t</td>
+                <td align="left" colspan="1" rowspan="1">OPT</td>
+              </tr>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">CLASS</td>
+                <td align="left" colspan="1" rowspan="1">u_int16_t</td>
+                <td align="left" colspan="1" rowspan="1">送信者のUDPペイロードサイズ</td>
+              </tr>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">TTL</td>
+                <td align="left" colspan="1" rowspan="1">u_int32_t</td>
+                <td align="left" colspan="1" rowspan="1">拡張RCODEとフラグ</td>
+              </tr>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">RDLEN</td>
+                <td align="left" colspan="1" rowspan="1">u_int16_t</td>
+                <td align="left" colspan="1" rowspan="1">RDATAを記述する</td>
+              </tr>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">RDATA</td>
+                <td align="left" colspan="1" rowspan="1">オクテットストリーム</td>
+                <td align="left" colspan="1" rowspan="1">{属性, 値}のペア</td>
+              </tr>
+            </tbody>
+          </table>
+        </li>
+        <li pn="section-4-1.4" derivedCounter="4.4.">
+          <t indent="0" pn="section-4-1.4.1">OPT RRの可変部分は、そのRDATAにエンコードされ、次のものを0個以上並べた構造になっています。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-4-1.4.2"><![CDATA[
+                +0 (MSB)                            +1 (LSB)
+     +---+---+---+---+---+---+---+---+---+---+---+---+---+---+---+---+
+  0: |                          OPTION-CODE                          |
+     +---+---+---+---+---+---+---+---+---+---+---+---+---+---+---+---+
+  2: |                         OPTION-LENGTH                         |
+     +---+---+---+---+---+---+---+---+---+---+---+---+---+---+---+---+
+  4: |                                                               |
+     /                          OPTION-DATA                          /
+     /                                                               /
+     +---+---+---+---+---+---+---+---+---+---+---+---+---+---+---+---+
+
+]]></artwork>
+          <dl newline="false" spacing="normal" indent="3" pn="section-4-1.4.3">
+            <dt pn="section-4-1.4.3.1">OPTION-CODE</dt>
+            <dd pn="section-4-1.4.3.2">（IANAによって割り当てられます。）</dd>
+            <dt pn="section-4-1.4.3.3">OPTION-LENGTH</dt>
+            <dd pn="section-4-1.4.3.4">OPTION-DATAのサイズ（オクテット単位）。</dd>
+            <dt pn="section-4-1.4.3.5">OPTION-DATA</dt>
+            <dd pn="section-4-1.4.3.6">OPTION-CODEごとに異なります。</dd>
+          </dl>
+        </li>
+        <li pn="section-4-1.5" derivedCounter="4.5.">
+          <t indent="0" pn="section-4-1.5.1">（OPTがRRのCLASSフィールドに格納する）送信者のUDPペイロードサイズは、送信者のネットワークスタックで再構成して配信できる最大のUDPペイロードのオクテット数です。フラグメンテーションの有無にかかわらず、パスMTUはこれより小さい可能性があることに注意してください。</t>
+          <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-4-1.5.2">
+            <li pn="section-4-1.5.2.1" derivedCounter="4.5.1.">512オクテットのUDPペイロードには、576オクテットのIP再構成バッファーが必要であることに注意してください。イーサネットに接続されたリクエスターでは、1280を選択するのが合理的でしょう。大きすぎる値を選択した結果として、中間ゲートウェイからのICMPメッセージが発生したり、レスポンスメッセージが通知なく破棄されたりする可能性すらあります。</li>
+            <li pn="section-4-1.5.2.2" derivedCounter="4.5.2.">リクエスターとレスポンダーの両方に、メッセージサイズを検討するときに、発見されたパスMTU（すでにわかっている場合）を考慮に入れることを勧めます。</li>
+            <li pn="section-4-1.5.2.3" derivedCounter="4.5.3.">リクエスターの最大ペイロードサイズは、時間の経過とともに変化する可能性があるため、それが広告されたトランザクションを超えて使用するためにキャッシュすべきではありません。</li>
+            <li pn="section-4-1.5.2.4" derivedCounter="4.5.4.">レスポンダーの最大ペイロードサイズは、時間の経過とともに変化する可能性がありますが、2つの連続するトランザクションの間では一定のままであると合理的に期待できます。たとえば、レスポンダーの最大UDPペイロードサイズを発見するための意味のないQUERYの直後に、このサイズを利用するUPDATEが続く場合です。（レスポンダーがEDNSを実装していると考える理由が何かしらあり、リクエストがデフォルトの512のペイロードサイズ制限に収まらない場合、これは、サイズが大きすぎるリクエストにいきなりTCPを使用するよりも望ましいと考えられます。）</li>
+            <li pn="section-4-1.5.2.5" derivedCounter="4.5.5.">トランザクションのオーバーヘッドのため、アーキテクチャー上の限界を最大UDPペイロードサイズとして広告するのは賢明ではありません。スタックが64KBのデータグラムを再構成できるからといって、進行中のトランザクションごとに約4KBを超える状態用メモリーを費やしたいと考えているとは思わないでください。</li>
+          </ol>
+        </li>
+        <li pn="section-4-1.6" derivedCounter="4.6.">
+          <t indent="0" pn="section-4-1.6.1">（OPTがRRのTTLフィールドに格納する）拡張RCODEとフラグは、次のような構造になっています。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-4-1.6.2"><![CDATA[
+                 +0 (MSB)                            +1 (LSB)
+      +---+---+---+---+---+---+---+---+---+---+---+---+---+---+---+---+
+   0: |         EXTENDED-RCODE        |            VERSION            |
+      +---+---+---+---+---+---+---+---+---+---+---+---+---+---+---+---+
+   2: |                               Z                               |
+      +---+---+---+---+---+---+---+---+---+---+---+---+---+---+---+---+
+]]></artwork>
+          <dl newline="false" spacing="normal" indent="3" pn="section-4-1.6.3">
+            <dt pn="section-4-1.6.3.1">EXTENDED-RCODE</dt>
+            <dd pn="section-4-1.6.3.2">拡張された12ビットのRCODEの上位8ビットを形成します。EXTENDED-RCODEの値「0」は、拡張されていないRCODEが使用されている（値「0」〜「15」）ことを示すことに注意してください。</dd>
+            <dt pn="section-4-1.6.3.3">VERSION</dt>
+            <dd pn="section-4-1.6.3.4">
+              <t indent="0" pn="section-4-1.6.3.4.1">これを設定した側の実装レベルを示します。この仕様に完全に準拠していることは、バージョン「0」によって示されます。リクエスターとレスポンダーの間で共通する最も高い実装レベルを発見するための、レスポンダーとネットワークの負荷を最小限に抑えるために、リクエスターは、トランザクションを表現できる実装済みの最も低いレベルをこれに設定することが奨励されます。リクエスターのバージョン番号付けの戦略は、理想的には実行時の設定オプションにすべきです。</t>
+              <t indent="0" pn="section-4-1.6.3.4.2">レスポンダーがリクエストのVERSIONレベルを実装していない場合、レスポンダーはRCODE=BADVERSで回答します。すべてのレスポンスの形式は、リクエストのVERSIONレベルに制限されますが、各レスポンスのVERSIONは、レスポンダーの最も高い実装レベルになります。このようにして、リクエスターは、エラーレスポンスやRCODE=BADVERSを含むすべてのレスポンスの副次的な効果として、レスポンダーの実装レベルを知ることができます。</t>
+            </dd>
+            <dt pn="section-4-1.6.3.5">Z</dt>
+            <dd pn="section-4-1.6.3.6">後続の仕様で変更されない限り、送信者はゼロに設定し、受信者は無視します。</dd>
+          </dl>
+        </li>
+      </ol>
+    </section>
+    <section anchor="transport-considerations" numbered="true" removeInRFC="false" toc="include" pn="section-5">
+      <name slugifiedName="name-transport-considerations">トランスポートに関する考慮事項</name>
+      <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-5-1">
+        <li pn="section-5-1.1" derivedCounter="5.1.">リクエストにOPT疑似RRが存在することは、リクエスターが、示されたバージョンのEDNSを完全に実装しており、その機能の仕様に準拠するすべてのレスポンスを正しく理解できることを示すものと解釈すべきです。</li>
+        <li pn="section-5-1.2" derivedCounter="5.2.">リクエストでこれらの機能が使用されていないことは、リクエスターがこの仕様のどの部分も実装しておらず、レスポンダーが、ここで説明するプロトコル拡張をレスポンスで一切使用してはならないことを示すものと解釈しなければなりません。</li>
+        <li pn="section-5-1.3" derivedCounter="5.3.">これらのプロトコル拡張を理解しないレスポンダーは、RCODEがNOTIMPL、FORMERR、またはSERVFAILのレスポンスを送信すると予想されます。したがって、拡張の使用は「プローブ」すべきです。つまり、拡張をサポートしているとわかっていないレスポンダーがそのようなRCODEでレスポンスを返した場合には、拡張なしでの再試行を許すようにすべきです。レスポンダーの能力レベルをリクエスターがキャッシュする場合は、レスポンダーの能力の変化を調べるために、新しいプローブを定期的に送信すべきです。</li>
+      </ol>
+    </section>
+    <section anchor="security-considerations" numbered="true" removeInRFC="false" toc="include" pn="section-6">
+      <name slugifiedName="name-security-considerations">セキュリティーに関する考慮事項</name>
+      <t indent="0" pn="section-6-1">リクエスター側で最大バッファーサイズを指定することは、中間ゲートウェイが転送するには大きすぎるメッセージをレスポンダーに送信させることができる場合に、新たなDNSサービス拒否攻撃の可能性を開くことがあります。その結果、ゲートウェイとレスポンダーの間でICMPストームが発生する可能性があります。</t>
+    </section>
+    <section anchor="iana-considerations" numbered="true" removeInRFC="false" toc="include" pn="section-7">
+      <name slugifiedName="name-iana-considerations">IANAに関する考慮事項</name>
+      <t indent="0" pn="section-7-1">IANAは、OPTにRRタイプコード41を割り当てました。</t>
+      <t indent="0" pn="section-7-2">IANAがEDNS拡張ラベルタイプ、EDNSオプションコード、およびEDNSバージョン番号のレジストリーを作成することは、この文書とそのワーキンググループの推奨事項です。</t>
+      <t indent="0" pn="section-7-3">この文書では、ラベルタイプ0b01xxxxxxを「EDNS Extended Label Type」として割り当てます。IANAには、この割り当てを記録するよう要請します。</t>
+      <t indent="0" pn="section-7-4">この文書では、拡張ラベルタイプ0bxx111111を「Reserved for future extended label types」として割り当てます。IANAには、この割り当てを記録するよう要請します。</t>
+      <t indent="0" pn="section-7-5">この文書では、オプションコード65535を「Reserved for future expansion」に割り当てます。</t>
+      <t indent="0" pn="section-7-6">この文書では、RCODEの空間を4ビットから12ビットに拡張します。これにより、IANAは、<xref target="ref-rfc1035" format="default" sectionFormat="of" derivedContent="RFC1035"/>で許可されている16個の異なるRCODE値を超えて割り当てることができるようになります。</t>
+      <t indent="0" pn="section-7-7">この文書では、EDNS拡張RCODEの「16」を「BADVERS」に割り当てます。</t>
+      <t indent="0" pn="section-7-8">EDNS拡張ラベルタイプまたはEDNSバージョン番号のレジストリーに新しいエントリーを作成するには、IESGの承認を必要とすべきです。一方、EDNSオプションコードの割り当てについては、公開された任意のRFC（Informational、Experimental、またはBCPを含む）をその根拠とすべきです。</t>
+    </section>
+    <section anchor="acknowledgements" numbered="true" removeInRFC="false" toc="include" pn="section-8">
+      <name slugifiedName="name-acknowledgements">謝辞</name>
+      <t indent="0" pn="section-8-1">Paul Mockapetris、Mark Andrews、Robert Elz、Don Lewis、Bob Halley、Donald Eastlake、Rob Austein、Matt Crawford、Randy Bush、およびThomas Nartenは、それぞれ、この仕様の作成と改良に貢献しました。</t>
+    </section>
+  </middle>
+  <back>
+    <references anchor="references" pn="section-9">
+      <name slugifiedName="name-references">参考文献</name>
+      <reference anchor="ref-rfc1035" quoteTitle="true" derivedAnchor="RFC1035">
+        <front>
+          <title>Domain Names - Implementation and Specification</title>
+          <author fullname="P. Mockapetris" initials="P." surname="Mockapetris"/>
+          <date year="1987" month="November"/>
+        </front>
+        <seriesInfo name="RFC" value="1035"/>
+        <refcontent>STD 13</refcontent>
+      </reference>
+    </references>
+    <section anchor="authors-address" numbered="true" removeInRFC="false" toc="include" pn="section-10">
+      <name slugifiedName="name-authors-address">著者の連絡先</name>
+      <author fullname="Paul Vixie" initials="P." surname="Vixie">
+        <organization showOnFrontPage="true">Internet Software Consortium</organization>
+        <address>
+          <postal>
+            <street>950 Charter Street</street>
+            <city>Redwood City</city>
+            <region>CA</region>
+            <code>94063</code>
+          </postal>
+          <phone>+1 650 779 7001</phone>
+          <email>vixie@isc.org</email>
+        </address>
+      </author>
+    </section>
+    <section anchor="full-copyright-statement" numbered="true" removeInRFC="false" toc="include" pn="section-11">
+      <name slugifiedName="name-full-copyright-statement">著作権表示全文</name>
+      <t indent="0" pn="section-11-1">Copyright (C) The Internet Society (1999).  All Rights Reserved.</t>
+      <t indent="0" pn="section-11-2">この文書およびその翻訳は、複製して他者に提供できます。また、この文書を論評もしくは説明する派生物、またはその実装を支援する派生物は、上記の著作権表示とこの段落をそのようなすべての複製物および派生物に含めることを条件として、いかなる制限もなく、その全部または一部を作成、複製、公開、配布できます。ただし、この文書自体は、著作権表示やインターネットソサエティー（Internet Society）その他のインターネット関連組織への言及を削除するなど、いかなる方法でも変更できません。例外は、インターネット標準を策定する目的で必要な場合（この場合は、インターネット標準化プロセスで定められた著作権の手続きに従う必要があります）と、英語以外の言語に翻訳するために必要な場合です。</t>
+      <t indent="0" pn="section-11-3">上記で付与された限定的な許諾は永続的なものであり、インターネットソサエティーまたはその承継人もしくは譲受人によって取り消されることはありません。</t>
+      <t indent="0" pn="section-11-4">この文書およびここに含まれる情報は「現状のまま（AS IS）」で提供されます。インターネットソサエティーおよびインターネット技術タスクフォース（IETF）は、ここに含まれる情報の使用がいかなる権利も侵害しないことの保証、および商品性または特定目的への適合性に関する黙示の保証を含め、ただしこれらに限らず、明示または黙示を問わず一切の保証を否認します。</t>
+    </section>
+    <section anchor="acknowledgement" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-1">
+      <name slugifiedName="name-acknowledgement">謝辞</name>
+      <t indent="0" pn="section-unnumbered-1-1">RFCエディター機能の資金は、現在インターネットソサエティー（Internet Society）が提供しています。</t>
+    </section>
+  </back>
+</rfc>

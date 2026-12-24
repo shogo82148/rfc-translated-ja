@@ -1,0 +1,404 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" number="2149" symRefs="true" tocDepth="3" tocInclude="false" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc2149" rel="alternate"/>
+  <front>
+    <title>MARSに基づくATMマルチキャストのためのマルチキャストサーバーアーキテクチャー</title>
+    <seriesInfo name="RFC" value="2149" stream="IETF"/>
+    <author fullname="R. Talpade" initials="R." surname="Talpade">
+      <organization showOnFrontPage="true">Georgia Institute of Technology</organization>
+      <address/>
+    </author>
+    <author fullname="M. Ammar" initials="M." surname="Ammar">
+      <organization showOnFrontPage="true">Georgia Institute of Technology</organization>
+      <address/>
+    </author>
+    <date year="1997" month="May"/>
+    <abstract pn="section-abstract">
+      <t indent="0" pn="section-abstract-1">UNI 3.0/3.1に基づくATMネットワーク上で、レイヤー3プロトコル全般、特にIPのマルチキャストのニーズをサポートするメカニズムは、RFC 2022で説明されています。IPパケットのサブネット内（クラスター内）マルチキャストには、2つの基本的なアプローチがあります。1つは、ポイントツーマルチポイントVCのメッシュを使用するもの（「VCメッシュ」アプローチ）で、もう1つは、マルチキャストサーバー（MCS）をルートとする共有のポイントツーマルチポイントツリーを使用するものです。このメモは、RFC 2022で定義されている中核的なメカニズムに基づいて、MCSの設計と実装の詳細を示します。また、フォールトトレランスを提供するために、グループごとに複数のMCSを使用するメカニズムも提供します。このアプローチは、RFC 2022に基づくMARSサーバーおよびクライアントとともに、それらの機能を変更する必要なく使用できます。</t>
+    </abstract>
+    <boilerplate>
+      <section anchor="status-of-memo" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.1">
+        <name slugifiedName="name-status-of-this-memo">このメモのステータス</name>
+        <t indent="0" pn="section-boilerplate.1-1">このメモは、インターネットコミュニティーに情報を提供するものです。いかなる種類のインターネット標準も規定するものではありません。このメモの配布は無制限です。</t>
+      </section>
+    </boilerplate>
+  </front>
+  <middle>
+    <section anchor="introduction" numbered="true" removeInRFC="false" toc="include" pn="section-1">
+      <name slugifiedName="name-introduction">はじめに</name>
+      <t indent="0" pn="section-1-1">UNI 3.0/3.1が提供するコネクション指向のATMサービス上にレイヤー3のマルチキャストサービスをマッピングする問題の解決策は、<xref target="ref-ga96" format="default" sectionFormat="of" derivedContent="GA96"/>で提示されています。そのアーキテクチャーでは、マルチキャストアドレス解決サーバー（Multicast Address Resolution Server、MARS）を使用して、レイヤー3グループアドレスからATMアドレスへのマッピングを維持します。これは、RFC 1577（[ML93]）で導入されたATM ARPサーバーを拡張した類似物と見なすことができます。ATMネットワーク内のホストは、MARSを使用して、レイヤー3マルチキャストアドレスを、対応するグループメンバーのATMアドレスのリストに解決します。ホストは、特定のレイヤー3グループに参加または離脱する必要があるときに、MARSに通知し続けます。</t>
+      <t indent="0" pn="section-1-2">MARSは、ATMに接続されたエンドポイントの「クラスター」を管理します。「クラスター」は次のように定義されます。</t>
+      <t indent="0" pn="section-1-3">「AALSDUのマルチキャストを相互に実現するために、ATMの直接接続に参加することを選択したATMインターフェイスの集合。」</t>
+      <t indent="0" pn="section-1-4">実際には、クラスターとは、メンバーシップの登録と更新の受信に同じMARSを使用することを選択したエンドポイントの集合です。</t>
+      <t indent="0" pn="section-1-5">クラスター内の送信者には、グループメンバーにデータをマルチキャストするための選択肢が2つあります。1つは、グループを構成するATMアドレスのリストをMARSから取得し、グループメンバーをリーフとするポイントツーマルチポイント仮想回線（VC）を設定し、その上でデータの送出に進むことです。もう1つは、送信元がプロキシーであるマルチキャストサーバー（MCS）を利用することです。送信元はそのようなMCSにデータを送信し、MCSはポイントツーマルチポイントVCを使用してグループメンバーにデータを届けます。</t>
+      <t indent="0" pn="section-1-6">MCSアプローチは、<xref target="ref-ga96" format="default" sectionFormat="of" derivedContent="GA96"/>で簡単に紹介されています。このメモは、MCSアーキテクチャーの詳細な説明を提示し、フォールトトレランスのために複数のMCSをサポートする単純なメカニズムを提案します。<xref target="ref-ga96" format="default" sectionFormat="of" derivedContent="GA96"/>で説明されている、UNI 3.0/3.1 ATMネットワーク上のIPマルチキャストの概念を理解していること、およびその文書を参照できることを前提とします。この文書は次のように構成されています。<xref target="section-2" format="default" sectionFormat="of" derivedContent="Section 2"/>では、この文書の後の部分で使用する、ローカルのUNI 3.0/3.1シグナリングエンティティーとのやり取りを提示します。これらは元々<xref target="ref-ga96" format="default" sectionFormat="of" derivedContent="GA96"/>で説明されているものです。<xref target="section-3" format="default" sectionFormat="of" derivedContent="Section 3"/>では、MCSアーキテクチャーを、MCSとMARSとのやり取りの説明とともに提示します。<xref target="section-4" format="default" sectionFormat="of" derivedContent="Section 4"/>では、MCSの動作を説明します。同じレイヤー3グループに複数のMCSを使用する可能性と、そのような使用をサポートするために必要なメカニズムについては、<xref target="section-5" format="default" sectionFormat="of" derivedContent="Section 5"/>で説明します。VCメッシュアプローチとMCSアプローチの比較は、付録Aで提示します。</t>
+    </section>
+    <section anchor="interaction-with-the-local-uni-3-0-3-1-signaling-entity" numbered="true" removeInRFC="false" toc="include" pn="section-2">
+      <name slugifiedName="name-interaction-with-the-local-uni-3-0-3-1-signaling-entity">ローカルのUNI 3.0/3.1シグナリングエンティティーとのやり取り</name>
+      <t indent="0" pn="section-2-1">ローカルのAALユーザーは、次の汎用的なシグナリング機能を利用できるものと想定します。</t>
+      <dl newline="false" spacing="normal" indent="3" pn="section-2-2">
+        <dt pn="section-2-2.1">LCALL-RQ</dt>
+        <dd pn="section-2-2.2">特定のエンドポイントへのユニキャストVCを確立します。</dd>
+        <dt pn="section-2-2.3">LMULTI-RQ</dt>
+        <dd pn="section-2-2.4">特定のエンドポイントへのマルチキャストVCを確立します。</dd>
+        <dt pn="section-2-2.5">LMULTI-ADD</dt>
+        <dd pn="section-2-2.6">以前に確立したVCに新しいリーフノードを追加します。</dd>
+        <dt pn="section-2-2.7">LMULTI-DROP</dt>
+        <dd pn="section-2-2.8">確立済みのVCから特定のリーフノードを削除します。</dd>
+        <dt pn="section-2-2.9">LRELEASE</dt>
+        <dd pn="section-2-2.10">ユニキャストVC、またはマルチキャストVCのすべてのリーフを解放します。</dd>
+      </dl>
+      <t indent="0" pn="section-2-3">AALユーザーは、ローカルのUNI 3.0/3.1シグナリングエンティティーによって生成される次の指示を利用できるものと想定します。</t>
+      <dl newline="false" spacing="normal" indent="3" pn="section-2-4">
+        <dt pn="section-2-4.1">LACK</dt>
+        <dd pn="section-2-4.2">ローカルのリクエストが正常に完了しました。</dd>
+        <dt pn="section-2-4.3">LREMOTE-CALL</dt>
+        <dd pn="section-2-4.4">AALユーザーへの新しいVCが確立されました。</dd>
+        <dt pn="section-2-4.5">ERRL-RQFAILED</dt>
+        <dd pn="section-2-4.6">リモートのATMエンドポイントが、LCALLRQ、LMULTIRQ、またはL-MULTIADDを拒否しました。</dd>
+        <dt pn="section-2-4.7">ERRL-DROP</dt>
+        <dd pn="section-2-4.8">リモートのATMエンドポイントが、既存のVCから離脱しました。</dd>
+        <dt pn="section-2-4.9">ERRL-RELEASE</dt>
+        <dd pn="section-2-4.10">既存のVCが終了しました。</dd>
+      </dl>
+    </section>
+    <section anchor="mcs-architecture" numbered="true" removeInRFC="false" toc="include" pn="section-3">
+      <name slugifiedName="name-mcs-architecture">MCSアーキテクチャー</name>
+      <t indent="0" pn="section-3-1">MCSは、送信元から受信したデータをクラスター内のグループメンバーにマルチキャストするプロキシーサーバーとして機能します。MCSに基づくグループに送信するすべてのマルチキャスト送信元は、指定されたMCSにデータを送信します。MCSは、クラスター内のグループメンバーに対して維持しているポイントツーマルチポイントVC上で、そのデータを転送します。したがって、各マルチキャスト送信元は、そのグループの指定MCSへの単一のポイントツーマルチポイントVCを維持します。指定MCSは、レイヤー3グループにマルチキャストしている各クラスターメンバーからの1つのポイントツーマルチポイントVCを終端します。各グループメンバーは、MCSを起点とするポイントツーマルチポイントVCのリーフです。</t>
+      <t indent="0" pn="section-3-2">考えられるMCSアーキテクチャーの簡単な紹介は、<xref target="ref-ga96" format="default" sectionFormat="of" derivedContent="GA96"/>で提示されています。MCSアプローチに関するその文書の主な貢献は、MARSとMCSとのやり取りの仕様です。次のセクションでは、MARSとMCSが交換する制御メッセージを列挙します。</t>
+      <section anchor="control-messages-exchanged-by-the-mcs-and-the-mars" numbered="true" removeInRFC="false" toc="include" pn="section-3.1">
+        <name slugifiedName="name-control-messages-exchanged-by-the-mcs-and-the-mars">MCSとMARSが交換する制御メッセージ</name>
+        <t indent="0" pn="section-3.1-1">MARSとMCSは、次の制御メッセージを交換します。</t>
+        <table align="center" pn="section-3.1-2">
+          <thead>
+            <tr>
+              <th align="left" colspan="1" rowspan="1">操作コード</th>
+              <th align="left" colspan="1" rowspan="1">制御メッセージ</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">1</td>
+              <td align="left" colspan="1" rowspan="1">MARS_REQUEST</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">2</td>
+              <td align="left" colspan="1" rowspan="1">MARS_MULTI</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">3</td>
+              <td align="left" colspan="1" rowspan="1">MARS_MSERV</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">6</td>
+              <td align="left" colspan="1" rowspan="1">MARS_NAK</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">7</td>
+              <td align="left" colspan="1" rowspan="1">MARS_UNSERV</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">8</td>
+              <td align="left" colspan="1" rowspan="1">MARS_SJOIN</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">9</td>
+              <td align="left" colspan="1" rowspan="1">MARS_SLEAVE</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">12</td>
+              <td align="left" colspan="1" rowspan="1">MARS_REDIRECT_MAP</td>
+            </tr>
+          </tbody>
+        </table>
+        <t indent="0" pn="section-3.1-3">MARSMSERVとMARS-UNSERVの形式は、MARSJOINメッセージと同一です。MARSSJOINとMARS-SLEAVEの形式も、MARSJOINと同一です。そのため、それらの形式と、MARSREQUEST、MARS-MULTI、MARSNAK、MARSREDIRECT-MAPの形式は、<xref target="ref-ga96" format="default" sectionFormat="of" derivedContent="GA96"/>で説明されています。それらの使用法は<xref target="section-4" format="default" sectionFormat="of" derivedContent="Section 4"/>で説明します。すべての制御メッセージは、<xref target="ref-ga96" format="default" sectionFormat="of" derivedContent="GA96"/>のセクション4.2で説明されているようにLLC/SNAPカプセル化されます。（この文書で使用する「mar$」という表記は、<xref target="ref-ga96" format="default" sectionFormat="of" derivedContent="GA96"/>から借用したもので、制御メッセージ内の特定のフィールドを示します。）データメッセージは、MCSによって一切変更されずに反射されます。</t>
+      </section>
+      <section anchor="association-with-a-layer-3-group" numbered="true" removeInRFC="false" toc="include" pn="section-3.2">
+        <name slugifiedName="name-association-with-a-layer-3-group">レイヤー3グループとの関連付け</name>
+        <t indent="0" pn="section-3.2-1">最も単純なMCSアーキテクチャーは、マルチキャスト送信元から到着するAALSDUを受け取り、グループメンバーへのポイントツーマルチポイントVC上に送出するというものです。この設計では、異なるグループ宛てのトラフィックを区別する方法がないため、MCSは1つのレイヤー3グループにしかサービスを提供できません。そのため、MCSでサポートされる各レイヤー3グループは、独自の指定MCSを持つことになります。</t>
+        <t indent="0" pn="section-3.2-2">しかし、リソースを節約するためには、同じMCSを利用して複数のグループをサポートすることが望まれます。これは、MCSに最小限のレイヤー3固有の処理を追加することで実現できます。これで、MCSは受信したAALSDUの内部を調べて、それらがどのレイヤー3グループ宛てであるかを判断できます。このようなMCSの単一のインスタンスは、複数のレイヤー3グループについて自身のATMアドレスをMARSに登録し、グループごとに1つずつ、複数のポイントツーマルチポイントVCを管理できるでしょう。この能力は、グループごとに複数のMCSを持つ能力（<xref target="section-5" format="default" sectionFormat="of" derivedContent="Section 5"/>）と同様に、このMCSアーキテクチャーに含まれています。</t>
+      </section>
+    </section>
+    <section anchor="working-of-mcs" numbered="true" removeInRFC="false" toc="include" pn="section-4">
+      <name slugifiedName="name-working-of-mcs">MCSの動作</name>
+      <t indent="0" pn="section-4-1">MCSは、自身のATMアドレスを、ほかのクラスターメンバー（MARSかどうかを問わず）と共有してはなりません。しかし、各論理エンティティーが異なるATMアドレスを持つのであれば、同じ物理ATMインターフェイスを（ほかのMCSやMARSとでも）共有してもかまいません。このセクションでは、MCSの動作と、MCSとMARSおよびほかのクラスターメンバーとのやり取りを説明します。</t>
+      <section anchor="usage-of-marsmserv-and-mars-unserv" numbered="true" removeInRFC="false" toc="include" pn="section-4.1">
+        <name slugifiedName="name-usage-of-marsmserv-and-mars-unserv">MARSMSERVとMARS-UNSERVの使用法</name>
+        <section anchor="registration-and-deregistration-with-the-mars" numbered="true" removeInRFC="false" toc="include" pn="section-4.1.1">
+          <name slugifiedName="name-registration-and-deregistration-with-the-mars">MARSへの登録（および登録解除）</name>
+          <t indent="0" pn="section-4.1.1-1">MCSは、起動時に、帯域外の手段によってMARSのATMアドレスを知っていなければなりません。これを行う1つの可能なアプローチは、ネットワーク管理者が、MCSを起動するときにコマンドラインでMARSのアドレスを指定することです。起動時に、MCSはMARSとのポイントツーポイントの制御VC（MARSVC）を開かなければなりません。MCSからMARSへのすべてのトラフィックは、MARSVC上で運ばれなければなりません。MCSは、起動時にMARS-MSERVメッセージを使用してMARSに登録しなければなりません。登録するには、MCSはMARSVC上でMARSにMARSMSERVを送信しなければなりません。このMARS-MSERVを受信すると、MARSはMCSをServerControlVCに追加します。ServerControlVCは、すべてのMCSをリーフとしてMARSが維持するもので、すべてのMCSに一般的な制御メッセージを配布するために使用されます。MCSは、このVCを終端しなければならず、MARSからMARS-VC上で、MCSの登録のMARSMSERVのコピーが届くことを期待しなければなりません。</t>
+          <t indent="0" pn="section-4.1.1-2">MCSは、MARSUNSERVをMARSに送信することで登録を解除できます。MARSからこのMARSUNSERVのコピーが返ってくることを期待しなければなりません。その後、MCSはServerControlVCから切り離されます。</t>
+          <t indent="0" pn="section-4.1.1-3">MCSの登録のMARSMSERVとMARS-UNSERVには、プロトコル固有のグループアドレスは含まれません。これらのMARSMSERVとMARS-UNSERVでは、mar$flags.registerビットを設定しなければならず、mar$cmiフィールドを0に設定しなければならず、mar$flags.sequenceフィールドを0に設定しなければならず、送信元ATMアドレスを含めなければなりません。また、ヌルの送信元プロトコルアドレスを指定してもかまいません。ほかのすべてのフィールドは、<xref target="ref-ga96" format="default" sectionFormat="of" derivedContent="GA96"/>のセクション5.2.1で説明されているように設定します（そのセクションを読む際には、MCSをクラスターメンバーと見なすことができます）。MCSは、コピーが返ってくるまで、MARSVC上でMARSMSERV/MARS-UNSERVを再送し続けなければなりません（<xref target="section-4.1.3" format="default" sectionFormat="of" derivedContent="Section 4.1.3"/>）。</t>
+          <t indent="0" pn="section-4.1.1-4">MARSVCを開くことに失敗した場合、またはMARSVCでエラーが発生した場合は、<xref target="section-4.5.2" format="default" sectionFormat="of" derivedContent="Section 4.5.2"/>で概説する再接続手順に従います。</t>
+        </section>
+        <section anchor="registration-and-deregistration-of-layer-3-groups" numbered="true" removeInRFC="false" toc="include" pn="section-4.1.2">
+          <name slugifiedName="name-registration-and-deregistration-of-layer-3-groups">レイヤー3グループの登録（および登録解除）</name>
+          <t indent="0" pn="section-4.1.2-1">MCSは、特定のグループ（1つまたは複数）をサポートするためにMARSに登録できます。グループXからYを登録するには、&lt;X, Y&gt;という&lt;min, max&gt;の組を持つMARSMSERVをMARSに送信しなければなりません。MCSは、MARSからMARSMSERVのコピーが返ってくることを期待しなければなりません。コピーを受信しない場合は、<xref target="section-4.1.3" format="default" sectionFormat="of" derivedContent="Section 4.1.3"/>で概説する再送戦略に従います。</t>
+          <t indent="0" pn="section-4.1.2-2">MCSは、特定のレイヤー3グループのサポートを取りやめたい場合、同様にMARSUNSERVを使用しなければなりません。グループのMARSUNSERVのコピーを受信しなければならず、受信できない場合は、<xref target="section-4.1.3" format="default" sectionFormat="of" derivedContent="Section 4.1.3"/>の再送戦略に従います。</t>
+          <t indent="0" pn="section-4.1.2-3">グループのMARSMSERVとMARS-UNSERVでは、mar$flags.registerビットをリセットしなければならず、mar$flags.sequenceフィールドを0に設定しなければなりません。ほかのすべてのフィールドは、<xref target="ref-ga96" format="default" sectionFormat="of" derivedContent="GA96"/>のセクション5.2.1で説明されているように設定します（そのセクションを読む際には、MCSをクラスターメンバーと見なすことができます）。</t>
+        </section>
+        <section anchor="retransmission-of-marsmserv-and-mars-unserv" numbered="true" removeInRFC="false" toc="include" pn="section-4.1.3">
+          <name slugifiedName="name-retransmission-of-marsmserv-and-mars-unserv">MARSMSERVとMARS-UNSERVの再送</name>
+          <t indent="0" pn="section-4.1.3-1">一時的な問題によって、制御メッセージが失われることがあります。MCSは、MARSからコピーが返ってこない場合、MARSMSERV/MARS-UNSERVを一定の間隔で再送する必要があります。この間隔は5秒より短くすべきではなく、デフォルト値として10秒が推奨されます。最大5回の再送が許可され、その後、失敗がログに記録されます。これはMARSの障害と見なさなければならず、その結果として、<xref target="section-4.5.2" format="default" sectionFormat="of" derivedContent="Section 4.5.2"/>で説明するMARSへの再接続メカニズムを実行すべきです。</t>
+          <t indent="0" pn="section-4.1.3-2">「コピー」は、次のフィールドが以前に送信したMARSMSERV/MARS-UNSERVと一致する受信メッセージとして定義されます。</t>
+          <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-4.1.3-3">
+            <li pn="section-4.1.3-3.1">mar$op</li>
+            <li pn="section-4.1.3-3.2">mar$flags.register</li>
+            <li pn="section-4.1.3-3.3">mar$pnum</li>
+            <li pn="section-4.1.3-3.4">送信元ATMアドレス</li>
+            <li pn="section-4.1.3-3.5">最初の&lt;min, max&gt;の組</li>
+          </ul>
+          <t indent="0" pn="section-4.1.3-4">さらに、有効なコピーは、次のフィールド値を持たなければなりません。</t>
+          <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-4.1.3-5">
+            <li pn="section-4.1.3-5.1">mar$flags.punched = 0</li>
+            <li pn="section-4.1.3-5.2">mar$flags.copy = 1</li>
+          </ul>
+          <t indent="0" pn="section-4.1.3-6">上記のいずれかが真でない場合、MARSMSERV/MARS-UNSERVタイマーをリセットせずに、メッセージを破棄しなければなりません。未処理のMARSMSERVまたはMARS-UNSERVは、同時に1つだけでなければなりません。</t>
+        </section>
+        <section anchor="processing-of-marsmserv-and-mars-unserv" numbered="true" removeInRFC="false" toc="include" pn="section-4.1.4">
+          <name slugifiedName="name-processing-of-marsmserv-and-mars-unserv">MARSMSERVとMARS-UNSERVの処理</name>
+          <t indent="0" pn="section-4.1.4-1">MARSは、グループのMARSMSERVとMARS-UNSERVのコピーをServerControlVC上で送信します。そのため、それらは発信元以外のMCSによっても受信されます。このセクションでは、ほかのMCSによるこれらのメッセージの処理について議論します。</t>
+          <t indent="0" pn="section-4.1.4-2">MCSがサポートしていないレイヤー3グループを参照するMARSMSERVが確認された場合、それをサーバーシーケンス番号（<xref target="section-4.5.1" format="default" sectionFormat="of" derivedContent="Section 4.5.1"/>）の追跡に使用し、その後、黙って破棄しなければなりません。</t>
+          <t indent="0" pn="section-4.1.4-3">MCSがサポートしているレイヤー3グループを参照するMARSMSERVが確認された場合、MCSは、同じグループをサポートする別のMCSの存在を知ります。この（グループごとに複数のMCSが存在する）可能性は、このバージョンのMCSアプローチに組み込まれており、<xref target="section-5" format="default" sectionFormat="of" derivedContent="Section 5"/>で議論します。</t>
+        </section>
+      </section>
+      <section anchor="usage-of-marsrequest-and-mars-multi" numbered="true" removeInRFC="false" toc="include" pn="section-4.2">
+        <name slugifiedName="name-usage-of-marsrequest-and-mars-multi">MARSREQUESTとMARS-MULTIの使用法</name>
+        <t indent="0" pn="section-4.2-1"><xref target="section-5.1" format="default" sectionFormat="of" derivedContent="Section 5.1"/>で説明するように、MCSは、起動時に自身がアクティブなMCSか非アクティブなMCSかを知ります。MARSへの登録に成功した後、特定のグループについて非アクティブとして指定されたMCSは、そのグループをサポートするためにMARSに登録してはなりません。その代わりに、<xref target="section-5.4" format="default" sectionFormat="of" derivedContent="Section 5.4"/>のとおりに進みます。グループのアクティブなMCSも、いくつかの特別な処理を行わなければならず、それについてはそのセクションで説明します。<xref target="section-4" format="default" sectionFormat="of" derivedContent="Section 4"/>の残りの部分では、単一のアクティブなMCSの動作を説明し、<xref target="section-5" format="default" sectionFormat="of" derivedContent="Section 5"/>では、複数のMCSをサポートするためのアクティブなMCSの動作を説明します。</t>
+        <t indent="0" pn="section-4.2-2">アクティブなMCSは、レイヤー3グループをサポートするために登録した後、MARSREQUESTとMARS-MULTIを使用して、グループのメンバーシップに関する情報をMARSから取得します。これらのメッセージは、再検証フェーズ（<xref target="section-4.5" format="default" sectionFormat="of" derivedContent="Section 4.5"/>）の間、および受信したレイヤー3パケットに対する発信VCが存在しない場合（<xref target="section-4.3" format="default" sectionFormat="of" derivedContent="Section 4.3"/>）にも使用されます。</t>
+        <t indent="0" pn="section-4.2-3">特定のレイヤー3グループをサポートするために登録すると、MCSはMARSREQUESTをMARSに送信しなければなりません。グループのメンバーシップを取得するメカニズムと、MARSREQUESTおよびMARS-MULTIの形式は、それぞれ<xref target="ref-ga96" format="default" sectionFormat="of" derivedContent="GA96"/>のセクション5.1.1と5.1.2で説明されています。MCSは、MARSREQUESTの送信（および再送）と、返された（1つまたは複数の）MARSMULTIの処理に、このメカニズムを使用しなければなりません。MARS-MULTIは正しく受信されなければならず、MCSは、それを使用してグループのメンバーシップに関する自身の知識を初期化しなければなりません。</t>
+        <t indent="0" pn="section-4.2-4">MARSMULTIの受信に成功すると、グループメンバーが存在する場合、MCSは、<xref target="ref-ga96" format="default" sectionFormat="of" derivedContent="GA96"/>のセクション5.1.3で説明されているメカニズムを使用して、発信ポイントツーマルチポイントVCを開こうと試みなければなりません。ただし、MCSは、少なくとも1つのグループメンバーをリーフとしてこのVCを開くことに成功し、すべてのグループメンバーの追加を少なくとも1回試みた後に、このVC上でデータの送信を開始しなければなりません。</t>
+      </section>
+      <section anchor="usage-of-outgoing-point-to-multipoint-vc" numbered="true" removeInRFC="false" toc="include" pn="section-4.3">
+        <name slugifiedName="name-usage-of-outgoing-point-to-multipoint-vc">発信ポイントツーマルチポイントVCの使用法</name>
+        <t indent="0" pn="section-4.3-1">MCSでサポートされるレイヤー3グループの送信元であるクラスターメンバーは、（カプセル化された）レイヤー3パケットを指定MCSに送信します。MCSは、クラスターメンバーからそれらを受信すると、そのレイヤー3グループの特定のポイントツーマルチポイントVC上に送出しなければなりません。このVCは、前のセクションで説明したように設定されます。しかし、現在グループメンバーが存在せず、そのためVCが設定されていない可能性もあります。そのため、MCSには、受信したレイヤー3パケットを転送する発信VCがない場合があります。その場合、MCSは、前のセクションで説明したMARSREQUESTとMARS-MULTIのシーケンスを開始しなければなりません。この新しいMARSMULTIには、MCSがそのMARSSJOINを受信していなかった可能性のある（そしてServerControlVC上にトラフィックがないために、その損失が検出されなかった）新しいメンバーが含まれることがあります。</t>
+        <t indent="0" pn="section-4.3-2">MCSは、グループメンバーがいないことを知った場合（MARSからMARSNAKを受信した場合）、そのグループに対する新しいMARSREQUESTの送出を、5秒以上10秒以下の期間、遅らせなければなりません。</t>
+        <t indent="0" pn="section-4.3-3">そのグループの発信ポイントツーマルチポイントVCが存在しない間にクラスターメンバーから受信したレイヤー3パケットは、これまでの段落のガイドラインに従った後、黙って破棄しなければなりません。これにより、VCが設定されるまで、一部のレイヤー3パケットが失われる可能性があります。</t>
+        <t indent="0" pn="section-4.3-4">各発信ポイントツーマルチポイントVCには、再検証フラグが関連付けられています。このフラグは、そのVC上でレイヤー3パケットを送出するたびに確認しなければなりません。設定されていない場合は、何の動作も行いません。設定されている場合は、パケットを送出し、このグループの再検証手順（<xref target="section-4.5.3" format="default" sectionFormat="of" derivedContent="Section 4.5.3"/>）を開始しなければならず、フラグをリセットしなければなりません。</t>
+        <t indent="0" pn="section-4.3-5">ポイントツーマルチポイントVCでエラーが発生した場合、MCSは、<xref target="section-4.5.3" format="default" sectionFormat="of" derivedContent="Section 4.5.3"/>で説明するように、そのVCの再検証手順を開始しなければなりません。特定のレイヤー3グループのポイントツーマルチポイントVCが設定されると、MCSは、そのVCを開いたまま保持し、そのグループアドレス宛てに送信される後続のすべてのレイヤー3パケットの発信パスとしてマークしなければなりません。ポイントツーマルチポイントVCに、アクティビティータイマーを関連付けてはなりません。VCは、MCSがそのレイヤー3グループのサポートを明示的に停止するか、VC上にリーフが1つもなくなってシャットダウンされる場合を除き、常に稼働したままになります。トラフィックが存在しなくてもVCを稼働したままにするのは、MCSでサポートされるグループが被る遅延を減らすためです。トラフィックがないときにVCをシャットダウンするとすれば、（そのレイヤー3グループの新しいトラフィックが現れたときに必要となる）VCの再確立手順によって、初期遅延がさらに増加することになります。VCメッシュアプローチでは1つ（送信元からグループ）のVCだけを設定する必要があるのに対し、MCSの場合は2つのVC（1つは送信元からMCS、2つ目はMCSからグループ）を設定する必要があるため、初期遅延は、いずれにせよVCメッシュアプローチよりも高くなる可能性があります。トラフィックがない場合でもMCSからのVCを開いたままにするというこのアプローチは、実験的なものです。どちらにするかの決定は、VCを開いたままにすることの影響について（実装またはシミュレーションを通じて）経験を積んだ後にのみ行えます。</t>
+        <t indent="0" pn="section-4.3-6">MCSが複数のレイヤー3グループをサポートする場合、自身がアクティブなMCSとなっているグループごとに、前の4つのサブセクションで概説した手順に従わなければなりません。到着する各データAALSDUは、適切な発信ポイントツーマルチポイントVCに転送する前に、受信者グループを判断するために検査しなければなりません。</t>
+        <section anchor="group-member-dropping-off-a-point-to-multipoint-vc" numbered="true" removeInRFC="false" toc="include" pn="section-4.3.1">
+          <name slugifiedName="name-group-member-dropping-off-a-point-to-multipoint-vc">ポイントツーマルチポイントVCからのグループメンバーの離脱</name>
+          <t indent="0" pn="section-4.3.1-1">ポイントツーマルチポイントVCの存続中に、リーフノードがATMレベルで参加を終了したことを示すERRL-DROPを受信することがあります。ERRL-DROPに関連付けられたATMエンドポイントは、そのVCに関連付けられ、ローカルに保持されている集合から削除しなければなりません。VCの再検証フラグは、1秒から10秒のランダムな間隔の後に設定しなければなりません。</t>
+          <t indent="0" pn="section-4.3.1-2">VCに対してERRL-RELEASEを受信した場合、集合全体がクリアされ、そのVCは完全にシャットダウンされたと見なされます。このレイヤー3グループの新しいVCは、（<xref target="section-4.3" format="default" sectionFormat="of" derivedContent="Section 4.3"/>で説明したように）そのグループの新しいトラフィックを受信した場合にのみ確立されます。</t>
+        </section>
+      </section>
+      <section anchor="processing-of-marssjoin-and-mars-sleave" numbered="true" removeInRFC="false" toc="include" pn="section-4.4">
+        <name slugifiedName="name-processing-of-marssjoin-and-mars-sleave">MARSSJOINとMARS-SLEAVEの処理</name>
+        <t indent="0" pn="section-4.4-1">MARSは、クラスターメンバーからMARSJOIN/MARS-LEAVEを受信すると、ServerControlVC上で同等のMARSSJOIN/MARS-SLEAVEを送信します。MCSは、これらのメッセージを通じてグループのメンバーシップの更新を追跡します。これらのメッセージの形式は、<xref target="ref-ga96" format="default" sectionFormat="of" derivedContent="GA96"/>のセクション5.2.1で説明されているMARSJOINおよびMARS-LEAVEと同一です。ここでは、これらのメッセージが、（1つまたは複数の）グループに参加または離脱するノードのATMアドレス、参加または離脱の対象の（1つまたは複数の）グループ、MARSからのサーバーシーケンス番号を運ぶことに注意すれば十分です。</t>
+        <t indent="0" pn="section-4.4-2">MCSがサポートしているレイヤー3グループ（1つまたは複数）を参照する（または包含する）MARSSJOINが確認された場合、次の動作を行わなければなりません。MARSSJOINから新しいメンバーのATMアドレスを抽出します。参照されたグループのうち、発信ポイントツーマルチポイントVCがあるそれぞれについて、新しいメンバーに対するL-MULTIADDを発行します。参照されたグループのうち、発信VCがないそれぞれについて、新しいメンバーに対するLMULTI-RQを発行します。</t>
+        <t indent="0" pn="section-4.4-3">MCSがサポートしているレイヤー3グループ（1つまたは複数）を参照する（または包含する）MARSSLEAVEが確認された場合、次の動作を行わなければなりません。離脱するメンバーのATMアドレスを抽出します。参照されたグループのうち、発信ポイントツーマルチポイントVCがあるそれぞれについて、そのメンバーに対するLMULTI-DROPを発行します。</t>
+        <t indent="0" pn="section-4.4-4">上記のリクエスト（LMULTI-RQ、LMULTIADD、またはLMULTI-DROP）が失敗する可能性があります。UNI 3.0/3.1の失敗の原因は、ローカルのシグナリングエンティティーからAALユーザーへのERRL-RQFAILEDシグナルで返さなければなりません。失敗の原因が、49（Quality of Service unavailable）、51（user cell rate not available - UNI 3.0）、37（user cell rate not available - UNI 3.1）、41（Temporary failure）のいずれでもない場合、そのエンドポイントのATMアドレスは、MCSがローカルに保持しているグループのビューから削除されます。それ以外の場合は、成功するか、マルチポイントVCが解放されるか、そのグループメンバーに対するMARSSLEAVEを受信するまで、遅延を増やしながら（初期値は5秒から10秒の間で、試行のたびに遅延の値を2倍にして）リクエストを再試行しなければなりません。VCが開いている場合、これらの試行の間も、VC上のトラフィックは継続しなければなりません。</t>
+        <t indent="0" pn="section-4.4-5">複数のMCSが同じレイヤー3グループのメンバーを分担している場合、MARSSJOINとMARS-SLEAVEは異なる方法で処理されます（<xref target="section-5.4" format="default" sectionFormat="of" derivedContent="Section 5.4"/>）。サポートしているグループを参照しない（または包含しない）MARSSJOINとMARSSLEAVEは、サーバーシーケンス番号（<xref target="section-4.5.1" format="default" sectionFormat="of" derivedContent="Section 4.5.1"/>）の追跡に使用しなければなりませんが、それ以外では無視されます。</t>
+      </section>
+      <section anchor="revalidation-procedures" numbered="true" removeInRFC="false" toc="include" pn="section-4.5">
+        <name slugifiedName="name-revalidation-procedures">再検証手順</name>
+        <t indent="0" pn="section-4.5-1">MCSは、特定の障害またはエラーが発生した場合、再検証手順を開始しなければなりません。</t>
+        <section anchor="server-sequence-number" numbered="true" removeInRFC="false" toc="include" pn="section-4.5.1">
+          <name slugifiedName="name-server-sequence-number">サーバーシーケンス番号</name>
+          <t indent="0" pn="section-4.5.1-1">MCSは、MARSからServerControlVC上で受信するメッセージ内のサーバーシーケンス番号（Server Sequence Number、SSN）を追跡する必要があります。これは、MARSがMCSに送信する（MARSNAKを除く）すべてのメッセージのmar$msnで運ばれます。SSNの飛びは、MARSが以前に送信した（1つまたは複数の）メッセージをMCSが見逃したことを意味します。この場合、MCSは、1秒から10秒の間のランダムな遅延の後に、すべての発信ポイントツーマルチポイントVCに再検証フラグを設定します。これは、より広範な障害の場合に、すべてのMCSが同時にMARSに殺到することを避けるためです。</t>
+          <t indent="0" pn="section-4.5.1-2">この規則の唯一の例外は、新しいグループのVCの確立中にシーケンス番号が検出された場合です（すなわち、MARSMULTIは正しく受信したものの、そのmar$msnが、ClusterControlVC上の以前のMARSトラフィックの一部を見逃していたことを示していた場合）。この場合、確立中のVCを除く、開いているすべてのVCの再検証フラグを、SSNの飛びが検出された時点から1秒から10秒の間のランダムな間隔で設定しなければなりません。（この場合、確立中のVCは、すでに検証済みと見なされます。）</t>
+          <t indent="0" pn="section-4.5.1-3">各MCSは、SSNを追跡するために、独自の32ビットのMCSシーケンス番号（MCS Sequence Number、MSN）を保持します。mar$msnフィールドを運ぶメッセージを受信するたびに、次の処理が実行されます。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-4.5.1-4"><![CDATA[
+     Seq.diff = mar$msn - MSN
+
+     mar$msn -> MSN
+
+     (.... process MARS message ....)
+
+     if ((Seq.diff != 1) && (Seq.diff != 0))
+           then (.... revalidate group membership information ....)
+]]></artwork>
+          <t indent="0" pn="section-4.5.1-5">個々のMARSMULTIのmar$msnの値は、MARSMULTIのすべてのパート（2つ以上ある場合）が到着するまで、MSNの更新には使用されません。（一連のMARSMULTIの受信中にmar$msnが変わった場合、<xref target="ref-ga96" format="default" sectionFormat="of" derivedContent="GA96"/>のセクション5.1.1で説明されているように、そのMARS-MULTIは破棄されます。）</t>
+          <t indent="0" pn="section-4.5.1-6">MCSは、起動時に自身のMSNを0に設定します。MCSは、登録のMARSMSERVのコピーをMARSから受信したときに、SSNの現在の値を取得します。</t>
+        </section>
+        <section anchor="reconnecting-to-the-mars" numbered="true" removeInRFC="false" toc="include" pn="section-4.5.2">
+          <name slugifiedName="name-reconnecting-to-the-mars">MARSへの再接続</name>
+          <t indent="0" pn="section-4.5.2-1">MCSには、起動時に、少なくとも1つのMARSのATMアドレスが設定されているものと想定します。MCSは、ATMアドレスのテーブルを維持することを選択してもかまいません。各アドレスは、前のMARSに障害が発生した場合に連絡を取る代替のMARSを表します。このテーブルは、優先度の高い順に並べられているものと想定します。</t>
+          <t indent="0" pn="section-4.5.2-2">MCSは、次の場合に、MARSとの通信に問題があると判断します。</t>
+          <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-4.5.2-3">
+            <li pn="section-4.5.2-3.1">MARSとのポイントツーポイントVCの確立に失敗した場合。</li>
+            <li pn="section-4.5.2-3.2">MARSREQUESTに対するレスポンスがない場合（MARSMULTIもMARS-NAKも返されない場合）。</li>
+            <li pn="section-4.5.2-3.3">ServerControlVCに障害が発生した場合。</li>
+            <li pn="section-4.5.2-3.4">MARSMSERVまたはMARSUNSERVの結果として、それぞれのコピーを受信しない場合。</li>
+          </ul>
+          <t indent="0" pn="section-4.5.2-4">（再接続は<xref target="ref-ga96" format="default" sectionFormat="of" derivedContent="GA96"/>のセクション5.4のとおりで、必要に応じてMCS固有の動作を使用します）。</t>
+        </section>
+        <section anchor="revalidating-a-point-to-multipoint-vc" numbered="true" removeInRFC="false" toc="include" pn="section-4.5.3">
+          <name slugifiedName="name-revalidating-a-point-to-multipoint-vc">ポイントツーマルチポイントVCの再検証</name>
+          <t indent="0" pn="section-4.5.3-1">ポイントツーマルチポイントVCに関連付けられた再検証フラグは、そのVC上でレイヤー3パケットを送出しようとするときに確認されます。再検証フラグが設定されているポイントツーマルチポイントVC上でレイヤー3パケットを送出しているとき、そのVCの再検証手順を開始しなければなりません。したがって、より活発なグループは、あまり活発でないグループよりも早く再検証されます。再検証プロセスの結果として、再検証中のVC上の通常のトラフィックを中断させてはなりません。</t>
+          <t indent="0" pn="section-4.5.3-2">再検証手順は次のとおりです。MCSは、再検証中のVCについてMARSREQUESTを再発行します。返されたメンバーの集合を、ローカルに保持している集合と比較します。新しいメンバーに対してはLMULTI-ADDを発行しなければならず、存在しなくなったメンバーに対してはLMULTI-DROPを発行しなければなりません。VCの再検証フラグはリセットしなければなりません。</t>
+        </section>
+      </section>
+    </section>
+    <section anchor="multiple-mcss-for-a-layer-3-group" numbered="true" removeInRFC="false" toc="include" pn="section-5">
+      <name slugifiedName="name-multiple-mcss-for-a-layer-3-group">1つのレイヤー3グループに対する複数のMCS</name>
+      <t indent="0" pn="section-5-1">1つのレイヤー3グループに対して単一のMCSを持つと、そのMCSが単一障害点となり、また、アクティブな送信者の数が多いグループではボトルネックになる可能性があります。したがって、グループごとに複数のMCSを持つことで、あるレベルのフォールトトレランスを導入することが望まれます。プロトコルの複雑さを減らすため、この文書では負荷分担のサポートは導入しません。</t>
+      <section anchor="outline" numbered="true" removeInRFC="false" toc="include" pn="section-5.1">
+        <name slugifiedName="name-outline">概要</name>
+        <t indent="0" pn="section-5.1-1">この文書で説明するプロトコルは、同じグループに複数のMCSを使用することで、フォールトトレランスを提供します。これは、グループをサポートしていたMCSに障害が発生したときに、待機中のMCSに引き継がせることで実現します。現在グループをサポートしているMCSをアクティブなMCSと呼び、1つ以上の待機中のMCSを非アクティブなMCSと呼びます。MCSでサポートされるグループについて、任意の時点で存在するアクティブなMCSは1つだけです。このプロトコルは、<xref target="ref-la96" format="default" sectionFormat="of" derivedContent="LA96"/>で説明されているHELLOメッセージを利用します。</t>
+        <t indent="0" pn="section-5.1-2">プロトコルの複雑さを減らすために、次の運用上のガイドラインに従う必要があります。これらのガイドラインは、帯域外の手段によって守らせる必要があります。その手段は、この文書では規定せず、実装依存とすることができます。</t>
+        <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-5.1-3">
+          <li pn="section-5.1-3.1">特定のIPマルチキャストグループをサポートする（1つ以上の）MCSの集合（「mcslist」）は、あらかじめ決定され、固定されています。この集合は、起動時に集合内の各MCSに知られていなければならず、集合内のMCSの順序は、集合内のすべてのMCSで同じです。これを実装する方法の1つは、MCSのATMアドレスの集合をファイルに保持し、その同一のコピーを集合内の各MCSに保持することです。</li>
+          <li pn="section-5.1-3.2">「mcslist」内のすべてのMCSは、一緒に起動しなければならず、「mcslist」内の最初のMCSを最後に起動します。</li>
+          <li pn="section-5.1-3.3">障害が発生したMCSを再び起動することはできません。</li>
+        </ul>
+      </section>
+      <section anchor="discussion-of-multiple-mcss-in-operation" numbered="true" removeInRFC="false" toc="include" pn="section-5.2">
+        <name slugifiedName="name-discussion-of-multiple-mcss-in-operation">複数のMCSの動作に関する議論</name>
+        <t indent="0" pn="section-5.2-1">MCSは、起動時に「mcslist」における自身の位置を判断します。MCSが「mcslist」の最初のものでない場合、そのグループをサポートするためのMARSへの登録は行いません。MCSが集合の最初のものである場合は、そのグループをサポートするために登録します。</t>
+        <t indent="0" pn="section-5.2-2">したがって、最初のMCSがアクティブなMCSとなり、<xref target="section-4" format="default" sectionFormat="of" derivedContent="Section 4"/>で説明したようにグループをサポートします。アクティブなMCSは、集合内の残りのMCS（非アクティブなMCS）へのポイントツーマルチポイントVC（HelloVC）も開きます。アクティブなMCSは、固定の間隔（HelloInterval秒）で、このVC上でHELLOメッセージの送信を開始します。非アクティブなMCSは、最後に受信したHELLOメッセージを追跡するためのタイマーを維持します。非アクティブなMCSは、HelloInterval*DeadFactor秒以内にメッセージを受信しない場合（HelloIntervalとDeadFactorの値は、すべてのMCSで同じです）、またはHelloVCが閉じられた場合、アクティブなMCSに障害が発生したと仮定し、新しいアクティブなMCSを選出しようと試みます。選出プロセスは<xref target="section-5.5" format="default" sectionFormat="of" derivedContent="Section 5.5"/>で説明します。</t>
+        <t indent="0" pn="section-5.2-3">MCSは、新しいアクティブなMCSとして選出されると、そのグループをサポートするためにMARSに登録します。また、残りの非アクティブなMCSへのHELLOメッセージの送信も開始します。</t>
+      </section>
+      <section anchor="inter-mcs-control-messages" numbered="true" removeInRFC="false" toc="include" pn="section-5.3">
+        <name slugifiedName="name-inter-mcs-control-messages">MCS間の制御メッセージ</name>
+        <t indent="0" pn="section-5.3-1">このプロトコルは、ハートビートメカニズムで、また選出プロセスの間にも、HELLOメッセージを使用します。HELLOメッセージの形式は、<xref target="ref-la96" format="default" sectionFormat="of" derivedContent="LA96"/>で説明されているものに基づいています。Helloメッセージタイプコードは5です。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-5.3-2"><![CDATA[
+    0                   1                   2                   3
+    0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1
+   +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+   | Sender Len    |    Recvr Len  | State | Type  |    unused     |
+   +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+   |         HelloInterval         |          DeadFactor           |
+   +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+   |                        IP Multicast address                   |
+   +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+   |                    Sender ATM address (variable length)       |
+   +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+   |                  Receiver ATM address (variable length)       |
+   +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+]]></artwork>
+        <dl newline="true" spacing="normal" indent="3" pn="section-5.3-3">
+          <dt pn="section-5.3-3.1">Sender Len</dt>
+          <dd pn="section-5.3-3.2">このフィールドは、Sender ATM addressの長さをオクテット単位で保持します。</dd>
+          <dt pn="section-5.3-3.3">Recvr Len</dt>
+          <dd pn="section-5.3-3.4">このフィールドは、Receiver ATM addressの長さをオクテット単位で保持します。</dd>
+          <dt pn="section-5.3-3.5">State</dt>
+          <dd pn="section-5.3-3.6">現在は、No-Op（0x00）とElected（0x01）の2つの状態があります。これは、候補のMCSが、自身の選出に成功したかどうかを示すために使用します。</dd>
+          <dt pn="section-5.3-3.7">Type</dt>
+          <dd pn="section-5.3-3.8">これは、メッセージタイプのコードです。</dd>
+          <dt pn="section-5.3-3.9">HelloInterval</dt>
+          <dd pn="section-5.3-3.10">helloの間隔は、アクティブなMCSによる連続するHelloメッセージの送信の間の時間を広告します。Helloメッセージの間の時間がHelloIntervalを超えた場合、非アクティブなMCSは、そのHelloを遅れていると見なします。</dd>
+          <dt pn="section-5.3-3.11">DeadFactor</dt>
+          <dd pn="section-5.3-3.12">これは、HelloIntervalに対する乗数です。非アクティブなMCSは、HelloIntervalを広告したアクティブなMCSから、HelloInterval*DeadFactorの間隔内にHelloメッセージを受信しない場合、アクティブなMCSに障害が発生したと見なさなければなりません。</dd>
+          <dt pn="section-5.3-3.13">IP Multicast address</dt>
+          <dd pn="section-5.3-3.14">このフィールドは、HELLOメッセージを関連付けるグループを示すために使用します。MCSが2つ以上のグループをサポートできる場合に有用です。</dd>
+          <dt pn="section-5.3-3.15">Sender ATM address</dt>
+          <dd pn="section-5.3-3.16">これは、Helloを送信しているサーバーのプロトコルアドレスです。</dd>
+          <dt pn="section-5.3-3.17">Receiver ATM address</dt>
+          <dd pn="section-5.3-3.18">これは、Helloに応答することになるサーバーのプロトコルアドレスです。送信者がこのアドレスを知らない場合、送信者はこれを0に設定します。（これは、アクティブなMCSから非アクティブなMCSに送信されるHELLOメッセージで発生します。それらはマルチキャストされるもので、1つの特定の受信者に送信されるものではないからです）。</dd>
+        </dl>
+      </section>
+      <section anchor="the-multiple-mcs-protocol" numbered="true" removeInRFC="false" toc="include" pn="section-5.4">
+        <name slugifiedName="name-the-multiple-mcs-protocol">複数MCSプロトコル</name>
+        <t indent="0" pn="section-5.4-1"><xref target="section-5.1" format="default" sectionFormat="of" derivedContent="Section 5.1"/>で示したように、同じIPマルチキャストグループをサポートするすべてのMCSは、一緒に起動しなければなりません。MCSの集合（「mcslist」）は、起動時に集合内の各MCSに指定しなければなりません。グループをサポートするためにMARSに登録した後、集合内の最初のMCSは、「mcslist」内の残りのMCSをリーフとするポイントツーマルチポイントVC（HelloVC）を開かなければならず、これによってアクティブなMCSの役割を担います。アクティブなMCSは、このVC上でHelloInterval秒の間隔でHELLOメッセージを送信しなければなりません。アクティブなMCSが送信するHelloメッセージは、Receiver Lenを0に設定し、Stateフィールドを「Elected」に設定し、ほかのフィールドを適切に設定しなければなりません。このHELLOメッセージには、Receiver ATM addressフィールドは存在しません。HelloIntervalとDeadFactorの初期値は、起動時にすべてのMCSで同じでなければなりません。アクティブなMCSは、送出するHELLOメッセージに新しい値を導入することで、これらの値を変更することを選択できます。アクティブなMCSは、<xref target="section-4" format="default" sectionFormat="of" derivedContent="Section 4"/>で説明したようにグループをサポートしなければなりません。</t>
+        <t indent="0" pn="section-5.4-2">「mcslist」内のほかのMCSは、「mcslist」から最初のMCSの識別情報を判断します。それらは、グループをサポートするためにMARSに登録してはならず、非アクティブなMCSになります。起動時に、非アクティブなMCSは、アクティブなMCSからのHELLOメッセージを期待します。非アクティブなMCSは、HelloVCを終端しなければなりません。タイマーを維持しなければならず、非アクティブなMCSは、HelloInterval*DeadFactor秒の期間内にアクティブなMCSからHELLOメッセージを受信しない場合、アクティブなMCSが停止したと仮定し、<xref target="section-5.5" format="default" sectionFormat="of" derivedContent="Section 5.5"/>で説明する選出プロセスを開始します。この期間内にHELLOメッセージを受信した場合、非アクティブなMCSは、タイマーを再起動する以外に、それ以上の動作を開始しません。非アクティブなMCSは、自身のHelloIntervalとDeadFactorの値を、アクティブなMCSがHELLOメッセージで指定した値に設定しなければなりません。</t>
+        <t indent="0" pn="section-5.4-3">MCSが複数のグループをサポートする場合、そのMCSは、自身が最初のMCSであるグループをサポートするために登録しなければならず、ほかのグループについては登録してはなりません。互いに素な複数のグループの集合を登録するために、複数の&lt;min, max&gt;の組を持つMARSMSERVを使用してもかまいません。2つ以上のグループに対して単一の「mcslist」を使用することのサポートを提供しなければなりません。これは、あるMCSが複数のグループをサポートすることを意図され、ほかのMCSがバックアップとして機能する場合に対処することを意図しています。これにより、MCSの同じ集合によってサポートされるグループごとに異なる「mcslist」を使用する必要がなくなります。</t>
+        <t indent="0" pn="section-5.4-4">アクティブなMCSに障害が発生すると、<xref target="section-5.5" format="default" sectionFormat="of" derivedContent="Section 5.5"/>で説明するように、新しいMCSがその役割を担います。この場合、残りの非アクティブなMCSは、前の段落で説明したように、この新しいアクティブなMCSからのHELLOメッセージを期待することになります。</t>
+      </section>
+      <section anchor="failure-handling" numbered="true" removeInRFC="false" toc="include" pn="section-5.5">
+        <name slugifiedName="name-failure-handling">障害処理</name>
+        <section anchor="failure-of-active-mcs" numbered="true" removeInRFC="false" toc="include" pn="section-5.5.1">
+          <name slugifiedName="name-failure-of-active-mcs">アクティブなMCSの障害</name>
+          <t indent="0" pn="section-5.5.1-1">アクティブなMCSの障害は、HelloInterval*DeadFactor秒の間隔内にHELLOメッセージを受信しない場合、またはHelloVCが閉じられた場合に、非アクティブなMCSによって検出されます。この場合、「mcslist」内の次のMCSが候補のMCSになります。候補のMCSは、残りの非アクティブなMCSへのポイントツーマルチポイントVC（HelloVC）を開き、Stateフィールドを「No-Op」に設定したHELLOメッセージをその上で送信しなければなりません。メッセージの残りの部分は、前に説明したような形式にします。</t>
+          <t indent="0" pn="section-5.5.1-2">候補のMCSからHELLOメッセージを受信すると、非アクティブなMCSは、その候補へのポイントツーポイントVCを開かなければなりません。非アクティブなMCSは、SenderフィールドとReceiverフィールドを適切に（0以外に）設定し、StateフィールドをNo-Opとして、HELLOメッセージを候補に送り返さなければなりません。非アクティブなMCSが候補でないMCSからHELLOメッセージを受信した場合、そのメッセージは無視されます。HelloInterval秒以内に、Stateフィールドが「Elected」に設定されたHELLOメッセージを候補から受信しない場合、非アクティブなMCSはHELLOを再送しなければなりません。HelloInterval*DeadFactor秒の間隔内に、Stateフィールドが「Elected」に設定されたHELLOメッセージを非アクティブなMCSが受信しない場合、「mcslist」内の次のMCSが候補のMCSと見なされます。選出フェーズで使用されるHelloIntervalとDeadFactorの値は、デフォルトの値であることに注意してください。</t>
+          <t indent="0" pn="section-5.5.1-3">候補のMCSは、非アクティブなMCSからHELLOメッセージを受信するために、HelloInterval*DeadFactor秒の期間、待たなければなりません。この期間中、候補のMCSは、Stateフィールドを「No-Op」に設定したHELLOメッセージを、HelloInterval秒の間隔で送信しなければなりません。この期間中に、残りの非アクティブなMCSの少なくとも半数からメッセージを受信した場合、候補のMCSは、自身が選出されたと見なし、アクティブなMCSの役割を担います。その後、グループをサポートするためにMARSに登録し、すでに存在するHelloVC上で、Stateフィールドを「Elected」に設定したHELLOメッセージを、HelloInterval秒の間隔で送信し始めます。その後、アクティブなMCSは、必要に応じてHelloIntervalとDeadFactorの値を変更し、それをHELLOメッセージで非アクティブなMCSに伝えることができます。</t>
+        </section>
+        <section anchor="failure-of-inactive-mcs" numbered="true" removeInRFC="false" toc="include" pn="section-5.5.2">
+          <name slugifiedName="name-failure-of-inactive-mcs">非アクティブなMCSの障害</name>
+          <t indent="0" pn="section-5.5.2-1">非アクティブなMCSがHelloVCから離脱した場合、アクティブなMCSは、そのMCSをVCに再び追加することを、HelloInterval*DeadFactor秒の間隔を空けて3回試みなければなりません。3回目の試行も失敗した場合、その非アクティブなMCSは停止したと見なされます。</t>
+          <t indent="0" pn="section-5.5.2-2">MCSは、アクティブか非アクティブかを問わず、いったん障害が発生したら起動してはなりません。障害が発生したMCSは、すべてのMCSをシャットダウンした後、手動の介入によって、それらをすべて一緒に再起動することでのみ起動できます。</t>
+        </section>
+      </section>
+      <section anchor="compatibility-with-future-mars-and-mcs-versions" numbered="true" removeInRFC="false" toc="include" pn="section-5.6">
+        <name slugifiedName="name-compatibility-with-future-mars-and-mcs-versions">将来のバージョンのMARSおよびMCSとの互換性</name>
+        <t indent="0" pn="section-5.6-1">将来のバージョンのMCSは、負荷分担とフォールトトレランスのために拡張されたMARSを使用することが予想されます（<xref target="ref-ta96" format="default" sectionFormat="of" derivedContent="TA96"/>）。この文書で説明するMCSアーキテクチャーは、拡張されたMARSおよび将来のバージョンのMCSと互換性があります。これは、グループについてMARSと通信するのがアクティブなMCSだけであるためです。したがって、拡張されたMARSは、アクティブなMCSに対してのみ、それがサポートすることになるグループの部分集合を通知します。このように、この文書に準拠するMCSは、拡張されたMARSだけでなく、<xref target="ref-ga96" format="default" sectionFormat="of" derivedContent="GA96"/>に基づくMARSとも互換性があります。</t>
+      </section>
+    </section>
+    <section anchor="summary" numbered="true" removeInRFC="false" toc="include" pn="section-6">
+      <name slugifiedName="name-summary">まとめ</name>
+      <t indent="0" pn="section-6-1">この文書では、MCSのアーキテクチャーを説明します。また、フォールトトレランスを提供するために、グループごとに複数のMCSを使用するメカニズムも提供します。このアプローチは、<xref target="ref-ga96" format="default" sectionFormat="of" derivedContent="GA96"/>に基づくMARSサーバーおよびクライアントとともに、それらの機能を変更する必要なく使用できます。ハートビートメッセージには、<xref target="ref-la96" format="default" sectionFormat="of" derivedContent="LA96"/>で説明されているHELLOパケット形式を使用します。</t>
+    </section>
+    <section anchor="acknowledgements" numbered="true" removeInRFC="false" toc="include" pn="section-7">
+      <name slugifiedName="name-acknowledgements">謝辞</name>
+      <t indent="0" pn="section-7-1">この文書をレビューし、複数MCSの機能の簡素化に向けた改善を提案してくださったGrenville Armitage（Bellcore）に感謝します。Joel Halpern（Newbridge）との議論は、複数MCSの問題を明確にするのに役立ちました。Anthony Gallo（IBM RTP）は、現在の文書では十分に対処されていないセキュリティー問題を指摘してくださいました。Arvind Murching（Microsoft）は、<xref target="section-4.1.2" format="default" sectionFormat="of" derivedContent="Section 4.1.2"/>の潜在的な致命的問題を指摘してくださいました。</t>
+    </section>
+    <section anchor="authors-address" numbered="true" removeInRFC="false" toc="include" pn="section-8">
+      <name slugifiedName="name-authors-address">著者の連絡先</name>
+      <author fullname="Rajesh Talpade" initials="R." surname="Talpade">
+        <organization showOnFrontPage="true">College of Computing</organization>
+        <address>
+          <postal>
+            <street>Georgia Institute of Technology</street>
+            <city>Atlanta</city>
+            <region>GA</region>
+            <code>30332-0280</code>
+          </postal>
+          <phone>(404)-894-6737</phone>
+          <email>taddy@cc.gatech.edu</email>
+        </address>
+      </author>
+      <author fullname="Mostafa H. Ammar" initials="M." surname="Ammar">
+        <organization showOnFrontPage="true">College of Computing</organization>
+        <address>
+          <postal>
+            <street>Georgia Institute of Technology</street>
+            <city>Atlanta</city>
+            <region>GA</region>
+            <code>30332-0280</code>
+          </postal>
+          <phone>(404)-894-3292</phone>
+          <email>ammar@cc.gatech.edu</email>
+        </address>
+      </author>
+    </section>
+  </middle>
+  <back>
+    <references anchor="references" pn="section-9">
+      <name slugifiedName="name-references">参考文献</name>
+      <reference anchor="ref-ga96" quoteTitle="true" derivedAnchor="GA96">
+        <front>
+          <title>Support for Multicast over UNI 3.0/3.1 based ATM networks</title>
+          <author fullname="G.J. Armitage" initials="G.J." surname="Armitage"/>
+          <date year="1996" month="November"/>
+        </front>
+        <seriesInfo name="RFC" value="2022"/>
+      </reference>
+      <reference anchor="ref-bk95" quoteTitle="true" derivedAnchor="BK95">
+        <front>
+          <title>An extension to the MARS model</title>
+          <author fullname="A. Birman" initials="A." surname="Birman"/>
+          <author fullname="D. Kandlur" initials="D." surname="Kandlur"/>
+          <author fullname="J. Rubas" initials="J." surname="Rubas"/>
+        </front>
+        <refcontent>Work in Progress</refcontent>
+      </reference>
+      <reference anchor="ref-lm93" quoteTitle="true" derivedAnchor="LM93">
+        <front>
+          <title>Classical IP and ARP over ATM</title>
+          <author fullname="M. Laubach" initials="M." surname="Laubach"/>
+          <date year="1993" month="December"/>
+        </front>
+        <seriesInfo name="RFC" value="1577"/>
+        <refcontent>Hewlett-Packard Laboratories</refcontent>
+      </reference>
+      <reference anchor="ref-la96" quoteTitle="true" derivedAnchor="LA96">
+        <front>
+          <title>Server Cache Synchronization Protocol (SCSP) - NBMA</title>
+          <author fullname="J. Luciani" initials="J." surname="Luciani"/>
+          <author fullname="G. Armitage" initials="G." surname="Armitage"/>
+          <author fullname="J. Halpern" initials="J." surname="Halpern"/>
+        </front>
+        <refcontent>Work in Progress</refcontent>
+      </reference>
+      <reference anchor="ref-ta96" quoteTitle="true" derivedAnchor="TA96">
+        <front>
+          <title>Multiple MCS support using an enhanced version of the MARS server.</title>
+          <author fullname="R. Talpade" initials="R." surname="Talpade"/>
+          <author fullname="M.H. Ammar" initials="M.H." surname="Ammar"/>
+        </front>
+        <refcontent>Work in Progress</refcontent>
+      </reference>
+    </references>
+  </back>
+</rfc>

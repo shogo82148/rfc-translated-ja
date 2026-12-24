@@ -1,0 +1,245 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" obsoletes="1854" number="2197" symRefs="true" tocDepth="3" tocInclude="false" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc2197" rel="alternate"/>
+  <front>
+    <title>コマンドパイプライン処理のためのSMTPサービス拡張</title>
+    <seriesInfo name="RFC" value="2197" stream="IETF"/>
+    <author fullname="N. Freed" initials="N." surname="Freed">
+      <organization showOnFrontPage="true">Innosoft</organization>
+      <address/>
+    </author>
+    <date year="1997" month="September"/>
+    <abstract pn="section-abstract">
+    </abstract>
+    <boilerplate>
+      <section anchor="status-of-memo" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.1">
+        <name slugifiedName="name-status-of-this-memo">このメモのステータス</name>
+        <t indent="0" pn="section-boilerplate.1-1">この文書は、インターネットコミュニティーのためのインターネット標準化過程（Internet Standards Track）のプロトコルを規定し、改善のための議論と提案を求めるものです。このプロトコルの標準化の状態とステータスについては、「Internet Official Protocol Standards」（STD 1）の最新版を参照してください。このメモの配布は無制限です。</t>
+      </section>
+    </boilerplate>
+  </front>
+  <middle>
+    <section anchor="abstract" numbered="true" removeInRFC="false" toc="include" pn="section-1">
+      <name slugifiedName="name-abstract">概要</name>
+      <t indent="0" pn="section-1-1">このメモは、1回のTCP送信操作に含まれる複数のコマンドをサーバーがどの程度受け付けられるかを、サーバーが示せるようにする、SMTPサービスの拡張を定義します。複数のコマンドに対して1回のTCP送信操作を使用すると、SMTPの性能を大幅に向上させることができます。</t>
+      <t indent="0" pn="section-1-2">この文書は、RFC 1854 <xref target="ref-3" format="default" sectionFormat="of" derivedContent="3"/>の更新版です。文言上および編集上の変更だけが行われており、プロトコルはいかなる点でも変わっていません。</t>
+    </section>
+    <section anchor="introduction" numbered="true" removeInRFC="false" toc="include" pn="section-2">
+      <name slugifiedName="name-introduction">はじめに</name>
+      <t indent="0" pn="section-2-1">SMTPは広く堅牢に展開されていますが、それでもある種の拡張は有用であるかもしれません。特に、インターネットの多くの部分は、遅延の大きいネットワークリンクを利用しています。1つのコマンドに1つのレスポンスというSMTP本来の構造は、遅延の大きいリンクによって著しく不利になり、多くの場合、全体の接続時間に寄与する要因の大部分を、個々のコマンドへのレスポンスを待つのに費やされる時間（ターンアラウンドタイム）が占めるほどになります。</t>
+      <t indent="0" pn="section-2-2">最も理想的な世界では、コマンドパイプライン処理、つまり、複数のコマンドをまとめて1回のTCP送信操作にすることを利用するSMTPクライアントソフトウェアを、単に展開することができるでしょう。残念ながら、元のSMTP仕様<xref target="ref-1" format="default" sectionFormat="of" derivedContent="1"/>は、SMTPサーバーがこれをサポートしなければならないと明示的には述べていませんでした。その結果、無視できない数のインターネットのSMTPサーバーが、コマンドパイプライン処理を適切に扱えません。展開されているサーバーに存在することが知られている欠陥には、次のものがあります。</t>
+      <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-2-3">
+        <li pn="section-2-3.1" derivedCounter="(1)">SMTPの対話の途中でのコネクションの引き渡しとバッファーのフラッシュ。受信したSMTPコネクションに対してサーバープロセスを作成することは、有用で、明白で、無害な実装技法です。しかし、一部のSMTPサーバーは、プロセスのフォークとコネクションの引き渡しを、SMTPの対話の途中のある時点まで先延ばしします。これが行われると、TCPコネクションから読み取られてプロセスのバッファーに保持されている内容が失われる可能性があります。</li>
+        <li pn="section-2-3.2" derivedCounter="(2)">SMTPコマンドが失敗したときのTCP入力バッファーのフラッシュ。SMTPコマンドはしばしば失敗しますが、失敗したときにTCP入力バッファーをフラッシュする理由はありません。それにもかかわらず、一部のSMTPサーバーはこれを行います。</li>
+        <li pn="section-2-3.3" derivedCounter="(3)">SMTPコマンドの失敗の不適切な処理と波及。たとえば、一部のSMTPサーバーは、最後のRCPT TOコマンドが失敗すると、それ以前のRCPT TOコマンドの結果が成功だったか失敗だったかに注意を払わず、DATAコマンドの受け付けを拒否します。他のサーバーは、それまでのすべてのRCPT TOコマンドが失敗した場合でも、DATAコマンドを受け付けます。コマンドパイプライン処理を採用するクライアントでこの種の動作に対応することは可能ですが、クライアントの構築が不必要に複雑になります。</li>
+      </ol>
+      <t indent="0" pn="section-2-4">このメモは、<xref target="ref-2" format="default" sectionFormat="of" derivedContent="2"/>で説明されているメカニズムを使って、パイプライン処理されたコマンドを扱えることをSMTPサーバーが宣言できるようにする、SMTPサービスの拡張を定義します。SMTPクライアントは、この宣言の有無を確認し、サーバーがパイプライン処理を扱えると自ら宣言している場合に限り、パイプライン処理を使用できます。</t>
+      <section anchor="requirements-notation" numbered="true" removeInRFC="false" toc="include" pn="section-2.1">
+        <name slugifiedName="name-requirements-notation">要件の表記</name>
+        <t indent="0" pn="section-2.1-1">この文書では、大文字で表記される用語をところどころで使用します。「<bcp14>しなければなりません（MUST）</bcp14>」、「<bcp14>すべきです（SHOULD）</bcp14>」、「<bcp14>してはなりません（MUST NOT）</bcp14>」、「<bcp14>すべきではありません（SHOULD NOT）</bcp14>」、「<bcp14>してもよいです（MAY）</bcp14>」という用語が大文字で現れる場合、それらはこの仕様の特定の要件を示すために使用されています。これらの用語の意味についての議論は、RFC 2119 <xref target="ref-4" format="default" sectionFormat="of" derivedContent="4"/>にあります。</t>
+      </section>
+    </section>
+    <section anchor="framework-for-the-command-pipelining-extension" numbered="true" removeInRFC="false" toc="include" pn="section-3">
+      <name slugifiedName="name-framework-for-the-command-pipelining-extension">コマンドパイプライン処理拡張のフレームワーク</name>
+      <t indent="0" pn="section-3-1">コマンドパイプライン処理拡張は、次のように定義されます。</t>
+      <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-3-2">
+        <li pn="section-3-2.1" derivedCounter="(1)">SMTPサービス拡張の名前はPipeliningです。</li>
+        <li pn="section-3-2.2" derivedCounter="(2)">この拡張に関連付けられたEHLOキーワードの値はPIPELININGです。</li>
+        <li pn="section-3-2.3" derivedCounter="(3)">PIPELINING EHLOキーワードにはパラメーターを使用しません。</li>
+        <li pn="section-3-2.4" derivedCounter="(4)">MAIL FROMコマンドにもRCPT TOコマンドにも、新たなパラメーターを追加しません。</li>
+        <li pn="section-3-2.5" derivedCounter="(5)">この拡張では、SMTPの動詞を新たに定義しません。</li>
+        <li pn="section-3-2.6" derivedCounter="(6)">次のセクションでは、この拡張のサポートがサーバーSMTPとクライアントSMTPの動作にどのように影響するかを規定します。</li>
+      </ol>
+    </section>
+    <section anchor="the-pipelining-service-extension" numbered="true" removeInRFC="false" toc="include" pn="section-4">
+      <name slugifiedName="name-the-pipelining-service-extension">パイプライン処理サービス拡張</name>
+      <t indent="0" pn="section-4-1">クライアントSMTPがコマンドパイプライン処理を採用したい場合、まずサーバーSMTPにEHLOコマンドを発行します。サーバーSMTPがEHLOコマンドにコード250で応答し、そのレスポンスにEHLOキーワードの値PIPELININGが含まれていれば、サーバーSMTPは、SMTPのコマンドパイプライン処理に対応できることを示しています。</t>
+      <section anchor="client-use-of-pipelining" numbered="true" removeInRFC="false" toc="include" pn="section-4.1">
+        <name slugifiedName="name-client-use-of-pipelining">クライアントによるパイプライン処理の使用</name>
+        <t indent="0" pn="section-4.1-1">パイプライン処理拡張がサポートされていることを確認したら、クライアントSMTPは、個々のコマンドへのレスポンスを待たずに、SMTPコマンドのグループをまとめて送信することを選んでもかまいません。特に、RSET、MAIL FROM、SEND FROM、SOML FROM、SAML FROM、RCPT TOの各コマンドはすべて、パイプライン処理されるコマンドグループのどこにでも現れることができます。EHLO、DATA、VRFY、EXPN、TURN、QUIT、NOOPの各コマンドは、グループの最後のコマンドとしてのみ現れることができます。その成功または失敗によって、クライアントSMTPが対応しなければならない状態の変化が生じるためです（NOOPは、同期点として使用できるように、このグループに含まれています）。</t>
+        <t indent="0" pn="section-4.1-2">他のSMTP拡張によって追加されるコマンドは、そのコマンドを定義する拡張によって別途規定されていない限り、グループの最後のコマンドとしてのみ現れることができます。</t>
+        <t indent="0" pn="section-4.1-3">メッセージコンテンツの実際の転送は、グループの最初の「コマンド」になることが明示的に許されています。つまり、新しいメッセージトランザクションを開始するために使用されるRSET/MAIL FROMの並びを、前のメッセージのヘッダーと本文の最後の転送と同じグループに入れることができます。</t>
+        <t indent="0" pn="section-4.1-4">パイプライン処理を採用するクライアントSMTPの実装は、グループ内の各コマンドに関連付けられた「すべて」のステータスを確認<bcp14>しなければなりません（MUST）</bcp14>。たとえば、RCPT TOの受信者アドレスが1つも受け付けられなかった場合、クライアントは次にDATAコマンドへのレスポンスを確認しなければなりません。RCPT TOコマンドが1つも成功しなかったというだけで、DATAコマンドが拒否されるとクライアントが想定することはできません。DATAコマンドが適切に拒否された場合、クライアントSMTPは単にRSETを発行できますが、DATAコマンドが受け付けられた場合、クライアントSMTPは1つのドットを送るべきです。</t>
+        <t indent="0" pn="section-4.1-5">コマンドのステータスは、個々のレスポンスを数え、その数を発行したことがわかっているコマンドの数と対応付けることによって、レスポンスと整合させ<bcp14>なければなりません（MUST）</bcp14>。複数行のレスポンスをサポート<bcp14>しなければなりません（MUST）</bcp14>。エラーコードの値または関連するテキストのいずれに基づく照合も、明示的に禁止されています。</t>
+        <t indent="0" pn="section-4.1-6">クライアントSMTPの実装は、クライアントの以前のTCP送信操作による送信待ちのデータがまだある場合でも、サーバーのレスポンスを受信後直ちに処理する、ノンブロッキング方式で動作することを選択<bcp14>してもよいです（MAY）</bcp14>。ただし、ノンブロッキング動作をサポートしていない場合、クライアントSMTPの実装は、TCPウィンドウサイズも確認し、コマンドの各グループがウィンドウ内に完全に収まるように<bcp14>しなければなりません（MUST）</bcp14>。ウィンドウサイズは、通常は4Kオクテットですが、常にそうとは限りません。この確認を怠ると、デッドロック状態に陥る可能性があります。</t>
+        <t indent="0" pn="section-4.1-7">クライアントは、複数のコマンドへのレスポンスを、複数行のレスポンスと混同<bcp14>してはなりません（MUST NOT）</bcp14>。各コマンドには1行以上のレスポンスが必要であり、その最後の行には、レスポンスコードとレスポンス文字列の間にダッシュが含まれません。</t>
+      </section>
+      <section anchor="server-support-of-pipelining" numbered="true" removeInRFC="false" toc="include" pn="section-4.2">
+        <name slugifiedName="name-server-support-of-pipelining">サーバーによるパイプライン処理のサポート</name>
+        <t indent="0" pn="section-4.2-1">パイプライン処理拡張を提供するサーバーSMTPの実装は、</t>
+        <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-4.2-2">
+          <li pn="section-4.2-2.1" derivedCounter="(1)">いかなる状況でも、TCP入力バッファーの内容をフラッシュしたり、その他の方法で失ったり<bcp14>してはなりません（MUST NOT）</bcp14>。</li>
+          <li pn="section-4.2-2.2" derivedCounter="(2)">1つ以上の有効なRCPT TOアドレスをそれまでに受信している場合、かつその場合に限り、DATAコマンドに対して肯定的なレスポンスを発行<bcp14>すべきです（SHOULD）</bcp14>。</li>
+          <li pn="section-4.2-2.3" derivedCounter="(3)">有効な受信者がいないDATAコマンドに対して肯定的なレスポンスを発行し、その後に空のメッセージを受信した場合、いかなるメッセージも誰にも送っては<bcp14>なりません（MUST NOT）</bcp14>。</li>
+          <li pn="section-4.2-2.4" derivedCounter="(4)">グループ化されたRSET、MAIL FROM、SEND FROM、SOML FROM、SAML FROM、RCPT TOの各コマンドへのレスポンスを、ひとまとまりで送ることができるように、内部バッファーに格納することを選択<bcp14>すべきです（SHOULD）</bcp14>。</li>
+          <li pn="section-4.2-2.5" derivedCounter="(5)">EHLO、DATA、VRFY、EXPN、TURN、QUIT、NOOPへのレスポンスをバッファーに入れては<bcp14>なりません（MUST NOT）</bcp14>。</li>
+          <li pn="section-4.2-2.6" derivedCounter="(6)">認識できないコマンドへのレスポンスをバッファーに入れては<bcp14>なりません（MUST NOT）</bcp14>。</li>
+          <li pn="section-4.2-2.7" derivedCounter="(7)">ローカルのTCP入力バッファーが空になったときは常に、保留中のすべてのレスポンスを直ちに送ら<bcp14>なければなりません（MUST）</bcp14>。</li>
+          <li pn="section-4.2-2.8" derivedCounter="(8)">まだ受信していないコマンドについて、想定を置いては<bcp14>なりません（MUST NOT）</bcp14>。</li>
+          <li pn="section-4.2-2.9" derivedCounter="(9)">そのレスポンスがどのコマンドに対応するかを、暗黙的または明示的に示すレスポンステキストを発行<bcp14>すべきです（SHOULD）</bcp14>。</li>
+        </ol>
+        <t indent="0" pn="section-4.2-3">これらのサーバー要件の最も重要な意図は、サーバーがこれらのパイプライン処理拡張にできるだけ容易に準拠できるようにすることです。</t>
+      </section>
+    </section>
+    <section anchor="examples" numbered="true" removeInRFC="false" toc="include" pn="section-5">
+      <name slugifiedName="name-examples">例</name>
+      <t indent="0" pn="section-5-1">パイプライン処理を使用しない、次のSMTPの対話を考えてみます。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-5-2"><![CDATA[
+   S: <wait for open connection>
+   C: <open connection to server>
+   S: 220 innosoft.com SMTP service ready
+   C: HELO dbc.mtview.ca.us
+   S: 250 innosoft.com
+   C: MAIL FROM:<mrose@dbc.mtview.ca.us>
+   S: 250 sender <mrose@dbc.mtview.ca.us> OK
+   C: RCPT TO:<ned@innosoft.com>
+   S: 250 recipient <ned@innosoft.com> OK
+   C: RCPT TO:<dan@innosoft.com>
+   S: 250 recipient <dan@innosoft.com> OK
+   C: RCPT TO:<kvc@innosoft.com>
+   S: 250 recipient <kvc@innosoft.com> OK
+   C: DATA
+   S: 354 enter mail, end with line containing only "."
+    ...
+   C: .
+   S: 250 message sent
+   C: QUIT
+   S: 221 goodbye
+]]></artwork>
+      <t indent="0" pn="section-5-3">この単純な例では、クライアントは合計9回、サーバーのレスポンスを待ちます。しかし、パイプライン処理を採用すれば、次のような対話が可能です。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-5-4"><![CDATA[
+   S: <wait for open connection>
+   C: <open connection to server>
+   S: 220 innosoft.com SMTP service ready
+   C: EHLO dbc.mtview.ca.us
+   S: 250-innosoft.com
+   S: 250 PIPELINING
+   C: MAIL FROM:<mrose@dbc.mtview.ca.us>
+   C: RCPT TO:<ned@innosoft.com>
+   C: RCPT TO:<dan@innosoft.com>
+   C: RCPT TO:<kvc@innosoft.com>
+   C: DATA
+   S: 250 sender <mrose@dbc.mtview.ca.us> OK
+   S: 250 recipient <ned@innosoft.com> OK
+   S: 250 recipient <dan@innosoft.com> OK
+   S: 250 recipient <kvc@innosoft.com> OK
+   S: 354 enter mail, end with line containing only "."
+    ...
+   C: .
+   C: QUIT
+   S: 250 message sent
+   S: 221 goodbye
+]]></artwork>
+      <t indent="0" pn="section-5-5">ターンアラウンドの総数は9から4に減りました。</t>
+      <t indent="0" pn="section-5-6">次の例は、パイプライン処理が使用され、すべての受信者が拒否される場合に考えられる動作の形の1つを示しています。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-5-7"><![CDATA[
+   S: <wait for open connection>
+   C: <open connection to server>
+   S: 220 innosoft.com SMTP service ready
+   C: EHLO dbc.mtview.ca.us
+   S: 250-innosoft.com
+   S: 250 PIPELINING
+   C: MAIL FROM:<mrose@dbc.mtview.ca.us>
+   C: RCPT TO:<nsb@thumper.bellcore.com>
+   C: RCPT TO:<galvin@tis.com>
+   C: DATA
+   S: 250 sender <mrose@dbc.mtview.ca.us> OK
+   S: 550 remote mail to <nsb@thumper.bellore.com> not allowed
+   S: 550 remote mail to <galvin@tis.com> not allowed
+   S: 554 no valid recipients given
+   C: QUIT
+   S: 221 goodbye
+]]></artwork>
+      <t indent="0" pn="section-5-8">ここでも、クライアントSMTPはサーバーを4回待ちます。サーバーSMTPが、DATAコマンドを受け付ける前に、少なくとも1人の有効な受信者がいるかどうかを確認しない場合は、次のような対話になります。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-5-9"><![CDATA[
+   S: <wait for open connection>
+   C: <open connection to server>
+   S: 220 innosoft.com SMTP service ready
+   C: EHLO dbc.mtview.ca.us
+   S: 250-innosoft.com
+   S: 250 PIPELINING
+   C: MAIL FROM:<mrose@dbc.mtview.ca.us>
+   C: RCPT TO:<nsb@thumper.bellcore.com>
+   C: RCPT TO:<galvin@tis.com>
+   C: DATA
+   S: 250 sender <mrose@dbc.mtview.ca.us> OK
+   S: 550 remote mail to <nsb@thumper.bellore.com> not allowed
+   S: 550 remote mail to <galvin@tis.com> not allowed
+   S: 354 enter mail, end with line containing only "."
+   C: .
+   C: QUIT
+   S: 554 no valid recipients
+   S: 221 goodbye
+]]></artwork>
+    </section>
+    <section anchor="security-considerations" numbered="true" removeInRFC="false" toc="include" pn="section-6">
+      <name slugifiedName="name-security-considerations">セキュリティーに関する考慮事項</name>
+      <t indent="0" pn="section-6-1">この文書ではセキュリティーの問題を議論しません。また、電子メールにもともと存在し、<xref target="ref-1" format="default" sectionFormat="of" derivedContent="1"/>に完全に準拠した実装に存在するもの以外のセキュリティーの問題を引き起こすことはないと考えられます。</t>
+    </section>
+    <section anchor="acknowledgements" numbered="true" removeInRFC="false" toc="include" pn="section-7">
+      <name slugifiedName="name-acknowledgements">謝辞</name>
+      <t indent="0" pn="section-7-1">この文書は、RFC 1425で示されたSMTPサービス拡張のモデルに基づいています。Marshall Roseの著書「The Internet Message」におけるSMTPコマンドパイプライン処理の説明も、この拡張の着想の源となりました。</t>
+    </section>
+  </middle>
+  <back>
+    <references anchor="references" pn="section-8">
+      <name slugifiedName="name-references">参考文献</name>
+      <reference anchor="ref-1" quoteTitle="true" derivedAnchor="1">
+        <front>
+          <title>Simple Mail Transfer Protocol</title>
+          <author fullname="J. Postel" initials="J." surname="Postel"/>
+          <date year="1982" month="August"/>
+        </front>
+        <seriesInfo name="RFC" value="821"/>
+        <refcontent>STD 10</refcontent>
+      </reference>
+      <reference anchor="ref-2" quoteTitle="true" derivedAnchor="2">
+        <front>
+          <title>SMTP Service Extensions</title>
+          <author fullname="J. Klensin" initials="J." surname="Klensin"/>
+          <author fullname="N. Freed" initials="N." surname="Freed"/>
+          <author fullname="M. Rose" initials="M." surname="Rose"/>
+          <author fullname="E. Stefferud" initials="E." surname="Stefferud"/>
+          <author fullname="D. Crocker" initials="D." surname="Crocker"/>
+          <date year="1995" month="November"/>
+        </front>
+        <seriesInfo name="RFC" value="1869"/>
+      </reference>
+      <reference anchor="ref-3" quoteTitle="true" derivedAnchor="3">
+        <front>
+          <title>SMTP Service Extension for Command Pipelining</title>
+          <author fullname="N. Freed" initials="N." surname="Freed"/>
+          <date year="1995" month="October"/>
+        </front>
+        <seriesInfo name="RFC" value="1854"/>
+      </reference>
+      <reference anchor="ref-4" quoteTitle="true" derivedAnchor="4">
+        <front>
+          <title>Key words for use in RFCs to Indicate Requirement Levels</title>
+          <author fullname="S. Bradner" initials="S." surname="Bradner"/>
+          <date year="1997" month="March"/>
+        </front>
+        <seriesInfo name="RFC" value="2119"/>
+      </reference>
+    </references>
+    <section anchor="authors-address" numbered="true" removeInRFC="false" toc="include" pn="section-9">
+      <name slugifiedName="name-authors-address">著者の連絡先</name>
+      <author fullname="Ned Freed" initials="N." surname="Freed">
+        <organization showOnFrontPage="true">Innosoft International, Inc.</organization>
+        <address>
+          <postal>
+            <street>1050 Lakes Drive</street>
+            <city>West Covina</city>
+            <region>CA</region>
+            <code>91790</code>
+            <country>USA</country>
+          </postal>
+          <phone>+1 626 919 3600</phone>
+          <facsimile>+1 626 919 3614</facsimile>
+          <email>ned.freed@innosoft.com</email>
+        </address>
+      </author>
+      <t indent="0" pn="section-9-1">この文書は、インターネット技術タスクフォース（Internet Engineering Task Force、IETF）のメッセージング拡張（Messaging Extensions）ワーキンググループ（議長はAlan Cargille）による作業の成果です。</t>
+    </section>
+  </back>
+</rfc>

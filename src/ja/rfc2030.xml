@@ -1,0 +1,706 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" obsoletes="1769" number="2030" symRefs="true" tocDepth="3" tocInclude="false" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc2030" rel="alternate"/>
+  <front>
+    <title>IPv4、IPv6、OSIのためのシンプルネットワークタイムプロトコル（SNTP）バージョン4</title>
+    <seriesInfo name="RFC" value="2030" stream="IETF"/>
+    <author fullname="D. Mills" initials="D." surname="Mills">
+      <organization showOnFrontPage="true">University of Delaware</organization>
+      <address/>
+    </author>
+    <date year="1996" month="October"/>
+    <abstract pn="section-abstract">
+      <t indent="0" pn="section-abstract-1">このメモは、インターネットのコンピュータークロックを同期するために使われるネットワークタイムプロトコル（NTP）を応用した、シンプルネットワークタイムプロトコル（SNTP）バージョン4について説明します。SNTPは、RFC-1305で説明されている完全なNTPの実装の最高の性能が必要ないか、正当化されない場合に使用できます。現在および以前のNTPとSNTPのバージョンとともに動作する場合、SNTPバージョン4は、NTPの仕様や既知の実装への変更を伴うものではなく、RFC-868で説明されているUDP/TIMEプロトコルと同程度の正確さと信頼性を期待して、単純でステートレスなリモートプロシージャコール（RPC）モードでの運用を可能にする、NTPの特定の設計上の特徴を明確化するものです。</t>
+      <t indent="0" pn="section-abstract-2">NTPとSNTPの以前のバージョンに対する、SNTPバージョン4における唯一の重要なプロトコルの変更は、インターネットプロトコルバージョン6（IPv6）<xref target="ref-dee96" format="default" sectionFormat="of" derivedContent="DEE96"/>とOSI <xref target="ref-col94" format="default" sectionFormat="of" derivedContent="COL94"/>のアドレス指定に対応するためにヘッダーの解釈を変更したことです。しかし、SNTPバージョン4には、基本的なバージョン3のモデルに対するいくつかの任意の拡張が含まれています。これには、エニーキャストモードや、マルチキャストモードとエニーキャストモードのために特別に設計された認証方式が含まれます。エニーキャストモードの拡張はこの文書で説明しますが、認証方式の拡張は、後で公開される別の文書で説明されます。決定的な仕様が公開されるまでは、これらの拡張は暫定的なものとみなすべきです。</t>
+      <t indent="0" pn="section-abstract-3">このメモは、SNTPバージョン3について説明しているRFC-1769を廃止します。その目的は、以前の文書にあったいくつかの不整合を修正し、SNTPにも使われる、現在のNTPバージョン3（IPv4）と提案されているNTPバージョン4（IPv6とOSI）のヘッダー形式とプロトコル動作を明確化することです。SNTPの実装には、NTPバージョン3の仕様RFC-1305の実用的な知識は必要ありません。</t>
+    </abstract>
+    <boilerplate>
+      <section anchor="status-of-memo" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.1">
+        <name slugifiedName="name-status-of-this-memo">このメモのステータス</name>
+        <t indent="0" pn="section-boilerplate.1-1">このメモは、インターネットコミュニティーに情報を提供するものです。いかなる種類のインターネット標準も規定するものではありません。このメモの配布は無制限です。</t>
+      </section>
+    </boilerplate>
+  </front>
+  <middle>
+    <section anchor="introduction" numbered="true" removeInRFC="false" toc="include" pn="section-1">
+      <name slugifiedName="name-introduction">はじめに</name>
+      <t indent="0" pn="section-1-1">RFC-1305 <xref target="ref-mil92" format="default" sectionFormat="of" derivedContent="MIL92"/>で規定されているネットワークタイムプロトコル（NTP）バージョン3は、グローバルなインターネットでコンピュータークロックを同期するために広く使われています。NTPは、国家の時刻と周波数の配布サービスにアクセスし、時刻同期サブネットを組織し、参加する各サブネットピアのローカルクロックを調整するための、包括的なメカニズムを提供します。今日のインターネットのほとんどの場所で、NTPは、同期ソースとネットワークの経路の特性に応じて、1～50ミリ秒の正確さを提供します。</t>
+      <t indent="0" pn="section-1-2">RFC-1305は、NTPバージョン3のプロトコルマシンを、イベント、状態、遷移関数、およびアクションによって規定しており、さらに、時刻管理の品質を改善し、一部に欠陥があるかもしれない複数の同期ソースを調停するために工学的に設計されたアルゴリズムを規定しています。今日のインターネットの大部分にまたがる経路で数ミリ秒程度の正確さを達成するには、これらの複雑なアルゴリズム、またはそれと機能的に同等なものが必要です。しかし、多くの場合、1秒のかなりの割合を占める程度の正確さで許容できます。このような場合、この目的のために、タイムプロトコル<xref target="ref-pos83" format="default" sectionFormat="of" derivedContent="POS83"/>などのより単純なプロトコルが使われてきました。これらのプロトコルは通常、クライアントが時刻をリクエストし、サーバーが既知の何らかの基準エポックからの秒数で時刻を返す、RPCの交換を伴います。</t>
+      <t indent="0" pn="section-1-3">NTPは、幅広い能力を持つクライアントとサーバーが、幅広いネットワークの遅延とジッターの特性のもとで使うように設計されています。今日のインターネットのNTP同期サブネットのほとんどのユーザーは、NTPのオプションとアルゴリズム一式を含むソフトウェアパッケージを使っていますが、これらは比較的複雑なリアルタイムアプリケーションです（<eref target="http://www.eecis.udel.edu/~ntp" brackets="none"/>を参照）。このソフトウェアは、パーソナルコンピューターからスーパーコンピューターまで、多種多様なハードウェアプラットフォームに移植されていますが、その規模の大きさと複雑さそのものが、多くのアプリケーションには適していません。そこで、それほど厳しくない正確さの期待に適した、より単純なソフトウェアを使う代替のアクセス戦略を探ることが有用です。</t>
+      <t indent="0" pn="section-1-4">この文書は、シンプルネットワークタイムプロトコル（SNTP）バージョン4について説明します。これは、現在規定され、インターネットに展開されているNTPバージョン3と、現在開発中のNTPバージョン4を使うサーバーとクライアントのための、単純化されたアクセス戦略です。アクセスのパラダイムはUDP/TIMEプロトコルと同一であり、実際、たとえばパーソナルコンピューター向けのUDP/TIMEクライアントの実装を、SNTPを使って動作するように適応させることは容易なはずです。さらに、SNTPは、統合された電波時計を含む専用サーバーの構成で動作するようにも設計されています。システム内のさまざまな遅延を注意深く設計し制御すれば（専用の設計ではこれは実用的です）、マイクロ秒のオーダーの正確さの時刻を提供できます。</t>
+      <t indent="0" pn="section-1-5">SNTPバージョン4は、既存のNTPとSNTPのバージョン3のクライアントとサーバー、および提案されているバージョン4のクライアントとサーバーと共存するように設計されています。現在および以前のバージョンのNTPやSNTPとともに動作する場合、SNTPバージョン4は、プロトコルの変更も、現在稼働している実装や、NTPまたはSNTPのバージョン4専用に実装される可能性の高い実装の変更も必要としません。NTPサーバーやSNTPサーバーから見て、NTPクライアントとSNTPクライアントは区別できません。また、NTPクライアントやSNTPクライアントから見て、NTPサーバーとSNTPサーバーは区別できません。非対称モードで動作するNTPサーバーと同様に、SNTPサーバーはステートレスであり、多数のクライアントをサポートできます。しかし、ほとんどのNTPクライアントとは異なり、SNTPクライアントは通常、1つのサーバーとだけ動作します。NTPとSNTPのバージョン3のサーバーは、ユニキャストモードとマルチキャストモードで動作できます。さらに、SNTPバージョン4のクライアントとサーバーは、エニーキャストモードで動作するための拡張を実装できます。</t>
+      <t indent="0" pn="section-1-6">SNTPは、同期サブネットの末端でのみ使うことを強く推奨します。SNTPクライアントは、サブネットのリーフ（最も高いストラタム）でのみ、かつ、どのNTPクライアントやSNTPクライアントも同期をほかのSNTPクライアントに依存しない構成で動作すべきです。SNTPサーバーは、サブネットのルート（ストラタム1）でのみ、しかも、信頼できる電波またはモデムの時刻サービス以外の同期ソースが利用できない構成でのみ動作すべきです。プライマリーサーバーに通常期待される完全な信頼性は、完全なNTPの実装の、冗長なソース、多様なサブネットの経路、および巧妙に作られたアルゴリズムを使う場合にのみ可能です。これは、複数の電波またはモデムのソースと、すべてのソースが故障した場合や過半数が誤った時刻を提供した場合のためのほかのプライマリーサーバーへのバックアップの経路という形で、プライマリーの同期ソース自体にも及びます。したがって、プライマリーサーバーでNTPではなくSNTPを使うことは、慎重に検討すべきです。</t>
+      <t indent="0" pn="section-1-7">この文書の重要な規定の1つは、IPv6とOSIのアドレス指定と、マルチキャストサービスのために特別に設計された任意のエニーキャスト拡張を可能にする、NTPバージョン4の特定のヘッダーフィールドの再解釈です。これらの追加は、別の文書として公開される予定の、提案されているNTPバージョン4の仕様と連携するものです。現在のNTPバージョン3と提案されているNTPバージョン4のヘッダー形式の唯一の違いは、主に同期ループの検出と回避に使われる、4オクテットの基準識別子フィールドの解釈です。バージョン3とバージョン4のプライマリー（ストラタム1）サーバーでは、このフィールドには、この文書で後述する4文字のASCIIの基準識別子が含まれます。バージョン3のセカンダリーサーバーとクライアントでは、同期ソースの32ビットのIPv4アドレスが含まれます。バージョン4のセカンダリーサーバーとクライアントでは、同期ソースから受信した最後の送信タイムスタンプの下位32ビットが含まれます。</t>
+      <t indent="0" pn="section-1-8">OSIの場合、コネクションレストランスポートサービス（CLTS）が使われます<xref target="ref-iso86" format="default" sectionFormat="of" derivedContent="ISO86"/>。各SNTPパケットは、T-UNITDATA RequestプリミティブのTS-Userdataパラメーターとして送信されます。あるいは、ヘッダーをTPDUにカプセル化し、そのTPDU自体をUDPを使って転送することもできます<xref target="ref-dob91" format="default" sectionFormat="of" derivedContent="DOB91"/>。<xref target="ref-fur94" format="default" sectionFormat="of" derivedContent="FUR94"/>から推測されるかもしれないような、OSIスタックの上位層でNTPを動作させることは、正確さを著しく低下させる可能性があるため、勧められません。この文書で定義するヘッダー形式を使えば、あるプロトコルファミリーと別のプロトコルファミリーのサーバーとクライアントの間で相互に動作させることは原理的には可能です。ただし、実際上の困難のために、それは勧められないかもしれません。</t>
+      <t indent="3" pn="section-1-9">以下では、この段落のようにインデントされた段落には、正式なプロトコル仕様では要求されないものの、プロトコル実装において良いプラクティスと考えられる情報が含まれます。</t>
+    </section>
+    <section anchor="operating-modes-and-addressing" numbered="true" removeInRFC="false" toc="include" pn="section-2">
+      <name slugifiedName="name-operating-modes-and-addressing">動作モードとアドレス指定</name>
+      <t indent="0" pn="section-2-1">SNTPバージョン4は、ユニキャスト（ポイントツーポイント）、マルチキャスト（ポイントツーマルチポイント）、エニーキャスト（マルチポイントツーポイント）のいずれのモードでも動作できます。ユニキャストクライアントは、指定されたサーバーのユニキャストアドレスにリクエストを送信し、時刻と、任意でサーバーに対する往復遅延とローカルクロックオフセットを決定できる応答を期待します。マルチキャストサーバーは、指定されたIPv4またはIPv6のローカルブロードキャストアドレスまたはマルチキャストグループアドレスに定期的に非請求のメッセージを送信し、通常はクライアントからのリクエストを期待しません。マルチキャストクライアントは、このアドレスで待ち受け、通常はリクエストを送信しません。エニーキャストクライアントは、指定されたIPv4またはIPv6のローカルブロードキャストアドレスまたはマルチキャストグループアドレスにリクエストを送信します。1つ以上のエニーキャストサーバーが、それぞれ個別のユニキャストアドレスで応答します。クライアントは、最初に受信した応答のサーバーに結び付き、その後はユニキャストモードで動作を続けます。</t>
+      <t indent="3" pn="section-2-2">マルチキャストサーバーは、非請求のマルチキャストメッセージを送信するだけでなく、クライアントのユニキャストリクエストにも応答すべきです。マルチキャストクライアントは、サーバーとクライアントの間のネットワーク伝搬遅延を決定するためにユニキャストリクエストを送信し、その後、マルチキャストモードで動作を続けてもかまいません。</t>
+      <t indent="0" pn="section-2-3">ユニキャストモードでは、クライアントとサーバーのエンドシステムのアドレスは、IPv4、IPv6、またはOSIの通常の慣例に従って割り当てられます。マルチキャストモードでは、サーバーは、指定されたローカルブロードキャストアドレスまたはマルチキャストグループアドレスを使います。ルーターはIPブロードキャストデータグラムを伝搬しないため、IPのローカルブロードキャストアドレスのスコープは単一のIPサブネットに限定されます。一方、IPマルチキャストグループアドレスのスコープは、潜在的にはインターネット全体に及びます。スコープ、ルーティング、およびグループメンバーシップの手順は、この文書の範囲外の考慮事項によって決定されます。IPv4については、IANAがNTPにマルチキャストグループアドレス224.0.1.1を割り当てており、これはマルチキャストサーバーとエニーキャストクライアントの両方が使います。IPv6とOSIのNTPマルチキャストアドレスは、まだ決定されていません。</t>
+      <t indent="0" pn="section-2-4">マルチキャストクライアントは、指定されたローカルブロードキャストアドレスまたはマルチキャストグループアドレスで待ち受けます。ローカルブロードキャストアドレスの場合、それ以上の備えは必要ありません。IPマルチキャストアドレスの場合、ローカルルーターがマルチキャストグループに参加し、IANAが割り当てたIPv4またはIPv6のマルチキャストグループアドレスへのメッセージを中継するように、マルチキャストクライアントとエニーキャストサーバーはインターネットグループ管理プロトコル（IGMP）<xref target="ref-dee89" format="default" sectionFormat="of" derivedContent="DEE89"/>を実装しなければなりません。IPアドレス指定の慣例とIGMPを除いて、ローカルブロードキャストアドレスとマルチキャストグループアドレスのどちらを使っても、サーバーやクライアントの動作に違いはありません。</t>
+      <t indent="3" pn="section-2-5">このマルチキャストサービス（およびその他のあらゆるマルチキャストサービス）が使うネットワークリソースを制限するために、マルチキャストメッセージのIPヘッダーの生存時間（TTL）フィールドを妥当な値に調整することが重要です。スコープ内のマルチキャストクライアントだけが、マルチキャストサーバーのメッセージを受信します。スコープ内の協調するエニーキャストサーバーだけが、クライアントのリクエストに応答します。使用すべき適切な値を決める工学的な原則は、この文書の範囲外です。</t>
+      <t indent="0" pn="section-2-6">エニーキャストモードは、クライアントがあらかじめアドレスを知らない、協調する一群のサーバーとともに使うように設計されています。エニーキャストクライアントは、以下で説明するように、指定されたローカルブロードキャストアドレスまたはマルチキャストグループアドレスにリクエストを送信します。この目的には、IANAが割り当てたNTPマルチキャストグループアドレスが使われます。1つ以上のエニーキャストサーバーが、指定されたローカルブロードキャストアドレスまたはマルチキャストグループアドレスで待ち受けます。各エニーキャストサーバーは、リクエストを受信すると、発信元のクライアントにユニキャストの応答メッセージを送信します。その後、クライアントは、最初に受信したそのようなメッセージのサーバーに結び付き、ユニキャストモードで動作を続けます。ほかのエニーキャストサーバーからのそれ以降の応答は無視されます。</t>
+      <t indent="3" pn="section-2-7">ここで規定するSNTPの場合、インターネット上のほかの場所にある、誤動作している、または敵意のあるSNTPマルチキャストサーバーやNTPマルチキャストサーバーによって、SNTPマルチキャストクライアントが妨害される可能性があるという、きわめて現実的な脆弱性があります。現時点では、このようなサーバーはすべて、IANAが割り当てた同じIPv4マルチキャストグループアドレスを使っているからです。必要な場合は、サーバーの送信元アドレスに基づくアクセス制御を使って、クライアントが知っていて信頼している、指定されたサーバーだけを選択できます。RFC-1305で定義されている暗号学的な認証方式の使用は任意です。ただし、実装者は、NTPのマルチキャストモードとエニーキャストモードのために、この方式に対する拡張が特別に計画されていることを知っておくべきです。</t>
+      <t indent="3" pn="section-2-8">SNTPの仕様に不可欠なものではありませんが、IPブロードキャストアドレスは、主に、完全に機能するNTPサーバーと、同じサブネット上でそれに依存するいくつかのSNTPマルチキャストクライアントを含むIPサブネットとLANセグメントで使われることを意図しています。一方、IPマルチキャストグループアドレスは、TTLがサービスドメインごとに特別に設計されている場合にのみ使われることを意図しています。</t>
+      <t indent="3" pn="section-2-9">NTPバージョン3では、基準識別子は、管理の目的で同期サブネットをルート（プライマリーサーバー）までさかのぼるためによく使われていました。NTPバージョン4では、アドレスが32ビットより長いため、この機能は利用できません。しかし、プロトコル設計の意図は、ループを検出し回避する方法を提供することでした。ピアは、このフィールドの内容を、同じパケットの宛先IPv4アドレスと比較することで、ループの可能性があると判断できました。NTPバージョン4のサーバーは、このフィールドの内容を、同じパケットの送信元タイムスタンプの下位32ビットと比較することで、同じことを実現できます。この方式には誤警報の可能性がわずかにありますが、送信タイムスタンプの使われていない下位ビットをランダム化することで、誤警報率を最小限に抑えることができます。</t>
+    </section>
+    <section anchor="ntp-timestamp-format" numbered="true" removeInRFC="false" toc="include" pn="section-3">
+      <name slugifiedName="name-ntp-timestamp-format">NTPタイムスタンプの形式</name>
+      <t indent="0" pn="section-3-1">SNTPは、RFC-1305とその文書の以前のバージョンで説明されている、標準のNTPタイムスタンプ形式を使います。標準的なインターネットの慣例に従い、NTPのデータは整数または固定小数点の量として規定され、ビットは左端、すなわち最上位の位置を0として、ビッグエンディアン方式で番号付けされます。特に規定しない限り、すべての量は符号なしであり、ビット0の前に暗黙の0があるものとして、フィールドの幅全体を占めることができます。</t>
+      <t indent="0" pn="section-3-2">NTPのタイムスタンプは大切なデータであり、実際、このプロトコルの主要な成果物であるため、特別なタイムスタンプ形式を定めています。NTPのタイムスタンプは、1900年1月1日0時を基準とした秒数を、64ビットの符号なし固定小数点数で表したものです。整数部は最初の32ビットにあり、小数部は最後の32ビットにあります。小数部では、有効でない下位の部分は0に設定できます。</t>
+      <t indent="3" pn="section-3-3">系統的な丸め誤差を避けるためと、ループの検出とリプレイの検出（以下を参照）の手段としての両方の理由から、タイムスタンプの有効でない下位ビットを、偏りのないランダムなビット列で埋めることが望ましいです。これを行う方法の1つは、64ビットのワードにランダムなビット列を生成し、次にタイムスタンプの有効ビット数に等しいビット数だけ算術右シフトを行い、その結果を元のタイムスタンプに加算することです。</t>
+      <t indent="0" pn="section-3-4">この形式では、多倍長演算やUDP/TIMEの表現（秒）への変換は便利ですが、ミリ秒単位であるICMP Timestampメッセージの表現への変換は複雑になります。表現できる最大の数は、約200ピコ秒の精度で4,294,967,295秒であり、最も特殊な要件に対しても十分なはずです。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-3-5"><![CDATA[
+                     1                   2                   3
+ 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|                           Seconds                             |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|                  Seconds Fraction (0-padded)                  |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+]]></artwork>
+      <t indent="0" pn="section-3-6">1968年のある時点（2,147,483,648秒）から最上位ビット（整数部のビット0）がセットされており、64ビットのフィールドは2036年のある時点（4,294,967,296秒）でオーバーフローすることに注意してください。2036年にNTPまたはSNTPが使われている場合、1900年を基準とした時刻と、2036年（および136年のその他の倍数）を基準とした時刻を区別するために、何らかの外部の手段が必要になります。136年ごとに、64ビットのフィールドが0になる200ピコ秒の間隔が存在しますが、以降では無視します。0は、慣例により、無効または利用不可のタイムスタンプと解釈されます。</t>
+      <t indent="3" pn="section-3-7">NTPのタイムスタンプ形式は過去17年間使われてきたため、秒のフィールドがオーバーフローする今から40年後にも使われている可能性は残ります。1968年にビット0がセットされる前のNTPタイムスタンプを保存することはおそらく適切ではないため、NTPタイムスタンプの有効な寿命を延ばす便利な方法は次の慣例です。ビット0がセットされている場合、UTC時刻は1968～2036年の範囲にあり、UTC時刻は1900年1月1日0時0分0秒UTCから数えます。ビット0がセットされていない場合、時刻は2036～2104年の範囲にあり、UTC時刻は2036年2月7日6時28分16秒UTCから数えます。対応関係を計算する際には、2000年はうるう年ではないことに注意してください。また、うるう秒は計算に含めないことにも注意してください。</t>
+    </section>
+    <section anchor="ntp-message-format" numbered="true" removeInRFC="false" toc="include" pn="section-4">
+      <name slugifiedName="name-ntp-message-format">NTPメッセージの形式</name>
+      <t indent="0" pn="section-4-1">NTPとSNTPはどちらもユーザーデータグラムプロトコル（UDP）<xref target="ref-pos80" format="default" sectionFormat="of" derivedContent="POS80"/>のクライアントであり、UDP自体はインターネットプロトコル（IP）<xref target="ref-dar81" format="default" sectionFormat="of" derivedContent="DAR81"/>のクライアントです。IPヘッダーとUDPヘッダーの構造は、引用した仕様の文書で説明されており、ここではこれ以上詳しく説明しません。NTPに割り当てられているUDPポート番号は123で、これをUDPヘッダーの送信元ポートフィールドと宛先ポートフィールドの両方で使うべきです。UDPヘッダーの残りのフィールドは、仕様で説明されているとおりに設定すべきです。</t>
+      <t indent="0" pn="section-4-2">以下は、IPヘッダーとUDPヘッダーに続く、NTP/SNTPバージョン4のメッセージ形式の説明です。この形式は、基準識別子フィールドの内容を除いて、RFC-1305で説明されているものと同一です。ヘッダーフィールドは次のように定義されます。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-4-3"><![CDATA[
+                     1                   2                   3
+ 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|LI | VN  |Mode |    Stratum    |     Poll      |   Precision   |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|                          Root Delay                           |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|                       Root Dispersion                         |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|                     Reference Identifier                      |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|                                                               |
+|                   Reference Timestamp (64)                    |
+|                                                               |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|                                                               |
+|                   Originate Timestamp (64)                    |
+|                                                               |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|                                                               |
+|                    Receive Timestamp (64)                     |
+|                                                               |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|                                                               |
+|                    Transmit Timestamp (64)                    |
+|                                                               |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|                 Key Identifier (optional) (32)                |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+|                                                               |
+|                                                               |
+|                 Message Digest (optional) (128)               |
+|                                                               |
+|                                                               |
++-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+]]></artwork>
+      <t indent="0" pn="section-4-4">次のセクションで説明するように、SNTPでは、これらのフィールドのほとんどは事前に規定されたデータで初期化されます。完全を期すため、各フィールドの機能を以下に簡単にまとめます。</t>
+      <t indent="0" pn="section-4-5">Leap Indicator（LI）：これは、現在の日の最後の1分間に挿入または削除される差し迫ったうるう秒を警告する2ビットのコードです。ビット0とビット1は、それぞれ次のようにコード化されます。</t>
+      <table align="center" pn="section-4-6">
+        <thead>
+          <tr>
+            <th align="left" colspan="1" rowspan="1">LI</th>
+            <th align="left" colspan="1" rowspan="1">値</th>
+            <th align="left" colspan="1" rowspan="1">意味</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">00</td>
+            <td align="left" colspan="1" rowspan="1">0</td>
+            <td align="left" colspan="1" rowspan="1">警告なし</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">01</td>
+            <td align="left" colspan="1" rowspan="1">1</td>
+            <td align="left" colspan="1" rowspan="1">最後の1分間が61秒ある</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">10</td>
+            <td align="left" colspan="1" rowspan="1">2</td>
+            <td align="left" colspan="1" rowspan="1">最後の1分間が59秒ある）</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">11</td>
+            <td align="left" colspan="1" rowspan="1">3</td>
+            <td align="left" colspan="1" rowspan="1">警報状態（クロックが同期していない）</td>
+          </tr>
+        </tbody>
+      </table>
+      <t indent="0" pn="section-4-7">バージョン番号（VN）：これは、NTP/SNTPのバージョン番号を示す3ビットの整数です。バージョン番号は、バージョン3（IPv4のみ）の場合は3、バージョン4（IPv4、IPv6、およびOSI）の場合は4です。IPv4、IPv6、OSIを区別する必要がある場合は、カプセル化しているコンテキストを調べなければなりません。</t>
+      <t indent="0" pn="section-4-8">モード：これは、モードを示す3ビットの整数です。値は次のように定義されます。</t>
+      <table align="center" pn="section-4-9">
+        <thead>
+          <tr>
+            <th align="left" colspan="1" rowspan="1">モード</th>
+            <th align="left" colspan="1" rowspan="1">意味</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">0</td>
+            <td align="left" colspan="1" rowspan="1">予約済み</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">1</td>
+            <td align="left" colspan="1" rowspan="1">対称アクティブ</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">2</td>
+            <td align="left" colspan="1" rowspan="1">対称パッシブ</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">3</td>
+            <td align="left" colspan="1" rowspan="1">クライアント</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">4</td>
+            <td align="left" colspan="1" rowspan="1">サーバー</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">5</td>
+            <td align="left" colspan="1" rowspan="1">ブロードキャスト</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">6</td>
+            <td align="left" colspan="1" rowspan="1">NTP制御メッセージのために予約済み</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">7</td>
+            <td align="left" colspan="1" rowspan="1">プライベート使用のために予約済み</td>
+          </tr>
+        </tbody>
+      </table>
+      <t indent="0" pn="section-4-10">ユニキャストモードとエニーキャストモードでは、クライアントはリクエストでこのフィールドを3（クライアント）に設定し、サーバーは応答でこのフィールドを4（サーバー）に設定します。マルチキャストモードでは、サーバーはこのフィールドを5（ブロードキャスト）に設定します。</t>
+      <t indent="0" pn="section-4-11">ストラタム：これは、ローカルクロックのストラタムレベルを示す8ビットの符号なし整数です。値は次のように定義されます。</t>
+      <table align="center" pn="section-4-12">
+        <thead>
+          <tr>
+            <th align="left" colspan="1" rowspan="1">ストラタム</th>
+            <th align="left" colspan="1" rowspan="1">意味</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">0</td>
+            <td align="left" colspan="1" rowspan="1">未指定または利用不可</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">1</td>
+            <td align="left" colspan="1" rowspan="1">プライマリー基準（たとえば電波時計）</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">2-15</td>
+            <td align="left" colspan="1" rowspan="1">セカンダリー基準（NTPまたはSNTP経由）</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">16-255</td>
+            <td align="left" colspan="1" rowspan="1">予約済み</td>
+          </tr>
+        </tbody>
+      </table>
+      <t indent="0" pn="section-4-13">ポーリング間隔：これは、連続するメッセージの間の最大間隔を、最も近い2のべき乗の秒数で示す8ビットの符号付き整数です。このフィールドに現れることのできる値の範囲は、現在は4（16秒）から14（16284秒）までです。ただし、ほとんどのアプリケーションは、6（64秒）から10（1024秒）までの部分範囲だけを使います。</t>
+      <t indent="0" pn="section-4-14">精度：これは、ローカルクロックの精度を、最も近い2のべき乗の秒数で示す8ビットの符号付き整数です。このフィールドに通常現れる値の範囲は、電源周波数クロックの-6から、一部のワークステーションに見られるマイクロ秒クロックの-20までです。</t>
+      <t indent="0" pn="section-4-15">ルート遅延：これは、プライマリー基準源までの往復遅延の合計を秒単位で示す、32ビットの符号付き固定小数点数です。小数点の位置はビット15とビット16の間です。相対的な時刻と周波数のオフセットに応じて、この変数は正と負の両方の値をとり得ることに注意してください。このフィールドに通常現れる値の範囲は、数ミリ秒の負の値から、数百ミリ秒の正の値までです。</t>
+      <t indent="0" pn="section-4-16">ルート分散：これは、プライマリー基準源に対する公称誤差を秒単位で示す、32ビットの符号なし固定小数点数です。小数点の位置はビット15とビット16の間です。このフィールドに通常現れる値の範囲は、0から数百ミリ秒までです。</t>
+      <t indent="0" pn="section-4-17">基準識別子：これは、特定の基準源を識別する32ビットのビット列です。NTPバージョン3またはバージョン4のストラタム0（未指定）またはストラタム1（プライマリー）のサーバーの場合、これは4文字のASCII文字列で、左詰めで32ビットまで0でパディングされます。NTPバージョン3のセカンダリーサーバーでは、これは基準源の32ビットのIPv4アドレスです。NTPバージョン4のセカンダリーサーバーでは、これは基準源の最新の送信タイムスタンプの下位32ビットです。NTPのプライマリー（ストラタム1）サーバーは、次の一覧に従って、このフィールドを外部基準源を識別するコードに設定すべきです。外部基準が一覧にあるものの1つである場合は、対応するコードを使うべきです。一覧にないソースのコードは、適宜考案できます。</t>
+      <table align="center" pn="section-4-18">
+        <thead>
+          <tr>
+            <th align="left" colspan="1" rowspan="1">コード</th>
+            <th align="left" colspan="1" rowspan="1">外部基準源</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">LOCL</td>
+            <td align="left" colspan="1" rowspan="1">外部の同期手段を持たないサブネットのプライマリー基準として使われる、較正されていないローカルクロック</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">PPS</td>
+            <td align="left" colspan="1" rowspan="1">原子時計、または国家標準に対して個別に較正されたその他の1秒パルスのソース</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">ACTS</td>
+            <td align="left" colspan="1" rowspan="1">NISTのダイヤルアップモデムサービス</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">USNO</td>
+            <td align="left" colspan="1" rowspan="1">USNOのモデムサービス</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">PTB</td>
+            <td align="left" colspan="1" rowspan="1">PTB（ドイツ）のモデムサービス</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">TDF</td>
+            <td align="left" colspan="1" rowspan="1">Allouis（フランス）の電波164 kHz</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">DCF</td>
+            <td align="left" colspan="1" rowspan="1">Mainflingen（ドイツ）の電波77.5 kHz</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">MSF</td>
+            <td align="left" colspan="1" rowspan="1">Rugby（英国）の電波60 kHz</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">WWV</td>
+            <td align="left" colspan="1" rowspan="1">Ft. Collins（米国）の電波2.5、5、10、15、20 MHz</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">WWVB</td>
+            <td align="left" colspan="1" rowspan="1">Boulder（米国）の電波60 kHz</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">WWVH</td>
+            <td align="left" colspan="1" rowspan="1">Kaui Hawaii（米国）の電波2.5、5、10、15 MHz</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">CHU</td>
+            <td align="left" colspan="1" rowspan="1">Ottawa（カナダ）の電波3330、7335、14670 kHz</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">LORC</td>
+            <td align="left" colspan="1" rowspan="1">LORAN-C電波航法システム</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">OMEG</td>
+            <td align="left" colspan="1" rowspan="1">OMEGA電波航法システム</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">GPS</td>
+            <td align="left" colspan="1" rowspan="1">全地球測位サービス（Global Positioning Service）</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">GOES</td>
+            <td align="left" colspan="1" rowspan="1">静止軌道環境衛星（Geostationary Orbit Environment Satellite）</td>
+          </tr>
+        </tbody>
+      </table>
+      <t indent="0" pn="section-4-19">基準タイムスタンプ：これは、ローカルクロックが最後に設定または補正された時刻を、64ビットのタイムスタンプ形式で表したものです。</t>
+      <t indent="0" pn="section-4-20">送信元タイムスタンプ：これは、リクエストがサーバーに向けてクライアントを出発した時刻を、64ビットのタイムスタンプ形式で表したものです。</t>
+      <t indent="0" pn="section-4-21">受信タイムスタンプ：これは、リクエストがサーバーに到着した時刻を、64ビットのタイムスタンプ形式で表したものです。</t>
+      <t indent="0" pn="section-4-22">送信タイムスタンプ：これは、応答がクライアントに向けてサーバーを出発した時刻を、64ビットのタイムスタンプ形式で表したものです。</t>
+      <t indent="0" pn="section-4-23">オーセンティケーター（任意）：NTPの認証方式が実装されている場合、鍵識別子フィールドとメッセージダイジェストフィールドには、RFC-1305の付録Cで定義されているメッセージ認証コード（MAC）の情報が含まれます。</t>
+    </section>
+    <section anchor="sntp-client-operations" numbered="true" removeInRFC="false" toc="include" pn="section-5">
+      <name slugifiedName="name-sntp-client-operations">SNTPクライアントの動作</name>
+      <t indent="0" pn="section-5-1">SNTPクライアントは、マルチキャストモード、ユニキャストモード、またはエニーキャストモードで動作できます。マルチキャストモードでは、クライアントはリクエストを送信せず、指定されたマルチキャストサーバーからのブロードキャスト（モード5）を待ちます。ユニキャストモードでは、クライアントは指定されたユニキャストサーバーにリクエスト（モード3）を送信し、そのサーバーからの応答（モード4）を期待します。エニーキャストモードでは、クライアントは指定されたローカルブロードキャストアドレスまたはマルチキャストグループアドレスにリクエスト（モード3）を送信し、1つ以上のエニーキャストサーバーからの応答（モード4）を期待します。クライアントは、最初に受信した応答を使って、以降のユニキャスト動作で使う特定のサーバーを確定します。このサーバーからのそれ以降の応答（重複）や、ほかのサーバーからのそれ以降の応答は無視されます。リクエストのアドレスの選択を除いて、エニーキャストクライアントとユニキャストクライアントの動作は同一です。リクエストは通常、クライアントのクロックの周波数許容誤差と要求される正確さに応じて、64秒から1024秒までの間隔で送信されます。</t>
+      <t indent="0" pn="section-5-2">ユニキャストクライアントまたはエニーキャストクライアントは、NTPメッセージのヘッダーを初期化し、リクエストをサーバーに送信し、応答の送信タイムスタンプフィールドから時刻を取り出します。この目的のために、上に示したNTPヘッダーのフィールドは、最初のオクテットと（任意の）送信タイムスタンプフィールドを除いて、すべて0に設定できます。最初のオクテットでは、LIフィールドは0（警告なし）に、モードフィールドは3（クライアント）に設定されます。VNフィールドは、NTP/SNTPサーバーのバージョン番号と一致しなければなりません。ただし、バージョン4のサーバーは以前のバージョンも受け入れます。バージョン3（RFC-1305）とバージョン2（RFC-1119）のサーバーは、すでに、バージョン1（RFC-1059）を含むすべての以前のバージョンを受け入れます。バージョン0（RFC-959）は、もはやほかのどのバージョンでもサポートされていないことに注意してください。</t>
+      <t indent="0" pn="section-5-3">今後もおそらく、4つのバージョンすべてのNTPサーバーとSNTPサーバーがインターネットで相互運用され続けるため、SNTPバージョン4のクライアントが使うバージョンは慎重に検討すべきです。最高の正確さと信頼性のために、選択したサーバーがサポートしていることがわかっている最新のバージョンをクライアントが使うことを推奨します。SNTPクライアントが使うヘッダーフィールドは変更されていないため、SNTPバージョン4のクライアントは、以前のすべてのバージョンのNTPサーバーおよびSNTPサーバーと相互運用できます。バージョン4のサーバーは、リクエストと同じバージョンで応答することが要求されるため、リクエストのVNフィールドは応答のバージョンも規定します。</t>
+      <t indent="0" pn="section-5-4">準拠するクライアントの実装に必須ではありませんが、ユニキャストモードとエニーキャストモードでは、リクエストの送信タイムスタンプを、NTPタイムスタンプ形式で表したクライアントのクロックによる時刻に設定することを強く推奨します。これにより、簡単な計算で、サーバーとクライアントの間の伝搬遅延を決定し、ローカルクロックを一般にサーバーに対して数十ミリ秒以内にそろえることができます。さらに、これは、サーバーの応答が実際に特定のクライアントのリクエストに対する正当なレスポンスであることを検証し、リプレイを回避するための簡単な方法になります。マルチキャストモードでは、NTPの認証方式を使わない限り、クライアントには、伝搬遅延を計算したり、サーバーの正当性を判断したりするための情報がありません。</t>
+      <t indent="0" pn="section-5-5">サーバーに対する往復遅延dとローカルクロックオフセットtを計算するために、クライアントは、リクエストの送信タイムスタンプを、NTPタイムスタンプ形式で表したクライアントのクロックによる時刻に設定します。サーバーは、このフィールドを応答の送信元タイムスタンプにコピーし、受信タイムスタンプと送信タイムスタンプを、NTPタイムスタンプ形式で表したサーバーのクロックによる時刻に設定します。</t>
+      <t indent="0" pn="section-5-6">サーバーの応答を受信すると、クライアントは、NTPタイムスタンプ形式で表した自身のクロックによる到着時刻を、宛先タイムスタンプ変数として決定します。次の表は、4つのタイムスタンプをまとめたものです。</t>
+      <table align="center" pn="section-5-7">
+        <thead>
+          <tr>
+            <th align="left" colspan="1" rowspan="1">タイムスタンプ名</th>
+            <th align="left" colspan="1" rowspan="1">ID</th>
+            <th align="left" colspan="1" rowspan="1">生成されるとき</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">送信元タイムスタンプ</td>
+            <td align="left" colspan="1" rowspan="1">T1</td>
+            <td align="left" colspan="1" rowspan="1">クライアントがリクエストを送信した時刻</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">受信タイムスタンプ</td>
+            <td align="left" colspan="1" rowspan="1">T2</td>
+            <td align="left" colspan="1" rowspan="1">サーバーがリクエストを受信した時刻</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">送信タイムスタンプ</td>
+            <td align="left" colspan="1" rowspan="1">T3</td>
+            <td align="left" colspan="1" rowspan="1">サーバーが応答を送信した時刻</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">宛先タイムスタンプ</td>
+            <td align="left" colspan="1" rowspan="1">T4</td>
+            <td align="left" colspan="1" rowspan="1">クライアントが応答を受信した時刻</td>
+          </tr>
+        </tbody>
+      </table>
+      <t indent="0" pn="section-5-8">往復遅延dとローカルクロックオフセットtは、次のように定義されます。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-5-9"><![CDATA[
+d = (T4 - T1) - (T2 - T3)     t = ((T2 - T1) + (T3 - T4)) / 2.
+]]></artwork>
+      <t indent="0" pn="section-5-10">次の表は、ユニキャスト、エニーキャスト、マルチキャストの各モードでのSNTPクライアントの動作をまとめたものです。推奨されるエラーチェックは、表の「応答」と「マルチキャスト」の列に示されています。メッセージは、示されているすべてのフィールドがそれぞれの範囲内の値を含む場合にのみ、有効とみなすべきです。「無視」と記されたフィールドの1つ以上が無効な値を含む場合にメッセージを信用するかどうかは、実装の裁量に任されています。</t>
+      <table align="center" pn="section-5-11">
+        <thead>
+          <tr>
+            <th align="left" colspan="1" rowspan="1">フィールド名</th>
+            <th align="left" colspan="1" rowspan="1">ユニキャスト／エニーキャストのリクエスト</th>
+            <th align="left" colspan="1" rowspan="1">ユニキャスト／エニーキャストの応答</th>
+            <th align="left" colspan="1" rowspan="1">マルチキャスト</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">LI</td>
+            <td align="left" colspan="1" rowspan="1">無視</td>
+            <td align="left" colspan="1" rowspan="1">0または3</td>
+            <td align="left" colspan="1" rowspan="1">0または3</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">VN</td>
+            <td align="left" colspan="1" rowspan="1">1-4</td>
+            <td align="left" colspan="1" rowspan="1">リクエストからコピー</td>
+            <td align="left" colspan="1" rowspan="1">4</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">モード</td>
+            <td align="left" colspan="1" rowspan="1">3</td>
+            <td align="left" colspan="1" rowspan="1">2または4</td>
+            <td align="left" colspan="1" rowspan="1">5</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">ストラタム</td>
+            <td align="left" colspan="1" rowspan="1">無視</td>
+            <td align="left" colspan="1" rowspan="1">1</td>
+            <td align="left" colspan="1" rowspan="1">1</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">ポーリング</td>
+            <td align="left" colspan="1" rowspan="1">無視</td>
+            <td align="left" colspan="1" rowspan="1">リクエストからコピー</td>
+            <td align="left" colspan="1" rowspan="1">ポーリング間隔のlog2</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">精度</td>
+            <td align="left" colspan="1" rowspan="1">無視</td>
+            <td align="left" colspan="1" rowspan="1">サーバーの有効ビット数の-log2</td>
+            <td align="left" colspan="1" rowspan="1">サーバーの有効ビット数の-log2</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">ルート遅延</td>
+            <td align="left" colspan="1" rowspan="1">無視</td>
+            <td align="left" colspan="1" rowspan="1">0</td>
+            <td align="left" colspan="1" rowspan="1">0</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">ルート分散</td>
+            <td align="left" colspan="1" rowspan="1">無視</td>
+            <td align="left" colspan="1" rowspan="1">0</td>
+            <td align="left" colspan="1" rowspan="1">0</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">基準識別子</td>
+            <td align="left" colspan="1" rowspan="1">無視</td>
+            <td align="left" colspan="1" rowspan="1">ソースの識別子</td>
+            <td align="left" colspan="1" rowspan="1">ソースの識別子</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">基準タイムスタンプ</td>
+            <td align="left" colspan="1" rowspan="1">無視</td>
+            <td align="left" colspan="1" rowspan="1">電波による最後の更新の時刻</td>
+            <td align="left" colspan="1" rowspan="1">電波による最後の更新の時刻</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">送信元タイムスタンプ</td>
+            <td align="left" colspan="1" rowspan="1">無視</td>
+            <td align="left" colspan="1" rowspan="1">送信タイムスタンプからコピー</td>
+            <td align="left" colspan="1" rowspan="1">0</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">受信タイムスタンプ</td>
+            <td align="left" colspan="1" rowspan="1">無視</td>
+            <td align="left" colspan="1" rowspan="1">時刻</td>
+            <td align="left" colspan="1" rowspan="1">0</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">送信タイムスタンプ</td>
+            <td align="left" colspan="1" rowspan="1">（本文参照）</td>
+            <td align="left" colspan="1" rowspan="1">時刻</td>
+            <td align="left" colspan="1" rowspan="1">時刻</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">オーセンティケーター</td>
+            <td align="left" colspan="1" rowspan="1">任意</td>
+            <td align="left" colspan="1" rowspan="1">任意</td>
+            <td align="left" colspan="1" rowspan="1">任意</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+    <section anchor="sntp-server-operations" numbered="true" removeInRFC="false" toc="include" pn="section-6">
+      <name slugifiedName="name-sntp-server-operations">SNTPサーバーの動作</name>
+      <t indent="0" pn="section-6-1">同じバージョンまたは以前のバージョンのNTPクライアントまたはSNTPクライアントとともに動作するSNTPバージョン4のサーバーは、永続的な状態を保持しません。SNTPサーバーは通常、冗長なピアと多様なネットワークの経路をサポートすることを意図したNTPのアルゴリズム一式を実装していないため、SNTPサーバーは、信頼できる電波時計や電話モデムなどの外部の同期ソースと組み合わせてのみ運用すべきです。この場合、サーバーは常にプライマリー（ストラタム1）サーバーとして動作します。</t>
+      <t indent="0" pn="section-6-2">SNTPサーバーは、ユニキャストモード、エニーキャストモード、マルチキャストモード、またはこれらのモードの任意の組み合わせで動作できます。ユニキャストモードとエニーキャストモードでは、サーバーは、リクエスト（モード3）を受信し、NTPヘッダーの特定のフィールドを変更し、場合によってはリクエストと同じメッセージバッファーを使って、応答（モード4）を送信します。エニーキャストモードでは、サーバーは、IANAが割り当てた、指定されたローカルブロードキャストアドレスまたはマルチキャストグループアドレスで待ち受けますが、応答の送信元アドレスフィールドには自身のユニキャストアドレスを使います。応答のアドレスの選択を除いて、エニーキャストサーバーとユニキャストサーバーの動作は同一です。マルチキャストメッセージは通常、クライアントのクロックに予想される周波数許容誤差と要求される正確さに応じて、64秒から1024秒までのポーリング間隔で送信されます。</t>
+      <t indent="0" pn="section-6-3">ユニキャストモードとエニーキャストモードでは、リクエストのVNフィールドとポーリングフィールドは、そのまま応答にコピーされます。リクエストのモードフィールドが3（クライアント）の場合、応答では4（サーバー）に設定されます。そうでない場合、NTPの仕様に準拠するために、このフィールドは2（対称パッシブ）に設定されます。これにより、対称アクティブ（モード1）に設定されたクライアントが、最適とは言えないかもしれない方法で設定されていても、うまく相互運用できます。マルチキャスト（非請求）モードでは、VNフィールドは4に、モードフィールドは5（ブロードキャスト）に設定され、ポーリングフィールドは、ポーリング間隔の2を底とする対数に最も近い整数に設定されます。</t>
+      <t indent="3" pn="section-6-4">サーバーがマルチキャストモードをサポートする場合、ユニキャストモードもサポートすることが非常に望ましいことに注意してください。これは、マルチキャストクライアントになり得るものが、マルチキャストモードだけを使う通常の動作の前に、クライアント／サーバーの交換を使って伝搬遅延を計算できるようにするためです。サーバーがエニーキャストモードをサポートする場合は、ユニキャストモードをサポートしなければなりません。プロトコルの仕様は禁止していませんが、マルチキャストモードとエニーキャストモードの両方で同時に動作することに大きな利点はないようです。</t>
+      <t indent="0" pn="section-6-5">ユニキャストモードとエニーキャストモードでは、正しく動作している電波時計に同期していない場合、サーバーは応答してもしなくてもかまいませんが、応答する方が望ましい選択肢です。そうすれば、同期の状態に関係なく到達可能性を判断できるからです。マルチキャストモードでは、サーバーは、正しく動作している基準クロックに同期している場合にのみブロードキャストを送信します。</t>
+      <t indent="0" pn="section-6-6">NTPヘッダーの残りのフィールドは、次のように設定されます。サーバーが電波時計またはその他のプライマリー基準源に同期し、正しく動作しているとすると、LIフィールドは0に、ストラタムフィールドは1（プライマリーサーバー）に設定されます。そうでない場合、ストラタムフィールドは0に、LIフィールドは3に設定されます。精度フィールドは、ローカルクロックの最大読み取り誤差を反映するように設定されます。実際のすべての場合において、これは、NTPタイムスタンプ形式の小数点の右側の有効ビット数の符号を反転したものとして計算されます。プライマリーサーバーの場合、ルート遅延とルート分散のフィールドは0に設定されます。任意で、ルート分散フィールドを、電波時計自体の予想される最大誤差に対応する値に設定できます。基準識別子は、この文書の<xref target="section-5" format="default" sectionFormat="of" derivedContent="Section 5"/>の表に示すように、プライマリー基準源を示すように設定されます。</t>
+      <t indent="0" pn="section-6-7">タイムスタンプのフィールドは次のように設定されます。サーバーが非同期であるか、最初に立ち上がるときは、すべてのタイムスタンプフィールドは0に設定されます。同期している場合、基準タイムスタンプは、電波時計またはモデムから最後の更新を受信した時刻に設定されます。ユニキャストモードとエニーキャストモードでは、受信タイムスタンプと送信タイムスタンプのフィールドは、メッセージが送信される時刻に設定され、送信元タイムスタンプフィールドは、リクエストの送信タイムスタンプフィールドから変更せずにコピーされます。NTPクライアントはこのフィールドを使ってリプレイを回避するため、このフィールドをそのままコピーすることが重要です。マルチキャストモードでは、送信元タイムスタンプと受信タイムスタンプのフィールドは0に設定され、送信タイムスタンプフィールドは、メッセージが送信される時刻に設定されます。次の表は、これらの動作をまとめたものです。</t>
+      <table align="center" pn="section-6-8">
+        <thead>
+          <tr>
+            <th align="left" colspan="1" rowspan="1">フィールド名</th>
+            <th align="left" colspan="1" rowspan="1">ユニキャスト／エニーキャストのリクエスト</th>
+            <th align="left" colspan="1" rowspan="1">ユニキャスト／エニーキャストの応答</th>
+            <th align="left" colspan="1" rowspan="1">マルチキャスト</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">LI</td>
+            <td align="left" colspan="1" rowspan="1">無視</td>
+            <td align="left" colspan="1" rowspan="1">0または3</td>
+            <td align="left" colspan="1" rowspan="1">0または3</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">VN</td>
+            <td align="left" colspan="1" rowspan="1">1-4</td>
+            <td align="left" colspan="1" rowspan="1">リクエストからコピー</td>
+            <td align="left" colspan="1" rowspan="1">4</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">モード</td>
+            <td align="left" colspan="1" rowspan="1">3</td>
+            <td align="left" colspan="1" rowspan="1">2または4</td>
+            <td align="left" colspan="1" rowspan="1">5</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">ストラタム</td>
+            <td align="left" colspan="1" rowspan="1">無視</td>
+            <td align="left" colspan="1" rowspan="1">1</td>
+            <td align="left" colspan="1" rowspan="1">1</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">ポーリング</td>
+            <td align="left" colspan="1" rowspan="1">無視</td>
+            <td align="left" colspan="1" rowspan="1">リクエストからコピー</td>
+            <td align="left" colspan="1" rowspan="1">ポーリング間隔のlog2</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">精度</td>
+            <td align="left" colspan="1" rowspan="1">無視</td>
+            <td align="left" colspan="1" rowspan="1">サーバーの有効ビット数の-log2</td>
+            <td align="left" colspan="1" rowspan="1">サーバーの有効ビット数の-log2</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">ルート遅延</td>
+            <td align="left" colspan="1" rowspan="1">無視</td>
+            <td align="left" colspan="1" rowspan="1">0</td>
+            <td align="left" colspan="1" rowspan="1">0</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">ルート分散</td>
+            <td align="left" colspan="1" rowspan="1">無視</td>
+            <td align="left" colspan="1" rowspan="1">0</td>
+            <td align="left" colspan="1" rowspan="1">0</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">基準識別子</td>
+            <td align="left" colspan="1" rowspan="1">無視</td>
+            <td align="left" colspan="1" rowspan="1">ソースの識別子</td>
+            <td align="left" colspan="1" rowspan="1">ソースの識別子</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">基準タイムスタンプ</td>
+            <td align="left" colspan="1" rowspan="1">無視</td>
+            <td align="left" colspan="1" rowspan="1">電波による最後の更新の時刻</td>
+            <td align="left" colspan="1" rowspan="1">電波による最後の更新の時刻</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">送信元タイムスタンプ</td>
+            <td align="left" colspan="1" rowspan="1">無視</td>
+            <td align="left" colspan="1" rowspan="1">送信タイムスタンプからコピー</td>
+            <td align="left" colspan="1" rowspan="1">0</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">受信タイムスタンプ</td>
+            <td align="left" colspan="1" rowspan="1">無視</td>
+            <td align="left" colspan="1" rowspan="1">時刻</td>
+            <td align="left" colspan="1" rowspan="1">0</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">送信タイムスタンプ</td>
+            <td align="left" colspan="1" rowspan="1">（本文参照）</td>
+            <td align="left" colspan="1" rowspan="1">時刻</td>
+            <td align="left" colspan="1" rowspan="1">時刻</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">オーセンティケーター</td>
+            <td align="left" colspan="1" rowspan="1">任意</td>
+            <td align="left" colspan="1" rowspan="1">任意</td>
+            <td align="left" colspan="1" rowspan="1">任意</td>
+          </tr>
+        </tbody>
+      </table>
+      <t indent="0" pn="section-6-9">ほとんどのクライアントには、最初に立ち上がるときや、プライマリー基準源が動作していない期間に生じる可能性のあるような、無効なタイムスタンプを許容する余地がいくらかあります。サーバーが健全でないことを示す最も重要な指標はLIフィールドで、このフィールドの値3は非同期状態を示します。この値が示された場合、クライアントは、ほかのフィールドの内容に関係なく、サーバーのメッセージを破棄すべきです。</t>
+    </section>
+    <section anchor="configuration-and-management" numbered="true" removeInRFC="false" toc="include" pn="section-7">
+      <name slugifiedName="name-configuration-and-management">設定と管理</name>
+      <t indent="0" pn="section-7-1">SNTPサーバーとSNTPクライアントの初期設定は、ファイルシステムが利用できる場合は設定ファイルを使って、そうでない場合はシリアルポートを使って行えます。NTPとSNTPのバージョン4のサーバーとクライアントの運用中の管理は、SNMPと、後で公開される適切なMIBを使って行うことを意図しています。通常、SNTPサーバーとSNTPクライアントは、IPアドレスとサブネットマスク、またはOSIのNSAPアドレスの指定以外には、サイト固有の設定をほとんど、あるいはまったく必要とせずに動作することが期待されます。</t>
+      <t indent="0" pn="section-7-2">ユニキャストクライアントには、指定されたサーバーの名前またはアドレスを与えなければなりません。サーバー名を使う場合は、1つ以上のDNSサーバーのアドレスを与えなければなりません。マルチキャストサーバーとエニーキャストクライアントには、TTLと、ローカルブロードキャストアドレスまたはマルチキャストグループアドレスを与えなければなりません。エニーキャストサーバーとマルチキャストクライアントは、信頼できることがわかっているクライアントやサーバーだけが使われるように、アクセス制御のためのアドレスとマスクの組のリストを設定してもかまいません。これらのサーバーとクライアントは、IGMPプロトコルを実装しなければならず、ローカルブロードキャストアドレスまたはマルチキャストグループアドレスも与えられなければなりません。暗号学的な認証のための設定データは、この文書の範囲外です。</t>
+      <t indent="0" pn="section-7-3">IPアドレスとサブネットマスク、またはOSIのNSAPアドレス以外に事前に規定された設定を持たないSNTPクライアントに対して、サーバーの自動的な発見と選択を提供するシナリオがいくつかあります。完全に機能するNTPサーバーを含むIPサブネットやLANセグメントでは、クライアントを、ローカルブロードキャストアドレスを使うマルチキャストモードに設定できます。同じ方法は、マルチキャストグループアドレスを使うほかのサーバーにも使えます。どちらの場合も、アクセス制御リストを用意することは、信頼できるソースだけがローカルクロックの設定に使われるようにするための良い方法です。</t>
+      <t indent="0" pn="section-7-4">ネットワーク伝搬遅延が大きい広域ネットワークに適した別のシナリオでは、最初の起動時と、現在選択しているユニキャストソースからの受信が一定期間途絶えた後の両方で、クライアントをエニーキャストモードに設定できます。定義されたプロトコルに従って、クライアントは最初に受信した応答のサーバーに結び付き、ユニキャストモードで動作を続けます。このモードでは、伝搬遅延を補償するようにローカルクロックを自動的に調整できます。</t>
+      <t indent="0" pn="section-7-5">任意のネットワークに適しており、マルチキャストサービスが利用できない場合のさらに別のシナリオでは、time.domain.netのような共通のCNAMEと、同じドメイン内のNTPサーバーのアドレスレコードのリストをDNSに設定できます。time.domain.netを解決してリストを取得すると、クライアントは、サーバーをランダムに選択し、そのサーバーとユニキャストモードで動作を開始します。このテーマには多くのバリエーションが可能です。</t>
+    </section>
+    <section anchor="acknowledgements" numbered="true" removeInRFC="false" toc="include" pn="section-8">
+      <name slugifiedName="name-acknowledgements">謝辞</name>
+      <t indent="0" pn="section-8-1">Jeff Learmanは、このプロトコルのOSIモデルの開発に協力してくれました。Ajit Thyagarajanは、貴重な提案と修正を提供してくれました。</t>
+    </section>
+  </middle>
+  <back>
+    <references anchor="references" pn="section-9">
+      <name slugifiedName="name-references">参考文献</name>
+      <reference anchor="ref-col94" quoteTitle="true" derivedAnchor="COL94">
+        <front>
+          <title>Guidelines for OSI NSAP allocation in the Internet</title>
+          <author fullname="R. Colella" initials="R." surname="Colella"/>
+          <author fullname="R. Callon" initials="R." surname="Callon"/>
+          <author fullname="E. Gardner" initials="E." surname="Gardner"/>
+          <author fullname="Y. Rekhter" initials="Y." surname="Rekhter"/>
+          <date year="1994" month="May"/>
+        </front>
+        <seriesInfo name="RFC" value="1629"/>
+        <refcontent>NIST</refcontent>
+      </reference>
+      <reference anchor="ref-dar81" quoteTitle="true" derivedAnchor="DAR81">
+        <front>
+          <title>Internet Protocol</title>
+          <author fullname="J. Postel" initials="J." surname="Postel"/>
+          <date year="1981" month="September"/>
+        </front>
+        <seriesInfo name="RFC" value="791"/>
+        <refcontent>STD 5, USC Information Sciences Institute</refcontent>
+      </reference>
+      <reference anchor="ref-dee89" quoteTitle="true" derivedAnchor="DEE89">
+        <front>
+          <title>Host extensions for IP multicasting</title>
+          <author fullname="S. Deering" initials="S." surname="Deering"/>
+          <date year="1989" month="August"/>
+        </front>
+        <seriesInfo name="RFC" value="1112"/>
+        <refcontent>STD 5, Stanford University</refcontent>
+      </reference>
+      <reference anchor="ref-dee96" quoteTitle="true" derivedAnchor="DEE96">
+        <front>
+          <title>Internet Protocol, Version 6 (IPv6) Specification</title>
+          <author fullname="S. Deering" initials="S." surname="Deering"/>
+          <author fullname="R. Hinden" initials="R." surname="Hinden"/>
+          <date year="1996" month="January"/>
+        </front>
+        <seriesInfo name="RFC" value="1883"/>
+        <refcontent>Xerox and Ipsilon</refcontent>
+      </reference>
+      <reference anchor="ref-dob91" quoteTitle="true" derivedAnchor="DOB91">
+        <front>
+          <title>OSI connectionless transport services on top of UDP - Version: 1</title>
+          <author initials="" surname="Dobbins, K"/>
+          <author fullname="W. Haggerty" initials="W." surname="Haggerty"/>
+          <author fullname="C. Shue" initials="C." surname="Shue"/>
+          <date year="1991" month="June"/>
+        </front>
+        <seriesInfo name="RFC" value="1240"/>
+        <refcontent>Open Software Foundation</refcontent>
+      </reference>
+      <reference anchor="ref-eas95" quoteTitle="true" derivedAnchor="EAS95">
+        <front>
+          <title>Domain Name System Security Extensions</title>
+          <author initials="" surname="Eastlake, D., 3rd."/>
+          <author fullname="C. Kaufman" initials="C." surname="Kaufman"/>
+        </front>
+        <refcontent>Work in Progress</refcontent>
+      </reference>
+      <reference anchor="ref-fur94" quoteTitle="true" derivedAnchor="FUR94">
+        <front>
+          <title>Octet sequences for upper-layer OSI to support basic communications applications</title>
+          <author fullname="P. Furniss" initials="P." surname="Furniss"/>
+          <date year="1994" month="October"/>
+        </front>
+        <seriesInfo name="RFC" value="1698"/>
+        <refcontent>Consultant</refcontent>
+      </reference>
+      <reference anchor="ref-hin96" quoteTitle="true" derivedAnchor="HIN96">
+        <front>
+          <title>IP Version 6 addressing Architecture</title>
+          <author fullname="R. Hinden" initials="R." surname="Hinden"/>
+          <author fullname="S. Deering" initials="S." surname="Deering"/>
+          <date year="1996" month="January"/>
+        </front>
+        <seriesInfo name="RFC" value="1884"/>
+        <refcontent>Ipsilon and Xerox</refcontent>
+      </reference>
+      <reference anchor="ref-iso86" quoteTitle="true" derivedAnchor="ISO86">
+        <front>
+          <title>International Standards 8602 - Information Processing Systems - OSI: Connectionless Transport Protocol Specification</title>
+          <author/>
+          <date year="1986" month="December"/>
+        </front>
+        <refcontent>International Standards Organization</refcontent>
+      </reference>
+      <reference anchor="ref-mil92" quoteTitle="true" derivedAnchor="MIL92">
+        <front>
+          <title>Network Time Protocol (Version 3) specification, implementation and analysis</title>
+          <author fullname="D. Mills" initials="D." surname="Mills"/>
+          <date year="1992" month="March"/>
+        </front>
+        <seriesInfo name="RFC" value="1305"/>
+        <refcontent>University of Delaware</refcontent>
+      </reference>
+      <reference anchor="ref-par93" quoteTitle="true" derivedAnchor="PAR93">
+        <front>
+          <title>Host anycasting service</title>
+          <author fullname="C. Partridge" initials="C." surname="Partridge"/>
+          <author fullname="T. Mendez" initials="T." surname="Mendez"/>
+          <author fullname="W. Milliken" initials="W." surname="Milliken"/>
+          <date year="1993" month="November"/>
+        </front>
+        <seriesInfo name="RFC" value="1546"/>
+        <refcontent>Bolt Beranek Newman</refcontent>
+      </reference>
+      <reference anchor="ref-pos80" quoteTitle="true" derivedAnchor="POS80">
+        <front>
+          <title>User Datagram Protocol</title>
+          <author fullname="J. Postel" initials="J." surname="Postel"/>
+          <date year="1980" month="August"/>
+        </front>
+        <seriesInfo name="RFC" value="768"/>
+        <refcontent>STD 6, USC Information Sciences Institute</refcontent>
+      </reference>
+      <reference anchor="ref-pos83" quoteTitle="true" derivedAnchor="POS83">
+        <front>
+          <title>Time Protocol</title>
+          <author fullname="J. Postel" initials="J." surname="Postel"/>
+          <date year="1983" month="May"/>
+        </front>
+        <seriesInfo name="RFC" value="868"/>
+        <refcontent>STD 26, USC Information Sciences Institute</refcontent>
+      </reference>
+    </references>
+    <section anchor="security-considerations" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-1">
+      <name slugifiedName="name-security-considerations">セキュリティーに関する考慮事項</name>
+      <t indent="0" pn="section-unnumbered-1-1">このメモではセキュリティーの問題については議論しません。</t>
+    </section>
+    <section anchor="authors-address" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-2">
+      <name slugifiedName="name-authors-address">著者の連絡先</name>
+      <author fullname="David L. Mills" initials="D." surname="Mills">
+        <organization showOnFrontPage="true">Electrical Engineering Department, University of Delaware</organization>
+        <address>
+          <postal>
+            <city>Newark</city>
+            <region>DE</region>
+            <code>19716</code>
+          </postal>
+          <phone>(302) 831-8247</phone>
+        </address>
+      </author>
+    </section>
+  </back>
+</rfc>

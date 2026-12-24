@@ -1,0 +1,381 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" obsoletes="1072" number="2018" symRefs="true" tocDepth="3" tocInclude="false" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc2018" rel="alternate"/>
+  <front>
+    <title>TCP選択的確認応答オプション</title>
+    <seriesInfo name="RFC" value="2018" stream="IETF"/>
+    <author fullname="M. Mathis" initials="M." surname="Mathis">
+      <organization showOnFrontPage="true">PSC</organization>
+      <address/>
+    </author>
+    <author fullname="J. Mahdavi" initials="J." surname="Mahdavi">
+      <organization showOnFrontPage="true">PSC</organization>
+      <address/>
+    </author>
+    <author fullname="S. Floyd" initials="S." surname="Floyd">
+      <organization showOnFrontPage="true">LBNL</organization>
+      <address/>
+    </author>
+    <author fullname="A. Romanow" initials="A." surname="Romanow">
+      <organization showOnFrontPage="true">Sun Microsystems</organization>
+      <address/>
+    </author>
+    <date year="1996" month="October"/>
+    <abstract pn="section-abstract">
+      <t indent="0" pn="section-abstract-1">TCPは、1つのデータウィンドウから複数のパケットが失われると、性能が低下することがあります。累積確認応答から得られる限られた情報では、TCP送信者は、往復時間ごとに1つの失われたパケットについてしか知ることができません。積極的な送信者は、パケットを早期に再送することを選択できますが、そのように再送されたセグメントは、すでに正常に受信されている可能性があります。</t>
+      <t indent="0" pn="section-abstract-2">選択的確認応答（SACK）メカニズムは、選択的反復再送ポリシーと組み合わせることで、これらの制限を克服するのに役立ちます。受信側のTCPは、受信したデータを送信者に知らせるSACKパケットを送信者に送り返します。そうすると、送信者は、欠落しているデータセグメントだけを再送できます。</t>
+      <t indent="0" pn="section-abstract-3">このメモは、SACKの実装を提案し、その性能と関連する問題について論じます。</t>
+    </abstract>
+    <boilerplate>
+      <section anchor="status-of-memo" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.1">
+        <name slugifiedName="name-status-of-this-memo">このメモのステータス</name>
+        <t indent="0" pn="section-boilerplate.1-1">この文書は、インターネットコミュニティーのためのインターネット標準化過程（Internet Standards Track）のプロトコルを規定し、改善のための議論と提案を求めるものです。このプロトコルの標準化の状態とステータスについては、「Internet Official Protocol Standards」（STD 1）の最新版を参照してください。このメモの配布は無制限です。</t>
+      </section>
+    </boilerplate>
+  </front>
+  <middle>
+    <section anchor="acknowledgements" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-1">
+      <name slugifiedName="name-acknowledgements">謝辞</name>
+      <t indent="0" pn="section-unnumbered-1-1">この文書のテキストの多くは、Bob BradenとVan JacobsonによるRFC1072「TCP Extensions for Long-Delay Paths」からそのまま引用したものです。著者らは、レビューと建設的なコメントをいただいたことに対し、Kevin Fall（LBNL）、Christian Huitema（INRIA）、Van Jacobson（LBNL）、Greg Miller（MITRE）、Greg Minshall（Ipsilon）、Lixia Zhang（XEROX PARCおよびUCLA）、Dave Borman（BSDI）、Allison Mankin（ISI）、およびその他の方々に感謝します。</t>
+    </section>
+    <section anchor="introduction" numbered="true" removeInRFC="false" toc="include" pn="section-1">
+      <name slugifiedName="name-introduction">はじめに</name>
+      <t indent="0" pn="section-1-1">データのウィンドウからの複数のパケット損失は、TCPのスループットに壊滅的な影響を与えることがあります。TCP <xref target="ref-postel81" format="default" sectionFormat="of" derivedContent="Postel81"/>は、受信ウィンドウの左端にない受信済みセグメントには確認応答しない、累積確認応答方式を使用しています。このため、送信者は、失われたパケットのそれぞれについて知るために往復時間だけ待つか、または正しく受信されたセグメントを不要に再送するかのいずれかを強いられます<xref target="ref-fall95" format="default" sectionFormat="of" derivedContent="Fall95"/>。累積確認応答方式では、一般に、複数のセグメントが廃棄されると、TCPはACKに基づくクロックを失い、全体のスループットが低下します。</t>
+      <t indent="0" pn="section-1-2">選択的確認応答（SACK）は、複数のセグメントが廃棄された場合のこの振る舞いを修正する戦略です。選択的確認応答では、データ受信者は、正常に到着したすべてのセグメントについて送信者に知らせることができるため、送信者は、実際に失われたセグメントだけを再送すれば済みます。</t>
+      <t indent="0" pn="section-1-3">NETBLT <xref target="ref-clark87" format="default" sectionFormat="of" derivedContent="Clark87"/>、XTP <xref target="ref-strayer92" format="default" sectionFormat="of" derivedContent="Strayer92"/>、RDP <xref target="ref-velten84" format="default" sectionFormat="of" derivedContent="Velten84"/>、NADIR <xref target="ref-huitema81" format="default" sectionFormat="of" derivedContent="Huitema81"/>、およびVMTP <xref target="ref-cheriton88" format="default" sectionFormat="of" derivedContent="Cheriton88"/>を含むいくつかのトランスポートプロトコルは、選択的確認応答を使用してきました。選択的確認応答を支持する経験的な証拠がいくらかあります。RDPを使用した単純な実験では、選択的確認応答の機能を無効にすると、損失が多く遅延の大きいインターネットのパスで、再送されるセグメントの数が大幅に増えることが示されています<xref target="ref-partridge87" format="default" sectionFormat="of" derivedContent="Partridge87"/>。Kevin FallとSally Floydによる最近のシミュレーション研究<xref target="ref-fall95" format="default" sectionFormat="of" derivedContent="Fall95"/>は、SACKを使用しないTahoeおよびReno TCP実装に対する、SACKを使用するTCPの強みを実証しています。</t>
+      <t indent="0" pn="section-1-4">RFC1072 [VJ88]は、TCPのSACKオプションの実装の1つの可能性を説明しています。残念ながら、これがインターネットで展開されたことはありません。SACKオプションをTCPウィンドウシフトオプション（最初にRFC1072で説明され、<xref target="ref-jacobson92" format="default" sectionFormat="of" derivedContent="Jacobson92"/>で改訂されたもの）とどのように組み合わせて使用すべきかについて、意見の不一致があったためです。</t>
+      <t indent="0" pn="section-1-5">私たちは、RFC1072で提案されたSACKオプションに対するわずかな修正を提案します。具体的には、最も最近受信したデータに対する選択的確認応答を送信することで、長いSACKオプションの必要性が減ります<xref target="ref-keshav94" format="default" sectionFormat="of" derivedContent="Keshav94"/>, <xref target="ref-mathis95" format="default" sectionFormat="of" derivedContent="Mathis95"/>。さらに、SACKオプションは、今回、完全な32ビットのシーケンス番号を運ぶようになりました。RFC1072の提案に対する変更は、これら2つの修正だけです。これらはSACKの実装をより容易にし、堅牢性に関する懸念に対処します。</t>
+      <t indent="0" pn="section-1-6">選択的確認応答の拡張は、2つのTCPオプションを使用します。1つ目は、有効化のためのオプション「SACK-permitted」です。これはSYNセグメントで送信でき、コネクションが確立された後にSACKオプションを使用できることを示します。もう1つはSACKオプション自体です。これは、SACK-permittedによって許可が与えられた後に、確立されたコネクション上で送信できます。</t>
+      <t indent="0" pn="section-1-7">SACKオプションは、データを受信しているTCPから、そのデータを送信しているTCPに送られるセグメントに含めるものです。これらのTCPを、それぞれデータ受信者、データ送信者と呼ぶことにします。ここでは特定の単方向のデータフローを考えます。同じコネクション上を逆方向に流れるデータは、独立して扱うことができます。</t>
+    </section>
+    <section anchor="sack-permitted-option" numbered="true" removeInRFC="false" toc="include" pn="section-2">
+      <name slugifiedName="name-sack-permitted-option">Sack-Permittedオプション</name>
+      <t indent="0" pn="section-2-1">この2バイトのオプションは、コネクションが開かれた後にSACKオプションを受信（し、おそらくは処理）するように拡張されたTCPが、SYNで送信できます。SYNでないセグメントで送信してはなりません。</t>
+      <t indent="4" pn="section-2-2">TCP Sack-Permittedオプション：</t>
+      <t indent="4" pn="section-2-3">Kind: 4</t>
+      <artwork name="" type="" align="left" alt="" pn="section-2-4"><![CDATA[
+       +---------+---------+
+       | Kind=4  | Length=2|
+       +---------+---------+
+]]></artwork>
+    </section>
+    <section anchor="sack-option-format" numbered="true" removeInRFC="false" toc="include" pn="section-3">
+      <name slugifiedName="name-sack-option-format">Sackオプションの形式</name>
+      <t indent="0" pn="section-3-1">SACKオプションは、確立されたTCPコネクション上で、拡張された確認応答の情報を受信者から送信者に伝えるために使用するものです。</t>
+      <t indent="4" pn="section-3-2">TCP SACKオプション：</t>
+      <t indent="4" pn="section-3-3">Kind: 5</t>
+      <t indent="4" pn="section-3-4">Length: 可変</t>
+      <artwork name="" type="" align="left" alt="" pn="section-3-5"><![CDATA[
+                         +--------+--------+
+                         | Kind=5 | Length |
+       +--------+--------+--------+--------+
+       |      Left Edge of 1st Block       |
+       +--------+--------+--------+--------+
+       |      Right Edge of 1st Block      |
+       +--------+--------+--------+--------+
+       |                                   |
+       /            . . .                  /
+       |                                   |
+       +--------+--------+--------+--------+
+       |      Left Edge of nth Block       |
+       +--------+--------+--------+--------+
+       |      Right Edge of nth Block      |
+       +--------+--------+--------+--------+
+]]></artwork>
+      <t indent="0" pn="section-3-6">SACKオプションは、受信してキューに入れた不連続なデータのブロックをデータ送信者に知らせるために、データ受信者が送信するものです。データ受信者は、受信したブロックの間のシーケンス空間のギャップを埋めるデータの受信を（おそらくは再送によって）待ちます。欠落しているセグメントを受信すると、データ受信者は、TCPヘッダーのAcknowledgement Numberフィールドでウィンドウの左端を進めることで、通常どおりデータに確認応答します。SACKオプションは、Acknowledgement Numberフィールドの意味を変更しません。</t>
+      <t indent="0" pn="section-3-7">このオプションには、受信済みでウィンドウ内のキューに入れられたデータが占める、連続したシーケンス空間のブロックの一部の一覧が含まれます。</t>
+      <t indent="0" pn="section-3-8">データ受信者でキューに入れられた、連続したデータの各ブロックは、SACKオプションにおいて、ネットワークバイト順の2つの32ビット符号なし整数によって定義されます。</t>
+      <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-3-9">
+        <li pn="section-3-9.1">
+          <t indent="0" pn="section-3-9.1.1">ブロックの左端（Left Edge of Block）</t>
+          <t indent="0" pn="section-3-9.1.2">これは、このブロックの最初のシーケンス番号です。</t>
+        </li>
+        <li pn="section-3-9.2">
+          <t indent="0" pn="section-3-9.2.1">ブロックの右端（Right Edge of Block）</t>
+          <t indent="0" pn="section-3-9.2.2">これは、このブロックの最後のシーケンス番号の直後のシーケンス番号です。</t>
+        </li>
+      </ul>
+      <t indent="0" pn="section-3-10">各ブロックは、連続していて孤立している、受信済みのデータのバイトを表します。すなわち、ブロックのすぐ下のバイト(Left Edge of Block - 1)と、ブロックのすぐ上のバイト(Right Edge of Block)は受信されていません。</t>
+      <t indent="0" pn="section-3-11">n個のブロックを指定するSACKオプションの長さは8*n+2バイトになるため、TCPオプションに利用可能な40バイトでは、最大4個のブロックを指定できます。SACKは、RTTMに使用されるTimestampオプション<xref target="ref-jacobson92" format="default" sectionFormat="of" derivedContent="Jacobson92"/>と組み合わせて使用されることが多いと予想されます。Timestampオプションは、さらに10バイト（加えて2バイトのパディング）を必要とします。したがって、この場合は最大3個のSACKブロックが許容されます。</t>
+      <t indent="0" pn="section-3-12">SACKオプションは助言的なものです。つまり、データ受信者が示されたセグメントを受信したことをデータ送信者に通知する一方で、データ受信者は、SACKオプションで報告したデータを後で破棄することが許されています。助言的なSACKの帰結、特にデータ受信者が確認応答を取り消す（renege）、すなわちすでにSACKしたデータを廃棄する可能性があることについての議論は、後述のセクション8にあります。</t>
+    </section>
+    <section anchor="generating-sack-options-data-receiver-behavior" numbered="true" removeInRFC="false" toc="include" pn="section-4">
+      <name slugifiedName="name-generating-sack-options-data-receiver-behavior">Sackオプションの生成：データ受信者の振る舞い</name>
+      <t indent="0" pn="section-4-1">データ受信者が、このコネクションのSYNでSACK-Permittedオプションを受信した場合、データ受信者は、以下で説明するようにSACKオプションを生成することを選択してもよいです。データ受信者が、何らかの状況でSACKオプションを生成する場合は、許可されるすべての状況でSACKオプションを生成すべきです。データ受信者が、あるコネクションについてSACK-Permittedオプションを受信していない場合、そのコネクションでSACKオプションを送信してはなりません。</t>
+      <t indent="0" pn="section-4-2">SACKオプションを送信するのであれば、データ受信者のキュー内の最大のシーケンス番号にACKしないすべてのACKに、SACKオプションを含めるべきです。この状況では、ネットワークがデータを失ったか、データの順序を乱したために、受信者はキューに不連続なデータを保持しています。RFC 1122のセクション4.2.2.21では、この状態で受信した追加のセグメントに応じて受信者がACKを送信する理由を論じています。受信者は、新しいデータを含む有効なセグメントが到着するたびにACKを送信すべきです。また、これらの「重複」ACKのそれぞれは、SACKオプションを運ぶべきです。</t>
+      <t indent="0" pn="section-4-3">データ受信者がSACKオプションを送信することを選択した場合、次の規則が適用されます。</t>
+      <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-4-4">
+        <li pn="section-4-4.1">最初のSACKブロック（すなわち、オプション内のkindフィールドとlengthフィールドの直後のブロック）は、このACKを引き起こしたセグメントを含む連続したデータのブロックを指定しなければなりません。ただし、そのセグメントがヘッダーのAcknowledgment Numberフィールドを進めた場合を除きます。これにより、SACKオプションを伴うACKが、データ受信者のバッファーキューにおける最も最近の変化を反映することが保証されます。</li>
+        <li pn="section-4-4.2">データ受信者は、SACKオプションに、できるだけ多くの異なるSACKブロックを含めるべきです。利用可能な最大のオプション領域では、受信者のキューに存在するすべてのブロックを報告するのに十分でない場合があることに注意してください。</li>
+        <li pn="section-4-4.3">SACKオプションの残りは、最も最近に報告したSACKブロック（以前のSACKオプションの最初のSACKブロックに基づく）のうち、構築中のSACKオプションにすでに含まれているSACKブロックの部分集合でないものを繰り返すことで埋めるべきです。これにより、通常の動作では、データ受信者が保持する不連続なデータのブロックの一部であり続けるセグメントはどれも、大きなウィンドウを使用するTCP実装[RFC1323]の場合でも、少なくとも3つの連続するSACKオプションで報告されることが保証されます。最初のSACKブロックの後、SACKオプション内の後続のSACKブロックは、任意の順序で列挙できます。</li>
+      </ul>
+      <t indent="0" pn="section-4-5">SACKオプションが、最も最近に受信したセグメントを含むブロックを常に報告することは非常に重要です。これにより、ネットワークの状態とデータ受信者のキューの状態についての最新の情報が送信者に提供されるためです。</t>
+    </section>
+    <section anchor="interpreting-the-sack-option-and-retransmission-strategy-dat" numbered="true" removeInRFC="false" toc="include" pn="section-5">
+      <name slugifiedName="name-interpreting-the-sack-option-and-retransmission-strategy-dat">Sackオプションの解釈と再送戦略：データ送信者の振る舞い</name>
+      <t indent="0" pn="section-5-1">SACKオプションを含むACKを受信したとき、データ送信者は、将来参照するために選択的確認応答を記録すべきです。データ送信者は、送信済みでまだ確認応答されていないセグメントをシーケンス番号順に格納する、再送キューを持っていると想定します。データ送信者が再送の前に再パケット化を行う場合、受信したSACKオプション内のブロックの境界が、再送キュー内のセグメントの境界と一致しないことがあります。しかし、これは送信者にとって深刻な困難をもたらすものではありません。</t>
+      <t indent="0" pn="section-5-2">送信者の振る舞いの実装の1つの可能性は、次のとおりです。再送キュー内の各セグメントについて、その特定のセグメントがSACKオプションで報告されたことを示すために使用する（新しい）フラグビット「SACKed」があるとします。</t>
+      <t indent="0" pn="section-5-3">SACKオプションを含む確認応答セグメントが到着すると、データ送信者は、選択的に確認応答されたセグメントのSACKedビットをオンにします。より具体的には、SACKオプション内の各ブロックについて、データ送信者は、再送キュー内のセグメントのうち、そのブロックに完全に含まれるすべてのセグメントのSACKedフラグをオンにします。これには、単純なシーケンス番号の比較が必要です。</t>
+      <t indent="0" pn="section-5-4">（受信したSACKオプションを処理した結果として）SACKedビットがオンになった後、データ送信者は、その後のどの再送においても、そのセグメントをスキップします。SACKedビットがオフであり、最も上位のSACKされたセグメントより小さいセグメントはすべて、再送の対象になります。</t>
+      <t indent="0" pn="section-5-5">再送タイムアウトの後、データ送信者はすべてのSACKedビットをオフにすべきです。そのタイムアウトは、データ受信者が確認応答を取り消したことを示している可能性があるためです。データ送信者は、再送タイムアウトの後、ウィンドウの左端のセグメントを、そのセグメントのSACKedビットがオンかどうかにかかわらず、再送しなければなりません。ウィンドウの左端がセグメントを越えて進むまで、そのセグメントがキューから取り出されて、そのバッファーが解放されることはありません。</t>
+      <section anchor="congestion-control-issues" numbered="true" removeInRFC="false" toc="include" pn="section-5.1">
+        <name slugifiedName="name-congestion-control-issues">輻輳制御の問題</name>
+        <t indent="0" pn="section-5.1-1">この文書は、SACKを使用するTCP実装の輻輳制御アルゴリズムを詳細に規定しようとするものではありません。しかし、事実上の標準であるTCP実装に存在する輻輳制御アルゴリズムは維持しなければなりません<xref target="ref-stevens94" format="default" sectionFormat="of" derivedContent="Stevens94"/>。特に、ネットワークによってパケットが並べ替えられた場合の堅牢性を維持するために、受信者における順序外のパケットを報告する単一のACKによっては、回復は起動されません。さらに、回復中、データ送信者は、各ACKに応じて送信するセグメントの数を制限します。既存の実装は、データ送信者が送信するセグメントを、Reno方式の高速回復中は1つに、またはスロースタート中は2つに制限しています<xref target="ref-jacobson88" format="default" sectionFormat="of" derivedContent="Jacobson88"/>。輻輳に応じて輻輳ウィンドウを減らすことなど、輻輳制御のほかの側面も、同様に維持しなければなりません。</t>
+        <t indent="0" pn="section-5.1-2">廃棄されたパケットを検出するためのフォールバックメカニズムとしてのタイムアウトの使用は、SACKオプションによって変更されません。データ受信者はSACKされたデータを破棄することが許されているため、再送タイムアウトが発生したとき、データ送信者は、どのデータを再送するかを決定する際に、以前のSACK情報を無視しなければなりません。</t>
+        <t indent="0" pn="section-5.1-3">輻輳制御アルゴリズムに関する将来の研究は、SACKによって提供される追加の情報を活用する可能性があります。そのような将来の研究分野の1つは、パケット損失が必ずしも輻輳を示すものではない無線または衛星環境のためのTCPの修正に関するものです。</t>
+      </section>
+    </section>
+    <section anchor="efficiency-and-worst-case-behavior" numbered="true" removeInRFC="false" toc="include" pn="section-6">
+      <name slugifiedName="name-efficiency-and-worst-case-behavior">効率と最悪の場合の振る舞い</name>
+      <t indent="0" pn="section-6-1">ACKとSACKオプションを運ぶ戻りのパスに損失がないのであれば、SACKオプションパケットごとに1つのブロックで常に十分です。データ受信者が不連続なデータを保持している間に到着するすべてのセグメントによって、データ受信者は、受信者のキューの中の変化した1つのブロックを含むSACKオプションを伴うACKを送信することになります。したがって、データ送信者は、すべての最初のSACKブロックの和集合をとることで、受信者のキューの正確な複製を構築できます。</t>
+      <t indent="0" pn="section-6-2">戻りのパスは無損失ではないため、SACKオプションは、単一のパケットに2つ以上のSACKブロックを含められるように定義されています。SACKオプションパケット内の冗長なブロックは、ACKが失われた場合のSACKの配送の堅牢性を高めます。タイムスタンプオプション<xref target="ref-jacobson92" format="default" sectionFormat="of" derivedContent="Jacobson92"/>も使用している受信者の場合、SACKオプションには、3つのSACKブロックを含める余地があります。したがって、各SACKブロックは一般に、必要であれば、3つの連続するACKパケットのそれぞれで1回ずつ、少なくとも3回繰り返されます。しかし、特定のSACKブロックを報告するACKパケットがすべて廃棄された場合、送信者は、そのSACKブロック内のデータが受信されていないとみなし、それらのセグメントを不要に再送する可能性があります。</t>
+      <t indent="0" pn="section-6-3">ほかのTCPオプションの展開によって、利用可能なSACKブロックの数が2個、さらには1個に減る可能性があります。これにより、ACKが失われた場合のSACKの配送の冗長性が低下します。それでも、パケットの不要な再送に関してTCP SACKがさらされる危険は、現在のTCP実装がさらされる危険よりも確実に小さいです。送信者がデータを不必要に再送するために必要な最悪の場合の条件は、別の文書<xref target="ref-floyd96" format="default" sectionFormat="of" derivedContent="Floyd96"/>でより詳しく論じられています。</t>
+      <t indent="0" pn="section-6-4">SACKオプションを持たない古いTCP実装が、SACKに対応したTCPと競合するときに、不当に不利になることはありません。この問題は、<xref target="ref-floyd96" format="default" sectionFormat="of" derivedContent="Floyd96"/>でより詳しく論じられています。</t>
+    </section>
+    <section anchor="sack-option-examples" numbered="true" removeInRFC="false" toc="include" pn="section-7">
+      <name slugifiedName="name-sack-option-examples">Sackオプションの例</name>
+      <t indent="0" pn="section-7-1">以下の例は、データ受信者によるSACK生成の適切な振る舞いを示すことを試みるものです。</t>
+      <t indent="0" pn="section-7-2">ウィンドウの左端が5000であり、データ送信側が、それぞれ500データバイトを含む8個のセグメントのバーストを送信すると仮定します。</t>
+      <t indent="3" pn="section-7-3">ケース1：最初の4つのセグメントは受信されますが、最後の4つは廃棄されます。</t>
+      <t indent="3" pn="section-7-4">データ受信者は、シーケンス番号7000を確認応答する通常のTCP ACKセグメントを、SACKオプションなしで返します。</t>
+      <t indent="3" pn="section-7-5">ケース2：最初のセグメントは廃棄されますが、残りの7つは受信されます。</t>
+      <t indent="6" pn="section-7-6">最後の7個のパケットのそれぞれを受信すると、データ受信者は、シーケンス番号5000に確認応答し、キューに入れられたデータの1つのブロックを指定するSACKオプションを含む、TCP ACKセグメントを返します。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-7-7"><![CDATA[
+             Triggering    ACK      Left Edge   Right Edge
+             Segment
+
+             5000         (lost)
+             5500         5000     5500       6000
+             6000         5000     5500       6500
+             6500         5000     5500       7000
+             7000         5000     5500       7500
+             7500         5000     5500       8000
+             8000         5000     5500       8500
+             8500         5000     5500       9000
+]]></artwork>
+      <t indent="3" pn="section-7-8">ケース3：2番目、4番目、6番目、および8番目（最後）のセグメントが廃棄されます。</t>
+      <t indent="3" pn="section-7-9">データ受信者は、最初のパケットに通常どおりACKします。3番目、5番目、および7番目のパケットは、次のようにSACKオプションを引き起こします。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-7-10"><![CDATA[
+          Triggering  ACK    First Block   2nd Block     3rd Block
+          Segment            Left   Right  Left   Right  Left   Right
+                             Edge   Edge   Edge   Edge   Edge   Edge
+
+          5000       5500
+          5500       (lost)
+          6000       5500    6000   6500
+          6500       (lost)
+          7000       5500    7000   7500   6000   6500
+          7500       (lost)
+          8000       5500    8000   8500   7000   7500   6000   6500
+          8500       (lost)
+]]></artwork>
+      <t indent="3" pn="section-7-11">この時点で、4番目のパケットを順序外で受信したとします。（これは、ネットワーク内でデータの順序が大きく乱れたためか、または2番目のパケットが再送されて失われ、その後に4番目のパケットが再送されたためである可能性があります。）この時点で、データ受信者が報告すべきSACKブロックは2つだけです。データ受信者は、次の選択的確認応答で応答します。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-7-12"><![CDATA[
+          Triggering  ACK    First Block   2nd Block     3rd Block
+          Segment            Left   Right  Left   Right  Left   Right
+                             Edge   Edge   Edge   Edge   Edge   Edge
+
+          6500       5500    6000   7500   8000   8500
+]]></artwork>
+      <t indent="3" pn="section-7-13">この時点で、2番目のセグメントを受信したとします。その場合、データ受信者は、次の選択的確認応答で応答します。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-7-14"><![CDATA[
+          Triggering  ACK    First Block   2nd Block     3rd Block
+          Segment            Left   Right  Left   Right  Left   Right
+                             Edge   Edge   Edge   Edge   Edge   Edge
+
+          5500       7500    8000   8500
+]]></artwork>
+    </section>
+    <section anchor="data-receiver-reneging" numbered="true" removeInRFC="false" toc="include" pn="section-8">
+      <name slugifiedName="name-data-receiver-reneging">データ受信者による確認応答の取り消し</name>
+      <t indent="0" pn="section-8-1">データ受信者は、データ送信者に対して確認応答されていないキュー内のデータを、そのデータがすでにSACKオプションで報告されている場合でも、破棄することが許されていることに注意してください。このようにSACKされたパケットを破棄することは推奨されませんが、受信者のバッファー領域が不足した場合に使用できます。</t>
+      <t indent="0" pn="section-8-2">データ受信者は、SACKオプションで報告したデータを保持しないことを選択してもよいです。この場合、受信者によるSACKの生成には、さらに次の条件が付きます。</t>
+      <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-8-3">
+        <li pn="section-8-3.1">最初のSACKブロックは、最新のセグメントを反映しなければなりません。最新のセグメントが破棄される予定であり、受信者が隣接するセグメントをすでに破棄している場合でも、最初のSACKブロックは、少なくとも、最新のセグメントの左端と右端を報告しなければなりません。</li>
+        <li pn="section-8-3.2">最新のセグメントを除き、すべてのSACKブロックは、受信者がもはや実際には保持していない古いデータを報告してはなりません。</li>
+      </ul>
+      <t indent="0" pn="section-8-4">データ受信者は、SACKオプションで報告したデータを後で破棄する可能性があるため、送信者は、データがTCPヘッダーのAcknowledgment Numberフィールドによって確認応答される前に、そのデータを破棄してはなりません。</t>
+    </section>
+    <section anchor="security-considerations" numbered="true" removeInRFC="false" toc="include" pn="section-9">
+      <name slugifiedName="name-security-considerations">セキュリティーに関する考慮事項</name>
+      <t indent="0" pn="section-9-1">この文書は、TCPの現在のセキュリティー特性を強めることも弱めることもありません。</t>
+    </section>
+  </middle>
+  <back>
+    <references anchor="references" pn="section-10">
+      <name slugifiedName="name-references">参考文献</name>
+      <reference anchor="ref-cheriton88" quoteTitle="true" derivedAnchor="Cheriton88">
+        <front>
+          <title>VMTP: Versatile Message Transaction Protocol</title>
+          <author fullname="D. Cheriton" initials="D." surname="Cheriton"/>
+          <date year="1988" month="February"/>
+        </front>
+        <seriesInfo name="RFC" value="1045"/>
+        <refcontent>Stanford University</refcontent>
+      </reference>
+      <reference anchor="ref-clark87" quoteTitle="true" derivedAnchor="Clark87">
+        <front>
+          <title>NETBLT: A Bulk Data Transfer Protocol</title>
+          <author fullname="D. Clark" initials="D." surname="Clark"/>
+          <author fullname="M. Lambert" initials="M." surname="Lambert"/>
+          <author fullname="L. Zhang" initials="L." surname="Zhang"/>
+          <date year="1987" month="March"/>
+        </front>
+        <seriesInfo name="RFC" value="998"/>
+        <refcontent>MIT</refcontent>
+      </reference>
+      <reference anchor="ref-fall95" target="ftp://ftp.ee.lbl.gov/papers/sacks.ps.Z" quoteTitle="true" derivedAnchor="Fall95">
+        <front>
+          <title>Comparisons of Tahoe, Reno, and Sack TCP</title>
+          <author fullname="K. Fall" initials="K." surname="Fall"/>
+          <author fullname="S. Floyd" initials="S." surname="Floyd"/>
+          <date year="1995" month="December"/>
+        </front>
+      </reference>
+      <reference anchor="ref-floyd96" target="ftp://ftp.ee.lbl.gov/papers/issues_sa.ps.Z" quoteTitle="true" derivedAnchor="Floyd96">
+        <front>
+          <title>Issues of TCP with SACK</title>
+          <author fullname="S. Floyd" initials="S." surname="Floyd"/>
+          <date year="1996" month="January"/>
+        </front>
+      </reference>
+      <reference anchor="ref-huitema81" quoteTitle="true" derivedAnchor="Huitema81">
+        <front>
+          <title>An Experiment on High Speed File Transfer using Satellite Links</title>
+          <author fullname="C. Huitema" initials="C." surname="Huitema"/>
+          <author fullname="I. Valet" initials="I." surname="Valet"/>
+          <date year="1981" month="October"/>
+        </front>
+        <refcontent>7th Data Communication Symposium, Mexico</refcontent>
+      </reference>
+      <reference anchor="ref-jacobson88" quoteTitle="true" derivedAnchor="Jacobson88">
+        <front>
+          <title>Congestion Avoidance and Control</title>
+          <author fullname="V. Jacobson" initials="V." surname="Jacobson"/>
+          <date year="1988" month="August"/>
+        </front>
+        <refcontent>Proceedings of SIGCOMM '88, Stanford, CA</refcontent>
+      </reference>
+      <reference anchor="ref-jacobson88-2" quoteTitle="true" derivedAnchor="Jacobson88}">
+        <front>
+          <title>TCP Extensions for Long-Delay Paths</title>
+          <author fullname="V. Jacobson" initials="V." surname="Jacobson"/>
+          <author fullname="R. Braden" initials="R." surname="Braden"/>
+          <date year="1988" month="October"/>
+        </front>
+        <seriesInfo name="RFC" value="1072"/>
+      </reference>
+      <reference anchor="ref-jacobson92" quoteTitle="true" derivedAnchor="Jacobson92">
+        <front>
+          <title>TCP Extensions for High Performance</title>
+          <author fullname="V. Jacobson" initials="V." surname="Jacobson"/>
+          <author fullname="R. Braden" initials="R." surname="Braden"/>
+          <author fullname="D. Borman" initials="D." surname="Borman"/>
+          <date year="1992" month="May"/>
+        </front>
+        <seriesInfo name="RFC" value="1323"/>
+      </reference>
+      <reference anchor="ref-keshav94" quoteTitle="true" derivedAnchor="Keshav94">
+        <front>
+          <title>presentation to the Internet End-to-End Research Group</title>
+          <author initials="" surname="Keshav"/>
+          <date year="1994" month="November"/>
+        </front>
+      </reference>
+      <reference anchor="ref-mathis95" quoteTitle="true" derivedAnchor="Mathis95">
+        <front>
+          <title>TCP Forward Acknowledgment Option</title>
+          <author fullname="M. Mathis" initials="M." surname="Mathis"/>
+          <author fullname="J. Mahdavi" initials="J." surname="Mahdavi"/>
+          <date year="1995" month="June"/>
+        </front>
+        <refcontent>presentation to the Internet End-to-End Research Group</refcontent>
+      </reference>
+      <reference anchor="ref-partridge87" quoteTitle="true" derivedAnchor="Partridge87">
+        <front>
+          <title>Private Communication</title>
+          <author fullname="C. Partridge" initials="C." surname="Partridge"/>
+          <date year="1987" month="February"/>
+        </front>
+      </reference>
+      <reference anchor="ref-postel81" quoteTitle="true" derivedAnchor="Postel81">
+        <front>
+          <title>Transmission Control Protocol - DARPA Internet Program Protocol Specification</title>
+          <author fullname="J. Postel" initials="J." surname="Postel"/>
+          <date year="1981" month="September"/>
+        </front>
+        <seriesInfo name="RFC" value="793"/>
+        <refcontent>DARPA</refcontent>
+      </reference>
+      <reference anchor="ref-stevens94" quoteTitle="true" derivedAnchor="Stevens94">
+        <front>
+          <title>TCP/IP Illustrated, Volume 1: The Protocols</title>
+          <author fullname="W. Stevens" initials="W." surname="Stevens"/>
+          <date year="1994"/>
+        </front>
+        <refcontent>Addison-Wesley</refcontent>
+      </reference>
+      <reference anchor="ref-strayer92" quoteTitle="true" derivedAnchor="Strayer92">
+        <front>
+          <title>XTP -- the xpress transfer protocol</title>
+          <author fullname="T. Strayer" initials="T." surname="Strayer"/>
+          <author fullname="B. Dempsey" initials="B." surname="Dempsey"/>
+          <author fullname="A. Weaver" initials="A." surname="Weaver"/>
+          <date year="1992"/>
+        </front>
+        <refcontent>Addison-Wesley Publishing Company</refcontent>
+      </reference>
+      <reference anchor="ref-velten84" quoteTitle="true" derivedAnchor="Velten84">
+        <front>
+          <title>Reliable Data Protocol</title>
+          <author fullname="D. Velten" initials="D." surname="Velten"/>
+          <author fullname="R. Hinden" initials="R." surname="Hinden"/>
+          <author fullname="J. Sax" initials="J." surname="Sax"/>
+          <date year="1984" month="July"/>
+        </front>
+        <seriesInfo name="RFC" value="908"/>
+        <refcontent>BBN</refcontent>
+      </reference>
+    </references>
+    <section anchor="authors-addresses" numbered="true" removeInRFC="false" toc="include" pn="section-11">
+      <name slugifiedName="name-authors-addresses">著者の連絡先</name>
+      <author fullname="Matt Mathis and Jamshid Mahdavi" initials="M." surname="Mahdavi">
+        <organization showOnFrontPage="true">Pittsburgh Supercomputing Center</organization>
+        <address>
+          <postal>
+            <street>4400 Fifth Ave</street>
+            <city>Pittsburgh</city>
+            <region>PA</region>
+            <code>15213</code>
+          </postal>
+          <email>mathis@psc.edu</email>
+          <email>mahdavi@psc.edu</email>
+        </address>
+      </author>
+      <author fullname="Sally Floyd" initials="S." surname="Floyd">
+        <organization showOnFrontPage="true">Lawrence Berkeley National Laboratory</organization>
+        <address>
+          <postal>
+            <street>One Cyclotron Road</street>
+            <city>Berkeley</city>
+            <region>CA</region>
+            <code>94720</code>
+          </postal>
+          <email>floyd@ee.lbl.gov</email>
+        </address>
+      </author>
+      <author fullname="Allyn Romanow" initials="A." surname="Romanow">
+        <organization showOnFrontPage="true">Sun Microsystems, Inc.</organization>
+        <address>
+          <postal>
+            <street>2550 Garcia Ave., MPK17-202</street>
+            <city>Mountain View</city>
+            <region>CA</region>
+            <code>94043</code>
+          </postal>
+          <email>allyn@eng.sun.com</email>
+        </address>
+      </author>
+    </section>
+  </back>
+</rfc>

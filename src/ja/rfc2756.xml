@@ -1,0 +1,580 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" number="2756" symRefs="true" tocDepth="3" tocInclude="false" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc2756" rel="alternate"/>
+  <front>
+    <title>ハイパーテキストキャッシングプロトコル（HTCP/0.0）</title>
+    <seriesInfo name="RFC" value="2756" stream="IETF"/>
+    <author fullname="P. Vixie" initials="P." surname="Vixie">
+      <organization showOnFrontPage="true">ISC</organization>
+      <address/>
+    </author>
+    <author fullname="D. Wessels" initials="D." surname="Wessels">
+      <organization showOnFrontPage="true">NLANR</organization>
+      <address/>
+    </author>
+    <date year="2000" month="January"/>
+    <abstract pn="section-abstract">
+      <t indent="0" pn="section-abstract-1">この文書は、HTTPキャッシュとキャッシュされたデータの発見、HTTPキャッシュの集合の管理、およびキャッシュの活動の監視を行うためのプロトコルであるHTCPについて説明します。これは実験的なプロトコルであり、これらの機能を実行するためのいくつかの提案のうちの1つです。</t>
+    </abstract>
+    <boilerplate>
+      <section anchor="status-of-memo" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.1">
+        <name slugifiedName="name-status-of-this-memo">このメモのステータス</name>
+        <t indent="0" pn="section-boilerplate.1-1">このメモは、インターネットコミュニティーのための実験的なプロトコルを定義します。いかなる種類のインターネット標準も規定するものではありません。改善のための議論と提案を求めます。このメモの配布は無制限です。</t>
+      </section>
+      <section anchor="copyright-notice-bp" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.2">
+        <name slugifiedName="name-copyright-notice-bp">著作権表示</name>
+        <t indent="0" pn="section-boilerplate.2-1">Copyright (C) The Internet Society (2000).  All Rights Reserved.</t>
+      </section>
+    </boilerplate>
+  </front>
+  <middle>
+    <section anchor="definitions-rationale-and-scope" numbered="true" removeInRFC="false" toc="include" pn="section-1">
+      <name slugifiedName="name-definitions-rationale-and-scope">定義、根拠、範囲</name>
+      <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-1-1">
+        <li pn="section-1-1.1" derivedCounter="1.1.">HTTP/1.1（<xref target="ref-rfc2616" format="default" sectionFormat="of" derivedContent="RFC2616"/>を参照）は、「オリジンサーバー」から、場合によっては「プロキシー」（特定の状況下では、後で再利用するためにオブジェクトを「キャッシュ」することが許可されています）を経由して、「クライアント」へWebオブジェクトを転送することを可能にします。クライアントは、通常は「Webページ」の一部として表示することにより、何らかの方法でオブジェクトを消費します。HTTP/1.0以降では、リクエストやレスポンスに「ヘッダー」を含めることができ、リクエストではURIのみを指定し、レスポンスではボディーのみを提供するという、HTTP/0.9（およびそれ以前）の振る舞いを拡張しています。</li>
+        <li pn="section-1-1.2" derivedCounter="1.2.">ICP（<xref target="ref-rfc2186" format="default" sectionFormat="of" derivedContent="RFC2186"/>を参照）は、キャッシュに対してその内容を問い合わせることを可能にします。問い合わせるのは通常、遠くのオリジンサーバーからのコストのかかる取得を避けたいと考えているほかのキャッシュです。ICPはHTTP/0.9を念頭に置いて設計されたため、キャッシュされたコンテンツを記述する際には（ヘッダーなしの）URIのみが使用され、同じURIに対して互換性のある複数のボディーが存在する可能性は、まだ想像されていませんでした。</li>
+        <li pn="section-1-1.3" derivedCounter="1.3.">この文書は、ハイパーテキストキャッシングプロトコル（Hyper Text Caching Protocol、HTCP）を規定します。HTCPは、完全なリクエストヘッダーとレスポンスヘッダーをキャッシュ管理で使用することを可能にし、また、キャッシュ管理の領域を拡張して、リモートキャッシュの追加と削除の監視、即時削除のリクエスト、およびWebオブジェクトに関するヒント（キャッシュ可能なオブジェクトの第三者の場所や、測定されたWebオブジェクトのキャッシュ不可能性または利用不可能性など）の送信を含めます。</li>
+      </ol>
+    </section>
+    <section anchor="htcp-protocol" numbered="true" removeInRFC="false" toc="include" pn="section-2">
+      <name slugifiedName="name-htcp-protocol">HTCPプロトコル</name>
+      <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-2-1">
+        <li pn="section-2-1.1" derivedCounter="2.1.">複数オクテットのHTCPプロトコル要素は、すべてネットワークバイトオーダーで送信されます。すべてのRESERVEDフィールドは、送信者が2進数のゼロに設定すべきであり、受信者は調べずにそのままにしておくべきです。ヘッダーは、HTTPと同様に、CRLFの行終端を付けて提示しなければなりません。</li>
+        <li pn="section-2-1.2" derivedCounter="2.2.">指定するホスト名はすべて、送信者と受信者の間で互換性があるものにすべきです。すなわち、プライベートな命名方式（HOSTS.TXTやNISなど）が使用されている場合、そのような方式に依存する名前は、その方式に参加していることがわかっているHTCPの近隣にのみ送信されるようにすべきです。生のアドレス（ドット付き4つ組のIPv4、またはコロン形式のIPv6）は、公開DNS名と同様に、普遍的です。プライベートな名前やアドレスの使用には、運用上の特別な注意が必要になります。</li>
+        <li pn="section-2-1.3" derivedCounter="2.3.">HTCPメッセージは、UDPデータグラムとして、またはTCPコネクション上で送信できます。UDPはサポートしなければなりません。HTCPエージェントは、ネットワークの障害と遅延から隔離されてはなりません。HTCPエージェントは、レスポンスが来ない場合や、レスポンスが遅延したり、順序が入れ替わったり、損傷したりした場合に、有用な方法で動作できるように準備しておくべきです。TCPは任意であり、プロトコルのデバッグにのみ使用されることが想定されています。IANAは、HTCPの標準のTCPおよびUDPのポート番号として、ポート4827を割り当てています。</li>
+        <li pn="section-2-1.4" derivedCounter="2.4.">
+          <t indent="0" pn="section-2-1.4.1">HTCPトランザクションを開始できるエージェントごとに、トランスポートの特性に関する設定変数の集合を維持すべきです。場合によっては、エージェントごとのグローバルなデフォルトの集合も併せて維持します。これらの変数は次のとおりです。</t>
+          <t indent="0" pn="section-2-1.4.2">「障害」とみなすまでの、確認応答されていないトランザクションの最大数。</t>
+          <t indent="0" pn="section-2-1.4.3">「障害」とみなすまでの、あるトランザクションに対するレスポンスがない最大の間隔。</t>
+          <t indent="0" pn="section-2-1.4.4">障害の後、新しいトランザクションを試みるまでの最小の間隔。</t>
+        </li>
+        <li pn="section-2-1.5" derivedCounter="2.5.">
+          <t indent="0" pn="section-2-1.5.1">HTCPメッセージの一般的な形式は、次のとおりです。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-2-1.5.2"><![CDATA[
+   +---------------------+
+   |        HEADER       | tells message length and protocol versions
+   +---------------------+
+   |         DATA        | HTCP message (varies per major version number)
+   +---------------------+
+   |         AUTH        | optional authentication for transaction
+   +---------------------+
+]]></artwork>
+        </li>
+        <li pn="section-2-1.6" derivedCounter="2.6.">
+          <t indent="0" pn="section-2-1.6.1">HTCP/*.*のHEADERの形式は、次のとおりです。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-2-1.6.2"><![CDATA[
+                 +0 (MSB)                            +1 (LSB)
+      +---+---+---+---+---+---+---+---+---+---+---+---+---+---+---+---+
+   0: |                             LENGTH                            |
+      +   +   +   +   +   +   +   +   +   +   +   +   +   +   +   +   +
+   2: |                             LENGTH                            |
+      +---+---+---+---+---+---+---+---+---+---+---+---+---+---+---+---+
+   2: |             MAJOR             |             MINOR             |
+      +---+---+---+---+---+---+---+---+---+---+---+---+---+---+---+---+
+]]></artwork>
+          <dl newline="false" spacing="normal" indent="3" pn="section-2-1.6.3">
+            <dt pn="section-2-1.6.3.1">LENGTH</dt>
+            <dd pn="section-2-1.6.3.2">LENGTHフィールド自体を含む、ヘッダーとデータのすべてのオクテットを含めたメッセージ長です。データグラムプロトコルが使用されている場合、このフィールドはデータグラムのペイロードサイズ（「レコード長」）に等しくなります。また、パディングを含むことができます。すなわち、メッセージのすべてのオクテットをDATAセクションとAUTHセクションで使用する必要はありません。</dd>
+            <dt pn="section-2-1.6.3.3">MAJOR</dt>
+            <dd pn="section-2-1.6.3.4">メジャーバージョン番号です（この仕様では0）。HTCPメッセージのDATAセクションは、異なるメジャーバージョン番号の間で上位互換または下位互換である必要はありません。</dd>
+            <dt pn="section-2-1.6.3.5">MINOR</dt>
+            <dd pn="section-2-1.6.3.6">マイナーバージョン番号です（この仕様では0）。機能レベルと解釈規則は、このフィールドに応じて異なる場合があります。特に、RESERVEDフィールドは、同じメジャーバージョン番号内の後続のマイナーバージョン番号で、新しい（ただし任意の）意味を持つ場合があります。</dd>
+          </dl>
+          <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-2-1.6.4">
+            <li pn="section-2-1.6.4.1" derivedCounter="2.6.1.">HTCPイニシエーターは、相手となる見込みのHTCPレスポンダーのバージョン番号を知っているか、またはMINORとMAJORの値を（ローカルでサポートされている最も高い値から始めて）順に下げながらプローブし、プローブで判明したレスポンダーのバージョン番号をローカルにキャッシュすることが想定されています。</li>
+            <li pn="section-2-1.6.4.2" derivedCounter="2.6.2.">より高いMAJOR番号を優先すべきであり、特定のMAJOR番号の中では、より高いMINOR番号を優先すべきです。</li>
+          </ol>
+        </li>
+        <li pn="section-2-1.7" derivedCounter="2.7.">
+          <t indent="0" pn="section-2-1.7.1">HTCP/0.*のDATAの構造は、次のとおりです。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-2-1.7.2"><![CDATA[
+                 +0 (MSB)                            +1 (LSB)
+      +---+---+---+---+---+---+---+---+---+---+---+---+---+---+---+---+
+   0: |                             LENGTH                            |
+      +---+---+---+---+---+---+---+---+---+---+---+---+---+---+---+---+
+   2: |    OPCODE     |   RESPONSE    |        RESERVED       |F1 |RR |
+      +---+---+---+---+---+---+---+---+---+---+---+---+---+---+---+---+
+   4: |                           TRANS-ID                            |
+      +   +   +   +   +   +   +   +   +   +   +   +   +   +   +   +   +
+   6: |                           TRANS-ID                            |
+      +---+---+---+---+---+---+---+---+---+---+---+---+---+---+---+---+
+   8: |                                                               |
+      /                            OP-DATA                            /
+      /                                                               /
+      +---+---+---+---+---+---+---+---+---+---+---+---+---+---+---+---+
+]]></artwork>
+          <dl newline="false" spacing="normal" indent="3" pn="section-2-1.7.3">
+            <dt pn="section-2-1.7.3.1">LENGTH</dt>
+            <dd pn="section-2-1.7.3.2">LENGTHフィールド自体を含む、DATAセクション用に予約されているメッセージのオクテット数です。この数にはパディングを含めることができます。すなわち、LENGTHによって予約されたすべてのオクテットをOP-DATAで使用する必要はありません。</dd>
+            <dt pn="section-2-1.7.3.3">OPCODE</dt>
+            <dd pn="section-2-1.7.3.4">HTCPトランザクションの操作コードです。HTCPトランザクションは、たとえば、リクエスト（イニシエーターが送信）やレスポンス（レスポンダーが送信）など、複数のHTCPメッセージで構成できます。</dd>
+            <dt pn="section-2-1.7.3.5">RESPONSE</dt>
+            <dd pn="section-2-1.7.3.6">
+              <t indent="0" pn="section-2-1.7.3.6.1">トランザクションの成功または失敗を示す数値コードです。リクエスターはこれをゼロ（0）に設定すべきであり、レスポンダーはこれを無視すべきです。各操作には独自のレスポンスコードの集合があり、それらについては後述します。メッセージ全体には、次のレスポンスコードの集合があります。</t>
+              <dl newline="false" spacing="normal" indent="3" pn="section-2-1.7.3.6.2">
+                <dt pn="section-2-1.7.3.6.2.1">0</dt>
+                <dd pn="section-2-1.7.3.6.2.2">認証が使用されませんでしたが、必要です</dd>
+                <dt pn="section-2-1.7.3.6.2.3">1</dt>
+                <dd pn="section-2-1.7.3.6.2.4">認証が使用されましたが、満足のいくものではありませんでした</dd>
+                <dt pn="section-2-1.7.3.6.2.5">2</dt>
+                <dd pn="section-2-1.7.3.6.2.6">オペコードが実装されていません</dd>
+                <dt pn="section-2-1.7.3.6.2.7">3</dt>
+                <dd pn="section-2-1.7.3.6.2.8">メジャーバージョンがサポートされていません</dd>
+                <dt pn="section-2-1.7.3.6.2.9">4</dt>
+                <dd pn="section-2-1.7.3.6.2.10">マイナーバージョンがサポートされていません（メジャーバージョンは問題ありません）</dd>
+                <dt pn="section-2-1.7.3.6.2.11">5</dt>
+                <dd pn="section-2-1.7.3.6.2.12">不適切な、許可されていない、または望ましくないオペコードです</dd>
+              </dl>
+              <t indent="0" pn="section-2-1.7.3.6.3">上記のレスポンスコードはすべてエラーを示し、いずれも、可視となるかどうかはMO=1（以下で規定）であることに依存します。</t>
+            </dd>
+            <dt pn="section-2-1.7.3.7">RR</dt>
+            <dd pn="section-2-1.7.3.8">このメッセージがリクエスト（0）であるかレスポンス（1）であるかを示すフラグです。</dd>
+            <dt pn="section-2-1.7.3.9">F1</dt>
+            <dd pn="section-2-1.7.3.10">多重定義されており、リクエスターとレスポンダーでは異なる使い方をします。RR=0の場合、F1はRDとして定義されます。RR=1の場合、F1はMOとして定義されます。</dd>
+            <dt pn="section-2-1.7.3.11">RD</dt>
+            <dd pn="section-2-1.7.3.12">1に設定されている場合、レスポンスが望まれていることを意味するフラグです。一部のOPCODEは、意味を持つためにはRDが1に設定されている必要があります。</dd>
+            <dt pn="section-2-1.7.3.13">MO</dt>
+            <dd pn="section-2-1.7.3.14">（エムオー）RESPONSEコードを、メッセージ全体（DATAの固定フィールドまたはAUTHの任意のフィールド）に対するレスポンスとして解釈するか[MO=1]、OP-DATA内のフィールドに対するレスポンスとして解釈するか[MO=0]を示すフラグです。</dd>
+            <dt pn="section-2-1.7.3.15">TRANS-ID</dt>
+            <dd pn="section-2-1.7.3.16">イニシエーターのネットワークアドレスと組み合わせることで、このHTCPトランザクションを一意に識別する32ビットの値です。UDPデータグラムの有効期間内にTRANS-IDを再利用しないように注意すべきです。</dd>
+            <dt pn="section-2-1.7.3.17">OP-DATA</dt>
+            <dd pn="section-2-1.7.3.18">オペコードに依存し、以下でオペコードごとに定義します。</dd>
+          </dl>
+        </li>
+        <li pn="section-2-1.8" derivedCounter="2.8.">
+          <t indent="0" pn="section-2-1.8.1">HTCP/0.0のAUTHの構造は、次のとおりです。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-2-1.8.2"><![CDATA[
+                 +0 (MSB)                            +1 (LSB)
+       +---+---+---+---+---+---+---+---+---+---+---+---+---+---+---+---+
+    0: |                             LENGTH                            |
+       +---+---+---+---+---+---+---+---+---+---+---+---+---+---+---+---+
+    2: |                            SIG-TIME                           |
+       +   +   +   +   +   +   +   +   +   +   +   +   +   +   +   +   +
+    4: |                            SIG-TIME                           |
+       +---+---+---+---+---+---+---+---+---+---+---+---+---+---+---+---+
+    6: |                           SIG-EXPIRE                          |
+       +   +   +   +   +   +   +   +   +   +   +   +   +   +   +   +   +
+    8: |                           SIG-EXPIRE                          |
+       +---+---+---+---+---+---+---+---+---+---+---+---+---+---+---+---+
+   10: |                                                               |
+       /                            KEY-NAME                           /
+       /                                                               /
+       +---+---+---+---+---+---+---+---+---+---+---+---+---+---+---+---+
+    n: |                                                               |
+       /                            SIGNATURE                          /
+       /                                                               /
+       +---+---+---+---+---+---+---+---+---+---+---+---+---+---+---+---+
+]]></artwork>
+          <dl newline="false" spacing="normal" indent="3" pn="section-2-1.8.3">
+            <dt pn="section-2-1.8.3.1">LENGTH</dt>
+            <dd pn="section-2-1.8.3.2">LENGTHフィールド自体を含む、AUTHが使用するオクテット数です。任意のAUTHを送信しない場合、このフィールドは2に設定すべきです。LENGTHにはパディングを含めることができます。これは、LENGTHによって予約されたすべてのオクテットが、必ずしもSIGNATUREによって消費されるわけではないことを意味します。</dd>
+            <dt pn="section-2-1.8.3.3">SIG-TIME</dt>
+            <dd pn="section-2-1.8.3.4">SIGNATUREが生成された時点での、1970年1月1日00:00:00 UTCからの秒数を表す、符号なし2進数のカウントです。</dd>
+            <dt pn="section-2-1.8.3.5">SIG-EXPIRE</dt>
+            <dd pn="section-2-1.8.3.6">SIGNATUREが期限切れになったとみなされる時点での、1970年1月1日00:00:00 UTCからの秒数を表す、符号なし2進数のカウントです。</dd>
+            <dt pn="section-2-1.8.3.7">KEY-NAME</dt>
+            <dd pn="section-2-1.8.3.8">共有秘密の名前を指定するCOUNTSTR [3.1]です。（各HTCP実装は、それぞれが名前を持つ複数の共有秘密を設定できることが想定されています。）</dd>
+            <dt pn="section-2-1.8.3.9">SIGNATURE</dt>
+            <dd pn="section-2-1.8.3.10">
+              <t indent="0" pn="section-2-1.8.3.10.1">次の要素の、Bの値を64としたHMAC-MD5ダイジェスト（<xref target="ref-rfc2104" format="default" sectionFormat="of" derivedContent="RFC2104"/>を参照）を保持するCOUNTSTR [3.1]です。各要素は、「回線上」の形式でダイジェスト化されます。これには、フィールドに関連付けられたLENGTHの対象となるパディングがある場合、送信されるそのパディングも含まれます。</t>
+              <artwork name="" type="" align="left" alt="" pn="section-2-1.8.3.10.2"><![CDATA[
+               IP SRC ADDR                           [4 octets]
+               IP SRC PORT                           [2 octets]
+               IP DST ADDR                           [4 octets]
+               IP DST PORT                           [2 octets]
+               HTCP MAJOR version number             [1 octet]
+               HTCP MINOR version number             [1 octet]
+               SIG-TIME                              [4 octets]
+               SIG-EXPIRE                            [4 octets]
+               HTCP DATA                             [variable]
+               KEY-NAME (the whole COUNTSTR [3.1])   [variable]
+]]></artwork>
+            </dd>
+          </dl>
+          <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-2-1.8.4">
+            <li pn="section-2-1.8.4.1" derivedCounter="2.8.1.">共有秘密は、暗号学的に乱数で生成すべきであり、少なくとも数百オクテットのサイズにすべきです。</li>
+          </ol>
+        </li>
+      </ol>
+    </section>
+    <section anchor="data-types" numbered="true" removeInRFC="false" toc="include" pn="section-3">
+      <name slugifiedName="name-data-types">データ型</name>
+      <t indent="0" pn="section-3-1">HTCP/0.*のデータ型は、次のように定義されます。</t>
+      <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-3-2">
+        <li pn="section-3-2.1" derivedCounter="3.1.">
+          <t indent="0" pn="section-3-2.1.1">COUNTSTRは、次の形式を持つカウント付き文字列です。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-3-2.1.2"><![CDATA[
+                 +0 (MSB)                            +1 (LSB)
+      +---+---+---+---+---+---+---+---+---+---+---+---+---+---+---+---+
+   0: |                             LENGTH                            |
+      +---+---+---+---+---+---+---+---+---+---+---+---+---+---+---+---+
+   2: |                                                               |
+      /                              TEXT                             /
+      /                                                               /
+      +---+---+---+---+---+---+---+---+---+---+---+---+---+---+---+---+
+]]></artwork>
+          <dl newline="false" spacing="normal" indent="3" pn="section-3-2.1.3">
+            <dt pn="section-3-2.1.3.1">LENGTH</dt>
+            <dd pn="section-3-2.1.3.2">後に続くTEXTのオクテット数です。ほかのHTCPのLENGTHフィールドの場合とは異なり、このフィールドは自分自身を*含みません*。</dd>
+            <dt pn="section-3-2.1.3.3">TEXT</dt>
+            <dd pn="section-3-2.1.3.4">解釈されないオクテットのストリームで、通常はISO8859-1の「文字」です。</dd>
+          </dl>
+        </li>
+        <li pn="section-3-2.2" derivedCounter="3.2.">
+          <t indent="0" pn="section-3-2.2.1">SPECIFIERは、以下で定義するTSTおよびCLRリクエストメッセージで使用されます。その形式は次のとおりです。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-3-2.2.2"><![CDATA[
+      +---------------------+
+      |        METHOD       | : COUNTSTR
+      +---------------------+
+      |         URI         | : COUNTSTR
+      +---------------------+
+      |       VERSION       | : COUNTSTR
+      +---------------------+
+      |       REQ-HDRS      | : COUNTSTR
+      +---------------------+
+]]></artwork>
+          <dl newline="false" spacing="normal" indent="3" pn="section-3-2.2.3">
+            <dt pn="section-3-2.2.3.1">METHOD</dt>
+            <dd pn="section-3-2.2.3.2">（HTCPはヘッダーのみを返すため、メソッドGETとHEADは同等です。）</dd>
+            <dt pn="section-3-2.2.3.3">URI</dt>
+            <dd pn="section-3-2.2.3.4">（URIがURLである場合は、常に":"&lt;port&gt;指定子を含めるべきですが、それがない場合、受信者はポート80とみなすべきです。）</dd>
+            <dt pn="section-3-2.2.3.5">VERSION</dt>
+            <dd pn="section-3-2.2.3.6">" HTTP/1.1"のような、HTTPバージョン文字列の全体です。"HTTP/"以外のプレフィックスを持つVERSION文字列、または"1.1"より小さいバージョン番号を持つVERSION文字列は、この仕様の範囲外です。</dd>
+            <dt pn="section-3-2.2.3.7">REQ-HDRS</dt>
+            <dd pn="section-3-2.2.3.8">HTTPイニシエーターが提示するヘッダーです。これらのヘッダーには、エンドツーエンドヘッダーを含めるべきですが、ホップバイホップヘッダーは含めるべきではありません。また、これらのヘッダーは正規化できます（たとえば、"Accept:"の集約が許可されています）。</dd>
+          </dl>
+        </li>
+        <li pn="section-3-2.3" derivedCounter="3.3.">
+          <t indent="0" pn="section-3-2.3.1">DETAILは、以下で定義するTSTレスポンスメッセージで使用されます。その形式は次のとおりです。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-3-2.3.2"><![CDATA[
+      +---------------------+
+      |      RESP-HDRS      | : COUNTSTR
+      +---------------------+
+      |     ENTITY-HDRS     | : COUNTSTR
+      +---------------------+
+      |     CACHE-HDRS      | : COUNTSTR
+      +---------------------+
+]]></artwork>
+        </li>
+        <li pn="section-3-2.4" derivedCounter="3.4.">
+          <t indent="0" pn="section-3-2.4.1">IDENTITYは、以下で定義するMONリクエストおよびSETレスポンスメッセージで使用されます。その形式は次のとおりです。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-3-2.4.2"><![CDATA[
+      +---------------------+
+      |      SPECIFIER      |
+      +---------------------+
+      |        DETAIL       |
+      +---------------------+
+]]></artwork>
+        </li>
+      </ol>
+    </section>
+    <section anchor="cache-headers" numbered="true" removeInRFC="false" toc="include" pn="section-4">
+      <name slugifiedName="name-cache-headers">キャッシュヘッダー</name>
+      <t indent="0" pn="section-4-1">HTCP/0.0のCACHE-HDRSは、次のヘッダーの0個以上で構成されます。</t>
+      <dl newline="true" spacing="normal" indent="3" pn="section-4-2">
+        <dt pn="section-4-2.1">Cache-Vary: &lt;header-name&gt; ...</dt>
+        <dd pn="section-4-2.2">このヘッダーの送信者は、オブジェクトのVary:ヘッダーで与えられた集合とは異なるヘッダーの集合に応じてコンテンツが変化することを知りました。Cache-Vary:が存在する場合、オブジェクトのVary:ヘッダーを上書きします。</dd>
+        <dt pn="section-4-2.3">Cache-Location: &lt;cache-hostname&gt;:&lt;port&gt; ...</dt>
+        <dd pn="section-4-2.4">このヘッダーの送信者は、このオブジェクトのコピーを保持している1つ以上のプロキシーキャッシュを知りました。これらのキャッシュをHTCPでプローブすると、新しい、近くにある（現在のものより好ましい）HTCPの近隣が発見される可能性があります。</dd>
+        <dt pn="section-4-2.5">Cache-Policy: [no-cache] [no-share] [no-cache-cookie]</dt>
+        <dd pn="section-4-2.6">
+          <t indent="0" pn="section-4-2.6.1">このヘッダーの送信者は、オブジェクトのキャッシングポリシーに、そのレスポンスヘッダーで与えられているよりも詳細な内容があることを知りました。</t>
+          <dl newline="false" spacing="normal" indent="3" pn="section-4-2.6.2">
+            <dt pn="section-4-2.6.2.1">no-cache</dt>
+            <dd pn="section-4-2.6.2.2">キャッシュ不可能（理由は示されません）ですが、同時に存在するリクエスターの間では共有できる可能性があることを意味します。</dd>
+            <dt pn="section-4-2.6.2.3">no-share</dt>
+            <dd pn="section-4-2.6.2.4">共有不可能（理由は示されません）であり、リクエスターごとのトンネリングが常に必要であることを意味します。</dd>
+            <dt pn="section-4-2.6.2.5">no-cache-cookie</dt>
+            <dd pn="section-4-2.6.2.6">リクエストヘッダーに含まれるCookieが異なっていたり、欠落していたり、あるいは無作為なものであったりする結果としてコンテンツが変化する可能性があり、キャッシングは推奨できないことを意味します。</dd>
+          </dl>
+        </dd>
+        <dt pn="section-4-2.7">Cache-Flags: [incomplete]</dt>
+        <dd pn="section-4-2.8">
+          <t indent="0" pn="section-4-2.8.1">このヘッダーの送信者は、オブジェクトのキャッシングポリシーをローカルで変更しています。そのため、リクエスターはこのレスポンスを特別に、すなわち、必ずしもオブジェクトの実際のポリシーに従わずに、扱う必要がある場合があります。</t>
+          <dl newline="false" spacing="normal" indent="3" pn="section-4-2.8.2">
+            <dt pn="section-4-2.8.2.1">incomplete</dt>
+            <dd pn="section-4-2.8.2.2">このレスポンスで与えられるレスポンスヘッダーやエンティティーヘッダーが完全であるかどうかがわかっておらず、キャッシュキーとしての使用に適していない可能性があることを意味します。</dd>
+          </dl>
+        </dd>
+        <dt pn="section-4-2.9">Cache-Expiry: &lt;date&gt;</dt>
+        <dd pn="section-4-2.10">このヘッダーの送信者は、このオブジェクトが、そのレスポンスヘッダーで示されている時刻とは異なる時刻に期限切れになったとみなすべきであることを知りました。形式は、HTTP/1.1のExpires:と同じです。</dd>
+        <dt pn="section-4-2.11">Cache-MD5: &lt;discovered content MD5&gt;</dt>
+        <dd pn="section-4-2.12">このヘッダーの送信者は、このオブジェクトのMD5チェックサムを計算しました。このチェックサムは、オブジェクトのContent-MD5:ヘッダーで与えられたものと異なるか、またはオブジェクトにContent-MD5ヘッダーがないために提供されるものです。形式は、HTTP/1.1のContent-MD5:と同じです。</dd>
+        <dt pn="section-4-2.13">Cache-to-Origin: &lt;origin&gt; &lt;rtt&gt; &lt;samples&gt; &lt;hops&gt;</dt>
+        <dd pn="section-4-2.14">このヘッダーの送信者は、オリジンサーバー（ホスト名またはリテラルアドレスで与えられます）までの往復時間を測定しました。&lt;rtt&gt;は平均の秒数で、任意の精度の、指数部のない10進数のASCIIで表現されます。&lt;Samples&gt;は、この平均の計算に使われたRTTサンプルの数です。&lt;Hops&gt;は、キャッシュとオリジンの間にあるルーターの数で、任意の精度の、指数部のない10進数のASCIIで表現されるか、キャッシュがその数を知らない場合は0になります。</dd>
+      </dl>
+    </section>
+    <section anchor="htcp-operations" numbered="true" removeInRFC="false" toc="include" pn="section-6">
+      <name slugifiedName="name-htcp-operations">HTCPの操作</name>
+      <t indent="0" pn="section-6-1">HTCP/0.*のオペコードと、それぞれのOP-DATAを以下で定義します。</t>
+      <section anchor="nop-opcode-0" numbered="true" removeInRFC="false" toc="include" pn="section-6.1">
+        <name slugifiedName="name-nop-opcode-0">NOP（OPCODE 0）：</name>
+        <t indent="0" pn="section-6.1-1">これは、HTCPレベルの「ping」です。リクエスターがNOPのRTT（往復時間）を設定やマッピングの目的で使用している可能性があるため、レスポンダーは最小限の遅延でNOPを処理することが推奨されます。NOPに対するRESPONSEコードは、常にゼロ（0）です。NOPにはOP-DATAはありません。RD=0のNOPリクエストでは、処理は一切行われません。</t>
+      </section>
+      <section anchor="tst-opcode-1" numbered="true" removeInRFC="false" toc="include" pn="section-6.2">
+        <name slugifiedName="name-tst-opcode-1">TST（OPCODE 1）：</name>
+        <t indent="0" pn="section-6.2-1">指定されたコンテンツエンティティーがプロキシーキャッシュに存在するかどうかをテストします。RD=0のTSTリクエストでは、処理は一切行われません。</t>
+        <t indent="0" pn="section-6.2-2">TSTリクエストのOP-DATAは、次のとおりです。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-6.2-3"><![CDATA[
+                 +0 (MSB)                            +1 (LSB)
+      +---+---+---+---+---+---+---+---+---+---+---+---+---+---+---+---+
+   0: |                                                               |
+      /                          SPECIFIER                            /
+      /                                                               /
+      +---+---+---+---+---+---+---+---+---+---+---+---+---+---+---+---+
+]]></artwork>
+        <t indent="0" pn="section-6.2-4">TSTのRESPONSEコードは、次のとおりです。</t>
+        <dl newline="false" spacing="normal" indent="3" pn="section-6.2-5">
+          <dt pn="section-6.2-5.1">0</dt>
+          <dd pn="section-6.2-5.2">エンティティーは、レスポンダーのキャッシュに存在します</dd>
+          <dt pn="section-6.2-5.3">1</dt>
+          <dd pn="section-6.2-5.4">エンティティーは、レスポンダーのキャッシュに存在しません</dd>
+        </dl>
+        <t indent="0" pn="section-6.2-6">RESPONSEがゼロ（0）の場合、TSTレスポンスのOP-DATAは次のとおりです。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-6.2-7"><![CDATA[
+                 +0 (MSB)                            +1 (LSB)
+      +---+---+---+---+---+---+---+---+---+---+---+---+---+---+---+---+
+   0: |                                                               |
+      /                             DETAIL                            /
+      /                                                               /
+      +---+---+---+---+---+---+---+---+---+---+---+---+---+---+---+---+
+]]></artwork>
+        <dl newline="false" spacing="normal" indent="3" pn="section-6.2-8">
+          <dt pn="section-6.2-8.1">注：</dt>
+          <dd pn="section-6.2-8.2">肯定的なTSTによって返されるレスポンスヘッダーは、古いオブジェクトのものである可能性があります。リクエスターは、レスポンダーをこのオブジェクトの取得元として使用するか（これにより、レスポンダーが単にオブジェクトを更新することになる可能性があります）、または別のレスポンダーを選択することによって、この状況に対処できるように準備しておくべきです。</dd>
+        </dl>
+        <t indent="0" pn="section-6.2-9">RESPONSEが1の場合、TSTレスポンスのOP-DATAは次のとおりです。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-6.2-10"><![CDATA[
+                 +0 (MSB)                            +1 (LSB)
+      +---+---+---+---+---+---+---+---+---+---+---+---+---+---+---+---+
+   0: |                                                               |
+      /                           CACHE-HDRS                          /
+      /                                                               /
+      +---+---+---+---+---+---+---+---+---+---+---+---+---+---+---+---+
+]]></artwork>
+      </section>
+      <section anchor="mon-opcode-2" numbered="true" removeInRFC="false" toc="include" pn="section-6.3">
+        <name slugifiedName="name-mon-opcode-2">MON（OPCODE 2）：</name>
+        <t indent="0" pn="section-6.3-1">プロキシーキャッシュのローカルオブジェクトストアにおける活動（追加、削除、置換など）を監視します。単一のUDPエンドポイントの対の上でHTCPトランザクションをインターリーブすることはサポートされていないため、リクエスターは、同時に行うMONリクエストごとに一意のUDPエンドポイントを割り当てることが推奨されます。RD=0のMONリクエストは、RD=1かつTIME=0のMONリクエストと同等です。すなわち、未処理のMONトランザクションがあれば、それをキャンセルします。</t>
+        <t indent="0" pn="section-6.3-2">MONリクエストのOP-DATAの構造は、次のとおりです。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-6.3-3"><![CDATA[
+                  +0 (MSB)
+      +---+---+---+---+---+---+---+---+
+   0: |             TIME              |
+      +---+---+---+---+---+---+---+---+
+]]></artwork>
+        <dl newline="false" spacing="normal" indent="3" pn="section-6.3-4">
+          <dt pn="section-6.3-4.1">TIME</dt>
+          <dd pn="section-6.3-4.2">イニシエーターが望む監視出力の秒数です。同じイニシエーターからの、同じTRANS-IDを持つ後続のMONリクエストは、進行中のMONトランザクションの時間を更新すべきです。これを「重複更新（overlapping renew）」と呼びます。</dd>
+        </dl>
+        <t indent="0" pn="section-6.3-5">MONのRESPONSEコードは、次のとおりです。</t>
+        <dl newline="false" spacing="normal" indent="3" pn="section-6.3-6">
+          <dt pn="section-6.3-6.1">0</dt>
+          <dd pn="section-6.3-6.2">受け入れられました。OP-DATAが存在し、有効です</dd>
+          <dt pn="section-6.3-6.3">1</dt>
+          <dd pn="section-6.3-6.4">拒否されました（割り当て量エラー -- アクティブなMONが多すぎます）</dd>
+        </dl>
+        <t indent="0" pn="section-6.3-7">RESPONSEがゼロ（0）の場合、MONレスポンスのOP-DATAの構造は次のとおりです。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-6.3-8"><![CDATA[
+                 +0 (MSB)                            +1 (LSB)
+      +---+---+---+---+---+---+---+---+---+---+---+---+---+---+---+---+
+   0: |             TIME              |     ACTION    |     REASON    |
+      +---+---+---+---+---+---+---+---+---+---+---+---+---+---+---+---+
+   2: |                                                               |
+      /                            IDENTITY                           /
+      /                                                               /
+      +---+---+---+---+---+---+---+---+---+---+---+---+---+---+---+---+
+]]></artwork>
+        <dl newline="false" spacing="normal" indent="3" pn="section-6.3-9">
+          <dt pn="section-6.3-9.1">TIME</dt>
+          <dd pn="section-6.3-9.2">このMONトランザクションの残りの秒数です。</dd>
+          <dt pn="section-6.3-9.3">ACTION</dt>
+          <dd pn="section-6.3-9.4">
+            <t indent="0" pn="section-6.3-9.4.1">キャッシュの内容に関する動作を示す数値コードです。コードは次のとおりです。</t>
+            <dl newline="false" spacing="normal" indent="3" pn="section-6.3-9.4.2">
+              <dt pn="section-6.3-9.4.2.1">0</dt>
+              <dd pn="section-6.3-9.4.2.2">エンティティーがキャッシュに追加されました</dd>
+              <dt pn="section-6.3-9.4.2.3">1</dt>
+              <dd pn="section-6.3-9.4.2.4">キャッシュ内のエンティティーが更新されました</dd>
+              <dt pn="section-6.3-9.4.2.5">2</dt>
+              <dd pn="section-6.3-9.4.2.6">キャッシュ内のエンティティーが置き換えられました</dd>
+              <dt pn="section-6.3-9.4.2.7">3</dt>
+              <dd pn="section-6.3-9.4.2.8">キャッシュ内のエンティティーが削除されました</dd>
+            </dl>
+          </dd>
+          <dt pn="section-6.3-9.5">REASON</dt>
+          <dd pn="section-6.3-9.6">
+            <t indent="0" pn="section-6.3-9.6.1">ACTIONの理由を示す数値コードです。コードは次のとおりです。</t>
+            <dl newline="false" spacing="normal" indent="3" pn="section-6.3-9.6.2">
+              <dt pn="section-6.3-9.6.2.1">0</dt>
+              <dd pn="section-6.3-9.6.2.2">ほかのREASONコードに該当しない何らかの理由です</dd>
+              <dt pn="section-6.3-9.6.2.3">1</dt>
+              <dd pn="section-6.3-9.6.2.4">プロキシークライアントがこのエンティティーを取得しました</dd>
+              <dt pn="section-6.3-9.6.2.5">2</dt>
+              <dd pn="section-6.3-9.6.2.6">プロキシークライアントが、キャッシングが許可されない状態で取得しました</dd>
+              <dt pn="section-6.3-9.6.2.7">3</dt>
+              <dd pn="section-6.3-9.6.2.8">プロキシーサーバーがこのエンティティーを先読みしました</dd>
+              <dt pn="section-6.3-9.6.2.9">4</dt>
+              <dd pn="section-6.3-9.6.2.10">エンティティーが、そのヘッダーに従って期限切れになりました</dd>
+              <dt pn="section-6.3-9.6.2.11">5</dt>
+              <dd pn="section-6.3-9.6.2.12">キャッシングのストレージの制限により、エンティティーが除去されました</dd>
+            </dl>
+          </dd>
+        </dl>
+      </section>
+      <section anchor="set-opcode-3" numbered="true" removeInRFC="false" toc="include" pn="section-6.4">
+        <name slugifiedName="name-set-opcode-3">SET（OPCODE 3）：</name>
+        <t indent="0" pn="section-6.4-1">オブジェクトの識別情報をキャッシュに通知します。これは「プッシュ」トランザクションであり、協調するキャッシュは、更新されたAge/Date/Expiresヘッダー（オリジンの「304 Not modified」HTTPレスポンスの結果として生じる可能性があります）や、更新されたキャッシュヘッダー（権威のない「vary」条件の発見や、このエンティティーの第二者または第三者のキャッシュの場所を知った結果として生じる可能性があります）などの情報を共有できます。RDは尊重されます。</t>
+        <t indent="0" pn="section-6.4-2">SETリクエストのOP-DATAの構造は、次のとおりです。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-6.4-3"><![CDATA[
+      +---+---+---+---+---+---+---+---+---+---+---+---+---+---+---+---+
+   0: |                                                               |
+      /                            IDENTITY                           /
+      /                                                               /
+      +---+---+---+---+---+---+---+---+---+---+---+---+---+---+---+---+
+]]></artwork>
+        <t indent="0" pn="section-6.4-4">RESPONSEコードは次のとおりです。</t>
+        <dl newline="false" spacing="normal" indent="3" pn="section-6.4-5">
+          <dt pn="section-6.4-5.1">0</dt>
+          <dd pn="section-6.4-5.2">識別情報を受け入れました。ありがとうございます</dd>
+          <dt pn="section-6.4-5.3">1</dt>
+          <dd pn="section-6.4-5.4">識別情報を無視しました。理由は示しません。ありがとうございます</dd>
+        </dl>
+        <t indent="0" pn="section-6.4-6">SETレスポンスにはOP-DATAはありません。</t>
+      </section>
+      <section anchor="clr-opcode-4" numbered="true" removeInRFC="false" toc="include" pn="section-6.5">
+        <name slugifiedName="name-clr-opcode-4">CLR（OPCODE 4）：</name>
+        <t indent="0" pn="section-6.5-1">エンティティーを完全に忘れるようにキャッシュに伝えます。RDは尊重されます。</t>
+        <t indent="0" pn="section-6.5-2">CLRリクエストのOP-DATAの構造は、次のとおりです。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-6.5-3"><![CDATA[
+      +---+---+---+---+---+---+---+---+---+---+---+---+---+---+---+---+
+   0: |                   RESERVED                    |     REASON    |
+      +---+---+---+---+---+---+---+---+---+---+---+---+---+---+---+---+
+   2: |                                                               |
+      /                           SPECIFIER                           /
+      /                                                               /
+      +---+---+---+---+---+---+---+---+---+---+---+---+---+---+---+---+
+]]></artwork>
+        <dl newline="false" spacing="normal" indent="3" pn="section-6.5-4">
+          <dt pn="section-6.5-4.1">REASON</dt>
+          <dd pn="section-6.5-4.2">
+            <t indent="0" pn="section-6.5-4.2.1">リクエスターがこのエンティティーの削除を求めている理由を示す数値コードです。コードは次のとおりです。</t>
+            <dl newline="false" spacing="normal" indent="3" pn="section-6.5-4.2.2">
+              <dt pn="section-6.5-4.2.2.1">0</dt>
+              <dd pn="section-6.5-4.2.2.2">ほかのコードではより適切に指定されない何らかの理由です</dd>
+              <dt pn="section-6.5-4.2.2.3">1</dt>
+              <dd pn="section-6.5-4.2.2.4">オリジンサーバーから、このエンティティーは存在しないと伝えられました</dd>
+            </dl>
+          </dd>
+        </dl>
+        <t indent="0" pn="section-6.5-5">RESPONSEコードは次のとおりです。</t>
+        <dl newline="false" spacing="normal" indent="3" pn="section-6.5-6">
+          <dt pn="section-6.5-6.1">0</dt>
+          <dd pn="section-6.5-6.2">持っていましたが、もうなくなりました</dd>
+          <dt pn="section-6.5-6.3">1</dt>
+          <dd pn="section-6.5-6.4">持っていて、保持し続けます。理由は示しません。</dd>
+          <dt pn="section-6.5-6.5">2</dt>
+          <dd pn="section-6.5-6.6">持っていませんでした</dd>
+        </dl>
+        <t indent="0" pn="section-6.5-7">CLRレスポンスにはOP-DATAはありません。</t>
+        <t indent="0" pn="section-6.5-8">レスポンスヘッダー、エンティティーヘッダー、キャッシュヘッダーのいずれも指定せずにURIをクリアすることは、そのURIを使用するすべてのエンティティーをクリアすることを意味します。</t>
+      </section>
+    </section>
+    <section anchor="security-considerations" numbered="true" removeInRFC="false" toc="include" pn="section-7">
+      <name slugifiedName="name-security-considerations">セキュリティーに関する考慮事項</name>
+      <t indent="0" pn="section-7-1">任意のAUTH要素を使用しない場合、権限のない第三者がHTCPプロトコルを使用してキャッシュの閲覧と変更の両方を行うことが可能です。</t>
+    </section>
+    <section anchor="acknowledgements" numbered="true" removeInRFC="false" toc="include" pn="section-8">
+      <name slugifiedName="name-acknowledgements">謝辞</name>
+      <t indent="0" pn="section-8-1">IdonexのMattias Wingstedtは、このプロトコルの開発に重要な洞察をもたらしてくれました。David Hankinsは、この文書を明確にするのを手伝ってくれました。</t>
+    </section>
+  </middle>
+  <back>
+    <references anchor="references" pn="section-9">
+      <name slugifiedName="name-references">参考文献</name>
+      <reference anchor="ref-rfc2396" quoteTitle="true" derivedAnchor="RFC2396">
+        <front>
+          <title>Uniform Resource Identifiers (URI): Generic Syntax</title>
+          <author fullname="T. Berners-Lee" initials="T." surname="Berners-Lee"/>
+          <author fullname="R. Fielding" initials="R." surname="Fielding"/>
+          <author fullname="L. Masinter" initials="L." surname="Masinter"/>
+          <date year="1998" month="August"/>
+        </front>
+        <seriesInfo name="RFC" value="2396"/>
+      </reference>
+      <reference anchor="ref-rfc2616" quoteTitle="true" derivedAnchor="RFC2616">
+        <front>
+          <title>Hypertext Transfer Protocol -- HTTP/1.1</title>
+          <author fullname="R. Fielding" initials="R." surname="Fielding"/>
+          <author fullname="J. Gettys" initials="J." surname="Gettys"/>
+          <author fullname="J. Mogul" initials="J." surname="Mogul"/>
+          <author fullname="H. Frystyk" initials="H." surname="Frystyk"/>
+          <author fullname="L. Masinter" initials="L." surname="Masinter"/>
+          <author fullname="P. Leach" initials="P." surname="Leach"/>
+          <author fullname="T. Berners-Lee" initials="T." surname="Berners-Lee"/>
+          <date year="1999" month="June"/>
+        </front>
+        <seriesInfo name="RFC" value="2616"/>
+      </reference>
+      <reference anchor="ref-rfc2104" quoteTitle="true" derivedAnchor="RFC2104">
+        <front>
+          <title>HMAC: Keyed-Hashing for Message Authentication</title>
+          <author fullname="H. Krawczyk" initials="H." surname="Krawczyk"/>
+          <author fullname="M. Bellare" initials="M." surname="Bellare"/>
+          <author fullname="R. Canetti" initials="R." surname="Canetti"/>
+          <date year="1997" month="February"/>
+        </front>
+        <seriesInfo name="RFC" value="2104"/>
+      </reference>
+      <reference anchor="ref-rfc2186" quoteTitle="true" derivedAnchor="RFC2186">
+        <front>
+          <title>Internet Cache Protocol (ICP), version 2</title>
+          <author fullname="D. Wessels" initials="D." surname="Wessels"/>
+          <author fullname="K. Claffy" initials="K." surname="Claffy"/>
+          <date year="1997" month="September"/>
+        </front>
+        <seriesInfo name="RFC" value="2186"/>
+      </reference>
+    </references>
+    <section anchor="authors-addresses" numbered="true" removeInRFC="false" toc="include" pn="section-10">
+      <name slugifiedName="name-authors-addresses">著者の連絡先</name>
+      <author fullname="Paul Vixie" initials="P." surname="Vixie">
+        <organization showOnFrontPage="true">Internet Software Consortium</organization>
+        <address>
+          <postal>
+            <street>950 Charter Street</street>
+            <city>Redwood City</city>
+            <region>CA</region>
+            <code>94063</code>
+          </postal>
+          <phone>+1 650 779 7001</phone>
+          <email>vixie@isc.org</email>
+        </address>
+      </author>
+      <author fullname="Duane Wessels" initials="D." surname="Wessels">
+        <organization showOnFrontPage="true">National Lab for Applied Network Research</organization>
+        <address>
+          <postal>
+            <street>USCD, 9500 Gilman Drive</street>
+            <city>La Jolla</city>
+            <region>CA</region>
+            <code>92093</code>
+          </postal>
+          <phone>+1 303 497 1822</phone>
+          <email>wessels@nlanr.net</email>
+        </address>
+      </author>
+    </section>
+    <section anchor="full-copyright-statement" numbered="true" removeInRFC="false" toc="include" pn="section-11">
+      <name slugifiedName="name-full-copyright-statement">著作権表示全文</name>
+      <t indent="0" pn="section-11-1">Copyright (C) The Internet Society (2000).  All Rights Reserved.</t>
+      <t indent="0" pn="section-11-2">この文書およびその翻訳は、複製して他者に提供できます。また、この文書を論評もしくは説明する派生物、またはその実装を支援する派生物は、上記の著作権表示とこの段落をそのようなすべての複製物および派生物に含めることを条件として、いかなる制限もなく、その全部または一部を作成、複製、公開、配布できます。ただし、この文書自体は、著作権表示やインターネットソサエティー（Internet Society）その他のインターネット関連組織への言及を削除するなど、いかなる方法でも変更できません。例外は、インターネット標準を策定する目的で必要な場合（この場合は、インターネット標準化プロセスで定められた著作権の手続きに従う必要があります）と、英語以外の言語に翻訳するために必要な場合です。</t>
+      <t indent="0" pn="section-11-3">上記で付与された限定的な許諾は永続的なものであり、インターネットソサエティーまたはその承継人もしくは譲受人によって取り消されることはありません。</t>
+      <t indent="0" pn="section-11-4">この文書およびここに含まれる情報は「現状のまま（AS IS）」で提供されます。インターネットソサエティーおよびインターネット技術タスクフォース（IETF）は、ここに含まれる情報の使用がいかなる権利も侵害しないことの保証、および商品性または特定目的への適合性に関する黙示の保証を含め、ただしこれらに限らず、明示または黙示を問わず一切の保証を否認します。</t>
+    </section>
+    <section anchor="acknowledgement" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-1">
+      <name slugifiedName="name-acknowledgement">謝辞</name>
+      <t indent="0" pn="section-unnumbered-1-1">RFCエディター機能の資金は、現在インターネットソサエティー（Internet Society）が提供しています。</t>
+    </section>
+  </back>
+</rfc>

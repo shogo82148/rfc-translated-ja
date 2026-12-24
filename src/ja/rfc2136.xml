@@ -1,0 +1,784 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" updates="1035" number="2136" symRefs="true" tocDepth="3" tocInclude="false" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc2136" rel="alternate"/>
+  <front>
+    <title>ドメインネームシステムにおける動的更新（DNS UPDATE）</title>
+    <seriesInfo name="RFC" value="2136" stream="IETF"/>
+    <author fullname="P. Vixie" initials="P." surname="Vixie" role="editor">
+      <organization showOnFrontPage="true">ISC</organization>
+      <address/>
+    </author>
+    <author fullname="S. Thomson" initials="S." surname="Thomson">
+      <organization showOnFrontPage="true">Bellcore</organization>
+      <address/>
+    </author>
+    <author fullname="Y. Rekhter" initials="Y." surname="Rekhter">
+      <organization showOnFrontPage="true">Cisco</organization>
+      <address/>
+    </author>
+    <author fullname="J. Bound" initials="J." surname="Bound">
+      <organization showOnFrontPage="true">DEC</organization>
+      <address/>
+    </author>
+    <date year="1997" month="April"/>
+    <abstract pn="section-abstract">
+      <t indent="0" pn="section-abstract-1">ドメインネームシステムは、もともと、静的に設定されたデータベースへのクエリーをサポートするように設計されました。データは変化すると予想されていましたが、その変化の頻度はかなり低いと予想されており、すべての更新は、ゾーンのマスターファイルに対する外部からの編集として行われていました。</t>
+      <t indent="0" pn="section-abstract-2">このUPDATEオペコードの仕様を使用すると、指定したゾーンに対してRRまたはRRsetを追加または削除できます。前提条件は更新操作とは別に指定し、RRsetが事前に存在すること、もしくは存在しないこと、または単一のRRが存在することへの依存を指定できます。</t>
+      <t indent="0" pn="section-abstract-3">UPDATEはアトミックです。つまり、すべての前提条件が満たされなければならず、そうでなければ更新操作は一切行われません。前提条件が満たされた後に生じる、データに依存するエラー条件は定義されていません。</t>
+    </abstract>
+    <boilerplate>
+      <section anchor="status-of-memo" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.1">
+        <name slugifiedName="name-status-of-this-memo">このメモのステータス</name>
+        <t indent="0" pn="section-boilerplate.1-1">この文書は、インターネットコミュニティーのためのインターネット標準化過程（Internet Standards Track）のプロトコルを規定し、改善のための議論と提案を求めるものです。このプロトコルの標準化の状態とステータスについては、「Internet Official Protocol Standards」（STD 1）の最新版を参照してください。このメモの配布は無制限です。</t>
+      </section>
+    </boilerplate>
+  </front>
+  <middle>
+    <section anchor="definitions" numbered="true" removeInRFC="false" toc="include" pn="section-1">
+      <name slugifiedName="name-definitions">定義</name>
+      <t indent="0" pn="section-1-1">この文書では、「マスター（Master）」、「スレーブ（Slave）」、「プライマリーマスター（Primary Master）」の各サーバーの役割、NS RRでのそれらの列挙、およびSOAのMNAMEフィールドについて、意図的により明確な定義を与えます。その意味で、以下のサーバーの種類の定義は<xref target="ref-rfc1035" format="default" sectionFormat="of" derivedContent="RFC1035"/>への補遺とみなすことができ、<xref target="ref-rfc1996" format="default" sectionFormat="of" derivedContent="RFC1996"/>と整合することを意図しています。</t>
+      <dl newline="false" spacing="normal" indent="3" pn="section-1-2">
+        <dt pn="section-1-2.1">スレーブ（Slave）</dt>
+        <dd pn="section-1-2.2">AXFRまたはIXFRを使用してゾーンを取得し、ゾーンのNS RRsetで名前が挙げられている権威サーバーです。</dd>
+        <dt pn="section-1-2.3">マスター（Master）</dt>
+        <dd pn="section-1-2.4">1つ以上のスレーブサーバーに対するAXFRまたはIXFRデータの送信元となるように設定された権威サーバーです。</dd>
+        <dt pn="section-1-2.5">プライマリーマスター（Primary Master）</dt>
+        <dd pn="section-1-2.6">AXFR/IXFRの依存関係グラフの根にあるマスターサーバーです。プライマリーマスターは、ゾーンのSOAのMNAMEフィールドで名前が挙げられ、任意でNS RRでも名前が挙げられます。定義上、プライマリーマスターサーバーはゾーンごとに1つだけです。</dd>
+      </dl>
+      <t indent="0" pn="section-1-3">ドメイン名は、ドメイン名前空間のツリー構造内のノードを識別します。各ノードには、リソースレコード（RR）のセット（空の場合もあります）があります。同じNAME、CLASS、TYPEを持つすべてのRRを、リソースレコードセット（RRset）と呼びます。</t>
+      <t indent="0" pn="section-1-4">この文書で使用する疑似コードは、例を示すことのみを目的としています。疑似コードが本文と矛盾することが判明した場合、本文を正式なものとみなすものとします。本文が曖昧であることが判明した場合、その曖昧さを解決する助けとして疑似コードを使用できます。</t>
+      <section anchor="comparison-rules" numbered="true" removeInRFC="false" toc="include" pn="section-1.1">
+        <name slugifiedName="name-comparison-rules">比較規則</name>
+        <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-1.1-1">
+          <li pn="section-1.1-1.1" derivedCounter="1.1.1.">2つのRRは、NAME、CLASS、TYPE、RDLENGTH、RDATAの各フィールドが等しい場合に、等しいとみなされます。生存時間（TTL）フィールドは、明示的に比較から除外されることに注意してください。</li>
+          <li pn="section-1.1-1.2" derivedCounter="1.1.2.">名前の文字列の比較規則は、[RFC1035 2.3.3]で規定されています。</li>
+          <li pn="section-1.1-1.3" derivedCounter="1.1.3.">ワイルドカード処理は無効です。つまり、更新内のワイルドカード（「*」）はゾーン内のワイルドカード（「*」）にのみ一致し、その逆も同様です。</li>
+          <li pn="section-1.1-1.4" derivedCounter="1.1.4.">エイリアス処理は無効です。ゾーン内のCNAMEは更新内のCNAMEに一致し、それ以外の場合にたどられることはありません。すべてのUPDATE操作は、正規名に基づいて行われます。</li>
+          <li pn="section-1.1-1.5" derivedCounter="1.1.5.">
+            <t indent="0" pn="section-1.1-1.5.1">次のRRタイプは、RRsetに追加できません。次の比較規則が満たされる場合、新しいRRを追加しようとすると、以前のRRが置き換えられます。</t>
+            <dl newline="false" spacing="normal" indent="3" pn="section-1.1-1.5.2">
+              <dt pn="section-1.1-1.5.2.1">SOA</dt>
+              <dd pn="section-1.1-1.5.2.2">NAME、CLASS、TYPEだけを比較します。いずれかのデータフィールドが異なっていても、ゾーンごとに2つ以上のSOAを持つことはできません。</dd>
+              <dt pn="section-1.1-1.5.2.3">WKS</dt>
+              <dd pn="section-1.1-1.5.2.4">NAME、CLASS、TYPE、ADDRESS、PROTOCOLだけを比較します。サービスのマスクが異なっていても、この組に対して可能なWKS RRは1つだけです。</dd>
+              <dt pn="section-1.1-1.5.2.5">CNAME</dt>
+              <dd pn="section-1.1-1.5.2.6">NAME、CLASS、TYPEだけを比較します。データフィールドが異なっていても、2つ以上のCNAME RRを持つことはできません。</dd>
+            </dl>
+          </li>
+        </ol>
+      </section>
+      <section anchor="glue-rrs" numbered="true" removeInRFC="false" toc="include" pn="section-1.2">
+        <name slugifiedName="name-glue-rrs">グルーRR</name>
+        <t indent="0" pn="section-1.2-1">UPDATEプロトコルで使用するドメイン名が、指定されたゾーンに含まれるかどうかを判定する目的では、ドメイン名は、そのゾーンのドメイン名によって所有されている場合に、そのゾーンの「中」にあります。詳細については、セクション7.18を参照してください。</t>
+      </section>
+      <section anchor="new-assigned-numbers" numbered="true" removeInRFC="false" toc="include" pn="section-1.3">
+        <name slugifiedName="name-new-assigned-numbers">新しく割り当てられた番号</name>
+        <artwork name="" type="" align="left" alt="" pn="section-1.3-1"><![CDATA[
+      CLASS = NONE (254)
+      RCODE = YXDOMAIN (6)
+      RCODE = YXRRSET (7)
+      RCODE = NXRRSET (8)
+      RCODE = NOTAUTH (9)
+      RCODE = NOTZONE (10)
+      Opcode = UPDATE (5)
+]]></artwork>
+      </section>
+    </section>
+    <section anchor="update-message-format" numbered="true" removeInRFC="false" toc="include" pn="section-2">
+      <name slugifiedName="name-update-message-format">更新メッセージの形式</name>
+      <t indent="0" pn="section-2-1">DNSメッセージ形式は、[RFC1035 4.1]で定義されています。いくつかの拡張が必要であり（たとえば、UPDATEではQUERYよりも多くのエラーコードがありえます）、一部のフィールドには複数の意味を持たせなければなりません（以下のCLASSフィールドの説明を参照）。</t>
+      <t indent="0" pn="section-2-2">[ibid]に従うと、UPDATEメッセージの全体的な形式は次のとおりです。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-2-3"><![CDATA[
+      +---------------------+
+      |        Header       |
+      +---------------------+
+      |         Zone        | specifies the zone to be updated
+      +---------------------+
+      |     Prerequisite    | RRs or RRsets which must (not) preexist
+      +---------------------+
+      |        Update       | RRs or RRsets to be added or deleted
+      +---------------------+
+      |   Additional Data   | additional data
+      +---------------------+
+]]></artwork>
+      <t indent="0" pn="section-2-4">ヘッダーセクションは、このメッセージがUPDATEであることを指定し、ほかのセクションのサイズを記述します。ゾーンセクションは、このメッセージによって更新されるゾーンの名前を示します。前提条件セクションは、この更新に必要な、（ゾーンの内容に関する）開始時の不変条件を指定します。更新セクションには行うべき編集が含まれ、追加データセクションには、この更新の一部ではないものの、更新を完了するために必要となる可能性のあるデータが含まれます。</t>
+      <section anchor="transport-issues" numbered="true" removeInRFC="false" toc="include" pn="section-2.1">
+        <name slugifiedName="name-transport-issues">トランスポートの問題</name>
+        <t indent="0" pn="section-2.1-1">更新トランザクションは、リクエストが収まる場合はUDPデータグラムで、または（リクエスト元の裁量により）TCPコネクションで運ぶことができます。TCPを使用する場合、メッセージは[RFC1035 4.2.2]で説明されている形式になります。</t>
+      </section>
+      <section anchor="message-header" numbered="true" removeInRFC="false" toc="include" pn="section-2.2">
+        <name slugifiedName="name-message-header">メッセージヘッダー</name>
+        <t indent="0" pn="section-2.2-1">DNSメッセージ形式のヘッダーは、[RFC 1035 4.1]で定義されています。すべてのオペコードが同じフラグビットのセットを定義しているわけではありませんが、実際上の問題として、（[ibid]で）QUERY用に定義されているビットのほとんどは、ほかのオペコードでも同じように定義されています。UPDATEは1つのフラグビット（QR）だけを使用します。</t>
+        <t indent="0" pn="section-2.2-2">DNSメッセージ形式は、4つのセクション（質問、回答、権威、追加）のレコード数を指定します。UPDATEは同じフィールドと同じセクション形式を使用しますが、これらのセクションの名前と用途は、[RFC1035 4.1.1]を基に変更した次のヘッダーに示すように異なります。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-2.2-3"><![CDATA[
+                                      1  1  1  1  1  1
+        0  1  2  3  4  5  6  7  8  9  0  1  2  3  4  5
+      +--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+
+      |                      ID                       |
+      +--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+
+      |QR|   Opcode  |          Z         |   RCODE   |
+      +--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+
+      |                    ZOCOUNT                    |
+      +--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+
+      |                    PRCOUNT                    |
+      +--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+
+      |                    UPCOUNT                    |
+      +--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+
+      |                    ADCOUNT                    |
+      +--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+
+]]></artwork>
+        <t indent="0" pn="section-2.2-4">これらのフィールドは、次のように使用します。</t>
+        <dl newline="false" spacing="normal" indent="3" pn="section-2.2-5">
+          <dt pn="section-2.2-5.1">ID</dt>
+          <dd pn="section-2.2-5.2">任意の種類のリクエストを生成するエンティティーが割り当てる16ビットの識別子です。この識別子は対応する応答にコピーされ、リクエスト元が応答を未処理のリクエストと照合するため、またはサーバーが特定のリクエスト元からの重複したリクエストを検出するために使用できます。</dd>
+          <dt pn="section-2.2-5.3">QR</dt>
+          <dd pn="section-2.2-5.4">このメッセージがリクエスト（0）とレスポンス（1）のどちらであるかを指定する1ビットのフィールドです。</dd>
+          <dt pn="section-2.2-5.5">Opcode</dt>
+          <dd pn="section-2.2-5.6">このメッセージ内のリクエストの種類を指定する4ビットのフィールドです。この値はリクエストの発信者が設定し、レスポンスにコピーされます。UPDATEメッセージを識別するOpcodeの値は5です。</dd>
+          <dt pn="section-2.2-5.7">Z</dt>
+          <dd pn="section-2.2-5.8">将来の使用のために予約されています。すべてのリクエストとレスポンスでゼロ（0）とすべきです。この仕様の実装は、ゼロ以外のZフィールドを無視すべきです。</dd>
+          <dt pn="section-2.2-5.9">RCODE</dt>
+          <dd pn="section-2.2-5.10">
+            <t indent="0" pn="section-2.2-5.10.1">レスポンスコード - この4ビットのフィールドは、リクエストでは未定義で、レスポンスで設定されます。レスポンス内のこのフィールドの値と意味は、次のとおりです。</t>
+            <table align="center" pn="section-2.2-5.10.2">
+              <thead>
+                <tr>
+                  <th align="left" colspan="1" rowspan="1">ニーモニック</th>
+                  <th align="left" colspan="1" rowspan="1">値</th>
+                  <th align="left" colspan="1" rowspan="1">説明</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td align="left" colspan="1" rowspan="1">NOERROR</td>
+                  <td align="left" colspan="1" rowspan="1">0</td>
+                  <td align="left" colspan="1" rowspan="1">エラー条件はありません。</td>
+                </tr>
+                <tr>
+                  <td align="left" colspan="1" rowspan="1">FORMERR</td>
+                  <td align="left" colspan="1" rowspan="1">1</td>
+                  <td align="left" colspan="1" rowspan="1">フォーマットエラーのため、ネームサーバーはリクエストを解釈できませんでした。</td>
+                </tr>
+                <tr>
+                  <td align="left" colspan="1" rowspan="1">SERVFAIL</td>
+                  <td align="left" colspan="1" rowspan="1">2</td>
+                  <td align="left" colspan="1" rowspan="1">ネームサーバーが、このリクエストの処理中に、内部障害に遭遇しました。たとえば、オペレーティングシステムのエラーや転送のタイムアウトです。</td>
+                </tr>
+                <tr>
+                  <td align="left" colspan="1" rowspan="1">NXDOMAIN</td>
+                  <td align="left" colspan="1" rowspan="1">3</td>
+                  <td align="left" colspan="1" rowspan="1">存在すべき名前が存在しません。</td>
+                </tr>
+                <tr>
+                  <td align="left" colspan="1" rowspan="1">NOTIMP</td>
+                  <td align="left" colspan="1" rowspan="1">4</td>
+                  <td align="left" colspan="1" rowspan="1">ネームサーバーは、指定されたOpcodeをサポートしていません。</td>
+                </tr>
+                <tr>
+                  <td align="left" colspan="1" rowspan="1">REFUSED</td>
+                  <td align="left" colspan="1" rowspan="1">5</td>
+                  <td align="left" colspan="1" rowspan="1">ネームサーバーは、ポリシーまたはセキュリティー上の理由から、指定された操作の実行を拒否します。</td>
+                </tr>
+                <tr>
+                  <td align="left" colspan="1" rowspan="1">YXDOMAIN</td>
+                  <td align="left" colspan="1" rowspan="1">6</td>
+                  <td align="left" colspan="1" rowspan="1">存在すべきではない名前が存在します。</td>
+                </tr>
+                <tr>
+                  <td align="left" colspan="1" rowspan="1">YXRRSET</td>
+                  <td align="left" colspan="1" rowspan="1">7</td>
+                  <td align="left" colspan="1" rowspan="1">存在すべきではないRRsetが存在します。</td>
+                </tr>
+                <tr>
+                  <td align="left" colspan="1" rowspan="1">NXRRSET</td>
+                  <td align="left" colspan="1" rowspan="1">8</td>
+                  <td align="left" colspan="1" rowspan="1">存在すべきRRsetが存在しません。</td>
+                </tr>
+                <tr>
+                  <td align="left" colspan="1" rowspan="1">NOTAUTH</td>
+                  <td align="left" colspan="1" rowspan="1">9</td>
+                  <td align="left" colspan="1" rowspan="1">サーバーは、ゾーンセクションで名前が示されたゾーンに対して権威がありません。</td>
+                </tr>
+                <tr>
+                  <td align="left" colspan="1" rowspan="1">NOTZONE</td>
+                  <td align="left" colspan="1" rowspan="1">10</td>
+                  <td align="left" colspan="1" rowspan="1">前提条件セクションまたは更新セクションで使用されている名前が、ゾーンセクションで示されたゾーン内にありません。</td>
+                </tr>
+              </tbody>
+            </table>
+          </dd>
+          <dt pn="section-2.2-5.11">ZOCOUNT</dt>
+          <dd pn="section-2.2-5.12">ゾーンセクション内のRRの数です。</dd>
+          <dt pn="section-2.2-5.13">PRCOUNT</dt>
+          <dd pn="section-2.2-5.14">前提条件セクション内のRRの数です。</dd>
+          <dt pn="section-2.2-5.15">UPCOUNT</dt>
+          <dd pn="section-2.2-5.16">更新セクション内のRRの数です。</dd>
+          <dt pn="section-2.2-5.17">ADCOUNT</dt>
+          <dd pn="section-2.2-5.18">追加データセクション内のRRの数です。</dd>
+        </dl>
+      </section>
+      <section anchor="zone-section" numbered="true" removeInRFC="false" toc="include" pn="section-2.3">
+        <name slugifiedName="name-zone-section">ゾーンセクション</name>
+        <t indent="0" pn="section-2.3-1">ゾーンセクションは、[RFC1035 4.1.2]で規定されているものと同じ形式ですが、フィールドを次のように再定義します。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-2.3-2"><![CDATA[
+                                      1  1  1  1  1  1
+        0  1  2  3  4  5  6  7  8  9  0  1  2  3  4  5
+      +--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+
+      |                                               |
+      /                     ZNAME                     /
+      /                                               /
+      +--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+
+      |                     ZTYPE                     |
+      +--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+
+      |                     ZCLASS                    |
+      +--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+
+]]></artwork>
+        <t indent="0" pn="section-2.3-3">UPDATEは、更新されるレコードのゾーンを示すためにこのセクションを使用します。更新されるすべてのレコードは同じゾーン内になければならないため、ゾーンセクションに含めることが許されるレコードはちょうど1つです。ZNAMEはゾーン名であり、ZTYPEはSOAでなければならず、ZCLASSはゾーンのクラスです。</t>
+      </section>
+      <section anchor="prerequisite-section" numbered="true" removeInRFC="false" toc="include" pn="section-2.4">
+        <name slugifiedName="name-prerequisite-section">前提条件セクション</name>
+        <t indent="0" pn="section-2.4-1">このセクションには、プライマリーマスターサーバーがUPDATEパケットを受信した時点で満たされていなければならない、RRsetの前提条件のセットが含まれます。このセクションの形式は、[RFC1035 4.1.3]で規定されているとおりです。ここで表現できるセマンティクスのセットは5つあり、次のように要約し、その後で説明します。</t>
+        <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-2.4-2">
+          <li pn="section-2.4-2.1" derivedCounter="(1)">RRsetが存在する（値に依存しない）：指定されたNAMEとTYPEを持つRRが、（ゾーンセクションで指定されたゾーンとクラスに）少なくとも1つ存在しなければなりません。</li>
+          <li pn="section-2.4-2.2" derivedCounter="(2)">RRsetが存在する（値に依存する）：指定されたNAMEとTYPEを持つRRのセットが存在し、このセクションで指定されたRRsetと、同じRDATAを持つ同じメンバーを持ちます。</li>
+          <li pn="section-2.4-2.3" derivedCounter="(3)">RRsetが存在しない：指定されたNAMEとTYPEを持つRRは、（ゾーンセクションで示されたゾーンとクラスに）1つも存在してはなりません。</li>
+          <li pn="section-2.4-2.4" derivedCounter="(4)">名前が使用されている：指定されたNAMEを持つRRが、（ゾーンセクションで指定されたゾーンとクラスに）少なくとも1つ存在しなければなりません。この前提条件は、空の非終端によっては満たされないことに注意してください。</li>
+          <li pn="section-2.4-2.5" derivedCounter="(5)">名前が使用されていない：指定されたNAMEは、どのタイプのRRも所有していません。この前提条件は、空の非終端によって満たされることに注意してください。</li>
+        </ol>
+        <t indent="0" pn="section-2.4-3">これらの構文は次のとおりです。</t>
+        <section anchor="rrset-exists-value-independent" numbered="true" removeInRFC="false" toc="include" pn="section-2.4.1">
+          <name slugifiedName="name-rrset-exists-value-independent">RRsetが存在する（値に依存しない）</name>
+          <t indent="0" pn="section-2.4.1-1">指定されたNAMEとTYPEを持つRRが、（ゾーンセクションで指定されたゾーンとクラスに）少なくとも1つ存在しなければなりません。</t>
+          <t indent="0" pn="section-2.4.1-2">この前提条件では、リクエスト元は、NAMEとTYPEが、存在が要求されるゾーンのRRsetのものと等しい単一のRRを、このセクションに追加します。RDLENGTHはゼロであり、したがってRDATAは空です。この条件を、RDLENGTHが本来ゼロ（0）である実際のRR（たとえばNULL）の条件と区別するために、CLASSはANYとして指定しなければなりません。TTLはゼロ（0）として指定します。</t>
+        </section>
+        <section anchor="rrset-exists-value-dependent" numbered="true" removeInRFC="false" toc="include" pn="section-2.4.2">
+          <name slugifiedName="name-rrset-exists-value-dependent">RRsetが存在する（値に依存する）</name>
+          <t indent="0" pn="section-2.4.2-1">指定されたNAMEとTYPEを持つRRのセットが存在し、このセクションで指定されたRRsetと、同じRDATAを持つ同じメンバーを持ちます。RRsetの順序は未定義であり、したがってこの比較では意味を持ちませんが、両方のセットはその範囲において同一であるものとします。</t>
+          <t indent="0" pn="section-2.4.2-2">この前提条件では、リクエスト元は、事前に存在することが要求されるRRset全体を、このセクションに追加します。NAMEとTYPEは、示されるRRsetのものです。CLASSはゾーンのものです。TTLはゼロ（0）として指定しなければならず、RRsetの同一性を比較する際には無視されます。</t>
+        </section>
+        <section anchor="rrset-does-not-exist" numbered="true" removeInRFC="false" toc="include" pn="section-2.4.3">
+          <name slugifiedName="name-rrset-does-not-exist">RRsetが存在しない</name>
+          <t indent="0" pn="section-2.4.3-1">指定されたNAMEとTYPEを持つRRは、（ゾーンセクションで示されたゾーンとクラスに）1つも存在してはなりません。</t>
+          <t indent="0" pn="section-2.4.3-2">この前提条件では、リクエスト元は、NAMEとTYPEが、存在しないことが要求されるRRsetのものと等しい単一のRRを、このセクションに追加します。このレコードのRDLENGTHはゼロ（0）であり、したがってRDATAフィールドは空です。この条件を、RDLENGTHが本来ゼロ（0）である有効なRR（たとえばNULL RR）と区別するために、CLASSはNONEとして指定しなければなりません。TTLはゼロ（0）として指定しなければなりません。</t>
+        </section>
+        <section anchor="name-is-in-use" numbered="true" removeInRFC="false" toc="include" pn="section-2.4.4">
+          <name slugifiedName="name-name-is-in-use">名前が使用されている</name>
+          <t indent="0" pn="section-2.4.4-1">名前が使用されている：指定されたNAMEを持つRRが、（ゾーンセクションで指定されたゾーンとクラスに）少なくとも1つ存在しなければなりません。この前提条件は、空の非終端によっては満たされないことに注意してください。</t>
+          <t indent="0" pn="section-2.4.4-2">この前提条件では、リクエスト元は、NAMEが、RRを所有していることが要求される名前と等しい単一のRRを、このセクションに追加します。RDLENGTHはゼロであり、したがってRDATAは空です。この条件を、RDLENGTHが本来ゼロ（0）である実際のRR（たとえばNULL）の条件と区別するために、CLASSはANYとして指定しなければなりません。この場合をRRsetの存在検査の場合と区別するために、TYPEはANYとして指定しなければなりません。TTLはゼロ（0）として指定します。</t>
+        </section>
+        <section anchor="name-is-not-in-use" numbered="true" removeInRFC="false" toc="include" pn="section-2.4.5">
+          <name slugifiedName="name-name-is-not-in-use">名前が使用されていない</name>
+          <t indent="0" pn="section-2.4.5-1">名前が使用されていない：指定されたNAMEは、どのタイプのRRも所有していません。この前提条件は、空の非終端によって満たされることに注意してください。</t>
+          <t indent="0" pn="section-2.4.5-2">この前提条件では、リクエスト元は、NAMEが、どのRRも所有していないことが要求される名前と等しい単一のRRを、このセクションに追加します。RDLENGTHはゼロであり、したがってRDATAは空です。CLASSはNONEとして指定しなければなりません。TYPEはANYとして指定しなければなりません。TTLはゼロ（0）として指定しなければなりません。</t>
+        </section>
+      </section>
+      <section anchor="update-section" numbered="true" removeInRFC="false" toc="include" pn="section-2.5">
+        <name slugifiedName="name-update-section">更新セクション</name>
+        <t indent="0" pn="section-2.5-1">このセクションには、ゾーンに追加する、またはゾーンから削除するRRが含まれます。このセクションの形式は、[RFC1035 4.1.3]で規定されているとおりです。可能なセマンティクスのセットは4つあり、以下に要約し、その後に詳細を示します。</t>
+        <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-2.5-2">
+          <li pn="section-2.5-2.1" derivedCounter="(1)">RRsetにRRを追加します。</li>
+          <li pn="section-2.5-2.2" derivedCounter="(2)">RRsetを削除します。</li>
+          <li pn="section-2.5-2.3" derivedCounter="(3)">名前からすべてのRRsetを削除します。</li>
+          <li pn="section-2.5-2.4" derivedCounter="(4)">RRsetからRRを削除します。</li>
+        </ol>
+        <t indent="0" pn="section-2.5-3">これらの構文は次のとおりです。</t>
+        <section anchor="add-to-an-rrset" numbered="true" removeInRFC="false" toc="include" pn="section-2.5.1">
+          <name slugifiedName="name-add-to-an-rrset">RRsetへの追加</name>
+          <t indent="0" pn="section-2.5.1-1">NAME、TYPE、TTL、RDLENGTH、RDATAが追加するものであり、CLASSがゾーンのクラスと同じであるRRを、更新セクションに追加します。重複するRRは、プライマリーマスターによって黙って無視されます。</t>
+        </section>
+        <section anchor="delete-an-rrset" numbered="true" removeInRFC="false" toc="include" pn="section-2.5.2">
+          <name slugifiedName="name-delete-an-rrset">RRsetの削除</name>
+          <t indent="0" pn="section-2.5.2-1">NAMEとTYPEが、削除するRRsetのものである1つのRRを、更新セクションに追加します。TTLはゼロ（0）として指定しなければならず、それ以外にプライマリーマスターがTTLを使用することはありません。CLASSはANYとして指定しなければなりません。RDLENGTHはゼロ（0）でなければならず、したがってRDATAは空でなければなりません。そのようなRRsetが存在しない場合、この更新RRは、プライマリーマスターによって黙って無視されます。</t>
+        </section>
+        <section anchor="delete-all-rrsets-from-a-name" numbered="true" removeInRFC="false" toc="include" pn="section-2.5.3">
+          <name slugifiedName="name-delete-all-rrsets-from-a-name">名前からのすべてのRRsetの削除</name>
+          <t indent="0" pn="section-2.5.3-1">NAMEが、RRsetを一掃する名前である1つのRRを、更新セクションに追加します。TYPEはANYとして指定しなければなりません。TTLはゼロ（0）として指定しなければならず、それ以外にプライマリーマスターがTTLを使用することはありません。CLASSはANYとして指定しなければなりません。RDLENGTHはゼロ（0）でなければならず、したがってRDATAは空でなければなりません。そのようなRRsetが存在しない場合、この更新RRは、プライマリーマスターによって黙って無視されます。</t>
+        </section>
+        <section anchor="delete-an-rr-from-an-rrset" numbered="true" removeInRFC="false" toc="include" pn="section-2.5.4">
+          <name slugifiedName="name-delete-an-rr-from-an-rrset">RRsetからのRRの削除</name>
+          <t indent="0" pn="section-2.5.4-1">削除するRRを、更新セクションに追加します。NAME、TYPE、RDLENGTH、RDATAは、削除するRRと一致しなければなりません。TTLはゼロ（0）として指定しなければならず、それ以外の点ではプライマリーマスターによって無視されます。RRの追加と区別するために、CLASSはNONEとして指定しなければなりません。そのようなRRが存在しない場合、この更新RRは、プライマリーマスターによって黙って無視されます。</t>
+        </section>
+      </section>
+      <section anchor="additional-data-section" numbered="true" removeInRFC="false" toc="include" pn="section-2.6">
+        <name slugifiedName="name-additional-data-section">追加データセクション</name>
+        <t indent="0" pn="section-2.6-1">このセクションには、更新自体、または更新によって追加される新しいRRに関連するRRが含まれます。たとえば、ゾーン外のグルー（新しいNS RRが参照するA RR）は、ここで提示すべきです。サーバーは、サーバーの実装者の裁量により、ゾーン外のグルーを使用することも無視することもできます。このセクションの形式は、[RFC1035 4.1.3]で規定されているとおりです。</t>
+      </section>
+    </section>
+    <section anchor="server-behavior" numbered="true" removeInRFC="false" toc="include" pn="section-3">
+      <name slugifiedName="name-server-behavior">サーバーの振る舞い</name>
+      <t indent="0" pn="section-3-1">サーバーは、UPDATEリクエストを受信すると、UPDATEオペコードを認識できない場合、または認識できるが実装していない場合に、リクエスト元にNOTIMPを通知します。それ以外の場合、処理は次のように続きます。</t>
+      <section anchor="process-zone-section" numbered="true" removeInRFC="false" toc="include" pn="section-3.1">
+        <name slugifiedName="name-process-zone-section">ゾーンセクションの処理</name>
+        <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-3.1-1">
+          <li pn="section-3.1-1.1" derivedCounter="3.1.1.">ゾーンセクションを検査し、その中にRRがちょうど1つあり、そのRRのZTYPEがSOAであることを確認します。そうでなければ、リクエスト元にFORMERRを通知します。次に、ZNAMEとZCLASSを検査し、そのように名前が示されたゾーンが、このサーバーが権威を持つゾーンの1つであるかどうかを確認します。そうでなければ、リクエスト元にNOTAUTHを通知します。サーバーがゾーンのスレーブである場合、リクエストはプライマリーマスターに向けて転送されます。</li>
+        </ol>
+        <section anchor="pseudocode-for-zone-section-processing" numbered="true" removeInRFC="false" toc="include" pn="section-3.1.2">
+          <name slugifiedName="name-pseudocode-for-zone-section-processing">ゾーンセクション処理の疑似コード</name>
+          <artwork name="" type="" align="left" alt="" pn="section-3.1.2-1"><![CDATA[
+      if (zcount != 1 || ztype != SOA)
+           return (FORMERR)
+      if (zone_type(zname, zclass) == SLAVE)
+           return forward()
+      if (zone_type(zname, zclass) == MASTER)
+           return update()
+      return (NOTAUTH)
+]]></artwork>
+          <t indent="0" pn="section-3.1.2-2">セクション3.2から3.8ではプライマリーマスターの振る舞いを説明し、一方、<xref target="section-6" format="default" sectionFormat="of" derivedContent="Section 6"/>ではフォワーダーの振る舞いを説明します。</t>
+        </section>
+      </section>
+      <section anchor="process-prerequisite-section" numbered="true" removeInRFC="false" toc="include" pn="section-3.2">
+        <name slugifiedName="name-process-prerequisite-section">前提条件セクションの処理</name>
+        <t indent="0" pn="section-3.2-1">次に、前提条件セクションを検査し、ゾーンの現在の状態によってすべての前提条件が満たされていることを確認します。<xref target="section-1.2" format="default" sectionFormat="of" derivedContent="Section 1.2"/>で示した定義を使用して、いずれかのRRのNAMEが、ゾーンセクションで指定されたゾーン内にない場合、リクエスト元にNOTZONEを通知します。</t>
+        <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-3.2-2">
+          <li pn="section-3.2-2.1" derivedCounter="3.2.1.">このセクション内のCLASSがANYであるRRについては、TTLとRDLENGTHが両方ともゼロ（0）であることを検査し、そうでなければリクエスト元にFORMERRを通知します。TYPEがANYの場合、NAMEが前提条件RRのものと同じであるRRがゾーン内に少なくとも1つあることを検査し、そうでなければリクエスト元にNXDOMAINを通知します。TYPEがANYでない場合、NAMEとTYPEが前提条件RRのものと同じであるRRがゾーン内に少なくとも1つあることを検査し、そうでなければリクエスト元にNXRRSETを通知します。</li>
+          <li pn="section-3.2-2.2" derivedCounter="3.2.2.">このセクション内のCLASSがNONEであるRRについては、TTLとRDLENGTHが両方ともゼロ（0）であることを検査し、そうでなければリクエスト元にFORMERRを通知します。TYPEがANYの場合、NAMEが前提条件RRのものと同じであるRRがゾーン内に1つもないことを検査し、そうでなければリクエスト元にYXDOMAINを通知します。TYPEがANYでない場合、NAMEとTYPEが前提条件RRのものと同じであるRRがゾーン内に1つもないことを検査し、そうでなければリクエスト元にYXRRSETを通知します。</li>
+          <li pn="section-3.2-2.3" derivedCounter="3.2.3.">このセクション内のCLASSがZCLASSと同じであるRRについては、TTLがゼロ（0）であることを検査し、そうでなければリクエスト元にFORMERRを通知します。次に、一意の&lt;NAME,TYPE&gt;ごとにRRsetを構築し、結果の各RRsetについて、ゾーン内のRRsetと集合として等しい（同じメンバーを過不足なく持つ）かどうかを比較します。いずれかの前提条件RRsetが、ゾーンのRRsetと完全かつ正確に一致しない場合、リクエスト元にNXRRSETを通知します。このセクション内のいずれかのRRのCLASSが、ZCLASS、NONE、ANYのいずれでもない場合、リクエスト元にFORMERRを通知します。</li>
+        </ol>
+        <section anchor="table-of-metavalues-used-in-prerequisite-section" numbered="true" removeInRFC="false" toc="include" pn="section-3.2.4">
+          <name slugifiedName="name-table-of-metavalues-used-in-prerequisite-section">前提条件セクションで使用されるメタ値の表</name>
+          <table align="center" pn="section-3.2.4-1">
+            <thead>
+              <tr>
+                <th align="left" colspan="1" rowspan="1">CLASS</th>
+                <th align="left" colspan="1" rowspan="1">TYPE</th>
+                <th align="left" colspan="1" rowspan="1">RDATA</th>
+                <th align="left" colspan="1" rowspan="1">意味</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">ANY</td>
+                <td align="left" colspan="1" rowspan="1">ANY</td>
+                <td align="left" colspan="1" rowspan="1">空</td>
+                <td align="left" colspan="1" rowspan="1">名前が使用されている</td>
+              </tr>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">ANY</td>
+                <td align="left" colspan="1" rowspan="1">rrset</td>
+                <td align="left" colspan="1" rowspan="1">空</td>
+                <td align="left" colspan="1" rowspan="1">RRsetが存在する（値に依存しない）</td>
+              </tr>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">NONE</td>
+                <td align="left" colspan="1" rowspan="1">ANY</td>
+                <td align="left" colspan="1" rowspan="1">空</td>
+                <td align="left" colspan="1" rowspan="1">名前が使用されていない</td>
+              </tr>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">NONE</td>
+                <td align="left" colspan="1" rowspan="1">rrset</td>
+                <td align="left" colspan="1" rowspan="1">空</td>
+                <td align="left" colspan="1" rowspan="1">RRsetが存在しない</td>
+              </tr>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">ゾーン</td>
+                <td align="left" colspan="1" rowspan="1">rrset</td>
+                <td align="left" colspan="1" rowspan="1">rr</td>
+                <td align="left" colspan="1" rowspan="1">RRsetが存在する（値に依存する）</td>
+              </tr>
+            </tbody>
+          </table>
+        </section>
+        <section anchor="pseudocode-for-prerequisite-section-processing" numbered="true" removeInRFC="false" toc="include" pn="section-3.2.5">
+          <name slugifiedName="name-pseudocode-for-prerequisite-section-processing">前提条件セクション処理の疑似コード</name>
+          <artwork name="" type="" align="left" alt="" pn="section-3.2.5-1"><![CDATA[
+      for rr in prerequisites
+           if (rr.ttl != 0)
+                return (FORMERR)
+           if (zone_of(rr.name) != ZNAME)
+                return (NOTZONE);
+           if (rr.class == ANY)
+                if (rr.rdlength != 0)
+                     return (FORMERR)
+                if (rr.type == ANY)
+                     if (!zone_name<rr.name>)
+                          return (NXDOMAIN)
+                else
+                     if (!zone_rrset<rr.name, rr.type>)
+                          return (NXRRSET)
+           if (rr.class == NONE)
+                if (rr.rdlength != 0)
+                     return (FORMERR)
+                if (rr.type == ANY)
+                     if (zone_name<rr.name>)
+                          return (YXDOMAIN)
+                else
+                     if (zone_rrset<rr.name, rr.type>)
+                          return (YXRRSET)
+           if (rr.class == zclass)
+                temp<rr.name, rr.type> += rr
+           else
+                return (FORMERR)
+
+      for rrset in temp
+           if (zone_rrset<rrset.name, rrset.type> != rrset)
+                return (NXRRSET)
+]]></artwork>
+        </section>
+      </section>
+      <section anchor="check-requestors-permissions" numbered="true" removeInRFC="false" toc="include" pn="section-3.3">
+        <name slugifiedName="name-check-requestors-permissions">リクエスト元の権限の検査</name>
+        <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-3.3-1">
+          <li pn="section-3.3-1.1" derivedCounter="3.3.1.">次に、更新セクションで名前が示されたRRを更新するリクエスト元の権限を、実装依存の方法で、または後続の安全なDNS更新プロトコルで規定されるメカニズムを使用して、検査してもかまいません。リクエスト元がこれらの更新を実行する権限を持たない場合、サーバーは、操作ログに警告メッセージを書き込んでもかまいません。また、リクエスト元にREFUSEDを通知しても、権限の問題を無視して更新を続行してもかまいません。</li>
+          <li pn="section-3.3-1.2" derivedCounter="3.3.2.">正確な処理は実装で定義されますが、これらの検証作業を実行する場合、サーバーの処理の中で、それを実行すべき時点はここです。更新が部分的に適用された後でREFUSEDの条件に遭遇すると、リクエスト元に応答する前に、部分的な更新を取り消し、ゾーンを元の状態に復元することが必要になるからです。</li>
+        </ol>
+        <section anchor="pseudocode-for-permission-checking" numbered="true" removeInRFC="false" toc="include" pn="section-3.3.3">
+          <name slugifiedName="name-pseudocode-for-permission-checking">権限検査の疑似コード</name>
+          <artwork name="" type="" align="left" alt="" pn="section-3.3.3-1"><![CDATA[
+      if (security policy exists)
+           if (this update is not permitted)
+                if (local option)
+                     log a message about permission problem
+                if (local option)
+                     return (REFUSED)
+]]></artwork>
+        </section>
+      </section>
+      <section anchor="process-update-section" numbered="true" removeInRFC="false" toc="include" pn="section-3.4">
+        <name slugifiedName="name-process-update-section">更新セクションの処理</name>
+        <t indent="0" pn="section-3.4-1">次に、更新セクションを次のように処理します。</t>
+        <section anchor="prescan" numbered="true" removeInRFC="false" toc="include" pn="section-3.4.1">
+          <name slugifiedName="name-prescan">事前走査</name>
+          <t indent="0" pn="section-3.4.1-1">更新セクションをRRに解析し、各RRのCLASSを検査して、ANY、NONE、またはゾーンのクラスと同じであるかどうかを確認します。そうでなければ、リクエスト元にFORMERRを通知します。<xref target="section-1.2" format="default" sectionFormat="of" derivedContent="Section 1.2"/>の定義を使用して、各RRのNAMEは、ゾーンセクションで指定されたゾーン内になければなりません。そうでなければ、リクエスト元にNOTZONEを通知します。</t>
+          <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-3.4.1-2">
+            <li pn="section-3.4.1-2.1" derivedCounter="3.4.1.2.">CLASSがANYでないRRについては、TYPEを検査し、それがANY、AXFR、MAILA、MAILB、もしくはその他のQUERYメタタイプ、または認識できないタイプである場合、リクエスト元にFORMERRを通知します。CLASSがANYまたはNONEであるRRについては、TTLを検査してゼロ（0）であることを確認し、そうでなければリクエスト元にFORMERRを通知します。CLASSがANYであるRRについては、RDLENGTHを検査して、ゼロ（0）であること（つまり、RDATAフィールドが空であること）、およびTYPEが、AXFR、MAILA、MAILB、もしくはANY以外のその他のQUERYメタタイプ、または認識できないタイプではないことを確認し、そうでなければリクエスト元にFORMERRを通知します。</li>
+          </ol>
+          <section anchor="pseudocode-for-update-section-prescan" numbered="true" removeInRFC="false" toc="include" pn="section-3.4.1.3">
+            <name slugifiedName="name-pseudocode-for-update-section-prescan">更新セクションの事前走査の疑似コード</name>
+            <artwork name="" type="" align="left" alt="" pn="section-3.4.1.3-1"><![CDATA[
+      [rr] for rr in updates
+           if (zone_of(rr.name) != ZNAME)
+                return (NOTZONE);
+           if (rr.class == zclass)
+                if (rr.type & ANY|AXFR|MAILA|MAILB)
+                     return (FORMERR)
+           elsif (rr.class == ANY)
+                if (rr.ttl != 0 || rr.rdlength != 0
+                    || rr.type & AXFR|MAILA|MAILB)
+                     return (FORMERR)
+           elsif (rr.class == NONE)
+                if (rr.ttl != 0 || rr.type & ANY|AXFR|MAILA|MAILB)
+                     return (FORMERR)
+           else
+                return (FORMERR)
+]]></artwork>
+          </section>
+        </section>
+        <section anchor="update" numbered="true" removeInRFC="false" toc="include" pn="section-3.4.2">
+          <name slugifiedName="name-update">更新</name>
+          <t indent="0" pn="section-3.4.2-1">更新セクションをRRに解析し、これらのRRを順番に処理します。</t>
+          <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-3.4.2-2">
+            <li pn="section-3.4.2-2.1" derivedCounter="3.4.2.1.">このセクションの処理中に何らかのシステム障害（メモリー不足の状態や、永続ストレージのハードウェアエラーなど）が発生した場合、リクエスト元にSERVFAILを通知し、このトランザクション中にゾーンに適用したすべての更新を取り消します。</li>
+            <li pn="section-3.4.2-2.2" derivedCounter="3.4.2.2.">CLASSがZCLASSと同じである更新RRは、ゾーンに追加します。RDATAが重複する場合（SOA RRでは常にそうなり、WKS RRではADDRESSフィールドとPROTOCOLフィールドの両方が一致する場合にそうなります）、ゾーンRRを更新RRで置き換えます。TYPEがSOAで、ゾーンのSOA RRが存在しない場合、または新しいSOA.SERIALが、（<xref target="ref-rfc1982" format="default" sectionFormat="of" derivedContent="RFC1982"/>に従って）現在のゾーンのSOA RRのSOA.SERIALより小さいか等しい場合、更新RRを無視します。CNAMEの更新RRとCNAME以外のゾーンRRsetの場合、またはその逆の場合は、CNAMEの更新RRを無視します。それ以外の場合は、CNAMEのゾーンRRをCNAMEの更新RRで置き換えます。</li>
+            <li pn="section-3.4.2-2.3" derivedCounter="3.4.2.3.">CLASSがANYでTYPEがANYである更新RRについては、同じNAMEを持つすべてのゾーンRRを削除します。ただし、NAMEがZNAMEと同じ場合は、TYPEがSOAまたはNS以外のRRだけを削除します。CLASSがANYでTYPEがANYでない更新RRについては、同じNAMEとTYPEを持つすべてのゾーンRRを削除します。ただし、NAMEがZNAMEと同じ場合は、SOA RRもNS RRも削除しません。</li>
+            <li pn="section-3.4.2-2.4" derivedCounter="3.4.2.4.">クラスがNONEである更新RRについては、NAME、TYPE、RDATA、RDLENGTHが更新RRと等しいゾーンRRを削除します。ただし、NAMEがZNAMEと同じで、かつ、TYPEがSOAであるか、または、TYPEがNSで、一致するゾーンRRがRRset内に残っている唯一のNSである場合を除きます。その場合、この更新RRは無視します。</li>
+            <li pn="section-3.4.2-2.5" derivedCounter="3.4.2.5.">リクエスト元にNOERRORを通知します。</li>
+          </ol>
+          <section anchor="table-of-metavalues-used-in-update-section" numbered="true" removeInRFC="false" toc="include" pn="section-3.4.2.6">
+            <name slugifiedName="name-table-of-metavalues-used-in-update-section">更新セクションで使用されるメタ値の表</name>
+            <table align="center" pn="section-3.4.2.6-1">
+              <thead>
+                <tr>
+                  <th align="left" colspan="1" rowspan="1">CLASS</th>
+                  <th align="left" colspan="1" rowspan="1">TYPE</th>
+                  <th align="left" colspan="1" rowspan="1">RDATA</th>
+                  <th align="left" colspan="1" rowspan="1">意味</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td align="left" colspan="1" rowspan="1">ANY</td>
+                  <td align="left" colspan="1" rowspan="1">ANY</td>
+                  <td align="left" colspan="1" rowspan="1">空</td>
+                  <td align="left" colspan="1" rowspan="1">名前からすべてのRRsetを削除する</td>
+                </tr>
+                <tr>
+                  <td align="left" colspan="1" rowspan="1">ANY</td>
+                  <td align="left" colspan="1" rowspan="1">rrset</td>
+                  <td align="left" colspan="1" rowspan="1">空</td>
+                  <td align="left" colspan="1" rowspan="1">RRsetを削除する</td>
+                </tr>
+                <tr>
+                  <td align="left" colspan="1" rowspan="1">NONE</td>
+                  <td align="left" colspan="1" rowspan="1">rrset</td>
+                  <td align="left" colspan="1" rowspan="1">rr</td>
+                  <td align="left" colspan="1" rowspan="1">RRsetからRRを削除する</td>
+                </tr>
+                <tr>
+                  <td align="left" colspan="1" rowspan="1">ゾーン</td>
+                  <td align="left" colspan="1" rowspan="1">rrset</td>
+                  <td align="left" colspan="1" rowspan="1">rr</td>
+                  <td align="left" colspan="1" rowspan="1">RRsetに追加する</td>
+                </tr>
+              </tbody>
+            </table>
+          </section>
+          <section anchor="pseudocode-for-update-section-processing" numbered="true" removeInRFC="false" toc="include" pn="section-3.4.2.7">
+            <name slugifiedName="name-pseudocode-for-update-section-processing">更新セクション処理の疑似コード</name>
+            <artwork name="" type="" align="left" alt="" pn="section-3.4.2.7-1"><![CDATA[
+      [rr] for rr in updates
+           if (rr.class == zclass)
+                if (rr.type == CNAME)
+                     if (zone_rrset<rr.name, ~CNAME>)
+                          next [rr]
+                elsif (zone_rrset<rr.name, CNAME>)
+                     next [rr]
+                if (rr.type == SOA)
+                     if (!zone_rrset<rr.name, SOA> ||
+                         zone_rr<rr.name, SOA>.serial > rr.soa.serial)
+                          next [rr]
+                for zrr in zone_rrset<rr.name, rr.type>
+                     if (rr.type == CNAME || rr.type == SOA ||
+                         (rr.type == WKS && rr.proto == zrr.proto &&
+                          rr.address == zrr.address) ||
+                         rr.rdata == zrr.rdata)
+                          zrr = rr
+                          next [rr]
+                zone_rrset<rr.name, rr.type> += rr
+           elsif (rr.class == ANY)
+                if (rr.type == ANY)
+                     if (rr.name == zname)
+                          zone_rrset<rr.name, ~(SOA|NS)> = Nil
+                     else
+                          zone_rrset<rr.name, *> = Nil
+                elsif (rr.name == zname &&
+                       (rr.type == SOA || rr.type == NS))
+                     next [rr]
+                else
+                     zone_rrset<rr.name, rr.type> = Nil
+           elsif (rr.class == NONE)
+                if (rr.type == SOA)
+                     next [rr]
+                if (rr.type == NS && zone_rrset<rr.name, NS> == rr)
+                     next [rr]
+                zone_rr<rr.name, rr.type, rr.data> = Nil
+      return (NOERROR)
+]]></artwork>
+          </section>
+        </section>
+      </section>
+      <section anchor="stability" numbered="true" removeInRFC="false" toc="include" pn="section-3.5">
+        <name slugifiedName="name-stability">安定性</name>
+        <t indent="0" pn="section-3.5-1">UPDATE操作によってゾーンが変更されたとき、サーバーは、リクエスト元にレスポンスを送信する前、または変更されたゾーンに対するクエリーや転送に応答する前に、その変更を不揮発性ストレージに確定しなければなりません。システムの再起動や電源障害の後、次にサーバーが起動したときに更新レコードがゾーンに取り込まれる限り、サーバーがそれらの更新レコードだけを格納することは妥当です。また、更新操作のたびに、変更されたゾーン全体をサーバーが不揮発性ストレージにコピーすることも妥当ですが、大きなゾーンでは最適な性能にはなりません。</t>
+      </section>
+      <section anchor="zone-identity" numbered="true" removeInRFC="false" toc="include" pn="section-3.6">
+        <name slugifiedName="name-zone-identity">ゾーンの識別</name>
+        <t indent="0" pn="section-3.6-1">ゾーンのSOAのSERIALが更新操作によって変更される場合、その変更は（<xref target="ref-rfc1982" format="default" sectionFormat="of" derivedContent="RFC1982"/>で規定されている、2**32を法とする算術を使用して）正の方向でなければなりません。SOAを、SERIALが現在のものより小さいSOAで置き換えようとする試みは、プライマリーマスターサーバーによって黙って無視されます。</t>
+        <t indent="0" pn="section-3.6-2">更新操作の結果としてゾーンのSOAのSERIALが変更されない場合、サーバーは、SOA、または変更された名前、RR、RRsetのいずれかがレスポンスや転送に含まれる前に、SERIALを自動的にインクリメントするものとします。プライマリーマスターサーバーの実装者は、次のイベントのいずれかが発生した場合に、SOAのSERIALを自動的にインクリメントすることを選択できます。</t>
+        <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-3.6-3">
+          <li pn="section-3.6-3.1" derivedCounter="(1)">更新操作のたび。</li>
+          <li pn="section-3.6-3.2" derivedCounter="(2)">ゾーン内の名前、RR、またはRRsetが変更され、インクリメントされていないSOAがDNSクライアントに見えた時点以降に、変更されたものがDNSクライアントに見えるようになっており、かつ、SOAがDNSクライアントに見えるようになろうとしている場合。</li>
+          <li pn="section-3.6-3.3" derivedCounter="(3)">最後の更新操作から、設定可能な期間が経過した場合。この期間は、ゾーンのリフレッシュ時間の3分の1以下とし、デフォルトは、その最大値と300秒のうち小さいほうとします。</li>
+          <li pn="section-3.6-3.4" derivedCounter="(4)">最後のSOAの変更以降に、設定可能な数の更新が適用された場合。この設定パラメーターのデフォルト値は100とします。</li>
+        </ol>
+        <t indent="0" pn="section-3.6-4">ゾーンの内容とSOAのSERIALが緊密に同期していることが不可欠です。ゾーンが変化したように見える場合、SOAも変化したように見えなければなりません。</t>
+      </section>
+      <section anchor="atomicity" numbered="true" removeInRFC="false" toc="include" pn="section-3.7">
+        <name slugifiedName="name-atomicity">アトミック性</name>
+        <t indent="0" pn="section-3.7-1">UPDATEトランザクションの処理中、サーバーは、ほかの（同時に実行される）UPDATEトランザクションまたはQUERYトランザクションに対するアトミック性を保証しなければなりません。2つのトランザクションのいずれかが他方の最終結果に依存する場合、それらを同時に処理することはできません。特に、QUERYが、同時に実行されるUPDATEによって部分的に変更されたRRsetを取得できるべきではなく、UPDATEが、同時に実行されるほかのUPDATEの完了時にもはや成り立たない可能性のある前提条件から開始できるべきではありません。最後に、2つのUPDATEトランザクションが同じ名前、RR、またはRRsetを変更することになる場合、そのようなUPDATEトランザクションは、直列に実行しなければなりません。</t>
+      </section>
+      <section anchor="response" numbered="true" removeInRFC="false" toc="include" pn="section-3.8">
+        <name slugifiedName="name-response">レスポンス</name>
+        <t indent="0" pn="section-3.8-1">UPDATE処理が終わると、レスポンスコードが判明します。レスポンスメッセージは、リクエストからIDフィールドとOpcodeフィールドをコピーし、さらに、ZOCOUNT、PRCOUNT、UPCOUNT、ADCOUNTの各フィールドと関連するセクションをコピーするか、または、これらの「カウント」フィールドにゼロ（0）を入れて元の更新のどの部分も含めないことによって生成します。QRビットを1に設定し、レスポンスをリクエスト元に送り返します。リクエスト元がUDPを使用した場合、レスポンスは、リクエスト元の送信元UDPポートに送信されます。リクエスト元がTCPを使用した場合、レスポンスは、リクエスト元の開いているTCPコネクションで送り返されます。</t>
+      </section>
+    </section>
+    <section anchor="requestor-behaviour" numbered="true" removeInRFC="false" toc="include" pn="section-4">
+      <name slugifiedName="name-requestor-behaviour">リクエスト元の振る舞い</name>
+      <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-4-1">
+        <li pn="section-4-1.1" derivedCounter="4.1.">リクエスト元の視点からは、ゾーンの任意の権威サーバーが更新リクエストを処理できるように見えることがあります。しかし、実際にゾーンのマスターファイルを変更できるのは、プライマリーマスターサーバーだけです。リクエスト元は、更新しようとするゾーンの名前を知っていて、そのゾーンのネームサーバーを知っているか、判定できることが期待されます。</li>
+        <li pn="section-4-1.2" derivedCounter="4.2.">更新の順序付けが必要な場合、リクエスト元は、既存のSOA RRの値を知る必要があります。SOA RRを更新するリクエスト元は、SOAのSERIALフィールドを（<xref target="ref-rfc1982" format="default" sectionFormat="of" derivedContent="RFC1982"/>で定義されているとおり）正の方向に更新しなければならず、また、ほかのSOAフィールドを変更することがリクエスト元の明示的な意図でない限り、それらを維持しなければなりません。SOAのSERIALフィールドを決してゼロ（0）に設定してはなりません。</li>
+        <li pn="section-4-1.3" derivedCounter="4.3.">ゾーンのすべてのサーバーに同等に到達できると信じる合理的な理由がリクエスト元にある場合、スレーブサーバー内での不要な転送を避けるために、最初にプライマリーマスターサーバー（SOAのMNAMEフィールドが、いずれかのNSのNSDNAMEと一致する場合に、そのMNAMEフィールドで示されるもの）を試すようにすべきです。（ファイアウォールやネットワークの分断のために、場合によっては、すべてのリクエスト元がプライマリーマスターに到達できるわけではないことに注意してください。）</li>
+        <li pn="section-4-1.4" derivedCounter="4.4.">
+          <t indent="0" pn="section-4-1.4.1">ゾーンのネームサーバーが見つかり、場合によっては、到達できる可能性やUPDATEオペコードをサポートしている可能性がより高いものが先頭に並ぶように並べ替えられたら、リクエスト元は、次の形式のUPDATEメッセージを作成し、リストの最初のネームサーバーに送信します。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-4-1.4.2"><![CDATA[
+      ID:                        (new)
+      Opcode:                    UPDATE
+      Zone zcount:               1
+      Zone zname:                (zone name)
+      Zone zclass:               (zone class)
+      Zone ztype:                T_SOA
+      Prerequisite Section:      (see previous text)
+      Update Section:            (see previous text)
+      Additional Data Section:   (empty)
+]]></artwork>
+        </li>
+        <li pn="section-4-1.5" derivedCounter="4.5.">リクエスト元がレスポンスを受信し、そのレスポンスのRCODEがSERVFAILまたはNOTIMP以外の場合、リクエスト元は、適切なレスポンスを呼び出し元に返します。</li>
+        <li pn="section-4-1.6" derivedCounter="4.6.">RCODEがSERVFAILもしくはNOTIMPであるレスポンスを受信した場合、実装依存のタイムアウト期間内にレスポンスを受信しなかった場合、またはサーバーのポートが到達不能であることを示すICMPエラーを受信した場合、リクエスト元は、使用できないサーバーを内部のネームサーバーリストから削除して次のサーバーを試し、ネームサーバーリストが空になるまでこれを繰り返します。リクエスト元が試すサーバーがなくなった場合、適切なエラーがリクエスト元の呼び出し元に返されます。</li>
+      </ol>
+    </section>
+    <section anchor="duplicate-detection-ordering-and-mutual-exclusion" numbered="true" removeInRFC="false" toc="include" pn="section-5">
+      <name slugifiedName="name-duplicate-detection-ordering-and-mutual-exclusion">重複の検出、順序付け、相互排他</name>
+      <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-5-1">
+        <li pn="section-5-1.1" derivedCounter="5.1.">正しく動作するには、冪等性を保証し、UPDATEリクエストを順序付け、相互排他を提供するためのメカニズムが必要になる場合があります。UPDATEメッセージまたはレスポンスは、0回、1回、または複数回配送される可能性があります。データグラムの重複は、正しいリクエストが侵入者によって悪意を持って複製される、いわゆる「リプレイ攻撃」の場合を含むため、特に関心の対象となります。</li>
+        <li pn="section-5-1.2" derivedCounter="5.2.">転送中の複数のUPDATEリクエストまたはレスポンスは、ネットワークトポロジーの変化や負荷分散のために、または、複数のスレーブサーバーがすべてプライマリーマスターに転送するマルチパスの転送グラフのために、任意の順序で配送される可能性があります。場合によっては、早いほうの更新を遅いほうの更新の後に適用しないことが要求されるかもしれません。ここで「早い」と「遅い」は、プライマリーマスターでのリクエストの受信順ではなく、一部のリクエスト元から見える外部の時間基準によって定義されます。</li>
+        <li pn="section-5-1.3" derivedCounter="5.3.">リクエスト元は、（ある「マーカーRR」が属するRRsetを削除するのではなく）その「マーカーRR」を明示的に削除し、次に、異なるRDATAフィールドを持つ新しい「マーカーRR」を追加することによって、トランザクションの冪等性を保証できます。前提条件セクションでは、このUPDATEメッセージがサーバーに受け入れられるためには、元の「マーカーRR」が存在しなければならないことを指定すべきです。</li>
+        <li pn="section-5-1.4" derivedCounter="5.4.">ネットワークエラーによってリクエストが重複した場合、元の「マーカーRR」が存在し、それが以前の既知の値を持っているのを見つけるのは最初のリクエストだけなので、重複したリクエストはすべて失敗します。このような「マーカーRR」を使用するかどうか、およびどのRRを使用するかの決定は、アプリケーションプログラマーに委ねられますが、明らかな選択肢の1つは、以下で説明するようにゾーンのSOA RRです。</li>
+        <li pn="section-5-1.5" derivedCounter="5.5.">リクエスト元は、「マーカーRR」の連続する値の使用を外部で同期することによって、更新の順序付けを保証できます。必要なのは「マーカーRR」の単一の連続だけであるという点で、相互排他は縮退した場合として扱うことができます。</li>
+        <li pn="section-5-1.6" derivedCounter="5.6.">更新の順序付けとデータグラムの重複が交差する特別な場合は、RRが正当に何らかの新しい値に変化し、その後以前の値に戻るときです。上記の「マーカーRR」がない場合、データグラムが重複すると、この一連の更新によって、ゾーンが未定義の状態になる可能性があります。</li>
+        <li pn="section-5-1.7" derivedCounter="5.7.">アトミックな複数トランザクションの「読み取り・変更・書き込み」サイクルを実現するために、リクエスト元は、まずSOA RRを取得し、前提条件の1つが古いSOA RRであるUPDATEメッセージを構築できます。次に、このSOA RRを削除し、SOAのSERIALをインクリメントした新しいSOA RRを追加する更新を、トランザクションの対象である実際の前提条件と更新とともに指定します。トランザクションが成功すれば、リクエスト元は、変更されるRRが、ほかのどのリクエスト元によっても別の形で変更されていなかったことがわかります。</li>
+      </ol>
+    </section>
+    <section anchor="forwarding" numbered="true" removeInRFC="false" toc="include" pn="section-6">
+      <name slugifiedName="name-forwarding">転送</name>
+      <t indent="0" pn="section-6-1">ゾーンのスレーブが、ゾーンのプライマリーマスターサーバーに向けてUPDATEメッセージを上流に転送するとき、スレーブは、新しいIDを割り当て、「転送サーバー（forwarding server）」の役割に入る準備をしなければなりません。転送サーバーは、転送先サーバー（forward server）に対するリクエスト元です。</t>
+      <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-6-2">
+        <li pn="section-6-2.1" derivedCounter="6.1.">転送先サーバーのセットは、このゾーンのスレーブがAXFRまたはIXFRデータの送信元として使用するサーバーのセットと同じです。したがって、元のリクエスト元は、更新サーバーを見つけるためにゾーンのNS RRsetを使用したかもしれませんが、フォワーダーは、常に、指定されたゾーンのマスターサーバーに向けて転送します。</li>
+        <li pn="section-6-2.2" derivedCounter="6.2.">元のリクエスト元がTCPを使用した場合、リクエスト元からのTCPコネクションはまだ開いており、フォワーダーは、メッセージの転送にTCPを使用しなければなりません。元のリクエスト元がUDPを使用した場合、フォワーダーは、実装者の随意により、メッセージの転送にUDPとTCPのどちらを使用してもかまいません。</li>
+        <li pn="section-6-2.3" derivedCounter="6.3.">たどっているAXFRの依存関係グラフが、ファイアウォールや複数の接続領域が関わる深いものである場合、転送先サーバー自体がフォワーダーであることは妥当です。ほとんどの場合、AXFRの依存関係グラフは浅く、転送先サーバーはプライマリーマスターサーバーになります。</li>
+        <li pn="section-6-2.4" derivedCounter="6.4.">フォワーダーは、転送先サーバーからレスポンスを受信するまで、リクエスト元に応答しません。したがって、フォワーダーが関わるUPDATEトランザクションは、元のリクエスト元とプライマリーマスターサーバーに対して時間的に同期します。</li>
+        <li pn="section-6-2.5" derivedCounter="6.5.">AXFRデータの送信元となりうるものが複数あり、したがって転送先サーバーとなりうるものが複数ある場合、フォワーダーは、接続性またはタイムアウトのエラーに関して、AXFRを実行するときに使用するのと同じフォールバック戦略を使用します。これは実装に依存します。</li>
+        <li pn="section-6-2.6" derivedCounter="6.6.">フォワーダーは、転送先サーバーからレスポンスを受信すると、このレスポンスを新しいレスポンスメッセージにコピーし、そのメッセージにリクエスト元のIDを割り当て、レスポンスをリクエスト元に送り返します。</li>
+      </ol>
+    </section>
+    <section anchor="design-implementation-operation-and-protocol-notes" numbered="true" removeInRFC="false" toc="include" pn="section-7">
+      <name slugifiedName="name-design-implementation-operation-and-protocol-notes">設計、実装、運用、プロトコルに関する注記</name>
+      <t indent="0" pn="section-7-1">このUPDATE仕様の設計を導いた原則のいくつかを以下に示します。これらは正式な仕様の一部ではなく、このセクションとこの文書のほかのセクションとの間に矛盾がある場合は、ほかのセクションを優先して解決すべきであることに注意してください。</t>
+      <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-7-2">
+        <li pn="section-7-2.1" derivedCounter="7.1.">CLASSにメタ値を使用できるのは、パケット内のすべてのRRが同じゾーンにあると仮定され、CLASSがRRsetではなくゾーンの属性であるからにほかなりません。（ゾーンセクションが省略可能でないのは、この理由によります。）</li>
+        <li pn="section-7-2.2" derivedCounter="7.2.">更新セクションの処理からは、データの存在または不在に関するエラーは起こりえないため、データの存在と不在に関する必要な依存関係はすべて、前提条件セクションで指定すべきです。</li>
+        <li pn="section-7-2.3" derivedCounter="7.3.">追加データセクションは、参照（referral）で必要になるゾーン外のグルーをサーバーに提供するために使用できます。たとえば、NS.AU.OZというネームサーバーを指定する新しいNS RRをHOME.VIX.COMに追加する場合、NS.AU.OZのA RRを追加データセクションに含めることができます。サーバーは、実装者の裁量により、この情報を使用することも無視することもできます。この情報を、後続のDNSレスポンスで使用するためにキャッシュすることは推奨しません。</li>
+        <li pn="section-7-2.4" derivedCounter="7.4.">後に安全なDNS更新で必要となるRRの一部が、実際にはゾーンの更新ではなく、（更新のように）ゾーンに格納することは意図されていないが、更新操作を検証するために必要な補助的な鍵や署名である場合に、追加データセクションを使用するかもしれません。</li>
+        <li pn="section-7-2.5" derivedCounter="7.5.">安全なDNS更新がない場合、サーバーは、プライマリーマスターゾーンについてのサーバーの記述で静的に設定された送信元アドレスから来た更新だけを受け入れると予想されます。DHCPサーバーは、この静的に設定されたリストに含める有力な候補になるでしょう。</li>
+        <li pn="section-7-2.6" derivedCounter="7.6.">どのサーバーが自身のマスターサーバーであるかをスレーブサーバーに伝える手段が用意されていないため、このプロトコルを使用してゾーンを作成することはできません。将来、この場合に対応するようにこのプロトコルが拡張されることが予想されます。したがって、現時点では、SOA RRの追加はサポートされません。同様の理由により、SOA RRの削除もサポートされません。</li>
+        <li pn="section-7-2.7" derivedCounter="7.7.">名前が少なくとも1つのRRを所有していることを指定する前提条件は、QUERYとはセマンティクスが異なります。この名前のRRsetに対してクエリーされた場合、QUERYはNXDOMAINではなく&lt;NOERROR,ANCOUNT=0&gt;を返しますが、UPDATEの前提条件[<xref target="section-2.4.4" format="default" sectionFormat="of" derivedContent="Section 2.4.4"/>]は満たされません。</li>
+        <li pn="section-7-2.8" derivedCounter="7.8.">UDPレスポンスが転送中に失われ、タイムアウト条件のためにリクエストが再試行される可能性があります。この場合、プライマリーマスターが最初に受信したときには成功したUPDATEが、重複したリクエストに対するレスポンスをリクエスト元が最終的に受信したときに、結局は失敗したように見える可能性があります。（これは、更新が適用された後には、元の前提条件がもはや満たされていない可能性があるからです。）このため、正確なレスポンスコードを必要とするリクエスト元は、TCPを使用しなければなりません。</li>
+        <li pn="section-7-2.9" derivedCounter="7.9.">正確なレスポンスコードを必要とするリクエスト元は、TCPを使用してUPDATEトランザクションを開始するため、TCP経由でリクエストを受信したフォワーダーは、TCPを使用してそれを転送しなければなりません。</li>
+        <li pn="section-7-2.10" derivedCounter="7.10.">シリアル番号を節約し、2**32での一周をまれにしか発生しないようにするために、SOAのSERIALの自動インクリメントを延期できるようにしています。（DNSクライアントに）見えるSOAのSERIALは、ゾーンが異なる場合には異なる必要があります。QUERYレスポンスの権威セクションのSOAは、この前提条件の目的では、可視性の一形態であることに注意してください。</li>
+        <li pn="section-7-2.11" derivedCounter="7.11.">ゾーンのSOAのSERIALは、古いながらも広く導入されているDNSの一部の実装との相互運用性の問題があるため、決してゼロ（0）に設定すべきではありません。SOAのSERIALをインクリメントするとき、インクリメントの結果がゼロ（0）になる場合（2**32で一周するときにそうなります）、もう一度インクリメントするか、1に設定する必要があります。この主題の詳細については、<xref target="ref-rfc1982" format="default" sectionFormat="of" derivedContent="RFC1982"/>を参照してください。</li>
+        <li pn="section-7-2.12" derivedCounter="7.12.">RRsetをキャッシュする際にはTTLを最小値にそろえる必要があるため、RRset内のすべてのTTLを同じ値に設定することが推奨されます。DNSメッセージ形式では、同じRRset内に異なるTTLが存在することが許されており、この相違はゾーン内に存在しえますが、そのような相違は直観に反する結果をもたらすため、その使用は推奨されません。</li>
+        <li pn="section-7-2.13" derivedCounter="7.13.">ゾーンカットの管理は、更新セクションでの追加操作と削除操作に、いくつかのわかりにくい特殊な場合をもたらします。ゾーンの根にある最後のNS RRでない限り、NS RRを削除することは可能です。名前からすべてのRRを削除する場合、ゾーンの根にあるSOA RRとNS RRは影響を受けません。RRsetを削除する場合、ゾーンの頂点にあるSOA RRsetとNS RRsetは、いずれも削除できません。SOAを追加しようとすると、SOAがすでに存在する場合は置換操作として扱われ、SOAが新しいものになる場合は何も行わない操作（no-op）として扱われます。</li>
+        <li pn="section-7-2.14" derivedCounter="7.14.">新しいRRを追加するとき、プライマリーマスターサーバーでのセマンティクスの検査は要求されません。したがって、リクエスト元は、CNAME、NS、またはその他の任意の種類のRRを、そのターゲット名が存在しない場合や、元のRRを有用にするための適切なRRsetを持たない場合でも、追加させることができます。この種の検査を実際に実装するプライマリーマスターサーバーは、（その真実性を権威をもって検査できない）ゾーン外への依存を避けるよう細心の注意を払うべきであり、そのような検査はすべて事前走査の段階で実装すべきです。</li>
+        <li pn="section-7-2.15" derivedCounter="7.15.">非終端またはワイルドカードのCNAMEは、<xref target="ref-rfc1035" format="default" sectionFormat="of" derivedContent="RFC1035"/>で十分に規定されておらず、それらを使用すると、おそらく予測できない結果になります。それらの使用は推奨されません。</li>
+        <li pn="section-7-2.16" derivedCounter="7.16.">空の非終端（子を持つが、自身のRRを持たないノード）があると、その名前に対する任意のタイプのクエリーへの応答として、&lt;NOERROR,ANCOUNT=0&gt;のレスポンスが送信されます。空の終端ノードのための規定はありません。そのため、終端ノードのすべてのRRが削除された場合、その名前はもはや使用されておらず、その名前に対する任意のタイプのクエリーの結果はNXDOMAINレスポンスになります。</li>
+        <li pn="section-7-2.17" derivedCounter="7.17.">深いAXFRの依存関係グラフにおいて、スレーブが相互に依存することは、歴史的に見て誤りではありませんでした。この構成は、すべてのスレーブがプライマリーマスターへの継続的な接続性を持つわけではない場合でも、ゾーンがプライマリーマスターからすべてのスレーブに流れるようにするために使用されてきました。UPDATEの転送には、AXFRが使用するSOAのSERIALの事前検査に相当するループ検出がないため、UPDATEが転送にAXFRの依存関係グラフを使用することで、この種の依存関係のループは禁止されます。</li>
+        <li pn="section-7-2.18" derivedCounter="7.18.">新しいゾーンカットによって隠された、以前から存在する名前は、そのような名前に対するクエリーが新しいサブゾーンのサーバーに参照されるとしても、ゾーン転送の目的では、依然として親ゾーンの一部とみなされます。ゾーンカットが削除されると、それによって隠されていたすべての親ゾーンの名前が、再びクエリーから見えるようになります。（これは[RFC1034]の明確化です。）</li>
+        <li pn="section-7-2.19" derivedCounter="7.19.">サーバーがゾーンとその子の両方に対して権威がある場合、それらの間のゾーンカットにある名前に対するクエリーには、子ゾーンからのデータのみを使用して、権威をもって応答します。（これは[RFC1034]の明確化です。）</li>
+        <li pn="section-7-2.20" derivedCounter="7.20.">SOA RRを使用した更新の順序付けには問題があります。ゾーンのどのNS RRがプライマリーマスターを表すかを知る方法がなく、また、プライマリーマスターでゾーンが最後に変更されてからSOA.REFRESHタイマーが経過していない場合、ゾーンのスレーブは最新でない可能性があるからです。順序付けられた更新を必要とするゾーンでは、NOTIFY（<xref target="ref-rfc1996" format="default" sectionFormat="of" derivedContent="RFC1996"/>を参照）とIXFR（<xref target="ref-rfc1995" format="default" sectionFormat="of" derivedContent="RFC1995"/>を参照）を実装するサーバーだけを使用すること、および、順序付けられた更新を試みている間に前提条件エラーを受信したクライアントは、ゾーンが安定するのを待つためにランダムな遅延期間の後に単純に再試行することを推奨します。</li>
+      </ol>
+    </section>
+    <section anchor="security-considerations" numbered="true" removeInRFC="false" toc="include" pn="section-8">
+      <name slugifiedName="name-security-considerations">セキュリティーに関する考慮事項</name>
+      <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-8-1">
+        <li pn="section-8-1.1" derivedCounter="8.1."><xref target="ref-rfc2137" format="default" sectionFormat="of" derivedContent="RFC2137"/>または同等の技術がない場合、この文書で説明するプロトコルにより、権威ネームサーバーに到達できる者は誰でも、そのサーバー上の任意のゾーンの内容を変更できるようになります。これは、現在の技術と比べて脆弱性の深刻な増大です。したがって、<xref target="ref-rfc2137" format="default" sectionFormat="of" derivedContent="RFC2137"/>、またはIPsecなどのほかの同等に強力なセキュリティー手段なしに、この文書で説明するプロトコルを使用しないことが、きわめて強く推奨されます。</li>
+        <li pn="section-8-1.2" derivedCounter="8.2.">権限の問題のためにプライマリーマスターサーバーが最終的に拒否することになる更新を含むTCPセッションを、更新フォワーダーにあふれさせることで、サービス拒否攻撃を仕掛けることができます。これは、TCP経由でリクエストを受信した更新フォワーダーが、転送操作に同期的なTCPセッションを使用するという要件に起因します。[RFC1035 4.2.2]のコネクション管理メカニズムは、このような攻撃による大規模な損害を防ぐには十分ですが、攻撃中に一部のクエリーが応答されないままになることを防ぐには十分ではありません。</li>
+      </ol>
+    </section>
+    <section anchor="acknowledgements" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-1">
+      <name slugifiedName="name-acknowledgements">謝辞</name>
+      <t indent="0" pn="section-unnumbered-1-1">IETF DNSINDワーキンググループの意見と支援、特にRob Austein、Randy Bush、Donald Eastlake、Masataka Ohta、Mark Andrews、Robert Elzの各氏に感謝します。この文書をレビューしてくれたBill Simpson、Ken Wallich、Bob Halleyの各氏に特に感謝します。</t>
+    </section>
+  </middle>
+  <back>
+    <references anchor="references" pn="section-unnumbered-2">
+      <name slugifiedName="name-references">参考文献</name>
+      <reference anchor="ref-rfc1035" quoteTitle="true" derivedAnchor="RFC1035">
+        <front>
+          <title>Domain Names - Implementation and Specification</title>
+          <author fullname="P. Mockapetris" initials="P." surname="Mockapetris"/>
+          <date year="1987" month="November"/>
+        </front>
+        <seriesInfo name="RFC" value="1035"/>
+        <refcontent>STD 13, USC/Information Sciences Institute</refcontent>
+      </reference>
+      <reference anchor="ref-rfc1982" quoteTitle="true" derivedAnchor="RFC1982">
+        <front>
+          <title>Serial Number Arithmetic</title>
+          <author fullname="R. Elz" initials="R." surname="Elz"/>
+          <date year="1996" month="August"/>
+        </front>
+        <seriesInfo name="RFC" value="1982"/>
+        <refcontent>University of Melbourne</refcontent>
+      </reference>
+      <reference anchor="ref-rfc1995" quoteTitle="true" derivedAnchor="RFC1995">
+        <front>
+          <title>Incremental Zone Transfer</title>
+          <author fullname="M. Ohta" initials="M." surname="Ohta"/>
+          <date year="1996" month="August"/>
+        </front>
+        <seriesInfo name="RFC" value="1995"/>
+        <refcontent>Tokyo Institute of Technology</refcontent>
+      </reference>
+      <reference anchor="ref-rfc1996" quoteTitle="true" derivedAnchor="RFC1996">
+        <front>
+          <title>A Mechanism for Prompt Notification of Zone Changes</title>
+          <author fullname="P. Vixie" initials="P." surname="Vixie"/>
+          <date year="1996" month="August"/>
+        </front>
+        <seriesInfo name="RFC" value="1996"/>
+        <refcontent>Internet Software Consortium</refcontent>
+      </reference>
+      <reference anchor="ref-rfc2065" quoteTitle="true" derivedAnchor="RFC2065">
+        <front>
+          <title>Domain Name System Protocol Security Extensions</title>
+          <author fullname="D. Eastlake" initials="D." surname="Eastlake"/>
+          <author fullname="C. Kaufman" initials="C." surname="Kaufman"/>
+          <date year="1997" month="January"/>
+        </front>
+        <seriesInfo name="RFC" value="2065"/>
+      </reference>
+      <reference anchor="ref-rfc2137" quoteTitle="true" derivedAnchor="RFC2137">
+        <front>
+          <title>Secure Domain Name System Dynamic Update</title>
+          <author fullname="D. Eastlake" initials="D." surname="Eastlake"/>
+          <date year="1997" month="April"/>
+        </front>
+        <seriesInfo name="RFC" value="2137"/>
+      </reference>
+    </references>
+    <section anchor="authors-addresses" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-3">
+      <name slugifiedName="name-authors-addresses">著者の連絡先</name>
+      <author fullname="Yakov Rekhter" initials="Y." surname="Rekhter">
+        <organization showOnFrontPage="true">Cisco Systems</organization>
+        <address>
+          <postal>
+            <street>170 West Tasman Drive</street>
+            <city>San Jose</city>
+            <region>CA</region>
+            <code>95134-1706</code>
+          </postal>
+          <phone>+1 914 528 0090</phone>
+          <email>yakov@cisco.com</email>
+        </address>
+      </author>
+      <author fullname="Susan Thomson" initials="S." surname="Thomson">
+        <organization showOnFrontPage="true">Bellcore</organization>
+        <address>
+          <postal>
+            <street>445 South Street</street>
+            <city>Morristown</city>
+            <region>NJ</region>
+            <code>07960</code>
+          </postal>
+          <phone>+1 201 829 4514</phone>
+          <email>set@thumper.bellcore.com</email>
+        </address>
+      </author>
+      <author fullname="Jim Bound" initials="J." surname="Bound">
+        <organization showOnFrontPage="true">Digital Equipment Corp.</organization>
+        <address>
+          <postal>
+            <street>110 Spitbrook Rd ZK3-3/U14</street>
+            <city>Nashua</city>
+            <region>NH</region>
+            <code>03062-2698</code>
+          </postal>
+          <phone>+1 603 881 0400</phone>
+          <email>bound@zk3.dec.com</email>
+        </address>
+      </author>
+      <author fullname="Paul Vixie" initials="P." surname="Vixie">
+        <organization showOnFrontPage="true">Internet Software Consortium</organization>
+        <address>
+          <postal>
+            <street>Star Route Box 159A</street>
+            <city>Woodside</city>
+            <region>CA</region>
+            <code>94062</code>
+          </postal>
+          <phone>+1 415 747 0204</phone>
+          <email>paul@vix.com</email>
+        </address>
+      </author>
+    </section>
+  </back>
+</rfc>

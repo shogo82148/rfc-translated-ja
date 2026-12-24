@@ -1,0 +1,274 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" number="2873" symRefs="true" tocDepth="3" tocInclude="false" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc2873" rel="alternate"/>
+  <front>
+    <title>IPv4優先順位フィールドのTCPによる処理</title>
+    <seriesInfo name="RFC" value="2873" stream="IETF"/>
+    <author fullname="X. Xiao" initials="X." surname="Xiao">
+      <organization showOnFrontPage="true">Global Crossing</organization>
+      <address/>
+    </author>
+    <author fullname="A. Hannan" initials="A." surname="Hannan">
+      <organization showOnFrontPage="true">iVMG</organization>
+      <address/>
+    </author>
+    <author fullname="V. Paxson" initials="V." surname="Paxson">
+      <organization showOnFrontPage="true">ACIRI/ICSI</organization>
+      <address/>
+    </author>
+    <author fullname="E. Crabbe" initials="E." surname="Crabbe">
+      <organization showOnFrontPage="true">Exodus Communications</organization>
+      <address/>
+    </author>
+    <date year="2000" month="June"/>
+    <abstract pn="section-abstract">
+      <t indent="0" pn="section-abstract-1">このメモでは、IPv4ヘッダー<xref target="ref-rfc791" format="default" sectionFormat="of" derivedContent="RFC791"/>のTOSオクテットの左端の3ビットの使用に関する、TCP<xref target="ref-rfc793" format="default" sectionFormat="of" derivedContent="RFC793"/>とDiffServ<xref target="ref-rfc2475" format="default" sectionFormat="of" derivedContent="RFC2475"/>の間の衝突について説明します。DiffServ対応のノードを含むネットワークでは、このような衝突によって、TCPコネクションの確立に失敗したり、確立された一部のTCPコネクションが望ましくない形でリセットされたりする可能性があります。このメモでは、この衝突を解決するためのTCPへの変更を提案します。</t>
+      <t indent="0" pn="section-abstract-2">IPv6<xref target="ref-rfc2460" format="default" sectionFormat="of" derivedContent="RFC2460"/>のトラフィッククラスオクテットには、RFC 2474で定義されているもの以外に定義された意味はなく、特に優先順位やセキュリティーパラメーターのビットを定義していないため、IPv6のトラフィッククラスオクテットのどのビットの使用についても、TCPとDiffServの間に衝突はありません。</t>
+    </abstract>
+    <boilerplate>
+      <section anchor="status-of-memo" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.1">
+        <name slugifiedName="name-status-of-this-memo">このメモのステータス</name>
+        <t indent="0" pn="section-boilerplate.1-1">この文書は、インターネットコミュニティーのためのインターネット標準化過程（Internet Standards Track）のプロトコルを規定し、改善のための議論と提案を求めるものです。このプロトコルの標準化の状態とステータスについては、「Internet Official Protocol Standards」（STD 1）の最新版を参照してください。このメモの配布は無制限です。</t>
+      </section>
+      <section anchor="copyright-notice-bp" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.2">
+        <name slugifiedName="name-copyright-notice-bp">著作権表示</name>
+        <t indent="0" pn="section-boilerplate.2-1">Copyright (C) The Internet Society (2000).  All Rights Reserved.</t>
+      </section>
+    </boilerplate>
+  </front>
+  <middle>
+    <section anchor="introduction" numbered="true" removeInRFC="false" toc="include" pn="section-1">
+      <name slugifiedName="name-introduction">はじめに</name>
+      <t indent="0" pn="section-1-1">TCPでは、各コネクションに、それに関連付けられた一連の状態があります。このような状態は、両端のTCP制御ブロック（TCP Control Block、TCB）に格納される一連の変数に反映されます。このような変数には、ローカルとリモートのソケット番号、コネクションの優先順位、セキュリティーレベルとコンパートメントなどが含まれる場合があります。コネクションを確立してオープンしたままにするには、両端が優先順位とセキュリティーパラメーターの設定について合意しなければなりません。</t>
+      <t indent="0" pn="section-1-2">TCPヘッダーには、セグメントの優先順位を示すフィールドはありません。その代わりに、IPパケットのヘッダーの優先順位フィールドがその指示として使われます。セキュリティーレベルとコンパートメントも同様にIPヘッダーで運ばれますが、固定のヘッダーフィールドではなくIPオプションとして運ばれます。この違いがあるため、このメモで議論する優先順位の問題は、それらには当てはまりません。</t>
+      <t indent="0" pn="section-1-3">TCPは、コネクションの優先順位（およびセキュリティーパラメーター）が、コネクションの有効期間中に変化しないままでなければならないことを要求しています。したがって、優先順位を持つ確立されたTCPコネクションでは、異なる優先順位を持つセグメントの受信はエラーを示します。そのコネクションはリセットしなければなりません[RFC793, pp. 36, 37, 40, 66, 67, 71]。</t>
+      <t indent="0" pn="section-1-4">DiffServの登場により、中間ノードは、望ましいホップごとの振る舞い（Per-hop Behavior、PHB）<xref target="ref-rfc2475" format="default" sectionFormat="of" derivedContent="RFC2475"/>, <xref target="ref-rfc2597" format="default" sectionFormat="of" derivedContent="RFC2597"/>, <xref target="ref-rfc2598" format="default" sectionFormat="of" derivedContent="RFC2598"/>を示すために、IPヘッダーの差別化サービスコードポイント（Differentiated Services Codepoint、DSCP）<xref target="ref-rfc2474" format="default" sectionFormat="of" derivedContent="RFC2474"/>を変更する場合があります。DSCPには、以前は優先順位フィールドとして知られていた3ビットが含まれています。これらの3ビットへの変更はいずれも、優先順位を認識するエンドポイントによって不正とみなされるため、コネクションの確立の失敗を引き起こしたり、確立されたコネクションがリセットされる原因になったりする可能性があります。</t>
+    </section>
+    <section anchor="terminology" numbered="true" removeInRFC="false" toc="include" pn="section-2">
+      <name slugifiedName="name-terminology">用語</name>
+      <dl newline="true" spacing="normal" indent="3" pn="section-2-1">
+        <dt pn="section-2-1.1">セグメント：</dt>
+        <dd pn="section-2-1.2">TCPがIPに送るデータの単位です。</dd>
+        <dt pn="section-2-1.3">優先順位フィールド：</dt>
+        <dd pn="section-2-1.4">IPv4ヘッダーのTOSオクテットの左端の3ビットです。DiffServでは、これらの3ビットはIPパケットの優先順位を示すために使われる場合もあれば、使われない場合もあることに注意してください。IPv6のトラフィッククラスオクテットには、優先順位フィールドはありません。</dd>
+        <dt pn="section-2-1.5">TOSフィールド：</dt>
+        <dd pn="section-2-1.6">IPv4ヘッダーのTOSオクテットのビット3～6です<xref target="ref-rfc1349" format="default" sectionFormat="of" derivedContent="RFC1349"/>。</dd>
+        <dt pn="section-2-1.7">MBZフィールド：</dt>
+        <dd pn="section-2-1.8">0でなければなりません（Must Be Zero）。</dd>
+      </dl>
+      <t indent="0" pn="section-2-2">TOSオクテットの構造を以下に示します。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-2-3"><![CDATA[
+                   0     1     2     3     4     5     6     7
+                +-----+-----+-----+-----+-----+-----+-----+-----+
+                |   PRECEDENCE    |          TOS          | MBZ |
+                +-----+-----+-----+-----+-----+-----+-----+-----+
+]]></artwork>
+      <dl newline="false" spacing="normal" indent="3" pn="section-2-4">
+        <dt pn="section-2-4.1">DSフィールド：</dt>
+        <dd pn="section-2-4.2">IPv4ヘッダーのTOSオクテットは、DiffServによって差別化サービス（Differentiated Services、DS）フィールドに改名されています。</dd>
+      </dl>
+      <t indent="0" pn="section-2-5">DSフィールドの構造を以下に示します。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-2-6"><![CDATA[
+                  0   1   2   3   4   5   6   7
+                +---+---+---+---+---+---+---+---+
+                |         DSCP          |  CU   |
+                +---+---+---+---+---+---+---+---+
+]]></artwork>
+      <dl newline="true" spacing="normal" indent="3" pn="section-2-7">
+        <dt pn="section-2-7.1">DSCP：</dt>
+        <dd pn="section-2-7.2">差別化サービスコードポイント（Differentiated Service Code Point）。DSフィールドの左端の6ビットです。</dd>
+        <dt pn="section-2-7.3">CU：</dt>
+        <dd pn="section-2-7.4">現在未使用（currently unused）です。</dd>
+        <dt pn="section-2-7.5">ホップごとの振る舞い（Per-hop Behavior、PHB）：</dt>
+        <dd pn="section-2-7.6">差別化サービスに準拠したノードで振る舞い集約に適用される、外部から観測可能な転送処理の説明です。</dd>
+      </dl>
+    </section>
+    <section anchor="problem-description" numbered="true" removeInRFC="false" toc="include" pn="section-3">
+      <name slugifiedName="name-problem-description">問題の説明</name>
+      <t indent="0" pn="section-3-1">DiffServ対応のノードが望ましいPHBを実現するために行うDSCPの操作は、TCPによる優先順位フィールドの使用と衝突する場合があります。この衝突は、RFC 793に準拠するTCP実装に問題を引き起こす可能性があります。まず、RFC 793の36ページには次のように記載されています。</t>
+      <t indent="4" pn="section-3-2">コネクションが同期していない状態（LISTEN、SYN-SENT、SYN-RECEIVED）のいずれかにあり、到着したセグメントがまだ送信していないものを確認応答している（セグメントが受け入れ不可能なACKを運んでいる）場合、または到着したセグメントのセキュリティーレベルやコンパートメントが、そのコネクションに要求されたレベルとコンパートメントと正確に一致しない場合、リセットが送信されます。こちらのSYNがまだ確認応答されておらず、到着したセグメントの優先順位レベルが要求された優先順位レベルよりも高い場合は、（ユーザーとシステムが許可していれば）ローカルの優先順位レベルを上げるか、リセットを送信します。また、到着したセグメントの優先順位レベルが要求された優先順位レベルよりも低い場合は、優先順位が正確に一致したかのように続行します（リモートのTCPが優先順位レベルをこちらに一致するように上げられない場合、これはリモートのTCPが送信する次のセグメントで検出され、その時点でコネクションは終了されます）。こちらのSYNが（おそらくこの到着したセグメントで）確認応答されている場合、到着したセグメントの優先順位レベルはローカルの優先順位レベルと正確に一致しなければならず、一致しない場合はリセットを送信しなければなりません。</t>
+      <t indent="0" pn="section-3-3">これは問題#1につながります。優先順位を認識するTCPモジュールについて、TCPの同期プロセス中に、SYNパケットやACKパケットの優先順位フィールドが中間ノードによって変更され、その結果、受信したACKパケットの優先順位がこのTCPモジュールの選んだ優先順位と異なるものになると、両方のモジュールが実際にはコネクションの同一の優先順位に合意している場合でも、TCPコネクションを確立できません。</t>
+      <t indent="0" pn="section-3-4">次に、RFC 793の37ページには次のように記載されています。</t>
+      <t indent="4" pn="section-3-5">コネクションが同期した状態（ESTABLISHED、FIN-WAIT-1、FIN-WAIT-2、CLOSE-WAIT、CLOSING、LAST-ACK、TIME-WAIT）にあり、セキュリティーレベル、コンパートメント、または優先順位が、そのコネクションに要求されたレベル、コンパートメント、および優先順位と正確に一致しない場合、リセットが送信され、コネクションはCLOSED状態に移ります。</t>
+      <t indent="0" pn="section-3-6">これは問題#2につながります。優先順位を認識するTCPモジュールについて、確立されたTCPコネクションから受信したセグメントの優先順位フィールドが、途中で中間ノードによって変更され、コネクションのセットアップ中に指定された優先順位と異なるものになっている場合、そのTCPコネクションはリセットされます。</t>
+      <t indent="0" pn="section-3-7">問題#1と問題#2のそれぞれには、鏡像となる問題があります。それらは、RFC 793に従えばリセットしなければならないTCPコネクションが、リセットされない原因になります。</t>
+      <t indent="0" pn="section-3-8">問題#3：SYNパケットとACKパケットの優先順位フィールドが中間ノードによって変更され、その結果、両方のモジュールがコネクションの優先順位について合意していると考えるために、異なる優先順位を選んだ2つのTCPモジュール間でTCPコネクションが確立される場合があります。</t>
+      <t indent="0" pn="section-3-9">問題#4：同じ優先順位を選んだ2つのTCPモジュールによって、TCPコネクションが正常に確立されています。しかし、データ送信の途中で、一方のTCPモジュールが自身のセグメントの優先順位を変更します。RFC 793によれば、このTCPコネクションはリセットしなければなりません。DiffServ対応の環境では、セグメントの優先順位が中間ノードによって変更され、もう一方のTCPモジュールに到着したときに期待される値を保っていると、コネクションはリセットされません。</t>
+    </section>
+    <section anchor="proposed-modification-to-tcp" numbered="true" removeInRFC="false" toc="include" pn="section-4">
+      <name slugifiedName="name-proposed-modification-to-tcp">TCPへの変更の提案</name>
+      <t indent="0" pn="section-4-1">提案するTCPへの変更は、TCPが、受信したすべてのセグメントの優先順位を無視しなければならないというものです。より具体的には、次のとおりです。</t>
+      <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-4-2">
+        <li pn="section-4-2.1" derivedCounter="(1)">TCPの同期プロセスでは、両端のTCPモジュールは、SYNパケットとSYN ACKパケットの優先順位フィールドを無視しなければなりません。コネクションの優先順位を除いて、RFC 793で規定されたすべての条件が満たされていれば、TCPコネクションは確立されます。</li>
+        <li pn="section-4-2.2" derivedCounter="(2)">コネクションが確立された後、各端は自身が望む優先順位でセグメントを送信します。TCPコネクションの一方の端が選んだ優先順位は、もう一方の端が選んだ優先順位と同じ場合もあれば、異なる場合もあります（コネクションのセットアップ時には優先順位が無視されるためです）。優先順位フィールドは、中間ノードによって変更される場合もあります。いずれの場合も、受信したパケットの優先順位は、もう一方の端によって無視されます。いずれの場合も、TCPコネクションはリセットされません。</li>
+      </ol>
+      <t indent="0" pn="section-4-3">問題#1と問題#2は、この提案された変更によって解決されます。問題#3と問題#4は、TCPが優先順位を無視しなければならないため、問題ではなくなります。DiffServ対応の環境では、問題#3と問題#4で説明した2つの場合は許可されるべきです。</t>
+    </section>
+    <section anchor="security-considerations" numbered="true" removeInRFC="false" toc="include" pn="section-5">
+      <name slugifiedName="name-security-considerations">セキュリティーに関する考慮事項</name>
+      <t indent="0" pn="section-5-1">セグメントのヘッダーのシーケンス番号の正しさにかかわらず、誤った優先順位フィールドを持つ任意のセグメントを受信するとコネクションを終了するTCP実装は、深刻なサービス拒否の脅威をもたらします。攻撃者がコネクションを終了させるために行わなければならないのは、ポート番号を推測し、異なる優先順位の値を持つ2つのセグメントを送信することだけだからです。そのうちの1つは、確実にコネクションを終了させます。したがって、このメモで提案するTCPの処理への変更は、そのTCP実装の回復力という点で大きな利得をもたらすでしょう。</t>
+      <t indent="0" pn="section-5-2">一方で、RFC 793のより厳格な処理規則は、原理的にはTCPのなりすまし攻撃をより困難にします。攻撃者は、被害者のTCPの初期シーケンス番号だけでなく、その優先順位の設定も推測しなければならないためです。</t>
+      <t indent="0" pn="section-5-3">最後に、各PHBグループのセキュリティー上の問題は、そのPHBグループの仕様<xref target="ref-rfc2597" format="default" sectionFormat="of" derivedContent="RFC2597"/>, <xref target="ref-rfc2598" format="default" sectionFormat="of" derivedContent="RFC2598"/>で扱われています。</t>
+    </section>
+    <section anchor="acknowledgments" numbered="true" removeInRFC="false" toc="include" pn="section-6">
+      <name slugifiedName="name-acknowledgments">謝辞</name>
+      <t indent="0" pn="section-6-1">丁寧にレビューし、コメントしてくれたAl Smithに感謝します。</t>
+    </section>
+  </middle>
+  <back>
+    <references anchor="references" pn="section-7">
+      <name slugifiedName="name-references">参考文献</name>
+      <reference anchor="ref-rfc791" quoteTitle="true" derivedAnchor="RFC791">
+        <front>
+          <title>Internet Protocol</title>
+          <author fullname="J. Postel" initials="J." surname="Postel"/>
+          <date year="1981" month="September"/>
+        </front>
+        <seriesInfo name="RFC" value="791"/>
+        <seriesInfo name="STD" value="5"/>
+      </reference>
+      <reference anchor="ref-rfc793" quoteTitle="true" derivedAnchor="RFC793">
+        <front>
+          <title>Transmission Control Protocol</title>
+          <author fullname="J. Postel" initials="J." surname="Postel"/>
+          <date year="1981" month="September"/>
+        </front>
+        <seriesInfo name="RFC" value="793"/>
+        <seriesInfo name="STD" value="7"/>
+      </reference>
+      <reference anchor="ref-rfc1349" quoteTitle="true" derivedAnchor="RFC1349">
+        <front>
+          <title>Type of Service in the Internet Protocol Suite</title>
+          <author fullname="P. Almquist" initials="P." surname="Almquist"/>
+          <date year="1992" month="July"/>
+        </front>
+        <seriesInfo name="RFC" value="1349"/>
+      </reference>
+      <reference anchor="ref-rfc2460" quoteTitle="true" derivedAnchor="RFC2460">
+        <front>
+          <title>Internet Protocol, Version 6 (IPv6) Specification</title>
+          <author fullname="S. Deering" initials="S." surname="Deering"/>
+          <author fullname="R. Hinden" initials="R." surname="Hinden"/>
+          <date year="1998" month="December"/>
+        </front>
+        <seriesInfo name="RFC" value="2460"/>
+      </reference>
+      <reference anchor="ref-rfc2474" quoteTitle="true" derivedAnchor="RFC2474">
+        <front>
+          <title>Definition of the Differentiated Services Field (DS Field) in the IPv4 and IPv6 Headers</title>
+          <author fullname="K. Nichols" initials="K." surname="Nichols"/>
+          <author fullname="S. Blake" initials="S." surname="Blake"/>
+          <author fullname="F. Baker" initials="F." surname="Baker"/>
+          <author fullname="D. Black" initials="D." surname="Black"/>
+          <date year="1998" month="December"/>
+        </front>
+        <seriesInfo name="RFC" value="2474"/>
+      </reference>
+      <reference anchor="ref-rfc2475" quoteTitle="true" derivedAnchor="RFC2475">
+        <front>
+          <title>An Architecture for Differentiated Services</title>
+          <author fullname="S. Blake" initials="S." surname="Blake"/>
+          <author fullname="D. Black" initials="D." surname="Black"/>
+          <author fullname="M. Carlson" initials="M." surname="Carlson"/>
+          <author fullname="E. Davies" initials="E." surname="Davies"/>
+          <author fullname="Z. Wang" initials="Z." surname="Wang"/>
+          <author fullname="W. Weiss" initials="W." surname="Weiss"/>
+          <date year="1998" month="December"/>
+        </front>
+        <seriesInfo name="RFC" value="2475"/>
+      </reference>
+      <reference anchor="ref-rfc2597" quoteTitle="true" derivedAnchor="RFC2597">
+        <front>
+          <title>Assured Forwarding PHB Group</title>
+          <author fullname="J. Heinanen" initials="J." surname="Heinanen"/>
+          <author fullname="F. Baker" initials="F." surname="Baker"/>
+          <author fullname="W. Weiss" initials="W." surname="Weiss"/>
+          <author fullname="J. Wroclawski" initials="J." surname="Wroclawski"/>
+          <date year="1999" month="June"/>
+        </front>
+        <seriesInfo name="RFC" value="2587"/>
+      </reference>
+      <reference anchor="ref-rfc2598" quoteTitle="true" derivedAnchor="RFC2598">
+        <front>
+          <title>An Expedited Forwarding PHB</title>
+          <author fullname="V. Jacobson" initials="V." surname="Jacobson"/>
+          <author fullname="K. Nichols" initials="K." surname="Nichols"/>
+          <author fullname="K. Poduri" initials="K." surname="Poduri"/>
+          <date year="1999" month="June"/>
+        </front>
+        <seriesInfo name="RFC" value="2598"/>
+      </reference>
+    </references>
+    <section anchor="authors-addresses" numbered="true" removeInRFC="false" toc="include" pn="section-8">
+      <name slugifiedName="name-authors-addresses">著者の連絡先</name>
+      <author fullname="Xipeng Xiao" initials="X." surname="Xiao">
+        <organization showOnFrontPage="true">Global Crossing</organization>
+        <address>
+          <postal>
+            <street>141 Caspian Court</street>
+            <city>Sunnyvale</city>
+            <region>CA</region>
+            <code>94089</code>
+            <country>USA</country>
+          </postal>
+          <phone>+1 408-543-4801</phone>
+          <email>xipeng@gblx.net</email>
+        </address>
+      </author>
+      <author fullname="Alan Hannan" initials="A." surname="Hannan">
+        <organization showOnFrontPage="true">iVMG, Inc.</organization>
+        <address>
+          <postal>
+            <street>112 Falkirk Court</street>
+            <city>Sunnyvale</city>
+            <region>CA</region>
+            <code>94087</code>
+            <country>USA</country>
+          </postal>
+          <phone>+1 408-749-7084</phone>
+          <email>alan@ivmg.net</email>
+        </address>
+      </author>
+      <author fullname="Edward Crabbe" initials="E." surname="Crabbe">
+        <organization showOnFrontPage="true">Exodus Communications</organization>
+        <address>
+          <postal>
+            <street>2650 San Tomas Expressway</street>
+            <city>Santa Clara</city>
+            <region>CA</region>
+            <code>95051</code>
+            <country>USA</country>
+          </postal>
+          <phone>+1 408-346-1544</phone>
+          <email>edc@explosive.net</email>
+        </address>
+      </author>
+      <author fullname="Vern Paxson" initials="V." surname="Paxson">
+        <organization showOnFrontPage="true">ACIRI/ICSI</organization>
+        <address>
+          <postal>
+            <street>1947 Center Street</street>
+            <street>Suite 600</street>
+            <city>Berkeley</city>
+            <region>CA</region>
+            <code>94704-1198</code>
+            <country>USA</country>
+          </postal>
+          <phone>+1 510-666-2882</phone>
+          <email>vern@aciri.org</email>
+        </address>
+      </author>
+    </section>
+    <section anchor="full-copyright-statement" numbered="true" removeInRFC="false" toc="include" pn="section-9">
+      <name slugifiedName="name-full-copyright-statement">著作権表示全文</name>
+      <t indent="0" pn="section-9-1">Copyright (C) The Internet Society (2000).  All Rights Reserved.</t>
+      <t indent="0" pn="section-9-2">この文書およびその翻訳は、複製して他者に提供できます。また、この文書を論評もしくは説明する派生物、またはその実装を支援する派生物は、上記の著作権表示とこの段落をそのようなすべての複製物および派生物に含めることを条件として、いかなる制限もなく、その全部または一部を作成、複製、公開、配布できます。ただし、この文書自体は、著作権表示やインターネットソサエティー（Internet Society）その他のインターネット関連組織への言及を削除するなど、いかなる方法でも変更できません。例外は、インターネット標準を策定する目的で必要な場合（この場合は、インターネット標準化プロセスで定められた著作権の手続きに従う必要があります）と、英語以外の言語に翻訳するために必要な場合です。</t>
+      <t indent="0" pn="section-9-3">上記で付与された限定的な許諾は永続的なものであり、インターネットソサエティーまたはその承継人もしくは譲受人によって取り消されることはありません。</t>
+      <t indent="0" pn="section-9-4">この文書およびここに含まれる情報は「現状のまま（AS IS）」で提供されます。インターネットソサエティーおよびインターネット技術タスクフォース（IETF）は、ここに含まれる情報の使用がいかなる権利も侵害しないことの保証、および商品性または特定目的への適合性に関する黙示の保証を含め、ただしこれらに限らず、明示または黙示を問わず一切の保証を否認します。</t>
+    </section>
+    <section anchor="acknowledgement" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-1">
+      <name slugifiedName="name-acknowledgement">謝辞</name>
+      <t indent="0" pn="section-unnumbered-1-1">RFCエディター機能の資金は、現在インターネットソサエティー（Internet Society）が提供しています。</t>
+    </section>
+  </back>
+</rfc>

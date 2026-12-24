@@ -1,0 +1,305 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" number="2140" symRefs="true" tocDepth="3" tocInclude="false" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc2140" rel="alternate"/>
+  <front>
+    <title>TCP Control Block Interdependence</title>
+    <seriesInfo name="RFC" value="2140" stream="IETF"/>
+    <author fullname="J. Touch" initials="J." surname="Touch">
+      <organization showOnFrontPage="true">ISI</organization>
+      <address/>
+    </author>
+    <date year="1997" month="April"/>
+    <abstract pn="section-abstract">
+      <t indent="0" pn="section-abstract-1">This memo makes the case for interdependent TCP control blocks, where part of the TCP state is shared among similar concurrent connections, or across similar connection instances. TCP state includes a combination of parameters, such as connection state, current round-trip time estimates, congestion control information, and process information. This state is currently maintained on a per-connection basis in the TCP control block, but should be shared across connections to the same host. The goal is to improve transient transport performance, while maintaining backward-compatibility with existing implementations.</t>
+      <t indent="0" pn="section-abstract-2">This document is a product of the LSAM project at ISI.</t>
+    </abstract>
+    <boilerplate>
+      <section anchor="status-of-memo" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.1">
+        <name slugifiedName="name-status-of-this-memo">Status of this Memo</name>
+        <t indent="0" pn="section-boilerplate.1-1">This memo provides information for the Internet community. This memo does not specify an Internet standard of any kind. Distribution of this memo is unlimited.</t>
+      </section>
+    </boilerplate>
+  </front>
+  <middle>
+    <section anchor="introduction" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-1">
+      <name slugifiedName="name-introduction">Introduction</name>
+      <t indent="0" pn="section-unnumbered-1-1">TCP is a connection-oriented reliable transport protocol layered over IP <xref target="ref-9" format="default" sectionFormat="of" derivedContent="9"/>. Each TCP connection maintains state, usually in a data structure called the TCP Control Block (TCB). The TCB contains information about the connection state, its associated local process, and feedback parameters about the connection's transmission properties. As originally specified and usually implemented, the TCB is maintained on a per-connection basis. This document discusses the implications of that decision, and argues for an alternate implementation that shares some of this state across similar connection instances and among similar simultaneous connections. The resulting implementation can have better transient performance, especially for numerous short-lived and simultaneous connections, as often used in the World-Wide Web <xref target="ref-1" format="default" sectionFormat="of" derivedContent="1"/>. These changes affect only the TCB initialization, and so have no effect on the long-term behavior of TCP after a connection has been established.</t>
+    </section>
+    <section anchor="the-tcp-control-block-tcb" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-2">
+      <name slugifiedName="name-the-tcp-control-block-tcb">The TCP Control Block (TCB)</name>
+      <t indent="0" pn="section-unnumbered-2-1">A TCB is associated with each connection, i.e., with each association of a pair of applications across the network. The TCB can be summarized as containing <xref target="ref-9" format="default" sectionFormat="of" derivedContent="9"/>:</t>
+      <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-unnumbered-2-2">
+        <li pn="section-unnumbered-2-2.1">
+          <t indent="0" pn="section-unnumbered-2-2.1.1">Local process state</t>
+          <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-unnumbered-2-2.1.2">
+            <li pn="section-unnumbered-2-2.1.2.1">pointers to send and receive buffers</li>
+            <li pn="section-unnumbered-2-2.1.2.2">pointers to retransmission queue and current segment</li>
+            <li pn="section-unnumbered-2-2.1.2.3">pointers to Internet Protocol (IP) PCB</li>
+          </ul>
+        </li>
+        <li pn="section-unnumbered-2-2.2">
+          <t indent="0" pn="section-unnumbered-2-2.2.1">Per-connection shared state</t>
+          <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-unnumbered-2-2.2.2">
+            <li pn="section-unnumbered-2-2.2.2.1">
+              <t indent="0" pn="section-unnumbered-2-2.2.2.1.1">macro-state</t>
+              <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-unnumbered-2-2.2.2.1.2">
+                <li pn="section-unnumbered-2-2.2.2.1.2.1">connection state</li>
+                <li pn="section-unnumbered-2-2.2.2.1.2.2">timers</li>
+                <li pn="section-unnumbered-2-2.2.2.1.2.3">flags</li>
+                <li pn="section-unnumbered-2-2.2.2.1.2.4">local and remote host numbers and ports</li>
+              </ul>
+            </li>
+            <li pn="section-unnumbered-2-2.2.2.2">
+              <t indent="0" pn="section-unnumbered-2-2.2.2.2.1">micro-state</t>
+              <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-unnumbered-2-2.2.2.2.2">
+                <li pn="section-unnumbered-2-2.2.2.2.2.1">send and receive window state (size*, current number)</li>
+                <li pn="section-unnumbered-2-2.2.2.2.2.2">round-trip time and variance</li>
+                <li pn="section-unnumbered-2-2.2.2.2.2.3">cong. window size*</li>
+                <li pn="section-unnumbered-2-2.2.2.2.2.4">cong. window size threshold*</li>
+                <li pn="section-unnumbered-2-2.2.2.2.2.5">max windows seen*</li>
+                <li pn="section-unnumbered-2-2.2.2.2.2.6">MSS#</li>
+                <li pn="section-unnumbered-2-2.2.2.2.2.7">round-trip time and variance#</li>
+              </ul>
+            </li>
+          </ul>
+        </li>
+      </ul>
+      <t indent="0" pn="section-unnumbered-2-3">The per-connection information is shown as split into macro-state and micro-state, terminology borrowed from <xref target="ref-5" format="default" sectionFormat="of" derivedContent="5"/>. Macro-state describes the finite state machine; we include the endpoint numbers and components (timers, flags) used to help maintain that state. This includes the protocol for establishing and maintaining shared state about the connection. Micro-state describes the protocol after a connection has been established, to maintain the reliability and congestion control of the data transferred in the connection.</t>
+      <t indent="0" pn="section-unnumbered-2-4">We further distinguish two other classes of shared micro-state that are associated more with host-pairs than with application pairs. One class is clearly host-pair dependent (#, e.g., MSS, RTT), and the other is host-pair dependent in its aggregate (*, e.g., cong. window info., curr. window sizes).</t>
+    </section>
+    <section anchor="tcb-interdependence" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-3">
+      <name slugifiedName="name-tcb-interdependence">TCB Interdependence</name>
+      <t indent="0" pn="section-unnumbered-3-1">The observation that some TCB state is host-pair specific rather than application-pair dependent is not new, and is a common engineering decision in layered protocol implementations. A discussion of sharing RTT information among protocols layered over IP, including UDP and TCP, occurred in <xref target="ref-8" format="default" sectionFormat="of" derivedContent="8"/>. T/TCP uses caches to maintain TCB information across instances, e.g., smoothed RTT, RTT variance, congestion avoidance threshold, and MSS <xref target="ref-3" format="default" sectionFormat="of" derivedContent="3"/>. These values are in addition to connection counts used by T/TCP to accelerate data delivery prior to the full three-way handshake during an OPEN. The goal is to aggregate TCB components where they reflect one association - that of the host-pair, rather than artificially separating those components by connection.</t>
+      <t indent="0" pn="section-unnumbered-3-2">At least one current T/TCP implementation saves the MSS and aggregates the RTT parameters across multiple connections, but omits caching the congestion window information <xref target="ref-4" format="default" sectionFormat="of" derivedContent="4"/>, as originally specified in <xref target="ref-2" format="default" sectionFormat="of" derivedContent="2"/>. There may be other values that may be cached, such as current window size, to permit new connections full access to accumulated channel resources.</t>
+      <t indent="0" pn="section-unnumbered-3-3">We observe that there are two cases of TCB interdependence. Temporal sharing occurs when the TCB of an earlier (now CLOSED) connection to a host is used to initialize some parameters of a new connection to that same host. Ensemble sharing occurs when a currently active connection to a host is used to initialize another (concurrent) connection to that host. T/TCP documents considered the temporal case; we consider both.</t>
+    </section>
+    <section anchor="an-example-of-temporal-sharing" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-4">
+      <name slugifiedName="name-an-example-of-temporal-sharing">An Example of Temporal Sharing</name>
+      <t indent="0" pn="section-unnumbered-4-1">Temporal sharing of cached TCB data has been implemented in the SunOS 4.1.3 T/TCP extensions <xref target="ref-4" format="default" sectionFormat="of" derivedContent="4"/> and the FreeBSD port of same <xref target="ref-7" format="default" sectionFormat="of" derivedContent="7"/>. As mentioned before, only the MSS and RTT parameters are cached, as originally specified in <xref target="ref-2" format="default" sectionFormat="of" derivedContent="2"/>. Later discussion of T/TCP suggested including congestion control parameters in this cache <xref target="ref-3" format="default" sectionFormat="of" derivedContent="3"/>.</t>
+      <t indent="0" pn="section-unnumbered-4-2">The cache is accessed in two ways: it is read to initialize new TCBs, and written when more current per-host state is available. New TCBs are initialized as follows; snd_cwnd reuse is not yet implemented, although discussed in the T/TCP concepts <xref target="ref-2" format="default" sectionFormat="of" derivedContent="2"/>:</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-4-3"><![CDATA[
+               TEMPORAL SHARING - TCB Initialization
+
+             Cached TCB           New TCB
+             ----------------------------------------
+             old-MSS              old-MSS
+
+             old-RTT              old-RTT
+
+             old-RTTvar           old-RTTvar
+
+             old-snd_cwnd         old-snd_cwnd    (not yet impl.)
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-4-4">Most cached TCB values are updated when a connection closes. An exception is MSS, which is updated whenever the MSS option is received in a TCP header.</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-4-5"><![CDATA[
+                 TEMPORAL SHARING - Cache Updates
+
+    Cached TCB   Current TCB     when?   New Cached TCB
+    ---------------------------------------------------------------
+    old-MSS      curr-MSS        MSSopt  curr-MSS
+
+    old-RTT      curr-RTT        CLOSE   old += (curr - old) >> 2
+
+    old-RTTvar   curr-RTTvar     CLOSE   old += (curr - old) >> 2
+
+    old-snd_cwnd curr-snd_cwnd   CLOSE   curr-snd_cwnd   (not yet impl.)
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-4-6">MSS caching is trivial; reported values are cached, and the most recent value is used. The cache is updated when the MSS option is received, so the cache always has the most recent MSS value from any connection. The cache is consulted only at connection establishment, and not otherwise updated, which means that MSS options do not affect current connections. The default MSS is never saved; only reported MSS values update the cache, so an explicit override is required to reduce the MSS.</t>
+      <t indent="0" pn="section-unnumbered-4-7">RTT values are updated by a more complicated mechanism <xref target="ref-3" format="default" sectionFormat="of" derivedContent="3"/>, <xref target="ref-8" format="default" sectionFormat="of" derivedContent="8"/>. Dynamic RTT estimation requires a sequence of RTT measurements, even though a single T/TCP transaction may not accumulate enough samples. As a result, the cached RTT (and its variance) is an average of its previous value with the contents of the currently active TCB for that host, when a TCB is closed. RTT values are updated only when a connection is closed. Further, the method for averaging the RTT values is not the same as the method for computing the RTT values within a connection, so that the cached value may not be appropriate.</t>
+      <t indent="0" pn="section-unnumbered-4-8">For temporal sharing, the cache requires updating only when a connection closes, because the cached values will not yet be used to initialize a new TCB. For the ensemble sharing, this is not the case, as discussed below.</t>
+      <t indent="0" pn="section-unnumbered-4-9">Other TCB variables may also be cached between sequential instances, such as the congestion control window information. Old cache values can be overwritten with the current TCB estimates, or a MAX or MIN function can be used to merge the results, depending on the optimism or pessimism of the reused values. For example, the congestion window can be reused if there are no concurrent connections.</t>
+    </section>
+    <section anchor="an-example-of-ensemble-sharing" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-5">
+      <name slugifiedName="name-an-example-of-ensemble-sharing">An Example of Ensemble Sharing</name>
+      <t indent="0" pn="section-unnumbered-5-1">Sharing cached TCB data across concurrent connections requires attention to the aggregate nature of some of the shared state. Although MSS and RTT values can be shared by copying, it may not be appropriate to copy congestion window information. At this point, we present only the MSS and RTT rules:</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-5-2"><![CDATA[
+               ENSEMBLE SHARING - TCB Initialization
+
+               Cached TCB           New TCB
+               ----------------------------------
+               old-MSS              old-MSS
+
+               old-RTT              old-RTT
+
+               old-RTTvar           old-RTTvar
+
+
+
+                    ENSEMBLE SHARING - Cache Updates
+
+      Cached TCB   Current TCB     when?   New Cached TCB
+      -----------------------------------------------------------
+      old-MSS      curr-MSS        MSSopt  curr-MSS
+
+      old-RTT      curr-RTT        update  rtt_update(old,curr)
+
+      old-RTTvar   curr-RTTvar     update  rtt_update(old,curr)
+]]></artwork>
+      <t indent="0" pn="section-unnumbered-5-3">For ensemble sharing, TCB information should be cached as early as possible, sometimes before a connection is closed. Otherwise, opening multiple concurrent connections may not result in TCB data sharing if no connection closes before others open. An optimistic solution would be to update cached data as early as possible, rather than only when a connection is closing. Some T/TCP implementations do this for MSS when the TCP MSS header option is received <xref target="ref-4" format="default" sectionFormat="of" derivedContent="4"/>, although it is not addressed specifically in the concepts or functional specification <xref target="ref-2" format="default" sectionFormat="of" derivedContent="2"/><xref target="ref-3" format="default" sectionFormat="of" derivedContent="3"/>.</t>
+      <t indent="0" pn="section-unnumbered-5-4">In current T/TCP, RTT values are updated only after a CLOSE, which does not benefit concurrent sessions. As mentioned in the temporal case, averaging values between concurrent connections requires incorporating new RTT measurements. The amount of work involved in updating the aggregate average should be minimized, but the resulting value should be equivalent to having all values measured within a single connection. The function "rtt_update" in the ensemble sharing table indicates this operation, which occurs whenever the RTT would have been updated in the individual TCP connection. As a result, the cache contains the shared RTT variables, which no longer need to reside in the TCB <xref target="ref-8" format="default" sectionFormat="of" derivedContent="8"/>.</t>
+      <t indent="0" pn="section-unnumbered-5-5">Congestion window size aggregation is more complicated in the concurrent case. When there is an ensemble of connections, we need to decide how that ensemble would have shared the congestion window, in order to derive initial values for new TCBs. Because concurrent connections between two hosts share network paths (usually), they also share whatever capacity exists along that path. With regard to congestion, the set of connections might behave as if it were multiplexed prior to TCP, as if all data were part of a single connection. As a result, the current window sizes would maintain a constant sum, presuming sufficient offered load. This would go beyond caching to truly sharing state, as in the RTT case.</t>
+      <t indent="0" pn="section-unnumbered-5-6">We pause to note that any assumption of this sharing can be incorrect, including this one. In current implementations, new congestion windows are set at an initial value of one segment, so that the sum of the current windows is increased for any new connection. This can have detrimental consequences where several connections share a highly congested link, such as in trans-Atlantic Web access.</t>
+      <t indent="0" pn="section-unnumbered-5-7">There are several ways to initialize the congestion window in a new TCB among an ensemble of current connections to a host, as shown below. Current TCP implementations initialize it to one segment <xref target="ref-9" format="default" sectionFormat="of" derivedContent="9"/>, and T/TCP hinted that it should be initialized to the old window size <xref target="ref-3" format="default" sectionFormat="of" derivedContent="3"/>. In the former, the assumption is that new connections should behave as conservatively as possible. In the latter, no accommodation is made to concurrent aggregate behavior.</t>
+      <t indent="0" pn="section-unnumbered-5-8">In either case, the sum of window sizes can increase, rather than remain constant. Another solution is to give each pending connection its "fair share" of the available congestion window, and let the connections balance from there. The assumption we make here is that new connections are implicit requests for an equal share of available link bandwidth which should be granted at the expense of current connections. This may or may not be the appropriate function; we propose that it be examined further.</t>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-5-9"><![CDATA[
+                ENSEMBLE SHARING - TCB Initialization
+                Some Options for Sharing Window-size
+
+    Cached TCB                           New TCB
+    -----------------------------------------------------------------
+    old-snd_cwnd         (current)       one segment
+
+                         (T/TCP hint)    old-snd_cwnd
+
+                         (proposed)      old-snd_cwnd/(N+1)
+                                         subtract old-snd_cwnd/(N+1)/N
+                                         from each concurrent
+]]></artwork>
+      <artwork name="" type="" align="left" alt="" pn="section-unnumbered-5-10"><![CDATA[
+                 ENSEMBLE SHARING - Cache Updates
+
+    Cached TCB   Current TCB     when?   New Cached TCB
+    ----------------------------------------------------------------
+    old-snd_cwnd curr-snd_cwnd   update  (adjust sum as appropriate)
+]]></artwork>
+    </section>
+    <section anchor="compatibility-issues" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-6">
+      <name slugifiedName="name-compatibility-issues">Compatibility Issues</name>
+      <t indent="0" pn="section-unnumbered-6-1">Current TCP implementations do not use TCB caching, with the exception of T/TCP variants <xref target="ref-4" format="default" sectionFormat="of" derivedContent="4"/><xref target="ref-7" format="default" sectionFormat="of" derivedContent="7"/>. New connections use the default initial values of all non-instantiated TCB variables. As a result, each connection calculates its own RTT measurements, MSS value, and congestion information. Eventually these values are updated for each connection.</t>
+      <t indent="0" pn="section-unnumbered-6-2">For the congestion and current window information, the initial values may not be consistent with the long-term aggregate behavior of a set of concurrent connections. If a single connection has a window of 4 segments, new connections assume initial windows of 1 segment (the minimum), although the current connection's window doesn't decrease to accommodate this additional load. As a result, connections can mutually interfere. One example of this has been seen on trans-Atlantic links, where concurrent connections supporting Web traffic can collide because their initial windows are too large, even when set at one segment.</t>
+      <t indent="0" pn="section-unnumbered-6-3">Because this proposal attempts to anticipate the aggregate steady-state values of TCB state among a group or over time, it should avoid the transient effects of new connections. In addition, because it considers the ensemble and temporal properties of those aggregates, it should also prevent the transients of short-lived or multiple concurrent connections from adversely affecting the overall network performance. We are performing analysis and experiments to validate these assumptions.</t>
+    </section>
+    <section anchor="performance-considerations" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-7">
+      <name slugifiedName="name-performance-considerations">Performance Considerations</name>
+      <t indent="0" pn="section-unnumbered-7-1">Here we attempt to optimize transient behavior of TCP without modifying its long-term properties. The predominant expense is in maintaining the cached values, or in using per-host state rather than per-connection state. In cases where performance is affected, however, we note that the per-host information can be kept in per-connection copies (as done now), because with higher performance should come less interference between concurrent connections.</t>
+      <t indent="0" pn="section-unnumbered-7-2">Sharing TCB state can occur only at connection establishment and close (to update the cache), to minimize overhead, optimize transient behavior, and minimize the effect on the steady-state. It is possible that sharing state during a connection, as in the RTT or window-size variables, may be of benefit, provided its implementation cost is not high.</t>
+    </section>
+    <section anchor="implications" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-8">
+      <name slugifiedName="name-implications">Implications</name>
+      <t indent="0" pn="section-unnumbered-8-1">There are several implications to incorporating TCB interdependence in TCP implementations. First, it may prevent the need for application-layer multiplexing for performance enhancement <xref target="ref-6" format="default" sectionFormat="of" derivedContent="6"/>. Protocols like persistent-HTTP avoid connection reestablishment costs by serializing or multiplexing a set of per-host connections across a single TCP connection. This avoids TCP's per-connection OPEN handshake, and also avoids recomputing MSS, RTT, and congestion windows. By avoiding the so-called, "slow-start restart," performance can be optimized. Our proposal provides the MSS, RTT, and OPEN handshake avoidance of T/TCP, and the "slow-start restart avoidance" of multiplexing, without requiring a multiplexing mechanism at the application layer. This multiplexing will be complicated when quality-of-service mechanisms (e.g., "integrated services scheduling") are provided later.</t>
+      <t indent="0" pn="section-unnumbered-8-2">Second, we are attempting to push some of the TCP implementation from the traditional transport layer (in the ISO model <xref target="ref-10" format="default" sectionFormat="of" derivedContent="10"/>), to the network layer. This acknowledges that some state currently maintained as per-connection is in fact per-path, which we simplify as per-host-pair. Transport protocols typically manage per-application-pair associations (per stream), and network protocols manage per-path associations (routing). Round-trip time, MSS, and congestion information is more appropriately handled in a network-layer fashion, aggregated among concurrent connections, and shared across connection instances.</t>
+      <t indent="0" pn="section-unnumbered-8-3">An earlier version of RTT sharing suggested implementing RTT state at the IP layer, rather than at the TCP layer <xref target="ref-8" format="default" sectionFormat="of" derivedContent="8"/>. Our observations are for sharing state among TCP connections, which avoids some of the difficulties in an IP-layer solution. One such problem is determining the associated prior outgoing packet for an incoming packet, to infer RTT from the exchange. Because RTTs are still determined inside the TCP layer, this is simpler than at the IP layer. This is a case where information should be computed at the transport layer, but shared at the network layer.</t>
+      <t indent="0" pn="section-unnumbered-8-4">We also note that per-host-pair associations are not the limit of these techniques. It is possible that TCBs could be similarly shared between hosts on a LAN, because the predominant path can be LAN-LAN, rather than host-host.</t>
+      <t indent="0" pn="section-unnumbered-8-5">There may be other information that can be shared between concurrent connections. For example, knowing that another connection has just tried to expand its window size and failed, a connection may not attempt to do the same for some period. The idea is that existing TCP implementations infer the behavior of all competing connections, including those within the same host or LAN. One possible optimization is to make that implicit feedback explicit, via extended information in the per-host TCP area.</t>
+    </section>
+    <section anchor="security-considerations" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-9">
+      <name slugifiedName="name-security-considerations">Security Considerations</name>
+      <t indent="0" pn="section-unnumbered-9-1">These suggested implementation enhancements do not have additional ramifications for direct attacks. These enhancements may be susceptible to denial-of-service attacks if not otherwise secured. For example, an application can open a connection and set its window size to 0, denying service to any other subsequent connection between those hosts.</t>
+      <t indent="0" pn="section-unnumbered-9-2">TCB sharing may be susceptible to denial-of-service attacks, wherever the TCB is shared, between connections in a single host, or between hosts if TCB sharing is implemented on the LAN (see Implications section). Some shared TCB parameters are used only to create new TCBs, others are shared among the TCBs of ongoing connections. New connections can join the ongoing set, e.g., to optimize send window size among a set of connections to the same host.</t>
+      <t indent="0" pn="section-unnumbered-9-3">Attacks on parameters used only for initialization affect only the transient performance of a TCP connection. For short connections, the performance ramification can approach that of a denial-of-service attack. E.g., if an application changes its TCB to have a false and small window size, subsequent connections would experience performance degradation until their window grew appropriately.</t>
+      <t indent="0" pn="section-unnumbered-9-4">The solution is to limit the effect of compromised TCB values. TCBs are compromised when they are modified directly by an application or transmitted between hosts via unauthenticated means (e.g., by using a dirty flag). TCBs that are not compromised by application modification do not have any unique security ramifications. Note that the proposed parameters for TCB sharing are not currently modifiable by an application.</t>
+      <t indent="0" pn="section-unnumbered-9-5">All shared TCBs MUST be validated against default minimum parameters before used for new connections. This validation would not impact performance, because it occurs only at TCB initialization. This limits the effect of attacks on new connections, to reducing the benefit of TCB sharing, resulting in the current default TCP performance. For ongoing connections, the effect of incoming packets on shared information should be both limited and validated against constraints before use. This is a beneficial precaution for existing TCP implementations as well.</t>
+      <t indent="0" pn="section-unnumbered-9-6">TCBs modified by an application SHOULD not be shared, unless the new connection sharing the compromised information has been given explicit permission to use such information by the connection API. No mechanism for that indication currently exists, but it could be supported by an augmented API. This sharing restriction SHOULD be implemented in both the host and the LAN. Sharing on a LAN SHOULD utilize authentication to prevent undetected tampering of shared TCB parameters. These restrictions limit the security impact of modified TCBs both for connection initialization and for ongoing connections.</t>
+      <t indent="0" pn="section-unnumbered-9-7">Finally, shared values MUST be limited to performance factors only. Other information, such as TCP sequence numbers, when shared, are already known to compromise security.</t>
+    </section>
+    <section anchor="acknowledgements" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-10">
+      <name slugifiedName="name-acknowledgements">Acknowledgements</name>
+      <t indent="0" pn="section-unnumbered-10-1">The author would like to thank the members of the High-Performance Computing and Communications Division at ISI, notably Bill Manning, Bob Braden, Jon Postel, Ted Faber, and Cliff Neuman for their assistance in the development of this memo.</t>
+    </section>
+  </middle>
+  <back>
+    <references anchor="references" pn="section-unnumbered-11">
+      <name slugifiedName="name-references">References</name>
+      <reference anchor="ref-1" quoteTitle="true" derivedAnchor="1">
+        <front>
+          <title>The World-Wide Web</title>
+          <author initials="" surname="Berners-Lee, T., et al."/>
+          <date year="1994" month="August"/>
+        </front>
+        <refcontent>Communications of the ACM, V37, pp. 76-82</refcontent>
+      </reference>
+      <reference anchor="ref-2" quoteTitle="true" derivedAnchor="2">
+        <front>
+          <title>Transaction TCP -- Concepts</title>
+          <author fullname="R. Braden" initials="R." surname="Braden"/>
+          <date year="1992" month="September"/>
+        </front>
+        <seriesInfo name="RFC" value="1379"/>
+        <refcontent>USC/Information Sciences Institute</refcontent>
+      </reference>
+      <reference anchor="ref-3" quoteTitle="true" derivedAnchor="3">
+        <front>
+          <title>T/TCP -- TCP Extensions for Transactions Functional Specification</title>
+          <author fullname="R. Braden" initials="R." surname="Braden"/>
+          <date year="1994" month="July"/>
+        </front>
+        <seriesInfo name="RFC" value="1644"/>
+        <refcontent>USC/Information Sciences Institute</refcontent>
+      </reference>
+      <reference anchor="ref-4" quoteTitle="true" derivedAnchor="4">
+        <front>
+          <title>T/TCP -- Transaction TCP: Source Changes for Sun OS 4.1.3</title>
+          <author fullname="B. Braden" initials="B." surname="Braden"/>
+          <date year="1994" month="September" day="14"/>
+        </front>
+        <refcontent>Release 1.0, USC/ISI</refcontent>
+      </reference>
+      <reference anchor="ref-5" quoteTitle="true" derivedAnchor="5">
+        <front>
+          <title>Internetworking with TCP/IP, V2</title>
+          <author fullname="D. Comer" initials="D." surname="Comer"/>
+          <author fullname="D. Stevens" initials="D." surname="Stevens"/>
+          <date year="1991"/>
+        </front>
+        <refcontent>Prentice-Hall, NJ</refcontent>
+      </reference>
+      <reference anchor="ref-6" quoteTitle="true" derivedAnchor="6">
+        <front>
+          <title>Hypertext Transfer Protocol -- HTTP/1.1</title>
+          <author initials="" surname="Fielding, R., et al."/>
+        </front>
+        <refcontent>Work in Progress</refcontent>
+      </reference>
+      <reference anchor="ref-7" target="http://www.freebsd.org/" quoteTitle="true" derivedAnchor="7">
+        <front>
+          <title>FreeBSD source code, Release 2.10</title>
+          <author/>
+        </front>
+      </reference>
+      <reference anchor="ref-8" quoteTitle="true" derivedAnchor="8">
+        <front>
+          <title>(mail to public list "tcp-ip", no archive found)</title>
+          <author fullname="V. Jacobson" initials="V." surname="Jacobson"/>
+          <date year="1986"/>
+        </front>
+      </reference>
+      <reference anchor="ref-9" quoteTitle="true" derivedAnchor="9">
+        <front>
+          <title>Transmission Control Protocol</title>
+          <author initials="" surname="Postel, Jon"/>
+          <date year="1981" month="September"/>
+        </front>
+        <seriesInfo name="RFC" value="793"/>
+        <seriesInfo name="STD" value="7"/>
+        <refcontent>Network Working Group, ISI</refcontent>
+      </reference>
+      <reference anchor="ref-10" quoteTitle="true" derivedAnchor="10">
+        <front>
+          <title>Computer Networks</title>
+          <author fullname="A. Tannenbaum" initials="A." surname="Tannenbaum"/>
+          <date year="1988"/>
+        </front>
+        <refcontent>Prentice-Hall, NJ</refcontent>
+      </reference>
+    </references>
+    <section anchor="authors-address" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-12">
+      <name slugifiedName="name-authors-address">Author's Address</name>
+      <author fullname="Joe Touch" initials="J." surname="Touch">
+        <organization showOnFrontPage="true">University of Southern California/Information Sciences Institute</organization>
+        <address>
+          <postal>
+            <street>4676 Admiralty Way</street>
+            <city>Marina del Rey</city>
+            <region>CA</region>
+            <code>90292-6695</code>
+            <country>USA</country>
+          </postal>
+          <phone>+1 310-822-1511 x151</phone>
+          <facsimile>+1 310-823-6714</facsimile>
+          <email>touch@isi.edu</email>
+          <uri>http://www.isi.edu/~touch</uri>
+        </address>
+      </author>
+    </section>
+  </back>
+</rfc>

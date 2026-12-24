@@ -1,0 +1,189 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" number="2121" symRefs="true" tocDepth="3" tocInclude="false" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc2121" rel="alternate"/>
+  <front>
+    <title>MARSクラスターのサイズに影響する問題</title>
+    <seriesInfo name="RFC" value="2121" stream="IETF"/>
+    <author fullname="G. Armitage" initials="G." surname="Armitage">
+      <organization showOnFrontPage="true">Bellcore</organization>
+      <address/>
+    </author>
+    <date year="1997" month="March"/>
+    <abstract pn="section-abstract">
+      <t indent="0" pn="section-abstract-1">ATM上のIPマルチキャストでは現在、IPマルチキャストパケットの転送のためのATMポイントツーマルチポイントSVCの使用を管理するために、MARSモデル<xref target="ref-1" format="default" sectionFormat="of" derivedContent="1"/>を使用します。任意のMARSサービスのスコープはMARSクラスターであり、これは通常、IPv4の論理IPサブネット（LIS）と同じです。現在のIP/ATMネットワークは通常、ユニキャストのルーティングと転送の問題によって個々のLISのサイズが決まるように設計されています。しかし、IPマルチキャストがサービスとして展開されると、LISのサイズは、MARSクラスターがなり得る大きさまでにしかなりません。この文書では、スイッチとNICにおけるVCの制限、クラスターメンバーの地理的な分布、マルチキャストグループをサポートするためのVCメッシュモードまたはMCSモードの使用の影響を含め、MARSクラスターのサイズを制約する問題を定性的に考察します。</t>
+    </abstract>
+    <boilerplate>
+      <section anchor="status-of-memo" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.1">
+        <name slugifiedName="name-status-of-this-memo">このメモのステータス</name>
+        <t indent="0" pn="section-boilerplate.1-1">このメモは、インターネットコミュニティーに情報を提供するものです。いかなる種類のインターネット標準も規定するものではありません。このメモの配布は無制限です。</t>
+      </section>
+    </boilerplate>
+  </front>
+  <middle>
+    <section anchor="introduction" numbered="true" removeInRFC="false" toc="include" pn="section-1">
+      <name slugifiedName="name-introduction">はじめに</name>
+      <t indent="0" pn="section-1-1">MARSクラスターは、IPマルチキャストパケットの転送を行うために、ATMレベルの直接のポイントツーマルチポイントSVCに参加する意思のあるIP/ATMインターフェイスの集合です<xref target="ref-1" format="default" sectionFormat="of" derivedContent="1"/>。各IP/ATMインターフェイス（MARSクライアント）は、自身が開いている各ポイントツーマルチポイントSVCの各リーフノード（受信者）のATMアドレスに関する状態情報を保持しなければなりません。さらに、クラスター内のクライアントが所定のIPマルチキャストグループのポイントツーマルチポイントSVCを更新する必要が生じるたびに、各MARSクライアントは、MARSからMARS_JOINメッセージとMARS_LEAVEメッセージを受信します。</t>
+      <t indent="0" pn="section-1-2">クラスターの「サイズ」の定義は、2つのことを意味し得ます。所定のMARSを使用するMARSクライアントの数と、MARSクライアントの地理的な分布です。クラスター内のMARSクライアントの数は、任意のクライアントが、発信するポイントツーマルチポイントSVCを管理する間に保存する必要があり得る状態情報の量に影響します。また、MARSがClusterControlVC上で伝播するJOIN/LEAVEトラフィックの平均レートと、MARS_JOINまたはMARS_LEAVEがClusterControlVCに現れるたびに変更が必要になる可能性のあるポイントツーマルチポイントVCの数にも影響します。</t>
+      <t indent="0" pn="section-1-3">クライアントの地理的な分布は、クライアントがMARS_JOINを発行してから、指定されたマルチキャストグループに送信しているほかのMARSクライアントのポイントツーマルチポイントVCに最終的に追加されるまでの遅延に影響します。（この遅延は、MARS_JOINを伝播する時間と、その後のADD_PARTYメッセージに対する下層のATMクラウドの反応の遅延の両方からなります。）</t>
+      <t indent="0" pn="section-1-4">IP/ATMネットワークを設計する際には、自分のクラスターに適用される最悪の場合のスケーリングの限界を理解することが重要です。この文書では、クラスターのサイズに最も劇的な制約を課す設計上の選択を、主に定性的に考察します。最悪の場合のシナリオに重点を置いているため、分析の大部分では、マルチキャストグループがVCメッシュに基づき、すべてのクラスターメンバーを送信元および受信者として持つことを前提とします。最悪の場合の境界条件を使用して設計し、その後でマルチキャストサーバー（MCS）などの最適化を適用すると、クラスターに安全の余裕が生まれます。この文書がきっかけとなって、クラスターのサイズの限界に関するより詳細な定量的分析が行われることが望まれます。</t>
+      <t indent="0" pn="section-1-5"><xref target="section-2" format="default" sectionFormat="of" derivedContent="Section 2"/>では、MARSモデルのVC状態の要件について述べ、セクション3と4では、クラスターのグループ変更の処理負荷と遅延の特性を、クラスターのサイズの関数として明らかにします。<xref target="section-5" format="default" sectionFormat="of" derivedContent="Section 5"/>では、マルチキャストルーター（従来型のアーキテクチャーと、ルーターとスイッチを組み合わせたアーキテクチャーの両方）が、マルチキャスト対応のIP/ATMネットワークの規模をどのように拡大するかを考察します。最後に、<xref target="section-6" format="default" sectionFormat="of" derivedContent="Section 6"/>では、マルチキャストサーバー（MCS）の使用が、最悪の場合のクラスターのサイズの限界にどのように影響し得るかを議論します。</t>
+    </section>
+    <section anchor="vc-state-limitations" numbered="true" removeInRFC="false" toc="include" pn="section-2">
+      <name slugifiedName="name-vc-state-limitations">VC状態の制限</name>
+      <t indent="0" pn="section-2-1">ATM NICとスイッチの2つの特性が、クラスターに含めることのできるメンバーの数を制限します。それらは次のとおりです。</t>
+      <t indent="3" pn="section-2-2">1つのポートを起点とすることができる、または1つのポートで終端できるVCの最大数（VCmax）。</t>
+      <t indent="3" pn="section-2-3">1つのルートノードがサポートできるリーフノードの最大数（LEAFmax）。</t>
+      <t indent="0" pn="section-2-4">MARSノードのVCmaxとLEAFmaxの値は、クラスターメンバーと同様であると仮定します。VCmaxは、次の理由でクラスターのサイズに影響します。</t>
+      <t indent="3" pn="section-2-5">MARSは、各クラスターメンバーからのポイントツーポイントの制御VCを終端し、ClusterControlVCとServerControlVCのためのVCの起点となります。</t>
+      <t indent="3" pn="section-2-6">マルチキャストグループがVCメッシュに基づく場合、グループメンバーは、グループごとに、そのグループへのすべての送信者からのVCを終端します。</t>
+      <t indent="3" pn="section-2-7">マルチキャストグループがMCSに基づく場合、MCSは、そのグループへのすべての送信者からのVCを終端します。</t>
+      <t indent="0" pn="section-2-8">LEAFmaxは、次の理由でクラスターのサイズに影響します。</t>
+      <t indent="3" pn="section-2-9">MARSからのClusterControlVC。これは、クラスターメンバー（MARSクライアント）ごとに1つのリーフノードを持ちます。</t>
+      <t indent="3" pn="section-2-10">送信先のIPマルチキャストグループごとの、各MARSクライアントから出るパケット転送用のSVC。グループがVCメッシュに基づく場合、これはグループメンバーごとに1つのリーフノードを持ちます。</t>
+      <t indent="3" pn="section-2-11">送信先のIPマルチキャストグループごとの、各MCSから出るパケット転送用のSVC。グループがMCSに基づく場合、これはグループメンバーごとに1つのリーフノードを持ちます。</t>
+      <t indent="0" pn="section-2-12">N個のクラスターメンバーがあり、M個のマルチキャストグループがアクティブである場合（VCメッシュモードを使用し、メンバーが密に存在し、すべての受信者が送信者である場合）、次のことが観察できます。</t>
+      <t indent="3" pn="section-2-13">ClusterControlVCはN個のリーフノードを持つため、次のようになります。</t>
+      <t indent="9" pn="section-2-14">N &lt;= LEAFmax.</t>
+      <t indent="3" pn="section-2-15">MARSは、各クラスターメンバーからのポイントツーポイントVCを終端し、ClusterControlVCとServerControlVCの起点となるため、次のようになります。</t>
+      <t indent="9" pn="section-2-16">(N+2) &lt;= VCmax.</t>
+      <t indent="3" pn="section-2-17">各クラスターメンバーは、グループごとに1つのVCの送信元となり、グループごとに(N-1)個のVCを終端し、MARSへのポイントツーポイントVCの起点となり、ClusterControlVCのリーフとして1つのVCを終端するため、次のようになります。</t>
+      <t indent="9" pn="section-2-18">(M*N) + 2 &lt;= VCmax.</t>
+      <t indent="3" pn="section-2-19">グループごとに各クラスターメンバーが送信元となるVCは、ほかのすべてのクラスターメンバーに向かうため、次のようになります。</t>
+      <t indent="9" pn="section-2-20">(N-1) &lt;= LEAFmax.</t>
+      <t indent="0" pn="section-2-21">上記のすべての条件が同時に成り立たなければならないため、最も制約の厳しい要件は、次のいずれかであることがわかります。</t>
+      <t indent="3" pn="section-2-22">(M*N) + 2 &lt;= VCmax.</t>
+      <t indent="0" pn="section-2-23">または</t>
+      <t indent="3" pn="section-2-24">N &lt;= LEAFmax.</t>
+      <t indent="0" pn="section-2-25">VCmaxに関する制限は、MARSでのポイントツーポイントの制御VCの終端ではなく、データの転送にVCメッシュを使用するグループメンバーのVC消費によって、根本的に左右されます。（実際には、クラスター内のマルチキャストグループのメンバーシップの分布に大きく依存することになります。）</t>
+      <t indent="0" pn="section-2-26">LEAFmaxの制限は、ClusterControlVCに由来し、クラスター内のアクティブなマルチキャストグループのグループメンバーの密度（または送信者と受信者の比率）とは無関係です。</t>
+      <t indent="0" pn="section-2-27">UNI 3.0/3.1の下では、LEAFmaxに対する最も明白な制限は2^15です（リーフノードIDは15ビット幅です）。しかし、ほとんどのATM NICのシグナリングドライバーソフトウェアは、これよりはるかに低い制限を課す可能性があります。その制限は、ポイントツーマルチポイントSVCについて、リーフノードごとの状態情報をどれだけ保存する必要があるか（およびどれだけ保存できるか）によって決まります。</t>
+      <t indent="0" pn="section-2-28">VCmaxは、ATM NICのハードウェア（利用可能な分割または再組み立てのインスタンス）、またはNICが接続されているスイッチポートのVC容量によって制約されます。VCmaxは、この2つのうち小さいほうになります。</t>
+      <t indent="0" pn="section-2-29">MARSクライアントは、独自の状態保存の制限を課す可能性があります。その場合、所定のホストにおけるMARSクライアントとATM NICのドライバーを合わせたメモリー消費によって、LEAFmaxとVCmaxの両方が、ATM NIC単独でサポートできたかもしれない値よりも低い値に制限されます。</t>
+      <t indent="0" pn="section-2-30">並列に動作する複数のポイントツーマルチポイントSVCにリーフノードを分散させることで、LEAFmaxの制限を回避できるかもしれません。しかし、このようなアプローチにはさらなる研究が必要であり、1つのノードが多すぎるVCを終端することに伴うVCmaxの制限は解決しません。</t>
+      <t indent="0" pn="section-2-31">関連して、クラスター内のMARSクライアントの数が、MARS自体のメモリーの制約によって制限される可能性があることも観察できます。MARSは、自身のすべてのMARSクライアントが参加しているすべてのグループについて、状態を保持することが要求されます。所定のメモリーの制限に対して、クライアントごとの参加グループ数の平均が増加すると、MARSクライアントの最大数は減少せざるを得ません。グループのメンバーシップの程度によっては、この制限はLEAFmaxよりも厳しくなる可能性があります。</t>
+    </section>
+    <section anchor="signaling-load" numbered="true" removeInRFC="false" toc="include" pn="section-3">
+      <name slugifiedName="name-signaling-load">シグナリングの負荷</name>
+      <t indent="0" pn="section-3-1">任意のクラスターには、「背景的な」レベルのMARS_JOIN/LEAVE活動があります。この活動の動的な特性は、クラスター内で動作しているマルチキャストアプリケーションの種類に依存します。マルチキャストアプリケーションの相対的な分布が一定であれば、所定のクラスター内のMARSクライアントの数が増加するにつれて、MARS_JOIN/LEAVE活動の背景的なレベルも増加すると仮定できます。これにより、MARSがMARS_JOIN/LEAVEメッセージを処理して伝播する平均頻度が増加します。</t>
+      <t indent="0" pn="section-3-2">MARS_JOIN/LEAVEトラフィックの存在は、結果として、ATMレベルの（UNIと{P}NNIの境界をまたぐ）シグナリング活動にも影響を及ぼします。VCメッシュでサポートされるグループでは、ClusterControlVC上で伝播されるMARS_JOINまたはMARS_LEAVEのそれぞれによって、所定のグループに送信しているすべてのMARSクライアントのUNIを越えてADD_PARTYメッセージまたはDROP_PARTYメッセージが送信されることになります。クラスターのメンバーシップが増加するにつれて、MARS_JOIN/LEAVEに応答してATMシグナリング活動をトリガーするMARSクライアントの平均数も増加します。</t>
+      <t indent="0" pn="section-3-3">クラスターのサイズは、この背景的なレベルのMARSシグナリングとUNI/NNIシグナリングをある程度封じ込められるように選択する必要があります。</t>
+      <t indent="0" pn="section-3-4">UNIシグナリングの一時的な変動を平滑化するために、MARSクライアントの振る舞いをいくらか改良することも検討できるでしょう。現在、MARSクライアントは、無効化されたグループのSVCにクライアントが次にパケットを送信するときにのみ、グループメンバーシップの再検証を開始することが要求されています。クライアントは、同様のアルゴリズムを適用して、いつADD_PARTYを発行すべきかを決定できるでしょう。たとえば、MARS_JOINを確認した後、実際に送信するパケットができるまで待ち、パケットを送信してから、ADD_PARTYを開始します。その結果、活発に送信しているクライアントは、断続的に送信しているクライアントよりも早くSVCを更新することになります。</t>
+    </section>
+    <section anchor="group-change-latencies" numbered="true" removeInRFC="false" toc="include" pn="section-4">
+      <name slugifiedName="name-group-change-latencies">グループ変更の遅延</name>
+      <t indent="0" pn="section-4-1">グループ変更の遅延は、MARSからMARS_JOINまたはMARS_LEAVEを受信した後、グループへのすべての送信者が転送用のSVCを正しく更新し終えるまでにかかる時間として定義できます。これは、クラスターメンバーの数と、クラスターメンバーの地理的な分布の両方に影響されます。（MCSに基づくグループでは、転送用のSVCを更新する必要があるのはMCSだけなので、新しいメンバーが参加または離脱するときの影響が最も小さくなります。）状況によっては、特にモデリングやシミュレーションの環境では、クラスター内のグループ変更の遅延は、制御すべき重要な特性になる可能性があります。</t>
+      <t indent="0" pn="section-4-2">前のセクションで述べたように、VCメッシュに基づくグループのメンバーシップの変更によって生じるADD_PARTY/DROP_PARTYシグナリングの負荷は、クラスターメンバーの数が増加するにつれて増加します（各クラスターメンバーがグループへの送信者であるという最悪の場合のシナリオを仮定しています）。UNIの負荷が増加すると、要求されたイベントに対するATMネットワーク自体の処理が遅くなり始める可能性があります。</t>
+      <t indent="0" pn="section-4-3">クラスターメンバーの広い地理的な分布は、MARS_JOIN/LEAVEメッセージとATM UNI/NNIメッセージの伝播も遅延させます。さまざまなメンバーが離れているほど、それらがClusterControlVC上でMARS_JOIN/LEAVEトラフィックを受信するまでの時間が長くなり、ATMネットワークがADD_PARTYリクエストとDROP_PARTYリクエストに反応するまでの時間も長くなります。長距離のパスに多くのATMスイッチが存在する場合、スイッチごとの処理による伝播遅延が、光の速度による遅延に大幅に加わります。</t>
+      <t indent="0" pn="section-4-4">（残念ながら、<xref target="section-3" format="default" sectionFormat="of" derivedContent="Section 3"/>で説明した、ATMシグナリングの一時的な負荷を平滑化するメカニズムは、一部の送信者に転送用のSVCの更新を意図的に遅らせることを目的としているため、結果としてグループ変更の遅延を増加させます。これは、システム設計者が状況に応じたトレードオフを行う必要のある領域です。）</t>
+      <t indent="0" pn="section-4-5">MARS自体の内部処理がグループ変更の遅延にどのような影響を与えるか、またそれがクラスターのサイズによってどのように影響され得るかは明らかではありません。MARSの処理遅延の一部は、ある瞬間に変更されているグループのグループメンバーの数と同じくらい、特定のデータベースの実装と検索アルゴリズムに依存します。所定のグループのグループメンバーの最大数はクラスターメンバーの数に等しいため、最悪の場合のMARSの処理遅延とクラスターのサイズの間には、（たとえ小さくても）間接的な関係があります。</t>
+    </section>
+    <section anchor="large-ip-atm-networks-using-mrouters" numbered="true" removeInRFC="false" toc="include" pn="section-5">
+      <name slugifiedName="name-large-ip-atm-networks-using-mrouters">Mrouterを使用する大規模なIP/ATMネットワーク</name>
+      <t indent="0" pn="section-5-1">大規模でマルチキャスト対応のIP over ATMネットワークの構築は、クラスターのサイズとMrouterの数の間のトレードオフです。所定のホスト数に対して、個々のクラスターが小さくなるにつれて、クラスターの数は増加します。Mrouterはクラスター間のトポロジー上の交点であるため、個々のクラスターのサイズが小さくなるにつれて、Mrouterの数は増加します。（1つの物理的なMrouterが同時に3つ以上のクラスターを相互接続する可能性があるため、実際のMrouterの数は、実装することを選択した論理IPトポロジーに大きく依存します。）クラスターとMrouterの最適な組み合わせがどのようなものになるかは、ローカルな展開の問題です。</t>
+      <t indent="0" pn="section-5-2">現在、Mrouterは大きく2つの種類に分けられます。</t>
+      <t indent="3" pn="section-5-3">ターゲットのクラスターへの固有のVCの起点となり、IPパケットレベルでデータを転送/インターリーブするもの（従来型Mrouter）。</t>
+      <t indent="3" pn="section-5-4">ターゲットのクラスターへの固有のVCの起点となるものの、異なるクラスターからのVC間に、セルレベルの内部の「カットスルー」パスを作成するもの（たとえば、セルスイッチルーター）。</t>
+      <t indent="0" pn="section-5-5">これらのMrouterがVCとIPトラフィックフローとの関連付けをどのように確立し管理するかは、この文書の範囲外です。しかし、VCの消費とATMシグナリングの負荷に対するそれらの影響を簡単に見ておくことには価値があります。</t>
+      <section anchor="impact-of-the-conventional-mrouter" numbered="true" removeInRFC="false" toc="include" pn="section-5.1">
+        <name slugifiedName="name-impact-of-the-conventional-mrouter">従来型Mrouterの影響</name>
+        <t indent="0" pn="section-5.1-1">従来型Mrouterは、シグナリングの負荷とデータプレーンの負荷の両方の集約点として機能します。あるクラスターにおけるホスト固有のグループメンバーシップの変更を、ほかのクラスター内の送信者から隠し、あるクラスター内のグループメンバー（受信者）が、ほかのクラスターの送信者からのSVCのリーフノードにならなければならない事態を防ぎます。</t>
+        <t indent="0" pn="section-5.1-2">クラスターへの入口点として機能する場合、従来型Mrouterは、IPパケットのために単一の転送用SVCを確立します。この単一のSVCは、ほかのクラスターからのデータを、IPパケットレベルでインターリーブして運びます。ターゲットのクラスター内のグループメンバーシップの変更に応答して変更する必要があるのは、この単一のSVCだけです。その結果、ほかのクラスター内の送信元は、ターゲットのクラスター内のMARS_JOIN/LEAVEトラフィックを認識したり、それに反応したりする必要がありません。（結果として生じる、<xref target="section-3" format="default" sectionFormat="of" derivedContent="Section 3"/>で明らかにしたUNIシグナリングの負荷も、ターゲットのクラスター内に局所化されます。）</t>
+        <t indent="0" pn="section-5.1-3">ターゲットのクラスター内のMARSクライアントも、このデータパスの集約の恩恵を受けます。ほかのクラスターの実際の送信者を起点とする複数のSVCではなく、Mrouterからの（グループごとに）1つのSVCだけを終端するからです。</t>
+        <t indent="0" pn="section-5.1-4">従来型Mrouterは、セクション2、3、4で説明した制限要因を抑えるのに役立ちます。仮想的な10000ノードのクラスターは、VCの消費を減らすために、2つの5000ノードのクラスターや、4つの2500ノードのクラスターなどに分割できるでしょう。あるいは、全体の10000のうち200のノードがグループに頻繁に参加および離脱することがわかっており、ほかの9800はかなり安定しているかもしれません。その場合は、それぞれ200、2500、2500、2500、2300のホストからなるクラスターを展開します。</t>
+      </section>
+      <section anchor="impact-of-the-cell-switch-router-csr" numbered="true" removeInRFC="false" toc="include" pn="section-5.2">
+        <name slugifiedName="name-impact-of-the-cell-switch-router-csr">セルスイッチルーター（CSR）の影響</name>
+        <t indent="0" pn="section-5.2-1">Mrouterの別の種類であるセルスイッチルーター（CSR）は、IPレベルのフロー情報を利用して、装置を通過するデータのスイッチングをIPレベルより下で動的に管理しようとします。CSRは、IPトラフィックのフローを識別し、それを受信SVCおよび送信SVCと関連付けると、パケットレベルの装置ではなく、ATMセルレベルの装置として機能し始めます。</t>
+        <t indent="0" pn="section-5.2-2">このモードで動作しているときでも、CSRは、従来型Mrouterと同じ方法で、接続されたクラスターを互いのMARS_JOIN/LEAVE活動から分離します。これは、CSRが、通常のMARSクライアントと同じように転送用のSVCを管理するためです。つまり、自身のATMポートをルートとするポイントツーマルチポイントツリーを更新することによって、ターゲットのクラスター内のMARS_JOIN/LEAVEメッセージに応答します。</t>
+        <t indent="0" pn="section-5.2-3">しかし、AAL5のAAL_SDUは単一のSVC上でセルレベルでインターリーブできないため、CSRは、セルレベルのカットスルーを行うことと、複数の送信者からのIPパケットフローをターゲットのクラスターへの単一のSVCに集約することを、同時には行えません。その結果、CSRは、送信元のクラスター内で自身がリーフとなっているSVCごとに、ターゲットのクラスターへの個別の転送用SVCを構築しなければなりません（個々の送信元からのセルが、ターゲットのクラスター内のグループメンバーの再組み立てエンジンに到達する前にインターリーブされないようにするためです）。</t>
+        <t indent="0" pn="section-5.2-4">興味深いことに、CSRがターゲットのクラスター内に与えるUNIシグナリングの負荷は、従来型Mrouterのものよりも大きくなる可能性があります。送信元のクラスター内にN個の送信者がある場合、CSRは、ターゲットのクラスター内のグループメンバーへのN個の同一のポイントツーマルチポイントSVCを構築していることになります。ターゲットのクラスター内で新しいMARS_JOINが発行された場合、CSRは、ターゲットのクラスターへのN個のSVCを更新するために、N個のADD_PARTYを発行しなければなりません。（同様の状況で、従来型Mrouterであれば、ターゲットのクラスターへの単一のSVCに対して、1つのADD_PARTYを発行するだけだったでしょう。）</t>
+        <t indent="0" pn="section-5.2-5">したがって、AAL_SDUの境界を保ったまま内部のカットスルー転送を提供する能力がなければ、CSRは、クラスター内のMARS_JOIN/LEAVEトラフィックの分離を提供するだけです。従来型Mrouterのデータパスの集約を提供することはできません。</t>
+      </section>
+    </section>
+    <section anchor="the-impact-of-multicast-servers-mcss" numbered="true" removeInRFC="false" toc="include" pn="section-6">
+      <name slugifiedName="name-the-impact-of-multicast-servers-mcss">マルチキャストサーバー（MCS）の影響</name>
+      <t indent="0" pn="section-6-1">この文書は最悪の場合のシナリオに重点を置いているため、分析の大部分では、マルチキャストグループがVCメッシュに基づき、すべてのクラスターメンバーを送信元および受信者として持つことを前提としてきました。マルチキャストグループをサポートするためにMCSを使用することの影響は、そのグループのリソース消費という文脈では劇的なものになり得ますが、クラスターのサイズの限界という全体的な文脈ではそれほどではありません。</t>
+      <t indent="0" pn="section-6-2">MCSのクラスター内でのグループごとの影響は、従来型Mrouterのクラスター間での影響にいくらか類似しています。MCSは、データフローを集約し（送信者の数とは無関係に、各グループメンバーで終端するSVCは1つだけです）、MARS_JOIN/LEAVEトラフィックを分離します（このトラフィックは、ClusterControlVCではなくServerControlVCに移されます）。MCSでサポートされるグループのメンバーシップの変更のたびに変更する必要があるのは、MCSから出る転送用のSVCだけなので、結果として生じるUNIシグナリングのトラフィックと負荷も減少します。</t>
+      <t indent="0" pn="section-6-3">MCSに基づくグループとVCメッシュに基づくグループを混在させて展開すると、リソースの利用率は確実に改善されます。しかし、実際の改善の程度（およびその結果としてクラスターをどれだけ大きくできるか）は、典型的なアプリケーションの動的な特性と、セクション2、3、4のどの特性が主な制限であるかに大きく依存します。</t>
+      <t indent="0" pn="section-6-4">たとえば、VCmaxまたはLEAFmax（<xref target="section-2" format="default" sectionFormat="of" derivedContent="Section 2"/>）が主な制限である場合、各MCS自体も、MARSおよびMARSクライアントと同じNICの制限を受けることに留意しなければなりません。MCSを使用すると、グループごとのMARSクライアントあたりのVCの数は劇的に減少しますが、各MCSは依然として、送信者ごとに1つのSVCを終端する必要があります。これは、最大で各クラスターメンバーから1つのSVCになる可能性があります。（MCSが複数のグループを同時にサポートする場合、これはグループごとにメンバーあたり1つのSVCになる可能性があります。）</t>
+      <t indent="0" pn="section-6-5">すべてのグループがMCSに基づき、各MCSが1つのグループだけをサポートし、VCmaxとLEAFmaxの両方がMARSノードおよびMARSクライアントノードと同様にMCSノードにも適用されるクラスターがあると仮定します。N個のクラスターメンバーとM個のグループがあり、MCSでサポートされる所定のグループについて、すべての受信者が送信者である場合、次のことが観察できます。</t>
+      <t indent="3" pn="section-6-6">各MCSの転送用のSVCはN個のリーフノードを持つため、次のようになります。</t>
+      <t indent="9" pn="section-6-7">N &lt;= LEAFmax.</t>
+      <t indent="3" pn="section-6-8">各MCSは、N個の送信者からのSVCを終端し、1つのSVCの転送パスの起点となり、MARSへのポイントツーポイントの制御SVCの起点となり、ServerControlVCのリーフとして1つのSVCを終端するため、次のようになります。</t>
+      <t indent="9" pn="section-6-9">N + 3 &lt;= VCmax.</t>
+      <t indent="3" pn="section-6-10">MARSのClusterControlVCはN個のリーフノードを持つため、次のようになります。</t>
+      <t indent="9" pn="section-6-11">N &lt;= LEAFmax.</t>
+      <t indent="3" pn="section-6-12">MARSのServerControlVCはM個のリーフノードを持つため、次のようになります。</t>
+      <t indent="9" pn="section-6-13">M &lt;= LEAFmax.</t>
+      <t indent="3" pn="section-6-14">MARSは、各クラスターメンバーからのポイントツーポイントVCと、各MCSからのポイントツーポイントVCを終端し、ClusterControlVCの起点となり、ServerControlVCの起点となるため、次のようになります。</t>
+      <t indent="9" pn="section-6-15">N + M + 2 &lt;= VCmax.</t>
+      <t indent="3" pn="section-6-16">各クラスターメンバーは、グループごとに1つのVCの送信元となり、グループごとに1つのVCを終端し、MARSへのポイントツーポイントVCの起点となり、ClusterControlVCのリーフとして1つのVCを終端するため、次のようになります。</t>
+      <t indent="9" pn="section-6-17">2*M + 2 &lt;= VCmax.</t>
+      <t indent="0" pn="section-6-18">上記のすべての条件が同時に成り立たなければならないため、最も制約の厳しい要件は次のとおりであることがわかります。</t>
+      <t indent="3" pn="section-6-19">N + M + 2 &lt;= VCmax（M &lt;= Nの場合）</t>
+      <t indent="3" pn="section-6-20">2*M + 2 &lt;= VCmax（M &gt;= Nの場合）</t>
+      <t indent="0" pn="section-6-21">または</t>
+      <t indent="3" pn="section-6-22">N &lt;= LEAFmax.</t>
+      <t indent="0" pn="section-6-23">（一般にM+2 &gt; 3であり、そのため各MCSにおけるVCmaxの制約は制限要因ではないと仮定しています。）</t>
+      <t indent="0" pn="section-6-24">M1がVCメッシュに基づくグループの数を表し、M2がMCSに基づくグループの数を表すクラスターを考えることで、VCメッシュのグループとMCSに基づくグループの相対的な影響の感触をつかむことができます。ここでも、最悪の場合のグループの密度を仮定します（N個のクラスターメンバーのすべてがグループメンバーであり、すべての受信者が送信者でもあります）。</t>
+      <t indent="0" pn="section-6-25"><xref target="section-2" format="default" sectionFormat="of" derivedContent="Section 2"/>で述べたように、VCメッシュモードにおけるVCmaxの制約は、各MARSクライアントに由来し、次のとおりです。</t>
+      <t indent="3" pn="section-6-26">N*M1 &lt;= VCmax - 2</t>
+      <t indent="0" pn="section-6-27">MCSの場合、M2 &lt;= NとM2 &gt;= Nの2つのシナリオがあります。</t>
+      <t indent="0" pn="section-6-28">M2 &lt;= Nの場合、次のときに、VCメッシュに基づくグループによるVCの消費が、クラスターのサイズNに適用される制約になることがわかります。</t>
+      <t indent="3" pn="section-6-29">N + M2 &lt;= N*M1</t>
+      <t indent="0" pn="section-6-30">すなわち</t>
+      <t indent="3" pn="section-6-31">M1 &gt;= 1 + (M2/N)</t>
+      <t indent="0" pn="section-6-32">したがって、VCメッシュに基づくグループが1つより多く、MCSに基づくグループがクラスターメンバーより少ない場合（M2 &lt; N）、クラスターのサイズに対する制約は、VCメッシュの特性N*M1 &lt;= VCmax - 2によって決まります。（M2 == Nの場合は、VCメッシュの特性が決定要因になる前に、VCメッシュに基づくグループが2つ存在する可能性があります。）</t>
+      <t indent="0" pn="section-6-33">ここで、M2 &gt; Nの場合（MCSに基づくグループが、したがってMCSが、クラスターメンバーより多い場合）、計算はより複雑になります。この場合、MARSクライアントにおけるVCmaxが、VCメッシュの場合とMCSの場合の両方の制限パラメーターになるからです。制限は次のようになります。</t>
+      <t indent="3" pn="section-6-34">N*M1 + 2*M2 &lt;= VCmax - 2</t>
+      <t indent="0" pn="section-6-35">しかし、（MCSごとに1つのグループという前提では）クラスターへのホストやルーターのインターフェイスよりも多くのMCSエンティティーが存在することを意味するため、額面どおりに受け取れば、いずれにせよこれは奇妙な状況です。</t>
+      <t indent="0" pn="section-6-36">複数のグループを同時にサポートするMCSエンティティーの影響は、将来の研究に委ねます。</t>
+    </section>
+    <section anchor="open-issues" numbered="true" removeInRFC="false" toc="include" pn="section-7">
+      <name slugifiedName="name-open-issues">未解決の課題</name>
+      <t indent="0" pn="section-7-1">典型的なMARSの展開シナリオからは、幅広い定性的分析を引き出すことができます。この文書では、VCの消費やエンドツーエンドの遅延などの数値モデルの開発は試みていません。</t>
+    </section>
+    <section anchor="conclusion" numbered="true" removeInRFC="false" toc="include" pn="section-8">
+      <name slugifiedName="name-conclusion">結論</name>
+      <t indent="0" pn="section-8-1">この文書では、MARSクラスターのサイズに影響するパラメーターの高レベルで定性的な概要を提供しました。ポイントツーマルチポイントSVCがサポートできるリーフノードの数の制限、MARSデータベースのサイズ、MARSメッセージとUNIメッセージの伝播遅延、MARS制御メッセージとUNI制御メッセージの頻度は、すべてクラスターを制約する問題として挙げられています。従来型Mrouterは、IPマルチキャストトラフィックとシグナリング情報の有用な集約装置として挙げられています。セルスイッチルーターは、従来型Mrouterの集約の特性の一部しか提供しないことが指摘されています。ATM上の大規模なIPマルチキャストには、Mrouterと適切なサイズのMARSクラスターの組み合わせが必要です。最後に、MCSに基づくグループがクラスターメンバーより少ない単純なクラスターでは、VCメッシュに基づくグループが2つ以上あれば、マルチキャストサーバーの使用が最悪の場合のクラスターのサイズの限界と無関係になるのに十分であることが示されました。</t>
+    </section>
+    <section anchor="security-considerations" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-1">
+      <name slugifiedName="name-security-considerations">セキュリティーに関する考慮事項</name>
+      <t indent="0" pn="section-unnumbered-1-1">このメモではセキュリティーの問題については議論しません。</t>
+    </section>
+    <section anchor="acknowledgments" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-2">
+      <name slugifiedName="name-acknowledgments">謝辞</name>
+      <t indent="0" pn="section-unnumbered-2-1">VCメッシュとMCSのトレードオフの諸側面について具体的な意見をくださったRajesh Talpade（ジョージア工科大学）と、この文書の焦点について全般的な意見をくださったJoel Halpern（Newbridge）に感謝します。</t>
+    </section>
+    <section anchor="authors-address" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-3">
+      <name slugifiedName="name-authors-address">著者の連絡先</name>
+      <author fullname="Grenville Armitage" initials="G." surname="Armitage">
+        <organization showOnFrontPage="true">Bellcore, 445 South Street</organization>
+        <address>
+          <postal>
+            <city>Morristown</city>
+            <region>NJ</region>
+            <code>07960</code>
+            <country>USA</country>
+          </postal>
+          <phone>+1 201 829 2635</phone>
+          <email>gja@thumper.bellcore.com</email>
+        </address>
+      </author>
+    </section>
+  </middle>
+  <back>
+    <references anchor="references" pn="section-unnumbered-4">
+      <name slugifiedName="name-references">参考文献</name>
+      <reference anchor="ref-1" quoteTitle="true" derivedAnchor="1">
+        <front>
+          <title>Support for Multicast over UNI 3.0/3.1 based ATM Networks.</title>
+          <author fullname="G. Armitage" initials="G." surname="Armitage"/>
+          <date year="1996" month="November"/>
+        </front>
+        <seriesInfo name="RFC" value="2022"/>
+        <refcontent>Bellcore</refcontent>
+      </reference>
+    </references>
+  </back>
+</rfc>

@@ -1,0 +1,406 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" number="2767" symRefs="true" tocDepth="3" tocInclude="false" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc2767" rel="alternate"/>
+  <front>
+    <title>「Bump-In-the-Stack」技法（BIS）を使用するデュアルスタックホスト</title>
+    <seriesInfo name="RFC" value="2767" stream="IETF"/>
+    <author fullname="K. Tsuchiya" initials="K." surname="Tsuchiya">
+      <organization showOnFrontPage="true">Hitachi</organization>
+      <address/>
+    </author>
+    <author fullname="H. Higuchi" initials="H." surname="Higuchi">
+      <organization showOnFrontPage="true">Hitachi</organization>
+      <address/>
+    </author>
+    <author fullname="Y. Atarashi" initials="Y." surname="Atarashi">
+      <organization showOnFrontPage="true">Hitachi</organization>
+      <address/>
+    </author>
+    <date year="2000" month="February"/>
+    <abstract pn="section-abstract">
+      <t indent="0" pn="section-abstract-1">IPv4からIPv6への移行の、特に初期段階では、IPv6アプリケーションの完全なセットを提供することは困難です。このメモは、IPセキュリティーの分野で「Bump-in-the-Stack」と呼ばれる技法を使用する、デュアルスタックホストのメカニズムを提案します。このメカニズムにより、ホストは、既存のIPv4アプリケーションを使用して他のIPv6ホストと通信できます。</t>
+    </abstract>
+    <boilerplate>
+      <section anchor="status-of-memo" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.1">
+        <name slugifiedName="name-status-of-this-memo">このメモのステータス</name>
+        <t indent="0" pn="section-boilerplate.1-1">このメモは、インターネットコミュニティーに情報を提供するものです。いかなる種類のインターネット標準も規定するものではありません。このメモの配布は無制限です。</t>
+      </section>
+      <section anchor="copyright-notice-bp" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.2">
+        <name slugifiedName="name-copyright-notice-bp">著作権表示</name>
+        <t indent="0" pn="section-boilerplate.2-1">Copyright (C) The Internet Society (2000).  All Rights Reserved.</t>
+      </section>
+    </boilerplate>
+  </front>
+  <middle>
+    <section anchor="introduction" numbered="true" removeInRFC="false" toc="include" pn="section-1">
+      <name slugifiedName="name-introduction">はじめに</name>
+      <t indent="0" pn="section-1-1">RFC1933 <xref target="ref-trans-mech" format="default" sectionFormat="of" derivedContent="TRANS-MECH"/>は、初期段階のために、デュアルスタックやトンネリングを含む移行メカニズムを規定しています。この移行メカニズムを備えたホストとルーターも開発されています。しかし、多数のアプリケーションが利用可能なIPv4<xref target="ref-ipv4" format="default" sectionFormat="of" derivedContent="IPV4"/>と比べて、IPv6<xref target="ref-ipv6" format="default" sectionFormat="of" derivedContent="IPV6"/>のアプリケーションはわずかしかありません。移行を円滑に進めるためには、IPv6アプリケーションの利用可能性をIPv4と同じ水準まで高めることが非常に望まれます。しかし残念ながら、これには非常に長い時間がかかると予想されます。</t>
+      <t indent="0" pn="section-1-2">このメモは、IPセキュリティーの分野で「Bump-in-the-Stack」<xref target="ref-bump" format="default" sectionFormat="of" derivedContent="BUMP"/>と呼ばれる技法を使用する、デュアルスタックホストのメカニズムを提案します。この技法は、TCP/IPv4モジュールとネットワークカードドライバーモジュールの間を流れるデータをスヌープし、IPv4をIPv6に、またその逆に変換するモジュールをホストに挿入し、ホスト自身をトランスレーターにします。ホストが他のIPv6ホストと通信するときには、プールされたIPv4アドレスが内部的にIPv6ホストに割り当てられますが、そのIPv4アドレスがホストから外に流れ出ることは決してありません。さらに、この割り当てはDNSプロトコルを使用して自動的に行われるため、ユーザーは、対象のホストがIPv6ホストであるかどうかを知る必要がありません。すなわち、これにより、ホストは既存のIPv4アプリケーションを使用して他のIPv6ホストと通信できます。したがって、あたかもIPv4とIPv6の両方のアプリケーションを備えたデュアルスタックホストであるかのように見えます。そのため、これらのホストはデュアルスタックホストの領域を拡大できます。さらに、役割が異なるため、他のトランスレーターと共存できます。</t>
+      <t indent="0" pn="section-1-3">このメモは、<xref target="ref-ipv4" format="default" sectionFormat="of" derivedContent="IPV4"/>、<xref target="ref-ipv6" format="default" sectionFormat="of" derivedContent="IPV6"/>、および<xref target="ref-trans-mech" format="default" sectionFormat="of" derivedContent="TRANS-MECH"/>で定義されている用語を使用します。</t>
+    </section>
+    <section anchor="components" numbered="true" removeInRFC="false" toc="include" pn="section-2">
+      <name slugifiedName="name-components">コンポーネント</name>
+      <t indent="0" pn="section-2-1">RFC1933 <xref target="ref-trans-mech" format="default" sectionFormat="of" derivedContent="TRANS-MECH"/>で定義されているデュアルスタックホストは、IPv4とIPv6の両方について、アプリケーション、TCP/IPモジュール、およびアドレスを必要とします。このメモで提案するホストは、IPv6アプリケーションの代わりに3つのモジュールを持ち、IPv4アプリケーションを使用して他のIPv6ホストと通信します。それらは、トランスレーター、拡張名前リゾルバー、およびアドレスマッパーです。</t>
+      <t indent="0" pn="section-2-2">図1は、それらがインストールされたホストの構造を示しています。</t>
+      <figure anchor="figure-1" align="left" suppress-title="false" pn="figure-1">
+        <name slugifiedName="name-figure-1">提案するデュアルスタックホストの構造</name>
+        <artwork name="" type="" align="left" alt="" pn="figure-1.1"><![CDATA[
+         +----------------------------------------------------------+
+         |  +----------------------------------------------------+  |
+         |  | IPv4 applications                                  |  |
+         |  +----------------------------------------------------+  |
+         |  +----------------------------------------------------+  |
+         |  | TCP/IPv4                                           |  |
+         |  |        +-------------------------------------------+  |
+         |  |        |  +-----------+  +---------+  +------------+  |
+         |  |        |  | extension |  | address |  | translator |  |
+         |  |        |  | name      |  | mapper  |  +------------+  |
+         |  |        |  | resolver  |  |         |  +------------+  |
+         |  |        |  |           |  |         |  | IPv6       |  |
+         |  +--------+  +-----------+  +---------+  +------------+  |
+         |  +----------------------------------------------------+  |
+         |  | Network card drivers                               |  |
+         |  +----------------------------------------------------+  |
+         +----------------------------------------------------------+
+         +----------------------------------------------------------+
+         |    Network cards                                         |
+         +----------------------------------------------------------+
+]]></artwork>
+      </figure>
+      <section anchor="translator" numbered="true" removeInRFC="false" toc="include" pn="section-2.1">
+        <name slugifiedName="name-translator">トランスレーター</name>
+        <t indent="0" pn="section-2.1-1">トランスレーターは、<xref target="ref-siit" format="default" sectionFormat="of" derivedContent="SIIT"/>で定義されているIP変換メカニズムを使用して、IPv4をIPv6に、またその逆に変換します。</t>
+        <t indent="0" pn="section-2.1-2">IPv4アプリケーションからIPv4パケットを受信すると、トランスレーターは、IPv4パケットヘッダーをIPv6パケットヘッダーに変換し、次にIPv6パケットをフラグメント化して（IPv6のヘッダー長は通常、IPv4のヘッダー長よりも20バイト大きいため）、それらをIPv6ネットワークに送信します。IPv6ネットワークからIPv6パケットを受信すると、パケットをフラグメント化する必要がないことを除いて、前の場合と対称的に動作します。</t>
+      </section>
+      <section anchor="extension-name-resolver" numbered="true" removeInRFC="false" toc="include" pn="section-2.2">
+        <name slugifiedName="name-extension-name-resolver">拡張名前リゾルバー</name>
+        <t indent="0" pn="section-2.2-1">拡張名前リゾルバーは、IPv4アプリケーションのリクエストに応じて「適切な」回答を返します。</t>
+        <t indent="0" pn="section-2.2-2">アプリケーションは通常、対象のホスト名の「A」レコードを解決するために、ネームサーバーにクエリーを送信します。拡張名前リゾルバーは、このクエリーをスヌープし、次に、そのホスト名の「A」レコードと「AAAA」レコードの両方を解決するための別のクエリーを作成して、そのクエリーをサーバーに送信します。「A」レコードが解決された場合は、その「A」レコードをそのままアプリケーションに返します。この場合、トランスレーターによるIP変換は必要ありません。「AAAA」レコードだけが利用可能な場合は、IPv6アドレスに対応するIPv4アドレスを割り当てるようマッパーにリクエストし、次に、割り当てられたIPv4アドレスの「A」レコードを作成して、その「A」レコードをアプリケーションに返します。</t>
+        <t indent="0" pn="section-2.2-3">注：この動作は、<xref target="ref-nat-pt" format="default" sectionFormat="of" derivedContent="NAT-PT"/>で使用されているDNS ALG（アプリケーション層ゲートウェイ）の動作と似ています。<xref target="ref-nat-pt" format="default" sectionFormat="of" derivedContent="NAT-PT"/>も参照してください。</t>
+      </section>
+      <section anchor="address-mapper" numbered="true" removeInRFC="false" toc="include" pn="section-2.3">
+        <name slugifiedName="name-address-mapper">アドレスマッパー</name>
+        <t indent="0" pn="section-2.3-1">アドレスマッパーは、IPv4アドレススプールを維持します。このスプールは、たとえばプライベートアドレス<xref target="ref-private" format="default" sectionFormat="of" derivedContent="PRIVATE"/>で構成されます。また、IPv4アドレスとIPv6アドレスの対で構成されるテーブルも維持します。</t>
+        <t indent="0" pn="section-2.3-2">リゾルバーまたはトランスレーターが、IPv6アドレスに対応するIPv4アドレスを割り当てるようリクエストすると、アドレスマッパーは、スプールからIPv4アドレスを選択して返し、新しいエントリーをテーブルに動的に登録します。登録は、次の2つの場合に行われます。</t>
+        <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-2.3-3">
+          <li pn="section-2.3-3.1" derivedCounter="(1)">リゾルバーが対象のホスト名について「AAAA」レコードだけを取得し、そのIPv6アドレスのマッピングエントリーが存在しない場合。</li>
+          <li pn="section-2.3-3.2" derivedCounter="(2)">トランスレーターがIPv6パケットを受信し、そのIPv6送信元アドレスのマッピングエントリーが存在しない場合。</li>
+        </ol>
+        <t indent="0" pn="section-2.3-4">注：例外が1つだけあります。テーブルを初期化するときに、アドレスマッパーは、自身のIPv4アドレスとIPv6アドレスの対をテーブルに静的に登録します。</t>
+      </section>
+    </section>
+    <section anchor="action-examples" numbered="true" removeInRFC="false" toc="include" pn="section-3">
+      <name slugifiedName="name-action-examples">動作例</name>
+      <t indent="0" pn="section-3-1">このセクションでは、IPv4アプリケーションを使用して「host6」と呼ばれるIPv6ホストと通信する、「dual stack」と呼ばれる提案のデュアルスタックホストの動作について説明します。</t>
+      <section anchor="originator-behavior" numbered="true" removeInRFC="false" toc="include" pn="section-3.1">
+        <name slugifiedName="name-originator-behavior">発信側の動作</name>
+        <t indent="0" pn="section-3.1-1">このサブセクションでは、「dual stack」の発信側としての動作について説明します。通信は「dual stack」によって起動されます。</t>
+        <t indent="0" pn="section-3.1-2">アプリケーションは、「host6」の「A」レコードを解決するために、自身のネームサーバーにクエリーを送信します。</t>
+        <t indent="0" pn="section-3.1-3">リゾルバーは、このクエリーをスヌープし、次に、そのホスト名の「A」レコードと「AAAA」レコードの両方を解決するための別のクエリーを作成して、サーバーに送信します。この場合、「AAAA」レコードだけが解決されるため、リゾルバーは、IPv6アドレスに対応するIPv4アドレスを割り当てるようマッパーにリクエストします。</t>
+        <t indent="0" pn="section-3.1-4">注：IPv4ホストとの通信の場合は、「A」レコードが解決され、リゾルバーはそれをそのままアプリケーションに返します。後で示すようなIP変換は必要ありません。</t>
+        <t indent="0" pn="section-3.1-5">マッパーは、スプールからIPv4アドレスを選択し、それをリゾルバーに返します。</t>
+        <t indent="0" pn="section-3.1-6">リゾルバーは、割り当てられたIPv4アドレスの「A」レコードを作成し、それをアプリケーションに返します。</t>
+        <t indent="0" pn="section-3.1-7">注：ここで割り当てられたIPv4アドレスが他のホストに及ぼす影響については、<xref target="section-4.3" format="default" sectionFormat="of" derivedContent="Section 4.3"/>を参照してください。</t>
+        <t indent="0" pn="section-3.1-8">アプリケーションは、「host6」にIPv4パケットを送信します。</t>
+        <t indent="0" pn="section-3.1-9">IPv4パケットがトランスレーターに到達します。トランスレーターは、IPv4パケットをIPv6パケットに変換しようとしますが、IPv4宛先アドレスとIPv4送信元アドレスをどのように変換すればよいかわかりません。そのため、トランスレーターは、それらのマッピングエントリーを提供するようマッパーにリクエストします。</t>
+        <t indent="0" pn="section-3.1-10">マッパーは、自身のマッピングテーブルを調べて、それぞれのエントリーを見つけ、次に、IPv6宛先アドレスとIPv6送信元アドレスをトランスレーターに返します。</t>
+        <t indent="0" pn="section-3.1-11">注：マッパーは、自身のIPv4アドレスとIPv6アドレスを事前にテーブルに登録します。<xref target="section-2.3" format="default" sectionFormat="of" derivedContent="Section 2.3"/>を参照してください。</t>
+        <t indent="0" pn="section-3.1-12">トランスレーターは、IPv4パケットをIPv6パケットに変換し、次に、必要に応じてIPv6パケットをフラグメント化して、IPv6ネットワークに送信します。</t>
+        <t indent="0" pn="section-3.1-13">IPv6パケットが「host6」に到達します。その後、「host6」は新しいIPv6パケットを「dual stack」に送信します。</t>
+        <t indent="0" pn="section-3.1-14">IPv6パケットが「dual stack」内のトランスレーターに到達します。</t>
+        <t indent="0" pn="section-3.1-15">トランスレーターは、前と同じ方法で、IPv6宛先アドレスとIPv6送信元アドレスのマッピングエントリーをマッパーから取得します。</t>
+        <t indent="0" pn="section-3.1-16">次に、トランスレーターは、IPv6パケットをIPv4パケットに変換し、それをアプリケーションに渡します。</t>
+        <t indent="0" pn="section-3.1-17">次の図は、上で説明した動作を示しています。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-3.1-18"><![CDATA[
+   "dual stack"                                            "host6"
+   IPv4    TCP/  extension  address  translator  IPv6
+   appli-  IPv4  name       mapper
+   cation        resolver
+     |      |       |         |       |           |         |
+   <<Resolve an IPv4 address for "host6".>>       |         |
+     |      |       |         |       |           |         |
+     |------|------>|  Query of 'A' records for "host6".    | Name
+     |      |       |         |       |           |         | Server
+     |      |       |---------|-------|-----------|---------|--->|
+     |      |       |  Query of 'A' records and 'AAAA' for "host6"
+     |      |       |         |       |           |         |    |
+     |      |       |<--------|-------|-----------|---------|----|
+     |      |       |  Reply only with 'AAAA' record.       |
+     |      |       |         |       |           |         |
+     |      |       |<<Only 'AAAA' record is resolved.>>    |
+     |      |       |         |       |           |         |
+     |      |       |-------->|  Request one IPv4 address   |
+     |      |       |         |  corresponding to the IPv6 address.
+     |      |       |         |       |           |         |
+     |      |       |         |<<Assign one IPv4 address.>> |
+     |      |       |         |       |           |         |
+     |      |       |<--------|  Reply with the IPv4 address.
+     |      |       |         |       |           |         |
+     |      |       |<<Create 'A' record for the IPv4 address.>>
+     |      |       |         |       |           |         |
+     |<-----|-------|  Reply with the 'A' record. |         |
+     |      |       |         |       |           |         |
+
+                  Figure 2 Action of the originator (1/2)
+
+   "dual stack"                                           "host6"
+   IPv4    TCP/  extension  address  translator  IPv6
+   appli-  IPv4  name       mapper
+   cation        resolver
+     |      |       |         |       |           |         |
+   <<Send an IPv4 packet to "host6".>>|           |         |
+     |      |       |         |       |           |         |
+     |======|=======|=========|======>|  An IPv4 packet.    |
+     |      |       |         |       |           |         |
+     |      |       |         |<------|  Request IPv6 addresses
+     |      |       |         |       |  corresponding to the IPv4
+     |      |       |         |       |  addresses.         |
+     |      |       |         |       |           |         |
+     |      |       |         |------>|  Reply with the IPv6|
+     |      |       |         |       |  addresses.         |
+     |      |       |         |       |           |         |
+     |      |       |         |       |<<Translate IPv4 into IPv6.>>
+     |      |       |         |       |           |         |
+     |      |       |An IPv6 packet.  |===========|========>|
+     |      |       |         |       |           |         |
+     |      |       |         |     <<Reply an IPv6 packet to
+     |      |       |         |       "dual stack".>>       |
+     |      |       |         |       |           |         |
+     |      |       |An IPv6 packet.  |<==========|=========|
+     |      |       |         |       |           |         |
+     |      |       |         |       |<<Translate IPv6 into IPv4.>>
+     |      |       |         |       |           |         |
+     |<=====|=======|=========|=======|  An IPv4 packet.    |
+     |      |       |         |       |           |         |
+
+                  Figure 2 Action of the originator (2/2)
+]]></artwork>
+      </section>
+      <section anchor="recipient-behavior" numbered="true" removeInRFC="false" toc="include" pn="section-3.2">
+        <name slugifiedName="name-recipient-behavior">受信側の動作</name>
+        <t indent="0" pn="section-3.2-1">このサブセクションでは、「dual stack」の受信側としての動作について説明します。通信は「host6」によって起動されます。</t>
+        <t indent="0" pn="section-3.2-2">「host6」は、自身のネームサーバーを通じて「dual stack」の「AAAA」レコードを解決し、次に、そのIPv6アドレスにIPv6パケットを送信します。</t>
+        <t indent="0" pn="section-3.2-3">IPv6パケットが「dual stack」内のトランスレーターに到達します。</t>
+        <t indent="0" pn="section-3.2-4">トランスレーターは、IPv6パケットをIPv4パケットに変換しようとしますが、IPv6宛先アドレスとIPv6送信元アドレスをどのように変換すればよいかわかりません。そのため、トランスレーターは、それらのマッピングエントリーを提供するようマッパーにリクエストします。</t>
+        <t indent="0" pn="section-3.2-5">マッパーは、それぞれについて自身のマッピングテーブルを調べ、IPv6宛先アドレスのマッピングエントリーを見つけます。</t>
+        <t indent="0" pn="section-3.2-6">注：マッパーは、自身のIPv4アドレスとIPv6アドレスを事前にテーブルに登録します。<xref target="section-2.3" format="default" sectionFormat="of" derivedContent="Section 2.3"/>を参照してください。</t>
+        <t indent="0" pn="section-3.2-7">しかし、IPv6送信元アドレスのマッピングエントリーは存在しないため、マッパーは、そのためにスプールからIPv4アドレスを選択し、次に、IPv4宛先アドレスとIPv4送信元アドレスをトランスレーターに返します。</t>
+        <t indent="0" pn="section-3.2-8">注：ここで割り当てられたIPv4アドレスが他のホストに及ぼす影響については、<xref target="section-4.3" format="default" sectionFormat="of" derivedContent="Section 4.3"/>を参照してください。</t>
+        <t indent="0" pn="section-3.2-9">トランスレーターは、IPv6パケットをIPv4パケットに変換し、それをアプリケーションに渡します。</t>
+        <t indent="0" pn="section-3.2-10">アプリケーションは、「host6」に新しいIPv4パケットを送信します。</t>
+        <t indent="0" pn="section-3.2-11">以降の動作は、<xref target="section-3.1" format="default" sectionFormat="of" derivedContent="Section 3.1"/>で説明したものと同じです。</t>
+        <t indent="0" pn="section-3.2-12">次の図は、上で説明した動作を示しています。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-3.2-13"><![CDATA[
+   "dual stack"                                           "host6"
+   IPv4    TCP/  extension  address  translator  IPv6
+   appli-  IPv4  name       mapper
+   cation        resolver
+     |      |       |         |       |           |         |
+   <<Receive data from "host6".>>     |           |         |
+     |      |       |         |       |           |         |
+     |      |       |An IPv6 packet.  |<==========|=========|
+     |      |       |         |       |           |         |
+     |      |       |         |<------|  Request IPv4 addresses
+     |      |       |         |       |  corresponding to the IPv6
+     |      |       |         |       |  addresses.         |
+     |      |       |         |       |           |         |
+     |      |       |         |------>|  Reply with the IPv4|
+     |      |       |         |       |  addresses.         |
+     |      |       |         |       |           |         |
+     |      |       |         |       |<<Translate IPv6 into IPv4.>>
+     |      |       |         |       |           |         |
+     |<=====|=======|=========|=======|  An IPv4 packet.    |
+     |      |       |         |       |           |         |
+   <<Reply an IPv4 packet to "host6".>>           |         |
+     |      |       |         |       |           |         |
+     |======|=======|=========|======>|  An IPv4 packet.    |
+     |      |       |         |       |           |         |
+     |      |       |         |       |<<Translate IPv4 into IPv6.>>
+     |      |       |         |       |           |         |
+     |      |       |An IPv6 packet.  |===========|========>|
+     |      |       |         |       |           |         |
+
+                     Figure 3 Action of the recipient
+]]></artwork>
+      </section>
+    </section>
+    <section anchor="considerations" numbered="true" removeInRFC="false" toc="include" pn="section-4">
+      <name slugifiedName="name-considerations">考慮事項</name>
+      <t indent="0" pn="section-4-1">このセクションでは、提案するデュアルスタックホストのいくつかの問題について考察します。</t>
+      <section anchor="ip-conversion" numbered="true" removeInRFC="false" toc="include" pn="section-4.1">
+        <name slugifiedName="name-ip-conversion">IP変換</name>
+        <t indent="0" pn="section-4.1-1">NAT<xref target="ref-nat" format="default" sectionFormat="of" derivedContent="NAT"/>と同様に、IP変換では、アプリケーション層プロトコルに埋め込まれたIPアドレスを変換する必要があります。これは、典型的にはFTP<xref target="ref-ftp" format="default" sectionFormat="of" derivedContent="FTP"/>に見られます。そのため、そのようなアプリケーションのすべてを完全に変換することは困難です。</t>
+      </section>
+      <section anchor="ipv4-address-spool-and-mapping-table" numbered="true" removeInRFC="false" toc="include" pn="section-4.2">
+        <name slugifiedName="name-ipv4-address-spool-and-mapping-table">IPv4アドレススプールとマッピングテーブル</name>
+        <t indent="0" pn="section-4.2-1">スプールは、たとえばプライベートアドレス<xref target="ref-private" format="default" sectionFormat="of" derivedContent="PRIVATE"/>で構成されます。そのため、スプールには大きなアドレス空間を使用できます。それでも、ホストが非常に多数の他のIPv6ホストと通信し、マッパーが一度マッピングテーブルに登録したエントリーを決して解放しない場合、スプール内のIPv4アドレスは枯渇し、対象のIPv6ホストに割り当てることができなくなります。この問題を解決するには、たとえば、マッパーがマッピングテーブル内の最も古いエントリーを解放し、新しいエントリーを作成するためにそのIPv4アドレスを再利用することが望まれます。</t>
+      </section>
+      <section anchor="internally-assigned-ipv4-addresses" numbered="true" removeInRFC="false" toc="include" pn="section-4.3">
+        <name slugifiedName="name-internally-assigned-ipv4-addresses">内部的に割り当てられたIPv4アドレス</name>
+        <t indent="0" pn="section-4.3-1">スプールから対象のIPv6ホストに内部的に割り当てられるIPv4アドレスは、ホストから外に流れ出ることは決してなく、したがって、他のホストに悪影響を及ぼしません。</t>
+      </section>
+    </section>
+    <section anchor="applicability-and-limitations" numbered="true" removeInRFC="false" toc="include" pn="section-5">
+      <name slugifiedName="name-applicability-and-limitations">適用性と制限</name>
+      <t indent="0" pn="section-5-1">このセクションでは、提案するデュアルスタックホストの適用性と制限について考察します。</t>
+      <section anchor="applicability" numbered="true" removeInRFC="false" toc="include" pn="section-5.1">
+        <name slugifiedName="name-applicability">適用性</name>
+        <t indent="0" pn="section-5.1-1">このメカニズムは、IPv6に対応するように修正されていないアプリケーションが一部残っている、特に初期段階のユーザーにとって有用となりえます。また、すべてのアプリケーションが修正された後に、何らかの理由で特定のアプリケーションをアップグレードできないユーザーを助けることもできます。その理由は、このメカニズムにより、ホストが既存のIPv4アプリケーションを使用してIPv6ホストと通信できること、そしてその結果、IPv6アプリケーションを持っていなくても、IPv4とIPv6の両方の接続性を得られることです。</t>
+        <t indent="0" pn="section-5.1-2">このメカニズムは、完全なIPv6スタックと連携して動作することもできることに注意してください。ホストは、このメカニズムを介してIPv4アプリケーションを使用し、IPv4ホストとIPv6ホストの両方と通信できます。また、完全なIPv6スタックを介してIPv6アプリケーションを使用し、IPv6ホストと通信することもできます。</t>
+      </section>
+      <section anchor="limitations" numbered="true" removeInRFC="false" toc="include" pn="section-5.2">
+        <name slugifiedName="name-limitations">制限</name>
+        <t indent="0" pn="section-5.2-1">このメカニズムは、ユニキャスト通信に対してのみ有効であり、マルチキャスト通信に対しては無効です。マルチキャスト通信には別のメカニズムが必要です。</t>
+        <t indent="0" pn="section-5.2-2">このメカニズムにより、ホストは既存のIPv4アプリケーションを使用してIPv6ホストと通信できますが、IPv4オプションをIPv6に変換することは不可能であるため、何らかのIPv4オプションを使用するIPv4アプリケーションには適用できません。同様に、フラグメントヘッダーとルーティングヘッダーを除いて、IPv6オプションヘッダーをIPv4に変換することは不可能です。そのため、オプションヘッダーを持つIPv6の受信方向の通信は、拒否される可能性があります。</t>
+        <t indent="0" pn="section-5.2-3">NAT<xref target="ref-nat" format="default" sectionFormat="of" derivedContent="NAT"/>と同様に、IP変換では、アプリケーション層プロトコルに埋め込まれたIPアドレスを変換する必要があります。これは、典型的にはFTP<xref target="ref-ftp" format="default" sectionFormat="of" derivedContent="FTP"/>に見られます。そのため、そのようなアプリケーションのすべてを完全に変換することは困難です。</t>
+        <t indent="0" pn="section-5.2-4">データがIPアドレスを運ぶ可能性があるため、このメカニズムを使用するホストが、ネットワーク層より上のセキュリティーを利用することは不可能な場合があります。</t>
+        <t indent="0" pn="section-5.2-5">最後に、拡張名前リゾルバーはセキュアDNSのプロトコルを処理できないため、このメカニズムをセキュアDNSと組み合わせることはできません。</t>
+      </section>
+    </section>
+    <section anchor="security-considerations" numbered="true" removeInRFC="false" toc="include" pn="section-6">
+      <name slugifiedName="name-security-considerations">セキュリティーに関する考慮事項</name>
+      <t indent="0" pn="section-6-1">このセクションでは、提案するデュアルスタックホストのセキュリティーについて考察します。</t>
+      <t indent="0" pn="section-6-2">ホストは、このメカニズムを介してIPv4アプリケーションを使用し、IPv4ホストと通信するときには、通常のIPv4通信と同様に、すべての層のセキュリティーを利用できます。同様に、完全なIPv6スタックを介してIPv6アプリケーションを使用し、IPv6ホストと通信するときには、通常のIPv6通信と同様に、すべての層のセキュリティーを利用できます。しかし残念ながら、このメカニズムを介してIPv4アプリケーションを使用し、IPv6ホストと通信するときには、ネットワーク層より上のセキュリティーを利用できません。その理由は、IPアドレスが埋め込まれたプロトコルデータが暗号化されている場合、またはプロトコルデータがIPアドレスを鍵として使用して暗号化されている場合、このメカニズムがIPv4データをIPv6に、またその逆に変換することは不可能だからです。したがって、IPv6ホストとの通信でセキュリティーを利用するには、IPv6に対応するように修正されたアプリケーションにアップグレードすることが非常に望まれます。</t>
+    </section>
+  </middle>
+  <back>
+    <references anchor="references" pn="section-7">
+      <name slugifiedName="name-references">参考文献</name>
+      <reference anchor="ref-siit" quoteTitle="true" derivedAnchor="SIIT">
+        <front>
+          <title>Stateless IP/ICMP Translator (SIIT)</title>
+          <author fullname="E. Nordmark" initials="E." surname="Nordmark"/>
+          <date year="2000" month="February"/>
+        </front>
+        <seriesInfo name="RFC" value="2765"/>
+      </reference>
+      <reference anchor="ref-ipv4" quoteTitle="true" derivedAnchor="IPV4">
+        <front>
+          <title>Internet Protocol</title>
+          <author fullname="J. Postel" initials="J." surname="Postel"/>
+          <date year="1981" month="September"/>
+        </front>
+        <seriesInfo name="RFC" value="791"/>
+        <refcontent>STD 5</refcontent>
+      </reference>
+      <reference anchor="ref-ftp" quoteTitle="true" derivedAnchor="FTP">
+        <front>
+          <title>File Transfer Protocol</title>
+          <author fullname="J. Postel" initials="J." surname="Postel"/>
+          <author fullname="J. Reynolds" initials="J." surname="Reynolds"/>
+          <date year="1985" month="October"/>
+        </front>
+        <seriesInfo name="RFC" value="959"/>
+        <refcontent>STD 9</refcontent>
+      </reference>
+      <reference anchor="ref-nat" quoteTitle="true" derivedAnchor="NAT">
+        <front>
+          <title>The IP Network Address Translator (NAT)</title>
+          <author fullname="B. Kjeld" initials="B." surname="Kjeld"/>
+          <author fullname="P. Francis" initials="P." surname="Francis"/>
+          <date year="1994" month="May"/>
+        </front>
+        <seriesInfo name="RFC" value="1631"/>
+      </reference>
+      <reference anchor="ref-ipv6" quoteTitle="true" derivedAnchor="IPV6">
+        <front>
+          <title>Internet Protocol, Version 6 (IPv6) Specification</title>
+          <author fullname="S. Deering" initials="S." surname="Deering"/>
+          <author fullname="R. Hinden" initials="R." surname="Hinden"/>
+          <date year="1998" month="December"/>
+        </front>
+        <seriesInfo name="RFC" value="2460"/>
+      </reference>
+      <reference anchor="ref-private" quoteTitle="true" derivedAnchor="PRIVATE">
+        <front>
+          <title>Address Allocation for Private Internets</title>
+          <author fullname="Y. Rekhter" initials="Y." surname="Rekhter"/>
+          <author fullname="B. Moskowitz" initials="B." surname="Moskowitz"/>
+          <author fullname="D. Karrenberg" initials="D." surname="Karrenberg"/>
+          <author fullname="G. J. de Groot" initials="G. J." surname="de Groot"/>
+          <author fullname="E. Lear" initials="E." surname="Lear"/>
+          <date year="1996" month="February"/>
+        </front>
+        <seriesInfo name="RFC" value="1918"/>
+        <refcontent>BCP 5</refcontent>
+      </reference>
+      <reference anchor="ref-trans-mech" quoteTitle="true" derivedAnchor="TRANS-MECH">
+        <front>
+          <title>Transition Mechanisms for IPv6 Hosts and Routers</title>
+          <author fullname="R. Gilligan" initials="R." surname="Gilligan"/>
+          <author fullname="E. Nordmark" initials="E." surname="Nordmark"/>
+          <date year="1996" month="April"/>
+        </front>
+        <seriesInfo name="RFC" value="1933"/>
+      </reference>
+      <reference anchor="ref-bump" quoteTitle="true" derivedAnchor="BUMP">
+        <front>
+          <title>A Bump in the Stack Encryptor for MS-DOS Systems</title>
+          <author fullname="D.A. Wagner" initials="D.A." surname="Wagner"/>
+          <author fullname="S.M. Bellovin" initials="S.M." surname="Bellovin"/>
+        </front>
+        <refcontent>The 1996 Symposium on Network and Distributed Systems Security (SNDSS'96) Proceedings</refcontent>
+      </reference>
+      <reference anchor="ref-nat-pt" quoteTitle="true" derivedAnchor="NAT-PT">
+        <front>
+          <title>Network Address Translation - Protocol Translation (NAT-PT)</title>
+          <author fullname="G. Tsirtsis" initials="G." surname="Tsirtsis"/>
+          <author fullname="P. Srisuresh" initials="P." surname="Srisuresh"/>
+          <date year="2000" month="February"/>
+        </front>
+        <seriesInfo name="RFC" value="2766"/>
+      </reference>
+    </references>
+    <section anchor="acknowledgements" numbered="true" removeInRFC="false" toc="include" pn="section-8">
+      <name slugifiedName="name-acknowledgements">謝辞</name>
+      <t indent="0" pn="section-8-1">著者は、WIDEプロジェクトのメンバー全体、およびKazuhiko YAMAMOTO、Jun MURAI、Munechika SUMIKAWA、Ken WATANABE、Takahisa MIYAMOTOの多くの有益な提案に感謝します。</t>
+    </section>
+    <section anchor="authors-addresses" numbered="true" removeInRFC="false" toc="include" pn="section-9">
+      <name slugifiedName="name-authors-addresses">著者の連絡先</name>
+      <author fullname="Kazuaki TSUCHIYA" initials="K." surname="TSUCHIYA">
+        <organization showOnFrontPage="true">Enterprise Server Division, Hitachi, Ltd.</organization>
+        <address>
+          <postal>
+            <street>810 Shimoimaizumi, Ebina-shi, Kanagawa-ken, 243-0435 JAPAN</street>
+          </postal>
+          <phone>+81-462-32-2121</phone>
+          <facsimile>+81-462-35-8324</facsimile>
+          <email>tsuchi@ebina.hitachi.co.jp</email>
+        </address>
+      </author>
+      <author fullname="Hidemitsu HIGUCHI" initials="H." surname="HIGUCHI">
+        <organization showOnFrontPage="true">Enterprise Server Division, Hitachi, Ltd.</organization>
+        <address>
+          <postal>
+            <street>810 Shimoimaizumi, Ebina-shi, Kanagawa-ken, 243-0435 JAPAN</street>
+          </postal>
+          <phone>+81-462-32-2121</phone>
+          <facsimile>+81-462-35-8324</facsimile>
+          <email>h-higuti@ebina.hitachi.co.jp</email>
+        </address>
+      </author>
+      <author fullname="Yoshifumi ATARASHI" initials="Y." surname="ATARASHI">
+        <organization showOnFrontPage="true">Enterprise Server Division, Hitachi, Ltd.</organization>
+        <address>
+          <postal>
+            <street>810 Shimoimaizumi, Ebina-shi, Kanagawa-ken, 243-0435 JAPAN</street>
+          </postal>
+          <phone>+81-462-32-2121</phone>
+          <facsimile>+81-462-35-8324</facsimile>
+          <email>atarashi@ebina.hitachi.co.jp</email>
+        </address>
+      </author>
+    </section>
+    <section anchor="full-copyright-statement" numbered="true" removeInRFC="false" toc="include" pn="section-10">
+      <name slugifiedName="name-full-copyright-statement">著作権表示全文</name>
+      <t indent="0" pn="section-10-1">Copyright (C) The Internet Society (2000).  All Rights Reserved.</t>
+      <t indent="0" pn="section-10-2">この文書およびその翻訳は、複製して他者に提供できます。また、この文書を論評もしくは説明する派生物、またはその実装を支援する派生物は、上記の著作権表示とこの段落をそのようなすべての複製物および派生物に含めることを条件として、いかなる制限もなく、その全部または一部を作成、複製、公開、配布できます。ただし、この文書自体は、著作権表示やインターネットソサエティー（Internet Society）その他のインターネット関連組織への言及を削除するなど、いかなる方法でも変更できません。例外は、インターネット標準を策定する目的で必要な場合（この場合は、インターネット標準化プロセスで定められた著作権の手続きに従う必要があります）と、英語以外の言語に翻訳するために必要な場合です。</t>
+      <t indent="0" pn="section-10-3">上記で付与された限定的な許諾は永続的なものであり、インターネットソサエティーまたはその承継人もしくは譲受人によって取り消されることはありません。</t>
+      <t indent="0" pn="section-10-4">この文書およびここに含まれる情報は「現状のまま（AS IS）」で提供されます。インターネットソサエティーおよびインターネット技術タスクフォース（IETF）は、ここに含まれる情報の使用がいかなる権利も侵害しないことの保証、および商品性または特定目的への適合性に関する黙示の保証を含め、ただしこれらに限らず、明示または黙示を問わず一切の保証を否認します。</t>
+    </section>
+    <section anchor="acknowledgement" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-1">
+      <name slugifiedName="name-acknowledgement">謝辞</name>
+      <t indent="0" pn="section-unnumbered-1-1">RFCエディター機能の資金は、現在インターネットソサエティー（Internet Society）が提供しています。</t>
+    </section>
+  </back>
+</rfc>

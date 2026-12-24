@@ -1,0 +1,269 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" number="2861" symRefs="true" tocDepth="3" tocInclude="false" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc2861" rel="alternate"/>
+  <front>
+    <title>TCP輻輳ウィンドウの検証</title>
+    <seriesInfo name="RFC" value="2861" stream="IETF"/>
+    <author fullname="M. Handley" initials="M." surname="Handley">
+      <organization showOnFrontPage="true">ACIRI</organization>
+      <address/>
+    </author>
+    <author fullname="J. Padhye" initials="J." surname="Padhye">
+      <organization showOnFrontPage="true">ACIRI</organization>
+      <address/>
+    </author>
+    <author fullname="S. Floyd" initials="S." surname="Floyd">
+      <organization showOnFrontPage="true">ACIRI</organization>
+      <address/>
+    </author>
+    <date year="2000" month="June"/>
+    <abstract pn="section-abstract">
+      <t indent="0" pn="section-abstract-1">TCPの輻輳ウィンドウは、任意の時点でTCPフローがネットワーク内に持つことのできるパケットの数を制御します。しかし、送信者がアイドル状態またはアプリケーション制限である期間が長く続くと、輻輳ウィンドウがネットワークの状態に関する現在の情報を反映しなくなるという意味で、輻輳ウィンドウが無効になることがあります。この文書は、十分に長いアプリケーション制限の期間からの移行の後に輻輳ウィンドウcwndを減衰させる一方で、スロースタートしきい値ssthreshを使用して輻輳ウィンドウの以前の値に関する情報を保存する、TCPの輻輳制御アルゴリズムに対する単純な修正を説明します。</t>
+      <t indent="0" pn="section-abstract-2">輻輳ウィンドウの以前の値が一度も完全には利用されていない可能性がある、アプリケーション制限の期間中に、（すなわち、TCPのスロースタートまたは輻輳回避のフェーズで）輻輳ウィンドウが増やされる場合にも、無効な輻輳ウィンドウが生じます。私たちは、TCP送信者がアプリケーション制限であった（したがって、現在の輻輳ウィンドウを完全には使用していない）場合、TCP送信者は輻輳ウィンドウを増やすべきではないと提案します。私たちは、シミュレーションと、FreeBSDでの実装による実験の両方で、これらのアルゴリズムを調査しました。</t>
+    </abstract>
+    <boilerplate>
+      <section anchor="status-of-memo" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.1">
+        <name slugifiedName="name-status-of-this-memo">このメモのステータス</name>
+        <t indent="0" pn="section-boilerplate.1-1">このメモは、インターネットコミュニティーのための実験的なプロトコルを定義します。いかなる種類のインターネット標準も規定するものではありません。改善のための議論と提案を求めます。このメモの配布は無制限です。</t>
+      </section>
+      <section anchor="copyright-notice-bp" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.2">
+        <name slugifiedName="name-copyright-notice-bp">著作権表示</name>
+        <t indent="0" pn="section-boilerplate.2-1">Copyright (C) The Internet Society (2000).  All Rights Reserved.</t>
+      </section>
+    </boilerplate>
+  </front>
+  <middle>
+    <section anchor="conventions-and-acronyms" numbered="true" removeInRFC="false" toc="include" pn="section-1">
+      <name slugifiedName="name-conventions-and-acronyms">表記規則と略語</name>
+      <t indent="0" pn="section-1-1">この文書に現れる場合、「<bcp14>しなければなりません（MUST）</bcp14>」、「<bcp14>してはなりません（MUST NOT）</bcp14>」、「<bcp14>要求されています（REQUIRED）</bcp14>」、「<bcp14>することになります（SHALL）</bcp14>」、「<bcp14>することはありません（SHALL NOT）</bcp14>」、「<bcp14>すべきです（SHOULD）</bcp14>」、「<bcp14>すべきではありません（SHOULD NOT）</bcp14>」、「<bcp14>推奨されます（RECOMMENDED）</bcp14>」、「<bcp14>してもよいです（MAY）</bcp14>」、および「<bcp14>選択できます（OPTIONAL）</bcp14>」というキーワードは、[B97]に記載されているとおりに解釈されるものとします。</t>
+    </section>
+    <section anchor="introduction" numbered="true" removeInRFC="false" toc="include" pn="section-2">
+      <name slugifiedName="name-introduction">はじめに</name>
+      <t indent="0" pn="section-2-1">TCPの輻輳ウィンドウは、任意の時点でTCPフローがネットワーク内に持つことのできるパケットの数を制御します。輻輳ウィンドウは、利用可能な帯域幅を探査し、変化するネットワークの状態に動的に適応する、加法増加・乗法減少（Additive-Increase, Multiplicative-Decrease、AIMD）メカニズムを使用して設定されます。このAIMDメカニズムは、送信者が送信すべきデータを継続的に持っている場合にうまく機能します。これは、バルクデータ転送に使用されるTCPでは一般的な場合です。対照的に、telnetアプリケーションで使用されるTCPでは、データ送信者が送信すべきデータをほとんど、またはまったく持っていないことが多く、送信レートは、ユーザーによってデータが生成されるレートで決まることがよくあります。動的に作成されたデータを持つTCP送信者や、持続的コネクションのTCPを使用するHTTP 1.1などの発展を含むウェブの出現により、アプリケーション制限の期間（送信者が、輻輳ウィンドウまたは受信者ウィンドウで許されるよりも少なく送信している期間）とネットワーク制限の期間（送信者がTCPウィンドウによって制限されている期間）の間の相互作用が、ますます重要になっています。より正確には、ネットワーク制限の期間を、送信者がウィンドウいっぱいのデータを送信している任意の期間と定義します。</t>
+      <t indent="0" pn="section-2-2">送信者がアプリケーション制限である期間が長く続くと、輻輳ウィンドウが無効になることがあります。TCP送信者がネットワーク制限である期間中、輻輳ウィンドウの値は、損失のない1ウィンドウ分のデータの送信の成功によって、繰り返し「再検証」されます。TCP送信者がネットワーク制限である場合、新しいデータを「クロックに合わせて送り出す（clock out）」確認応答のストリームが到着しており、ネットワークにおける最近の利用可能な帯域幅の具体的な証拠を与えます。対照的に、TCP送信者がアプリケーション制限である期間中、輻輳ウィンドウによって表される利用可能な容量の推定値は、時間とともに徐々に不正確になっていく可能性があります。特に、かつてネットワーク制限のコネクションによって使用されていた容量が、今ではほかのトラフィックによって使用されている可能性があります。</t>
+      <t indent="0" pn="section-2-3">現在のTCP実装には、アイドル期間の後の開始について、さまざまな振る舞いがあります。現在のTCP実装の一部は、<xref target="ref-rfc2581" format="default" sectionFormat="of" derivedContent="RFC2581"/>および[VJ88]の付録で提案されているように、RTOの推定値より長いアイドル期間の後にスロースタートを行いますが、アイドル期間の後に輻輳ウィンドウを減らさない実装もあります。RFC 2581 <xref target="ref-rfc2581" format="default" sectionFormat="of" derivedContent="RFC2581"/>は、次のことを推奨しています。「再送タイムアウトを超える期間にわたってTCPがデータを送信していない場合、TCPは、送信を開始する前に、cwndをRW [初期ウィンドウ]以下に設定<bcp14>すべきです（SHOULD）</bcp14>。」アイドル後のTCPのスロースタートに関する提案は、<xref target="ref-hth98" format="default" sectionFormat="of" derivedContent="HTH98"/>でも論じられています。アイドル期間中の輻輳情報の検証の問題は、TCPとIP以外の文脈でも、たとえばATMネットワークの「Use-it or Lose-it」メカニズムで取り上げられています[J96,J95]。</t>
+      <t indent="0" pn="section-2-4">アプリケーション制限の期間の後の輻輳ウィンドウの再検証に対処するために、私たちは、十分に長い（すなわち、少なくとも1往復時間の）アプリケーション制限の期間からネットワーク制限の期間への移行の後に、輻輳ウィンドウcwndを減衰させる、TCPの輻輳制御アルゴリズムに対する単純な修正を提案します。特に、アイドル期間の後、TCP送信者は、フローがアイドル状態のままであったRTTごとに、輻輳ウィンドウを半分に減らすべきであると提案します。</t>
+      <t indent="0" pn="section-2-5">輻輳ウィンドウが減らされたとき、スロースタートしきい値ssthreshは、最近の輻輳ウィンドウの「記憶」として残ります。具体的には、アプリケーション制限の期間の後にcwndが減らされるとき、ssthreshが減らされることは決してありません。cwndが減らされる前に、ssthreshは、その現在の値と、cwndの古い値と新しい値の中間の値のうち、大きい方に設定されます。ssthreshをこのように使用することで、アプリケーション制限の期間の後に送信レートを上げるTCP送信者は、輻輳ウィンドウの以前の値の大部分を回復するために、すばやくスロースタートを行うことができます。より正確に言うと、アプリケーション制限の期間の後に輻輳ウィンドウが減らされるとき、ssthreshが3/4 cwndより小さい場合は、輻輳ウィンドウを減らす前に、ssthreshが3/4 cwndに増やされます。</t>
+      <t indent="0" pn="section-2-6">輻輳ウィンドウの以前の値が一度も完全には利用されていない可能性がある、アプリケーション制限の期間中に、（すなわち、TCPのスロースタートまたは輻輳回避のフェーズで）輻輳ウィンドウが増やされる場合にも、無効な輻輳ウィンドウが生じます。私たちの知る限り、現在のすべてのTCP実装は、確認応答が到着したとき、受信者の広告ウィンドウと、スロースタートまたは輻輳回避のウィンドウ増加アルゴリズムとが許すならば、輻輳ウィンドウの以前の値が実際に使用されたかどうかを確認することなく、輻輳ウィンドウを増やします。この文書は、アプリケーション制限の期間中はウィンドウ増加アルゴリズムを起動しないことを提案します<xref target="ref-msml99" format="default" sectionFormat="of" derivedContent="MSML99"/>。特に、TCP送信者がアプリケーション制限であった（したがって、現在の輻輳ウィンドウを完全には使用していない）場合、TCP送信者は輻輳ウィンドウを増やすべきではありません。この制限は、ネットワークがその輻輳ウィンドウを支えられるという証拠がない状態で、輻輳ウィンドウが任意に大きくなることを防ぎます。[MSML99, Section 5.2]には次のように書かれています。「この制限は、TCPがパスを試験するのに十分なデータをネットワークに注入することに実際に成功している間に限り、[cwnd]が増加することを保証します。」</t>
+      <t indent="0" pn="section-2-7">アプリケーション制限の期間の後に大きな輻輳ウィンドウを維持することに関連する、いくぶん独立した問題は、静止期間の後に突然大量のデータを送信することになった送信者が、輻輳ウィンドウいっぱいの連続したパケットを直ちに送信する可能性があることです。連続したパケットの大きなバーストを送信するというこの問題は、レートベースのペーシング（RBP、<xref target="ref-vh97" format="default" sectionFormat="of" derivedContent="VH97"/>）を使用するか、または最大バーストサイズ制御<xref target="ref-ff96" format="default" sectionFormat="of" derivedContent="FF96"/>を使用することで、効果的に処理できます。私たちは、連続したパケットの送信を制限するメカニズムや、往復時間の期間にわたってパケットの送出をペーシングするメカニズムがあったとしても、しばらくの間完全には使用されていない古い輻輳ウィンドウは、そのフローで現在利用可能な帯域幅を示すものとしては信頼できないと主張します。また、輻輳ウィンドウによって許されるパケットの送出をペーシングするメカニズムは、輻輳ウィンドウの適切なサイズを決定するために使用するアルゴリズムとは、おおむね独立していると主張します。</t>
+    </section>
+    <section anchor="description" numbered="true" removeInRFC="false" toc="include" pn="section-3">
+      <name slugifiedName="name-description">説明</name>
+      <t indent="0" pn="section-3-1">TCP送信者が、そのフローで利用可能なネットワーク容量を満たすのに十分なデータを持っている場合、cwndとssthreshは、ネットワークの状態に対して適切な値に設定されます。TCP送信者が送信を停止すると、フローはネットワークの状態の標本の取得を停止するため、輻輳ウィンドウの値が不正確になる可能性があります。このような状況における正しい保守的な振る舞いは、フローが非アクティブのままであるRTTごとに、輻輳ウィンドウを半分に減衰させることだと考えています。半分という値は、損失が発生した場合に乗法減少がどれほど速くウィンドウを減衰させたであろうかに基づく、非常に保守的な数値です。</t>
+      <t indent="0" pn="section-3-2">もう1つの可能性は、送信者が送信を停止しないものの、ネットワーク制限ではなくアプリケーション制限になり、輻輳ウィンドウが送信を許すよりも少ないデータをネットワークに提供することです。この場合、TCPフローは依然としてネットワークの状態の標本を取得していますが、そのフローが輻輳ウィンドウいっぱいを送信するのに十分な容量がネットワークにまだあることを確信できるほどのトラフィックは提供していません。このような状況における正しい保守的な振る舞いは、送信者が、各RTTの間に使用された輻輳ウィンドウの最大量を記録し、RTTごとに、輻輳ウィンドウを、現在のcwndの値と使用された最大値との中間まで減衰させることだと考えています。</t>
+      <t indent="0" pn="section-3-3">輻輳ウィンドウが減らされる前に、ssthreshは、その現在の値と3/4 cwndのうち大きい方に設定されます。その後、送信者が、減衰したcwndで許されるよりも多くの送信データを持っている場合、TCPは、cwndの古い値に向けて少なくとも半分まで戻るスロースタートを行います（指数的な増加を実行します）。</t>
+      <t indent="0" pn="section-3-4">この「3/4 cwnd」という値の根拠は、3/4 cwndが輻輳ウィンドウの最近の平均値の保守的な推定値であり、TCPが少なくともこの点までは安全にスロースタートできるはずだということです。輻輳ウィンドウがある最大値「maxwin」に達するたびに輻輳ウィンドウを減らしてきた定常状態のTCPでは、平均輻輳ウィンドウは3/4 maxwinになっています。平均すると、コネクションがアプリケーション制限になるとき、cwndは3/4 maxwinであり、この場合、cwnd自体が輻輳ウィンドウの平均値を表します。しかし、cwndがmaxwinに等しいときに、たまたまコネクションがアプリケーション制限になった場合、輻輳ウィンドウの平均値は3/4 cwndで与えられます。</t>
+      <t indent="0" pn="section-3-5">別の可能性は、ssthreshを、ssthreshの現在の値とcwndの古い値のうち大きい方に設定し、TCPがcwndの古い値まで完全に戻るスロースタートを行えるようにすることです。ssthreshの設定に関するこれら2つの選択肢を評価するために、さらなる実験を利用できます。</t>
+      <t indent="0" pn="section-3-6">確認応答に応じた輻輳ウィンドウの増加という別の問題については、正しい振る舞いは、確認応答が到着したときにウィンドウがいっぱいであった場合にのみ、送信者が輻輳ウィンドウを増やすことだと考えています。</t>
+      <t indent="0" pn="section-3-7">私たちは、TCPに対するこの一連の修正を、輻輳ウィンドウ検証（Congestion Window Validation、CWV）と呼びます。これらの修正は、輻輳ウィンドウが、コネクションによって探査された現在のネットワークの状態を常に有効に反映するよう保証することに関連しているためです。</t>
+      <section anchor="the-basic-algorithm-for-reducing-the-congestion-window" numbered="true" removeInRFC="false" toc="include" pn="section-3.1">
+        <name slugifiedName="name-the-basic-algorithm-for-reducing-the-congestion-window">輻輳ウィンドウを減らすための基本アルゴリズム</name>
+        <t indent="0" pn="section-3.1-1">CWVアルゴリズムの重要な問題は、フローがアプリケーション制限である往復時間ごとに輻輳ウィンドウを1回減らすというガイドラインを、どのように適用するかを決定することです。往復時間の妥当な上限としてTCPの再送タイマー（RTO）を使用し、おおよそRTOごとに1回、輻輳ウィンドウを減らします。</t>
+        <t indent="0" pn="section-3.1-2">この基本アルゴリズムは、TCPで次のように実装できます。TCPは、新しいパケットを送信するとき、直前のパケットが送信されてからRTO秒を超える時間が経過したかどうかを確認します。RTOが経過している場合、ssthreshは、3/4 cwndとssthreshの現在の値のうち大きい方に設定され、その後、輻輳ウィンドウは、直前のパケットが送信されてから経過したRTOごとに半分にされます。さらに、T_prevは現在の時刻に設定され、W_usedはゼロにリセットされます。T_prevは、送信者が最後にネットワーク制限であったとき、またはアイドル期間の後にcwndを減らしたときからの経過時間を判断するために使用されます。送信者がアプリケーション制限である場合、W_usedは、送信者が最後にネットワーク制限であったとき以降に実際に使用された、最大の輻輳ウィンドウを保持します。</t>
+        <t indent="0" pn="section-3.1-3">最も最近のアイドル期間におけるRTOの数を判断するメカニズムは、パケットごとに確認する代わりに、最後のパケットが送信された後、RTOごとに期限切れになるタイマーを使用して実装することもできます。どちらがより効率的に実装できるかは、オペレーティングシステムごとの効率上の制約によって決まる場合があります。</t>
+        <t indent="0" pn="section-3.1-4">TCPは、パケットを送信した後、そのパケットが輻輳ウィンドウを満たしたかどうかも確認します。満たした場合、送信者はネットワーク制限であり、変数T_prevを現在のTCPクロックの時刻に、変数W_usedをゼロに設定します。</t>
+        <t indent="0" pn="section-3.1-5">TCPが輻輳ウィンドウを満たさないパケットを送信し、TCPの送信キューが空である場合、送信者はアプリケーション制限です。送信者は、未確認のデータの量がW_usedより大きいかどうかを確認します。大きい場合、W_usedは未確認のデータの量に設定されます。さらに、TCPは、T_prevからの経過時間がRTOより大きいかどうかを確認します。大きい場合、そのTCPは、アイドル期間の後に輻輳ウィンドウを減らしたばかりではありません。そのTCPは、少なくとも1つのRTO間隔全体にわたって、ただし2つのRTO間隔よりは短い間、ネットワーク制限ではなくアプリケーション制限でした。この場合、TCPは、ssthreshを、3/4 cwndとssthreshの現在の値のうち大きい方に設定し、輻輳ウィンドウを(cwnd+W_used)/2に減らします。その後、W_usedはゼロに設定され、T_prevは現在の時刻に設定されるため、少なくとももう1つのRTO期間が経過するまで、さらなる縮小は行われません。したがって、アプリケーション制限の期間中、CWVアルゴリズムは、RTOごとに1回、輻輳ウィンドウを減らします。</t>
+      </section>
+      <section anchor="pseudo-code-for-reducing-the-congestion-window" numbered="true" removeInRFC="false" toc="include" pn="section-3.2">
+        <name slugifiedName="name-pseudo-code-for-reducing-the-congestion-window">輻輳ウィンドウを減らすための疑似コード</name>
+        <artwork name="" type="" align="left" alt="" pn="section-3.2-1"><![CDATA[
+   Initially:
+       T_last = tcpnow, T_prev = tcpnow, W_used = 0
+
+   After sending a data segment:
+       If tcpnow - T_last >= RTO
+           (The sender has been idle.)
+           ssthresh =  max(ssthresh, 3*cwnd/4)
+           For i=1  To (tcpnow - T_last)/RTO
+               win =  min(cwnd, receiver's declared max window)
+               cwnd =  max(win/2, MSS)
+           T_prev = tcpnow
+           W_used = 0
+
+       T_last = tcpnow
+
+       If window is full
+           T_prev = tcpnow
+           W_used = 0
+       Else
+           If no more data is available to send
+               W_used =  max(W_used, amount of unacknowledged data)
+               If tcpnow - T_prev >= RTO
+                   (The sender has been application-limited.)
+                   ssthresh =  max(ssthresh, 3*cwnd/4)
+
+                   win =  min(cwnd, receiver's declared max window)
+                   cwnd = (win + W_used)/2
+                   T_prev = tcpnow
+                   W_used = 0
+]]></artwork>
+      </section>
+    </section>
+    <section anchor="simulations" numbered="true" removeInRFC="false" toc="include" pn="section-4">
+      <name slugifiedName="name-simulations">シミュレーション</name>
+      <t indent="0" pn="section-4-1">CWVの提案は、ネットワークシミュレーターNS <xref target="ref-ns" format="default" sectionFormat="of" derivedContent="NS"/>のオプションとして実装されています。CWVの検証テストスイートのシミュレーションは、ディレクトリー「tcl/test」でコマンド「./test-all-tcp」を使用して実行できます。これらのシミュレーションは、TCPコネクションがアプリケーション制限であった期間の後に輻輳ウィンドウを減らすため、および転送がアプリケーション制限であるときに輻輳ウィンドウの増加を制限するための、CWVの使用を示しています。シミュレーションが図示するように、コネクションの履歴を維持するためのssthreshの使用は、輻輳ウィンドウ検証アルゴリズムの極めて重要な部分です。<xref target="ref-hpf99" format="default" sectionFormat="of" derivedContent="HPF99"/>は、これらのシミュレーションをより詳しく論じています。</t>
+    </section>
+    <section anchor="experiments" numbered="true" removeInRFC="false" toc="include" pn="section-5">
+      <name slugifiedName="name-experiments">実験</name>
+      <t indent="0" pn="section-5-1">私たちは、FreeBSD 3.2のTCP実装にCWVメカニズムを実装しました。<xref target="ref-hpf99" format="default" sectionFormat="of" derivedContent="HPF99"/>は、これらの実験をより詳しく論じています。</t>
+      <t indent="0" pn="section-5-2">最初の実験では、アプリケーション制限の期間中のcwndの増加を制限するための、輻輳ウィンドウ検証メカニズムの効果を調べます。この実験では、Dummynet <xref target="ref-dummynet" format="default" sectionFormat="of" derivedContent="Dummynet"/>を使用してエミュレートしたモデムリンクを通る、実際のsshコネクションを使用しました。リンクの速度は30Kb/sで、リンクには5つのパケットバッファーが利用可能です。今日では、ほとんどのモデムバンクでこれよりも多くのバッファーが利用可能ですが、古いモデムでは、よりバッファーが制限された状況が生じることがあります。転送の前半では、ユーザーはコネクション上でタイプし続けています。時間のおよそ半ばで、ユーザーは中程度に大きいファイルを一覧表示し、これによってトラフィックの大きなバーストが送信されます。</t>
+      <t indent="0" pn="section-5-3">修正されていないTCPでは、転送の最初の部分の間に戻ってくるすべてのACKが、cwndの増加をもたらします。その結果、アプリケーションからトランスポート層に到着するデータの大きなバーストは、多数の連続したパケットとして送信され、そのほとんどは失われ、その後再送されます。</t>
+      <t indent="0" pn="section-5-4">輻輳ウィンドウ検証を備えた修正済みのTCPでは、ウィンドウがいっぱいでないときには輻輳ウィンドウは増やされず、アプリケーション制限の期間中に、ユーザーが実際に使用した量により近い値まで減らされています。トラフィックのバーストは、今度は輻輳ウィンドウによって制約され、その結果、損失が最小限の、より行儀のよいフローになります。最終的な結果として、再送タイムアウトを回避することにより、転送は、CWVを使用しない転送よりもおよそ30%速く行われます。</t>
+      <t indent="0" pn="section-5-5">2番目の実験では、実際のダイヤルアップpppコネクション上で実際のsshコネクションを使用します。ここでは、モデムバンクにはるかに多くのバッファーがあります。修正されていないTCPでは、大きなファイルからの最初のバーストは損失を引き起こしませんが、RTTをおよそ5秒に増加させ、そこでコネクションは受信者のウィンドウによって制限されるようになります。</t>
+      <t indent="0" pn="section-5-6">輻輳ウィンドウ検証を備えた修正済みのTCPでは、フローははるかに行儀がよく、トラフィックの大きなバーストを生成しません。この場合、cwndの線形の増加により、バッファーがゆっくりと満たされるにつれて、RTTがゆっくりと増加します。</t>
+      <t indent="0" pn="section-5-7">2番目の実験では、修正済みのTCPと修正されていないTCPの両方が、まったく同じ時刻にデータの配送を完了します。これは、モデムのバッファーが受信者ウィンドウより大きいため、どちらの場合もリンクが完全に利用されたからです。明らかに、このサイズのモデムバッファーは、競合するフローのRTTに対する影響のために望ましくありませんが、一番上のグラフに示されているようなバーストを生成する現在のTCP実装では必要です。</t>
+    </section>
+    <section anchor="conclusions" numbered="true" removeInRFC="false" toc="include" pn="section-6">
+      <name slugifiedName="name-conclusions">結論</name>
+      <t indent="0" pn="section-6-1">この文書は、アイドル期間の後または送信者がアプリケーション制限であった期間の後、および輻輳ウィンドウを増やす前に使用する、輻輳ウィンドウ検証のためのいくつかのTCPアルゴリズムを示しました。これらのアルゴリズムの目標は、TCPの輻輳ウィンドウが、ネットワークパスの状態に関するTCPコネクションの最近の知識を反映すると同時に、パスの以前の状態に関するいくらかの記憶を（すなわち、ssthreshに）保持することです。私たちは、これらの修正が、現在のネットワークの状態に関する情報（または情報の欠如）をTCP送信者が更新しないことによる不要なパケットの廃棄を防ぐことで、ネットワークとTCPフロー自体の両方に利益をもたらすと考えています。今後の作業では、シミュレーションと実験の両方を使用して、これらのアルゴリズムがもたらす利益を文書化し、調査します。さらなる今後の作業では、送信者がTCPの往復時間の正確な推定値を持たないTCP実装のための、より複雑なバージョンのCWVアルゴリズムを説明します。</t>
+    </section>
+  </middle>
+  <back>
+    <references anchor="references" pn="section-7">
+      <name slugifiedName="name-references">参考文献</name>
+      <reference anchor="ref-ff96" target="http://www.aciri.org/floyd/papers.html" quoteTitle="true" derivedAnchor="FF96">
+        <front>
+          <title>Simulation-based Comparisons of Tahoe, Reno, and SACK TCP</title>
+          <author fullname="K. Fall" initials="K." surname="Fall"/>
+          <author fullname="S. Floyd" initials="S." surname="Floyd"/>
+          <date year="1996" month="July"/>
+        </front>
+        <refcontent>Computer Communication Review, V. 26 N. 3, pp. 5-21</refcontent>
+      </reference>
+      <reference anchor="ref-hpf99" target="ftp://www-net.cs.umass.edu/pub/Handley99-tcpq-tr-99-77.ps.gz" quoteTitle="true" derivedAnchor="HPF99">
+        <front>
+          <title>TCP Congestion Window Validation</title>
+          <author fullname="M. Handley" initials="M." surname="Handley"/>
+          <author fullname="J. Padhye" initials="J." surname="Padhye"/>
+          <author fullname="S. Floyd" initials="S." surname="Floyd"/>
+          <date year="1999" month="September"/>
+        </front>
+        <refcontent>UMass CMPSCI Technical Report 99-77</refcontent>
+      </reference>
+      <reference anchor="ref-hth98" quoteTitle="true" derivedAnchor="HTH98">
+        <front>
+          <title>Issues in TCP Slow-Start Restart After Idle</title>
+          <author fullname="A. Hughes" initials="A." surname="Hughes"/>
+          <author fullname="J. Touch" initials="J." surname="Touch"/>
+          <author fullname="J. Heidemann" initials="J." surname="Heidemann"/>
+        </front>
+        <refcontent>Work in Progress</refcontent>
+      </reference>
+      <reference anchor="ref-j88" target="http://www-nrg.ee.lbl.gov/nrg-papers.html" quoteTitle="true" derivedAnchor="J88">
+        <front>
+          <title>Congestion Avoidance and Control</title>
+          <author fullname="V. Jacobson" initials="V." surname="Jacobson"/>
+        </front>
+        <refcontent>Originally from Proceedings of SIGCOMM '88 (Palo Alto, CA, Aug. 1988), and revised in 1992</refcontent>
+      </reference>
+      <reference anchor="ref-jkbfl96" target="http://www.netlab.ohio-state.edu/~jain/atmf/af_rl5b2.htm" quoteTitle="true" derivedAnchor="JKBFL96">
+        <front>
+          <title>Comments on "Use-it or Lose-it"</title>
+          <author fullname="R. Jain" initials="R." surname="Jain"/>
+          <author fullname="S. Kalyanaraman" initials="S." surname="Kalyanaraman"/>
+          <author fullname="R. Goyal" initials="R." surname="Goyal"/>
+          <author fullname="S. Fahmy" initials="S." surname="Fahmy"/>
+          <author fullname="F. Lu" initials="F." surname="Lu"/>
+        </front>
+        <refcontent>ATM Forum Document Number: ATM Forum/96-0178</refcontent>
+      </reference>
+      <reference anchor="ref-jkgfl95" target="http://www.netlab.ohio-state.edu/~jain/atmf/af_rl52.htm" quoteTitle="true" derivedAnchor="JKGFL95">
+        <front>
+          <title>A Fix for Source End System Rule 5</title>
+          <author fullname="R. Jain" initials="R." surname="Jain"/>
+          <author fullname="S. Kalyanaraman" initials="S." surname="Kalyanaraman"/>
+          <author fullname="R. Goyal" initials="R." surname="Goyal"/>
+          <author fullname="S. Fahmy" initials="S." surname="Fahmy"/>
+          <author fullname="F. Lu" initials="F." surname="Lu"/>
+          <date year="1995" month="December"/>
+        </front>
+        <refcontent>AF-TM 95-1660</refcontent>
+      </reference>
+      <reference anchor="ref-msml99" target="http://www.psc.edu/networking/ftp/papers/draft-ratehalving.txt" quoteTitle="true" derivedAnchor="MSML99">
+        <front>
+          <title>The Rate-Halving Algorithm for TCP Congestion Control</title>
+          <author fullname="M. Mathis" initials="M." surname="Mathis"/>
+          <author fullname="J. Semke" initials="J." surname="Semke"/>
+          <author fullname="J. Mahdavi" initials="J." surname="Mahdavi"/>
+          <author fullname="K. Lahey" initials="K." surname="Lahey"/>
+          <date year="1999" month="June"/>
+        </front>
+      </reference>
+      <reference anchor="ref-ns" target="http://www-mash.cs.berkeley.edu/ns/" quoteTitle="true" derivedAnchor="NS">
+        <front>
+          <title>NS, the UCB/LBNL/VINT Network Simulator</title>
+          <author/>
+        </front>
+      </reference>
+      <reference anchor="ref-rfc2581" quoteTitle="true" derivedAnchor="RFC2581">
+        <front>
+          <title>TCP Congestion Control</title>
+          <author fullname="M. Allman" initials="M." surname="Allman"/>
+          <author fullname="V. Paxson" initials="V." surname="Paxson"/>
+          <author fullname="W. Stevens" initials="W." surname="Stevens"/>
+          <date year="1999" month="April"/>
+        </front>
+        <seriesInfo name="RFC" value="2581"/>
+      </reference>
+      <reference anchor="ref-vh97" quoteTitle="true" derivedAnchor="VH97">
+        <front>
+          <title>Improving Restart of Idle TCP Connections</title>
+          <author fullname="V. Visweswaraiah" initials="V." surname="Visweswaraiah"/>
+          <author fullname="J. Heidemann" initials="J." surname="Heidemann"/>
+          <date year="1997" month="November"/>
+        </front>
+        <refcontent>Technical Report 97-661, University of Southern California</refcontent>
+      </reference>
+      <reference anchor="ref-dummynet" target="http://info.iet.unipi.it/~luigi/ip_dummynet/" quoteTitle="true" derivedAnchor="Dummynet">
+        <front>
+          <title>Dummynet and Forward Error Correction</title>
+          <author fullname="L. Rizzo" initials="L." surname="Rizzo"/>
+          <date year="1998" month="June"/>
+        </front>
+        <refcontent>Freenix 98, New Orleans</refcontent>
+      </reference>
+    </references>
+    <section anchor="security-considerations" numbered="true" removeInRFC="false" toc="include" pn="section-8">
+      <name slugifiedName="name-security-considerations">セキュリティーに関する考慮事項</name>
+      <t indent="0" pn="section-8-1">TCP輻輳制御についての一般的なセキュリティーに関する考慮事項は、RFC 2581で論じられています。この文書は、それらの輻輳制御手順の1つの側面のためのアルゴリズムを説明するものであるため、RFC 2581で説明されている考慮事項は、このアルゴリズムにも適用されます。この特定のアルゴリズムについて、既知の追加のセキュリティー上の懸念はありません。</t>
+    </section>
+    <section anchor="authors-addresses" numbered="true" removeInRFC="false" toc="include" pn="section-9">
+      <name slugifiedName="name-authors-addresses">著者の連絡先</name>
+      <author fullname="Mark Handley" initials="M." surname="Handley">
+        <organization showOnFrontPage="true">AT&amp;T Center for Internet Research at ICSI (ACIRI)</organization>
+        <address>
+          <phone>+1 510 666 2946</phone>
+          <email>mjh@aciri.org</email>
+          <uri>http://www.aciri.org/mjh/</uri>
+        </address>
+      </author>
+      <author fullname="Jitendra Padhye" initials="J." surname="Padhye">
+        <organization showOnFrontPage="true">AT&amp;T Center for Internet Research at ICSI (ACIRI)</organization>
+        <address>
+          <phone>+1 510 666 2887</phone>
+          <email>padhye@aciri.org</email>
+          <uri>http://www-net.cs.umass.edu/~jitu/</uri>
+        </address>
+      </author>
+      <author fullname="Sally Floyd" initials="S." surname="Floyd">
+        <organization showOnFrontPage="true">AT&amp;T Center for Internet Research at ICSI (ACIRI)</organization>
+        <address>
+          <phone>+1 510 666 2989</phone>
+          <email>floyd@aciri.org</email>
+          <uri>http://www.aciri.org/floyd/</uri>
+        </address>
+      </author>
+    </section>
+    <section anchor="full-copyright-statement" numbered="true" removeInRFC="false" toc="include" pn="section-10">
+      <name slugifiedName="name-full-copyright-statement">著作権表示全文</name>
+      <t indent="0" pn="section-10-1">Copyright (C) The Internet Society (2000).  All Rights Reserved.</t>
+      <t indent="0" pn="section-10-2">この文書およびその翻訳は、複製して他者に提供できます。また、この文書を論評もしくは説明する派生物、またはその実装を支援する派生物は、上記の著作権表示とこの段落をそのようなすべての複製物および派生物に含めることを条件として、いかなる制限もなく、その全部または一部を作成、複製、公開、配布できます。ただし、この文書自体は、著作権表示やインターネットソサエティー（Internet Society）その他のインターネット関連組織への言及を削除するなど、いかなる方法でも変更できません。例外は、インターネット標準を策定する目的で必要な場合（この場合は、インターネット標準化プロセスで定められた著作権の手続きに従う必要があります）と、英語以外の言語に翻訳するために必要な場合です。</t>
+      <t indent="0" pn="section-10-3">上記で付与された限定的な許諾は永続的なものであり、インターネットソサエティーまたはその承継人もしくは譲受人によって取り消されることはありません。</t>
+      <t indent="0" pn="section-10-4">この文書およびここに含まれる情報は「現状のまま（AS IS）」で提供されます。インターネットソサエティーおよびインターネット技術タスクフォース（IETF）は、ここに含まれる情報の使用がいかなる権利も侵害しないことの保証、および商品性または特定目的への適合性に関する黙示の保証を含め、ただしこれらに限らず、明示または黙示を問わず一切の保証を否認します。</t>
+    </section>
+    <section anchor="acknowledgement" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-1">
+      <name slugifiedName="name-acknowledgement">謝辞</name>
+      <t indent="0" pn="section-unnumbered-1-1">RFCエディター機能の資金は、現在インターネットソサエティー（Internet Society）が提供しています。</t>
+    </section>
+  </back>
+</rfc>

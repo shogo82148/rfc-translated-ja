@@ -1,0 +1,517 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" number="2505" symRefs="true" tocDepth="3" tocInclude="false" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc2505" rel="alternate"/>
+  <front>
+    <title>SMTP MTAのためのスパム対策の推奨事項</title>
+    <seriesInfo name="RFC" value="2505" stream="IETF"/>
+    <seriesInfo name="BCP" value="30"/>
+    <author fullname="G. Lindberg" initials="G." surname="Lindberg">
+      <organization showOnFrontPage="true">Chalmers University of Technology</organization>
+      <address/>
+    </author>
+    <date year="1999" month="February"/>
+    <abstract pn="section-abstract">
+      <t indent="0" pn="section-abstract-1">このメモは、スパム（*）の影響を減らす能力を高めるために、SMTP <xref target="ref-1" format="default" sectionFormat="of" derivedContent="1"/>のMTA（メール転送エージェント、たとえばsendmail <xref target="ref-8" format="default" sectionFormat="of" derivedContent="8"/>）に対するいくつかの実装上の推奨事項を示します。</t>
+      <t indent="0" pn="section-abstract-2">意図しているのは、これらの推奨事項がインターネット上の十分な数のSMTP MTAに適用されればスパムの状況を一掃するのに役立つこと、そして、これらがさまざまなMTAベンダーのためのガイドラインとして使用されることです。これが最終的な解決策ではないことは十分に認識していますが、これらの推奨事項がインターネットのすべてのSMTP MTAに組み込まれ、使用されれば、事態はかなり改善し、より長期的な解決策を設計する時間が得られるでしょう。「今後の課題」のセクションでは、そのような長期的な解決策の一部となりうるいくつかのアイデアを提案します。ただし、究極の解決策は、技術的なものではなく、社会的、政治的、または法的なものである可能性も十分にあります。</t>
+      <t indent="0" pn="section-abstract-3">実装者は、提案する方法のいくつかがもたらすかもしれない、サービス拒否攻撃のリスクの増大を認識しておくべきです。たとえば、DNSサーバーへのクエリーの数の増加とログファイルのサイズの増大は、どちらも、攻撃の間のシステムの過負荷やシステムのクラッシュにつながるかもしれません。</t>
+      <t indent="0" pn="section-abstract-4">このメモの簡単な要約は次のとおりです。</t>
+      <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-abstract-5">
+        <li pn="section-abstract-5.1">認可されていないメールの中継を止めます。</li>
+        <li pn="section-abstract-5.2">そうすれば、スパマーは表立って活動しなければならなくなります。そのスパマーに対処します。</li>
+        <li pn="section-abstract-5.3">スパムを扱えるメールシステムを設計します。</li>
+      </ul>
+    </abstract>
+    <boilerplate>
+      <section anchor="status-of-memo" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.1">
+        <name slugifiedName="name-status-of-this-memo">このメモのステータス</name>
+        <t indent="0" pn="section-boilerplate.1-1">この文書は、インターネットコミュニティーのためのインターネットのベストカレントプラクティス（Best Current Practices）を規定し、改善のための議論と提案を求めるものです。このメモの配布は無制限です。</t>
+      </section>
+      <section anchor="copyright-notice-bp" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.2">
+        <name slugifiedName="name-copyright-notice-bp">著作権表示</name>
+        <t indent="0" pn="section-boilerplate.2-1">Copyright (C) The Internet Society (1999).  All Rights Reserved.</t>
+      </section>
+    </boilerplate>
+  </front>
+  <middle>
+    <section anchor="introduction" numbered="true" removeInRFC="false" toc="include" pn="section-1">
+      <name slugifiedName="name-introduction">はじめに</name>
+      <t indent="0" pn="section-1-1">このメモは、ベストカレントプラクティス（BCP）のRFCです。そのため、SMTP MTAの実装者が、自身の製品のスパムを防ぐ能力や扱う能力を高めるためのガイドラインとして使用されるべきです。これが主な目標ですが、意図している副次的な効果は、SMTP MTAがどのような「スパム対策のつまみ」を備えていると期待されるかを、システム管理者やPostmasterのコミュニティーに示唆することです。</t>
+      <t indent="0" pn="section-1-2">ただし、このメモは、一般に、SMTP MTAの運用方法、つまりどの「つまみ」を回し、オプションをどのように設定するかの説明を意図したものではありません。提案を示す場合は、そのことを明確に記すので、提案として読むべきです。</t>
+      <section anchor="background" numbered="true" removeInRFC="false" toc="include" pn="section-1.1">
+        <name slugifiedName="name-background">背景</name>
+        <t indent="0" pn="section-1.1-1">しばしばスパム（*）と呼ばれる、大量の一方的な電子メールは、短期間でかなり増加し、インターネットの電子メールコミュニティー全体に対する深刻な脅威となっています。かなり早急に何かをする必要があります。</t>
+        <t indent="0" pn="section-1.1-2">この問題には、いくつかの要素があります。</t>
+        <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-1.1-3">
+          <li pn="section-1.1-3.1">大量です。つまり、人々はメールボックスにそのようなメールを数多く受け取ります。</li>
+          <li pn="section-1.1-3.2">完全に「無差別（blind）」です。つまり、受信者の関心のある分野と、実際に送り出されるメールの間に相関がありません（少なくとも、インターネット上の誰もがポルノ画像やスパムプログラムに関心があるわけではないと仮定すればですが...）。</li>
+          <li pn="section-1.1-3.3">受信者に実際の金銭的な負担がかかります。多くの受信者は、（ダイヤルアップの）ISPから自分のコンピューターにメールボックスを転送する時間に対して料金を支払っているので、実際にはこのために本物のお金を支払っています。</li>
+          <li pn="section-1.1-3.4">ISPに実際の金銭的な負担がかかります。1つの10キロバイトのメッセージが、1つのISPのホストにメールボックスを持つ10,000人のユーザーに送られたと仮定します。これは、求めてもいない、予期しない、100メガバイトの保存領域を意味します。最先端のディスクは4ギガバイトですが、このようなメッセージの洪水を40回受け入れると満杯になります。このような「嵐」に備えて事前に計画を立てることは、ほとんど不可能です。</li>
+          <li pn="section-1.1-3.5">
+            <t indent="0" pn="section-1.1-3.5.1">スパムの送信者の多くは不誠実です。たとえば、偽の返信先アドレスの背後に隠れたり、メッセージを2人の個人の間のものであるかのように意図的に書いて、スパムの受信者に、誤って自分に配送されただけだと思わせたり、求めてもいないのに、メッセージを「ご請求の資料」であると言ったりします。そして一般に、もう数人でも多くの人にメッセージを見てもらおうとして、誠実さや倫理を顧みずにできることは何でもします。</t>
+            <t indent="0" pn="section-1.1-3.5.2">実際、一部のスパムプログラムは、「ISPに頭をかかせる」ような偽の情報を追加することを誇りにしています。</t>
+            <t indent="0" pn="section-1.1-3.5.3">（多くの場合、メール内の指示に従って）抗議を送った人は、自分のメールアドレスがさらに多くのリストに追加され、他の当事者に売られていることに気付くのが普通です。</t>
+          </li>
+          <li pn="section-1.1-3.6">スパムメールを受信者に送り出してもらうために、第三者のホストをリレーとして利用することは、ごく一般的な慣行です。このサービスの窃盗は、すべてではないとしても、ほとんどの国で違法です（少なくとも米国では、スパマーに対する訴訟が成功しています）。しかし、元の送信者が米国に、（無実の）リレーがスウェーデンに、受信者のリストが再び米国にあるとなると、スパマーから損害賠償を得る法的手続きは極めて困難になります。</li>
+        </ul>
+      </section>
+      <section anchor="scope" numbered="true" removeInRFC="false" toc="include" pn="section-1.2">
+        <name slugifiedName="name-scope">範囲</name>
+        <t indent="0" pn="section-1.2-1">このメモは、スパムの問題の最終的な解決策となることを意図していません。</t>
+        <t indent="0" pn="section-1.2-2">しかし、十分な数のインターネットのMTAが、以下で説明する規則（特に非中継の規則）を十分に実装すれば、スパマーを表に引き出し、そこで対処できるようになるでしょう。純粋な法的措置が役立つか、または、以下で説明する他の規則を使用してスパマーを技術的にブロックできます（非中継の規則によって、スパマーは自身のホストとドメインで表立って現れるようになるので、スパマーに対してさまざまなアクセスフィルターを適用できます）。実際には、法的な方法と技術的な方法の組み合わせが、最良の結果をもたらす可能性が高いでしょう。</t>
+        <t indent="0" pn="section-1.2-3">このようにして、インターネットコミュニティーが真の一般的な解決策を設計して展開できる程度まで、スパムの問題を減らせるかもしれません。</t>
+        <t indent="0" pn="section-1.2-4">ただし、次のことに注意してください。</t>
+        <t indent="4" pn="section-1.2-5">非中継の規則は、それ自体ではスパムを止めるのに十分ではありません。SMTP MTAの99%が初日からこの規則を実装したとしても、スパマーは残りの1%を見つけて使用するでしょう。あるいは、スパマーは単にやり方を切り替えて、受信者のホストのそれぞれに直接接続するでしょう。これはスパマーにとってより高いコストになりますが、それでも十分に起こりえます。</t>
+        <t indent="0" pn="section-1.2-6">IPv6の展開は近いかもしれませんが、スパムの問題はすでにここにあるため、このメモは現在のIPv4に限定します。</t>
+      </section>
+      <section anchor="terminology" numbered="true" removeInRFC="false" toc="include" pn="section-1.3">
+        <name slugifiedName="name-terminology">用語</name>
+        <t indent="0" pn="section-1.3-1">このメモ全体を通して、RFC2119 <xref target="ref-4" format="default" sectionFormat="of" derivedContent="4"/>の用語を使用します。</t>
+        <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-1.3-2">
+          <li pn="section-1.3-2.1">
+            <t indent="0" pn="section-1.3-2.1.1">「<bcp14>しなければなりません（MUST）</bcp14>」</t>
+            <t indent="0" pn="section-1.3-2.1.2">この単語、または形容詞「<bcp14>要求されています（REQUIRED）</bcp14>」は、その項目が絶対的な要件であることを意味します。</t>
+          </li>
+          <li pn="section-1.3-2.2">
+            <t indent="0" pn="section-1.3-2.2.1">「<bcp14>すべきです（SHOULD）</bcp14>」</t>
+            <t indent="0" pn="section-1.3-2.2.2">この単語、または形容詞「<bcp14>推奨されます（RECOMMENDED）</bcp14>」は、特定の状況ではこの項目を無視する正当な理由が存在するかもしれないが、異なる道を選ぶ前に、その意味するところを十分に理解し、慎重に検討すべきであることを意味します。</t>
+          </li>
+          <li pn="section-1.3-2.3">
+            <t indent="0" pn="section-1.3-2.3.1">「<bcp14>してもよいです（MAY）</bcp14>」</t>
+            <t indent="0" pn="section-1.3-2.3.2">この単語、または形容詞「<bcp14>選択できます（OPTIONAL）</bcp14>」は、この項目がまったく任意であることを意味します。たとえば、あるベンダーは、特定の市場が必要としているから、あるいは製品の価値を高めるからという理由でその項目を含めることを選ぶかもしれず、別のベンダーは同じ項目を省くかもしれません。</t>
+          </li>
+        </ul>
+      </section>
+      <section anchor="using-dns-information" numbered="true" removeInRFC="false" toc="include" pn="section-1.4">
+        <name slugifiedName="name-using-dns-information">DNS情報の使用</name>
+        <t indent="0" pn="section-1.4-1">このメモでは、「ホスト名」または「ドメイン名」という用語を使用することがありますが、これは完全修飾ドメイン名（FQDN）と解釈すべきです。これは、PTRクエリー（.IN-ADDR.ARPA）に応答してDNSから返される名前、つまりIPアドレスが名前に変換されるときの名前、または、DNSのAレコードもしくはMXレコードが関連付けられた名前を意味します（RFC1034 <xref target="ref-5" format="default" sectionFormat="of" derivedContent="5"/>およびRFC1035 <xref target="ref-6" format="default" sectionFormat="of" derivedContent="6"/>）。</t>
+        <t indent="0" pn="section-1.4-2">IPアドレスではなくFQDNの使用を提案する場合、それは、FQDNのほうが直感的にはるかに使いやすいためです。しかし、そのような使用はすべて、DNSと.IN-ADDR.ARPA（PTR）の情報に大きく依存します。DNSサーバーに注入された偽のキャッシュ情報によって、または、スパマーが偽の情報を入れた独自のDNSを運用することによって、その情報を偽造することはかなり簡単なので、ホスト名とドメイン名は注意して使用しなければなりません。たとえば、アドレス-&gt;名前の変換が名前-&gt;アドレスの変換に対応することを検証します。Secure DNS、RFC2065 <xref target="ref-7" format="default" sectionFormat="of" derivedContent="7"/>があれば、.IN-ADDR.ARPAのなりすましはもはや不可能になるため、事態は改善するでしょう。</t>
+        <t indent="0" pn="section-1.4-3">推奨事項の1つは、「MAIL From:」（エンベロープの発信者）のドメインをDNSで検証すること（そのドメインについて適切なDNS情報が存在することを確認すること）に関するものです。この能力を利用する際には、考慮すべきことがいくつかあります。</t>
+        <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-1.4-4">
+          <li pn="section-1.4-4.1" derivedCounter="(1)">DNSクエリーの量が増加し、その結果、DNSサーバー自体が負荷に対処するのに問題が生じるかもしれないことを忘れてはなりません。これ自体が、サイトに電子メールを送るだけで、DNSサーバーに対するサービス拒否攻撃になる可能性があります。</li>
+          <li pn="section-1.4-4.2" derivedCounter="(2)">DNSのネガティブキャッシュがあると、偽造されたDNSレスポンスを使用してサービス拒否攻撃を仕掛けることができることに注意すべきです。たとえば、あるサイトが、SMTPの「MAIL From:」コマンドのアドレスに対してFQDNの有効性の確認を実装していることが知られている場合、攻撃者は、否定的なDNSレスポンスを使用して、1つ以上の発信元からのメールの受け付けを事実上ブロックできるかもしれません。このため、そのような攻撃のリスクを最小限に抑えるために、使用しているDNSサーバーについて、たとえば、受信するレスポンスが未処理のクエリーに対応していることをどのように検証するかなどを注意深く確認すべきです。</li>
+          <li pn="section-1.4-4.3" derivedCounter="(3)">初期のバージョンのスパムソフトウェアに対しては、FQDNの確認はかなりの軽減をもたらします。そのソフトウェアは、DNSで検証すれば決してシステムに入り込めない、まったくでたらめな「MAIL From:」を持つメールを生成するためです。これは現在、多くの導入先で積極的に使用されており、実際にスパムを減らしています。</li>
+        </ol>
+        <t indent="0" pn="section-1.4-5">一方、DNSの接続性が弱いサイトでは、受信者が「MAIL From:」を検証する際のDNSのタイムアウトのために、正当なメールが宛先に届くのに問題が生じるかもしれません。しかし、DNS情報は非同期に処理され、最初の要求者があきらめた後でもキャッシュされるため、後の試みでは必要な情報がそこにある可能性が高いです。</t>
+        <t indent="0" pn="section-1.4-6">後期のバージョンのスパムソフトウェアに対しては、「MAIL From:」の確認が役立つ可能性ははるかに低くなります。スパムソフトウェアも進化し、既存のメールアドレスを使用し始めるためです（それが合法かどうかは、このメモの範囲外です）。しかし、少なくとも、この検査が打ち間違いや誤って設定されたUAを止めるという副次的な効果から、インターネットは利益を得るでしょう。</t>
+      </section>
+      <section anchor="where-to-block-spam-in-smtp-in-rfc822-or-in-the-ua" numbered="true" removeInRFC="false" toc="include" pn="section-1.5">
+        <name slugifiedName="name-where-to-block-spam-in-smtp-in-rfc822-or-in-the-ua">スパムをどこでブロックするか：SMTP、RFC822、またはUA</name>
+        <t indent="0" pn="section-1.5-1">私たちの基本的な前提は、拒否と受け付けはSMTP層で処理され、メッセージを拒否すると決定したMTAは、まだSMTPの対話の間にそうすべきであるというものです。これは第1に、後で拒否すると決定するメッセージのコピーを保存する必要がないことを意味し、第2に、そのメッセージに対する私たちの責任が小さいか、またはないことを意味します。まだメッセージを読み込んでいないので、エラーの処理は送信者に任せます。</t>
+      </section>
+      <section anchor="smtp-return-codes" numbered="true" removeInRFC="false" toc="include" pn="section-1.6">
+        <name slugifiedName="name-smtp-return-codes">SMTPのリターンコード</name>
+        <t indent="0" pn="section-1.6-1">SMTPにはいくつかのクラスのリターンコードがあります。議論については<xref target="ref-1" format="default" sectionFormat="of" derivedContent="1"/>を参照してください。</t>
+        <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-1.6-2">
+          <li pn="section-1.6-2.1">5xxは恒久的否定完了応答（致命的なエラー）であり、その結果、メールの転送は終了し、メールは送信者に返送されます。</li>
+          <li pn="section-1.6-2.2">4xxは一時的否定完了応答（一時的なエラー）であり、その結果、メールの転送は再びキューに戻され、後で新たな試みが行われます。</li>
+          <li pn="section-1.6-2.3">2xxは肯定的完了応答であり、MTAがそのメールの配送の責任を引き受けたことを示します。</li>
+        </ul>
+        <t indent="0" pn="section-1.6-3">このメモで説明するオプションや「つまみ」を利用する際には、考慮すべきことがいくつかあります。</t>
+        <t indent="0" pn="section-1.6-4">「Denied - you're on the spammer's list」のような一部の事象については、5xxが正しいリターンコードかもしれません。セッションを直ちに終了させ、それで片が付くためです（スパマーがSMTPの規則に従うと仮定すればですが、スパマーは従わないと決めるかもしれません。実際、スパマーは、リターンコードに関係なく、メールをキューに戻したり、他のホストに向かったりすることができます）。しかし、設定で5xxの誤りがあると、正当なメールが返送されることがあり、これは非常に不幸なことかもしれません。</t>
+        <t indent="0" pn="section-1.6-5">したがって、ほとんどの場合のリターンコードとして4xxを提案します。これは致命的でないエラーなので、メールは送信者側で再びキューに入れられ、メールが返送されてしまうのではなく、少なくとも設定の誤りを発見して修正するためのいくらかの時間が得られます（典型的には、そのドメインのMXリストに自分が載っているため実際には受け付けるべきドメインについて、中継を拒否する場合です）。</t>
+        <t indent="0" pn="section-1.6-6">4xxのレスポンスによっても、スパマーのホストはメールを再びキューに入れます。それを行うのが本当にスパマー自身のホストであれば、おそらく良いことです。スパマーのディスクをスパマー自身のスパムで満杯にしてやりましょう。一方、スパマーが他の誰かをリレーホストとして使用している場合、キューに入れられるすべてのスパムメールは、何か悪いことが起こっているというかなり強い証拠であり、そのリレーホストで注意を引くはずです。</t>
+        <t indent="0" pn="section-1.6-7">ただし、4xxの一時的なエラーは、MXレコードと予期しない相互作用を起こすことがあります。受信側のドメインに複数のMXレコードがあり、プリファレンス値が最も低いMXホストが「451」のレスポンスコードでメールの受信を拒否した場合、送信側のホストは、MXリストの次のホストを使用することを選ぶかもしれず、実際にそうすることがよくあります。</t>
+        <t indent="0" pn="section-1.6-8">その次のMXホストが同じ拒否リストを持っていない場合、そのホストは当然メールを受け付け、最終的なホストが依然としてそのメール（「MAIL From:」）の受信を拒否することに気付くだけです。私たちの意図は、問題のメールを問題の送信者のホストにとどめて、そのmqueueディスクを満杯にすることでしたが、結局すべて、私たちの仲間である、プリファレンス値が次に低いMXホストに行き着いてしまいました。</t>
+        <t indent="0" pn="section-1.6-9">最後に、2xxのリターンコードを使用しながら、それでもスパムメールを転送または受信しないと決定してもよいのではないかという提案がありました。典型的な代替手段は、それを別の場所（たとえば/dev/null）に保存することです。これは明らかにRFC821の意図に反しており、慎重な検討なしに行うべきではありません。メールをやみくもに捨てる代わりに、再びキューに入れて、それがスパムか正当なメールか、また、捨てるべきか転送すべきかを手動で（または自動的に魔法のように）調べることもできるでしょう。</t>
+      </section>
+      <section anchor="mailing-lists" numbered="true" removeInRFC="false" toc="include" pn="section-1.7">
+        <name slugifiedName="name-mailing-lists">メーリングリスト</name>
+        <t indent="0" pn="section-1.7-1">メーリングリストを扱い、それを複数の受信者に展開する能力も持つMTAは、送信者を認可し、リストをスパムから保護できる必要があります。このためのメカニズムは、通常のメールや通常のユーザーのためのものとは大きく異なることがあり、このメモでは扱いません。</t>
+      </section>
+    </section>
+    <section anchor="recommendations" numbered="true" removeInRFC="false" toc="include" pn="section-2">
+      <name slugifiedName="name-recommendations">推奨事項</name>
+      <t indent="0" pn="section-2-1">ここでは、まず推奨事項の簡単なリストを示し、続いて、それぞれについてより詳しく議論します。また、「してはならない」こと、つまり、スパムとの戦いでは自然に見えるかもしれない（そして、これまではうまくいくことさえあるかもしれない）ものの、インターネットメールに大混乱をもたらすかもしれず、したがって利益よりも多くの損害をもたらすかもしれないことについても、推奨事項を示します。</t>
+      <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-2-2">
+        <li pn="section-2-2.1" derivedCounter="1)">メールリレーとしての認可されていない使用を制限でき<bcp14>なければなりません（MUST）</bcp14>。</li>
+        <li pn="section-2-2.2" derivedCounter="2)">スパマーがHELO文などで偽造したホスト名を使用していても、メールの経路を追跡できるだけの十分な情報を持つ「Received:」行を提供でき<bcp14>なければなりません（MUST）</bcp14>。</li>
+        <li pn="section-2-2.3" derivedCounter="3)">後で事象を追跡できるようにするローカルのログ情報を提供でき<bcp14>なければなりません（MUST）</bcp14>。</li>
+        <li pn="section-2-2.4" derivedCounter="4)">中継対策やスパム対策のアクションのすべての発生をログに記録できる<bcp14>べきです（SHOULD）</bcp14>。</li>
+        <li pn="section-2-2.5" derivedCounter="5)">あるホストまたはホストのグループからのメールを拒否できる<bcp14>べきです（SHOULD）</bcp14>。</li>
+        <li pn="section-2-2.6" derivedCounter="6a)">「MAIL From: &lt;&gt;」を拒否<bcp14>してはなりません（MUST NOT）</bcp14>。</li>
+        <li pn="section-2-2.7" derivedCounter="6b)">「MAIL From: &lt;user@my.local.dom.ain&gt;」を拒否<bcp14>してはなりません（MUST NOT）</bcp14>。</li>
+        <li pn="section-2-2.8" derivedCounter="7a)">特定の「MAIL From:」のユーザー&lt;foo@domain.example&gt;からのメールを拒否できる<bcp14>べきです（SHOULD）</bcp14>。</li>
+        <li pn="section-2-2.9" derivedCounter="7b)">「MAIL From:」のドメイン全体&lt;.*@domain.example&gt;からのメールを拒否できる<bcp14>べきです（SHOULD）</bcp14>。</li>
+        <li pn="section-2-2.10" derivedCounter="8)">メールの流れを制限（「レート制御」）できる<bcp14>べきです（SHOULD）</bcp14>。</li>
+        <li pn="section-2-2.11" derivedCounter="9)">（DNSまたは他の手段を使用して）「MAIL From:」のドメインを検証できる<bcp14>べきです（SHOULD）</bcp14>。</li>
+        <li pn="section-2-2.12" derivedCounter="10)">送信メールの&lt;local-part&gt;を検証できる<bcp14>べきです（SHOULD）</bcp14>。</li>
+        <li pn="section-2-2.13" derivedCounter="11)">SMTPのVRFYとEXPNを制御できる<bcp14>べきです（SHOULD）</bcp14>。</li>
+        <li pn="section-2-2.14" derivedCounter="12)">SMTPのETRNを制御できる<bcp14>べきです（SHOULD）</bcp14>。</li>
+        <li pn="section-2-2.15" derivedCounter="13)">異なる規則に対して異なるリターンコード（たとえば、451の一時的な障害と550の致命的なエラー）を提供するように設定でき<bcp14>なければなりません（MUST）</bcp14>。</li>
+      </ol>
+      <t indent="0" pn="section-2-3">以下の議論は、ドメイン名やホスト名、IPアドレスやサブネットに対してさまざまな形のパターンマッチングを行う必要に行き着くことがよくあります。そのためのデータやテンプレートをMTAの外部から提供できるようにすることが<bcp14>推奨されます（RECOMMENDED）</bcp14>。たとえば、パターンマッチングの規則はMTAに含めるが、実際のパターンは外部ファイルに置けるようにします。また、最大限の柔軟性を与えるために、パターンマッチングの規則（外部ファイル）に正規表現を含められるようにすることも<bcp14>推奨されます（RECOMMENDED）</bcp14>。</t>
+      <t indent="0" pn="section-2-4">もちろん、ドメイン名やホスト名の文字列の照合では、大文字と小文字を区別<bcp14>してはなりません（MUST NOT）</bcp14>。&lt;local-part&gt;は大文字と小文字を区別することがあるので、ここではその区別を保つのが自然かもしれません。しかし、&lt;sPAmMeR@domain.example&gt;と&lt;spammer@domain.example&gt;はほぼ間違いなく同じユーザーであり、文字列の比較はそのユーザーのメッセージを拒否するために使用されるので、&lt;local-part&gt;の比較でも大文字と小文字を区別しないことを提案します。</t>
+      <t indent="0" pn="section-2-5">これらすべての推奨事項に適用されるべき解釈は、柔軟性です。今日どれほどうまくスパム対策の規則を設計しても、スパマーはそれを回避する方法を見つけるでしょう。そして、うまく設計されたMTAは、そうした新しい脅威に対応できるだけの柔軟性を備えているべきです。</t>
+      <section anchor="restricting-unauthorized-mail-relay-usage" numbered="true" removeInRFC="false" toc="include" pn="section-2.1">
+        <name slugifiedName="name-restricting-unauthorized-mail-relay-usage">認可されていないメールリレーの使用の制限</name>
+        <t indent="0" pn="section-2.1-1">ホストをメールリレーとして認可なく使用することは、リレーのリソースの窃盗を意味し、リレーの所有者の評判を危険にさらします。また、同時に正当なメールもブロックすることなしに、スパムをフィルタリングしたりブロックしたりすることを不可能にします。</t>
+        <t indent="0" pn="section-2.1-2">したがって、MTAは、そのような中継の使用を制御または拒否でき<bcp14>なければなりません（MUST）</bcp14>。</t>
+        <t indent="0" pn="section-2.1-3">SMTPセッションには4つの要素があり、それぞれ信頼の度合いが異なります。</t>
+        <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-2.1-4">
+          <li pn="section-2.1-4.1" derivedCounter="1)">「HELO Hostname」。簡単に、しばしば偽造されます。</li>
+          <li pn="section-2.1-4.2" derivedCounter="2)">「MAIL From:」。簡単に、しばしば偽造されます。</li>
+          <li pn="section-2.1-4.3" derivedCounter="3)">「RCPT To:」。正しいか、少なくとも意図されたものです。</li>
+          <li pn="section-2.1-4.4" derivedCounter="4)">SMTP_Caller（ホスト）。IP.srcアドレスは問題なく、FQDNは問題ないかもしれません。</li>
+        </ol>
+        <t indent="0" pn="section-2.1-5">1)と2)は非常に簡単に、しばしば偽造されるため、自分のホストをメールリレーとして使用することを認可するのに、これらに依存することはまったくできません。</t>
+        <t indent="0" pn="section-2.1-6">代わりに、MTAは、次のものの組み合わせに基づいてメールリレーの使用を認可でき<bcp14>なければなりません（MUST）</bcp14>。</t>
+        <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-2.1-7">
+          <li pn="section-2.1-7.1">「RCPT To:」のアドレス（ドメイン）。</li>
+          <li pn="section-2.1-7.2">SMTP_CallerのFQDNホスト名。</li>
+          <li pn="section-2.1-7.3">SMTP_CallerのIPアドレス。</li>
+        </ul>
+        <t indent="0" pn="section-2.1-8">提案するアルゴリズムは次のとおりです。</t>
+        <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-2.1-9">
+          <li pn="section-2.1-9.1" derivedCounter="a)">「RCPT To:」が「自分たちの」ドメインの1つ、つまりローカルのドメイン、または転送先として受け付けるドメイン（代替MX）である場合は、中継を受け付けます。</li>
+          <li pn="section-2.1-9.2" derivedCounter="b)">SMTP_Callerが、そのIP.srcまたはFQDN（DNSを信頼するかどうかによります）のいずれかによって認可されている場合は、中継を受け付けます。</li>
+          <li pn="section-2.1-9.3" derivedCounter="c)">それ以外の場合は、中継を拒否します。</li>
+        </ol>
+        <t indent="0" pn="section-2.1-10">a)を行う際には、あらゆる種類のSMTPのソースルーティング（公式の[@a,@b:u@c]、「%」ハック、およびuucp形式の「!」パスのすべて）を、検査の前に完全に除去するか、または少なくとも考慮に入れるようにする必要があります。</t>
+        <t indent="0" pn="section-2.1-11">この要件を実装するサイトは、正しく宛先が指定されたメッセージ、特に、SMTPとは異なるメールシステムへのゲートウェイで発信または終端されるメッセージをブロックしてしまうかもしれないことも認識していなければなりません。そのようなポリシーを実装する前に、他のメールシステムによって使用されるものであれ、場当たり的なものであれ、使用されているすべてのルーティングアルゴリズムが把握されていることを確認するために、注意深く棚卸しを行うべきです。そのようなシステムのそれぞれに、個別に対処しなければなりません。</t>
+        <t indent="0" pn="section-2.1-12">そのようなメールシステムとそのアドレス指定方式の例として、次の種類のアドレスを持つX.400があります。</t>
+        <t indent="4" pn="section-2.1-13">"/c=us/admd= /prmd=xyz/dd.rfc-822=user(a)final/"@x400-gateway</t>
+        <t indent="0" pn="section-2.1-14">もう1つの例はDECnet MAIL-11に関するもので、次の形式のアドレスを持つことがあります。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-2.1-15"><![CDATA[
+       "gateway::smtp%\"user@final\""@mail-11-gateway
+]]></artwork>
+        <t indent="0" pn="section-2.1-16">すべての場合において、設定は、FQDNおよびクラスフルIPアドレスに対するワイルドカードをサポート<bcp14>しなければなりません（MUST）</bcp14>。また、クラスレスIPアドレスに対する「アドレス/マスク」をサポート<bcp14>すべきです（SHOULD）</bcp14>。たとえば、domain.exampleと*.domain.example、10.11.*.*、192.168.1.*、192.168.2.*、10.0.0.0/13、192.168.1.0/23です。</t>
+        <t indent="0" pn="section-2.1-17">設定は、決定のためのデータやテンプレートを、テキストファイルやdbmデータベースなどの外部のソースから提供できるようにす<bcp14>べきです（SHOULD）</bcp14>。決定のためのテンプレートには、正規表現を含めることが許される<bcp14>べきです（SHOULD）</bcp14>。</t>
+      </section>
+      <section anchor="received-lines" numbered="true" removeInRFC="false" toc="include" pn="section-2.2">
+        <name slugifiedName="name-received-lines">Received:行</name>
+        <t indent="0" pn="section-2.2-1">MTAは、（RFC822 <xref target="ref-2" format="default" sectionFormat="of" derivedContent="2"/>で説明され、RFC1123 <xref target="ref-3" format="default" sectionFormat="of" derivedContent="3"/>で要求されているように）メールの先頭に「Received:」行を追加<bcp14>しなければなりません（MUST）</bcp14>。この「Received:」行は、メールの経路を送信者までさかのぼって追跡できるだけの十分な情報を含んでい<bcp14>なければなりません（MUST）</bcp14>。2つの場合があります。</t>
+        <section anchor="direct-mta-to-mta-connections" numbered="true" removeInRFC="false" toc="include" pn="section-2.2.1">
+          <name slugifiedName="name-direct-mta-to-mta-connections">MTA間の直接のコネクション</name>
+          <t indent="0" pn="section-2.2.1-1">インターネットメールは、MXレコードで記述されているとおりに、送信側のホストが受信者に直接接続するように設計されました（優先順位リストには複数のMXホストがあることもあります）。送信側のホスト（後で説明するように、ファイアウォールやゲートウェイであることもあります）までさかのぼって追跡できることを保証するために、最終的なMTAを含む、経路上の各MTAは、先頭に「Received:」行を追加<bcp14>しなければなりません（MUST）</bcp14>。そのような「Received:」行については、次のとおりです。</t>
+          <t indent="0" pn="section-2.2.1-2">次のものを含んでい<bcp14>なければなりません（MUST）</bcp14>。</t>
+          <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-2.2.1-3">
+            <li pn="section-2.2.1-3.1">発信元のIPアドレス。</li>
+            <li pn="section-2.2.1-3.2">RFC822 <xref target="ref-2" format="default" sectionFormat="of" derivedContent="2"/>の18ページで説明されている「date-time」。</li>
+          </ul>
+          <t indent="0" pn="section-2.2.1-4">次のものを含む<bcp14>べきです（SHOULD）</bcp14>。</t>
+          <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-2.2.1-5">
+            <li pn="section-2.2.1-5.1">発信元のIPアドレスに対応するFQDN。</li>
+            <li pn="section-2.2.1-5.2">「HELO」文で指定された引数。</li>
+            <li pn="section-2.2.1-5.3">送信や投稿に認証されたコネクションが使用された場合は、認証情報。</li>
+          </ul>
+          <t indent="0" pn="section-2.2.1-6">RFC822で説明されている他のほとんどの「Received:」のフィールドも、「Received:」行に含めることを提案します。</t>
+          <t indent="0" pn="section-2.2.1-7">基本的に、メッセージの追跡に役立つ情報は何でも、「Received:」行に追加でき、また追加すべきです。これは、最初の投稿がSMTPによるものでない場合にも当てはまります。たとえば、Webクライアントとサーバーの間でhttpが使用されるWebベースのメールクライアントを介した投稿では、メールが作成されたhttpサーバーに接続する際に使用されたIPアドレスを示すことで、そのコネクションを識別するために「Received:」行を使用できます。</t>
+          <t indent="0" pn="section-2.2.1-8">これらの推奨事項は、意図的にRFC1123 <xref target="ref-3" format="default" sectionFormat="of" derivedContent="3"/>よりも強いものになっています。その目的は、スパマーのホストから受信者に直接送信されたメールを、十分な正確さで追跡できることを保証することです。典型的な例は、スパマーがダイヤルアップアカウントを使用しており、ISPが、そのスパマーに対して措置をとるために、「date-time」におけるスパマーのIPアドレスを必要とする場合です。</t>
+        </section>
+        <section anchor="firewall-gateway-type-devices" numbered="true" removeInRFC="false" toc="include" pn="section-2.2.2">
+          <name slugifiedName="name-firewall-gateway-type-devices">ファイアウォールやゲートウェイの種類の装置</name>
+          <t indent="0" pn="section-2.2.2-1">内部のネットワーク構造を隠すというポリシーを持つ組織には、引き続きそうすることが許され、またそうできなければなりません。そのような組織は通常、内部のMTAに、非常に限られた量の情報を持つ「Received:」行を先頭に追加させるか、まったく追加させません。その後、何らかの種類のファイアウォールまたはゲートウェイ装置を介してメールを送り出します。その装置は、（RFC1123 <xref target="ref-3" format="default" sectionFormat="of" derivedContent="3"/>で要求されているように）自身の「Received:」行を先頭に追加する前に、内部のMTAの「Received:」行をすべて除去することさえあります。</t>
+          <t indent="0" pn="section-2.2.2-2">そうすることによって、その組織は、組織の内部から送信するスパマーを追跡する全責任を引き受けるか、または、そのスパマーの活動の責任を問われることを受け入れます。送信メールで提供される情報は、その組織が必要な追跡を行うのに十分であることが<bcp14>要求されています（REQUIRED）</bcp14>。</t>
+          <t indent="0" pn="section-2.2.2-3">組織への受信メールの場合、内部でメールを受信するユーザーが、受信メッセージをその発信元まで追跡するのに必要な情報を提供できるように、「Received:」行はそのまま保たれ<bcp14>なければなりません（MUST）</bcp14>。</t>
+          <t indent="0" pn="section-2.2.2-4">一般に、ゲートウェイは、そうすることがセキュリティーの要件でない限り、「Received:」行を変更または削除<bcp14>すべきではありません（SHOULD NOT）</bcp14>。何らかの種類のメールゲートウェイを通過する際に「意味が通る」ように既存の「Received:」行の内容を変更することは、ほとんどの場合、メッセージを追跡可能にするために必要な情報を破壊し、削除します。「Received:」行の情報を、メッセージ自体、つまり受信者が受け取るメールの中に、またはそれが不可能な場合はログファイルの中に、保存するように注意しなければなりません。</t>
+        </section>
+      </section>
+      <section anchor="event-logs" numbered="true" removeInRFC="false" toc="include" pn="section-2.3">
+        <name slugifiedName="name-event-logs">事象のログ</name>
+        <t indent="0" pn="section-2.3-1">MTAは、事象を追跡できるようにするのに十分なローカルのログ情報を提供でき<bcp14>なければなりません（MUST）</bcp14>。これには、「Received:」行に入れられる情報のほとんどが含まれます。上記を参照してください。</t>
+      </section>
+      <section anchor="log-anti-relay-anti-spam-actions" numbered="true" removeInRFC="false" toc="include" pn="section-2.4">
+        <name slugifiedName="name-log-anti-relay-anti-spam-actions">中継対策やスパム対策のアクションのログ記録</name>
+        <t indent="0" pn="section-2.4-1">MTAは、中継対策やスパム対策のすべてのアクションをログに記録できる<bcp14>べきです（SHOULD）</bcp14>。ログのエントリーは、少なくとも次のものを含む<bcp14>べきです（SHOULD）</bcp14>。</t>
+        <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-2.4-2">
+          <li pn="section-2.4-2.1">時刻の情報。</li>
+          <li pn="section-2.4-2.2">拒否の情報、つまり、リクエストが拒否された理由（「Mail From」、「Relaying Denied」、「Spam User」、「Spam Host」など）。</li>
+          <li pn="section-2.4-2.3">「RCPT To:」のアドレス（ドメイン）。（SMTP_CallerのIPアドレスの確認などによって、より早い段階でコネクションが許可されなかった場合、「RCPT To:」のアドレスは不明であり、したがってログに記録できません。）</li>
+          <li pn="section-2.4-2.4">問題のホストのIPアドレス。</li>
+          <li pn="section-2.4-2.5">問題のホストのFQDNホスト名。</li>
+          <li pn="section-2.4-2.6">その他の関連する情報（たとえば、リクエストを拒否すると決定する前に、SMTPの対話の間に与えられたもの）。</li>
+        </ul>
+        <t indent="0" pn="section-2.4-3">より多くの事象、特に拒否された電子メールをログに記録することによって、サービス拒否攻撃の可能性が開かれることに注意すべきです。たとえば、非常に大量の「RCPT To:」コマンドによってログを満杯にする攻撃です。この説明に従って、ログ記録の増強を実装する実装は、特に攻撃の間に、ログファイルのサイズが増大するという事実を認識していなければなりません。</t>
+      </section>
+      <section anchor="refuse-mail-based-on-smtp-caller-address" numbered="true" removeInRFC="false" toc="include" pn="section-2.5">
+        <name slugifiedName="name-refuse-mail-based-on-smtp-caller-address">SMTP_Callerのアドレスに基づくメールの拒否</name>
+        <t indent="0" pn="section-2.5-1">MTAは、特定のホストまたはホストのグループからのメールを受け付けるか、または拒否することができる<bcp14>べきです（SHOULD）</bcp14>。ここでは、IP.srcアドレス、または、その.IN-ADDR.ARPAが解決されるFQDNを意味します（DNSを信頼するかどうかによります）。この機能はファイアウォールで実装することもできるでしょうが、MTAは「自身を守る」ことができるべきなので、MTAでもできるようにすることを推奨します。</t>
+        <t indent="0" pn="section-2.5-2">MTAは、FQDNホスト名（host.domain.example）、ワイルドカードドメイン名（*.domain.example）、個々のIPアドレス（10.11.12.13）、またはプレフィックス長を持つIPアドレス（10.0.0.0/8、192.168.1.0/24）に基づいて決定できることが<bcp14>推奨されます（RECOMMENDED）</bcp14>。</t>
+        <t indent="0" pn="section-2.5-3">また、これらの決定規則を組み合わせて、受け付け/拒否/受け付け/拒否の柔軟なリストを形成できることも<bcp14>推奨されます（RECOMMENDED）</bcp14>。たとえば、次のとおりです。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-2.5-4"><![CDATA[
+       accept   host.domain.example
+       refuse   *.domain.example
+       accept   10.11.12.13
+       accept   192.168.1.0/24
+       refuse   10.0.0.0/8
+]]></artwork>
+        <t indent="0" pn="section-2.5-5">リストは最初に一致するまで検索され、受け付けまたは拒否のアクションはそれに基づいて行われます。</t>
+        <t indent="0" pn="section-2.5-6">IPアドレス/長さが<bcp14>推奨されます（RECOMMENDED）</bcp14>。ただし、10.11.12.*（バイト境界のみのクラスフルネットワーク）などのワイルドカードを備えた実装は、当然ながら、それがない実装よりもはるかに優れています。</t>
+        <t indent="0" pn="section-2.5-7">フィルタリングをさらに改善するために、MTAは、ホスト名に対して使用する完全な正規表現を提供<bcp14>してもよいです（MAY）</bcp14>。場合によっては、IPアドレスに対しても提供できます。</t>
+      </section>
+      <section anchor="mail-from-and-mail-from-user-my-local-dom-ain" numbered="true" removeInRFC="false" toc="include" pn="section-2.6">
+        <name slugifiedName="name-mail-from-and-mail-from-user-my-local-dom-ain">「MAIL From: &lt;&gt;」と「MAIL From: &lt;user@my.local.dom.ain&gt;」</name>
+        <t indent="0" pn="section-2.6-1">スパマーとの戦いは重要ですが、既存の電子メールの標準に違反する方法で行うことは決してあってはなりません。スパマーは「MAIL From:」のアドレスを偽造することがよくあるため、特に一部の「明白な」アドレスについて、一般的な制限を課したくなります。しかし、これは、スパムよりも大きな混乱をメールコミュニティーにもたらすかもしれません。</t>
+        <t indent="0" pn="section-2.6-2">特定のホストまたはサイトからのメールを拒否する必要がある場合、私たちの推奨は、このメモで述べる他の方法を使用することです。たとえば、使用された「MAIL From:」が何であるかに関係なく、SMTP_Callerのアドレス（または名前）に基づいてメールを拒否します。</t>
+        <section anchor="mail-from" numbered="true" removeInRFC="false" toc="include" pn="section-2.6.1">
+          <name slugifiedName="name-mail-from">「MAIL From: &lt;&gt;」</name>
+          <t indent="0" pn="section-2.6.1-1">MTAは、「MAIL From: &lt;&gt;」の受信を拒否<bcp14>してはなりません（MUST NOT）</bcp14>。</t>
+          <t indent="0" pn="section-2.6.1-2">「MAIL From: &lt;&gt;」アドレスは、メールシステム自体からのエラーメッセージで使用されます。たとえば、正当なメールリレーが使用され、それがエラーメッセージをユーザーに転送して返す場合です。そのようなメールの受信を拒否すると、「User unknown」などの、ユーザーの送信メールのエラーがユーザーに通知されないかもしれません。これは間違いなく、スパムよりも大きな混乱をメールコミュニティーにもたらすでしょう。</t>
+          <t indent="0" pn="section-2.6.1-3">そのような正当な「MAIL From: &lt;&gt;」の最も一般的な場合は、1人の受信者へのもの、つまり、1人の個人に返されるエラーメッセージです。スパマーは「MAIL From: &lt;&gt;」を使用して多くの受信者に送信してきたので、そのようなメールを完全に拒否するか、または最初の受信者以外をすべて拒否したくなります。しかし、エラーメールが複数の受信者に送られる正当な理由があります。たとえば、複数のリスト所有者がいて、その全員が同じリモートサイトにいるリストです。したがって、MTAは、この場合でも「MAIL From: &lt;&gt;」を拒否<bcp14>してはなりません（MUST NOT）</bcp14>。</t>
+          <t indent="0" pn="section-2.6.1-4">ただし、MTAは、「RCPT To:」が2つ以上ある場合、TCPコネクション（「read()」の頻度）を絞り、そうすることで「MAIL From: &lt;&gt;」を使用するスパマーの速度を落としても<bcp14>よいです（MAY）</bcp14>。</t>
+        </section>
+        <section anchor="mail-from-user-my-local-dom-ain" numbered="true" removeInRFC="false" toc="include" pn="section-2.6.2">
+          <name slugifiedName="name-mail-from-user-my-local-dom-ain">「MAIL From: &lt;user@my.local.dom.ain&gt;」</name>
+          <t indent="0" pn="section-2.6.2-1">MTAは、「MAIL From: &lt;user@my.local.dom.ain&gt;」を拒否<bcp14>してはなりません（MUST NOT）</bcp14>。</t>
+          <t indent="0" pn="section-2.6.2-2">「my.local.dom.ain」とは、ローカルとして扱われ、ローカル配送となるドメイン名を意味します。最初は、他の誰も「MAIL From: &lt;user@my.local.dom.ain&gt;」を使用する必要はなく、それを使用できる者を制限すれば、詐欺のリスクが減り、したがってスパムも減るように思えるかもしれません。これは（非常に）短期的には正しいかもしれませんが、少なくとも2つの正当な用途も排除してしまいます。</t>
+          <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-2.6.2-3">
+            <li pn="section-2.6.2-3.1">エイリアス（.forwardファイル）。&lt;user1@my.local.dom.ain&gt;が&lt;user2@external.example&gt;に送信し、そのメールが&lt;user2@my.local.dom.ain&gt;に転送されて戻ってきます。たとえば、&lt;user2&gt;がmy.local.dom.ainに移り、external.exampleに.forwardファイルを置いているためです。</li>
+            <li pn="section-2.6.2-3.2">メーリングリスト。RFC1123 <xref target="ref-3" format="default" sectionFormat="of" derivedContent="3"/>は、メーリングリストからのメールの「MAIL From:」は、個々の送信者ではなく、リストの所有者を反映すべきであるという明確な要件を示しています。この事実と、リストの所有者がリスト（リストのホスト）自体と同じドメインにいないかもしれないという事実のために、「Mail From:」コマンドにリストの所有者のローカルドメインを持つメールが、外部ドメインから（外部ドメインにサービスを提供するホストから）、リストの所有者のドメイン（メールホスト）に届くことがあります。</li>
+          </ul>
+          <t indent="0" pn="section-2.6.2-4">「MAIL From: &lt;user@my.local.dom.ain&gt;」が拒否されると、これらの場合の両方で、正当なメールの配送に失敗することになります。</t>
+        </section>
+      </section>
+      <section anchor="refuse-based-on-mail-from" numbered="true" removeInRFC="false" toc="include" pn="section-2.7">
+        <name slugifiedName="name-refuse-based-on-mail-from">「MAIL From:」に基づく拒否</name>
+        <t indent="0" pn="section-2.7-1">MTAは、特定の「MAIL From:」のユーザー（foo@domain.example）から、または「MAIL From:」のドメイン全体（domain.example）からのメールの受信を拒否できる<bcp14>べきです（SHOULD）</bcp14>。一般に、この種の規則は、スパマーが「MAIL From:」を頻繁に変えることによって簡単に克服されますが、攻撃が発見されたばかりで進行中である間は、特定のユーザーや特定のドメインをブロックする能力は非常に役立ちます。</t>
+        <t indent="0" pn="section-2.7-2">次のものは、</t>
+        <artwork name="" type="" align="left" alt="" pn="section-2.7-3"><![CDATA[
+       "MAIL From: <>"
+   and
+       "MAIL From: <user@my.local.dom.ain>"
+]]></artwork>
+        <t indent="0" pn="section-2.7-4">他のポリシーがコネクションをブロックする場合、たとえばピアのSMTP_CallerのIPアドレスが意図的に拒否されているネットワークに属する場合を除き、拒否<bcp14>してはなりません（MUST NOT）</bcp14>（上記を参照）。この点に注意してください。</t>
+      </section>
+      <section anchor="rate-control" numbered="true" removeInRFC="false" toc="include" pn="section-2.8">
+        <name slugifiedName="name-rate-control">レート制御</name>
+        <t indent="0" pn="section-2.8-1">MTAは、メールが送信または受信されるレートを制御するためのツールをメールホストに提供<bcp14>すべきです（SHOULD）</bcp14>。その考え方は2つあります。</t>
+        <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-2.8-2">
+          <li pn="section-2.8-2.1" derivedCounter="1)">既存の正当なアカウントを持つ正当なメールユーザーがいて、このユーザーがスパムを送り出している場合、そのユーザーが送り出す速度を落としたいと考えるかもしれません。これには異論がないわけではなく、細心の注意を払って使用しなければなりませんが、インターネットの残りの部分をそのユーザーから保護できるかもしれません。</li>
+          <li pn="section-2.8-2.2" derivedCounter="2)">スパム攻撃を受けている場合、その特定のユーザーやホストからの受信メールのレートを落とせるだけでも、かなり助けになるかもしれません。</li>
+        </ol>
+        <t indent="0" pn="section-2.8-3">メールの送信については、許容できる出力データレートに設定するためにTCPコネクションを絞ること、たとえば「write()」の頻度を減らすことによって行わなければなりません。</t>
+        <t indent="0" pn="section-2.8-4">メールの受信については、「read()」の頻度を減らすなど、基本的に同じ技法を使用することも、受信できないことを4xxのリターンコードで通知することもできるでしょう。そのようなアクションをとる決定は、「MAIL From:」のユーザー、「MAIL From:」のドメイン、SMTP_Caller（名前やアドレス）、「RCPT TO:」、またはこれらすべての組み合わせに基づくことが<bcp14>推奨されます（RECOMMENDED）</bcp14>。</t>
+      </section>
+      <section anchor="verify-mail-from" numbered="true" removeInRFC="false" toc="include" pn="section-2.9">
+        <name slugifiedName="name-verify-mail-from">「MAIL From:」の検証</name>
+        <t indent="0" pn="section-2.9-1">MTAは、「MAIL From:」のドメインの単純な「健全性の確認」を行い、そのドメインが存在しない場合（つまり、解決してもMXレコードもAレコードもない場合）、メールの受信を拒否できる<bcp14>べきです（SHOULD）</bcp14>。DNSのエラーが一時的なもの（TempFail）である場合、MTAは4xxのリターンコード（一時的なエラー）を返さ<bcp14>なければなりません（MUST）</bcp14>。DNSのエラーが権威あるNXdomain（ホストやドメインが不明）である場合でも、MTAは4xxのリターンコードを返す<bcp14>べきです（SHOULD）</bcp14>（これは、単にプライマリーとセカンダリーのDNSが同期していないだけかもしれないためです）が、（システム管理者の設定に従って）5xxのリターンコードを許しても<bcp14>よいです（MAY）</bcp14>。</t>
+      </section>
+      <section anchor="verify-local-part" numbered="true" removeInRFC="false" toc="include" pn="section-2.10">
+        <name slugifiedName="name-verify-local-part">&lt;local-part&gt;の検証</name>
+        <t indent="0" pn="section-2.10-1">MTAは、送信者名が実在のユーザーまたは既存のエイリアスであることを確かめるために、送信メールの&lt;local-part&gt;を検証できるように<bcp14>すべきです（SHOULD）</bcp14>。これは基本的に、次のようなさまざまな「打ち間違い」や、</t>
+        <t indent="4" pn="section-2.10-2">MAIL From: &lt;fo0bar@domain.example&gt;</t>
+        <t indent="0" pn="section-2.10-3">次のような悪意のあるユーザーから、インターネットの残りの部分を保護するためのものです。</t>
+        <t indent="4" pn="section-2.10-4">MAIL From: &lt;I.am.unknown.to.you.he.he@domain.example&gt;</t>
+        <t indent="0" pn="section-2.10-5">いつものように、本当にそうしたいスパマーはこれを克服できますが、中継の規則がより厳しくなるにつれて、それはますます難しくなります。実際、最初の（そして公式の）メールリレーで「打ち間違い」を捕まえることは、それ自体で、この推奨事項の十分な動機になります。</t>
+      </section>
+      <section anchor="smtp-vrfy-and-expn" numbered="true" removeInRFC="false" toc="include" pn="section-2.11">
+        <name slugifiedName="name-smtp-vrfy-and-expn">SMTPのVRFYとEXPN</name>
+        <t indent="0" pn="section-2.11-1">SMTPのVRFYとEXPNはどちらも、潜在的なスパマーに、自分のリストにあるアドレスが有効かどうかを調べる手段（VRFY）、さらにはより多くのアドレスを得る手段（EXPN）を提供します。したがって、MTAは、誰がこれらのコマンドを発行することを許されるかを制御<bcp14>すべきです（SHOULD）</bcp14>。これは「オン/オフ」でもよく、前述のものと同様のアクセスリストを使用してもかまいません。</t>
+        <t indent="0" pn="section-2.11-2">「VRFY」コマンドはRFC821 <xref target="ref-1" format="default" sectionFormat="of" derivedContent="1"/>によれば必須であることに注意してください。ただし、「オフ」、またはアクセスリストによってブロックされていることを表すために、レスポンスを「252 Argument not checked」とすることができます。これをデフォルトにすべきです。</t>
+        <t indent="0" pn="section-2.11-3">「EXPN」コマンドのデフォルトは「オフ」にすべきです。</t>
+      </section>
+      <section anchor="smtp-etrn" numbered="true" removeInRFC="false" toc="include" pn="section-2.12">
+        <name slugifiedName="name-smtp-etrn">SMTPのETRN</name>
+        <t indent="0" pn="section-2.12-1">SMTPのETRNは、MTAがメールキューを再実行することを意味します。これは非常にコストがかかることがあり、サービス拒否攻撃に対して無防備になることがあります。したがって、MTAは、誰がETRNコマンドを発行することを許されるかを制御<bcp14>すべきです（SHOULD）</bcp14>。これは「オン/オフ」でもよく、前述のものと同様のアクセスリストを使用してもかまいません。デフォルトは「オフ」にすべきです。</t>
+      </section>
+      <section anchor="return-codes" numbered="true" removeInRFC="false" toc="include" pn="section-2.13">
+        <name slugifiedName="name-return-codes">リターンコード</name>
+        <t indent="0" pn="section-2.13-1">ここでの主な問題は柔軟性です。5xxを返して、設定の誤りのために正当なメールを直ちに失敗させることと、4xxを返して、そのような設定の誤りをログファイルの調査によって捕まえられるようにすることとの間のトレードオフをどのように行うかを、文書で定義することは、単純に不可能です。</t>
+        <t indent="0" pn="section-2.13-2">したがって、MTAは、異なる規則やポリシーに対して「成功」（2xx）、「一時的な障害」（4xx）、または「恒久的な障害」（5xx）を提供するように設定可能で<bcp14>なければなりません（MUST）</bcp14>。ただし、最初の数字（2、4、または5）を除く正確なリターンコードは、設定可能にすべきではありません。これは、ソフトウェアを誤って設定しやすいことと、正確にどのエラーコードを使用するかの選択が非常に微妙であり、多くのソフトウェア実装がリターンコードの最初の数字（2、4、または5）より多くを確認しているという事実のためです。</t>
+        <t indent="0" pn="section-2.13-3">ただし、レスポンスがDNS検索の結果であり、DNSシステムが一時的なエラーであるTempFailを返した場合、MTAはこれを反映して、4xxのリターンコードを提供<bcp14>しなければなりません（MUST）</bcp14>。DNSのレスポンスが権威あるNXdomain（ホストまたはドメインが不明）である場合、MTAはこれを5xxのリターンコードで反映<bcp14>してもよいです（MAY）</bcp14>。</t>
+        <t indent="0" pn="section-2.13-4">詳細については、SMTPのリターンコードに関する前述の議論を参照してください。</t>
+        <section anchor="the-importance-of-flexibility-an-example" numbered="true" removeInRFC="false" toc="include" pn="section-2.13.1">
+          <name slugifiedName="name-the-importance-of-flexibility-an-example">柔軟性の重要性 - 例</name>
+          <t indent="0" pn="section-2.13.1-1">チャルマース工科大学（Chalmers University of Technology）では、私たちのDNSに次の内容が含まれています。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-2.13.1-2"><![CDATA[
+       cdg.chalmers.se.  IN  MX    0   mail.cdg.chalmers.se.
+                         IN  MX  100   mail.chalmers.se.
+]]></artwork>
+          <t indent="0" pn="section-2.13.1-3">ほとんどのサブドメインについても同様です。つまり、メールホストがダウンした場合に備えて、各サブドメインへのメールを保存する2番目のホストがあります。これは、mail.chalmers.seが、自身がサービスを提供するサブドメイン（「RCPT To:」）のメールリレーとして動作する準備ができていなければならず、それらのサブドメインのメールホストがmail.chalmers.seからのSMTPコネクションを受け付けなければならないことを意味します。後期のバージョンのスパムソフトウェアは、この事実を利用して、メールを私たちのサブドメインに配送させるために常にmail.chalmers.seを使用します。そうすることによって、スパムソフトウェアは依然としてメールを中継してもらい、受信者のホストが送信側のホストのFQDNやIPアドレスに基づいてSMTPコネクションを拒否するのを妨げます。</t>
+          <t indent="0" pn="section-2.13.1-4">セカンダリーMXホストを持つ設計を維持する限り、mail.chalmers.seに、少なくとも5xxのリターンコードでは、メールの中継を実際に拒否させることはできません。しかし、この可能性を利用しているホスト、ドメイン、ネットワークを特定し、それらに対して、そしてそれらに対してだけ、メールリレーとして動作することを4xxのリターンコードで拒否することは、かなり簡単でした。それらからの正当なメールは、最終的な受信者のホストがダウンしている場合は遅延することがありますが、そのホストが再び稼働すれば、最終的には配送されます（4xxのリターンコード）。そしてこれは、私たちがMXの設計を変更した場合よりも悪いものではありません。スパムは今では「Denied」のレスポンスに直面し、受信者のそれぞれに接続しなければならず、受信者はSMTPコネクションを拒否すると決定するかもしれません。</t>
+          <t indent="0" pn="section-2.13.1-5">要するに、これが可能になっているのは、1)中継の認可のコードに十分な柔軟性があり、2)リターンコードの割り当てに十分な柔軟性があるためです。5xxのリターンコードが石に刻まれたように固定されたMTAであれば、これは絶対に不可能だったでしょう。</t>
+        </section>
+      </section>
+    </section>
+    <section anchor="future-work" numbered="true" removeInRFC="false" toc="include" pn="section-3">
+      <name slugifiedName="name-future-work">今後の課題</name>
+      <section anchor="impact-on-smtp-uas-and-end-users" numbered="true" removeInRFC="false" toc="include" pn="section-3.1">
+        <name slugifiedName="name-impact-on-smtp-uas-and-end-users">SMTPのUAとエンドユーザーへの影響</name>
+        <t indent="0" pn="section-3.1-1">このメモはMTAとそのための推奨事項に関するものですが、ここで行うことの一部は、UA（ユーザーエージェント、「通常のメールプログラム」）にも影響します。</t>
+        <t indent="0" pn="section-3.1-2">UAは2つのことを行います。</t>
+        <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-3.1-3">
+          <li pn="section-3.1-3.1" derivedCounter="1)">メールボックスからメールを読み、画面に表示します。これには通常、POP、IMAP、NFSなどのプロトコルを使用します。</li>
+          <li pn="section-3.1-3.2" derivedCounter="2)">キーボードからテキストを読み、1通のメールとして配送するために、それをメールボックスのMTAに渡します。これには通常、SMTPプロトコル、つまりMTA間で使用されるのと同じプロトコルを使用します。</li>
+        </ol>
+        <t indent="0" pn="section-3.1-4">MTAが、上で説明したようなさまざまな中継対策のフィルターを実装し始めると、携帯用のラップトップホスト上のUAは、たまたま未知の範囲内のIPアドレス、または未知のFQDNに解決されるIPアドレスを使用しているというだけで、「Relaying Denied」のようなレスポンスを受け取るかもしれません。</t>
+        <t indent="0" pn="section-3.1-5">この「Relaying Denied」のレスポンスの典型的な被害者は、出張中にラップトップを携帯している営業担当者や、さらには会議のホテルにいるIETFの参加者です。営業担当者は、おそらく最寄りのISPにダイヤルし、そのダイヤルアッププールからIPアドレスを得るでしょう。IETFの参加者は、ターミナルルームのIPアドレスを使用するでしょう。どちらの場合も、ラップトップのメールプログラム（UA。たとえばpine、Netscape、Eudora）は、自分のホームのMTA、たとえばSMTP-SERVER=mail.home.exampleを介してメールを送り出そうとします。しかし、mail.home.exampleがその（一時的な）IPアドレスを受け付けるように更新されていない限り、mail.home.exampleは「Relaying Denied」と応答して拒否します。</t>
+        <t indent="0" pn="section-3.1-6">この問題を回避するために、mail.home.exampleで受け付けるネットワークのリストに、ターミナルルームのIPネットワーク、またはダイヤルアッププールのIPネットワークを単純に追加することもできるでしょう。これは、スパマーがそのホストを自分のメールリレーとして使用するという、わずかなリスクを生じさせます。スパマーが同じISPのダイヤルアッププールを使用し、営業担当者が出張しているのと同じ時期に、mail.home.exampleを使用するように設定した場合、スパマーは、mail.home.exampleを通じてスパムを中継することを認可されます。しかし、これは極端に起こりやすいことではなく、全世界に対して常に開放するのではない限り、また、ログファイルを綿密に監視し、利用されていることに気付いたら直ちに中継を止める限り、この解決策はおそらく十分に良いものです。</t>
+        <t indent="0" pn="section-3.1-7">もう1つの回避方法は、営業担当者が、現在のダイヤルアップISPによって提供されるメールリレーを、そのサービスが存在する場合に使用することです。そうするためには、営業担当者は自分のUAのSMTP-SERVER=を変更しなければなりませんが、これは妥当なこともあれば、そうでないこともあります。</t>
+        <t indent="0" pn="section-3.1-8">しかし、この状況を扱う正しい方法は、UAとMTAの間で、何らかの別のメール送信プロトコルを使用することです。</t>
+        <t indent="0" pn="section-3.1-9">独立した投稿プロトコルは存在しませんが、このためのSMTPのプロファイルである「Message Submission」仕様<xref target="ref-9" format="default" sectionFormat="of" derivedContent="9"/>が最近定義されました。</t>
+        <t indent="0" pn="section-3.1-10">あるいは、SMTP認証の作業<xref target="ref-10" format="default" sectionFormat="of" derivedContent="10"/>がすべて整えば、認証付きSMTPが、UAとホームのMTAの間の「唯一のプロトコル（The Protocol）」として機能できるようになることに注目することもできます（それを新しいプロトコルとみなすべきか、「同じ古いSMTP」とみなすべきかは、ここでは関係ありません）。</t>
+        <t indent="0" pn="section-3.1-11">これにより、<xref target="section-2.1" format="default" sectionFormat="of" derivedContent="Section 2.1"/>で提案した中継のアルゴリズムに1つの項目が追加されます。</t>
+        <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-3.1-12">
+          <li pn="section-3.1-12.1">「SMTP認証済み」の場合は、中継を受け付けます。</li>
+        </ul>
+      </section>
+      <section anchor="personal-anti-spam-filters" numbered="true" removeInRFC="false" toc="include" pn="section-3.2">
+        <name slugifiedName="name-personal-anti-spam-filters">個人用のスパム対策フィルター</name>
+        <t indent="0" pn="section-3.2-1">すべてのユーザーは個人なので、中央で行われる何らかのスパム対策のアクションが全員に適する見込みはほとんどありません。実際、中央で定めた何らかのスパム対策の規則がユーザーの承認なしに強制されれば、人々は言論の自由の侵害について議論することができ、また実際に議論します。（もちろん、スパムが本当に誰かに何かをもたらすのかどうかを議論することもできるでしょうが、それは、中央で決定されるのではなく、個々のユーザーの決定に委ねられなければなりません。）</t>
+        <t indent="0" pn="section-3.2-2">したがって、唯一の妥当な拡張は、個人用のスパム対策フィルター、つまり、このメモの前のほうで説明したもののようなスパム対策フィルターで、ユーザーごとに利用および設定が可能なものを使えるようにすることです。ほとんどのユーザーは（スパムを避けたいということを除けば）強い意見を持たないので、メールシステムは、システムのデフォルトを提供し、それを上書きまたは変更する能力を各ユーザーに与えるべきです。UNIXベースの環境では、次のようなもの、</t>
+        <artwork name="" type="" align="left" alt="" pn="section-3.2-3"><![CDATA[
+       /etc/mail/rc.spam
+       ~/.spamrc
+]]></artwork>
+        <t indent="0" pn="section-3.2-4">および、後者が前者にどのように干渉できるかについての規則を用意することが考えられます。</t>
+        <t indent="0" pn="section-3.2-5">これらすべてから、かなり多くの未解決の問題が生じます。たとえば、SMTPのリターンコードについての決定を本当に各ユーザー自身に許すべきかどうか（また、ユーザーがその影響を十分に理解できるように、それをどのように説明すべきか）、そして、既存のメールシステムが、ユーザーごとに異なるレスポンスにどのように対処するか、特に5xxと4xxのコードの混在にどのように対処するかです。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-3.2-6"><![CDATA[
+       C  MAIL From: <usr@spam.example>
+       S  250 <usr@spam.example>... Sender ok
+
+       C  RCPT To: <usr@domain.example>
+       S  250 <usr@domain.example>... Recipient ok
+       C  RCPT To: <foo@domain.example>
+       S  451 <foo@domain.example>... Denied due to spam list
+       C  RCPT To: <bar@domain.example>
+       S  550 <bar@domain.example>... Denied due to spam list
+]]></artwork>
+        <t indent="0" pn="section-3.2-7">もちろん、個々のユーザーには他の選択肢を与えずに、「250 OK」か「550 Denied」のどちらかに決めることもできるでしょう。しかし、これについても、通常のユーザーが「Refuse 'MAIL From: &lt;.*@spam.example&gt;'」の影響と、それによって自分が実際には欲しかったメールが排除されたりブロックされたりする可能性があることを理解できるように、十分に説明しなければなりません。</t>
+      </section>
+      <section anchor="smtp-authentication" numbered="true" removeInRFC="false" toc="include" pn="section-3.3">
+        <name slugifiedName="name-smtp-authentication">SMTP認証</name>
+        <t indent="0" pn="section-3.3-1">SMTP認証<xref target="ref-10" format="default" sectionFormat="of" derivedContent="10"/>は、メールの中継を認可する方法としてすでに述べましたが、もちろん、それ以上に多くの意味があります。そのインフラストラクチャーと機能がすべて整えば、スパマーがアドレスを偽造したり隠れたりすることは、はるかに難しくなるでしょう。</t>
+      </section>
+      <section anchor="spam-and-nats" numbered="true" removeInRFC="false" toc="include" pn="section-3.4">
+        <name slugifiedName="name-spam-and-nats">スパムとNAT</name>
+        <t indent="0" pn="section-3.4-1">ネットワークアドレス変換器（NAT）の使用の増加に伴い、ログファイルに追加の情報が必要になるかもしれません。NATの内側のアドレスと、その外側で使用されるアドレスの間に1対1の対応がある限り、すべて問題ありません。しかし、NAT装置が（多くの内部ホストを1つの外部アドレスにまとめるために）ポート番号も変換する場合、スパムのホストのIPアドレスだけでなく、ポート番号もログに記録する必要があります。そうしなければ、NATの内側の個々のホストを識別できません。</t>
+      </section>
+    </section>
+    <section anchor="security-considerations" numbered="true" removeInRFC="false" toc="include" pn="section-4">
+      <name slugifiedName="name-security-considerations">セキュリティーに関する考慮事項</name>
+      <t indent="0" pn="section-4-1">野火のようなスパムの増加は、いくつかのセキュリティーの問題を引き起こしており、これらは実際、インターネットメールのコミュニティー全体を危険にさらしています。</t>
+      <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-4-2">
+        <li pn="section-4-2.1">人々は、あふれたメールボックスの中から重要なメールを見つけられないかもしれません。あるいは、片付けている間にそれを削除してしまうかもしれません。</li>
+        <li pn="section-4-2.2">ISPは、メールボックスホストが過負荷になり、ディスクが満杯になります。片付けや顧客の支援には、多くの人的資源が必要です。実際、ISPのメールサーバーが、多すぎるメールによってクラッシュしたことがあります。</li>
+        <li pn="section-4-2.3">満杯になったため、または「メールの割り当て（quota）」のために、ディスクにアクセスできない間、重要なメールは遅延または消失するかもしれません。通常、これが通知なしに起こることはありませんが、送信側と受信側のホストの両方のディスクがあふれた場合、返送されるメールも失敗することがあります。つまり、電子メールサービスは以前よりも信頼できないものになるかもしれません。</li>
+        <li pn="section-4-2.4">認可されていないメールリレーとして使用されるホストは過負荷になります。技術的な影響に加えて、これもまた、メールキューを片付けたり、そのリレーを通じてスパムを送られて激怒している外部のユーザーに対応したりするなど、多くの人的資源を必要とします。</li>
+        <li pn="section-4-2.5">スパマーとの戦いには、スパマーのホストをブロックすることが含まれます（これはこのメモで説明されています）。しかし、メールリレーのホストも、同じく被害者であるにもかかわらず、ブロックされてしまうという大きなリスクがあります。長期的には、これがインターネットメールサービスの低下を引き起こすかもしれません。</li>
+        <li pn="section-4-2.6">偽造された「MAIL From:」や「From:」のアドレスがよく使用されることによって、無実の人、ホスト、組織に責任が負わされます。これは評判に悪影響を与え、取引関係に影響するかもしれません。</li>
+      </ul>
+      <t indent="0" pn="section-4-3">この文書で説明する方法のいくつかは、電子メールシステム自体を支えるいくつかの支援システムの負荷を増大させます。それらの支援システムとしては、DNS、ログ記録、ローカルユーザーのリストを持つデータベース、認証メカニズムなどがあります。そのため、この文書で説明する方法を実装すると、サイトにスパムを送ることによる、支援システムに対するサービス拒否攻撃のリスクが増大します。たとえば、ログ機能は、より多くのログ記録を扱えなければなりません（ログファイルがディスクを満杯にしたらどうなるでしょうか?）。DNSサーバーと認証メカニズムは、より多くの検索などの負荷に耐えられなければなりません。</t>
+      <t indent="0" pn="section-4-4">この文書で説明する方法を実装する前に、高負荷時の支援システムの機能を注意深く調査すべきです。</t>
+      <t indent="0" pn="section-4-5">特定の方法に必要な支援システムの1つ以上に障害が発生したときにどのように振る舞うかなど、メールシステムを注意深く調査すべきです。メールサーバーは、支援システムの1つに一時的な問題がある場合、「恒久的な障害」（5xx）で応答<bcp14>してはなりません（MUST NOT）</bcp14>。</t>
+    </section>
+    <section anchor="acknowledgements" numbered="true" removeInRFC="false" toc="include" pn="section-5">
+      <name slugifiedName="name-acknowledgements">謝辞</name>
+      <t indent="0" pn="section-5-1">このメモは、スウェーデンのISPと大学の臨時のグループにおける議論の成果です。全員の名前を挙げることは望めないので、ここでは単にドメイン名を示します。algonet.se、global-ip.net、pi.se、swip.net、telia.net、udac.se、chalmers.se、sunet.se、umu.se、uu.seです。</t>
+      <t indent="0" pn="section-5-2">Andras Salamon、John Myers、Bob Flandrena、Dave Presotto、Dave Kristol、Donald Eastlake、Ned Freed、Keith Moore、Paul Hoffmanからの貴重な意見と提案に感謝します。</t>
+      <t indent="0" pn="section-5-3">最後に、有益なコメントと、IETFのプロセスを通じた支援および指導の両方について、Harald AlvestrandとPatrik Faltstromに深く感謝します。</t>
+    </section>
+  </middle>
+  <back>
+    <references anchor="references" pn="section-6">
+      <name slugifiedName="name-references">参考文献</name>
+      <t indent="0" pn="section-6-1">* Spam (R)（先頭が大文字）は、Hormelが製造する食肉製品の登録商標です。インターネットコミュニティーにおけるspam（先頭が小文字）という用語の使用は、Monty Pythonのスケッチに由来し、ほとんどインターネットの伝承となっています。spamという用語は通常は軽蔑的なものですが、これはHormelの製品を表すことをまったく意図していません。</t>
+      <reference anchor="ref-1" quoteTitle="true" derivedAnchor="1">
+        <front>
+          <title>Simple Mail Transfer Protocol</title>
+          <author fullname="J. Postel" initials="J." surname="Postel"/>
+          <date year="1982" month="August"/>
+        </front>
+        <seriesInfo name="RFC" value="821"/>
+        <refcontent>STD 10</refcontent>
+      </reference>
+      <reference anchor="ref-2" quoteTitle="true" derivedAnchor="2">
+        <front>
+          <title>Standard for the format of ARPA Internet text messages</title>
+          <author fullname="D. Crocker" initials="D." surname="Crocker"/>
+          <date year="1982" month="August"/>
+        </front>
+        <seriesInfo name="RFC" value="822"/>
+        <refcontent>STD 11</refcontent>
+      </reference>
+      <reference anchor="ref-3" quoteTitle="true" derivedAnchor="3">
+        <front>
+          <title>Requirements for Internet hosts - application and support</title>
+          <author fullname="R. Braden" initials="R." surname="Braden"/>
+          <date year="1989" month="October"/>
+        </front>
+        <seriesInfo name="RFC" value="1123"/>
+        <refcontent>STD 3</refcontent>
+      </reference>
+      <reference anchor="ref-4" quoteTitle="true" derivedAnchor="4">
+        <front>
+          <title>Key words for use in RFCs to Indicate Requirement Level</title>
+          <author fullname="S. Bradner" initials="S." surname="Bradner"/>
+          <date year="1997" month="March"/>
+        </front>
+        <seriesInfo name="RFC" value="2119"/>
+        <refcontent>BCP 14</refcontent>
+      </reference>
+      <reference anchor="ref-5" quoteTitle="true" derivedAnchor="5">
+        <front>
+          <title>Domain Names - Concepts and Facilities</title>
+          <author fullname="P. Mockapetris" initials="P." surname="Mockapetris"/>
+          <date year="1987" month="November"/>
+        </front>
+        <seriesInfo name="RFC" value="1034"/>
+        <refcontent>STD 13</refcontent>
+      </reference>
+      <reference anchor="ref-6" quoteTitle="true" derivedAnchor="6">
+        <front>
+          <title>Domain Names - Implementation and Specifications</title>
+          <author fullname="P. Mockapetris" initials="P." surname="Mockapetris"/>
+          <date year="1987" month="November"/>
+        </front>
+        <seriesInfo name="RFC" value="1035"/>
+        <refcontent>STD 13</refcontent>
+      </reference>
+      <reference anchor="ref-7" quoteTitle="true" derivedAnchor="7">
+        <front>
+          <title>Domain Name System Security Extensions</title>
+          <author fullname="D. Eastlake" initials="D." surname="Eastlake"/>
+          <author fullname="C. Kaufman" initials="C." surname="Kaufman"/>
+          <date year="1997" month="January"/>
+        </front>
+        <seriesInfo name="RFC" value="2065"/>
+      </reference>
+      <reference anchor="ref-8" target="http://www.sendmail.org" quoteTitle="true" derivedAnchor="8">
+        <front>
+          <title>sendmail Home Page.</title>
+          <author/>
+        </front>
+      </reference>
+      <reference anchor="ref-9" quoteTitle="true" derivedAnchor="9">
+        <front>
+          <title>Message Submission</title>
+          <author fullname="R. Gellens" initials="R." surname="Gellens"/>
+          <author fullname="J. Klensin" initials="J." surname="Klensin"/>
+          <date year="1998" month="September"/>
+        </front>
+        <seriesInfo name="RFC" value="2476"/>
+      </reference>
+      <reference anchor="ref-10" quoteTitle="true" derivedAnchor="10">
+        <front>
+          <title>SMTP Service Extension for Authentication</title>
+          <author fullname="J. Myers" initials="J." surname="Myers"/>
+        </front>
+        <refcontent>Work in Progress</refcontent>
+      </reference>
+    </references>
+    <section anchor="editors-address" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-1">
+      <name slugifiedName="name-editors-address">編集者の連絡先</name>
+      <author fullname="Gunnar Lindberg" initials="G." surname="Lindberg">
+        <organization showOnFrontPage="true">Computer Communications Group</organization>
+        <address>
+          <postal>
+            <street>Chalmers University of Technology</street>
+            <code>SE-412 96</code>
+            <city>Gothenburg</city>
+            <country>SWEDEN</country>
+          </postal>
+          <phone>+46 31 772 5913</phone>
+          <facsimile>+46 31 772 5922</facsimile>
+          <email>lindberg@cdg.chalmers.se</email>
+        </address>
+      </author>
+    </section>
+    <section anchor="full-copyright-statement" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-2">
+      <name slugifiedName="name-full-copyright-statement">著作権表示全文</name>
+      <t indent="0" pn="section-unnumbered-2-1">Copyright (C) The Internet Society (1999).  All Rights Reserved.</t>
+      <t indent="0" pn="section-unnumbered-2-2">この文書およびその翻訳は、複製して他者に提供できます。また、この文書を論評もしくは説明する派生物、またはその実装を支援する派生物は、上記の著作権表示とこの段落をそのようなすべての複製物および派生物に含めることを条件として、いかなる制限もなく、その全部または一部を作成、複製、公開、配布できます。ただし、この文書自体は、著作権表示やインターネットソサエティー（Internet Society）その他のインターネット関連組織への言及を削除するなど、いかなる方法でも変更できません。例外は、インターネット標準を策定する目的で必要な場合（この場合は、インターネット標準化プロセスで定められた著作権の手続きに従う必要があります）と、英語以外の言語に翻訳するために必要な場合です。</t>
+      <t indent="0" pn="section-unnumbered-2-3">上記で付与された限定的な許諾は永続的なものであり、インターネットソサエティーまたはその承継人もしくは譲受人によって取り消されることはありません。</t>
+      <t indent="0" pn="section-unnumbered-2-4">この文書およびここに含まれる情報は「現状のまま（AS IS）」で提供されます。インターネットソサエティーおよびインターネット技術タスクフォース（IETF）は、ここに含まれる情報の使用がいかなる権利も侵害しないことの保証、および商品性または特定目的への適合性に関する黙示の保証を含め、ただしこれらに限らず、明示または黙示を問わず一切の保証を否認します。</t>
+    </section>
+  </back>
+</rfc>

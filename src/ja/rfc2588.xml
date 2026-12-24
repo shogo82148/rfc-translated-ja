@@ -1,0 +1,266 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" number="2588" symRefs="true" tocDepth="3" tocInclude="false" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc2588" rel="alternate"/>
+  <front>
+    <title>IPマルチキャストとファイアウォール</title>
+    <seriesInfo name="RFC" value="2588" stream="IETF"/>
+    <author fullname="R. Finlayson" initials="R." surname="Finlayson">
+      <organization showOnFrontPage="true">LIVE.COM</organization>
+      <address/>
+    </author>
+    <date year="1999" month="May"/>
+    <abstract pn="section-abstract">
+    </abstract>
+    <boilerplate>
+      <section anchor="status-of-memo" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.1">
+        <name slugifiedName="name-status-of-this-memo">このメモのステータス</name>
+        <t indent="0" pn="section-boilerplate.1-1">このメモは、インターネットコミュニティーに情報を提供するものです。いかなる種類のインターネット標準も規定するものではありません。このメモの配布は無制限です。</t>
+      </section>
+      <section anchor="copyright-notice-bp" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.2">
+        <name slugifiedName="name-copyright-notice-bp">著作権表示</name>
+        <t indent="0" pn="section-boilerplate.2-1">Copyright (C) The Internet Society (1999).  All Rights Reserved.</t>
+      </section>
+    </boilerplate>
+  </front>
+  <middle>
+    <section anchor="abstract" numbered="true" removeInRFC="false" toc="include" pn="section-1">
+      <name slugifiedName="name-abstract">概要</name>
+      <t indent="0" pn="section-1-1">多くの組織は、公衆インターネットと、組織のプライベートな内部の「イントラネット」との間のセキュリティーゲートウェイとして機能するファイアウォールコンピューターを使用しています。この文書では、ファイアウォールを越えるIPマルチキャストトラフィックの通過に関わる問題を議論し、ファイアウォールがこの通過を実装し、制御できる可能な方法を説明します。また、SOCKSのように、特にユニキャストトラフィックのために設計された一部のファイアウォールのメカニズムが、マルチキャストにはあまり適していない理由も説明します。</t>
+    </section>
+    <section anchor="introduction" numbered="true" removeInRFC="false" toc="include" pn="section-2">
+      <name slugifiedName="name-introduction">はじめに</name>
+      <t indent="0" pn="section-2-1">ファイアウォールは、プライベートな管理ドメイン（「イントラネット」）と公衆インターネットとの間のアクセスを制御するセキュリティーゲートウェイです。この文書では、ファイアウォールがIPマルチキャスト<xref target="ref-1" format="default" sectionFormat="of" derivedContent="1"/>のトラフィックをどのように扱うかを議論します。</t>
+      <t indent="0" pn="section-2-2">我々は、ファイアウォールの外部側（インターネット上）がIPマルチキャストにアクセスできること、すなわち、公衆の「マルチキャストインターネット」（別名「MBone」）、または場合によっては他の何らかのマルチキャストネットワーク上にあることを前提とします。</t>
+      <t indent="0" pn="section-2-3">また、*内部*ネットワーク（すなわちイントラネット）がIPマルチキャストのルーティングをサポートしていることも前提とします。イントラネットは集中的に管理される傾向があるため、これは現実的です。（また、多くの企業のイントラネットは、すでに、研修、会議、または会社の発表のために、内部でマルチキャストを使用しています。）対照的に、以前に提案されたマルチキャスト用のファイアウォールのメカニズムの一部（たとえば<xref target="ref-2" format="default" sectionFormat="of" derivedContent="2"/>）は、イントラネット内で*ユニキャスト*パケットを送信することによって機能していました。このようなメカニズムは、スケーラビリティーが低く、イントラネット内で過剰なネットワークトラフィックを引き起こす可能性があるため、通常は不適切です。代わりに、既存のIPマルチキャストのルーティング／配送のメカニズムをユニキャストで置き換えようとするよりも、それに頼るほうが良いです。</t>
+      <t indent="0" pn="section-2-4">この文書は、ファイアウォールの両側でマルチキャストセッションがマルチキャストによって伝送されるシナリオを扱います。たとえば、（i）特定の公開のMBoneセッションが（たとえば従業員のために）イントラネットに中継されることや、（ii）特別な内部の通信（たとえば新製品の発表）が公開のMBoneに中継されることがあります。対照的に、ファイアウォールの外側にいるローミングユーザーが、仮想プライベートネットワークを使用して、プライベートな内部のマルチキャストセッションにアクセスすることを望む場合は扱いません。（このような「ロードウォリアー」のシナリオは、この文書の範囲外です。）</t>
+      <t indent="0" pn="section-2-5">FreedとCarosso<xref target="ref-3" format="default" sectionFormat="of" derivedContent="3"/>が指摘しているように、ファイアウォールは次の2つの異なる方法で動作できます。</t>
+      <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-2-6">
+        <li pn="section-2-6.1" derivedCounter="1/">「プロトコルのエンドポイント」として。この場合、（ファイアウォール以外の）内部ノードは外部のインターネットから直接アクセスできず、（ファイアウォール以外の）外部ノードはイントラネット内から直接アクセスできません。このようなファイアウォールは、「アプリケーションレベルゲートウェイ」としても知られています。</li>
+        <li pn="section-2-6.2" derivedCounter="2/">「パケットフィルター」として。この場合、内部ノードと外部ノードはIPレベルで互いに見えますが、ファイアウォールは、ヘッダーまたは内容に基づいて特定のパケットをフィルタリングします（すなわち、通過を阻止します）。</li>
+      </ol>
+      <t indent="0" pn="section-2-7">この文書の残りの部分では、1番目の種類のファイアウォールを前提とします。これは最も制限が厳しく、一般に最も高いセキュリティーを提供するためです。マルチキャストの場合、これは次のことを意味します。</t>
+      <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-2-8">
+        <li pn="section-2-8.1" derivedCounter="(i)">インターネット上で送信されたマルチキャストパケットは、ファイアウォールによって明示的に中継されない限り、イントラネット上で見えることは決してありません（逆も同様です）。</li>
+        <li pn="section-2-8.2" derivedCounter="(ii)">中継されたマルチキャストパケットのIP送信元アドレスは、パケットの元の送信者のものではなく、ファイアウォールのものになります。正しく動作するには、使用されるアプリケーションとプロトコルがこれを考慮に入れなければなりません。（幸いなことに、たとえばRTP<xref target="ref-4" format="default" sectionFormat="of" derivedContent="4"/>のような、現代のマルチキャストベースのプロトコルのほとんどは、このような中継を念頭に置いて設計されています。）</li>
+      </ol>
+    </section>
+    <section anchor="why-multicast-is-different" numbered="true" removeInRFC="false" toc="include" pn="section-3">
+      <name slugifiedName="name-why-multicast-is-different">マルチキャストが異なる理由</name>
+      <t indent="0" pn="section-3-1">IPマルチキャストのセキュリティー上の影響を検討する際には、マルチキャスト通信がユニキャストと根本的にどのように異なるかに注意することが重要です。</t>
+      <t indent="0" pn="section-3-2">ユニキャスト通信は、明示的な1組の参加者の間の「会話」で構成されます。したがって、ユニキャスト通信のセキュリティーが、これらの参加者に基づくこと（たとえば、各参加者を認証すること）は理にかなっています。さらに、ユニキャスト通信における「信頼」は、データに対する信頼だけでなく、各参加者に対する信頼にも基づくことができます。</t>
+      <t indent="0" pn="section-3-3">一方、マルチキャスト通信には、任意の規模の、変化する可能性のある参加者の集合が関与し、そのメンバーシップが完全に把握されることは決してないかもしれません。（これは機能であり、バグではありません！）このため、マルチキャスト通信のセキュリティーは、その参加者ではなく、その*データ*に基づきます。特に、マルチキャスト通信は、たとえばデジタル署名を使用してパケットデータを認証することによって認証され、プライバシーは、このデータを暗号化することによって得られます。そして、マルチキャスト通信における「信頼」は、データに対する信頼だけに基づきます。</t>
+    </section>
+    <section anchor="multicast-related-threats-and-countermeasures" numbered="true" removeInRFC="false" toc="include" pn="section-4">
+      <name slugifiedName="name-multicast-related-threats-and-countermeasures">マルチキャストに関連する脅威と対策</name>
+      <t indent="0" pn="section-4-1">したがって、ファイアウォールを越えてマルチキャストを中継することから生じる主な脅威は「不正なデータ」であり、具体的には次のとおりです。</t>
+      <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-4-2">
+        <li pn="section-4-2.1" derivedCounter="(i)">損害を与えるデータがインターネットからイントラネットに流れること、または</li>
+        <li pn="section-4-2.2" derivedCounter="(ii)">機密データが不注意によりイントラネットから外部のインターネットに流れること。</li>
+      </ol>
+      <t indent="0" pn="section-4-3">この脅威を回避するために、イントラネットのセキュリティー管理者は、次のことを決定するセキュリティーポリシーを事前に確立しなければなりません。</t>
+      <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-4-4">
+        <li pn="section-4-4.1" derivedCounter="(i)">どのマルチキャストグループ（および対応するUDPポート）が、インターネットからイントラネットに安全に中継できるデータを含むか。たとえば、セキュリティー管理者は、データが音声／ビデオのみで構成されること（および安全なポート宛てであること）を知ったうえで、MBoneの講義の中継を許可することを選択するかもしれません。</li>
+        <li pn="section-4-4.2" derivedCounter="(ii)">どのマルチキャストグループ（および対応するUDPポート）が、内部の機密情報（したがって、イントラネットからインターネットに中継されるべきではないもの）を含まないか。もちろん、これには、内部のユーザーがこれらのグループに参加するために使用するアプリケーションを信頼することが必要です。たとえば、ユーザーがMBoneセッションに参加するために音声／ビデオの「ビューアー」プログラムを使用する場合、このプログラムは「トロイの木馬」ではないと信頼できなければなりません。（もちろん、この「信頼できるアプリケーション」という要件は、決してマルチキャストに固有のものではありません。）</li>
+      </ol>
+      <t indent="0" pn="section-4-5">このようなセキュリティーポリシーが確立されたら、このポリシーを実装するのはファイアウォールの仕事です。</t>
+    </section>
+    <section anchor="what-firewalls-need-to-do" numbered="true" removeInRFC="false" toc="include" pn="section-5">
+      <name slugifiedName="name-what-firewalls-need-to-do">ファイアウォールが行う必要のあること</name>
+      <t indent="0" pn="section-5-1">要するに、ファイアウォールは、マルチキャストを扱うために次の3つのことを行わなければなりません。</t>
+      <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-5-2">
+        <li pn="section-5-2.1" derivedCounter="1/">選択されたマルチキャストのセキュリティーポリシー（特定のマルチキャストグループを中継の候補として定めるもの）をサポートすること。</li>
+        <li pn="section-5-2.2" derivedCounter="2/">各候補グループをいつ中継すべきかを（動的に）判断すること。</li>
+        <li pn="section-5-2.3" derivedCounter="3/">各候補グループのデータを、ファイアウォールを越えて中継すること（そして、反対側の端で再マルチキャストすること）。</li>
+      </ol>
+      <t indent="0" pn="section-5-3">これらの3つの作業は、次の3つのセクションでより詳しく説明します。</t>
+      <t indent="0" pn="section-5-4">ファイアウォールは、イントラネットの管理を集中化するのに便利な場所であることが多いため、一部のファイアウォールは、たとえば監査、アカウンティング、リソースの監視などの追加の管理機能も実行する場合があることに注意してください。しかし、これらの追加の機能は、特に*ファイアウォール*に関連するものではないため、この文書の範囲外です。それらは、ファイアウォールで保護されていない管理ドメインにも同様に適用できます。</t>
+    </section>
+    <section anchor="supporting-a-multicast-security-policy" numbered="true" removeInRFC="false" toc="include" pn="section-6">
+      <name slugifiedName="name-supporting-a-multicast-security-policy">マルチキャストのセキュリティーポリシーのサポート</name>
+      <t indent="0" pn="section-6-1">上で述べたように、マルチキャストのセキュリティーポリシーは、ファイアウォールを越えて中継される候補となる、許可されたマルチキャストグループ（および対応するUDPポート）の集合を指定することで構成されます。ファイアウォールがこのようなポリシーをサポートできる基本的な方法は3つあります。</t>
+      <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-6-2">
+        <li pn="section-6-2.1" derivedCounter="1/">静的な設定。ファイアウォールには、候補のグループ／ポートの集合を、たとえば設定ファイルで、事前に設定できます。</li>
+        <li pn="section-6-2.2" derivedCounter="2/">明示的な動的設定。候補のグループ／ポートの集合は、1つ以上の信頼できるクライアント（おそらく内部のもの）からの明示的なリクエストに基づいて、動的に設定（および更新）できます。たとえば、ファイアウォールは、これらの信頼できるクライアントが、認証を受けたうえで、候補のグループ／ポートの集合を更新できるようにする「リモート制御」のメカニズムを含むことができます。</li>
+        <li pn="section-6-2.3" derivedCounter="3/">暗黙的な動的設定。候補のグループ／ポートの集合は、「セッションディレクトリー」のような、事前に認可された何らかのマルチキャストグループ／ポートの内容に基づいて、暗黙的に決定できます。たとえば、セキュリティーポリシーが、デフォルトのMBoneのSAP/SDPセッションディレクトリー<xref target="ref-5" format="default" sectionFormat="of" derivedContent="5"/>と、このディレクトリーで告知される任意のセッションを中継してもよいと決定したとします。ファイアウォールに関連付けられた「ウォッチャー」プロセスは、このディレクトリーを監視し、その内容を使用して候補の集合を動的に更新します。</li>
+      </ol>
+      <t indent="0" pn="section-6-3">注：</t>
+      <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-6-4">
+        <li pn="section-6-4.1" derivedCounter="(i)">マルチキャストアドレスの特定の範囲は、「管理上スコープが設定された」ものとして定義されています<xref target="ref-6" format="default" sectionFormat="of" derivedContent="6"/>。ファイアウォールは真のマルチキャストルーターとして動作するわけではありませんが、マルチキャストのセキュリティーポリシーは、管理上のスコープの境界を設定し、尊重すべきです。</li>
+        <li pn="section-6-4.2" derivedCounter="(ii)"><xref target="ref-2" format="default" sectionFormat="of" derivedContent="2"/>で指摘されているように、特定の特権UDPポートは、マルチキャストであっても危険とみなされることがあります。マルチキャストのセキュリティーポリシーは、そのようなポートが中継の候補にならないことを確認すべきです。</li>
+        <li pn="section-6-4.3" derivedCounter="(iii)">セッションディレクトリーで告知されたセッションが自動的に中継の候補とみなされる場合（すなわち、上記の3/の場合）でも、ファイアウォールの「ウォッチャー」プロセスは、受信する告知に対していくつかの確認を行うべきです。特に、各セッションの「グループ」アドレスが本当にマルチキャストアドレスであることを保証すべきであり、（上で述べたように）ポート番号が安全な範囲内にあることも確認すべきです。セキュリティーポリシーによっては、*ローカルに*作成されたセッションの告知が候補になること（または中継されること）を防ぐことも望ましい場合があります。</li>
+      </ol>
+    </section>
+    <section anchor="determining-when-to-relay-candidate-groups" numbered="true" removeInRFC="false" toc="include" pn="section-7">
+      <name slugifiedName="name-determining-when-to-relay-candidate-groups">候補グループをいつ中継するかの判断</name>
+      <t indent="0" pn="section-7-1">マルチキャストグループがファイアウォールを越えて中継される候補になった場合、実際の中継は継続的に行うべき*ではなく*、代わりに、このグループの中継に実際の関心がある場合にのみ行うべきです。この理由は2つあります。第一に、マルチキャストグループを中継するには、ファイアウォールの一方または両方の側がグループに参加する必要があり、これによってネットワーク内にマルチキャストのルーティング状態が確立されます。グループの中継に現在関心がない場合、これは非効率的です（特にインターネットからイントラネットへの中継の場合）。第二に、望まれていないマルチキャストグループを中継する行為は、ファイアウォール自体のリソースを不必要に消費します。</t>
+      <t indent="0" pn="section-7-2">候補グループをいつ中継すべきかをファイアウォールが判断する最良の方法は、実際のマルチキャストのルーティング情報を使用し、それによって、あたかも本物の「ドメイン間」マルチキャストルーターであるかのように動作することです。イントラネットが単一のサブネットのみで構成される場合、ファイアウォールは、IGMPリクエストを監視して、このサブネット上のノードが候補グループにいつ参加したかを知ることができます。しかし、イントラネットが複数のサブネットで構成される場合、ファイアウォールは、「Domain Wide Multicast Group Membership Reports」<xref target="ref-7" format="default" sectionFormat="of" derivedContent="7"/>を監視することで、候補グループのメンバーシップについて知ることができます。残念ながら、このメカニズムはごく最近定義されたばかりであり、ほとんどのルーターではまだ使用されていません。</t>
+      <t indent="0" pn="section-7-3">候補のマルチキャストグループへの参加がいつ行われたかをファイアウォールが知るための、望ましさは劣るものの別の方法は、ファイアウォールがこれらの各グループを定期的に「プローブ」することです。このようなプローブは、グループにICMP ECHOリクエストパケットを送信し、（何らかのタイムアウト間隔で）レスポンスを待ち受けることで実行できます。このプローブの方式は、候補グループの集合が適度に小さければ実用的ですが、外部のインターネットではなく、イントラネットでのみ使用すべきです。このアプローチの重大な欠点の1つは、一部のオペレーティングシステム、特にWindows 95が、マルチキャストのICMP ECHOに応答しないことです。しかし、このアプローチは、大規模な、すべてがUnixのネットワークで機能することが示されています。</t>
+      <t indent="0" pn="section-7-4">さらに望ましさは劣りますが、別の可能性は、各ノードがマルチキャストグループに参加または脱退するたびに、ファイアウォールに明示的に通知することです。これには、ノードのオペレーティングシステムもしくはライブラリーの変更、またはアプリケーションの協力が必要です。したがって、この技術は、前のものと同様に、外部のインターネットではなく、イントラネット内でのみ適用できます。マルチキャストアプリケーションが常に特別な「セッションディレクトリー」または「チャンネルガイド」アプリケーションから起動される場合、ファイアウォールに連絡しなければならないことを認識する必要があるのは、このアプリケーションだけかもしれないことに注意してください。</t>
+      <t indent="0" pn="section-7-5">後の2つのアプローチ（「プローブ」と「明示的な通知」）が望ましくないのは、マルチキャストのルーティングの既存の機能の一部を重複させ、しかも大規模なネットワークではうまくスケールしない方法で重複させるためです。したがって、可能であれば、ファイアウォールは既存のマルチキャストのルーティング情報、すなわち、（単一サブネットのイントラネットの場合は）IGMP、または「Domain Wide Multicast Group Membership Reports」のいずれかを利用するよう試みるべきです。</t>
+      <t indent="0" pn="section-7-6">しかし、状況によっては、クライアントは、マルチキャストセッションに参加する前にファイアウォールに連絡することを避けられません。この場合、この連絡が「通知」操作としても機能することは理にかなっているかもしれません。たとえば、ファイアウォールに関連付けられたRTSP<xref target="ref-8" format="default" sectionFormat="of" derivedContent="8"/>プロキシーを考えます。プロキシーは、リモートのRTSPセッションを開くリクエストを内部のユーザーから受信すると、リモートサイトからのレスポンスを調べて、マルチキャストセッションが起動されようとしているかどうかを確認し、そうであれば、そのマルチキャストグループが中継の候補かどうかを確認するかもしれません。</t>
+    </section>
+    <section anchor="relaying-candidate-groups" numbered="true" removeInRFC="false" toc="include" pn="section-8">
+      <name slugifiedName="name-relaying-candidate-groups">候補グループの中継</name>
+      <t indent="0" pn="section-8-1">マルチキャストパケットの中継に使用される実際のメカニズムは、ファイアウォールの性質に依存します。一般的なファイアウォールの構成の1つは、2つのノードを使用することです。一方はイントラネットの一部であり、もう一方は外部のインターネットの一部です。この場合、マルチキャストパケットは、トンネリングプロトコルを使用してこれらの2つのノード間で中継されます（そして、反対側で再マルチキャストされます）。</t>
+      <t indent="0" pn="section-8-2">マルチキャスト用のトンネリングプロトコルは、TCP上で動作すべき*ではありません*。なぜなら、TCPが提供する信頼性と順序の保証は、（信頼性がある場合には、より高いレベルで提供される）マルチキャスト通信には不要であるにもかかわらず、遅延を追加するためです。代わりに、UDPベースのトンネリングプロトコルのほうが、マルチキャストパケットの中継に適しています。（輻輳回避が懸念される場合は、トンネルのトラフィックを、おそらくはグループごとに、レート制限することができます。）</t>
+      <t indent="0" pn="section-8-3">可能なトンネリングプロトコルの1つは、「UDP Multicast Tunneling Protocol」（UMTP）<xref target="ref-9" format="default" sectionFormat="of" derivedContent="9"/>です。このプロトコルは、もともと個々のクライアントマシンをMBoneに接続するためのメカニズムとして設計されましたが、ファイアウォールを越えて使用するのにも自然に適しています。UMTPは、トンネリングに各方向で単一のUDPポートしか使用しないため、各端にUMTPの実装を追加し、トンネリング用のUDPポートを有効にすることで、既存のファイアウォールをマルチキャストの中継をサポートするように容易に設定できます。</t>
+      <t indent="0" pn="section-8-4">注：</t>
+      <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-8-5">
+        <li pn="section-8-5.1" derivedCounter="(i)">マルチキャストパケットがイントラネットから外部のインターネットに中継されるとき、それらのパケットには、ファイアウォールの内部インターフェイスに到着したときに持っていたものと同じTTL（ただし1減らしたもの）を与えるべきです。したがって、マルチキャストの中継メカニズムの内部側の端は、受信パケットのTTLを読み取れる必要があります。（これには特別な権限が必要になる場合があります。）対照的に、もう一方の方向、すなわち外部のインターネットからイントラネットに中継されるパケットのTTLは、通常それほど重要ではなく、（イントラネット全体に到達するのに十分な）何らかのデフォルト値で通常は十分です。したがって、マルチキャストの中継メカニズムのインターネット側の端は、イントラネット側の端よりも信頼度が低いかもしれませんが、特別な権限で動作する必要はありません。</li>
+        <li pn="section-8-5.2" derivedCounter="(ii)">マルチキャストのトンネルの一方の端（通常はイントラネット側の端）は、一般にトンネルのコントローラー（すなわち「マスター」）として動作し、もう一方の端（通常はインターネット側の端）は「スレーブ」として動作します。セキュリティーのため、トンネルの「マスター」側の端は、「スレーブ」（多くの場合、信頼度がより低くなります）からのいかなるコマンドも受け入れないように設定すべきです。</li>
+      </ol>
+    </section>
+    <section anchor="networks-with-more-than-one-firewall" numbered="true" removeInRFC="false" toc="include" pn="section-9">
+      <name slugifiedName="name-networks-with-more-than-one-firewall">複数のファイアウォールを持つネットワーク</name>
+      <t indent="0" pn="section-9-1">これまで、イントラネットと外部のインターネットの間にはファイアウォールが1つしかないと仮定してきました。しかし、イントラネットが複数のファイアウォールを持つ場合、いかなるマルチキャストグループも、複数のファイアウォールによって中継されないことが重要です。そうでなければ、（ファイアウォールは、本来のマルチキャストルーターではなく、アプリケーションレベルゲートウェイであると仮定しているため）そのようなグループに送信されたパケットは、ファイアウォールの反対側で複製されることになります。したがって、候補グループの集合は、（各候補グループの中継について、ちょうど1つのファイアウォールが責任を持つように）ファイアウォール間で分割されなければなりません。明らかに、これには、それぞれのファイアウォールの管理者間の調整が必要になります。</t>
+      <t indent="0" pn="section-9-2">一般的な規則として、候補グループは、可能であれば、（イントラネットと外部のインターネットの両方で）グループメンバーの大部分にトポロジー上最も近いファイアウォールに割り当てるべきです。たとえば、ある企業のイントラネットが大西洋をまたぎ、ニューヨークとロンドンにファイアウォールがある場合、主に北米のメンバーを持つグループはニューヨークのファイアウォールに割り当て、主に欧州のメンバーを持つグループはロンドンのファイアウォールに割り当てるべきです。（残念ながら、グループが大西洋の両側に多くの内部メンバーと外部メンバーを持つ場合でも、それを中継することが許可されるファイアウォールは1つだけです。この場合、データ配送ツリーにおけるある程度の非効率性は避けられません。）</t>
+    </section>
+    <section anchor="why-socks-is-less-appropriate-for-multicast" numbered="true" removeInRFC="false" toc="include" pn="section-10">
+      <name slugifiedName="name-why-socks-is-less-appropriate-for-multicast">SOCKSがマルチキャストにあまり適していない理由</name>
+      <t indent="0" pn="section-10-1">SOCKS<xref target="ref-10" format="default" sectionFormat="of" derivedContent="10"/>は、ファイアウォールを越えてユニキャスト通信を透過的に実行するためのメカニズムです。通常の「ソケット」ライブラリーをシミュレートする特別なクライアントライブラリーが、アプリケーションとトランスポートレベルの間に位置します。1組のノード間の会話は、（透過的に）1組の会話として実装されます。1つは最初のノードとファイアウォールの間の会話で、もう1つはファイアウォールと2番目のノードの間の会話です。</t>
+      <t indent="0" pn="section-10-2">対照的に、マルチキャスト通信は1組のノード間の会話を伴わないため、SOCKSのモデルはあまり適していません。ファイアウォールを越えるマルチキャスト通信は、2つの別個のマルチキャスト通信（1つはファイアウォールの内側、もう1つは外側）として実装されますが、ファイアウォールの両側で*同じ*マルチキャストアドレスとポートが使用されます。したがって、ファイアウォールの内側で動作するマルチキャストアプリケーションには、外側で動作するものと同じ環境が見えるため、特別なライブラリーを使用する必要はありません。</t>
+      <t indent="0" pn="section-10-3">それにもかかわらず、マルチキャストをサポートするようにSOCKS V5を拡張する提案<xref target="ref-11" format="default" sectionFormat="of" derivedContent="11"/>がなされています。この提案には、2つの可能な通信モードが含まれています。</t>
+      <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-10-4">
+        <li pn="section-10-4.1" derivedCounter="(i)">「MUモード」は、イントラネット内で（ファイアウォールと各内部グループメンバーの間で）*ユニキャスト*通信のみを使用します。</li>
+        <li pn="section-10-4.2" derivedCounter="(ii)">「MMモード」は、クライアントからファイアウォールへの中継制御にはユニキャストを使用しますが、イントラネット内のその他の通信には*マルチキャスト*を使用します。</li>
+      </ol>
+      <t indent="0" pn="section-10-5">上記の<xref target="section-2" format="default" sectionFormat="of" derivedContent="Section 2"/>で述べたように、「MUモード」は（何らかの理由でイントラネットがマルチキャストのルーティングをまったくサポートしていない場合を除き）良くない選択でしょう。マルチキャストのルーティングが利用可能な場合、マルチキャストを「多重ユニキャスト」で置き換えるやむを得ない理由があることはめったにないはずです。これはスケーラビリティーが低いだけでなく、マルチキャストのサービスモデルがユニキャストのものと異なるため、（そうでなければ不要な）各アプリケーションノードへの変更も必要とします。</t>
+      <t indent="0" pn="section-10-6">一方、「MMモード」（またはその何らかの変種）は、ファイアウォールが「明示的な通知」によってのみグループメンバーシップについて知ることができる環境では、有用*かもしれません*。この場合、各ノードは、グループに参加および脱退するたびに、SOCKSを使用してファイアウォールに通知するかもしれません。しかし、上で説明したように、これは最後の手段としてのみ検討すべきです。はるかに良い解決策は、既存のマルチキャストのルーティングのメカニズムを活用することです。</t>
+      <t indent="0" pn="section-10-7">マルチキャストSOCKS（または一般に「明示的な通知」の方式）を使用する利点は、ファイアウォールがクライアントのマルチキャストの「参加」操作と「脱退」操作を認証できることであると示唆されています<xref target="ref-11" format="default" sectionFormat="of" derivedContent="11"/>。しかし、これはセキュリティーをまったく提供しません。なぜなら、イントラネット内の他のクライアントがマルチキャストセッションに参加すること（およびパケットを受信すること）も、マルチキャストセッションにパケットを送信することも防がないためです。上記の<xref target="section-3" format="default" sectionFormat="of" derivedContent="Section 3"/>で述べたように、マルチキャストセッションにおける認証とプライバシーは、通常、グループメンバーシップに低レベルの制限を課そうとすることによってではなく、マルチキャストデータに署名し、暗号化することによって得られます。また、イントラネット内のグループメンバーシップを制限できたとしても、一般に、外部のインターネットにそのようなメンバーシップの制限を課すことはできないことにも注意します。</t>
+    </section>
+    <section anchor="security-considerations" numbered="true" removeInRFC="false" toc="include" pn="section-11">
+      <name slugifiedName="name-security-considerations">セキュリティーに関する考慮事項</name>
+      <t indent="0" pn="section-11-1">セキュリティーポリシーが確立されたら、この文書で説明する技術を使用してこのポリシーを実装できます。しかし、不適切に設計されたセキュリティーポリシーを克服できるセキュリティーのメカニズムはありません。具体的には、ネットワーク管理者は、「安全」であると指定するマルチキャストグループ／ポートに、有害なデータが本当に含まれていないことを確信していなければなりません。特に、管理者は、マルチキャストデータを受信して処理するアプリケーションに精通し、（ユニキャストアプリケーションの場合と同様に）それらが（たとえば、ネットワーク経由で受信した安全でないコードを実行することによって）害を及ぼしえないことを確信していなければなりません。</t>
+      <t indent="0" pn="section-11-2">敵対者は、それ以外の点では正当なマルチキャストグループをごみデータであふれさせることによって「サービス拒否」攻撃を開始できるため、管理者は、ファイアウォールを越える中継に帯域幅の制限を設けることによって、これを防ぐことを望む場合もあります。</t>
+    </section>
+    <section anchor="summary" numbered="true" removeInRFC="false" toc="include" pn="section-12">
+      <name slugifiedName="name-summary">まとめ</name>
+      <t indent="0" pn="section-12-1">IPマルチキャストにファイアウォールを越えさせるには、まず、どのマルチキャストグループ（および対応するUDPポート）がファイアウォールを越えて中継される候補であるかを定義するマルチキャストのセキュリティーポリシーを、イントラネットが確立する必要があります。ファイアウォールは、各候補のグループ／ポートをいつ中継する必要があるかを動的に判断し、次に実際の中継を行うことによって、このポリシーを実装します。この文書では、ファイアウォールがこれらの作業をどのように実行できるかを概説しました。</t>
+    </section>
+  </middle>
+  <back>
+    <references anchor="references" pn="section-13">
+      <name slugifiedName="name-references">参考文献</name>
+      <reference anchor="ref-1" quoteTitle="true" derivedAnchor="1">
+        <front>
+          <title>Host Extensions for IP Multicasting</title>
+          <author fullname="S. Deering" initials="S." surname="Deering"/>
+          <date year="1989" month="August"/>
+        </front>
+        <seriesInfo name="RFC" value="1112"/>
+        <refcontent>STD 5</refcontent>
+      </reference>
+      <reference anchor="ref-2" quoteTitle="true" derivedAnchor="2">
+        <front>
+          <title>An MBone Proxy for an Application Gateway Firewall</title>
+          <author fullname="K. Djahandari" initials="K." surname="Djahandari"/>
+          <author fullname="D. F. Sterne" initials="D. F." surname="Sterne"/>
+          <date year="1997"/>
+        </front>
+        <refcontent>IEEE Symposium on Security and Privacy</refcontent>
+      </reference>
+      <reference anchor="ref-3" quoteTitle="true" derivedAnchor="3">
+        <front>
+          <title>An Internet Firewall Transparency Requirement</title>
+          <author fullname="N. Freed" initials="N." surname="Freed"/>
+          <author fullname="K. Carosso" initials="K." surname="Carosso"/>
+        </front>
+        <refcontent>Work in Progress</refcontent>
+      </reference>
+      <reference anchor="ref-4" quoteTitle="true" derivedAnchor="4">
+        <front>
+          <title>RTP: A Transport Protocol for Real-Time Applications</title>
+          <author fullname="H. Schulzrinne" initials="H." surname="Schulzrinne"/>
+          <author fullname="S. Casner" initials="S." surname="Casner"/>
+          <author fullname="R. Frederick" initials="R." surname="Frederick"/>
+          <author fullname="V. Jacobson" initials="V." surname="Jacobson"/>
+          <date year="1996" month="January"/>
+        </front>
+        <seriesInfo name="RFC" value="1889"/>
+      </reference>
+      <reference anchor="ref-5" quoteTitle="true" derivedAnchor="5">
+        <front>
+          <title>SDP: Session Description Protocol</title>
+          <author fullname="M. Handley" initials="M." surname="Handley"/>
+          <author fullname="V. Jacobson" initials="V." surname="Jacobson"/>
+          <date year="1998" month="April"/>
+        </front>
+        <seriesInfo name="RFC" value="2327"/>
+      </reference>
+      <reference anchor="ref-6" quoteTitle="true" derivedAnchor="6">
+        <front>
+          <title>Administratively Scoped IP Multicast</title>
+          <author fullname="D. Meyer" initials="D." surname="Meyer"/>
+          <date year="1998" month="July"/>
+        </front>
+        <seriesInfo name="RFC" value="2365"/>
+        <refcontent>BCP 23</refcontent>
+      </reference>
+      <reference anchor="ref-7" quoteTitle="true" derivedAnchor="7">
+        <front>
+          <title>Domain Wide Multicast Group Membership Reports</title>
+          <author fullname="B. Fenner" initials="B." surname="Fenner"/>
+        </front>
+        <refcontent>Work in Progress</refcontent>
+      </reference>
+      <reference anchor="ref-8" quoteTitle="true" derivedAnchor="8">
+        <front>
+          <title>Real Time Streaming Protocol (RTSP)</title>
+          <author fullname="H. Schulzrinne" initials="H." surname="Schulzrinne"/>
+          <author fullname="A. Rao" initials="A." surname="Rao"/>
+          <author fullname="R. Lanphier" initials="R." surname="Lanphier"/>
+          <date year="1998" month="April"/>
+        </front>
+        <seriesInfo name="RFC" value="2326"/>
+      </reference>
+      <reference anchor="ref-9" quoteTitle="true" derivedAnchor="9">
+        <front>
+          <title>The UDP Multicast Tunneling Protocol</title>
+          <author fullname="R. Finlayson" initials="R." surname="Finlayson"/>
+        </front>
+        <refcontent>Work in Progress</refcontent>
+      </reference>
+      <reference anchor="ref-10" quoteTitle="true" derivedAnchor="10">
+        <front>
+          <title>SOCKS Protocol Version 5</title>
+          <author fullname="M. Leech" initials="M." surname="Leech"/>
+          <author fullname="M. Ganis" initials="M." surname="Ganis"/>
+          <author fullname="Y. Lee" initials="Y." surname="Lee"/>
+          <author fullname="R. Kuris" initials="R." surname="Kuris"/>
+          <author fullname="D. Koblas" initials="D." surname="Koblas"/>
+          <author fullname="L. Joned" initials="L." surname="Joned"/>
+          <date year="1996" month="April"/>
+        </front>
+        <seriesInfo name="RFC" value="1928"/>
+      </reference>
+      <reference anchor="ref-11" quoteTitle="true" derivedAnchor="11">
+        <front>
+          <title>SOCKS V5 UDP and Multicast Extensions</title>
+          <author fullname="D. Chouinard" initials="D." surname="Chouinard"/>
+        </front>
+        <refcontent>Work in Progress</refcontent>
+      </reference>
+    </references>
+    <section anchor="authors-address" numbered="true" removeInRFC="false" toc="include" pn="section-14">
+      <name slugifiedName="name-authors-address">著者の連絡先</name>
+      <author fullname="Ross Finlayson" initials="R." surname="Finlayson">
+        <organization showOnFrontPage="true">Live Networks, Inc. (LIVE.COM)</organization>
+        <address>
+          <email>finlayson@live.com</email>
+          <uri>http://www.live.com/</uri>
+        </address>
+      </author>
+    </section>
+    <section anchor="full-copyright-statement" numbered="true" removeInRFC="false" toc="include" pn="section-15">
+      <name slugifiedName="name-full-copyright-statement">著作権表示全文</name>
+      <t indent="0" pn="section-15-1">Copyright (C) The Internet Society (1999).  All Rights Reserved.</t>
+      <t indent="0" pn="section-15-2">この文書およびその翻訳は、複製して他者に提供できます。また、この文書を論評もしくは説明する派生物、またはその実装を支援する派生物は、上記の著作権表示とこの段落をそのようなすべての複製物および派生物に含めることを条件として、いかなる制限もなく、その全部または一部を作成、複製、公開、配布できます。ただし、この文書自体は、著作権表示やインターネットソサエティー（Internet Society）その他のインターネット関連組織への言及を削除するなど、いかなる方法でも変更できません。例外は、インターネット標準を策定する目的で必要な場合（この場合は、インターネット標準化プロセスで定められた著作権の手続きに従う必要があります）と、英語以外の言語に翻訳するために必要な場合です。</t>
+      <t indent="0" pn="section-15-3">上記で付与された限定的な許諾は永続的なものであり、インターネットソサエティーまたはその承継人もしくは譲受人によって取り消されることはありません。</t>
+      <t indent="0" pn="section-15-4">この文書およびここに含まれる情報は「現状のまま（AS IS）」で提供されます。インターネットソサエティーおよびインターネット技術タスクフォース（IETF）は、ここに含まれる情報の使用がいかなる権利も侵害しないことの保証、および商品性または特定目的への適合性に関する黙示の保証を含め、ただしこれらに限らず、明示または黙示を問わず一切の保証を否認します。</t>
+    </section>
+    <section anchor="acknowledgement" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-1">
+      <name slugifiedName="name-acknowledgement">謝辞</name>
+      <t indent="0" pn="section-unnumbered-1-1">RFCエディター機能の資金は、現在インターネットソサエティー（Internet Society）が提供しています。</t>
+    </section>
+  </back>
+</rfc>

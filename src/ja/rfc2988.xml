@@ -1,0 +1,249 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" number="2988" symRefs="true" tocDepth="3" tocInclude="false" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc2988" rel="alternate"/>
+  <front>
+    <title>TCPの再送タイマーの計算</title>
+    <seriesInfo name="RFC" value="2988" stream="IETF"/>
+    <author fullname="V. Paxson" initials="V." surname="Paxson">
+      <organization showOnFrontPage="true">ACIRI</organization>
+      <address/>
+    </author>
+    <author fullname="M. Allman" initials="M." surname="Allman">
+      <organization showOnFrontPage="true">NASA GRC/BBN</organization>
+      <address/>
+    </author>
+    <date year="2000" month="November"/>
+    <abstract pn="section-abstract">
+      <t indent="0" pn="section-abstract-1">この文書は、伝送制御プロトコル（TCP）の送信者が再送タイマーを計算し管理するために使用することを要求される、標準のアルゴリズムを定義します。RFC 1122のセクション4.2.3.1の議論を拡張し、このアルゴリズムをサポートする要件を「<bcp14>すべきです（SHOULD）</bcp14>」から「<bcp14>しなければなりません（MUST）</bcp14>」に引き上げます。</t>
+    </abstract>
+    <boilerplate>
+      <section anchor="status-of-memo" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.1">
+        <name slugifiedName="name-status-of-this-memo">このメモのステータス</name>
+        <t indent="0" pn="section-boilerplate.1-1">この文書は、インターネットコミュニティーのためのインターネット標準化過程（Internet Standards Track）のプロトコルを規定し、改善のための議論と提案を求めるものです。このプロトコルの標準化の状態とステータスについては、「Internet Official Protocol Standards」（STD 1）の最新版を参照してください。このメモの配布は無制限です。</t>
+      </section>
+      <section anchor="copyright-notice-bp" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.2">
+        <name slugifiedName="name-copyright-notice-bp">著作権表示</name>
+        <t indent="0" pn="section-boilerplate.2-1">Copyright (C) The Internet Society (2000).  All Rights Reserved.</t>
+      </section>
+    </boilerplate>
+  </front>
+  <middle>
+    <section anchor="introduction" numbered="true" removeInRFC="false" toc="include" pn="section-1">
+      <name slugifiedName="name-introduction">はじめに</name>
+      <t indent="0" pn="section-1-1">伝送制御プロトコル（TCP）<xref target="ref-pos81" format="default" sectionFormat="of" derivedContent="Pos81"/>は、リモートのデータ受信者からのフィードバックがまったくない場合でもデータの配送を保証するために、再送タイマーを使用します。このタイマーの長さをRTO（再送タイムアウト）と呼びます。RFC 1122 <xref target="ref-bra89" format="default" sectionFormat="of" derivedContent="Bra89"/>は、<xref target="ref-jac88" format="default" sectionFormat="of" derivedContent="Jac88"/>で概説されているようにRTOを計算すべきであると規定しています。</t>
+      <t indent="0" pn="section-1-2">この文書は、RTOを設定するアルゴリズムを成文化します。さらに、RFC 1122のセクション4.2.3.1の議論を拡張し、このアルゴリズムをサポートする要件を「<bcp14>すべきです（SHOULD）</bcp14>」から「<bcp14>しなければなりません（MUST）</bcp14>」に引き上げます。RFC 2581 <xref target="ref-aps99" format="default" sectionFormat="of" derivedContent="APS99"/>は、RTOが期限切れになって再送が行われた後に、TCPが送信を開始するために使用するアルゴリズムを概説しています。この文書は、RFC 2581 <xref target="ref-aps99" format="default" sectionFormat="of" derivedContent="APS99"/>で概説されている振る舞いを変更しません。</t>
+      <t indent="0" pn="section-1-3">状況によっては、TCP送信者が、この文書で詳述するアルゴリズムが許容するよりも保守的に振る舞うことが有益な場合があります。しかし、TCPは、以下のアルゴリズムが許容するよりも積極的に振る舞っては<bcp14>なりません（MUST NOT）</bcp14>。</t>
+      <t indent="0" pn="section-1-4">この文書における「<bcp14>しなければなりません（MUST）</bcp14>」、「<bcp14>してはなりません（MUST NOT）</bcp14>」、「<bcp14>要求されています（REQUIRED）</bcp14>」、「<bcp14>することになります（SHALL）</bcp14>」、「<bcp14>することはありません（SHALL NOT）</bcp14>」、「<bcp14>すべきです（SHOULD）</bcp14>」、「<bcp14>すべきではありません（SHOULD NOT）</bcp14>」、「<bcp14>推奨されます（RECOMMENDED）</bcp14>」、「<bcp14>してもよいです（MAY）</bcp14>」、「<bcp14>選択できます（OPTIONAL）</bcp14>」というキーワードは、<xref target="ref-bra97" format="default" sectionFormat="of" derivedContent="Bra97"/>に記載されているとおりに解釈されるものとします。</t>
+    </section>
+    <section anchor="the-basic-algorithm" numbered="true" removeInRFC="false" toc="include" pn="section-2">
+      <name slugifiedName="name-the-basic-algorithm">基本アルゴリズム</name>
+      <t indent="0" pn="section-2-1">現在のRTOを計算するために、TCP送信者は、SRTT（平滑化往復時間）とRTTVAR（往復時間変動）という2つの状態変数を維持します。さらに、クロックの粒度をG秒と仮定します。</t>
+      <t indent="0" pn="section-2-2">SRTT、RTTVAR、RTOの計算を規定する規則は次のとおりです。</t>
+      <dl newline="false" spacing="normal" indent="3" pn="section-2-3">
+        <dt pn="section-2-3.1">(2.1)</dt>
+        <dd pn="section-2-3.2">
+          <t indent="0" pn="section-2-3.2.1">送信者と受信者の間で送信されたセグメントについて往復時間（RTT）の測定が行われるまで、送信者は（RFC 1122 <xref target="ref-bra89" format="default" sectionFormat="of" derivedContent="Bra89"/>に従って）RTO &lt;- 3秒に設定<bcp14>すべきです（SHOULD）</bcp14>。ただし、（5.5）で説明する、繰り返される再送時の「バックオフ」は引き続き適用されます。</t>
+          <t indent="3" pn="section-2-3.2.2">一部の実装では、実際には2.5秒から3秒の間の値になる「ハートビート」タイマーを使用する場合があることに注意してください。したがって、タイマーが2.5秒より早く期限切れになることが決してないことを条件に、2.5秒という下限も許容されます。粒度Gのハートビートタイマーを使用する実装は、タイマーを2.5 + G秒より小さく設定しないように<bcp14>すべきです（SHOULD）</bcp14>。</t>
+        </dd>
+        <dt pn="section-2-3.3">(2.2)</dt>
+        <dd pn="section-2-3.4">
+          <t indent="0" pn="section-2-3.4.1">最初のRTT測定値Rが得られたとき、ホストは次のように設定<bcp14>しなければなりません（MUST）</bcp14>。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-2-3.4.2"><![CDATA[
+            SRTT <- R
+            RTTVAR <- R/2
+            RTO <- SRTT + max (G, K*RTTVAR)
+]]></artwork>
+          <t indent="0" pn="section-2-3.4.3">ここで、K = 4です。</t>
+        </dd>
+        <dt pn="section-2-3.5">(2.3)</dt>
+        <dd pn="section-2-3.6">
+          <t indent="0" pn="section-2-3.6.1">その後のRTT測定値R'が得られたとき、ホストは次のように設定<bcp14>しなければなりません（MUST）</bcp14>。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-2-3.6.2"><![CDATA[
+            RTTVAR <- (1 - beta) * RTTVAR + beta * |SRTT - R'|
+            SRTT <- (1 - alpha) * SRTT + alpha * R'
+]]></artwork>
+          <t indent="0" pn="section-2-3.6.3">RTTVARの更新に使用するSRTTの値は、2番目の代入によってSRTT自体を更新する前の値です。つまり、RTTVARとSRTTの更新は、上記の順序で計算<bcp14>しなければなりません（MUST）</bcp14>。</t>
+          <t indent="0" pn="section-2-3.6.4">上記は、（<xref target="ref-jk88" format="default" sectionFormat="of" derivedContent="JK88"/>で提案されているように）alpha=1/8およびbeta=1/4を使用して計算<bcp14>すべきです（SHOULD）</bcp14>。</t>
+          <t indent="0" pn="section-2-3.6.5">計算の後、ホストは次のように更新<bcp14>しなければなりません（MUST）</bcp14>。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-2-3.6.6"><![CDATA[
+         RTO <- SRTT + max (G, K*RTTVAR)
+]]></artwork>
+        </dd>
+        <dt pn="section-2-3.7">(2.4)</dt>
+        <dd pn="section-2-3.8">
+          <t indent="0" pn="section-2-3.8.1">RTOを計算するたびに、その値が1秒未満であれば、RTOは1秒に切り上げる<bcp14>べきです（SHOULD）</bcp14>。</t>
+          <t indent="0" pn="section-2-3.8.2">従来、TCP実装は、RTTを測定してRTOを発動するために粒度の粗いクロックを使用しており、これによってRTOに大きな最小値が課されています。研究によると、TCPを保守的に保ち、偽の再送を回避するには、大きな最小RTOが必要であることが示唆されています<xref target="ref-ap99" format="default" sectionFormat="of" derivedContent="AP99"/>。したがって、この仕様は、保守的なアプローチとして大きな最小RTOを要求します。同時に、将来のある時点で、より小さな最小RTOが許容可能である、またはより優れていることが研究によって示される可能性があることも認めています。</t>
+        </dd>
+        <dt pn="section-2-3.9">(2.5)</dt>
+        <dd pn="section-2-3.10">RTOに最大値を設けても<bcp14>よいです（MAY）</bcp14>。ただし、その値は少なくとも60秒とします。</dd>
+      </dl>
+    </section>
+    <section anchor="taking-rtt-samples" numbered="true" removeInRFC="false" toc="include" pn="section-3">
+      <name slugifiedName="name-taking-rtt-samples">RTT標本の取得</name>
+      <t indent="0" pn="section-3-1">TCPは、RTT標本を取得するために、Karnのアルゴリズム<xref target="ref-kp87" format="default" sectionFormat="of" derivedContent="KP87"/>を使用<bcp14>しなければなりません（MUST）</bcp14>。つまり、再送されたセグメント（したがって、応答がパケットの最初のインスタンスに対するものか、後のインスタンスに対するものかが曖昧なセグメント）を使用してRTT標本を取得しては<bcp14>なりません（MUST NOT）</bcp14>。TCPが再送されたセグメントからRTT標本を安全に取得できる唯一の場合は、TCPタイムスタンプオプション[JBB92]を使用するときです。タイムスタンプオプションによって、データセグメントのどのインスタンスが確認応答を引き起こしたかに関する曖昧さがなくなるためです。</t>
+      <t indent="0" pn="section-3-2">従来、TCP実装は、一度に1つのRTT測定を行ってきました（通常はRTTごとに1回）。しかし、タイムスタンプオプションを使用する場合は、各ACKをRTT標本として使用できます。RFC 1323 [JBB92]は、大きな輻輳ウィンドウを利用するTCPコネクションでは、推定RTTにおけるエイリアシングの影響を避けるために、データのウィンドウごとに多数のRTT標本を取得すべきであると提案しています。TCP実装は、（Karnのアルゴリズムにより不可能な場合を除き）RTTごとに少なくとも1回のRTT測定を行わ<bcp14>なければなりません（MUST）</bcp14>。</t>
+      <t indent="0" pn="section-3-3">比較的控えめな輻輳ウィンドウサイズの場合、各セグメントの時間を計測しても、より優れたRTT推定量は得られないことが研究によって示唆されています<xref target="ref-ap99" format="default" sectionFormat="of" derivedContent="AP99"/>。さらに、RTTごとに複数の標本を取得する場合、<xref target="section-2" format="default" sectionFormat="of" derivedContent="Section 2"/>で定義したalphaとbetaでは、保持されるRTTの履歴が不十分になる可能性があります。これらの定数を変更する方法は、現在のところ未解決の研究課題です。</t>
+    </section>
+    <section anchor="clock-granularity" numbered="true" removeInRFC="false" toc="include" pn="section-4">
+      <name slugifiedName="name-clock-granularity">クロックの粒度</name>
+      <t indent="0" pn="section-4-1">RTT測定値と各種の状態変数の計算に使用するクロックの粒度Gに関する要件はありません。ただし、RTO計算におけるK*RTTVARの項がゼロに等しい場合、変動の項はG秒に丸め<bcp14>なければなりません（MUST）</bcp14>（つまり、ステップ2.3に示した式を使用します）。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-4-2"><![CDATA[
+       RTO <- SRTT + max (G, K*RTTVAR)
+]]></artwork>
+      <t indent="0" pn="section-4-3">経験上、より細かいクロックの粒度（&lt;= 100ミリ秒）は、より粗い粒度よりもいくらか良好に機能することが示されています。</t>
+      <t indent="0" pn="section-4-4"><xref target="ref-jac88" format="default" sectionFormat="of" derivedContent="Jac88"/>は、粒度の粗いタイマーからより高い精度を得るために使用できる、いくつかの巧妙な工夫を概説していることに注意してください。これらの変更は、現在のTCP実装で広く実装されています。</t>
+    </section>
+    <section anchor="managing-the-rto-timer" numbered="true" removeInRFC="false" toc="include" pn="section-5">
+      <name slugifiedName="name-managing-the-rto-timer">RTOタイマーの管理</name>
+      <t indent="0" pn="section-5-1">実装は、セグメントが早すぎる時点で再送されること、つまり、そのセグメントの前回の送信から1 RTOが経過する前に再送されることが決してないように、再送タイマーを管理<bcp14>しなければなりません（MUST）</bcp14>。</t>
+      <t indent="0" pn="section-5-2">再送タイマーの管理には、次のアルゴリズムが<bcp14>推奨されます（RECOMMENDED）</bcp14>。</t>
+      <dl newline="false" spacing="normal" indent="3" pn="section-5-3">
+        <dt pn="section-5-3.1">(5.1)</dt>
+        <dd pn="section-5-3.2">データを含むパケットが送信されるたびに（再送を含む）、タイマーが動作していなければ、（現在のRTOの値で）RTO秒後に期限切れになるようにタイマーを開始します。</dd>
+        <dt pn="section-5-3.3">(5.2)</dt>
+        <dd pn="section-5-3.4">未確認のデータがすべて確認応答されたら、再送タイマーを停止します。</dd>
+        <dt pn="section-5-3.5">(5.3)</dt>
+        <dd pn="section-5-3.6">新しいデータを確認応答するACKを受信したら、（現在のRTOの値で）RTO秒後に期限切れになるように再送タイマーを再開始します。</dd>
+      </dl>
+      <t indent="0" pn="section-5-4">再送タイマーが期限切れになったら、次の処理を行います。</t>
+      <dl newline="false" spacing="normal" indent="3" pn="section-5-5">
+        <dt pn="section-5-5.1">(5.4)</dt>
+        <dd pn="section-5-5.2">TCP受信者によって確認応答されていない最も古いセグメントを再送します。</dd>
+        <dt pn="section-5-5.3">(5.5)</dt>
+        <dd pn="section-5-5.4">ホストはRTO &lt;- RTO * 2に設定<bcp14>しなければなりません（MUST）</bcp14>（「タイマーのバックオフ」）。この倍増操作に上限を設けるために、上記の（2.5）で説明した最大値を使用できます。</dd>
+        <dt pn="section-5-5.5">(5.6)</dt>
+        <dd pn="section-5-5.6">（5.5で概説した倍増操作の後のRTOの値で）RTO秒後に期限切れになるように、再送タイマーを開始します。</dd>
+      </dl>
+      <t indent="0" pn="section-5-6">再送後に新しいRTT測定値が得られると（これは、新しいデータが送信され、確認応答された場合にのみ起こります）、RTOの計算を含む、<xref target="section-2" format="default" sectionFormat="of" derivedContent="Section 2"/>で概説した計算が実行されることに注意してください。その結果、指数バックオフ（規則5.5）を受けていたRTOが、元に「縮小」する場合があります。</t>
+      <t indent="0" pn="section-5-7">なお、TCP実装は、タイマーを複数回バックオフした後に、SRTTとRTTVARを消去しても<bcp14>よいです（MAY）</bcp14>。このような状況では、現在のSRTTとRTTVARが誤っている可能性が高いためです。SRTTとRTTVARを消去したら、それらは、（2.3）を使用するのではなく、（2.2）に従って、次に取得したRTT標本で初期化すべきです。</t>
+    </section>
+    <section anchor="security-considerations" numbered="true" removeInRFC="false" toc="include" pn="section-6">
+      <name slugifiedName="name-security-considerations">セキュリティーに関する考慮事項</name>
+      <t indent="0" pn="section-6-1">この文書は、確認応答されていないセグメントを再送する前に、TCPが所定の間隔だけ待機することを要求します。攻撃者は、時間計測の対象となるパケットの遅延、またはその確認応答の遅延を増やすことで、TCP送信者に大きなRTOの値を計算させることができます。しかし、パケットの遅延を増やせる能力は、多くの場合、そのパケットを損失させる能力を伴います。そのため、単にTCPコネクションのパケットの一部を破棄するよりも大きな損害を与えうる何かを、攻撃者がこのような攻撃から得られるとは考えにくいです。</t>
+      <t indent="0" pn="section-6-2">インターネットは、ネットワークの安定性を維持し、輻輳崩壊を回避するために、RTOアルゴリズム（およびRFC 2581で説明されているアルゴリズム）の正しい実装にかなりの程度依存しています。攻撃者は、受信者が実際にデータを受信する前にセグメントの確認応答を偽造し、それによってRTOを安全でない値に下げることで、輻輳時にTCPエンドポイントをより積極的に応答させることができます。しかし、そのためには確認応答を正しく偽造する必要があり、攻撃者が送信者と受信者の間のパス上のトラフィックを監視できない限り、それは困難です。さらに、攻撃者が送信者のRTOを小さすぎる値にすることができたとしても、（そのコネクションに属するパケットを偽造できる場合に与えうるほかの損害と比べて）攻撃者がこれを大した攻撃に利用することはできないようです。誤って送信されたパケットが実際の輻輳によって損失した場合、送信側のTCPは依然としてタイマーをバックオフするためです。</t>
+    </section>
+    <section anchor="acknowledgments" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-1">
+      <name slugifiedName="name-acknowledgments">謝辞</name>
+      <t indent="0" pn="section-unnumbered-1-1">このメモで説明したRTOアルゴリズムは、Van Jacobsonが<xref target="ref-jac88" format="default" sectionFormat="of" derivedContent="Jac88"/>で考案したものです。</t>
+    </section>
+  </middle>
+  <back>
+    <references anchor="references" pn="section-unnumbered-2">
+      <name slugifiedName="name-references">参考文献</name>
+      <reference anchor="ref-ap99" quoteTitle="true" derivedAnchor="AP99">
+        <front>
+          <title>On Estimating End-to-End Network Path Properties</title>
+          <author fullname="M. Allman" initials="M." surname="Allman"/>
+          <author fullname="V. Paxson" initials="V." surname="Paxson"/>
+        </front>
+        <refcontent>SIGCOMM 99</refcontent>
+      </reference>
+      <reference anchor="ref-aps99" quoteTitle="true" derivedAnchor="APS99">
+        <front>
+          <title>TCP Congestion Control</title>
+          <author fullname="M. Allman" initials="M." surname="Allman"/>
+          <author fullname="V. Paxson" initials="V." surname="Paxson"/>
+          <author fullname="W. Stevens" initials="W." surname="Stevens"/>
+          <date year="1999" month="April"/>
+        </front>
+        <seriesInfo name="RFC" value="2581"/>
+      </reference>
+      <reference anchor="ref-bra89" quoteTitle="true" derivedAnchor="Bra89">
+        <front>
+          <title>Requirements for Internet Hosts -- Communication Layers</title>
+          <author fullname="R. Braden" initials="R." surname="Braden"/>
+          <date year="1989" month="October"/>
+        </front>
+        <seriesInfo name="RFC" value="1122"/>
+        <refcontent>STD 3</refcontent>
+      </reference>
+      <reference anchor="ref-bra97" quoteTitle="true" derivedAnchor="Bra97">
+        <front>
+          <title>Key words for use in RFCs to Indicate Requirement Levels</title>
+          <author fullname="S. Bradner" initials="S." surname="Bradner"/>
+          <date year="1997" month="March"/>
+        </front>
+        <seriesInfo name="RFC" value="2119"/>
+        <refcontent>BCP 14</refcontent>
+      </reference>
+      <reference anchor="ref-jac88" quoteTitle="true" derivedAnchor="Jac88">
+        <front>
+          <title>Congestion Avoidance and Control</title>
+          <author fullname="V. Jacobson" initials="V." surname="Jacobson"/>
+          <date year="1988" month="August"/>
+        </front>
+        <refcontent>Computer Communication Review, vol. 18, no. 4, pp. 314-329</refcontent>
+      </reference>
+      <reference anchor="ref-jk88" target="ftp://ftp.ee.lbl.gov/papers/congavoid.ps.Z" quoteTitle="true" derivedAnchor="JK88">
+        <front>
+          <title>Congestion Avoidance and Control</title>
+          <author fullname="V. Jacobson" initials="V." surname="Jacobson"/>
+          <author fullname="M. Karels" initials="M." surname="Karels"/>
+        </front>
+      </reference>
+      <reference anchor="ref-kp87" quoteTitle="true" derivedAnchor="KP87">
+        <front>
+          <title>Improving Round-Trip Time Estimates in Reliable Transport Protocols</title>
+          <author fullname="P. Karn" initials="P." surname="Karn"/>
+          <author fullname="C. Partridge" initials="C." surname="Partridge"/>
+        </front>
+        <refcontent>SIGCOMM 87</refcontent>
+      </reference>
+      <reference anchor="ref-pos81" quoteTitle="true" derivedAnchor="Pos81">
+        <front>
+          <title>Transmission Control Protocol</title>
+          <author fullname="J. Postel" initials="J." surname="Postel"/>
+          <date year="1981" month="September"/>
+        </front>
+        <seriesInfo name="RFC" value="793"/>
+        <refcontent>STD 7</refcontent>
+      </reference>
+    </references>
+    <section anchor="authors-addresses" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-3">
+      <name slugifiedName="name-authors-addresses">著者の連絡先</name>
+      <author fullname="Vern Paxson" initials="V." surname="Paxson">
+        <organization showOnFrontPage="true">ACIRI / ICSI</organization>
+        <address>
+          <postal>
+            <street>1947 Center Street</street>
+            <street>Suite 600</street>
+            <city>Berkeley</city>
+            <region>CA</region>
+            <code>94704-1198</code>
+          </postal>
+          <phone>510-666-2882</phone>
+          <facsimile>510-643-7684</facsimile>
+          <email>vern@aciri.org</email>
+          <uri>http://www.aciri.org/vern/</uri>
+        </address>
+      </author>
+      <author fullname="Mark Allman" initials="M." surname="Allman">
+        <organization showOnFrontPage="true">NASA Glenn Research Center/BBN Technologies</organization>
+        <address>
+          <postal>
+            <street>Lewis Field</street>
+            <street>21000 Brookpark Rd.  MS 54-2</street>
+            <city>Cleveland</city>
+            <region>OH</region>
+            <code>44135</code>
+          </postal>
+          <phone>216-433-6586</phone>
+          <facsimile>216-433-8705</facsimile>
+          <email>mallman@grc.nasa.gov</email>
+          <uri>http://roland.grc.nasa.gov/~mallman</uri>
+        </address>
+      </author>
+    </section>
+    <section anchor="full-copyright-statement" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-4">
+      <name slugifiedName="name-full-copyright-statement">著作権表示全文</name>
+      <t indent="0" pn="section-unnumbered-4-1">Copyright (C) The Internet Society (2000).  All Rights Reserved.</t>
+      <t indent="0" pn="section-unnumbered-4-2">この文書およびその翻訳は、複製して他者に提供できます。また、この文書を論評もしくは説明する派生物、またはその実装を支援する派生物は、上記の著作権表示とこの段落をそのようなすべての複製物および派生物に含めることを条件として、いかなる制限もなく、その全部または一部を作成、複製、公開、配布できます。ただし、この文書自体は、著作権表示やインターネットソサエティー（Internet Society）その他のインターネット関連組織への言及を削除するなど、いかなる方法でも変更できません。例外は、インターネット標準を策定する目的で必要な場合（この場合は、インターネット標準化プロセスで定められた著作権の手続きに従う必要があります）と、英語以外の言語に翻訳するために必要な場合です。</t>
+      <t indent="0" pn="section-unnumbered-4-3">上記で付与された限定的な許諾は永続的なものであり、インターネットソサエティーまたはその承継人もしくは譲受人によって取り消されることはありません。</t>
+      <t indent="0" pn="section-unnumbered-4-4">この文書およびここに含まれる情報は「現状のまま（AS IS）」で提供されます。インターネットソサエティーおよびインターネット技術タスクフォース（IETF）は、ここに含まれる情報の使用がいかなる権利も侵害しないことの保証、および商品性または特定目的への適合性に関する黙示の保証を含め、ただしこれらに限らず、明示または黙示を問わず一切の保証を否認します。</t>
+    </section>
+    <section anchor="acknowledgement" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-5">
+      <name slugifiedName="name-acknowledgement">謝辞</name>
+      <t indent="0" pn="section-unnumbered-5-1">RFCエディター機能の資金は、現在インターネットソサエティー（Internet Society）が提供しています。</t>
+    </section>
+  </back>
+</rfc>

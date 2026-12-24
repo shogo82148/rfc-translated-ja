@@ -1,0 +1,648 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="initial-scale=1.0">
+<title>RFC 2140: TCP制御ブロックの相互依存（日本語訳）</title>
+<link rel="stylesheet" href="xml2rfc-ja.css">
+</head>
+<body>
+<nav id="site-nav"><a href="index.html">RFC日本語訳の一覧</a></nav><div id="external-metadata">
+<dl id="external-updates">
+<dt>ステータス:</dt>
+<dd>INFORMATIONAL</dd>
+<dt>発行日:</dt>
+<dd><time datetime="1997-04">1997年4月</time></dd>
+<dt>原文:</dt>
+<dd><a href="https://www.rfc-editor.org/rfc/rfc2140.html">RFC 2140</a></dd>
+<dt>その他の情報:</dt>
+<dd>
+<a href="https://datatracker.ietf.org/doc/rfc2140">Datatracker</a>|<a href="https://www.rfc-editor.org/info/rfc2140">Info page</a>
+</dd>
+</dl>
+<div id="obsoleted-by">このRFCは廃止されました。後継は<a href="rfc9040.html">RFC9040</a>です。</div>
+</div>
+<div class="row">
+<div lang="en" class="col">
+<span></span><h1 id="rfcnum-en">RFC 2140</h1>
+<h1 id="title-en">TCP Control Block Interdependence</h1>
+</div>
+<div lang="ja" class="col">
+<span></span><h1 id="rfcnum-ja">RFC 2140</h1>
+<h1 id="title-ja">TCP制御ブロックの相互依存</h1>
+</div>
+</div>
+<div class="row">
+<div lang="en" class="col"><h2>Abstract</h2></div>
+<div lang="ja" class="col"><h2>概要</h2></div>
+</div>
+<section><div class="row">
+<div lang="en" class="col"><p id="section-abstract-1-en">This memo makes the case for interdependent TCP control blocks, where part of the TCP state is shared among similar concurrent connections, or across similar connection instances. TCP state includes a combination of parameters, such as connection state, current round-trip time estimates, congestion control information, and process information. This state is currently maintained on a per-connection basis in the TCP control block, but should be shared across connections to the same host. The goal is to improve transient transport performance, while maintaining backward-compatibility with existing implementations.</p></div>
+<div lang="ja" class="col"><p id="section-abstract-1-ja">このメモは、相互依存するTCP制御ブロックを提唱します。これは、TCPの状態の一部を、類似した同時のコネクション間で、または類似したコネクションのインスタンスをまたいで共有するものです。TCPの状態には、コネクションの状態、現在の往復時間の推定値、輻輳制御の情報、プロセスの情報などのパラメーターの組み合わせが含まれます。この状態は現在、TCP制御ブロックの中でコネクションごとに維持されていますが、同じホストへのコネクション間で共有すべきです。その目的は、既存の実装との後方互換性を維持しながら、過渡的なトランスポート性能を向上させることです。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-abstract-2-en">This document is a product of the LSAM project at ISI.</p></div>
+<div lang="ja" class="col"><p id="section-abstract-2-ja">この文書は、ISIのLSAMプロジェクトの成果物です。</p></div>
+</div></section><section><span id="section-boilerplate.1"></span><span id="status-of-memo-en"></span><span id="status-of-memo-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-status-of-this-memo-en" lang="en">
+<span id="section-boilerplate.1-en"></span><a href="#name-status-of-this-memo-en" class="section-name selfRef">Status of this Memo</a>
+        </h2></div>
+<div lang="ja" class="col"><h2 id="name-status-of-this-memo-ja" lang="ja">
+<span id="section-boilerplate.1-ja"></span><a href="#name-status-of-this-memo-ja" class="section-name selfRef">このメモのステータス</a>
+        </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-boilerplate.1-1-en">This memo provides information for the Internet community. This memo does not specify an Internet standard of any kind. Distribution of this memo is unlimited.</p></div>
+<div lang="ja" class="col"><p id="section-boilerplate.1-1-ja">このメモは、インターネットコミュニティーに情報を提供するものです。いかなる種類のインターネット標準も規定するものではありません。このメモの配布は無制限です。</p></div>
+</div></section><section><span id="section-unnumbered-1"></span><span id="introduction-en"></span><span id="introduction-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-introduction-en" lang="en">
+<span id="section-unnumbered-1-en"></span><a href="#name-introduction-en" class="section-name selfRef">Introduction</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-introduction-ja" lang="ja">
+<span id="section-unnumbered-1-ja"></span><a href="#name-introduction-ja" class="section-name selfRef">はじめに</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-unnumbered-1-1-en">TCP is a connection-oriented reliable transport protocol layered over IP <span>[<a href="#ref-9-en">9</a>]</span>. Each TCP connection maintains state, usually in a data structure called the TCP Control Block (TCB). The TCB contains information about the connection state, its associated local process, and feedback parameters about the connection's transmission properties. As originally specified and usually implemented, the TCB is maintained on a per-connection basis. This document discusses the implications of that decision, and argues for an alternate implementation that shares some of this state across similar connection instances and among similar simultaneous connections. The resulting implementation can have better transient performance, especially for numerous short-lived and simultaneous connections, as often used in the World-Wide Web <span>[<a href="#ref-1-en">1</a>]</span>. These changes affect only the TCB initialization, and so have no effect on the long-term behavior of TCP after a connection has been established.</p></div>
+<div lang="ja" class="col"><p id="section-unnumbered-1-1-ja">TCPは、IPの上に階層化された、コネクション指向の信頼性のあるトランスポートプロトコルです<span>[<a href="#ref-9-ja">9</a>]</span>。各TCPコネクションは、通常「TCP制御ブロック（TCP Control Block、TCB）」と呼ばれるデータ構造に状態を保持します。TCBには、コネクションの状態、それに関連付けられたローカルプロセス、およびコネクションの送信特性に関するフィードバックパラメーターについての情報が含まれます。当初の仕様どおり、また通常の実装では、TCBはコネクションごとに維持されます。この文書では、その決定の影響について議論し、この状態の一部を、類似したコネクションのインスタンスをまたいで、また類似した同時のコネクション間で共有する代替の実装を提唱します。その結果得られる実装は、特にWorld-Wide Web<span>[<a href="#ref-1-ja">1</a>]</span>でよく使われるような、多数の短命なコネクションや同時のコネクションについて、より優れた過渡的な性能を持つことができます。これらの変更はTCBの初期化にのみ影響するため、コネクションが確立された後のTCPの長期的な振る舞いには影響しません。</p></div>
+</div></section><section><span id="section-unnumbered-2"></span><span id="the-tcp-control-block-tcb-en"></span><span id="the-tcp-control-block-tcb-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-the-tcp-control-block-tcb-en" lang="en">
+<span id="section-unnumbered-2-en"></span><a href="#name-the-tcp-control-block-tcb-en" class="section-name selfRef">The TCP Control Block (TCB)</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-the-tcp-control-block-tcb-ja" lang="ja">
+<span id="section-unnumbered-2-ja"></span><a href="#name-the-tcp-control-block-tcb-ja" class="section-name selfRef">TCP制御ブロック（TCB）</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-unnumbered-2-1-en">A TCB is associated with each connection, i.e., with each association of a pair of applications across the network. The TCB can be summarized as containing <span>[<a href="#ref-9-en">9</a>]</span>:</p></div>
+<div lang="ja" class="col"><p id="section-unnumbered-2-1-ja">TCBは、各コネクション、つまりネットワークを介したアプリケーションの組の各アソシエーションに関連付けられています。TCBに含まれるものは、次のようにまとめることができます<span>[<a href="#ref-9-ja">9</a>]</span>。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><ul style="padding-left: 1.5em" id="section-unnumbered-2-2-en">
+<li id="section-unnumbered-2-2.1-en">
+          <p id="section-unnumbered-2-2.1.1-en">Local process state</p>
+<ul style="padding-left: 1.5em" id="section-unnumbered-2-2.1.2-en">
+<li id="section-unnumbered-2-2.1.2.1-en">pointers to send and receive buffers</li>
+            <li id="section-unnumbered-2-2.1.2.2-en">pointers to retransmission queue and current segment</li>
+            <li id="section-unnumbered-2-2.1.2.3-en">pointers to Internet Protocol (IP) PCB</li>
+          </ul>
+</li>
+        <li id="section-unnumbered-2-2.2-en">
+          <p id="section-unnumbered-2-2.2.1-en">Per-connection shared state</p>
+<ul style="padding-left: 1.5em" id="section-unnumbered-2-2.2.2-en">
+<li id="section-unnumbered-2-2.2.2.1-en">
+              <p id="section-unnumbered-2-2.2.2.1.1-en">macro-state</p>
+<ul style="padding-left: 1.5em" id="section-unnumbered-2-2.2.2.1.2-en">
+<li id="section-unnumbered-2-2.2.2.1.2.1-en">connection state</li>
+                <li id="section-unnumbered-2-2.2.2.1.2.2-en">timers</li>
+                <li id="section-unnumbered-2-2.2.2.1.2.3-en">flags</li>
+                <li id="section-unnumbered-2-2.2.2.1.2.4-en">local and remote host numbers and ports</li>
+              </ul>
+</li>
+            <li id="section-unnumbered-2-2.2.2.2-en">
+              <p id="section-unnumbered-2-2.2.2.2.1-en">micro-state</p>
+<ul style="padding-left: 1.5em" id="section-unnumbered-2-2.2.2.2.2-en">
+<li id="section-unnumbered-2-2.2.2.2.2.1-en">send and receive window state (size*, current number)</li>
+                <li id="section-unnumbered-2-2.2.2.2.2.2-en">round-trip time and variance</li>
+                <li id="section-unnumbered-2-2.2.2.2.2.3-en">cong. window size*</li>
+                <li id="section-unnumbered-2-2.2.2.2.2.4-en">cong. window size threshold*</li>
+                <li id="section-unnumbered-2-2.2.2.2.2.5-en">max windows seen*</li>
+                <li id="section-unnumbered-2-2.2.2.2.2.6-en">MSS#</li>
+                <li id="section-unnumbered-2-2.2.2.2.2.7-en">round-trip time and variance#</li>
+              </ul>
+</li>
+          </ul>
+</li>
+      </ul></div>
+<div lang="ja" class="col"><ul style="padding-left: 1.5em" id="section-unnumbered-2-2-ja">
+<li id="section-unnumbered-2-2.1-ja">
+          <p id="section-unnumbered-2-2.1.1-ja">ローカルプロセスの状態</p>
+<ul style="padding-left: 1.5em" id="section-unnumbered-2-2.1.2-ja">
+<li id="section-unnumbered-2-2.1.2.1-ja">送信バッファーと受信バッファーへのポインター</li>
+            <li id="section-unnumbered-2-2.1.2.2-ja">再送キューと現在のセグメントへのポインター</li>
+            <li id="section-unnumbered-2-2.1.2.3-ja">インターネットプロトコル（IP）のPCBへのポインター</li>
+          </ul>
+</li>
+        <li id="section-unnumbered-2-2.2-ja">
+          <p id="section-unnumbered-2-2.2.1-ja">コネクションごとの共有状態</p>
+<ul style="padding-left: 1.5em" id="section-unnumbered-2-2.2.2-ja">
+<li id="section-unnumbered-2-2.2.2.1-ja">
+              <p id="section-unnumbered-2-2.2.2.1.1-ja">マクロ状態</p>
+<ul style="padding-left: 1.5em" id="section-unnumbered-2-2.2.2.1.2-ja">
+<li id="section-unnumbered-2-2.2.2.1.2.1-ja">コネクションの状態</li>
+                <li id="section-unnumbered-2-2.2.2.1.2.2-ja">タイマー</li>
+                <li id="section-unnumbered-2-2.2.2.1.2.3-ja">フラグ</li>
+                <li id="section-unnumbered-2-2.2.2.1.2.4-ja">ローカルホストとリモートホストの番号とポート</li>
+              </ul>
+</li>
+            <li id="section-unnumbered-2-2.2.2.2-ja">
+              <p id="section-unnumbered-2-2.2.2.2.1-ja">ミクロ状態</p>
+<ul style="padding-left: 1.5em" id="section-unnumbered-2-2.2.2.2.2-ja">
+<li id="section-unnumbered-2-2.2.2.2.2.1-ja">送信ウィンドウと受信ウィンドウの状態（サイズ*、現在の番号）</li>
+                <li id="section-unnumbered-2-2.2.2.2.2.2-ja">往復時間と分散</li>
+                <li id="section-unnumbered-2-2.2.2.2.2.3-ja">輻輳ウィンドウサイズ*</li>
+                <li id="section-unnumbered-2-2.2.2.2.2.4-ja">輻輳ウィンドウサイズのしきい値*</li>
+                <li id="section-unnumbered-2-2.2.2.2.2.5-ja">観測された最大ウィンドウ*</li>
+                <li id="section-unnumbered-2-2.2.2.2.2.6-ja">MSS#</li>
+                <li id="section-unnumbered-2-2.2.2.2.2.7-ja">往復時間と分散#</li>
+              </ul>
+</li>
+          </ul>
+</li>
+      </ul></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-unnumbered-2-3-en">The per-connection information is shown as split into macro-state and micro-state, terminology borrowed from <span>[<a href="#ref-5-en">5</a>]</span>. Macro-state describes the finite state machine; we include the endpoint numbers and components (timers, flags) used to help maintain that state. This includes the protocol for establishing and maintaining shared state about the connection. Micro-state describes the protocol after a connection has been established, to maintain the reliability and congestion control of the data transferred in the connection.</p></div>
+<div lang="ja" class="col"><p id="section-unnumbered-2-3-ja">コネクションごとの情報は、マクロ状態とミクロ状態に分けて示しています。この用語は<span>[<a href="#ref-5-ja">5</a>]</span>から借用したものです。マクロ状態は有限状態機械を記述します。ここには、エンドポイントの番号と、その状態の維持を助けるために使われるコンポーネント（タイマー、フラグ）を含めています。これには、コネクションに関する共有状態を確立し維持するためのプロトコルが含まれます。ミクロ状態は、コネクションが確立された後に、コネクションで転送されるデータの信頼性と輻輳制御を維持するためのプロトコルを記述します。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-unnumbered-2-4-en">We further distinguish two other classes of shared micro-state that are associated more with host-pairs than with application pairs. One class is clearly host-pair dependent (#, e.g., MSS, RTT), and the other is host-pair dependent in its aggregate (*, e.g., cong. window info., curr. window sizes).</p></div>
+<div lang="ja" class="col"><p id="section-unnumbered-2-4-ja">さらに、共有されるミクロ状態のうち、アプリケーションの組よりもホストペアとの関連が強いものを、別の2つのクラスに区別します。1つのクラスは明らかにホストペアに依存するもの（#、たとえばMSS、RTT）であり、もう1つのクラスはその集約がホストペアに依存するもの（*、たとえば輻輳ウィンドウの情報、現在のウィンドウサイズ）です。</p></div>
+</div></section><section><span id="section-unnumbered-3"></span><span id="tcb-interdependence-en"></span><span id="tcb-interdependence-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-tcb-interdependence-en" lang="en">
+<span id="section-unnumbered-3-en"></span><a href="#name-tcb-interdependence-en" class="section-name selfRef">TCB Interdependence</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-tcb-interdependence-ja" lang="ja">
+<span id="section-unnumbered-3-ja"></span><a href="#name-tcb-interdependence-ja" class="section-name selfRef">TCBの相互依存</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-unnumbered-3-1-en">The observation that some TCB state is host-pair specific rather than application-pair dependent is not new, and is a common engineering decision in layered protocol implementations. A discussion of sharing RTT information among protocols layered over IP, including UDP and TCP, occurred in <span>[<a href="#ref-8-en">8</a>]</span>. T/TCP uses caches to maintain TCB information across instances, e.g., smoothed RTT, RTT variance, congestion avoidance threshold, and MSS <span>[<a href="#ref-3-en">3</a>]</span>. These values are in addition to connection counts used by T/TCP to accelerate data delivery prior to the full three-way handshake during an OPEN. The goal is to aggregate TCB components where they reflect one association - that of the host-pair, rather than artificially separating those components by connection.</p></div>
+<div lang="ja" class="col"><p id="section-unnumbered-3-1-ja">一部のTCB状態がアプリケーションの組に依存するのではなくホストペアに固有であるという考察は、新しいものではなく、階層化されたプロトコルの実装における一般的な工学的判断です。UDPやTCPを含む、IPの上に階層化されたプロトコル間でRTT情報を共有することについての議論は、<span>[<a href="#ref-8-ja">8</a>]</span>で行われました。T/TCPは、キャッシュを使って、インスタンスをまたいでTCB情報、たとえば平滑化RTT、RTTの分散、輻輳回避のしきい値、MSSを保持します<span>[<a href="#ref-3-ja">3</a>]</span>。これらの値は、OPEN中の完全な3ウェイハンドシェイクの前にデータの配送を加速するためにT/TCPが使うコネクションカウントに加えられるものです。その目的は、TCBのコンポーネントをコネクションごとに人為的に分離するのではなく、それらが1つのアソシエーション、つまりホストペアのアソシエーションを反映している場合に集約することです。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-unnumbered-3-2-en">At least one current T/TCP implementation saves the MSS and aggregates the RTT parameters across multiple connections, but omits caching the congestion window information <span>[<a href="#ref-4-en">4</a>]</span>, as originally specified in <span>[<a href="#ref-2-en">2</a>]</span>. There may be other values that may be cached, such as current window size, to permit new connections full access to accumulated channel resources.</p></div>
+<div lang="ja" class="col"><p id="section-unnumbered-3-2-ja">少なくとも1つの現在のT/TCP実装は、当初<span>[<a href="#ref-2-ja">2</a>]</span>で規定されていたように、複数のコネクションにわたってMSSを保存しRTTのパラメーターを集約しますが、輻輳ウィンドウの情報のキャッシュは省略しています<span>[<a href="#ref-4-ja">4</a>]</span>。蓄積されたチャネルリソースを新しいコネクションが完全に利用できるようにするために、現在のウィンドウサイズなど、ほかにもキャッシュできる値があるかもしれません。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-unnumbered-3-3-en">We observe that there are two cases of TCB interdependence. Temporal sharing occurs when the TCB of an earlier (now CLOSED) connection to a host is used to initialize some parameters of a new connection to that same host. Ensemble sharing occurs when a currently active connection to a host is used to initialize another (concurrent) connection to that host. T/TCP documents considered the temporal case; we consider both.</p></div>
+<div lang="ja" class="col"><p id="section-unnumbered-3-3-ja">TCBの相互依存には2つの場合があることがわかります。時間的共有（temporal sharing）は、あるホストへの以前の（現在はCLOSEDの）コネクションのTCBを使って、同じホストへの新しいコネクションのいくつかのパラメーターを初期化する場合に発生します。アンサンブル共有（ensemble sharing）は、あるホストへの現在アクティブなコネクションを使って、そのホストへの別の（同時の）コネクションを初期化する場合に発生します。T/TCPの文書は時間的共有の場合を検討していましたが、私たちは両方を検討します。</p></div>
+</div></section><section><span id="section-unnumbered-4"></span><span id="an-example-of-temporal-sharing-en"></span><span id="an-example-of-temporal-sharing-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-an-example-of-temporal-sharing-en" lang="en">
+<span id="section-unnumbered-4-en"></span><a href="#name-an-example-of-temporal-sharing-en" class="section-name selfRef">An Example of Temporal Sharing</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-an-example-of-temporal-sharing-ja" lang="ja">
+<span id="section-unnumbered-4-ja"></span><a href="#name-an-example-of-temporal-sharing-ja" class="section-name selfRef">時間的共有の例</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-unnumbered-4-1-en">Temporal sharing of cached TCB data has been implemented in the SunOS 4.1.3 T/TCP extensions <span>[<a href="#ref-4-en">4</a>]</span> and the FreeBSD port of same <span>[<a href="#ref-7-en">7</a>]</span>. As mentioned before, only the MSS and RTT parameters are cached, as originally specified in <span>[<a href="#ref-2-en">2</a>]</span>. Later discussion of T/TCP suggested including congestion control parameters in this cache <span>[<a href="#ref-3-en">3</a>]</span>.</p></div>
+<div lang="ja" class="col"><p id="section-unnumbered-4-1-ja">キャッシュされたTCBデータの時間的共有は、SunOS 4.1.3のT/TCP拡張<span>[<a href="#ref-4-ja">4</a>]</span>と、そのFreeBSDへの移植<span>[<a href="#ref-7-ja">7</a>]</span>で実装されています。前述のとおり、当初<span>[<a href="#ref-2-ja">2</a>]</span>で規定されていたように、キャッシュされるのはMSSとRTTのパラメーターだけです。その後のT/TCPの議論では、このキャッシュに輻輳制御のパラメーターを含めることが提案されました<span>[<a href="#ref-3-ja">3</a>]</span>。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-unnumbered-4-2-en">The cache is accessed in two ways: it is read to initialize new TCBs, and written when more current per-host state is available. New TCBs are initialized as follows; snd_cwnd reuse is not yet implemented, although discussed in the T/TCP concepts <span>[<a href="#ref-2-en">2</a>]</span>:</p></div>
+<div lang="ja" class="col"><p id="section-unnumbered-4-2-ja">キャッシュには2つの方法でアクセスします。新しいTCBを初期化するために読み取られ、ホストごとのより新しい状態が利用可能になったときに書き込まれます。新しいTCBは次のように初期化されます。snd_cwndの再利用は、T/TCPの概念<span>[<a href="#ref-2-ja">2</a>]</span>で議論されていますが、まだ実装されていません。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><div lang="" id="section-unnumbered-4-3-en"><pre tabindex="0" role="region" aria-label="Figure">
+               TEMPORAL SHARING - TCB Initialization
+
+             Cached TCB           New TCB
+             ----------------------------------------
+             old-MSS              old-MSS
+
+             old-RTT              old-RTT
+
+             old-RTTvar           old-RTTvar
+
+             old-snd_cwnd         old-snd_cwnd    (not yet impl.)
+</pre></div></div>
+<div lang="ja" class="col"><div lang="" id="section-unnumbered-4-3-ja"><pre tabindex="0" role="region" aria-label="図">
+               TEMPORAL SHARING - TCB Initialization
+
+             Cached TCB           New TCB
+             ----------------------------------------
+             old-MSS              old-MSS
+
+             old-RTT              old-RTT
+
+             old-RTTvar           old-RTTvar
+
+             old-snd_cwnd         old-snd_cwnd    (not yet impl.)
+</pre></div></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-unnumbered-4-4-en">Most cached TCB values are updated when a connection closes. An exception is MSS, which is updated whenever the MSS option is received in a TCP header.</p></div>
+<div lang="ja" class="col"><p id="section-unnumbered-4-4-ja">キャッシュされたTCBの値のほとんどは、コネクションがクローズするときに更新されます。例外はMSSで、TCPヘッダーでMSSオプションを受信するたびに更新されます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><div lang="" id="section-unnumbered-4-5-en"><pre tabindex="0" role="region" aria-label="Figure">
+                 TEMPORAL SHARING - Cache Updates
+
+    Cached TCB   Current TCB     when?   New Cached TCB
+    ---------------------------------------------------------------
+    old-MSS      curr-MSS        MSSopt  curr-MSS
+
+    old-RTT      curr-RTT        CLOSE   old += (curr - old) &gt;&gt; 2
+
+    old-RTTvar   curr-RTTvar     CLOSE   old += (curr - old) &gt;&gt; 2
+
+    old-snd_cwnd curr-snd_cwnd   CLOSE   curr-snd_cwnd   (not yet impl.)
+</pre></div></div>
+<div lang="ja" class="col"><div lang="" id="section-unnumbered-4-5-ja"><pre tabindex="0" role="region" aria-label="図">
+                 TEMPORAL SHARING - Cache Updates
+
+    Cached TCB   Current TCB     when?   New Cached TCB
+    ---------------------------------------------------------------
+    old-MSS      curr-MSS        MSSopt  curr-MSS
+
+    old-RTT      curr-RTT        CLOSE   old += (curr - old) &gt;&gt; 2
+
+    old-RTTvar   curr-RTTvar     CLOSE   old += (curr - old) &gt;&gt; 2
+
+    old-snd_cwnd curr-snd_cwnd   CLOSE   curr-snd_cwnd   (not yet impl.)
+</pre></div></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-unnumbered-4-6-en">MSS caching is trivial; reported values are cached, and the most recent value is used. The cache is updated when the MSS option is received, so the cache always has the most recent MSS value from any connection. The cache is consulted only at connection establishment, and not otherwise updated, which means that MSS options do not affect current connections. The default MSS is never saved; only reported MSS values update the cache, so an explicit override is required to reduce the MSS.</p></div>
+<div lang="ja" class="col"><p id="section-unnumbered-4-6-ja">MSSのキャッシュは簡単です。報告された値がキャッシュされ、最新の値が使われます。キャッシュはMSSオプションを受信したときに更新されるため、キャッシュには常に、任意のコネクションからの最新のMSS値が入っています。キャッシュはコネクションの確立時にのみ参照され、それ以外のときに更新されることはありません。つまり、MSSオプションは現在のコネクションに影響しません。デフォルトのMSSが保存されることはなく、報告されたMSS値だけがキャッシュを更新するため、MSSを小さくするには明示的な上書きが必要です。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-unnumbered-4-7-en">RTT values are updated by a more complicated mechanism <span>[<a href="#ref-3-en">3</a>]</span>, <span>[<a href="#ref-8-en">8</a>]</span>. Dynamic RTT estimation requires a sequence of RTT measurements, even though a single T/TCP transaction may not accumulate enough samples. As a result, the cached RTT (and its variance) is an average of its previous value with the contents of the currently active TCB for that host, when a TCB is closed. RTT values are updated only when a connection is closed. Further, the method for averaging the RTT values is not the same as the method for computing the RTT values within a connection, so that the cached value may not be appropriate.</p></div>
+<div lang="ja" class="col"><p id="section-unnumbered-4-7-ja">RTTの値は、より複雑なメカニズムによって更新されます<span>[<a href="#ref-3-ja">3</a>]</span>、<span>[<a href="#ref-8-ja">8</a>]</span>。動的なRTTの推定には一連のRTT測定が必要ですが、単一のT/TCPトランザクションでは十分な標本が蓄積されない場合があります。そのため、キャッシュされたRTT（およびその分散）は、TCBがクローズされたときの、以前の値とそのホストに対する現在アクティブなTCBの内容との平均になります。RTTの値は、コネクションがクローズされたときにのみ更新されます。さらに、RTTの値を平均する方法は、コネクション内でRTTの値を計算する方法と同じではないため、キャッシュされた値が適切でない場合があります。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-unnumbered-4-8-en">For temporal sharing, the cache requires updating only when a connection closes, because the cached values will not yet be used to initialize a new TCB. For the ensemble sharing, this is not the case, as discussed below.</p></div>
+<div lang="ja" class="col"><p id="section-unnumbered-4-8-ja">時間的共有では、キャッシュの更新が必要なのはコネクションがクローズするときだけです。これは、キャッシュされた値がまだ新しいTCBの初期化に使われないためです。アンサンブル共有では、以下で議論するように、これは当てはまりません。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-unnumbered-4-9-en">Other TCB variables may also be cached between sequential instances, such as the congestion control window information. Old cache values can be overwritten with the current TCB estimates, or a MAX or MIN function can be used to merge the results, depending on the optimism or pessimism of the reused values. For example, the congestion window can be reused if there are no concurrent connections.</p></div>
+<div lang="ja" class="col"><p id="section-unnumbered-4-9-ja">輻輳制御ウィンドウの情報など、他のTCB変数も連続するインスタンス間でキャッシュできます。再利用される値についての楽観性や悲観性に応じて、古いキャッシュ値を現在のTCBの推定値で上書きすることも、MAX関数やMIN関数を使って結果をマージすることもできます。たとえば、同時のコネクションがない場合は、輻輳ウィンドウを再利用できます。</p></div>
+</div></section><section><span id="section-unnumbered-5"></span><span id="an-example-of-ensemble-sharing-en"></span><span id="an-example-of-ensemble-sharing-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-an-example-of-ensemble-sharing-en" lang="en">
+<span id="section-unnumbered-5-en"></span><a href="#name-an-example-of-ensemble-sharing-en" class="section-name selfRef">An Example of Ensemble Sharing</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-an-example-of-ensemble-sharing-ja" lang="ja">
+<span id="section-unnumbered-5-ja"></span><a href="#name-an-example-of-ensemble-sharing-ja" class="section-name selfRef">アンサンブル共有の例</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-unnumbered-5-1-en">Sharing cached TCB data across concurrent connections requires attention to the aggregate nature of some of the shared state. Although MSS and RTT values can be shared by copying, it may not be appropriate to copy congestion window information. At this point, we present only the MSS and RTT rules:</p></div>
+<div lang="ja" class="col"><p id="section-unnumbered-5-1-ja">キャッシュされたTCBデータを同時のコネクション間で共有するには、共有される状態の一部が集約的な性質を持つことに注意する必要があります。MSSやRTTの値はコピーによって共有できますが、輻輳ウィンドウの情報をコピーすることは適切でない場合があります。ここでは、MSSとRTTの規則だけを示します。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><div lang="" id="section-unnumbered-5-2-en"><pre tabindex="0" role="region" aria-label="Figure">
+               ENSEMBLE SHARING - TCB Initialization
+
+               Cached TCB           New TCB
+               ----------------------------------
+               old-MSS              old-MSS
+
+               old-RTT              old-RTT
+
+               old-RTTvar           old-RTTvar
+
+
+
+                    ENSEMBLE SHARING - Cache Updates
+
+      Cached TCB   Current TCB     when?   New Cached TCB
+      -----------------------------------------------------------
+      old-MSS      curr-MSS        MSSopt  curr-MSS
+
+      old-RTT      curr-RTT        update  rtt_update(old,curr)
+
+      old-RTTvar   curr-RTTvar     update  rtt_update(old,curr)
+</pre></div></div>
+<div lang="ja" class="col"><div lang="" id="section-unnumbered-5-2-ja"><pre tabindex="0" role="region" aria-label="図">
+               ENSEMBLE SHARING - TCB Initialization
+
+               Cached TCB           New TCB
+               ----------------------------------
+               old-MSS              old-MSS
+
+               old-RTT              old-RTT
+
+               old-RTTvar           old-RTTvar
+
+
+
+                    ENSEMBLE SHARING - Cache Updates
+
+      Cached TCB   Current TCB     when?   New Cached TCB
+      -----------------------------------------------------------
+      old-MSS      curr-MSS        MSSopt  curr-MSS
+
+      old-RTT      curr-RTT        update  rtt_update(old,curr)
+
+      old-RTTvar   curr-RTTvar     update  rtt_update(old,curr)
+</pre></div></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-unnumbered-5-3-en">For ensemble sharing, TCB information should be cached as early as possible, sometimes before a connection is closed. Otherwise, opening multiple concurrent connections may not result in TCB data sharing if no connection closes before others open. An optimistic solution would be to update cached data as early as possible, rather than only when a connection is closing. Some T/TCP implementations do this for MSS when the TCP MSS header option is received <span>[<a href="#ref-4-en">4</a>]</span>, although it is not addressed specifically in the concepts or functional specification <span>[<a href="#ref-2-en">2</a>]</span><span>[<a href="#ref-3-en">3</a>]</span>.</p></div>
+<div lang="ja" class="col"><p id="section-unnumbered-5-3-ja">アンサンブル共有では、TCB情報はできるだけ早く、場合によってはコネクションがクローズされる前にキャッシュすべきです。そうしないと、複数の同時のコネクションをオープンしても、他のコネクションがオープンされる前にどのコネクションもクローズされなければ、TCBデータの共有が行われない可能性があります。楽観的な解決策は、コネクションがクローズするときにだけ更新するのではなく、キャッシュされたデータをできるだけ早く更新することです。一部のT/TCP実装は、TCPのMSSヘッダーオプションを受信したときに、MSSについてこれを行います<span>[<a href="#ref-4-ja">4</a>]</span>。ただし、概念や機能仕様<span>[<a href="#ref-2-ja">2</a>]</span><span>[<a href="#ref-3-ja">3</a>]</span>では、このことは具体的に扱われていません。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-unnumbered-5-4-en">In current T/TCP, RTT values are updated only after a CLOSE, which does not benefit concurrent sessions. As mentioned in the temporal case, averaging values between concurrent connections requires incorporating new RTT measurements. The amount of work involved in updating the aggregate average should be minimized, but the resulting value should be equivalent to having all values measured within a single connection. The function "rtt_update" in the ensemble sharing table indicates this operation, which occurs whenever the RTT would have been updated in the individual TCP connection. As a result, the cache contains the shared RTT variables, which no longer need to reside in the TCB <span>[<a href="#ref-8-en">8</a>]</span>.</p></div>
+<div lang="ja" class="col"><p id="section-unnumbered-5-4-ja">現在のT/TCPでは、RTTの値はCLOSEの後にのみ更新されるため、同時のセッションには役立ちません。時間的共有の場合で述べたように、同時のコネクション間で値を平均するには、新しいRTT測定を取り込む必要があります。集約平均の更新に伴う作業量は最小限にすべきですが、結果として得られる値は、すべての値を単一のコネクション内で測定した場合と同等であるべきです。アンサンブル共有の表の関数「rtt_update」はこの操作を示しており、個々のTCPコネクションでRTTが更新されていたであろうときに必ず行われます。その結果、キャッシュには共有されたRTT変数が含まれるようになり、それらの変数はもはやTCB内に置く必要がなくなります<span>[<a href="#ref-8-ja">8</a>]</span>。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-unnumbered-5-5-en">Congestion window size aggregation is more complicated in the concurrent case. When there is an ensemble of connections, we need to decide how that ensemble would have shared the congestion window, in order to derive initial values for new TCBs. Because concurrent connections between two hosts share network paths (usually), they also share whatever capacity exists along that path. With regard to congestion, the set of connections might behave as if it were multiplexed prior to TCP, as if all data were part of a single connection. As a result, the current window sizes would maintain a constant sum, presuming sufficient offered load. This would go beyond caching to truly sharing state, as in the RTT case.</p></div>
+<div lang="ja" class="col"><p id="section-unnumbered-5-5-ja">輻輳ウィンドウサイズの集約は、同時のコネクションの場合にはより複雑です。コネクションのアンサンブルがある場合、新しいTCBの初期値を導き出すには、そのアンサンブルが輻輳ウィンドウをどのように共有していたであろうかを決める必要があります。2つのホスト間の同時のコネクションは（通常は）ネットワークパスを共有するため、そのパスに存在する容量も、それがどれだけであれ共有します。輻輳に関しては、コネクションの集合は、あたかもTCPの前に多重化されているかのように、つまりすべてのデータが単一のコネクションの一部であるかのように振る舞う可能性があります。その結果、十分な負荷がかかっていると仮定すれば、現在のウィンドウサイズの合計は一定に保たれます。これは、RTTの場合と同様に、キャッシュにとどまらず、真に状態を共有することになります。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-unnumbered-5-6-en">We pause to note that any assumption of this sharing can be incorrect, including this one. In current implementations, new congestion windows are set at an initial value of one segment, so that the sum of the current windows is increased for any new connection. This can have detrimental consequences where several connections share a highly congested link, such as in trans-Atlantic Web access.</p></div>
+<div lang="ja" class="col"><p id="section-unnumbered-5-6-ja">ここで立ち止まって、この共有に関するどのような前提も、これを含めて、誤っている可能性があることを指摘しておきます。現在の実装では、新しい輻輳ウィンドウは1セグメントという初期値に設定されるため、新しいコネクションがあるたびに現在のウィンドウの合計が増加します。これは、大西洋横断のWebアクセスのように、複数のコネクションがひどく輻輳したリンクを共有する場合に、有害な結果をもたらす可能性があります。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-unnumbered-5-7-en">There are several ways to initialize the congestion window in a new TCB among an ensemble of current connections to a host, as shown below. Current TCP implementations initialize it to one segment <span>[<a href="#ref-9-en">9</a>]</span>, and T/TCP hinted that it should be initialized to the old window size <span>[<a href="#ref-3-en">3</a>]</span>. In the former, the assumption is that new connections should behave as conservatively as possible. In the latter, no accommodation is made to concurrent aggregate behavior.</p></div>
+<div lang="ja" class="col"><p id="section-unnumbered-5-7-ja">あるホストへの現在のコネクションのアンサンブルの中で、新しいTCBの輻輳ウィンドウを初期化するには、以下に示すようにいくつかの方法があります。現在のTCP実装はそれを1セグメントに初期化し<span>[<a href="#ref-9-ja">9</a>]</span>、T/TCPはそれを古いウィンドウサイズに初期化すべきであることを示唆しました<span>[<a href="#ref-3-ja">3</a>]</span>。前者では、新しいコネクションはできるだけ保守的に振る舞うべきであるという前提があります。後者では、同時のコネクションの集約としての振る舞いへの配慮は行われません。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-unnumbered-5-8-en">In either case, the sum of window sizes can increase, rather than remain constant. Another solution is to give each pending connection its "fair share" of the available congestion window, and let the connections balance from there. The assumption we make here is that new connections are implicit requests for an equal share of available link bandwidth which should be granted at the expense of current connections. This may or may not be the appropriate function; we propose that it be examined further.</p></div>
+<div lang="ja" class="col"><p id="section-unnumbered-5-8-ja">どちらの場合も、ウィンドウサイズの合計は一定に保たれず、増加する可能性があります。別の解決策は、保留中の各コネクションに、利用可能な輻輳ウィンドウの「公平な取り分」を与え、そこからコネクション同士に均衡を取らせることです。ここでの前提は、新しいコネクションは利用可能なリンク帯域幅の均等な取り分に対する暗黙的な要求であり、それは現在のコネクションを犠牲にして与えられるべきであるというものです。これは適切な機能かもしれませんし、そうでないかもしれません。私たちは、これをさらに検討することを提案します。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><div lang="" id="section-unnumbered-5-9-en"><pre tabindex="0" role="region" aria-label="Figure">
+                ENSEMBLE SHARING - TCB Initialization
+                Some Options for Sharing Window-size
+
+    Cached TCB                           New TCB
+    -----------------------------------------------------------------
+    old-snd_cwnd         (current)       one segment
+
+                         (T/TCP hint)    old-snd_cwnd
+
+                         (proposed)      old-snd_cwnd/(N+1)
+                                         subtract old-snd_cwnd/(N+1)/N
+                                         from each concurrent
+</pre></div></div>
+<div lang="ja" class="col"><div lang="" id="section-unnumbered-5-9-ja"><pre tabindex="0" role="region" aria-label="図">
+                ENSEMBLE SHARING - TCB Initialization
+                Some Options for Sharing Window-size
+
+    Cached TCB                           New TCB
+    -----------------------------------------------------------------
+    old-snd_cwnd         (current)       one segment
+
+                         (T/TCP hint)    old-snd_cwnd
+
+                         (proposed)      old-snd_cwnd/(N+1)
+                                         subtract old-snd_cwnd/(N+1)/N
+                                         from each concurrent
+</pre></div></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><div lang="" id="section-unnumbered-5-10-en"><pre tabindex="0" role="region" aria-label="Figure">
+                 ENSEMBLE SHARING - Cache Updates
+
+    Cached TCB   Current TCB     when?   New Cached TCB
+    ----------------------------------------------------------------
+    old-snd_cwnd curr-snd_cwnd   update  (adjust sum as appropriate)
+</pre></div></div>
+<div lang="ja" class="col"><div lang="" id="section-unnumbered-5-10-ja"><pre tabindex="0" role="region" aria-label="図">
+                 ENSEMBLE SHARING - Cache Updates
+
+    Cached TCB   Current TCB     when?   New Cached TCB
+    ----------------------------------------------------------------
+    old-snd_cwnd curr-snd_cwnd   update  (adjust sum as appropriate)
+</pre></div></div>
+</div></section><section><span id="section-unnumbered-6"></span><span id="compatibility-issues-en"></span><span id="compatibility-issues-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-compatibility-issues-en" lang="en">
+<span id="section-unnumbered-6-en"></span><a href="#name-compatibility-issues-en" class="section-name selfRef">Compatibility Issues</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-compatibility-issues-ja" lang="ja">
+<span id="section-unnumbered-6-ja"></span><a href="#name-compatibility-issues-ja" class="section-name selfRef">互換性の問題</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-unnumbered-6-1-en">Current TCP implementations do not use TCB caching, with the exception of T/TCP variants <span>[<a href="#ref-4-en">4</a>]</span><span>[<a href="#ref-7-en">7</a>]</span>. New connections use the default initial values of all non-instantiated TCB variables. As a result, each connection calculates its own RTT measurements, MSS value, and congestion information. Eventually these values are updated for each connection.</p></div>
+<div lang="ja" class="col"><p id="section-unnumbered-6-1-ja">現在のTCP実装は、T/TCPの変種<span>[<a href="#ref-4-ja">4</a>]</span><span>[<a href="#ref-7-ja">7</a>]</span>を除いて、TCBのキャッシュを使っていません。新しいコネクションは、インスタンス化されていないすべてのTCB変数についてデフォルトの初期値を使います。その結果、各コネクションは、独自のRTT測定値、MSS値、輻輳の情報を計算します。最終的に、これらの値はコネクションごとに更新されます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-unnumbered-6-2-en">For the congestion and current window information, the initial values may not be consistent with the long-term aggregate behavior of a set of concurrent connections. If a single connection has a window of 4 segments, new connections assume initial windows of 1 segment (the minimum), although the current connection's window doesn't decrease to accommodate this additional load. As a result, connections can mutually interfere. One example of this has been seen on trans-Atlantic links, where concurrent connections supporting Web traffic can collide because their initial windows are too large, even when set at one segment.</p></div>
+<div lang="ja" class="col"><p id="section-unnumbered-6-2-ja">輻輳と現在のウィンドウの情報については、初期値が、同時のコネクションの集合の長期的な集約としての振る舞いと一致しない場合があります。単一のコネクションが4セグメントのウィンドウを持つ場合、新しいコネクションは1セグメント（最小値）の初期ウィンドウを想定しますが、現在のコネクションのウィンドウはこの追加の負荷に対応するために縮小することはありません。その結果、コネクションが互いに干渉する可能性があります。この一例は、大西洋横断リンクで見られています。そこでは、Webトラフィックを支える同時のコネクションが、初期ウィンドウが1セグメントに設定されている場合でさえ、初期ウィンドウが大きすぎるために衝突することがあります。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-unnumbered-6-3-en">Because this proposal attempts to anticipate the aggregate steady-state values of TCB state among a group or over time, it should avoid the transient effects of new connections. In addition, because it considers the ensemble and temporal properties of those aggregates, it should also prevent the transients of short-lived or multiple concurrent connections from adversely affecting the overall network performance. We are performing analysis and experiments to validate these assumptions.</p></div>
+<div lang="ja" class="col"><p id="section-unnumbered-6-3-ja">この提案は、グループ内のTCB状態または時間を通じたTCB状態について、集約された定常状態の値を予測しようとするものであるため、新しいコネクションの過渡的な影響を回避するはずです。さらに、それらの集約のアンサンブルとしての性質と時間的な性質を考慮するため、短命なコネクションや複数の同時のコネクションの過渡現象が、ネットワーク全体の性能に悪影響を及ぼすことも防ぐはずです。私たちは、これらの前提を検証するための分析と実験を行っています。</p></div>
+</div></section><section><span id="section-unnumbered-7"></span><span id="performance-considerations-en"></span><span id="performance-considerations-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-performance-considerations-en" lang="en">
+<span id="section-unnumbered-7-en"></span><a href="#name-performance-considerations-en" class="section-name selfRef">Performance Considerations</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-performance-considerations-ja" lang="ja">
+<span id="section-unnumbered-7-ja"></span><a href="#name-performance-considerations-ja" class="section-name selfRef">性能に関する考慮事項</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-unnumbered-7-1-en">Here we attempt to optimize transient behavior of TCP without modifying its long-term properties. The predominant expense is in maintaining the cached values, or in using per-host state rather than per-connection state. In cases where performance is affected, however, we note that the per-host information can be kept in per-connection copies (as done now), because with higher performance should come less interference between concurrent connections.</p></div>
+<div lang="ja" class="col"><p id="section-unnumbered-7-1-ja">ここでは、TCPの長期的な性質を変更せずに、過渡的な振る舞いを最適化しようとしています。主なコストは、キャッシュされた値を維持すること、またはコネクションごとの状態ではなくホストごとの状態を使うことにあります。ただし、性能に影響がある場合には、ホストごとの情報を（現在行われているように）コネクションごとのコピーに保持できることを指摘しておきます。これは、性能が高くなれば、同時のコネクション間の干渉は少なくなるはずだからです。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-unnumbered-7-2-en">Sharing TCB state can occur only at connection establishment and close (to update the cache), to minimize overhead, optimize transient behavior, and minimize the effect on the steady-state. It is possible that sharing state during a connection, as in the RTT or window-size variables, may be of benefit, provided its implementation cost is not high.</p></div>
+<div lang="ja" class="col"><p id="section-unnumbered-7-2-ja">オーバーヘッドを最小限に抑え、過渡的な振る舞いを最適化し、定常状態への影響を最小限にするために、TCB状態の共有を、コネクションの確立時とクローズ時（キャッシュを更新するため）にのみ行うことができます。RTTやウィンドウサイズの変数のように、コネクションの途中で状態を共有することも、その実装コストが高くなければ、有益である可能性があります。</p></div>
+</div></section><section><span id="section-unnumbered-8"></span><span id="implications-en"></span><span id="implications-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-implications-en" lang="en">
+<span id="section-unnumbered-8-en"></span><a href="#name-implications-en" class="section-name selfRef">Implications</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-implications-ja" lang="ja">
+<span id="section-unnumbered-8-ja"></span><a href="#name-implications-ja" class="section-name selfRef">影響</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-unnumbered-8-1-en">There are several implications to incorporating TCB interdependence in TCP implementations. First, it may prevent the need for application-layer multiplexing for performance enhancement <span>[<a href="#ref-6-en">6</a>]</span>. Protocols like persistent-HTTP avoid connection reestablishment costs by serializing or multiplexing a set of per-host connections across a single TCP connection. This avoids TCP's per-connection OPEN handshake, and also avoids recomputing MSS, RTT, and congestion windows. By avoiding the so-called, "slow-start restart," performance can be optimized. Our proposal provides the MSS, RTT, and OPEN handshake avoidance of T/TCP, and the "slow-start restart avoidance" of multiplexing, without requiring a multiplexing mechanism at the application layer. This multiplexing will be complicated when quality-of-service mechanisms (e.g., "integrated services scheduling") are provided later.</p></div>
+<div lang="ja" class="col"><p id="section-unnumbered-8-1-ja">TCBの相互依存をTCP実装に組み込むことには、いくつかの影響があります。まず、性能向上のためのアプリケーション層での多重化が不要になる可能性があります<span>[<a href="#ref-6-ja">6</a>]</span>。persistent-HTTPのようなプロトコルは、ホストごとのコネクションの集合を単一のTCPコネクション上でシリアル化または多重化することで、コネクションの再確立のコストを回避しています。これにより、TCPのコネクションごとのOPENハンドシェイクが回避され、MSS、RTT、輻輳ウィンドウの再計算も回避されます。いわゆる「スロースタート再開（slow-start restart）」を回避することで、性能を最適化できます。私たちの提案は、アプリケーション層での多重化メカニズムを必要とせずに、T/TCPによるMSS、RTT、OPENハンドシェイクの回避と、多重化による「スロースタート再開の回避」を提供します。この多重化は、将来サービス品質のメカニズム（たとえば「統合サービスのスケジューリング」）が提供されると、複雑になります。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-unnumbered-8-2-en">Second, we are attempting to push some of the TCP implementation from the traditional transport layer (in the ISO model <span>[<a href="#ref-10-en">10</a>]</span>), to the network layer. This acknowledges that some state currently maintained as per-connection is in fact per-path, which we simplify as per-host-pair. Transport protocols typically manage per-application-pair associations (per stream), and network protocols manage per-path associations (routing). Round-trip time, MSS, and congestion information is more appropriately handled in a network-layer fashion, aggregated among concurrent connections, and shared across connection instances.</p></div>
+<div lang="ja" class="col"><p id="section-unnumbered-8-2-ja">次に、私たちはTCP実装の一部を、（ISOモデル<span>[<a href="#ref-10-ja">10</a>]</span>における）従来のトランスポート層からネットワーク層へと押し出そうとしています。これは、現在コネクションごとに維持されている一部の状態が、実際にはパスごとのものであることを認めるものであり、私たちはこれをホストペアごととして単純化しています。トランスポートプロトコルは通常、アプリケーションの組ごとのアソシエーション（ストリームごと）を管理し、ネットワークプロトコルはパスごとのアソシエーション（ルーティング）を管理します。往復時間、MSS、輻輳の情報は、ネットワーク層の方式で扱い、同時のコネクション間で集約し、コネクションのインスタンス間で共有するほうが適切です。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-unnumbered-8-3-en">An earlier version of RTT sharing suggested implementing RTT state at the IP layer, rather than at the TCP layer <span>[<a href="#ref-8-en">8</a>]</span>. Our observations are for sharing state among TCP connections, which avoids some of the difficulties in an IP-layer solution. One such problem is determining the associated prior outgoing packet for an incoming packet, to infer RTT from the exchange. Because RTTs are still determined inside the TCP layer, this is simpler than at the IP layer. This is a case where information should be computed at the transport layer, but shared at the network layer.</p></div>
+<div lang="ja" class="col"><p id="section-unnumbered-8-3-ja">RTT共有の以前のバージョンでは、RTTの状態をTCP層ではなくIP層で実装することが提案されていました<span>[<a href="#ref-8-ja">8</a>]</span>。私たちの考察は、TCPコネクション間で状態を共有することについてのものであり、これによりIP層での解決策の難しさの一部を回避できます。そのような問題の1つは、交換からRTTを推測するために、到着したパケットに対応する、それ以前に送出したパケットを特定することです。RTTは依然としてTCP層の内部で決定されるため、これはIP層で行うよりも簡単です。これは、情報をトランスポート層で計算すべきであるものの、ネットワーク層で共有すべき場合の例です。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-unnumbered-8-4-en">We also note that per-host-pair associations are not the limit of these techniques. It is possible that TCBs could be similarly shared between hosts on a LAN, because the predominant path can be LAN-LAN, rather than host-host.</p></div>
+<div lang="ja" class="col"><p id="section-unnumbered-8-4-ja">また、これらの手法はホストペアごとのアソシエーションに限定されるものではないことも指摘しておきます。支配的なパスはホスト間ではなくLAN間である場合があるため、LAN上のホスト間で同様にTCBを共有できる可能性があります。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-unnumbered-8-5-en">There may be other information that can be shared between concurrent connections. For example, knowing that another connection has just tried to expand its window size and failed, a connection may not attempt to do the same for some period. The idea is that existing TCP implementations infer the behavior of all competing connections, including those within the same host or LAN. One possible optimization is to make that implicit feedback explicit, via extended information in the per-host TCP area.</p></div>
+<div lang="ja" class="col"><p id="section-unnumbered-8-5-ja">同時のコネクション間で共有できる情報は他にもあるかもしれません。たとえば、別のコネクションがちょうどウィンドウサイズを拡大しようとして失敗したことがわかっていれば、コネクションはしばらくの間同じことを試みないかもしれません。この考え方は、既存のTCP実装が、同じホストやLAN内のものを含む、競合するすべてのコネクションの振る舞いを推測しているということです。考えられる最適化の1つは、ホストごとのTCP領域の拡張情報によって、その暗黙的なフィードバックを明示的にすることです。</p></div>
+</div></section><section><span id="section-unnumbered-9"></span><span id="security-considerations-en"></span><span id="security-considerations-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-security-considerations-en" lang="en">
+<span id="section-unnumbered-9-en"></span><a href="#name-security-considerations-en" class="section-name selfRef">Security Considerations</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-security-considerations-ja" lang="ja">
+<span id="section-unnumbered-9-ja"></span><a href="#name-security-considerations-ja" class="section-name selfRef">セキュリティーに関する考慮事項</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-unnumbered-9-1-en">These suggested implementation enhancements do not have additional ramifications for direct attacks. These enhancements may be susceptible to denial-of-service attacks if not otherwise secured. For example, an application can open a connection and set its window size to 0, denying service to any other subsequent connection between those hosts.</p></div>
+<div lang="ja" class="col"><p id="section-unnumbered-9-1-ja">提案したこれらの実装の拡張は、直接攻撃に対して追加の影響をもたらすものではありません。これらの拡張は、別の方法で保護されていなければ、サービス拒否攻撃を受けやすい可能性があります。たとえば、アプリケーションがコネクションをオープンしてそのウィンドウサイズを0に設定し、それらのホスト間の後続の他のすべてのコネクションに対してサービスを拒否することができます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-unnumbered-9-2-en">TCB sharing may be susceptible to denial-of-service attacks, wherever the TCB is shared, between connections in a single host, or between hosts if TCB sharing is implemented on the LAN (see Implications section). Some shared TCB parameters are used only to create new TCBs, others are shared among the TCBs of ongoing connections. New connections can join the ongoing set, e.g., to optimize send window size among a set of connections to the same host.</p></div>
+<div lang="ja" class="col"><p id="section-unnumbered-9-2-ja">TCBの共有は、TCBが共有される場所であればどこでも、つまり単一のホスト内のコネクション間で、またはTCBの共有がLAN上で実装されている場合にはホスト間で、サービス拒否攻撃を受けやすい可能性があります（「影響」のセクションを参照）。共有されるTCBパラメーターの一部は新しいTCBを作成するためにのみ使われ、その他は進行中のコネクションのTCB間で共有されます。新しいコネクションは、たとえば同じホストへのコネクションの集合の中で送信ウィンドウサイズを最適化するために、進行中の集合に加わることができます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-unnumbered-9-3-en">Attacks on parameters used only for initialization affect only the transient performance of a TCP connection. For short connections, the performance ramification can approach that of a denial-of-service attack. E.g., if an application changes its TCB to have a false and small window size, subsequent connections would experience performance degradation until their window grew appropriately.</p></div>
+<div lang="ja" class="col"><p id="section-unnumbered-9-3-ja">初期化にのみ使われるパラメーターへの攻撃は、TCPコネクションの過渡的な性能にのみ影響します。短いコネクションでは、性能への影響はサービス拒否攻撃に近いものになる可能性があります。たとえば、アプリケーションが自身のTCBを偽りの小さなウィンドウサイズを持つように変更した場合、後続のコネクションは、ウィンドウが適切に大きくなるまで性能の低下を経験することになります。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-unnumbered-9-4-en">The solution is to limit the effect of compromised TCB values. TCBs are compromised when they are modified directly by an application or transmitted between hosts via unauthenticated means (e.g., by using a dirty flag). TCBs that are not compromised by application modification do not have any unique security ramifications. Note that the proposed parameters for TCB sharing are not currently modifiable by an application.</p></div>
+<div lang="ja" class="col"><p id="section-unnumbered-9-4-ja">解決策は、侵害されたTCBの値の影響を制限することです。TCBは、アプリケーションによって直接変更されたとき、または認証されていない手段を介してホスト間で送信されたときに侵害されます（たとえば、ダーティーフラグを使うことによって）。アプリケーションによる変更で侵害されていないTCBには、固有のセキュリティー上の影響はありません。TCBの共有について提案されているパラメーターは、現在アプリケーションから変更できないことに注意してください。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-unnumbered-9-5-en">All shared TCBs MUST be validated against default minimum parameters before used for new connections. This validation would not impact performance, because it occurs only at TCB initialization. This limits the effect of attacks on new connections, to reducing the benefit of TCB sharing, resulting in the current default TCP performance. For ongoing connections, the effect of incoming packets on shared information should be both limited and validated against constraints before use. This is a beneficial precaution for existing TCP implementations as well.</p></div>
+<div lang="ja" class="col"><p id="section-unnumbered-9-5-ja">共有されるすべてのTCBは、新しいコネクションに使う前に、デフォルトの最小パラメーターに照らして検証しなければなりません。この検証はTCBの初期化時にのみ行われるため、性能には影響しません。これにより、新しいコネクションへの攻撃の影響は、TCB共有の利点を減らして、現在のデフォルトのTCPの性能にすることに限定されます。進行中のコネクションについては、到着したパケットが共有情報に与える影響は、使用する前に制限し、かつ制約に照らして検証すべきです。これは、既存のTCP実装にとっても有益な予防策です。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-unnumbered-9-6-en">TCBs modified by an application SHOULD not be shared, unless the new connection sharing the compromised information has been given explicit permission to use such information by the connection API. No mechanism for that indication currently exists, but it could be supported by an augmented API. This sharing restriction SHOULD be implemented in both the host and the LAN. Sharing on a LAN SHOULD utilize authentication to prevent undetected tampering of shared TCB parameters. These restrictions limit the security impact of modified TCBs both for connection initialization and for ongoing connections.</p></div>
+<div lang="ja" class="col"><p id="section-unnumbered-9-6-ja">アプリケーションによって変更されたTCBは、侵害された情報を共有する新しいコネクションが、そのような情報を使う明示的な許可をコネクションAPIによって与えられていない限り、共有すべきではありません。その指示のためのメカニズムは現在存在しませんが、拡張されたAPIによってサポートできるでしょう。この共有の制限は、ホストとLANの両方で実装すべきです。LAN上での共有では、共有されるTCBパラメーターが検出されずに改ざんされることを防ぐために、認証を利用すべきです。これらの制限は、コネクションの初期化と進行中のコネクションの両方について、変更されたTCBのセキュリティー上の影響を制限します。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-unnumbered-9-7-en">Finally, shared values MUST be limited to performance factors only. Other information, such as TCP sequence numbers, when shared, are already known to compromise security.</p></div>
+<div lang="ja" class="col"><p id="section-unnumbered-9-7-ja">最後に、共有される値は、性能に関する要素だけに制限しなければなりません。TCPシーケンス番号などの他の情報は、共有されるとセキュリティーを損なうことがすでに知られています。</p></div>
+</div></section><section><span id="section-unnumbered-10"></span><span id="acknowledgements-en"></span><span id="acknowledgements-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-acknowledgements-en" lang="en">
+<span id="section-unnumbered-10-en"></span><a href="#name-acknowledgements-en" class="section-name selfRef">Acknowledgements</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-acknowledgements-ja" lang="ja">
+<span id="section-unnumbered-10-ja"></span><a href="#name-acknowledgements-ja" class="section-name selfRef">謝辞</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-unnumbered-10-1-en">The author would like to thank the members of the High-Performance Computing and Communications Division at ISI, notably Bill Manning, Bob Braden, Jon Postel, Ted Faber, and Cliff Neuman for their assistance in the development of this memo.</p></div>
+<div lang="ja" class="col"><p id="section-unnumbered-10-1-ja">著者は、このメモの作成を支援してくれた、ISIのHigh-Performance Computing and Communications Divisionのメンバー、特にBill Manning、Bob Braden、Jon Postel、Ted Faber、Cliff Neumanに感謝します。</p></div>
+</div></section><div class="row">
+<div lang="en" class="col"><section id="references-en"><h2 id="name-references-en" lang="en">
+<span id="section-unnumbered-11-en"></span><a href="#name-references-en" class="section-name selfRef">References</a>
+      </h2>
+<dl class="references">
+<dt id="ref-1-en">[1]</dt>
+<dd class="break">
+<span class="refAuthor">Berners-Lee, T., et al.</span>, <span></span><span class="refTitle">"The World-Wide Web"</span>, <span class="refContent">Communications of the ACM, V37, pp. 76-82</span>, <time datetime="1994-08" class="refDate">August 1994</time>
+</dd>
+<dt id="ref-2-en">[2]</dt>
+<dd class="break">
+<span class="refAuthor">Braden, R.</span>, <span></span><span class="refTitle">"Transaction TCP -- Concepts"</span>, <span class="refContent">USC/Information Sciences Institute</span>, <span class="seriesInfo">RFC 1379</span>, <time datetime="1992-09" class="refDate">September 1992</time>
+</dd>
+<dt id="ref-3-en">[3]</dt>
+<dd class="break">
+<span class="refAuthor">Braden, R.</span>, <span></span><span class="refTitle">"T/TCP -- TCP Extensions for Transactions Functional Specification"</span>, <span class="refContent">USC/Information Sciences Institute</span>, <span class="seriesInfo">RFC 1644</span>, <time datetime="1994-07" class="refDate">July 1994</time>
+</dd>
+<dt id="ref-4-en">[4]</dt>
+<dd class="break">
+<span class="refAuthor">Braden, B.</span>, <span></span><span class="refTitle">"T/TCP -- Transaction TCP: Source Changes for Sun OS 4.1.3"</span>, <span class="refContent">Release 1.0, USC/ISI</span>, <time datetime="1994-09-14" class="refDate">September 14, 1994</time>
+</dd>
+<dt id="ref-5-en">[5]</dt>
+<dd class="break">
+<span class="refAuthor">Comer, D.</span> and <span class="refAuthor">D. Stevens</span>, <span></span><span class="refTitle">"Internetworking with TCP/IP, V2"</span>, <span class="refContent">Prentice-Hall, NJ</span>, <time datetime="1991" class="refDate">1991</time>
+</dd>
+<dt id="ref-6-en">[6]</dt>
+<dd class="break">
+<span class="refAuthor">Fielding, R., et al.</span>, <span></span><span class="refTitle">"Hypertext Transfer Protocol -- HTTP/1.1"</span>, <span class="refContent">Work in Progress</span>
+</dd>
+<dt id="ref-7-en">[7]</dt>
+<dd class="break">
+<span></span><span class="refTitle">"FreeBSD source code, Release 2.10"</span>, <span>&lt;<a href="http://www.freebsd.org/">http://www.freebsd.org/</a>&gt;</span>
+</dd>
+<dt id="ref-8-en">[8]</dt>
+<dd class="break">
+<span class="refAuthor">Jacobson, V.</span>, <span></span><span class="refTitle">"(mail to public list "tcp-ip", no archive found)"</span>, <time datetime="1986" class="refDate">1986</time>
+</dd>
+<dt id="ref-9-en">[9]</dt>
+<dd class="break">
+<span class="refAuthor">Postel, Jon</span>, <span></span><span class="refTitle">"Transmission Control Protocol"</span>, <span class="refContent">Network Working Group, ISI</span>, <span class="seriesInfo">RFC 793</span>, <span class="seriesInfo">STD 7</span>, <time datetime="1981-09" class="refDate">September 1981</time>
+</dd>
+<dt id="ref-10-en">[10]</dt>
+<dd class="break">
+<span class="refAuthor">Tannenbaum, A.</span>, <span></span><span class="refTitle">"Computer Networks"</span>, <span class="refContent">Prentice-Hall, NJ</span>, <time datetime="1988" class="refDate">1988</time>
+</dd>
+</dl></section></div>
+<div lang="ja" class="col"><section id="references-ja"><h2 id="name-references-ja" lang="ja">
+<span id="section-unnumbered-11-ja"></span><a href="#name-references-ja" class="section-name selfRef">参考文献</a>
+      </h2>
+<dl class="references">
+<dt id="ref-1-ja">[1]</dt>
+<dd class="break">
+<span class="refAuthor">Berners-Lee, T., et al.</span>, <span></span><span class="refTitle">"The World-Wide Web"</span>, <span class="refContent">Communications of the ACM, V37, pp. 76-82</span>, <time datetime="1994-08" class="refDate">August 1994</time>
+</dd>
+<dt id="ref-2-ja">[2]</dt>
+<dd class="break">
+<span class="refAuthor">Braden, R.</span>, <span></span><span class="refTitle">"Transaction TCP -- Concepts"</span>, <span class="refContent">USC/Information Sciences Institute</span>, <span class="seriesInfo">RFC 1379</span>, <time datetime="1992-09" class="refDate">September 1992</time>
+</dd>
+<dt id="ref-3-ja">[3]</dt>
+<dd class="break">
+<span class="refAuthor">Braden, R.</span>, <span></span><span class="refTitle">"T/TCP -- TCP Extensions for Transactions Functional Specification"</span>, <span class="refContent">USC/Information Sciences Institute</span>, <span class="seriesInfo">RFC 1644</span>, <time datetime="1994-07" class="refDate">July 1994</time>
+</dd>
+<dt id="ref-4-ja">[4]</dt>
+<dd class="break">
+<span class="refAuthor">Braden, B.</span>, <span></span><span class="refTitle">"T/TCP -- Transaction TCP: Source Changes for Sun OS 4.1.3"</span>, <span class="refContent">Release 1.0, USC/ISI</span>, <time datetime="1994-09-14" class="refDate">September 14, 1994</time>
+</dd>
+<dt id="ref-5-ja">[5]</dt>
+<dd class="break">
+<span class="refAuthor">Comer, D.</span> and <span class="refAuthor">D. Stevens</span>, <span></span><span class="refTitle">"Internetworking with TCP/IP, V2"</span>, <span class="refContent">Prentice-Hall, NJ</span>, <time datetime="1991" class="refDate">1991</time>
+</dd>
+<dt id="ref-6-ja">[6]</dt>
+<dd class="break">
+<span class="refAuthor">Fielding, R., et al.</span>, <span></span><span class="refTitle">"Hypertext Transfer Protocol -- HTTP/1.1"</span>, <span class="refContent">Work in Progress</span>
+</dd>
+<dt id="ref-7-ja">[7]</dt>
+<dd class="break">
+<span></span><span class="refTitle">"FreeBSD source code, Release 2.10"</span>, <span>&lt;<a href="http://www.freebsd.org/">http://www.freebsd.org/</a>&gt;</span>
+</dd>
+<dt id="ref-8-ja">[8]</dt>
+<dd class="break">
+<span class="refAuthor">Jacobson, V.</span>, <span></span><span class="refTitle">"(mail to public list "tcp-ip", no archive found)"</span>, <time datetime="1986" class="refDate">1986</time>
+</dd>
+<dt id="ref-9-ja">[9]</dt>
+<dd class="break">
+<span class="refAuthor">Postel, Jon</span>, <span></span><span class="refTitle">"Transmission Control Protocol"</span>, <span class="refContent">Network Working Group, ISI</span>, <span class="seriesInfo">RFC 793</span>, <span class="seriesInfo">STD 7</span>, <time datetime="1981-09" class="refDate">September 1981</time>
+</dd>
+<dt id="ref-10-ja">[10]</dt>
+<dd class="break">
+<span class="refAuthor">Tannenbaum, A.</span>, <span></span><span class="refTitle">"Computer Networks"</span>, <span class="refContent">Prentice-Hall, NJ</span>, <time datetime="1988" class="refDate">1988</time>
+</dd>
+</dl></section></div>
+</div>
+<section><span id="section-unnumbered-12"></span><span id="authors-address-en"></span><span id="authors-address-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-authors-address-en" lang="en">
+<span id="section-unnumbered-12-en"></span><a href="#name-authors-address-en" class="section-name selfRef">Author's Address</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-authors-address-ja" lang="ja">
+<span id="section-unnumbered-12-ja"></span><a href="#name-authors-address-ja" class="section-name selfRef">著者の連絡先</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col">
+<address>
+<div class="author-name">Joe Touch</div>
+<div class="author-org">University of Southern California/Information Sciences Institute</div>
+<div class="author-postal"><span class="street-address">4676 Admiralty Way</span></div>
+<div class="author-postal">
+<span class="locality">Marina del Rey</span>, <span class="region">CA</span> <span class="postal-code">90292-6695</span>
+</div>
+<div class="author-postal"><span class="country-name">USA</span></div>
+<div class="author-phone">
+<span>Phone:</span> <a href="tel:+13108221511;ext=151">+1 310-822-1511 x151</a>
+</div>
+<div class="author-fax">
+<span>Fax:</span> <a href="fax:+13108236714">+1 310-823-6714</a>
+</div>
+<div class="author-email"><a href="mailto:touch@isi.edu">touch@isi.edu</a></div>
+<div class="author-uri"><a href="http://www.isi.edu/~touch">http://www.isi.edu/~touch</a></div>
+</address>
+    </div>
+<div lang="ja" class="col">
+<address>
+<div class="author-name">Joe Touch</div>
+<div class="author-org">University of Southern California/Information Sciences Institute</div>
+<div class="author-postal"><span class="street-address">4676 Admiralty Way</span></div>
+<div class="author-postal">
+<span class="locality">Marina del Rey</span>, <span class="region">CA</span> <span class="postal-code">90292-6695</span>
+</div>
+<div class="author-postal"><span class="country-name">USA</span></div>
+<div class="author-phone">
+<span>Phone:</span> <a href="tel:+13108221511;ext=151">+1 310-822-1511 x151</a>
+</div>
+<div class="author-fax">
+<span>Fax:</span> <a href="fax:+13108236714">+1 310-823-6714</a>
+</div>
+<div class="author-email"><a href="mailto:touch@isi.edu">touch@isi.edu</a></div>
+<div class="author-uri"><a href="http://www.isi.edu/~touch">http://www.isi.edu/~touch</a></div>
+</address>
+    </div>
+</div></section>
+</body>
+</html>

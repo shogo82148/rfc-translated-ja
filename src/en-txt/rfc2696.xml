@@ -1,0 +1,207 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" number="2696" symRefs="true" tocDepth="3" tocInclude="false" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc2696" rel="alternate"/>
+  <front>
+    <title>LDAP Control Extension for Simple Paged Results Manipulation</title>
+    <seriesInfo name="RFC" value="2696" stream="IETF"/>
+    <author fullname="C. Weider" initials="C." surname="Weider">
+      <organization showOnFrontPage="true">Microsoft</organization>
+      <address/>
+    </author>
+    <author fullname="A. Herron" initials="A." surname="Herron">
+      <organization showOnFrontPage="true">Microsoft</organization>
+      <address/>
+    </author>
+    <author fullname="A. Anantha" initials="A." surname="Anantha">
+      <organization showOnFrontPage="true">Microsoft</organization>
+      <address/>
+    </author>
+    <author fullname="T. Howes" initials="T." surname="Howes">
+      <organization showOnFrontPage="true">Netscape</organization>
+      <address/>
+    </author>
+    <date year="1999" month="September"/>
+    <abstract pn="section-abstract">
+    </abstract>
+    <boilerplate>
+      <section anchor="status-of-memo" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.1">
+        <name slugifiedName="name-status-of-this-memo">Status of this Memo</name>
+        <t indent="0" pn="section-boilerplate.1-1">This memo provides information for the Internet community. It does not specify an Internet standard of any kind. Distribution of this memo is unlimited.</t>
+      </section>
+      <section anchor="copyright-notice-bp" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.2">
+        <name slugifiedName="name-copyright-notice-bp">Copyright Notice</name>
+        <t indent="0" pn="section-boilerplate.2-1">Copyright (C) The Internet Society (1999). All Rights Reserved.</t>
+      </section>
+    </boilerplate>
+  </front>
+  <middle>
+    <section anchor="abstract" numbered="true" removeInRFC="false" toc="include" pn="section-1">
+      <name slugifiedName="name-abstract">Abstract</name>
+      <t indent="0" pn="section-1-1">This document describes an LDAPv3 control extension for simple paging of search results. This control extension allows a client to control the rate at which an LDAP server returns the results of an LDAP search operation. This control may be useful when the LDAP client has limited resources and may not be able to process the entire result set from a given LDAP query, or when the LDAP client is connected over a low-bandwidth connection. Other operations on the result set are not defined in this extension. This extension is not designed to provide more sophisticated result set management.</t>
+      <t indent="0" pn="section-1-2">The key words "<bcp14>MUST</bcp14>", "<bcp14>SHOULD</bcp14>", and "<bcp14>MAY</bcp14>" used in this document are to be interpreted as described in <xref target="ref-bradner97" format="default" sectionFormat="of" derivedContent="Bradner97"/>.</t>
+    </section>
+    <section anchor="the-control" numbered="true" removeInRFC="false" toc="include" pn="section-2">
+      <name slugifiedName="name-the-control">The Control</name>
+      <t indent="0" pn="section-2-1">This control is included in the searchRequest and searchResultDone messages as part of the controls field of the LDAPMessage, as defined in Section 4.1.12 of <xref target="ref-ldapv3" format="default" sectionFormat="of" derivedContent="LDAPv3"/>. The structure of this control is as follows:</t>
+      <sourcecode type="asn.1" markers="false" pn="section-2-2"><![CDATA[
+pagedResultsControl ::= SEQUENCE {
+        controlType     1.2.840.113556.1.4.319,
+        criticality     BOOLEAN DEFAULT FALSE,
+        controlValue    searchControlValue
+}
+]]></sourcecode>
+      <t indent="0" pn="section-2-3">The searchControlValue is an OCTET STRING wrapping the BER-encoded version of the following SEQUENCE:</t>
+      <sourcecode type="asn.1" markers="false" pn="section-2-4"><![CDATA[
+realSearchControlValue ::= SEQUENCE {
+        size            INTEGER (0..maxInt),
+                                -- requested page size from client
+                                -- result set size estimate from server
+        cookie          OCTET STRING
+}
+]]></sourcecode>
+    </section>
+    <section anchor="client-server-interaction" numbered="true" removeInRFC="false" toc="include" pn="section-3">
+      <name slugifiedName="name-client-server-interaction">Client-Server Interaction</name>
+      <t indent="0" pn="section-3-1">An LDAP client application that needs to control the rate at which results are returned <bcp14>MAY</bcp14> specify on the searchRequest a pagedResultsControl with size set to the desired page size and cookie set to the zero-length string. The page size specified <bcp14>MAY</bcp14> be greater than zero and less than the sizeLimit value specified in the searchRequest.</t>
+      <t indent="0" pn="section-3-2">If the page size is greater than or equal to the sizeLimit value, the server should ignore the control as the request can be satisfied in a single page. If the server does not support this control, the server <bcp14>MUST</bcp14> return an error of unsupportedCriticalExtension if the client requested it as critical, otherwise the server <bcp14>SHOULD</bcp14> ignore the control. The remainder of this section assumes the server does not ignore the client's pagedResultsControl.</t>
+      <t indent="0" pn="section-3-3">Each time the server returns a set of results to the client when processing a search request containing the pagedResultsControl, the server includes the pagedResultsControl control in the searchResultDone message. In the control returned to the client, the size <bcp14>MAY</bcp14> be set to the server's estimate of the total number of entries in the entire result set. Servers that cannot provide such an estimate <bcp14>MAY</bcp14> set this size to zero (0). The cookie <bcp14>MUST</bcp14> be set to an empty value if there are no more entries to return (i.e., the page of search results returned was the last), or, if there are more entries to return, to an octet string of the server's choosing,used to resume the search.</t>
+      <t indent="0" pn="section-3-4">The client <bcp14>MUST</bcp14> consider the cookie to be an opaque structure and make no assumptions about its internal organization or value. When the client wants to retrieve more entries for the result set, it <bcp14>MUST</bcp14> send to the server a searchRequest with all values identical to the initial request with the exception of the messageID, the cookie, and optionally a modified pageSize. The cookie <bcp14>MUST</bcp14> be the octet string on the last searchResultDone response returned by the server. Returning cookies from previous searchResultDone responses besides the last one is undefined, as the server implementation may restrict cookies from being reused.</t>
+      <t indent="0" pn="section-3-5">The server will then return the next set of results from the whole result set. This interaction will continue until the client has retrieved all the results, in which case the cookie in the searchResultDone field will be empty, or until the client abandons the search sequence as described below. Once the paged search sequence has been completed, the cookie is no longer valid and <bcp14>MUST NOT</bcp14> be used.</t>
+      <t indent="0" pn="section-3-6">A sequence of paged search requests is abandoned by the client sending a search request containing a pagedResultsControl with the size set to zero (0) and the cookie set to the last cookie returned by the server. A client <bcp14>MAY</bcp14> use the LDAP Abandon operation to abandon one paged search request in progress, but this is discouraged as it <bcp14>MAY</bcp14> invalidate the client's cookie.</t>
+      <t indent="0" pn="section-3-7">If, for any reason, the server cannot resume a paged search operation for a client, then it <bcp14>SHOULD</bcp14> return the appropriate error in a searchResultDone entry. If this occurs, both client and server should assume the paged result set is closed and no longer resumable.</t>
+      <t indent="0" pn="section-3-8">A client may have any number of outstanding search requests pending, any of which may have used the pagedResultsControl. A server implementation which requires a limit on the number of outstanding paged search requests from a given client <bcp14>MAY</bcp14> either return unwillingToPerform when the client attempts to create a new paged search request, or age out an older result set. If the server implementation ages out an older paged search request, it <bcp14>SHOULD</bcp14> return "unwilling to perform" if the client attempts to resume the paged search that was aged out.</t>
+      <t indent="0" pn="section-3-9">A client may safely assume that all entries that satisfy a given search query are returned once and only once during the set of paged search requests/responses necessary to enumerate the entire result set, unless the result set for that query has changed since the searchRequest starting the request/response sequence was processed. In that case, the client may receive a given entry multiple times and/or may not receive all entries matching the given search criteria.</t>
+    </section>
+    <section anchor="example" numbered="true" removeInRFC="false" toc="include" pn="section-4">
+      <name slugifiedName="name-example">Example</name>
+      <t indent="0" pn="section-4-1">The following example illustrates the client-server interaction between a client doing a search requesting a page size limit of 3. The entire result set returned by the server contains 5 entries.</t>
+      <t indent="0" pn="section-4-2">Lines beginning with "C:" indicate requests sent from client to server. Lines beginning with "S:" indicate responses sent from server to client. Lines beginning with "--" are comments to help explain the example.</t>
+      <sourcecode type="asn.1" markers="false" pn="section-4-3"><![CDATA[
+   -- Client sends a search request asking for paged results
+   -- with a page size of 3.
+   C: SearchRequest + pagedResultsControl(3,"")
+   -- Server responds with three entries plus an indication
+   -- of 5 total entries in the search result and an opaque
+   -- cooking to be used by the client when retrieving subsequent
+   -- pages.
+   S: SearchResultEntry
+   S: SearchResultEntry
+   S: SearchResultEntry
+   S: SearchResultDone + pagedResultsControl(5, "opaque")
+   -- Client sends an identical search request (except for
+   -- message id), returning the opaque cooking, asking for
+   -- the next page.
+   C: SearchRequest + PagedResultsControl(3, "opaque")
+   -- Server responds with two entries plus an indication
+   -- that there are no more entries (null cookie).
+   S: SearchResultEntry
+   S: SearchResultEntry
+   S: SearchResultDone + pagedResultsControl(5,"")
+]]></sourcecode>
+    </section>
+    <section anchor="relationship-to-x-500" numbered="true" removeInRFC="false" toc="include" pn="section-5">
+      <name slugifiedName="name-relationship-to-x-500">Relationship to X.500</name>
+      <t indent="0" pn="section-5-1">For LDAP servers providing a front end to X.500 (93) directories, the paged results control defined in this document may be mapped directly onto the X.500 (93) PagedResultsRequest defined in X.511 [x500]. The size parameter may be mapped onto pageSize. The cookie parameter may be mapped onto queryReference. The sortKeys and reverse fields in the X.500 PagedResultsRequest are excluded.</t>
+    </section>
+    <section anchor="security-considerations" numbered="true" removeInRFC="false" toc="include" pn="section-6">
+      <name slugifiedName="name-security-considerations">Security Considerations</name>
+      <t indent="0" pn="section-6-1">Server implementors should consider the resources used when clients send searches with the simple paged control, to ensure that a client's misuse of this control does not lock out other legitimate operations.</t>
+      <t indent="0" pn="section-6-2">Servers implementations may enforce an overriding sizelimit, to prevent the retrieval of large portions of a publically-accessible directory.</t>
+      <t indent="0" pn="section-6-3">Clients can, using this control, determine how many entries match a particular filter, before the entries are returned to the client. This may require special processing in servers which perform access control checks on entries to determine whether the existence of the entry can be disclosed to the client.</t>
+    </section>
+  </middle>
+  <back>
+    <references anchor="references" pn="section-7">
+      <name slugifiedName="name-references">References</name>
+      <reference anchor="ref-ldapv3" quoteTitle="true" derivedAnchor="LDAPv3">
+        <front>
+          <title>Lightweight Directory Access Protocol (v3)</title>
+          <author fullname="M. Wahl" initials="M." surname="Wahl"/>
+          <author fullname="T. Howes" initials="T." surname="Howes"/>
+          <author fullname="S. Kille" initials="S." surname="Kille"/>
+          <date year="1997" month="December"/>
+        </front>
+        <seriesInfo name="RFC" value="2251"/>
+      </reference>
+      <reference anchor="ref-bradner97" quoteTitle="true" derivedAnchor="Bradner97">
+        <front>
+          <title>Key Words for use in RFCs to Indicate Requirement Levels</title>
+          <author fullname="S. Bradner" initials="S." surname="Bradner"/>
+          <date year="1997" month="March"/>
+        </front>
+        <seriesInfo name="RFC" value="2119"/>
+        <refcontent>BCP 14</refcontent>
+      </reference>
+    </references>
+    <section anchor="authors-addresses" numbered="true" removeInRFC="false" toc="include" pn="section-8">
+      <name slugifiedName="name-authors-addresses">Authors' Addresses</name>
+      <author fullname="Chris Weider" initials="C." surname="Weider">
+        <organization showOnFrontPage="true">Microsoft Corp.</organization>
+        <address>
+          <postal>
+            <street>1 Microsoft Way</street>
+            <city>Redmond</city>
+            <region>WA</region>
+            <code>98052</code>
+            <country>USA</country>
+          </postal>
+          <phone>+1 425 882-8080</phone>
+          <email>cweider@microsoft.com</email>
+        </address>
+      </author>
+      <author fullname="Andy Herron" initials="A." surname="Herron">
+        <organization showOnFrontPage="true">Microsoft Corp.</organization>
+        <address>
+          <postal>
+            <street>1 Microsoft Way</street>
+            <city>Redmond</city>
+            <region>WA</region>
+            <code>98052</code>
+            <country>USA</country>
+          </postal>
+          <phone>+1 425 882-8080</phone>
+          <email>andyhe@microsoft.com</email>
+        </address>
+      </author>
+      <author fullname="Anoop Anantha" initials="A." surname="Anantha">
+        <organization showOnFrontPage="true">Microsoft Corp.</organization>
+        <address>
+          <postal>
+            <street>1 Microsoft Way</street>
+            <city>Redmond</city>
+            <region>WA</region>
+            <code>98052</code>
+            <country>USA</country>
+          </postal>
+          <phone>+1 425 882-8080</phone>
+          <email>anoopa@microsoft.com</email>
+        </address>
+      </author>
+      <author fullname="Tim Howes" initials="T." surname="Howes">
+        <organization showOnFrontPage="true">Netscape Communications Corp.</organization>
+        <address>
+          <postal>
+            <street>501 E. Middlefield Road</street>
+            <city>Mountain View</city>
+            <region>CA</region>
+            <code>94043</code>
+            <country>USA</country>
+          </postal>
+          <phone>+1 415 937-2600</phone>
+          <email>howes@netscape.com</email>
+        </address>
+      </author>
+    </section>
+    <section anchor="full-copyright-statement" numbered="true" removeInRFC="false" toc="include" pn="section-9">
+      <name slugifiedName="name-full-copyright-statement">Full Copyright Statement</name>
+      <t indent="0" pn="section-9-1">Copyright (C) The Internet Society (1999). All Rights Reserved.</t>
+      <t indent="0" pn="section-9-2">This document and translations of it may be copied and furnished to others, and derivative works that comment on or otherwise explain it or assist in its implementation may be prepared, copied, published and distributed, in whole or in part, without restriction of any kind, provided that the above copyright notice and this paragraph are included on all such copies and derivative works. However, this document itself may not be modified in any way, such as by removing the copyright notice or references to the Internet Society or other Internet organizations, except as needed for the purpose of developing Internet standards in which case the procedures for copyrights defined in the Internet Standards process must be followed, or as required to translate it into languages other than English.</t>
+      <t indent="0" pn="section-9-3">The limited permissions granted above are perpetual and will not be revoked by the Internet Society or its successors or assigns.</t>
+      <t indent="0" pn="section-9-4">This document and the information contained herein is provided on an "AS IS" basis and THE INTERNET SOCIETY AND THE INTERNET ENGINEERING TASK FORCE DISCLAIMS ALL WARRANTIES, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTY THAT THE USE OF THE INFORMATION HEREIN WILL NOT INFRINGE ANY RIGHTS OR ANY IMPLIED WARRANTIES OF MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE.</t>
+    </section>
+    <section anchor="acknowledgement" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-1">
+      <name slugifiedName="name-acknowledgement">Acknowledgement</name>
+      <t indent="0" pn="section-unnumbered-1-1">Funding for the RFC Editor function is currently provided by the Internet Society.</t>
+    </section>
+  </back>
+</rfc>

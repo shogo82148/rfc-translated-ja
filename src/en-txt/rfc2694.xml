@@ -1,0 +1,747 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" number="2694" symRefs="true" tocDepth="3" tocInclude="false" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc2694" rel="alternate"/>
+  <front>
+    <title>DNS extensions to Network Address Translators (DNS_ALG)</title>
+    <seriesInfo name="RFC" value="2694" stream="IETF"/>
+    <author fullname="P. Srisuresh" initials="P." surname="Srisuresh">
+      <organization showOnFrontPage="true">Consultant</organization>
+      <address/>
+    </author>
+    <author fullname="G. Tsirtsis" initials="G." surname="Tsirtsis">
+      <organization showOnFrontPage="true">BT Laboratories</organization>
+      <address/>
+    </author>
+    <author fullname="P. Akkiraju" initials="P." surname="Akkiraju">
+      <organization showOnFrontPage="true">Cisco Systems</organization>
+      <address/>
+    </author>
+    <author fullname="A. Heffernan" initials="A." surname="Heffernan">
+      <organization showOnFrontPage="true">Juniper Networks</organization>
+      <address/>
+    </author>
+    <date year="1999" month="September"/>
+    <abstract pn="section-abstract">
+      <t indent="0" pn="section-abstract-1">Domain Name Service (DNS) provides name to address mapping within a routing class (ex: IP). Network Address Translators (NATs) attempt to provide transparent routing between hosts in disparate address realms of the same routing class. Typically, NATs exist at the border of a stub domain, hiding private addresses from external addresses. This document identifies the need for DNS extensions to NATs and outlines how a DNS Application Level Gateway (DNS_ALG) can meet the need. DNS_ALG modifies payload transparently to alter address mapping of hosts as DNS packets cross one address realm into another. The document also illustrates the operation of DNS_ALG with specific examples.</t>
+    </abstract>
+    <boilerplate>
+      <section anchor="status-of-memo" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.1">
+        <name slugifiedName="name-status-of-this-memo">Status of this Memo</name>
+        <t indent="0" pn="section-boilerplate.1-1">This memo provides information for the Internet community. It does not specify an Internet standard of any kind. Distribution of this memo is unlimited.</t>
+      </section>
+      <section anchor="copyright-notice-bp" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.2">
+        <name slugifiedName="name-copyright-notice-bp">Copyright Notice</name>
+        <t indent="0" pn="section-boilerplate.2-1">Copyright (C) The Internet Society (1999). All Rights Reserved.</t>
+      </section>
+    </boilerplate>
+  </front>
+  <middle>
+    <section anchor="introduction" numbered="true" removeInRFC="false" toc="include" pn="section-1">
+      <name slugifiedName="name-introduction">Introduction</name>
+      <t indent="0" pn="section-1-1">Network Address Translators (NATs) are often used when network's internal IP addresses cannot be used outside the network either for privacy reasons or because they are invalid for use outside the network.</t>
+      <t indent="0" pn="section-1-2">Ideally speaking, a host name uniquely identifies a host and its address is used to locate routes to the host. However, host name and address are often not distinguished and used interchangeably by applications. Applications embed IP address instead of host name in payload. Examples would be e-mails that specify their MX server address (ex: user@666.42.7.11) instead of server name (ex: user@private.com) as sender ID; HTML files that include IP address instead of names in URLs, etc. Use of IP address in place of host name in payload represents a problem as the packet traverses a NAT device because NATs alter network and transport headers to suit an address realm, but not payload.</t>
+      <t indent="0" pn="section-1-3">DNS provides Name to address mapping. Whereas, NAT performs address translation (in network and transport headers) in datagrams traversing between private and external address realms. DNS Application Level Gateway (DNS_ALG) outlined in this document helps translate Name-to-Private-Address mapping in DNS payloads into Name-to-external-address mapping and vice versa using state information available on NAT.</t>
+      <t indent="0" pn="section-1-4">A Network Address Port Translator (NAPT) performs address and Transport level port translations (i.e, TCP, UDP ports and ICMP query IDs). DNS name mapping granularity, however, is limited to IP addresses and does not extend to transport level identifiers. As a result, the DNS_ALG processing for an NAPT configuration is simplified in that all host addresses in private network are bound to a single external address. The DNS name lookup for private hosts (from external hosts) do not mandate fresh private-external address binding, as all private hosts are bound to a single pre-defined external address. However, reverse name lookups for the NAPT external address will not map to any of the private hosts and will simply map to the NAPT router. Suffices to say, the processing requirements for a DNS_ALG supporting NAPT configuration are a mere subset of Basic NAT. Hence, the discussion in the remainder of the document will focus mainly on Basic NAT, Bi-directional NAT and Twice NAT configurations, with no specific reference to NAPT setup.</t>
+      <t indent="0" pn="section-1-5">Definitions for DNS and related terms may be found in [Ref 3] and [Ref 4]. Definitions for NAT related terms may be found in [Ref 1].</t>
+    </section>
+    <section anchor="requirement-for-dns-extensions" numbered="true" removeInRFC="false" toc="include" pn="section-2">
+      <name slugifiedName="name-requirement-for-dns-extensions">Requirement for DNS extensions</name>
+      <t indent="0" pn="section-2-1">There are many ways to ensure that a host name is mapped to an address relevant within an address realm. In the following sections, we will identify where DNS extensions would be needed.</t>
+      <t indent="0" pn="section-2-2">Typically, organizations have two types of authoritative name servers. Internal authoritative name servers identify all (or majority of) corporate resources within the organization. Only a portion of these hosts are allowed to be accessed by the external world. The remaining hosts and their names are unique to the private network. Hosts visible to the external world and the authoritative name server that maps their names to network addresses are often configured within a DMZ (De-Militarized Zone) in front of a firewall. We will refer the hosts and name servers within DMZ as DMZ hosts and DMZ name servers respectively. DMZ host names are end-to-end unique in that their FQDNs do not overlap with any end node that communicates with it.</t>
+      <artwork name="" type="" align="left" alt="" pn="section-2-3"><![CDATA[
+                                   \ | /
+                           +-----------------------+
+                           |Service Provider Router|
+                           +-----------------------+
+                            WAN  |
+               Stub A .........|\|....
+                               |
+                     +-----------------+
+                     |Stub Router w/NAT|
+                     +-----------------+
+                         |
+                         |   DMZ - Network
+   ------------------------------------------------------------
+      |         |              |            |             |
+     +--+      +--+           +--+         +--+      +----------+
+     |__|      |__|           |__|         |__|      | Firewall |
+    /____\    /____\         /____\       /____\     +----------+
+   DMZ-Host1  DMZ-Host2 ...  DMZ-Name     DMZ-Web       |
+                             Server       Server etc.   |
+                                                        |
+     Internal hosts (Private IP network)                |
+   ------------------------------------------------------------
+       |             |                 |           |
+      +--+         +--+               +--+       +--+
+      |__|         |__|               |__|       |__|
+     /____\       /____\             /____\     /____\
+    Int-Host1    Int-Host2  .....   Int-Hostn   Int-Name Server
+]]></artwork>
+      <t indent="0" pn="section-2-4">Figure 1: DMZ network configuration of a private Network.</t>
+      <t indent="0" pn="section-2-5">Figure 1 above illustrates configuration of a private network which includes a DMZ. Actual configurations may vary. Internal name servers are accessed by users within the private network only. Internal DNS queries and responses do not cross the private network boundary. DMZ name servers and DMZ hosts on the other hand are end-to-end unique and could be accessed by external as well as internal hosts. Throughout this document, our focus will be limited to DMZ hosts and DMZ name servers and will not include internal hosts and internal name servers, unless they happen to be same.</t>
+      <section anchor="dmz-hosts-assigned-static-external-addresses-on-nat" numbered="true" removeInRFC="false" toc="include" pn="section-2.1">
+        <name slugifiedName="name-dmz-hosts-assigned-static-external-addresses-on-nat">DMZ hosts assigned static external addresses on NAT</name>
+        <t indent="0" pn="section-2.1-1">Take the case where DMZ hosts are assigned static external addresses on the NAT device. Note, all hosts within private domain, including the DMZ hosts are identified by their private addresses. Static mapping on the NAT device allows the DMZ hosts to be identified by their public addresses in the external domain.</t>
+        <section anchor="private-networks-with-no-dmz-name-servers" numbered="true" removeInRFC="false" toc="include" pn="section-2.1.1">
+          <name slugifiedName="name-private-networks-with-no-dmz-name-servers">Private networks with no DMZ name servers</name>
+          <t indent="0" pn="section-2.1.1-1">Take the case where a private network has no DMZ name server for itself. If the private network is connected to a single service provider for external connectivity, the DMZ hosts may be listed by their external addresses in the authoritative name servers of the service provider within their forward and in-add.arpa reverse zones.</t>
+          <t indent="0" pn="section-2.1.1-2">If the network is connected to multiple service providers, the DMZ host names may be listed by their external address(es) within the authoritative name servers of each of the service providers. This is particularly significant in the case of in-addr.arpa reverse zones, as the private network may be assigned different address prefixes by the service providers.</t>
+          <t indent="0" pn="section-2.1.1-3">In both cases, externally generated DNS lookups will not reach the private network. A large number of NAT based private domains pursue this option to have their DMZ hosts listed by their external addresses on service provider's name servers.</t>
+        </section>
+        <section anchor="private-networks-with-dmz-name-servers" numbered="true" removeInRFC="false" toc="include" pn="section-2.1.2">
+          <name slugifiedName="name-private-networks-with-dmz-name-servers">Private networks with DMZ name servers</name>
+          <t indent="0" pn="section-2.1.2-1">Take the case where a private network opts to keep an authoritative DMZ name server for the zone within the network itself. If the network is connected to a single service provider, the DMZ name server may be configured to obviate DNS payload interceptions as follows. The hosts in DMZ name server must be mapped to their statically assigned external addresses and the internal name server must be configured to bypass the DMZ name server for queries concerning external hosts. This scheme ensures that DMZ name servers are set for exclusive access to external hosts alone (not even to the DMZ hosts) and hence can be configured with external addresses only.</t>
+          <t indent="0" pn="section-2.1.2-2">The above scheme requires careful administrative planning to ensure that DMZ name servers are not contacted by the private hosts directly or indirectly (through the internal name servers). Using DNS-ALG would obviate the administrative ordeals with this approach.</t>
+        </section>
+      </section>
+      <section anchor="dmz-hosts-assigned-external-addresses-dynamically-on-nat" numbered="true" removeInRFC="false" toc="include" pn="section-2.2">
+        <name slugifiedName="name-dmz-hosts-assigned-external-addresses-dynamically-on-nat">DMZ hosts assigned external addresses dynamically on NAT</name>
+        <t indent="0" pn="section-2.2-1">Take the case where DMZ hosts in a private network are assigned external addresses dynamically by NAT. While the addresses issued to these hosts are fixed within the private network, their externally known addresses are ephemeral, as determined by NAT. In such a scenario, it is mandatory for the private organization to have a DMZ name server in order to allow access to DMZ hosts by their name.</t>
+        <t indent="0" pn="section-2.2-2">The DMZ name server would be configured with private addresses for DMZ hosts. DNS Application Level Gateway (DNS_ALG) residing on NAT device will intercept the DNS packets directed to or from the DMZ name server(s) and perform transparent payload translations so that a DMZ host name has the right address mapping within each address realm (i.e., private or external).</t>
+      </section>
+    </section>
+    <section anchor="interactions-between-nat-and-dns-alg" numbered="true" removeInRFC="false" toc="include" pn="section-3">
+      <name slugifiedName="name-interactions-between-nat-and-dns-alg">Interactions between NAT and DNS_ALG</name>
+      <t indent="0" pn="section-3-1">This document operates on the paradigm that interconnecting address realms may have overlapping address space. But, names of hosts within interconnected realms must be end-to-end unique in order for them to be accessed by all hosts. In other words, there cannot be an overlap of FQDNs between end nodes communicating with each other. The following diagram illustrates how a DNS packet traversing a NAT device (with DNS_ALG) is subject to header and payload translations. A DNS packet can be a TCP or UDP packet with the source or destination port set to 53. NAT would translate the IP and TCP/UDP headers of the DNS packet and notify DNS-ALG to perform DNS payload changes. DNS-ALG would interact with NAT and use NAT state information to modify payload, as necessary.</t>
+      <artwork name="" type="" align="left" alt="" pn="section-3-2"><![CDATA[
+                Original-IP
+                 packet
+                   ||
+                   ||
+                   vv
+   +---------------------------------+    +-----------------------+
+   |                                 |    |DNS Appl. Level Gateway|
+   |Network Address Translation (NAT)|--->|     (DNS_ALG)         |
+   |  *IP & Transport header mods    |<---|  *DNS payload mods    |
+   |                                 |    |                       |
+   +---------------------------------+    +-----------------------+
+                   ||
+                   ||
+                   vv
+              Translated-IP
+                 packet
+]]></artwork>
+      <t indent="0" pn="section-3-3">Figure 2: NAT &amp; DNS-ALG in the translation path of DNS packets</t>
+      <section anchor="address-binding-considerations" numbered="true" removeInRFC="false" toc="include" pn="section-3.1">
+        <name slugifiedName="name-address-binding-considerations">Address Binding considerations</name>
+        <t indent="0" pn="section-3.1-1">We will make a distinction between "Temporary Address Binding" and "Committed Address Binding" in NATs. This distinction becomes necessary because the DNS_ALG will allow external users to create state on NAT, and thus the potential for denial-of-service attacks. Temporary address binding is the phase in which an address binding is reserved without any NAT sessions using the binding. Committed address binding is the phase in which there exists at least one NAT session using the binding between the external and private addresses. Both types of bindings are used by DNS_ALG to modify DNS payloads. NAT uses only the committed address bindings to modify the IP and Transport headers of datagrams pertaining to NAT sessions.</t>
+        <t indent="0" pn="section-3.1-2">For statically mapped addresses, the above distinction is not relevant. For dynamically mapped addresses, temporary address binding often precedes committed binding. Temporary binding occurs when DMZ name server is queried for a name lookup. Name query is likely a pre-cursor to a real session between query originator and the queried host. The temporary binding becomes committed only when NAT sees the first packet of a session between query initiator and queried host.</t>
+        <t indent="0" pn="section-3.1-3">A configurable parameter, "Bind-holdout time" may be defined for dynamic address assignments as the maximum period of time for which a temporary address binding is held active without transitioning into a committed binding. With each use of temporary binding by DNS_ALG (to modify DNS payload), this Bind-holdout period is renewed. A default Bind-holdout time of a couple of minutes might suffice for most DNS-ALG implementations. Note, it is possible for a committed address binding to occur without ever having to be preceded by a temporary binding. Lastly, when NAT is ready to unbind a committed address binding, the binding is transitioned into a temporary binding and kept in that phase for an additional Bind-holdout period. The binding is freed only upon expiry of Bind-holdout time. The Bind-holdout time preceding the committed-address-binding and the address-unbinding are required to ensure that end hosts have sufficient time in which to initiate a data session subsequent to a name lookup.</t>
+        <t indent="0" pn="section-3.1-4">For example, say a private network with address prefix 10/8 is mapped to 198.76.29/24. When an external hosts makes a DNS query to host7, bearing address 10.0.0.7, the DMZ name server within private network responds with an A type RR for host7 as:</t>
+        <t indent="4" pn="section-3.1-5">host7 A 10.0.0.7</t>
+        <t indent="0" pn="section-3.1-6">DNS_ALG would intercept the response packet and if 10.0.0.7 is not assigned an external address already, it would request NAT to create a temporary address binding with an external address and start Bind-holdout timer to age the binding. Say, the assigned external address is 198.76.29.1. DNS-ALG would use this temporary binding to modify the RR in DNS response, replacing 10.0.0.7 with its external address and reply with:</t>
+        <t indent="4" pn="section-3.1-7">host7 A 198.76.29.1</t>
+        <t indent="0" pn="section-3.1-8">When query initiator receives DNS response, only the assigned external address is seen. Within a short period (presumably before the bind-holdout time expires), the query initiator would initiate a session with host7. When NAT notices the start of new session directed to 198.76.29.1, NAT would terminate Bind-holdout timer and transition the temporary binding between 198.76.29.1 and 10.0.0.7 into a committed binding.</t>
+        <t indent="0" pn="section-3.1-9">To minimize denial of service attacks, where a malicious user keeps attempting name resolutions, without ever initiating a connection, NAT would have to monitor temporary address bindings that have not transitioned into committed bindings. There could be a limit on the number of temporary bindings and attempts to generate additional temporary bindings could be simply rejected. There may be other heuristic solutions to counter this type of malicious attacks.</t>
+        <t indent="0" pn="section-3.1-10">We will consider bi-directional NAT to illustrate the use of temporary binding by DNS_ALG in the following sub-sections, even though the concept is applicable to other flavors of NATs as well.</t>
+      </section>
+      <section anchor="incoming-queries" numbered="true" removeInRFC="false" toc="include" pn="section-3.2">
+        <name slugifiedName="name-incoming-queries">Incoming queries</name>
+        <t indent="0" pn="section-3.2-1">In order to initiate incoming sessions, an external host obtains the V4 address of the DMZ-host it is trying to connect to by making a DNS request. This request constitutes prelude to the start of a potential new session.</t>
+        <t indent="0" pn="section-3.2-2">The external host resolver makes a name lookup for the DMZ host through its DNS server. When the DNS server does not have a record of IPv4 address attached to this name, the lookup query is redirected at some point to the Primary/Backup DNS server (i.e., in DMZ) of the private stub domain.</t>
+        <t indent="0" pn="section-3.2-3">Enroute to DMZ name server, DNS_ALG would intercept the datagram and modify the query as follows.</t>
+        <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-3.2-4">
+          <li pn="section-3.2-4.1" derivedCounter="a)">For Host name to Host address query requests: Make no change to the DNS payload.</li>
+          <li pn="section-3.2-4.2" derivedCounter="b)">For Host address to Host name queries: Replace the external V4 address octets (in reverse order) preceding the string "IN-ADDR.ARPA" with the corresponding private V4 address, if such an address binding exists already. However, if a binding does not exist, the DNS_ALG would simply respond (as a name server would) with a response code (RCODE) of 5 (REFUSED to respond due to policy reasons) and set ANCOUNT, NSCOUNT and ARCOUT to 0 in the header section of the response.</li>
+        </ol>
+        <t indent="0" pn="section-3.2-5">In the opposite direction, as DNS response traverses from the DNS server in private network, DNS_ALG would once again intercept the packet and modify as follows.</t>
+        <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-3.2-6">
+          <li pn="section-3.2-6.1" derivedCounter="a)">For a host name to host address query requests, replace the private address sent by DMZ name server with a public address internally assigned by the NAT router. If a public address is not previously assigned to the host's private address, NAT would assign one at this time.</li>
+          <li pn="section-3.2-6.2" derivedCounter="b)">For host address to host name queries, replace the private address octets preceding the string "IN-ADDR.ARPA" in response RRs with their external address assignments. There is a chance here that by the time the DMZ name server replies, the bind-holdout timer in NAT for the address in question has expired. In such a case, DNS_ALG would simply drop the reply. The sender will have to resend the query (as would happen when a router enroute drops the response).</li>
+        </ol>
+        <t indent="0" pn="section-3.2-7">For static address assignments, the TTL value supplied in the original RR will be left unchanged. For dynamic address assignments, DNS_ALG would modify the TTL value on DNS resource records (RRs) to be 0, implying that the RRs should only be used for transaction in progress, and not be cached. For compatibility with broken implementations, TTL of 1 might in practice work better.</t>
+        <t indent="0" pn="section-3.2-8">Clearly, setting TTL to be 0 will create more traffic than if the addresses were static, because name-to-address mapping is not cached. Specifically, network based applications will be required to use names rather than addresses for identifying peer nodes and must use DNS for every name resolution, as name-to-address mapping cannot be shared from the previously run applications.</t>
+        <t indent="0" pn="section-3.2-9">In addition, NAT would be requested to initiate a bind-holdout timer following the assignment. If no session is initiated to the private host within the Bind-holdout time period, NAT would terminate the temporary binding.</t>
+      </section>
+      <section anchor="outgoing-queries" numbered="true" removeInRFC="false" toc="include" pn="section-3.3">
+        <name slugifiedName="name-outgoing-queries">Outgoing Queries</name>
+        <t indent="0" pn="section-3.3-1">For Basic and bi-directional NATs, there is no need to distinguish between temporary and committed bindings for outgoing queries. This is because, DNS_ALG does not modify the DNS packets directed to or from external name servers (used during outbound sessions), unlike the inbound DNS sessions.</t>
+        <t indent="0" pn="section-3.3-2">Say, a private host needs to communicate with an external host. The DNS query goes to the internal name server (if there exists one) and from there to the appropriate authoritative/cache name server outside the private domain. The reply follows the same route but neither the query nor the response are subject to DNS_ALG translations.</t>
+        <t indent="0" pn="section-3.3-3">This however will not be the case with address isolated twice NAT private and external domains. In such a case, NAT would intercept all DNS packets and make address modifications to payload as discussed in the previous section. Temporary Private to external address bindings are created when responses are sent by private DNS servers and temporary external to private address bindings are created when responses are sent by external DNS servers.</t>
+      </section>
+    </section>
+    <section anchor="dns-payload-modifications-by-dns-alg" numbered="true" removeInRFC="false" toc="include" pn="section-4">
+      <name slugifiedName="name-dns-payload-modifications-by-dns-alg">DNS payload modifications by DNS-ALG</name>
+      <t indent="0" pn="section-4-1">Typically, UDP is employed as the transport mechanism for DNS queries and responses and TCP for Zone refresh activities. In either case, name servers are accessed using a well-known DNS server port 53 (decimal) and all DNS payloads have the following format of data [Ref 4]. While NAT is responsible for the translation of IP and TCP/UDP headers of a DNS packet, DNS-ALG is responsible for updating the DNS payload.</t>
+      <t indent="0" pn="section-4-2">The header section within the DNS payload is always present and includes fields specifying which of the remaining sections are present. The header identifies if the message is a query or a response. No changes are required to be made by DNS-ALG to the Header section. DNS_ALG would parse only the DNS payloads whose QCLASS is set to IN (IP class).</t>
+      <artwork name="" type="" align="left" alt="" pn="section-4-3"><![CDATA[
+    +---------------------+
+    |        Header       |
+    +---------------------+
+    |       Question      | the question for the name server
+    +---------------------+
+    |        Answer       | RRs answering the question
+    +---------------------+
+    |      Authority      | RRs pointing toward an authority
+    +---------------------+
+    |      Additional     | RRs holding additional information
+    +---------------------+
+]]></artwork>
+      <section anchor="question-section" numbered="true" removeInRFC="false" toc="include" pn="section-4.1">
+        <name slugifiedName="name-question-section">Question section</name>
+        <t indent="0" pn="section-4.1-1">The question section contains QDCOUNT (usually 1) entries, as specified in Header section, with each of the entries in the following format:</t>
+        <artwork name="" type="" align="left" alt="" pn="section-4.1-2"><![CDATA[
+                                    1  1  1  1  1  1
+      0  1  2  3  4  5  6  7  8  9  0  1  2  3  4  5
+    +--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+
+    |                                               |
+    /                     QNAME                     /
+    /                                               /
+    +--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+
+    |                     QTYPE                     |
+    +--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+
+    |                     QCLASS                    |
+    +--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+
+]]></artwork>
+        <section anchor="ptr-type-queries" numbered="true" removeInRFC="false" toc="include" pn="section-4.1.1">
+          <name slugifiedName="name-ptr-type-queries">PTR type Queries</name>
+          <t indent="0" pn="section-4.1.1-1">DNS_ALG must identify all names, whose FQDNs (i.e., Fully Qualified Domain Names) fall within IN-ADDR.ARPA domain and replace the address octets (in reverse order) preceding the string "IN-ADDR.ARPA" with the corresponding assigned address octets in reverse order, only if the address binding is active on the NAT router. If the address preceding the string "IN-ADDR.ARPA" falls within the NAT address map, but does not have at least a temporary address binding, DNS_ALG would simply simply respond back (as a DNS name server would) with a response code (RCODE) of 5 (REFUSED to respond due to policy reasons) and set ANCOUNT, NSCOUNT and ARCOUT to 0 in the header section of the response.</t>
+          <t indent="0" pn="section-4.1.1-2">Note that the above form of host address to host name type queries will likely yield different results at different times, depending upon address bind status in NAT at a given time.</t>
+          <t indent="0" pn="section-4.1.1-3">For example, a resolver that wanted to find out the hostname corresponding to address 198.76.29.1 (externally) would pursue a query of the form:</t>
+          <t indent="5" pn="section-4.1.1-4">QTYPE = PTR, QCLASS = IN, QNAME = 1.29.76.198.IN-ADDR.ARPA.</t>
+          <t indent="0" pn="section-4.1.1-5">DNS_ALG would intervene and if the address 198.76.29.1 is internally mapped to a private address of 10.0.0.1, modify the query as below and forward to DMZ name server within private network.</t>
+          <t indent="5" pn="section-4.1.1-6">QTYPE = PTR, QCLASS = IN, QNAME = 1.0.0.10.IN-ADDR.ARPA</t>
+          <t indent="0" pn="section-4.1.1-7">Presumably, the DMZ name server is the authoritative name server for 10.IN-ADDR.ARPA zone and will respond with an RR of the following form in answer section. DNS_ALG translations of the response RRs will be considered in a following section.</t>
+          <t indent="5" pn="section-4.1.1-8">1.0.0.10.IN-ADDR.ARPA PTR host1.fooboo_org.provider_domain</t>
+          <t indent="0" pn="section-4.1.1-9">An example of Inverse translation is e-mail programs using inverse translation to trace e-mail originating hosts for spam prevention. Verify if the address from which the e-mail was sent does indeed belong to the same domain name the sender claims in sender ID.</t>
+          <t indent="0" pn="section-4.1.1-10">Query modifications of this nature will likely change the length of DNS payload. As a result, the corresponding IP and TCP/UDP header checksums must be updated. In case of TCP based queries, the sequence number deltas must be tracked by NAT so that the delta can be applied to subsequent sequence numbers in datagrams in the same direction and acknowledgement numbers in datagrams in the opposite direction. In case of UDP based queries, message sizes are restricted to 512 bytes (not counting the IP or UDP headers). Longer messages must be truncated and the TC bit should be set in the header.</t>
+          <t indent="0" pn="section-4.1.1-11">Lastly, any compressed domain names using pointers to represent common domain denominations must be updated to reflect new pointers with the right offset, if the original domain name had to be translated by NAT.</t>
+        </section>
+        <section anchor="a-mx-ns-and-soa-type-queries" numbered="true" removeInRFC="false" toc="include" pn="section-4.1.2">
+          <name slugifiedName="name-a-mx-ns-and-soa-type-queries">A, MX, NS and SOA type Queries</name>
+          <t indent="0" pn="section-4.1.2-1">For these queries, DNS_ALG would not modify any of the fields in the query section, not even the name field.</t>
+        </section>
+        <section anchor="axfr-type-queries" numbered="true" removeInRFC="false" toc="include" pn="section-4.1.3">
+          <name slugifiedName="name-axfr-type-queries">AXFR type Queries</name>
+          <t indent="0" pn="section-4.1.3-1">AXFR is a special zone transfer type query. Zone transfers from private address realm must be avoided for address assignments that are not static. Typically, TCP is used for AXFR requests.</t>
+          <t indent="0" pn="section-4.1.3-2">When changes are made to a zone, they must be distributed to all name servers. The general model of automatic zone transfer or refreshing is that one of the name servers is the master or primary for the zone. Changes are coordinated at the primary, typically by editing a master file for the zone. After editing, the administrator signals the master server to load the new zone. The other non-master or secondary servers for the zone periodically check the SERIAL field of the SOA for the zone for changes (at some polling intervals) and obtain new zone copies when changes have been made.</t>
+          <t indent="0" pn="section-4.1.3-3">Zone transfer is usually from primary to backup name servers. In the case of NAT supported private networks, primary and backup servers are advised to be located in the same private domain (say, private.zone) so zone transfer is not across the domain and DNS_ALG support for zone transfer is not an issue. In the case a secondary name server is located outside the private domain, zone transfers must not be permitted for non-static address assignments. Primary and secondary servers are required to be within the same private domain because all references to data in the zone had to be captured. With dynamic address assignments and bindings, it is impossible to translate the axfr data to be up-to-date. Hence, if a secondary server for private.zone were to be located external to the domain, it would contain bad data. Note, however, the requirement outlined here is not in confirmence with RFC 2182, which recommends primary and secondary servers to be placed at topologically and geographically dispersed locations on the Internet.</t>
+          <t indent="0" pn="section-4.1.3-4">During zone transfers, DNS_ALG must examine all A type records and replace the original address octets with their statically assigned address octets. DNS_ALG could also examine if there is an attempt to transfer records for hosts that are not assigned static addresses and drop those records alone or drop the whole transfer. This would minimize misconfiguration and human errors.</t>
+        </section>
+        <section anchor="dynamic-updates-to-the-dns" numbered="true" removeInRFC="false" toc="include" pn="section-4.1.4">
+          <name slugifiedName="name-dynamic-updates-to-the-dns">Dynamic Updates to the DNS.</name>
+          <t indent="0" pn="section-4.1.4-1">An authoritative name server can have dynamic updates from the nodes within the zone without intervention from NAT and DNS-ALG, so long as one avoids spreading a DNS zone across address realms. We recommend keeping a DNS zone within the same realm it is responsible for. By doing this, DNS update traffic will not cross address realms and hence will not be subject to consideration by DNS-ALG.</t>
+          <t indent="0" pn="section-4.1.4-2">Further, if dynamic updates do cross address realms, and the updates must always be secured via DNSSEC, then such updates are clearly out of scope for DNS-ALG (as described in <xref target="section-7" format="default" sectionFormat="of" derivedContent="Section 7"/>).</t>
+        </section>
+      </section>
+      <section anchor="resource-records-in-all-other-sections" numbered="true" removeInRFC="false" toc="include" pn="section-4.2">
+        <name slugifiedName="name-resource-records-in-all-other-sections">Resource records in all other sections</name>
+        <t indent="0" pn="section-4.2-1">The answer, authority, and additional sections all share the same format, with a variable number of resource records. The number of RRs specific to each of the sections may be found in the corresponding count fields in DNS header. Each resource record has the following format:</t>
+        <t indent="0" pn="section-4.2-2">The TTL value supplied in the original RRs will be left unchanged for static address assignments. For dynamic address assignments, DNS_ALG will modify the TTL to be 0, so the RRs are used just for the transaction in progress, and not cached. RFC 2181 requires all RRs in an RRset (RRs with the same name, class and type, but with different RDATA) to have the same TTL. So if the TTL of an RR is set to 0, all other RRs within the same RRset will also be adjusted by the DNS-ALG to be 0.</t>
+        <artwork name="" type="" align="left" alt="" pn="section-4.2-3"><![CDATA[
+      0  1  2  3  4  5  6  7  8  9  0  1  2  3  4  5
+    +--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+
+    |                                               |
+    /                                               /
+    /                      NAME                     /
+    |                                               |
+    +--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+
+    |                      TYPE                     |
+    +--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+
+    |                     CLASS                     |
+    +--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+
+    |                      TTL                      |
+    |                                               |
+    +--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+
+    |                   RDLENGTH                    |
+    +--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+--|
+    /                     RDATA                     /
+    /                                               /
+    +--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+--+
+]]></artwork>
+        <section anchor="ptr-type-rrs" numbered="true" removeInRFC="false" toc="include" pn="section-4.2.1">
+          <name slugifiedName="name-ptr-type-rrs">PTR type RRs</name>
+          <t indent="0" pn="section-4.2.1-1">The considerations specified in the Question section is equally valid with names for PTR type RRs. Private address preceding the string "IN-ADDR.ARPA" (in reverse order of octets) must be replaced by its external address assignment (in reverse order), if a binding exists. The remaining fields for this RR remain unchanged.</t>
+        </section>
+        <section anchor="a-type-rrs" numbered="true" removeInRFC="false" toc="include" pn="section-4.2.2">
+          <name slugifiedName="name-a-type-rrs">A type RRs</name>
+          <t indent="0" pn="section-4.2.2-1">The RDATA for A records is a 4-byte IP address. DNS_ALG would simply replace the original address in RDATA with its externally assigned IP address, if it succeeded in finding an address binding. Successful address translation should cause no changes to payload length. Only the transport header checksum would need updating. In case of failure to find an address binding, DNS_ALG would have to drop the record and decrement the corresponding COUNT field in the header section.</t>
+        </section>
+        <section anchor="cname-mx-ns-and-soa-type-rrs" numbered="true" removeInRFC="false" toc="include" pn="section-4.2.3">
+          <name slugifiedName="name-cname-mx-ns-and-soa-type-rrs">CNAME, MX, NS and SOA type RRs</name>
+          <t indent="0" pn="section-4.2.3-1">No changes required to be made by DNS_ALG for these RRs, as the RDATA does not contain any IP addresses. The host names within the RDATA remain unchanged between realms.</t>
+        </section>
+      </section>
+    </section>
+    <section anchor="illustration-of-dns-alg-in-conjunction-with-bi-directional-n" numbered="true" removeInRFC="false" toc="include" pn="section-5">
+      <name slugifiedName="name-illustration-of-dns-alg-in-conjunction-with-bi-directional-n">Illustration of DNS_ALG in conjunction with Bi-directional NAT</name>
+      <t indent="0" pn="section-5-1">The following diagram illustrates the operation of DNS_ALG in a a bi-directional NAT router. We will illustrate by walking through how name lookup and reverse name lookup queries are processed.</t>
+      <artwork name="" type="" align="left" alt="" pn="section-5-2"><![CDATA[
+                                             .
+                         ________________    .     External.com
+                        (                )   .
+                       (                  )  .   +-------------+
+            +--+      (      Internet      )-.---|Border Router|
+            |__|------ (                  )  .   +-------------+
+           /____\       (________________)   .          |
+            Root                 |           .          |
+         DNS Server              |           .     ---------------
+                         +---------------+   .       |         |
+                         |Provider Router|   .     +--+       +--+
+                         +---------------+   .     |__|       |__|
+                                 |           .    /____\     /____\
+                                 |           .  DNS Server   Host X
+       External domain           |           .  171.68.1.1  171.68.10.1
+     ............................|...............................
+       Private domain            |
+                                 |        Private.com
+                                 |
+                +--------------------------------------+
+                |Bi-Directional NAT router with DNS_ALG|
+                |                                      |
+                | Private addresses:  172.19/16        |
+                | External addresses: 131.108.1/24     |
+                +--------------------------------------+
+                              |      |
+                      ----------    ----------
+                        |                  |    DNS Server
+                       +--+               +--+  Authoritative
+                       |__|               |__|  for private.com
+                      /____\             /____\
+                      Host A           DNS Server
+                   172.19.1.10        172.19.2.1
+                                      (Mapped to 131.108.1.8)
+]]></artwork>
+      <t indent="0" pn="section-5-3">Figure 3: DNS-ALG operation in Bi-Directional NAT setup</t>
+      <t indent="0" pn="section-5-4">The above diagram depicts a scenario where a company private.com using private address space 172.19/16 connects to the Internet using bi-directional NAT. DNS_ALG is embedded in the NAT device to make necessary DNS payload changes. NAT is configured to translate the private addresses space into an external address block of 131.108.1/24. NAT is also configured with a static translation for private.com's DNS server, so it can be referred in the external domain by a valid address.</t>
+      <t indent="0" pn="section-5-5">The company external.com is located in the external domain, using a registered address block of 171.68/16. Also shown in the topology is a root DNS server.</t>
+      <t indent="0" pn="section-5-6">Following simplifications are made to the above configuration:</t>
+      <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-5-7">
+        <li pn="section-5-7.1">private.com is not multihomed and all traffic to the external space transits a single NAT.</li>
+        <li pn="section-5-7.2">The DNS server for private.com is authoritative for the private.com domain and points to the root server for all other DNS resolutions. The same is true for the DNS server in external.com.</li>
+        <li pn="section-5-7.3">The internal name servers for private.com and external.com are same as their DMZ name servers. The DNS servers for these domains are configured with addresses private to the organization.</li>
+        <li pn="section-5-7.4">The name resolvers on host nodes do not have recursion available on them and desire recursive service from servers. All name servers are assumed to be able to provide recursive service.</li>
+      </ul>
+      <section anchor="outgoing-name-lookup-queries" numbered="true" removeInRFC="false" toc="include" pn="section-5.1">
+        <name slugifiedName="name-outgoing-name-lookup-queries">Outgoing Name-lookup queries</name>
+        <t indent="0" pn="section-5.1-1">Say, Host A in private.com needs to perform a name lookup for host X in external.com to initiate a session with X. This would proceed as follows.</t>
+        <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-5.1-2">
+          <li pn="section-5.1-2.1" derivedCounter="1.">Host A sends a UDP based name lookup query (A record) for "X.External.Com" to its local DNS server.</li>
+          <li pn="section-5.1-2.2" derivedCounter="2.">Local DNS server sends the query to the root server enroute NAT. NAT would change the IP and UDP headers to reflect DNS server's statically assigned external address. DNS_ALG will make no changes to the payload.</li>
+          <li pn="section-5.1-2.3" derivedCounter="3.">The root server, in turn, refers the local DNS server to query the DNS server for External.com. This referal transits the NAT enroute to the local DNS server. NAT would simply translate the IP and UDP headers of the incoming packet to reflect DNS server's private address. No changes to the payload by DNS_ALG.</li>
+          <li pn="section-5.1-2.4" derivedCounter="4.">Private.com DNS server will now send the query to the DNS server for external.com, once again, enroute NAT. Just as with the query to root, The NAT router would change the IP and UDP headers to reflect the DNS server's statically assigned external address. And, DNS_ALG will make no changes to the payload.</li>
+          <li pn="section-5.1-2.5" derivedCounter="5.">The DNS server for external.com replies with the IP address 171.68.10.1. This reply also transits the NAT. NAT would translate the IP and UDP headers of the incoming packet to reflect DNS server's private address. Once again, no changes to the payload by DNS_ALG.</li>
+          <li pn="section-5.1-2.6" derivedCounter="6.">The DNS server in Private.com replies to host A.</li>
+        </ol>
+        <t indent="0" pn="section-5.1-3">When Host A finds the address of Host X, A initiates a session with host X, using a destination IP address of 171.68.10.1. This datagram and any others that follow in this session will be translated as usual by NAT.</t>
+        <t indent="0" pn="section-5.1-4">Note, DNS_ALG does not change the payload for DNS packets in either direction.</t>
+      </section>
+      <section anchor="reverse-name-lookups-originated-from-private-domain" numbered="true" removeInRFC="false" toc="include" pn="section-5.2">
+        <name slugifiedName="name-reverse-name-lookups-originated-from-private-domain">Reverse name lookups originated from private domain</name>
+        <t indent="0" pn="section-5.2-1">This scenario builds on the previous case by having host A in Private.com perform a reverse name lookup on 171.68.10.1, which is host X's global address. Following is a sequence of events.</t>
+        <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-5.2-2">
+          <li pn="section-5.2-2.1" derivedCounter="1.">Host A sends a UDP based inverse name lookup query (PTR record) for "1.10.68.171.IN-ADDR.ARPA." to its local DNS server.</li>
+          <li pn="section-5.2-2.2" derivedCounter="2.">Local DNS server sends the query to the root server enroute NAT. As before, NAT would change the IP and UDP headers to reflect DNS server's statically assigned external address. DNS_ALG will make no changes to the payload.</li>
+          <li pn="section-5.2-2.3" derivedCounter="3.">The root server, in turn, refers the local DNS server to query the DNS server for External.com. This referal transits the NAT enroute to the local DNS server. NAT would simply translate the IP and UDP headers of the incoming packet to reflect DNS server's private address. No changes to the payload by DNS_ALG.</li>
+          <li pn="section-5.2-2.4" derivedCounter="4.">Private.com DNS server will now send the query to the DNS server for external.com, once again, enroute NAT. Just as with the query to root, The NAT router would change the IP and UDP headers to reflect the DNS server's statically assigned external address. And, DNS_ALG will make no changes to the payload.</li>
+          <li pn="section-5.2-2.5" derivedCounter="5.">The DNS server for external.com replies with the host name of "X.External.Com.". This reply also transits the NAT. NAT would translate the IP and UDP headers of the incoming packet to reflect DNS server's private address. Once again, no changes to the payload by DNS_ALG.</li>
+          <li pn="section-5.2-2.6" derivedCounter="6.">The DNS server in Private.com replies to host A.</li>
+        </ol>
+        <t indent="0" pn="section-5.2-3">Note, DNS_ALG does not change the payload in either direction.</t>
+      </section>
+      <section anchor="incoming-name-lookup-queries" numbered="true" removeInRFC="false" toc="include" pn="section-5.3">
+        <name slugifiedName="name-incoming-name-lookup-queries">Incoming Name-lookup queries</name>
+        <t indent="0" pn="section-5.3-1">This time, host X in external.com wishes to initiate a session with host A in Private.com. Below are the sequence of events that take place.</t>
+        <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-5.3-2">
+          <li pn="section-5.3-2.1" derivedCounter="1.">Host X sends a UDP based name lookup query (A record) for "A.Private.com" to its local DNS server.</li>
+          <li pn="section-5.3-2.2" derivedCounter="2.">Local DNS server in External.com sends the query to root server.</li>
+          <li pn="section-5.3-2.3" derivedCounter="3.">The root server, in turn, refers the DNS server in External.com to query the DNS server for private.com,</li>
+          <li pn="section-5.3-2.4" derivedCounter="4.">External.com DNS server will now send the query to the DNS server for Private.com. This query traverses the NAT router. NAT would change the IP and UDP headers of the packet to reflect the DNS server's private address. DNS_ALG will make no changes to the payload.</li>
+          <li pn="section-5.3-2.5" derivedCounter="5.">
+            <t indent="0" pn="section-5.3-2.5.1">The DNS server for Private.com replies with the IP address 172.19.1.10 for host A. This reply also transits the NAT. NAT would translate the IP and UDP headers of the outgoing packet from the DNS server.</t>
+            <t indent="0" pn="section-5.3-2.5.2">DNS_ALG will request NAT to (a) setup a temporary binding for Host A (172.19.1.10) with an external address and (b) initiate Bind-holdout timer. When NAT successfully sets up a temporary binding with an external address (say, 131.108.1.12), DNS_ALG would modify the payload to replace A's private address with its external assigned address and set the Cache timeout to 0.</t>
+          </li>
+          <li pn="section-5.3-2.6" derivedCounter="6.">The server in External.com replies to host X</li>
+        </ol>
+        <t indent="0" pn="section-5.3-3">When Host X finds the address of Host A, X initiates a session with A, using a destination IP address of 131.108.1.12. This datagram and any others that follow in this session will be translated as usual by the NAT.</t>
+        <t indent="0" pn="section-5.3-4">Note, DNS_ALG changes only the response packets from the DNS server for Private domain.</t>
+      </section>
+      <section anchor="reverse-name-lookups-originated-from-external-domain" numbered="true" removeInRFC="false" toc="include" pn="section-5.4">
+        <name slugifiedName="name-reverse-name-lookups-originated-from-external-domain">Reverse name lookups originated from external domain</name>
+        <t indent="0" pn="section-5.4-1">This scenario builds on the previous case (<xref target="section-5.3" format="default" sectionFormat="of" derivedContent="Section 5.3"/>) by having host X in External.com perform a reverse name lookup on 131.108.1.12, which is host A's assigned external address. The following sequence of events take place.</t>
+        <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-5.4-2">
+          <li pn="section-5.4-2.1" derivedCounter="1.">Host X sends a UDP based inverse name lookup query (PTR record) for "12.1.108.131.IN-ADDR.ARPA." to its local DNS server.</li>
+          <li pn="section-5.4-2.2" derivedCounter="2.">Local DNS server in External.com sends the query to the root server.</li>
+          <li pn="section-5.4-2.3" derivedCounter="3.">The root server, in turn, refers the local DNS server to query the DNS server for Private.com.</li>
+          <li pn="section-5.4-2.4" derivedCounter="4.">
+            <t indent="0" pn="section-5.4-2.4.1">External.com DNS server will now send the query to the DNS server for Private.com. This query traverses the NAT router. NAT would change the IP and UDP headers to reflect the DNS server's private address.</t>
+            <t indent="0" pn="section-5.4-2.4.2">DNS_ALG will enquire NAT for the private address associated with the external address of 131.108.1.12 and modify the payload, replacing 131.108.1.12 with the private address of 172.19.1.10.</t>
+          </li>
+          <li pn="section-5.4-2.5" derivedCounter="5.">
+            <t indent="0" pn="section-5.4-2.5.1">The DNS server for Private.com replies with the host name of "A.Private.Com.". This reply also transits the NAT. NAT would translate the IP and UDP headers of the incoming packet to reflect DNS server's private address.</t>
+            <t indent="0" pn="section-5.4-2.5.2">Once again, DNS_ALG will enquire NAT for the assigned external address associated with the private address of 172.19.1.10 and modify the payload, replacing 172.19.1.10 with the assigned external address of 131.108.1.12.</t>
+          </li>
+          <li pn="section-5.4-2.6" derivedCounter="6.">The DNS server in External.com replies to host X.</li>
+        </ol>
+        <t indent="0" pn="section-5.4-3">Note, DNS_ALG changes the query as well as response packets from DNS server for Private domain.</t>
+      </section>
+    </section>
+    <section anchor="illustration-of-dns-alg-in-conjunction-with-twice-nat" numbered="true" removeInRFC="false" toc="include" pn="section-6">
+      <name slugifiedName="name-illustration-of-dns-alg-in-conjunction-with-twice-nat">Illustration of DNS_ALG in conjunction with Twice-NAT</name>
+      <t indent="0" pn="section-6-1">The following diagram illustrates the operation of DNS_ALG in a Twice NAT router. As before, we will illustrate by walking through how name lookup and reverse name lookup queries are processed.</t>
+      <artwork name="" type="" align="left" alt="" pn="section-6-2"><![CDATA[
+                                             .
+                         ________________    .     External.com
+                        (                )   .
+                       (                  )  .   +-------------+
+            +--+      (      Internet      )-.---|Border Router|
+            |__|------ (                  )  .   +-------------+
+           /____\       (________________)   .          |
+            Root                 |           .          |
+         DNS Server              |           .     ---------------
+                         +---------------+   .       |         |
+                         |Provider Router|   .     +--+       +--+
+                         +---------------+   .     |__|       |__|
+                                 |           .    /____\     /____\
+                                 |           .  DNS Server   Host X
+       External domain           |           .  171.68.1.1  171.68.10.1
+     ............................|...............................
+       Private domain            |
+                                 |        Private.com
+                                 |
+                +-------------------------------------------+
+                | Twice-NAT router with DNS_ALG             |
+                |                                           |
+                | Private addresses:  171.68/16             |
+                | Assigned External addresses: 131.108.1/24 |
+                |                                           |
+                | External addresses:  171.68/16            |
+                | Assigned Private addresses: 10/8          |
+                +-------------------------------------------+
+                              |      |
+                      ----------    ----------
+                        |                  |    DNS Server
+                       +--+               +--+  Authoritative
+                       |__|               |__|  for private.com
+                      /____\             /____\
+                      Host A           DNS Server
+                   171.68.1.10        171.68.2.1
+                                      (Mapped to 131.108.1.8)
+
+]]></artwork>
+      <t indent="0" pn="section-6-3">Figure 4: DNS-ALG operation in Twice-NAT setup</t>
+      <t indent="0" pn="section-6-4">In this scenario, hosts in private.com were not numbered from the RFC 1918 reserved 172.19/16 space, but rather were numbered with the globally-routable 171.68/16 network, the same as external.com. Not only does private.com need translation service for its own host addresses, but it also needs translation service if any of those hosts are to be able to exchange datagrams with hosts in external.com. Twice-NAT accommodates the transition by translating the overlapping address space used in external.com with a unique address block (10/8) from RFC 1918 address space. Routes are set up within the private domain to direct datagrams destined for the address block 10/8 through Twice-NAT device to the external global network space.</t>
+      <t indent="0" pn="section-6-5">Simplifications and assumptions made in <xref target="section-5" format="default" sectionFormat="of" derivedContent="Section 5"/> will be valid here as well.</t>
+      <section anchor="outgoing-name-lookup-queries-2" numbered="true" removeInRFC="false" toc="include" pn="section-6.1">
+        <name slugifiedName="name-outgoing-name-lookup-queries-2">Outgoing Name-lookup queries</name>
+        <t indent="0" pn="section-6.1-1">Say, Host A in private.com needs to perform a name lookup for host X in external.com (host X has a FQDN of X.external.com), to find its address. This would would proceed as follows.</t>
+        <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-6.1-2">
+          <li pn="section-6.1-2.1" derivedCounter="1.">Host A sends a UDP based name lookup query (A record) for "X.External.Com" to its local DNS server.</li>
+          <li pn="section-6.1-2.2" derivedCounter="2.">Local DNS server sends the query to the root server enroute NAT. NAT would change the IP and UDP headers to reflect DNS server's statically assigned external address. DNS_ALG will make no changes to the payload.</li>
+          <li pn="section-6.1-2.3" derivedCounter="3.">
+            <t indent="0" pn="section-6.1-2.3.1">The root server, in turn, refers the local DNS server to query the DNS server for External.com. This referal transits the NAT enroute to the local DNS server. NAT would simply translate the IP and UDP headers of the incoming packet to reflect DNS server's private address.</t>
+            <t indent="0" pn="section-6.1-2.3.2">DNS_ALG will request NAT for an assigned private address for the referral server and replace the external address with its assigned private address in the payload.</t>
+          </li>
+          <li pn="section-6.1-2.4" derivedCounter="4.">
+            <t indent="0" pn="section-6.1-2.4.1">Private.com DNS server will now send the query to the DNS server for external.com, using its assigned private address, via NAT. This time, NAT would change the IP and UDP headers to reflect the External addresses of the DNS servers. I.e., Private.com DNS server's IP address is changed to its assigned external address and External.Com DNS server's assigned Private address is changed to its external address.</t>
+            <t indent="0" pn="section-6.1-2.4.2">DNS_ALG will make no changes to the payload.</t>
+          </li>
+          <li pn="section-6.1-2.5" derivedCounter="5.">
+            <t indent="0" pn="section-6.1-2.5.1">The DNS server for external.com replies with the IP address 171.68.10.1. This reply also transits the NAT. NAT would once again translate the IP and UDP headers of the incoming to reflect the private addresses of the DNS servers. I.e., Private.com DNS server's IP address is changed to its private address and External.Com DNS server's external address is changed to its assigned Private address.</t>
+            <t indent="0" pn="section-6.1-2.5.2">DNS_ALG will request NAT to (a) set up a temporary binding for Host X (171.68.10.1) with a private address and (b) initiate Bind-holdout timer. When NAT successfully sets up temporary binding with a private address (say, 10.0.0.254), DNS_ALG would modify the payload to replace X's external address with its assigned private address and set the Cache timeout to 0.</t>
+          </li>
+          <li pn="section-6.1-2.6" derivedCounter="6.">The DNS server in Private.com replies to host A.</li>
+        </ol>
+        <t indent="0" pn="section-6.1-3">When Host A finds the address of Host X, A initiates a session with host X, using a destination IP address of 10.0.0.254. This datagram and any others that follow in this session will be translated as usual by Twice NAT.</t>
+        <t indent="0" pn="section-6.1-4">Note, the DNS_ALG has had to change payload in both directions.</t>
+      </section>
+      <section anchor="reverse-name-lookups-originated-from-private-domain-2" numbered="true" removeInRFC="false" toc="include" pn="section-6.2">
+        <name slugifiedName="name-reverse-name-lookups-originated-from-private-domain-2">Reverse name lookups originated from private domain</name>
+        <t indent="0" pn="section-6.2-1">This scenario builds on the previous case by having host A in Private.com perform a reverse name lookup on 10.0.0.254, which is host X's assigned private address. Following is a sequence of events.</t>
+        <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-6.2-2">
+          <li pn="section-6.2-2.1" derivedCounter="1.">Host A sends a UDP based inverse name lookup query (PTR record) for "254.0.0.10.IN-ADDR.ARPA." to its local DNS server.</li>
+          <li pn="section-6.2-2.2" derivedCounter="2.">
+            <t indent="0" pn="section-6.2-2.2.1">Local DNS server sends the query to the root server enroute NAT. As before, NAT would change the IP and UDP headers to reflect DNS server's statically assigned external address.</t>
+            <t indent="0" pn="section-6.2-2.2.2">DNS_ALG will translate the private assigned address 10.0.0.254 with its external address 171.68.10.1.</t>
+          </li>
+          <li pn="section-6.2-2.3" derivedCounter="3.">
+            <t indent="0" pn="section-6.2-2.3.1">The root server, in turn, refers the local DNS server to query the DNS server for External.com. This referal transits the NAT enroute to the local DNS server. NAT would simply translate the IP and UDP headers of the incoming packet to reflect DNS server's private address.</t>
+            <t indent="0" pn="section-6.2-2.3.2">As with the original query, DNS_ALG will translate the private assigned address 10.0.0.254 with its external address 171.68.10.1. In addition, DNS_ALG will replace the external address of the referal server (i.e., the DNS server for External.com) with its assigned private address in the payload.</t>
+          </li>
+          <li pn="section-6.2-2.4" derivedCounter="4.">
+            <t indent="0" pn="section-6.2-2.4.1">Private.com DNS server will now send the query to the DNS server for external.com, using its statically assigned private address, via NAT. This time, NAT would change the IP and UDP headers to reflect the External addresses of the DNS servers. I.e., Private.com DNS server's IP address is changed to its assigned external address and External.Com DNS server's assigned Private address is changed to its external address.</t>
+            <t indent="0" pn="section-6.2-2.4.2">As with the original query, DNS_ALG will translate the private assigned address 10.0.0.254 with its external address 171.68.10.1.</t>
+          </li>
+          <li pn="section-6.2-2.5" derivedCounter="5.">
+            <t indent="0" pn="section-6.2-2.5.1">The DNS server for external.com replies with the FQDN of "X.External.Com.". This reply also transits the NAT. NAT would once again translate the IP and UDP headers of the incoming to reflect the private addresses of the DNS servers. I.e., Private.com DNS server's IP address is changed to its private address and External.Com DNS server's external address is changed to its assigned Private address.</t>
+            <t indent="0" pn="section-6.2-2.5.2">Once again, DNS_ALG will translate the query section, replacing the external address 171.68.10.1 with its assigned private address of 10.0.0.254</t>
+          </li>
+          <li pn="section-6.2-2.6" derivedCounter="6.">The DNS server in Private.com replies to host A.</li>
+        </ol>
+        <t indent="0" pn="section-6.2-3">Note, the DNS_ALG has had to change payload in both directions.</t>
+      </section>
+      <section anchor="incoming-name-lookup-queries-2" numbered="true" removeInRFC="false" toc="include" pn="section-6.3">
+        <name slugifiedName="name-incoming-name-lookup-queries-2">Incoming Name-lookup queries</name>
+        <t indent="0" pn="section-6.3-1">This time, host X in external.com wishes to initiate a session with host A in Private.com. Below are the sequence of events that take place.</t>
+        <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-6.3-2">
+          <li pn="section-6.3-2.1" derivedCounter="1.">Host X sends a UDP based name lookup query (A record) for "A.Private.com" to its local DNS server.</li>
+          <li pn="section-6.3-2.2" derivedCounter="2.">Local DNS server in External.com sends the query to root server.</li>
+          <li pn="section-6.3-2.3" derivedCounter="3.">The root server, in turn, refers the DNS server in External.com to query the DNS server for private.com,</li>
+          <li pn="section-6.3-2.4" derivedCounter="4.">
+            <t indent="0" pn="section-6.3-2.4.1">External.com DNS server will now send the query to the DNS server for Private.com. This query traverses the NAT router. NAT would change the IP and UDP headers to reflect the private addresses of the DNS servers. I.e., Private.com DNS server's IP address is changed to its private address and External.Com DNS server's external address is changed to assigned Private address.</t>
+            <t indent="0" pn="section-6.3-2.4.2">DNS_ALG will make no changes to the payload.</t>
+          </li>
+          <li pn="section-6.3-2.5" derivedCounter="5.">
+            <t indent="0" pn="section-6.3-2.5.1">The DNS server for Private.com replies with the IP address 171.68.1.10 for host A. This reply also transits the NAT. NAT would once again translate the IP and UDP headers of the incoming to reflect the external addresses of the DNS servers. I.e., Private.com DNS server's IP address is changed to its assigned external address and External.Com DNS server's assigned private address is changed to its external address.</t>
+            <t indent="0" pn="section-6.3-2.5.2">DNS_ALG will request NAT to (a) set up temporary binding for Host A (171.68.1.10) with an external address and (b) initiate Bind-holdout timer. When NAT succeeds in finding an external address (say, 131.108.1.12) to temporarily bind to host A, DNS_ALG would modify the payload to replace A's private address with its external assigned address and set the Cache timeout to 0.</t>
+          </li>
+          <li pn="section-6.3-2.6" derivedCounter="6.">The server in External.com replies to host X</li>
+        </ol>
+        <t indent="0" pn="section-6.3-3">When Host X finds the address of Host A, X initiates a session with A, using a destination IP address of 131.108.1.12. This datagram and any others that follow in this session will be translated as usual by the NAT.</t>
+        <t indent="0" pn="section-6.3-4">Note, DNS_ALG changes only the response packets from the DNS server for Private domain.</t>
+      </section>
+      <section anchor="reverse-name-lookups-originated-from-external-domain-2" numbered="true" removeInRFC="false" toc="include" pn="section-6.4">
+        <name slugifiedName="name-reverse-name-lookups-originated-from-external-domain-2">Reverse name lookups originated from external domain</name>
+        <t indent="0" pn="section-6.4-1">This scenario builds on the previous case (<xref target="section-6.3" format="default" sectionFormat="of" derivedContent="Section 6.3"/>) by having host X in External.com perform a reverse name lookup on 131.108.1.12, which is host A's assigned external address. The following sequence of events take place.</t>
+        <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-6.4-2">
+          <li pn="section-6.4-2.1" derivedCounter="1.">Host X sends a UDP based inverse name lookup query (PTR record) for "12.1.108.131.IN-ADDR.ARPA." to its local DNS server.</li>
+          <li pn="section-6.4-2.2" derivedCounter="2.">Local DNS server in External.com sends the query to the root server.</li>
+          <li pn="section-6.4-2.3" derivedCounter="3.">The root server, in turn, refers the local DNS server to query the DNS server for Private.com.</li>
+          <li pn="section-6.4-2.4" derivedCounter="4.">
+            <t indent="0" pn="section-6.4-2.4.1">External.com DNS server will now send the query to the DNS server for Private.com. This query traverses the NAT router. NAT would change the IP and UDP headers to reflect the private addresses of the DNS servers. I.e., Private.com DNS server's IP address is changed to its private address and External.Com DNS server's external address is changed to assigned Private address.</t>
+            <t indent="0" pn="section-6.4-2.4.2">DNS_ALG will enquire NAT for the private address associated with the external address of 131.108.1.12 and modify the payload, replacing 131.108.1.12 with the private address of 171.68.1.10.</t>
+          </li>
+          <li pn="section-6.4-2.5" derivedCounter="5.">
+            <t indent="0" pn="section-6.4-2.5.1">The DNS server for Private.com replies with the host name of "A.Private.Com.". This reply also transits the NAT. NAT would once again translate the IP and UDP headers of the incoming to reflect the external addresses of the DNS servers. I.e., Private.com DNS server's IP address is changed to its assigned external address and External.Com DNS server's assigned private address is changed to its external address.</t>
+            <t indent="0" pn="section-6.4-2.5.2">Once again, DNS_ALG will enquire NAT for the assigned external address associated with the private address of 172.19.1.10 and modify the payload, replacing 171.68.1.10 with the assigned external address of 131.108.1.12.</t>
+          </li>
+          <li pn="section-6.4-2.6" derivedCounter="6.">The DNS server in External.com replies to host X.</li>
+        </ol>
+        <t indent="0" pn="section-6.4-3">Note, DNS_ALG changes the query as well as response packets from DNS server for Private domain.</t>
+      </section>
+    </section>
+    <section anchor="dns-alg-limitations-and-future-work" numbered="true" removeInRFC="false" toc="include" pn="section-7">
+      <name slugifiedName="name-dns-alg-limitations-and-future-work">DNS-ALG limitations and Future Work</name>
+      <t indent="0" pn="section-7-1">NAT increases the probability of mis-addressing. For example, same local address may be bound to different public address at different times and vice versa. As a result, hosts that cache the name to address mapping for longer periods than the NAT router is configured to hold the map are likely to misaddress their sessions. Note, this is mainly an issue with bad host implementations that hold DNS records longer than the TTL in them allows and is not directly attributable to the mechanism described here.</t>
+      <t indent="0" pn="section-7-2">DNS_ALG cannot support secure DNS name servers in the private domain. I.e., Signed replies from an authoritative DNS name server in the DMZ to queries originating from the external world will be broken by the DNS-ALG. At best, DNS-ALG would be able to transform secure dnssec data into unprotected data. End-node demanding DNS replies to be signed may reject replies that have been tampered with by DNS_ALG. Since, the DNS server does not have a way to find where the queries come from (i.e., internal or external), it will most likely have to resort to the common denomination of today's insecure DNS. Both are serious limitations to DNS_ALG. Zone transfers between DNS-SEC servers is also impacted the same way, if the transfer crosses address realms.</t>
+      <t indent="0" pn="section-7-3">The good news, however, is that only end-nodes in DMZ pay the price for the above limitation in a traditional NAT (or, a bi-directional NAT), as external end-nodes may not access internal hosts due to DNS replies not being secure. However, for outgoing sessions (from private network) in a bi-directional NAT setup, the DNS queries can be signed and securely accepted by DMZ and other internal hosts since DNS_ALG does not intercept outgoing DNS queries and incoming replies. Lastly, zone transfers between DNS-SEC servers within the same private network are not impacted.</t>
+      <t indent="0" pn="section-7-4">Clearly, with DNS SEC deployment in DNS servers and end-host resolvers, the scheme suggested in this document will not work.</t>
+    </section>
+    <section anchor="security-considerations" numbered="true" removeInRFC="false" toc="include" pn="section-8">
+      <name slugifiedName="name-security-considerations">Security Considerations</name>
+      <t indent="0" pn="section-8-1">If DNS packets are encrypted/authenticated per DNSSEC, then DNS_ALG will fail because it won't be able to perform payload modifications. Alternately, if packets must be preserved in an address realm, DNS_ALG will need to hold the secret key to decrypt/verify payload before forwarding packets to a different realm. For example, if DNS-ALG, NAT and IPsec gateway (providing secure tunneling service) are resident on the same device, DNS-ALG will have access to the IPsec security association keys. The preceding section, "DNS-ALG limitations and Future Work" has coverage on DNS_ALG security considerations.</t>
+      <t indent="0" pn="section-8-2">Further, with DNS-ALG, there is a possibility of denial of service attack from a malicious user, as outlined in <xref target="section-3.1" format="default" sectionFormat="of" derivedContent="Section 3.1"/>. <xref target="section-3.1" format="default" sectionFormat="of" derivedContent="Section 3.1"/> suggests some ways to counter this attack.</t>
+    </section>
+  </middle>
+  <back>
+    <references anchor="references" pn="section-unnumbered-1">
+      <name slugifiedName="name-references">REFERENCES</name>
+      <reference anchor="ref-1" quoteTitle="true" derivedAnchor="1">
+        <front>
+          <title>IP Network Address Translator (NAT) Terminology and Considerations</title>
+          <author fullname="P. Srisuresh" initials="P." surname="Srisuresh"/>
+          <author fullname="M. Holdrege" initials="M." surname="Holdrege"/>
+          <date year="1999" month="August"/>
+        </front>
+        <seriesInfo name="RFC" value="2663"/>
+      </reference>
+      <reference anchor="ref-2" quoteTitle="true" derivedAnchor="2">
+        <front>
+          <title>The IP Network Address Translator (NAT)</title>
+          <author fullname="K. Egevang" initials="K." surname="Egevang"/>
+          <author fullname="P. Francis" initials="P." surname="Francis"/>
+          <date year="1994" month="May"/>
+        </front>
+        <seriesInfo name="RFC" value="1631"/>
+      </reference>
+      <reference anchor="ref-3" quoteTitle="true" derivedAnchor="3">
+        <front>
+          <title>Address Allocation for Private Internets</title>
+          <author fullname="Y. Rekhter" initials="Y." surname="Rekhter"/>
+          <author fullname="B. Moskowitz" initials="B." surname="Moskowitz"/>
+          <author fullname="D. Karrenberg" initials="D." surname="Karrenberg"/>
+          <author fullname="G. de Groot" initials="G." surname="de Groot"/>
+          <author fullname="E. Lear" initials="E." surname="Lear"/>
+          <date year="1996" month="February"/>
+        </front>
+        <seriesInfo name="RFC" value="1918"/>
+        <refcontent>BCP 5</refcontent>
+      </reference>
+      <reference anchor="ref-4" quoteTitle="true" derivedAnchor="4">
+        <front>
+          <title>Domain Names - Concepts and Facilities</title>
+          <author fullname="P. Mockapetris" initials="P." surname="Mockapetris"/>
+          <date year="1987" month="November"/>
+        </front>
+        <seriesInfo name="RFC" value="1034"/>
+        <refcontent>STD 13</refcontent>
+      </reference>
+      <reference anchor="ref-5" quoteTitle="true" derivedAnchor="5">
+        <front>
+          <title>Domain Names - Implementation and Specification</title>
+          <author fullname="P. Mockapetris" initials="P." surname="Mockapetris"/>
+          <date year="1987" month="November"/>
+        </front>
+        <seriesInfo name="RFC" value="1035"/>
+        <refcontent>STD 13</refcontent>
+      </reference>
+      <reference anchor="ref-6" quoteTitle="true" derivedAnchor="6">
+        <front>
+          <title>Assigned Numbers</title>
+          <author fullname="J. Reynolds" initials="J." surname="Reynolds"/>
+          <author fullname="J. Postel" initials="J." surname="Postel"/>
+          <date year="1994" month="October"/>
+        </front>
+        <seriesInfo name="RFC" value="1700"/>
+        <refcontent>STD 2</refcontent>
+      </reference>
+      <reference anchor="ref-7" quoteTitle="true" derivedAnchor="7">
+        <front>
+          <title>Requirements for Internet Hosts -- Communication Layers</title>
+          <author fullname="R. Braden" initials="R." surname="Braden"/>
+          <date year="1989" month="October"/>
+        </front>
+        <seriesInfo name="RFC" value="1122"/>
+        <refcontent>STD 3</refcontent>
+      </reference>
+      <reference anchor="ref-8" quoteTitle="true" derivedAnchor="8">
+        <front>
+          <title>Requirements for Internet Hosts -- Application and Support</title>
+          <author fullname="R. Braden" initials="R." surname="Braden"/>
+          <date year="1989" month="October"/>
+        </front>
+        <seriesInfo name="RFC" value="1123"/>
+        <refcontent>STD 3</refcontent>
+      </reference>
+      <reference anchor="ref-9" quoteTitle="true" derivedAnchor="9">
+        <front>
+          <title>Requirements for IP Version 4 Routers</title>
+          <author fullname="F. Baker" initials="F." surname="Baker"/>
+          <date year="1995" month="June"/>
+        </front>
+        <seriesInfo name="RFC" value="1812"/>
+      </reference>
+      <reference anchor="ref-10" quoteTitle="true" derivedAnchor="10">
+        <front>
+          <title>IPv4 Address Behaviour Today</title>
+          <author fullname="B. Carpenter" initials="B." surname="Carpenter"/>
+          <author fullname="J. Crowcroft" initials="J." surname="Crowcroft"/>
+          <author fullname="Y. Rekhter" initials="Y." surname="Rekhter"/>
+          <date year="1997" month="February"/>
+        </front>
+        <seriesInfo name="RFC" value="2101"/>
+      </reference>
+      <reference anchor="ref-11" quoteTitle="true" derivedAnchor="11">
+        <front>
+          <title>Domain Name System Security Extensions</title>
+          <author fullname="D. Eastlake" initials="D." surname="Eastlake"/>
+          <date year="1999" month="March"/>
+        </front>
+        <seriesInfo name="RFC" value="2535"/>
+      </reference>
+      <reference anchor="ref-12" quoteTitle="true" derivedAnchor="12">
+        <front>
+          <title>Dynamic Updates in the Domain Name System (DNS UPDATE)</title>
+          <author fullname="P. Vixie" initials="P." surname="Vixie"/>
+          <author fullname="S. Thompson" initials="S." surname="Thompson"/>
+          <author fullname="Y. Rekhter" initials="Y." surname="Rekhter"/>
+          <author fullname="J. Bound" initials="J." surname="Bound"/>
+          <date year="1997" month="April"/>
+        </front>
+        <seriesInfo name="RFC" value="2136"/>
+      </reference>
+      <reference anchor="ref-13" quoteTitle="true" derivedAnchor="13">
+        <front>
+          <title>Secure Domain Name System Dynamic Update</title>
+          <author fullname="D. Eastlake" initials="D." surname="Eastlake"/>
+          <date year="1997" month="April"/>
+        </front>
+        <seriesInfo name="RFC" value="2137"/>
+      </reference>
+      <reference anchor="ref-14" quoteTitle="true" derivedAnchor="14">
+        <front>
+          <title>Clarifications to the DNS specification</title>
+          <author fullname="R. Elz" initials="R." surname="Elz"/>
+          <author fullname="R. Bush" initials="R." surname="Bush"/>
+          <date year="1997" month="July"/>
+        </front>
+        <seriesInfo name="RFC" value="2181"/>
+      </reference>
+      <reference anchor="ref-15" quoteTitle="true" derivedAnchor="15">
+        <front>
+          <title>Selection and Operation of Secondary DNS Servers</title>
+          <author fullname="R. Elz" initials="R." surname="Elz"/>
+          <author fullname="R. Bush" initials="R." surname="Bush"/>
+          <author fullname="S. Bradner" initials="S." surname="Bradner"/>
+          <author fullname="M. Patton" initials="M." surname="Patton"/>
+          <date year="1997" month="July"/>
+        </front>
+        <seriesInfo name="RFC" value="2182"/>
+      </reference>
+    </references>
+    <section anchor="authors-addresses" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-2">
+      <name slugifiedName="name-authors-addresses">Authors' Addresses</name>
+      <author fullname="Pyda Srisuresh" initials="P." surname="Srisuresh">
+        <organization showOnFrontPage="true"></organization>
+        <address>
+          <postal>
+            <street>849 Erie Circle</street>
+            <city>Milpitas</city>
+            <region>CA</region>
+            <code>95035</code>
+            <country>U.S.A.</country>
+          </postal>
+          <phone>+1 (408) 263-7527</phone>
+          <email>srisuresh@yahoo.com</email>
+        </address>
+      </author>
+      <author fullname="George Tsirtsis" initials="G." surname="Tsirtsis">
+        <organization showOnFrontPage="true">Internet Transport Group</organization>
+        <address>
+          <postal>
+            <street>B29 Room 129</street>
+            <street>BT Laboratories</street>
+            <street>Martlesham Heath</street>
+            <city>IPSWICH</city>
+            <region>Suffolk</region>
+            <code>IP5 3RE</code>
+            <country>England</country>
+          </postal>
+          <phone>+44 1473 640756</phone>
+          <facsimile>+44 1473 640709</facsimile>
+          <email>george@gideon.bt.co.uk</email>
+        </address>
+      </author>
+      <author fullname="Praveen Akkiraju" initials="P." surname="Akkiraju">
+        <organization showOnFrontPage="true">cisco Systems</organization>
+        <address>
+          <postal>
+            <street>170 West Tasman Drive</street>
+            <city>San Jose</city>
+            <region>CA</region>
+            <code>95134</code>
+            <country>USA</country>
+          </postal>
+          <phone>+1 (408) 526-5066</phone>
+          <email>spa@cisco.com</email>
+        </address>
+      </author>
+      <author fullname="Andy Heffernan" initials="A." surname="Heffernan">
+        <organization showOnFrontPage="true">Juniper Networks, Inc.</organization>
+        <address>
+          <postal>
+            <street>385 Ravensdale Drive.</street>
+            <city>Mountain View</city>
+            <region>CA</region>
+            <code>94043</code>
+            <country>USA</country>
+          </postal>
+          <phone>+1 (650) 526-8037</phone>
+          <facsimile>+1 (650) 526-8001</facsimile>
+          <email>ahh@juniper.net</email>
+        </address>
+      </author>
+    </section>
+    <section anchor="full-copyright-statement" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-3">
+      <name slugifiedName="name-full-copyright-statement">Full Copyright Statement</name>
+      <t indent="0" pn="section-unnumbered-3-1">Copyright (C) The Internet Society (1999). All Rights Reserved.</t>
+      <t indent="0" pn="section-unnumbered-3-2">This document and translations of it may be copied and furnished to others, and derivative works that comment on or otherwise explain it or assist in its implementation may be prepared, copied, published and distributed, in whole or in part, without restriction of any kind, provided that the above copyright notice and this paragraph are included on all such copies and derivative works. However, this document itself may not be modified in any way, such as by removing the copyright notice or references to the Internet Society or other Internet organizations, except as needed for the purpose of developing Internet standards in which case the procedures for copyrights defined in the Internet Standards process must be followed, or as required to translate it into languages other than English.</t>
+      <t indent="0" pn="section-unnumbered-3-3">The limited permissions granted above are perpetual and will not be revoked by the Internet Society or its successors or assigns.</t>
+      <t indent="0" pn="section-unnumbered-3-4">This document and the information contained herein is provided on an "AS IS" basis and THE INTERNET SOCIETY AND THE INTERNET ENGINEERING TASK FORCE DISCLAIMS ALL WARRANTIES, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTY THAT THE USE OF THE INFORMATION HEREIN WILL NOT INFRINGE ANY RIGHTS OR ANY IMPLIED WARRANTIES OF MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE.</t>
+    </section>
+    <section anchor="acknowledgement" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-4">
+      <name slugifiedName="name-acknowledgement">Acknowledgement</name>
+      <t indent="0" pn="section-unnumbered-4-1">Funding for the RFC Editor function is currently provided by the Internet Society.</t>
+    </section>
+  </back>
+</rfc>

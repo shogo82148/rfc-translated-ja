@@ -1,0 +1,518 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" number="2109" symRefs="true" tocDepth="3" tocInclude="false" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc2109" rel="alternate"/>
+  <front>
+    <title>HTTP状態管理メカニズム</title>
+    <seriesInfo name="RFC" value="2109" stream="IETF"/>
+    <author fullname="D. Kristol" initials="D." surname="Kristol">
+      <organization showOnFrontPage="true">Bell Laboratories, Lucent Technologies</organization>
+      <address/>
+    </author>
+    <author fullname="L. Montulli" initials="L." surname="Montulli">
+      <organization showOnFrontPage="true">Netscape Communications</organization>
+      <address/>
+    </author>
+    <date year="1997" month="February"/>
+    <abstract pn="section-abstract">
+    </abstract>
+    <boilerplate>
+      <section anchor="status-of-memo" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.1">
+        <name slugifiedName="name-status-of-this-memo">このメモのステータス</name>
+        <t indent="0" pn="section-boilerplate.1-1">この文書は、インターネットコミュニティーのためのインターネット標準化過程（Internet Standards Track）のプロトコルを規定し、改善のための議論と提案を求めるものです。このプロトコルの標準化の状態とステータスについては、「Internet Official Protocol Standards」（STD 1）の最新版を参照してください。このメモの配布は無制限です。</t>
+      </section>
+    </boilerplate>
+  </front>
+  <middle>
+    <section anchor="abstract" numbered="true" removeInRFC="false" toc="include" pn="section-1">
+      <name slugifiedName="name-abstract">概要</name>
+      <t indent="0" pn="section-1-1">この文書は、HTTPリクエストとレスポンスを使ってステートフルセッションを作成する方法を規定します。この文書では、参加するオリジンサーバーとユーザーエージェントの間で状態情報を運ぶ、2つの新しいヘッダー、CookieとSet-Cookieについて説明します。ここで説明する方法はNetscapeのCookieの提案とは異なりますが、Netscapeの方法を使用するHTTP/1.0ユーザーエージェントと相互運用できます。（「歴史的事項」のセクションを参照してください。）</t>
+    </section>
+    <section anchor="terminology" numbered="true" removeInRFC="false" toc="include" pn="section-2">
+      <name slugifiedName="name-terminology">用語</name>
+      <t indent="0" pn="section-2-1">ユーザーエージェント、クライアント、サーバー、プロキシー、およびオリジンサーバーという用語は、HTTP/1.0仕様と同じ意味を持ちます。</t>
+      <t indent="0" pn="section-2-2">完全修飾ホスト名（FQHN）とは、ホストの完全修飾ドメイン名（FQDN）（つまり、.comや.ukなどのトップレベルドメインで終わる、完全に指定されたドメイン名）、またはホストの数値のインターネットプロトコル（IP）アドレスのいずれかを意味します。完全修飾ドメイン名のほうが望ましく、数値のIPアドレスの使用は強く非推奨とされます。</t>
+      <t indent="0" pn="section-2-3">request-hostとrequest-URIという用語は、それぞれ、HTTPリクエスト行のabsoluteURI（http_URL）のホスト部分（ポートは含みません）とabs_path部分として、クライアントがサーバーに送信する値を指します。request-hostはFQHNでなければならないことに注意してください。</t>
+      <t indent="0" pn="section-2-4">ホスト名は、IPアドレスまたはFQHN文字列のいずれかで指定できます。あるホスト名を別のホスト名と比較することがあります。次のいずれかの場合、ホストAの名前はホストBの名前にドメイン一致（domain-match）します。</t>
+      <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-2-5">
+        <li pn="section-2-5.1">両方のホスト名がIPアドレスであり、それらのホスト名文字列が正確に一致する場合。または、</li>
+        <li pn="section-2-5.2">両方のホスト名がFQDN文字列であり、それらのホスト名文字列が正確に一致する場合。または、</li>
+        <li pn="section-2-5.3">AがFQDN文字列でNBという形式を持ち、Nが空でない名前文字列、Bが.B'という形式を持ち、B'がFQDN文字列の場合。（したがって、x.y.comは.y.comにドメイン一致しますが、y.comには一致しません。）</li>
+      </ul>
+      <t indent="0" pn="section-2-6">ドメイン一致は可換な操作ではないことに注意してください。a.b.c.comは.c.comにドメイン一致しますが、その逆は成り立ちません。</t>
+      <t indent="0" pn="section-2-7">Netscapeの元の状態管理の実装で使用されていたため、オリジンサーバーとユーザーエージェントの間で受け渡され、ユーザーエージェントによって保存される状態情報を指すのに、クッキー（cookie）という用語を使用します。</t>
+    </section>
+    <section anchor="state-and-sessions" numbered="true" removeInRFC="false" toc="include" pn="section-3">
+      <name slugifiedName="name-state-and-sessions">状態とセッション</name>
+      <t indent="0" pn="section-3-1">この文書では、HTTPリクエストとレスポンスを使ってステートフルセッションを作成する方法について説明します。現在、HTTPサーバーは、クライアントの各リクエストに対して、そのリクエストを以前または以後のリクエストに関連付けることなく応答します。この手法により、状態情報を交換したいクライアントとサーバーは、HTTPリクエストとレスポンスを、私たちが「セッション」と呼ぶ、より大きなコンテキストの中に置くことができます。このコンテキストは、たとえば、購入前にユーザーの選択をまとめておける「ショッピングカート」や、ユーザーがそれまでに読んだものによって提示される内容が変わる雑誌閲覧システムを作成するために使用される可能性があります。</t>
+      <t indent="0" pn="section-3-2">もちろん、可能性のあるコンテキストは数多くあり、したがって可能性のあるセッションの種類も数多くあります。クッキーの交換によって作成されるセッションについての設計者のパラダイムには、次の重要な属性があります。</t>
+      <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-3-3">
+        <li pn="section-3-3.1" derivedCounter="1.">各セッションには始まりと終わりがあります。</li>
+        <li pn="section-3-3.2" derivedCounter="2.">各セッションは比較的短命です。</li>
+        <li pn="section-3-3.3" derivedCounter="3.">ユーザーエージェントとオリジンサーバーのどちらも、セッションを終了できます。</li>
+        <li pn="section-3-3.4" derivedCounter="4.">セッションは、状態情報の交換の中に暗黙的に存在します。</li>
+      </ol>
+    </section>
+    <section anchor="outline" numbered="true" removeInRFC="false" toc="include" pn="section-4">
+      <name slugifiedName="name-outline">概略</name>
+      <t indent="0" pn="section-4-1">ここでは、オリジンサーバーが状態情報をユーザーエージェントに送信し、ユーザーエージェントがその状態情報をオリジンサーバーに返す方法の概略を述べます。目標は、HTTPとユーザーエージェントへの影響を最小限にすることです。大きな影響を受けるのは、セッションを維持する必要があるオリジンサーバーだけであり、その影響も、サーバーがより高度な状態管理のサポートを提供するのでない限り、おおむね共通ゲートウェイインターフェイス（CGI）プログラムに限定できます。（後述の「実装に関する考慮事項」を参照してください。）</t>
+      <section anchor="syntax-general" numbered="true" removeInRFC="false" toc="include" pn="section-4.1">
+        <name slugifiedName="name-syntax-general">構文：一般</name>
+        <t indent="0" pn="section-4.1-1">2つの状態管理ヘッダー、Set-CookieとCookieは、属性と値の組に関する共通の構文上の性質を持ちます。次の文法では、その構文を記述するために、HTTP/1.1仕様[RFC 2068]の表記法と、トークンDIGIT（10進数字）およびtoken（非形式的には、特殊文字でも空白でもない文字の並び）を使用します。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-4.1-2"><![CDATA[
+   av-pairs        =       av-pair *(";" av-pair)
+   av-pair         =       attr ["=" value]        ; optional value
+   attr            =       token
+   value           =       word
+   word            =       token | quoted-string
+]]></artwork>
+        <t indent="0" pn="section-4.1-3">属性（名前）（attr）は大文字と小文字を区別しません。トークンの間には空白を入れることができます。上記の構文の記述ではvalueを任意として示していますが、ほとんどのattrではそれが必須であることに注意してください。</t>
+        <t indent="0" pn="section-4.1-4">注：上記の構文では、属性と=記号の間に空白を入れることができます。</t>
+      </section>
+      <section anchor="origin-server-role" numbered="true" removeInRFC="false" toc="include" pn="section-4.2">
+        <name slugifiedName="name-origin-server-role">オリジンサーバーの役割</name>
+        <section anchor="general" numbered="true" removeInRFC="false" toc="include" pn="section-4.2.1">
+          <name slugifiedName="name-general">一般</name>
+          <t indent="0" pn="section-4.2.1-1">オリジンサーバーは、望む場合、セッションを開始します。（ここでの「セッション」は、持続的なネットワークコネクションを指すのではなく、HTTPリクエストとレスポンスから作成される論理的なセッションを指すことに注意してください。持続的コネクションの有無は、クッキーから派生したセッションの使用に影響を与えるべきではありません。）セッションを開始するために、オリジンサーバーは、追加のレスポンスヘッダーであるSet-Cookieをクライアントに返します。（詳細は後述します。）</t>
+          <t indent="0" pn="section-4.2.1-2">ユーザーエージェントは、セッションを継続することを選択した場合、オリジンサーバーにCookieリクエストヘッダー（後述）を返します。オリジンサーバーは、それを無視することも、セッションの現在の状態を判断するために使用することもできます。オリジンサーバーは、同じ情報または異なる情報を含むSet-Cookieレスポンスヘッダーをクライアントに送り返すことも、Set-Cookieヘッダーをまったく送信しないこともできます。オリジンサーバーは、Max-Age=0を指定したSet-Cookieヘッダーをクライアントに送信することで、実質的にセッションを終了します。</t>
+          <t indent="0" pn="section-4.2.1-3">サーバーは、任意のレスポンスでSet-Cookieレスポンスヘッダーを返してもかまいません。ユーザーエージェントは、以下で詳述する他の規則に従うことを条件として、すべてのリクエストでCookieリクエストヘッダーを送信すべきです。</t>
+          <t indent="0" pn="section-4.2.1-4">オリジンサーバーは、1つのレスポンスに複数のSet-Cookieヘッダーを含めてもかまいません。途中のゲートウェイが、そのような複数のヘッダーを1つのヘッダーにまとめる可能性があることに注意してください。</t>
+        </section>
+        <section anchor="set-cookie-syntax" numbered="true" removeInRFC="false" toc="include" pn="section-4.2.2">
+          <name slugifiedName="name-set-cookie-syntax">Set-Cookieの構文</name>
+          <t indent="0" pn="section-4.2.2-1">Set-Cookieレスポンスヘッダーの構文は、次のとおりです。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-4.2.2-2"><![CDATA[
+   set-cookie      =       "Set-Cookie:" cookies
+   cookies         =       1#cookie
+   cookie          =       NAME "=" VALUE *(";" cookie-av)
+   NAME            =       attr
+   VALUE           =       value
+   cookie-av       =       "Comment" "=" value
+                   |       "Domain" "=" value
+                   |       "Max-Age" "=" value
+                   |       "Path" "=" value
+                   |       "Secure"
+                   |       "Version" "=" 1*DIGIT
+]]></artwork>
+          <t indent="0" pn="section-4.2.2-3">非形式的には、Set-Cookieレスポンスヘッダーは、トークンSet-Cookie:と、それに続く1つ以上のクッキーのコンマ区切りのリストで構成されます。各クッキーはNAME=VALUEの組で始まり、その後に、セミコロンで区切られた0個以上の属性と値の組が続きます。属性と値の組の構文は前に示しました。具体的な属性とその値のセマンティクスは次のとおりです。NAME=VALUEという属性と値の組は、各クッキーの先頭になければなりません。その他の組は、存在する場合、任意の順序で出現できます。1つのクッキーに同じ属性が2回以上出現した場合、その振る舞いは未定義です。</t>
+          <dl newline="true" spacing="normal" indent="3" pn="section-4.2.2-4">
+            <dt pn="section-4.2.2-4.1">NAME=VALUE</dt>
+            <dd pn="section-4.2.2-4.2">
+              <t indent="0" pn="section-4.2.2-4.2.1">必須です。状態情報（「クッキー」）の名前はNAMEであり、その値はVALUEです。$で始まるNAMEは他の用途のために予約されており、アプリケーションが使用してはなりません。</t>
+              <t indent="0" pn="section-4.2.2-4.2.2">VALUEはユーザーエージェントにとって不透明であり、オリジンサーバーが送信することを選択した任意のものにできます。場合によっては、サーバーが選択した印字可能なASCIIエンコーディングが使われます。「不透明」とは、その内容がオリジンサーバーにとってのみ関心と関連性を持つことを意味します。実際には、その内容は、Set-Cookieヘッダーを調べる誰にでも読める可能性があります。</t>
+            </dd>
+            <dt pn="section-4.2.2-4.3">Comment=comment</dt>
+            <dd pn="section-4.2.2-4.4">任意です。クッキーにはユーザーに関する個人的な情報が含まれる可能性があるため、Cookie属性により、オリジンサーバーは、意図しているクッキーの用途を文書化できます。ユーザーはその情報を調べて、このクッキーを使ってセッションを開始または継続するかどうかを決めることができます。</dd>
+            <dt pn="section-4.2.2-4.5">Domain=domain</dt>
+            <dd pn="section-4.2.2-4.6">任意です。Domain属性は、クッキーが有効なドメインを指定します。明示的に指定するドメインは、常にドットで始まらなければなりません。</dd>
+            <dt pn="section-4.2.2-4.7">Max-Age=delta-seconds</dt>
+            <dd pn="section-4.2.2-4.8">任意です。Max-Age属性は、クッキーの有効期間を秒単位で定義します。delta-secondsの値は、10進数の非負整数です。delta-seconds秒が経過したら、クライアントはクッキーを破棄すべきです。値が0の場合は、クッキーを直ちに破棄すべきことを意味します。</dd>
+            <dt pn="section-4.2.2-4.9">Path=path</dt>
+            <dd pn="section-4.2.2-4.10">任意です。Path属性は、このクッキーが適用されるURLの部分集合を指定します。</dd>
+            <dt pn="section-4.2.2-4.11">Secure</dt>
+            <dd pn="section-4.2.2-4.12">
+              <t indent="0" pn="section-4.2.2-4.12.1">任意です。（値のない）Secure属性は、ユーザーエージェントに対して、このクッキーを送り返すときには常に、（規定されていない）安全な手段のみを使用してオリジンサーバーに接続するよう指示します。</t>
+              <t indent="0" pn="section-4.2.2-4.12.2">ユーザーエージェントは、（場合によってはユーザーの制御の下で）「安全な」クッキーに適切と考えるセキュリティーのレベルを決定してもかまいません。Secure属性は、クッキーの内容を保護することがセッションのためになることを示す、サーバーからユーザーエージェントへのセキュリティー上の助言と見なすべきです。</t>
+            </dd>
+            <dt pn="section-4.2.2-4.13">Version=version</dt>
+            <dd pn="section-4.2.2-4.14">必須です。Version属性は10進整数であり、クッキーが状態管理仕様のどのバージョンに準拠しているかを識別します。この仕様では、Version=1が適用されます。</dd>
+          </dl>
+        </section>
+        <section anchor="controlling-caching" numbered="true" removeInRFC="false" toc="include" pn="section-4.2.3">
+          <name slugifiedName="name-controlling-caching">キャッシュの制御</name>
+          <t indent="0" pn="section-4.2.3-1">オリジンサーバーは、返されるリソースとSet-Cookieヘッダーの両方がキャッシュされる可能性があることの影響を認識していなければなりません。「公開」文書のキャッシュは望ましいことです。たとえば、オリジンサーバーが、Set-Cookieレスポンスヘッダーを生成しなければならないセッションの始まりを示す目印として、「玄関口」ページのような公開文書を使用したい場合、オリジンサーバーがその後のリクエストを把握できるように、そのページは「あらかじめ期限切れ」の状態でキャッシュに保存されるべきです。「非公開文書」、たとえばセッションに厳密に固有の情報を含む文書は、共有キャッシュにキャッシュされるべきではありません。</t>
+          <t indent="0" pn="section-4.2.3-2">クッキーが単一のユーザーによる使用を意図したものである場合、Set-cookieヘッダーはキャッシュされるべきではありません。複数のユーザーで共有することを意図したSet-cookieヘッダーは、キャッシュされてもかまいません。</t>
+          <t indent="0" pn="section-4.2.3-3">オリジンサーバーは、状況に応じて、次の追加のHTTP/1.1レスポンスヘッダーを送信すべきです。</t>
+          <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-4.2.3-4">
+            <li pn="section-4.2.3-4.1">Set-Cookieヘッダーのキャッシュを抑止するには：Cache-control: no-cache="set-cookie"。</li>
+          </ul>
+          <t indent="0" pn="section-4.2.3-5">および、次のいずれか1つ。</t>
+          <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-4.2.3-6">
+            <li pn="section-4.2.3-6.1">共有キャッシュでの非公開文書のキャッシュを抑止するには：Cache-control: private。</li>
+            <li pn="section-4.2.3-6.2">文書のキャッシュを許可し、クライアントに返す前に検証することを要求するには：Cache-control: must-revalidate。</li>
+            <li pn="section-4.2.3-6.3">文書のキャッシュを許可するものの、（ユーザーエージェントのキャッシュではなく）プロキシーキャッシュに対して、クライアントに返す前に検証することを要求するには：Cache-control: proxy-revalidate。</li>
+            <li pn="section-4.2.3-6.4">文書のキャッシュを許可し、（「あらかじめ期限切れ」にすることで）クライアントに返す前に検証するよう求めるには：Cache-control: max-age=0。すべてのキャッシュが、あらゆる場合に文書を再検証するわけではありません。</li>
+          </ul>
+          <t indent="0" pn="section-4.2.3-7">HTTP/1.1サーバーは、下流にHTTP/1.0プロキシーが存在しないことを（帯域外の手段によって）確実に知っている場合を除き、Set-Cookieレスポンスヘッダーを含むレスポンスでExpires: old-date（old-dateは遠い過去の日付）を送信しなければなりません。HTTP/1.1サーバーは、Expires: old-dateディレクティブに加えて、HTTP/1.1プロキシーによるキャッシュを許可する他のCache-Controlディレクティブを送信してもかまいません。HTTP/1.1プロキシーでは、Cache-ControlディレクティブがExpires: old-dateを上書きします。</t>
+        </section>
+      </section>
+      <section anchor="user-agent-role" numbered="true" removeInRFC="false" toc="include" pn="section-4.3">
+        <name slugifiedName="name-user-agent-role">ユーザーエージェントの役割</name>
+        <section anchor="interpreting-set-cookie" numbered="true" removeInRFC="false" toc="include" pn="section-4.3.1">
+          <name slugifiedName="name-interpreting-set-cookie">Set-Cookieの解釈</name>
+          <t indent="0" pn="section-4.3.1-1">ユーザーエージェントは、Set-Cookieレスポンスヘッダーによって届く状態情報を、（名前またはIPアドレスとポートで区別される）オリジンサーバーごとに個別に管理します。ユーザーエージェントは、欠けている任意の属性に対して、次のデフォルトを適用します。</t>
+          <dl newline="false" spacing="normal" indent="3" pn="section-4.3.1-2">
+            <dt pn="section-4.3.1-2.1">Version</dt>
+            <dd pn="section-4.3.1-2.2">デフォルトは、Netscapeが当初規定した「古いクッキー」の振る舞いです。「歴史的事項」のセクションを参照してください。</dd>
+            <dt pn="section-4.3.1-2.3">Domain</dt>
+            <dd pn="section-4.3.1-2.4">デフォルトはrequest-hostです。（request-hostの先頭にはドットがないことに注意してください。）</dd>
+            <dt pn="section-4.3.1-2.5">Max-Age</dt>
+            <dd pn="section-4.3.1-2.6">デフォルトの振る舞いは、ユーザーエージェントの終了時にクッキーを破棄することです。</dd>
+            <dt pn="section-4.3.1-2.7">Path</dt>
+            <dd pn="section-4.3.1-2.8">デフォルトは、Set-Cookieレスポンスを生成したリクエストURLのパスのうち、右端の/の直前までの部分です（右端の/は含みません）。</dd>
+            <dt pn="section-4.3.1-2.9">Secure</dt>
+            <dd pn="section-4.3.1-2.10">存在しない場合、ユーザーエージェントは、安全でないチャネルでクッキーを送信してもかまいません。</dd>
+          </dl>
+        </section>
+        <section anchor="rejecting-cookies" numbered="true" removeInRFC="false" toc="include" pn="section-4.3.2">
+          <name slugifiedName="name-rejecting-cookies">クッキーの拒否</name>
+          <t indent="0" pn="section-4.3.2-1">セキュリティーやプライバシーの侵害の可能性を防ぐため、次のいずれかに該当する場合、ユーザーエージェントはクッキーを拒否します（その情報を保存してはなりません）。</t>
+          <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-4.3.2-2">
+            <li pn="section-4.3.2-2.1">Path属性の値がrequest-URIのプレフィックスではない場合。</li>
+            <li pn="section-4.3.2-2.2">Domain属性の値が、途中に埋め込まれたドットを含まないか、ドットで始まっていない場合。</li>
+            <li pn="section-4.3.2-2.3">request-hostの値がDomain属性にドメイン一致しない場合。</li>
+            <li pn="section-4.3.2-2.4">request-hostがFQDN（IPアドレスではない）で、HDという形式を持ち、DがDomain属性の値、Hが1つ以上のドットを含む文字列の場合。</li>
+          </ul>
+          <t indent="0" pn="section-4.3.2-3">例：</t>
+          <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-4.3.2-4">
+            <li pn="section-4.3.2-4.1">request-host y.x.foo.comからの、Domain=.foo.comのSet-Cookieは拒否されます。Hがy.xであり、ドットを含むためです。</li>
+            <li pn="section-4.3.2-4.2">request-host x.foo.comからの、Domain=.foo.comのSet-Cookieは受け入れられます。</li>
+            <li pn="section-4.3.2-4.3">Domain=.comまたはDomain=.com.のSet-Cookieは、埋め込まれたドットがないため、常に拒否されます。</li>
+            <li pn="section-4.3.2-4.4">Domain=ajax.comのSet-Cookieは、Domainの値がドットで始まっていないため、拒否されます。</li>
+          </ul>
+        </section>
+        <section anchor="cookie-management" numbered="true" removeInRFC="false" toc="include" pn="section-4.3.3">
+          <name slugifiedName="name-cookie-management">クッキーの管理</name>
+          <t indent="0" pn="section-4.3.3-1">ユーザーエージェントが、NAMEが既存のクッキーと同じで、Domain属性とPath属性の値が既存のクッキーのものと（文字列として）正確に一致するSet-Cookieレスポンスヘッダーを受け取った場合、新しいクッキーは古いクッキーに取って代わります。ただし、Set-CookieのMax-Ageの値が0の場合、（古いクッキーも新しいクッキーも）クッキーは破棄されます。それ以外の場合、クッキーは（リソースが許す限り）期限切れになるまで蓄積され、期限切れになった時点で破棄されます。</t>
+          <t indent="0" pn="section-4.3.3-2">ユーザーエージェントがクッキーを保存できる領域は有限であるため、ユーザーエージェントは、新しいクッキーのための領域を空けるために古いクッキーを破棄してもかまいません。その際、たとえば、最長未使用時間（least-recently-used）アルゴリズムと、各オリジンサーバーが設定できるクッキーの最大数に関する制約を併用します。</t>
+          <t indent="0" pn="section-4.3.3-3">Set-CookieレスポンスヘッダーにComment属性が含まれている場合、ユーザーエージェントは、その情報を人間が読める形式でクッキーとともに保存すべきであり、クッキーを調べるためのユーザーインターフェイスの一部としてコメントのテキストを表示すべきです。</t>
+          <t indent="0" pn="section-4.3.3-4">ユーザーエージェントは、ユーザーがクッキーの破棄を制御できるようにすべきです。あまり使用されないクッキーがネットワークアプリケーションの「設定ファイル」として機能することがあり、ユーザーは、それが最も長い間使われていないクッキーであっても、残しておきたいと考えるかもしれません。実装の1つの可能性は、チェックボックスを通じてクッキーを永続的に保存できる（または、逆に、直ちに破棄できる）インターフェイスです。</t>
+          <t indent="0" pn="section-4.3.3-5">プライバシーへの配慮から、ユーザーはクッキーの管理に対してかなりの制御権を持つ必要があります。詳細は「プライバシー」のセクションに記載されています。</t>
+        </section>
+        <section anchor="sending-cookies-to-the-origin-server" numbered="true" removeInRFC="false" toc="include" pn="section-4.3.4">
+          <name slugifiedName="name-sending-cookies-to-the-origin-server">オリジンサーバーへのクッキーの送信</name>
+          <t indent="0" pn="section-4.3.4-1">ユーザーエージェントは、オリジンサーバーにリクエストを送信するとき、次のものに基づいてそのリクエストに適用可能なクッキーを持っている場合、オリジンサーバーにCookieリクエストヘッダーを送信します。</t>
+          <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-4.3.4-2">
+            <li pn="section-4.3.4-2.1">request-host</li>
+            <li pn="section-4.3.4-2.2">request-URI</li>
+            <li pn="section-4.3.4-2.3">クッキーの経過時間</li>
+          </ul>
+          <t indent="0" pn="section-4.3.4-3">ヘッダーの構文は次のとおりです。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-4.3.4-4"><![CDATA[
+   cookie          =       "Cookie:" cookie-version
+                           1*((";" | ",") cookie-value)
+   cookie-value    =       NAME "=" VALUE [";" path] [";" domain]
+   cookie-version  =       "$Version" "=" value
+   NAME            =       attr
+   VALUE           =       value
+   path            =       "$Path" "=" value
+   domain          =       "$Domain" "=" value
+]]></artwork>
+          <t indent="0" pn="section-4.3.4-5">cookie-version属性の値は、対応するSet-CookieレスポンスヘッダーのVersion属性がある場合、その値でなければなりません。それ以外の場合、cookie-versionの値は0です。path属性の値は、対応するSet-CookieレスポンスヘッダーのPath属性がある場合、その値でなければなりません。それ以外の場合、この属性はCookieリクエストヘッダーから省略すべきです。domain属性の値は、対応するSet-CookieレスポンスヘッダーのDomain属性がある場合、その値でなければなりません。それ以外の場合、この属性はCookieリクエストヘッダーから省略すべきです。</t>
+          <t indent="0" pn="section-4.3.4-6">Cookieリクエストヘッダーには、Set-CookieレスポンスヘッダーのComment属性に対応するものがないことに注意してください。ユーザーエージェントは、コメントの情報をオリジンサーバーに返しません。</t>
+          <t indent="0" pn="section-4.3.4-7">ユーザーエージェントが持つすべてのクッキーの中から適用可能なcookie-valueを選択する際には、次の規則が適用されます。</t>
+          <dl newline="true" spacing="normal" indent="3" pn="section-4.3.4-8">
+            <dt pn="section-4.3.4-8.1">Domainによる選択</dt>
+            <dd pn="section-4.3.4-8.2">オリジンサーバーの完全修飾ホスト名は、クッキーのDomain属性にドメイン一致しなければなりません。</dd>
+            <dt pn="section-4.3.4-8.3">Pathによる選択</dt>
+            <dd pn="section-4.3.4-8.4">クッキーのPath属性は、request-URIのプレフィックスに一致しなければなりません。</dd>
+            <dt pn="section-4.3.4-8.5">Max-Ageによる選択</dt>
+            <dd pn="section-4.3.4-8.6">期限切れになったクッキーは破棄されているはずであり、したがってオリジンサーバーには転送されません。</dd>
+          </dl>
+          <t indent="0" pn="section-4.3.4-9">複数のクッキーが上記の基準を満たす場合、それらは、より具体的なPath属性を持つものが、より具体的でないものよりも前に来るように、Cookieヘッダー内で並べられます。他の属性（たとえばDomain）に関する順序は規定されていません。</t>
+          <t indent="0" pn="section-4.3.4-10">注：後方互換性のため、Cookieヘッダー内の区切り文字は、すべての箇所でセミコロン（;）です。サーバーは、将来の互換性のために、cookie-valueの間の区切り文字としてコンマ（,）も受け入れるべきです。</t>
+        </section>
+        <section anchor="sending-cookies-in-unverifiable-transactions" numbered="true" removeInRFC="false" toc="include" pn="section-4.3.5">
+          <name slugifiedName="name-sending-cookies-in-unverifiable-transactions">検証不可能なトランザクションでのクッキーの送信</name>
+          <t indent="0" pn="section-4.3.5-1">プライバシーを確保するために、ユーザーはセッションを制御できなければなりません。（後述の「プライバシー」のセクションを参照してください。）ただし、実装を簡素化し、十分な保護手段が存在する場合にさらなる複雑さの層が加わるのを防ぐために、この文書では、検証可能なトランザクションと検証不可能なトランザクションを区別します。トランザクションでrequest-URIが使用される前に、ユーザーがそのrequest-URIを確認する選択肢を持つ場合、そのトランザクションは検証可能です。ユーザーがその選択肢を持たない場合、そのトランザクションは検証不可能です。検証不可能なトランザクションは、通常、ユーザーエージェントが、インラインのエンティティーや埋め込まれたエンティティーを自動的にリクエストするとき、またはオリジンサーバーからのリダイレクト（3xx）レスポンスを解決するときに発生します。通常、起点となるトランザクション、つまりユーザーが開始するトランザクションは検証可能であり、そのトランザクションが、直接的または間接的に、ユーザーエージェントに検証不可能なトランザクションを行わせることがあります。</t>
+          <t indent="0" pn="section-4.3.5-2">検証不可能なトランザクションを行うとき、ユーザーエージェントは、検証不可能なトランザクションのRequest-URI内のホスト名がDにドメイン一致するようなdomain属性Dを持つクッキーが、その起点となるトランザクションで送信または受信された場合に限り、セッションを有効にしなければなりません。</t>
+          <t indent="0" pn="section-4.3.5-3">この制限は、悪意のあるサービス作成者が、検証不可能なトランザクションを使用して、ユーザーエージェントに異なるドメインのサーバーとのセッションを開始または継続させることを防ぎます。そのようなセッションの開始や継続は、ユーザーのプライバシーに関する期待に反する可能性があり、セキュリティー上の問題にもなり得ます。</t>
+          <t indent="0" pn="section-4.3.5-4">ユーザーエージェントは、ユーザーエージェント、またはユーザーエージェントが実行する自律的なプログラムが上記の規則を無視できるようにする、設定可能なオプションを提供してもかまいません。ただし、これらの上書きオプションのデフォルトが「オフ」であることが条件です。</t>
+          <t indent="0" pn="section-4.3.5-5">現在の多くのユーザーエージェントは、多くのリンクを検証可能にする確認の選択肢をすでに提供しています。たとえば、一部のユーザーエージェントは、マウスポインターを特定のリンクの上に置くと、そのリンクで参照されるURLを表示します。したがって、ユーザーは、ブラウザーにそのサイトを訪問させる前に、訪問するかどうかを判断できます。（現在のユーザーエージェントには実装されていませんが、フォームの送信に使用するボタンにも同様の手法を使用できます。つまり、ユーザーエージェントは、ユーザーがそのボタンを選択した場合に実行される動作を表示できます。）ただし、これでもすべてのリンクが検証可能になるわけではありません。たとえば、自動的に読み込まれる画像へのリンクは、通常、「マウスポインター」による検証の対象にはなりません。</t>
+          <t indent="0" pn="section-4.3.5-6">また、多くのユーザーエージェントは、ユーザーが文書のHTMLソースを表示する選択肢や、ソースを外部ファイルに保存して別のアプリケーションで表示できるようにする選択肢を提供しています。そのような選択肢は大まかな確認の仕組みを確かに提供しますが、一部のユーザーは、この目的のために受け入れられるものとは考えないかもしれません。</t>
+        </section>
+      </section>
+      <section anchor="how-an-origin-server-interprets-the-cookie-header" numbered="true" removeInRFC="false" toc="include" pn="section-4.4">
+        <name slugifiedName="name-how-an-origin-server-interprets-the-cookie-header">オリジンサーバーによるCookieヘッダーの解釈方法</name>
+        <t indent="0" pn="section-4.4-1">ユーザーエージェントは、Path属性が新しいリクエストのものと一致する場合、Set-Cookieヘッダー内の情報の多くをオリジンサーバーに返します。オリジンサーバーは、Cookieヘッダーを受け取ったとき、プレフィックスが$であるNAMEを持つクッキーを、隣接するクッキーの属性として特別に扱うべきです。そのようなNAMEの値は、名前に$プレフィックスを持たないクッキーのうち、字句的に（左から右の順で）直近のものに適用されると解釈します。それより前にクッキーがない場合、その値はクッキーメカニズム全体に適用されます。たとえば、次のクッキーを考えます。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-4.4-2"><![CDATA[
+   Cookie: $Version="1"; Customer="WILE_E_COYOTE";
+           $Path="/acme"
+]]></artwork>
+        <t indent="0" pn="section-4.4-3">$Versionは、クッキーメカニズム全体に適用されます（そして、クッキーメカニズムのバージョン番号を示します）。$Pathは属性であり、その値（/acme）は、CustomerクッキーがSet-Cookieレスポンスヘッダーで定義されたときに使用されたPath属性を定義します。</t>
+      </section>
+      <section anchor="caching-proxy-role" numbered="true" removeInRFC="false" toc="include" pn="section-4.5">
+        <name slugifiedName="name-caching-proxy-role">キャッシュプロキシーの役割</name>
+        <t indent="0" pn="section-4.5-1">状態情報をURLと文書の内容の両方から分離する理由の1つは、キャッシュによって可能になる規模の拡大を容易にすることです。クッキーをサポートするために、キャッシュプロキシーは、HTTP仕様にすでにある次の規則に従わなければなりません。</t>
+        <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-4.5-2">
+          <li pn="section-4.5-2.1">可能であれば、キャッシュの有効性の規則に基づいて、キャッシュからリクエストに応えます。</li>
+          <li pn="section-4.5-2.2">プロキシーが別のサーバーに対して行わなければならないリクエストでは、Cookieリクエストヘッダーをそのまま渡します。</li>
+          <li pn="section-4.5-2.3">レスポンスをクライアントに返します。Set-Cookieレスポンスヘッダーがあれば、それも含めます。</li>
+          <li pn="section-4.5-2.4">Expires、Cache-control: no-cache、Cache-control: privateなどの通常のヘッダーの制御に従って、受け取ったレスポンスをキャッシュします。</li>
+          <li pn="section-4.5-2.5">通常のヘッダーであるCache-control: no-cache="set-cookie"の制御に従って、Set-Cookieをキャッシュします。（Set-Cookieヘッダーは、通常はキャッシュされるべきではありません。）</li>
+        </ul>
+        <t indent="0" pn="section-4.5-3">プロキシーは、プロキシーのレスポンス（リクエスト）に、自身のSet-Cookie（Cookie）ヘッダーを導入してはなりません。</t>
+      </section>
+    </section>
+    <section anchor="examples" numbered="true" removeInRFC="false" toc="include" pn="section-5">
+      <name slugifiedName="name-examples">例</name>
+      <section anchor="example-1" numbered="true" removeInRFC="false" toc="include" pn="section-5.1">
+        <name slugifiedName="name-example-1">例1</name>
+        <t indent="0" pn="section-5.1-1">リクエストヘッダーとレスポンスヘッダーの詳細のほとんどは省略しています。ユーザーエージェントには保存済みのクッキーがないものとします。</t>
+        <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-5.1-2">
+          <li pn="section-5.1-2.1" derivedCounter="1.">
+            <t indent="0" pn="section-5.1-2.1.1">ユーザーエージェント -&gt; サーバー</t>
+            <artwork name="" type="" align="left" alt="" pn="section-5.1-2.1.2"><![CDATA[
+         POST /acme/login HTTP/1.1
+         [form data]
+]]></artwork>
+            <t indent="0" pn="section-5.1-2.1.3">ユーザーはフォームを通じて自身の身元を示します。</t>
+          </li>
+          <li pn="section-5.1-2.2" derivedCounter="2.">
+            <t indent="0" pn="section-5.1-2.2.1">サーバー -&gt; ユーザーエージェント</t>
+            <artwork name="" type="" align="left" alt="" pn="section-5.1-2.2.2"><![CDATA[
+         HTTP/1.1 200 OK
+         Set-Cookie: Customer="WILE_E_COYOTE"; Version="1"; Path="/acme"
+]]></artwork>
+            <t indent="0" pn="section-5.1-2.2.3">クッキーはユーザーの身元を反映しています。</t>
+          </li>
+          <li pn="section-5.1-2.3" derivedCounter="3.">
+            <t indent="0" pn="section-5.1-2.3.1">ユーザーエージェント -&gt; サーバー</t>
+            <artwork name="" type="" align="left" alt="" pn="section-5.1-2.3.2"><![CDATA[
+         POST /acme/pickitem HTTP/1.1
+         Cookie: $Version="1"; Customer="WILE_E_COYOTE"; $Path="/acme"
+         [form data]
+]]></artwork>
+            <t indent="0" pn="section-5.1-2.3.3">ユーザーは「買い物かご」に入れる商品を選択します。</t>
+          </li>
+          <li pn="section-5.1-2.4" derivedCounter="4.">
+            <t indent="0" pn="section-5.1-2.4.1">サーバー -&gt; ユーザーエージェント</t>
+            <artwork name="" type="" align="left" alt="" pn="section-5.1-2.4.2"><![CDATA[
+         HTTP/1.1 200 OK
+         Set-Cookie: Part_Number="Rocket_Launcher_0001"; Version="1";
+                 Path="/acme"
+]]></artwork>
+            <t indent="0" pn="section-5.1-2.4.3">買い物かごに商品が1つ入っています。</t>
+          </li>
+          <li pn="section-5.1-2.5" derivedCounter="5.">
+            <t indent="0" pn="section-5.1-2.5.1">ユーザーエージェント -&gt; サーバー</t>
+            <artwork name="" type="" align="left" alt="" pn="section-5.1-2.5.2"><![CDATA[
+         POST /acme/shipping HTTP/1.1
+         Cookie: $Version="1";
+                 Customer="WILE_E_COYOTE"; $Path="/acme";
+                 Part_Number="Rocket_Launcher_0001"; $Path="/acme"
+         [form data]
+]]></artwork>
+            <t indent="0" pn="section-5.1-2.5.3">ユーザーはフォームから配送方法を選択します。</t>
+          </li>
+          <li pn="section-5.1-2.6" derivedCounter="6.">
+            <t indent="0" pn="section-5.1-2.6.1">サーバー -&gt; ユーザーエージェント</t>
+            <artwork name="" type="" align="left" alt="" pn="section-5.1-2.6.2"><![CDATA[
+         HTTP/1.1 200 OK
+         Set-Cookie: Shipping="FedEx"; Version="1"; Path="/acme"
+]]></artwork>
+            <t indent="0" pn="section-5.1-2.6.3">新しいクッキーは配送方法を反映しています。</t>
+          </li>
+          <li pn="section-5.1-2.7" derivedCounter="7.">
+            <t indent="0" pn="section-5.1-2.7.1">ユーザーエージェント -&gt; サーバー</t>
+            <artwork name="" type="" align="left" alt="" pn="section-5.1-2.7.2"><![CDATA[
+         POST /acme/process HTTP/1.1
+         Cookie: $Version="1";
+                 Customer="WILE_E_COYOTE"; $Path="/acme";
+                 Part_Number="Rocket_Launcher_0001"; $Path="/acme";
+                 Shipping="FedEx"; $Path="/acme"
+         [form data]
+]]></artwork>
+            <t indent="0" pn="section-5.1-2.7.3">ユーザーは注文を処理することを選択します。</t>
+          </li>
+          <li pn="section-5.1-2.8" derivedCounter="8.">
+            <t indent="0" pn="section-5.1-2.8.1">サーバー -&gt; ユーザーエージェント</t>
+            <artwork name="" type="" align="left" alt="" pn="section-5.1-2.8.2"><![CDATA[
+         HTTP/1.1 200 OK
+]]></artwork>
+            <t indent="0" pn="section-5.1-2.8.3">トランザクションは完了しました。</t>
+          </li>
+        </ol>
+        <t indent="0" pn="section-5.1-3">ユーザーエージェントはオリジンサーバーに対して一連のリクエストを行い、そのそれぞれの後に新しいクッキーを受け取ります。すべてのクッキーは、同じPath属性と（デフォルトの）ドメインを持ちます。リクエストURLはすべて/acmeをプレフィックスとして持ち、それがPath属性に一致するため、各リクエストには、それまでに受け取ったすべてのクッキーが含まれます。</t>
+      </section>
+      <section anchor="example-2" numbered="true" removeInRFC="false" toc="include" pn="section-5.2">
+        <name slugifiedName="name-example-2">例2</name>
+        <t indent="0" pn="section-5.2-1">この例は、Path属性の効果を示しています。リクエストヘッダーとレスポンスヘッダーの詳細はすべて省略しています。ユーザーエージェントには保存済みのクッキーがないものとします。</t>
+        <t indent="0" pn="section-5.2-2">ユーザーエージェントが、以前のリクエストに対する応答として、次のレスポンスヘッダーを受け取ったとします。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-5.2-3"><![CDATA[
+   Set-Cookie: Part_Number="Rocket_Launcher_0001"; Version="1";
+           Path="/acme"
+]]></artwork>
+        <t indent="0" pn="section-5.2-4">および</t>
+        <artwork name="" type="" align="left" alt="" pn="section-5.2-5"><![CDATA[
+   Set-Cookie: Part_Number="Riding_Rocket_0023"; Version="1";
+           Path="/acme/ammo"
+]]></artwork>
+        <t indent="0" pn="section-5.2-6">/acme/ammo/...という形式のURLに対する、ユーザーエージェントから（同じ）サーバーへの後続のリクエストには、次のリクエストヘッダーが含まれます。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-5.2-7"><![CDATA[
+   Cookie: $Version="1";
+           Part_Number="Riding_Rocket_0023"; $Path="/acme/ammo";
+           Part_Number="Rocket_Launcher_0001"; $Path="/acme"
+]]></artwork>
+        <t indent="0" pn="section-5.2-8">より具体的なPath属性である/acme/ammoを持つクッキーのNAME=VALUEの組が、より具体的でないPath属性である/acmeを持つものよりも前に来ることに注意してください。さらに、同じクッキー名が2回以上出現することにも注意してください。</t>
+        <t indent="0" pn="section-5.2-9">/acme/parts/という形式のURLに対する、ユーザーエージェントから（同じ）サーバーへの後続のリクエストには、次のリクエストヘッダーが含まれます。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-5.2-10"><![CDATA[
+   Cookie: $Version="1"; Part_Number="Rocket_Launcher_0001"; $Path="/acme"
+]]></artwork>
+        <t indent="0" pn="section-5.2-11">ここで、2番目のクッキーのPath属性である/acme/ammoは、リクエストURLである/acme/parts/のプレフィックスではないため、そのクッキーはサーバーに転送されません。</t>
+      </section>
+    </section>
+    <section anchor="implementation-considerations" numbered="true" removeInRFC="false" toc="include" pn="section-6">
+      <name slugifiedName="name-implementation-considerations">実装に関する考慮事項</name>
+      <t indent="0" pn="section-6-1">ここでは、状態管理を実装するオリジンサーバーについて、ありそうな、または望ましい詳細を推測します。</t>
+      <section anchor="set-cookie-content" numbered="true" removeInRFC="false" toc="include" pn="section-6.1">
+        <name slugifiedName="name-set-cookie-content">Set-Cookieの内容</name>
+        <t indent="0" pn="section-6.1-1">オリジンサーバーのコンテンツは、おそらく、互いに重ならないアプリケーション領域に分割すべきであり、その一部は状態情報の使用を必要とします。アプリケーション領域は、リクエストURLによって区別できます。Set-Cookieヘッダーには、各領域に対してPath属性を設定することで、アプリケーション領域に関する情報を組み込むことができます。</t>
+        <t indent="0" pn="section-6.1-2">セッション情報は、もちろん、状態を記述する平文またはエンコードされたテキストにできます。しかし、大きくなりすぎると、扱いにくくなる可能性があります。そのため、実装者は、セッション情報をサーバー側のリソースへのキーにすることを選択するかもしれません。もちろん、データベースを使用すると、この状態管理仕様が避けようとしていた、次のようないくつかの問題が生じます。</t>
+        <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-6.1-3">
+          <li pn="section-6.1-3.1" derivedCounter="1.">実際の状態をサーバー側に保持すること。</li>
+          <li pn="section-6.1-3.2" derivedCounter="2.">ユーザーエージェントがたとえば終了することによってセッションを終わらせた場合に、データベースのエントリーをいつ、どのようにガベージコレクションするか。</li>
+        </ol>
+      </section>
+      <section anchor="stateless-pages" numbered="true" removeInRFC="false" toc="include" pn="section-6.2">
+        <name slugifiedName="name-stateless-pages">ステートレスなページ</name>
+        <t indent="0" pn="section-6.2-1">キャッシュは、WWWのスケーラビリティーに役立ちます。したがって、状態が本質的に埋め込まれている文書の数を減らすことが重要です。たとえば、買い物かご形式のアプリケーションが、各ページにユーザーの現在のかごの内容を常に表示する場合、ユーザーごとにかごの内容が異なるため、それらのページはキャッシュできません。一方、ユーザーが「自分の買い物かごを見る」ことができるリンクだけを各ページに含める場合、そのページはキャッシュできます。</t>
+      </section>
+      <section anchor="implementation-limits" numbered="true" removeInRFC="false" toc="include" pn="section-6.3">
+        <name slugifiedName="name-implementation-limits">実装上の制限</name>
+        <t indent="0" pn="section-6.3-1">実際のユーザーエージェント実装には、保存できるクッキーの数とサイズに制限があります。一般に、ユーザーエージェントのクッキーのサポートには、固定の制限を設けるべきではありません。ユーザーエージェントは、頻繁に使用されるクッキーをできるだけ多く保存するよう努めるべきです。さらに、汎用のユーザーエージェントは、次に示す最小限の能力を、必ずしも同時にではなくても、それぞれ個別に提供すべきです。</t>
+        <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-6.3-2">
+          <li pn="section-6.3-2.1">300個以上のクッキー</li>
+          <li pn="section-6.3-2.2">クッキーごとに4096バイト以上（Set-Cookieヘッダーの構文の記述でcookie非終端記号を構成する文字のサイズで測定）</li>
+          <li pn="section-6.3-2.3">一意のホスト名またはドメイン名ごとに20個以上のクッキー</li>
+        </ul>
+        <t indent="0" pn="section-6.3-3">特定の目的のため、または能力の限られた装置のために作成されたユーザーエージェントは、ユーザーがセッションベースのオリジンサーバーとやり取りできることを保証するために、4096バイトのクッキーを20個以上提供すべきです。</t>
+        <t indent="0" pn="section-6.3-4">Set-Cookieレスポンスヘッダー内の情報は、その全体を保持しなければなりません。何らかの理由でクッキーを保存するための十分な領域がない場合は、切り詰めるのではなく、破棄しなければなりません。</t>
+        <t indent="0" pn="section-6.3-5">アプリケーションは、使用するクッキーをできるだけ少なく、かつ小さくすべきであり、クッキーの喪失に適切に対処すべきです。</t>
+        <section anchor="denial-of-service-attacks" numbered="true" removeInRFC="false" toc="include" pn="section-6.3.1">
+          <name slugifiedName="name-denial-of-service-attacks">サービス拒否攻撃</name>
+          <t indent="0" pn="section-6.3.1-1">ユーザーエージェントは、特定のホスト名またはドメイン名から保存するクッキーの数や、クッキー情報のサイズに上限を設定することを選択してもかまいません。そうしないと、悪意のあるサーバーが、連続するレスポンスで多数のクッキーや大きなクッキーをユーザーエージェントに大量に送りつけようとする可能性があり、ユーザーエージェントが他のサーバーから受け取っていたクッキーが追い出されてしまいます。ただし、上記で規定した最小値は、それでもサポートすべきです。</t>
+        </section>
+      </section>
+    </section>
+    <section anchor="privacy" numbered="true" removeInRFC="false" toc="include" pn="section-7">
+      <name slugifiedName="name-privacy">プライバシー</name>
+      <section anchor="user-agent-control" numbered="true" removeInRFC="false" toc="include" pn="section-7.1">
+        <name slugifiedName="name-user-agent-control">ユーザーエージェントの制御</name>
+        <t indent="0" pn="section-7.1-1">オリジンサーバーは、サーバー内でのユーザーの経路を追跡するためにSet-Cookieヘッダーを作成できます。ユーザーは、自分の身元が明らかでなくても、この振る舞いを押し付けがましい情報の蓄積だとして反対するかもしれません。（ユーザーがその後、身元を識別する情報を含むフォームに記入した場合、身元が明らかになる可能性があります。）そのため、この状態管理仕様は、ユーザーエージェントが、このような侵害の可能性に対する制御をユーザーに与えることを要求しています。ただし、ユーザーにこの制御を与えるインターフェイスについては規定しません。とはいえ、提供される制御メカニズムは、少なくともユーザーが次のことを行えるようにしなければなりません。</t>
+        <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-7.1-2">
+          <li pn="section-7.1-2.1">クッキーの送信と保存を完全に無効にすること。</li>
+          <li pn="section-7.1-2.2">ステートフルセッションが進行中かどうかを判断すること。</li>
+          <li pn="section-7.1-2.3">クッキーのDomain属性に基づいて、クッキーの保存を制御すること。</li>
+        </ul>
+        <t indent="0" pn="section-7.1-3">このような制御は、たとえば、次のようなメカニズムによって提供できます。</t>
+        <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-7.1-4">
+          <li pn="section-7.1-4.1">ユーザーエージェントがオリジンサーバーにクッキーを送信しようとするときにユーザーに通知し、セッションを開始しない選択肢を提供すること。</li>
+          <li pn="section-7.1-4.2">ステートフルセッションが進行中であることを視覚的に表示すること。</li>
+          <li pn="section-7.1-4.3">ユーザーがウィンドウまたはユーザーエージェントのセッションを終了するときに、どのクッキーを保存するか（または何も保存しないか）をユーザーが決められるようにすること。</li>
+          <li pn="section-7.1-4.4">ユーザーがいつでもクッキーの内容を調べられるようにすること。</li>
+        </ul>
+        <t indent="0" pn="section-7.1-5">ユーザーエージェントは、通常、記憶された状態情報を持たずに実行を開始します。Cookieヘッダーを決して送信しないようにユーザーエージェントを設定できるようにすべきです。その場合、ユーザーエージェントは、オリジンサーバーとの間で状態を維持することは決してできません。（その場合、ユーザーエージェントは、Set-Cookieレスポンスヘッダーの扱い方を知らないユーザーエージェントのように振る舞います。）</t>
+        <t indent="0" pn="section-7.1-6">ユーザーエージェントが実行を終了するとき、ユーザーエージェントは、ユーザーがすべての状態情報を破棄できるようにすべきです。あるいは、ユーザーエージェントは、状態情報を保持すべきかどうかをユーザーに尋ねてもかまいません。デフォルトは「いいえ」にすべきです。ユーザーが状態情報を保持することを選択した場合、その情報は、ユーザーエージェントが次回実行されるときに復元されます。</t>
+        <t indent="0" pn="section-7.1-7">注：ユーザーエージェントは、おそらく、クッキーを長期間保存するためにファイルを使用することについて慎重になるべきです。ユーザーがユーザーエージェントの複数のインスタンスを実行すると、クッキーが混ざり合ったり、その他の形で乱れたりする可能性があります。</t>
+      </section>
+      <section anchor="protocol-design" numbered="true" removeInRFC="false" toc="include" pn="section-7.2">
+        <name slugifiedName="name-protocol-design">プロトコルの設計</name>
+        <t indent="0" pn="section-7.2-1">Domain属性の値に対する制限と、検証不可能なトランザクションに関する規則は、クッキーが「間違った」サイトに「漏れる」経路を減らすことを目的としています。その意図は、クッキーを1つのホスト、または密接に関連するホストの集合に制限することです。そのため、request-hostがDomainに設定できる値は制限されています。私たちは、ホストhost1.foo.comとhost2.foo.comがクッキーを共有することは許容できると考えますが、a.comとb.comが共有することは許容できないと考えます。</t>
+        <t indent="0" pn="section-7.2-2">同様に、サーバーは、request-URIに関連するクッキーに対してのみPathを設定できます。</t>
+      </section>
+    </section>
+    <section anchor="security-considerations" numbered="true" removeInRFC="false" toc="include" pn="section-8">
+      <name slugifiedName="name-security-considerations">セキュリティーに関する考慮事項</name>
+      <section anchor="clear-text" numbered="true" removeInRFC="false" toc="include" pn="section-8.1">
+        <name slugifiedName="name-clear-text">平文</name>
+        <t indent="0" pn="section-8.1-1">Set-CookieヘッダーとCookieヘッダー内の情報は保護されていません。その結果として、次の2つのことが生じます。</t>
+        <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-8.1-2">
+          <li pn="section-8.1-2.1" derivedCounter="1.">これらのヘッダーで伝えられるすべての機密情報は、侵入者にさらされます。</li>
+          <li pn="section-8.1-2.2" derivedCounter="2.">悪意のある仲介者は、どちらの方向に送られるヘッダーも途中で改変でき、その結果は予測不可能です。</li>
+        </ol>
+        <t indent="0" pn="section-8.1-3">これらの事実は、個人的な性質や金融上の性質（またはその両方）を持つ情報は、安全なチャネルでのみ送信すべきであることを意味します。機密性がそれほど高くない情報の場合や、ヘッダーの内容がデータベースのキーである場合、オリジンサーバーは、不正なCookieの値が障害を引き起こすのを防ぐために警戒すべきです。</t>
+      </section>
+      <section anchor="cookie-spoofing" numbered="true" removeInRFC="false" toc="include" pn="section-8.2">
+        <name slugifiedName="name-cookie-spoofing">クッキーのなりすまし</name>
+        <t indent="0" pn="section-8.2-1">適切なアプリケーション設計により、関連するドメインからのなりすまし攻撃を避けることができます。次の場合を考えます。</t>
+        <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-8.2-2">
+          <li pn="section-8.2-2.1" derivedCounter="1.">ユーザーエージェントはvictim.cracker.eduにリクエストを行い、クッキーsession_id="1234"を受け取り、デフォルトのドメインvictim.cracker.eduを設定します。</li>
+          <li pn="section-8.2-2.2" derivedCounter="2.">ユーザーエージェントはspoof.cracker.eduにリクエストを行い、Domain=".cracker.edu"が指定されたクッキーsession-id="1111"を受け取ります。</li>
+          <li pn="section-8.2-2.3" derivedCounter="3.">
+            <t indent="0" pn="section-8.2-2.3.1">ユーザーエージェントは再びvictim.cracker.eduにリクエストを行い、次のものを渡します。</t>
+            <artwork name="" type="" align="left" alt="" pn="section-8.2-2.3.2"><![CDATA[
+         Cookie: $Version="1";
+                         session_id="1234";
+                         session_id="1111"; $Domain=".cracker.edu"
+]]></artwork>
+            <t indent="0" pn="section-8.2-2.3.3">victim.cracker.eduのサーバーは、Domain属性が自身のものではないことに気付くことで、2番目のクッキーが自身の発行したものではないことを検出し、それを無視すべきです。</t>
+          </li>
+        </ol>
+      </section>
+      <section anchor="unexpected-cookie-sharing" numbered="true" removeInRFC="false" toc="include" pn="section-8.3">
+        <name slugifiedName="name-unexpected-cookie-sharing">予期しないクッキーの共有</name>
+        <t indent="0" pn="section-8.3-1">ユーザーエージェントは、異なるドメインにあるホスト間でのセッション情報の共有を防ぐために、あらゆる試みを行うべきです。埋め込まれたオブジェクトやインラインのオブジェクトは、まったく異なるホスト間でクッキーを共有するために使用できる場合、特に深刻なプライバシーの問題を引き起こす可能性があります。たとえば、悪意のあるサーバーは、ホストb.com上のCGIのURIに、ホストa.comのクッキー情報を埋め込むことができます。ユーザーエージェントの実装者は、可能な限りこの種の交換を防ぐことが強く推奨されます。</t>
+      </section>
+    </section>
+    <section anchor="other-similar-proposals" numbered="true" removeInRFC="false" toc="include" pn="section-9">
+      <name slugifiedName="name-other-similar-proposals">他の類似の提案</name>
+      <t indent="0" pn="section-9-1">同様の目標を達成するために、他に3つの提案が行われています。この仕様は、KristolのState-Infoの提案とNetscapeのCookieの提案を融合したものです。</t>
+      <t indent="0" pn="section-9-2">Brian Behlendorfは、ユーザーエージェントが開始し、オリジンサーバーが「クリックの軌跡（clicktrail）」を追跡するために使用できるSession-IDヘッダーを提案しました。ただし、これはオリジンサーバーが定義した状態を運ぶものではありません。Phillip Hallam-Bakerは、同様の目的のために、クライアントが定義する別のセッションIDメカニズムを提案しています。</t>
+      <t indent="0" pn="section-9-3">セッションIDとクッキーはどちらもステートフルセッションを維持する方法を提供できますが、その意図された目的は異なり、その結果、それらに対するプライバシーの要件も異なります。ユーザーは、サーバーが自身の中での進行状況を追跡できるようにするため、または共有マシン上の複数のユーザーを区別するために、セッションIDを開始します。クッキーはサーバーが開始するものなので、ここで説明するクッキーメカニズムは、そうでなければユーザーが気付かないうちに行われるはずのことに対する制御をユーザーに与えます。さらに、クッキーはサーバーが選択した豊富な情報を伝えるのに対し、セッションIDはユーザーが選択した単純な情報で構成されます。</t>
+    </section>
+    <section anchor="historical" numbered="true" removeInRFC="false" toc="include" pn="section-10">
+      <name slugifiedName="name-historical">歴史的事項</name>
+      <section anchor="compatibility-with-netscapes-implementation" numbered="true" removeInRFC="false" toc="include" pn="section-10.1">
+        <name slugifiedName="name-compatibility-with-netscapes-implementation">Netscapeの実装との互換性</name>
+        <t indent="0" pn="section-10.1-1">HTTP/1.0のクライアントとサーバーは、Netscapeの元のクッキーの提案を反映したSet-CookieヘッダーとCookieヘッダーを使用することがあります。以下の注記では、「古い」クッキーと「新しい」クッキーの間の相互運用について扱います。</t>
+        <section anchor="extended-cookie-header" numbered="true" removeInRFC="false" toc="include" pn="section-10.1.1">
+          <name slugifiedName="name-extended-cookie-header">拡張されたCookieヘッダー</name>
+          <t indent="0" pn="section-10.1.1-1">この提案では、互換性のある方法で、Cookieリクエストヘッダーに属性と値の組を追加します。「新しい」クッキーを受け取った「古い」クライアントは、理解できない属性を無視し、理解できるものをオリジンサーバーに返します。「新しい」クライアントは、常に新しい形式でクッキーを送信します。</t>
+          <t indent="0" pn="section-10.1.1-2">「新しい」クッキーを受け取った「古い」サーバーは、それを$で始まる名前を持つ多数のクッキーと見なし、それらを無視します。（「古い」サーバーは、これらのクッキーがコンマではなくセミコロンで区切られていることを期待します。）「新しい」サーバーは、「古い」クライアントを通過したクッキーを、$Version属性がないことによって検出できます。</t>
+        </section>
+        <section anchor="expires-and-max-age" numbered="true" removeInRFC="false" toc="include" pn="section-10.1.2">
+          <name slugifiedName="name-expires-and-max-age">ExpiresとMax-Age</name>
+          <t indent="0" pn="section-10.1.2-1">Netscapeの元の提案では、Max-Ageの代わりに、固定長の変種の形式で日付の値を取るExpiresヘッダーが定義されていました。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-10.1.2-2"><![CDATA[
+   Wdy, DD-Mon-YY HH:MM:SS GMT
+]]></artwork>
+          <t indent="0" pn="section-10.1.2-3">Expiresの日付形式には空白が埋め込まれていること、および「古い」クッキーには値を囲む引用符がなかったことに注意してください。この仕様に従って実装するクライアントは、「古い」クッキーとExpiresを認識しておくべきです。</t>
+        </section>
+        <section anchor="punctuation" numbered="true" removeInRFC="false" toc="include" pn="section-10.1.3">
+          <name slugifiedName="name-punctuation">句読点</name>
+          <t indent="0" pn="section-10.1.3-1">Netscapeの元の提案では、属性と値の組の値は、"で囲まれた文字列を受け付けませんでした。オリジンサーバーは、受信するユーザーエージェントが引用符を理解すること（つまり「新しい」クッキーであること）を知っている場合を除き、引用符を必要とする値を送信することについて慎重になるべきです。（「新しい」）ユーザーエージェントは、クッキーのバージョンがすべてこの仕様以降に準拠している場合にのみ、Cookieヘッダー内の値を引用符で囲むべきです。</t>
+          <t indent="0" pn="section-10.1.3-2">Netscapeの元の提案では、属性と値の組を区切る=の前後に空白を入れることは許可されていませんでした。したがって、そのような空白は、新しい実装では注意して使用すべきです。</t>
+        </section>
+      </section>
+      <section anchor="caching-and-http-1-0" numbered="true" removeInRFC="false" toc="include" pn="section-10.2">
+        <name slugifiedName="name-caching-and-http-1-0">キャッシュとHTTP/1.0</name>
+        <t indent="0" pn="section-10.2-1">HTTP/1.1より前には、ヘッダーのキャッシュを抑止するメカニズムがなかったため、HTTP/1.0に準拠するものなど、一部のキャッシュは、必然的にSet-Cookieヘッダーをキャッシュします。このキャッシュは、セキュリティー上の問題につながる可能性があります。オリジンサーバーがSet-Cookieヘッダーとともに送信する文書は、通常、キャッシュ不可能であるか、「あらかじめ期限切れ」になっています。キャッシュが、文書をキャッシュしないという指示に（Expires: &lt;過去の日付&gt;、Pragma: no-cache（HTTP/1.0）、またはCache-control: no-cache（HTTP/1.1）に従って）従う限り、キャッシュ不可能な文書は問題になりません。しかし、あらかじめ期限切れになっている文書は、キャッシュに保存される可能性があります。そのような文書は、新しいリクエストのたびに検証（条件付きGET）を必要としますが、一部のキャッシュ運用者は、自身のキャッシュの規則を緩め、期限切れの文書を最初に検証せずに提供することがあります。これらの要因が組み合わさると、あるユーザーに向けられたクッキーが、後で別のユーザーに送信される可能性があります。Set-Cookieヘッダーはキャッシュに保存され、文書が古い（期限切れである）にもかかわらず、キャッシュは、後のリクエストに対する応答として、キャッシュされたヘッダーを含めてその文書を返します。</t>
+      </section>
+    </section>
+    <section anchor="acknowledgements" numbered="true" removeInRFC="false" toc="include" pn="section-11">
+      <name slugifiedName="name-acknowledgements">謝辞</name>
+      <t indent="0" pn="section-11-1">この文書は、実際には、著者に加えて次の人々の共同の努力を表しています。Roy Fielding、Marc Hedlund、Ted Hardie、Koen Holtman、Shel Kaphan、Rohit Khare。</t>
+    </section>
+    <section anchor="authors-addresses" numbered="true" removeInRFC="false" toc="include" pn="section-12">
+      <name slugifiedName="name-authors-addresses">著者の連絡先</name>
+      <author fullname="David M. Kristol" initials="D." surname="Kristol">
+        <organization showOnFrontPage="true">Bell Laboratories, Lucent Technologies</organization>
+        <address>
+          <postal>
+            <street>600 Mountain Ave.  Room 2A-227</street>
+            <city>Murray Hill</city>
+            <region>NJ</region>
+            <code>07974</code>
+          </postal>
+          <phone>(908) 582-2250</phone>
+          <facsimile>(908) 582-5809</facsimile>
+          <email>dmk@bell-labs.com</email>
+        </address>
+      </author>
+      <author fullname="Lou Montulli" initials="L." surname="Montulli">
+        <organization showOnFrontPage="true">Netscape Communications Corp.</organization>
+        <address>
+          <postal>
+            <street>501 E. Middlefield Rd.</street>
+            <city>Mountain View</city>
+            <region>CA</region>
+            <code>94043</code>
+          </postal>
+          <phone>(415) 528-2600</phone>
+          <email>montulli@netscape.com</email>
+        </address>
+      </author>
+    </section>
+  </middle>
+  <back/>
+</rfc>

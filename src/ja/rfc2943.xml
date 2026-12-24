@@ -1,0 +1,475 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" number="2943" symRefs="true" tocDepth="3" tocInclude="false" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc2943" rel="alternate"/>
+  <front>
+    <title>DSAを使用したTELNET認証</title>
+    <seriesInfo name="RFC" value="2943" stream="IETF"/>
+    <author fullname="R. Housley" initials="R." surname="Housley">
+      <organization showOnFrontPage="true">SPYRUS</organization>
+      <address/>
+    </author>
+    <author fullname="T. Horting" initials="T." surname="Horting">
+      <organization showOnFrontPage="true">SPYRUS</organization>
+      <address/>
+    </author>
+    <author fullname="P. Yee" initials="P." surname="Yee">
+      <organization showOnFrontPage="true">SPYRUS</organization>
+      <address/>
+    </author>
+    <date year="2000" month="September"/>
+    <abstract pn="section-abstract">
+      <t indent="0" pn="section-abstract-1">この文書は、デジタル署名アルゴリズム（Digital Signature Algorithm、DSA）<xref target="ref-fips186" format="default" sectionFormat="of" derivedContent="FIPS186"/>を使用するtelnet認証メカニズムを定義します。これは、Telnet認証オプション<xref target="ref-rfc2941" format="default" sectionFormat="of" derivedContent="RFC2941"/>に依存します。</t>
+    </abstract>
+    <boilerplate>
+      <section anchor="status-of-memo" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.1">
+        <name slugifiedName="name-status-of-this-memo">このメモのステータス</name>
+        <t indent="0" pn="section-boilerplate.1-1">この文書は、インターネットコミュニティーのためのインターネット標準化過程（Internet Standards Track）のプロトコルを規定し、改善のための議論と提案を求めるものです。このプロトコルの標準化の状態とステータスについては、「Internet Official Protocol Standards」（STD 1）の最新版を参照してください。このメモの配布は無制限です。</t>
+      </section>
+      <section anchor="copyright-notice-bp" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.2">
+        <name slugifiedName="name-copyright-notice-bp">著作権表示</name>
+        <t indent="0" pn="section-boilerplate.2-1">Copyright (C) The Internet Society (2000).  All Rights Reserved.</t>
+      </section>
+    </boilerplate>
+  </front>
+  <middle>
+    <section anchor="command-names-and-codes" numbered="true" removeInRFC="false" toc="include" pn="section-1">
+      <name slugifiedName="name-command-names-and-codes">コマンド名とコード</name>
+      <artwork name="" type="" align="left" alt="" pn="section-1-1"><![CDATA[
+    AUTHENTICATION           37
+
+      Authentication Commands:
+
+        IS                       0
+        SEND                     1
+        REPLY                    2
+        NAME                     3
+
+      Authentication Types:
+
+        DSS                     14
+
+      Modifiers:
+
+        AUTH_WHO_MASK            1
+        AUTH_CLIENT_TO_SERVER    0
+        AUTH_SERVER_TO CLIENT    1
+
+        AUTH_HOW_MASK            2
+        AUTH_HOW_ONE_WAY         0
+        AUTH_HOW_MUTUAL          2
+
+        ENCRYPT_MASK            20
+        ENCRYPT_OFF              0
+        ENCRYPT_USING_TELOPT     4
+        ENCRYPT_AFTER_EXCHANGE  16
+        ENCRYPT_RESERVED        20
+
+        INI_CRED_FWD_MASK        8
+        INI_CRED_FWD_OFF         0
+        INI_CRED_FWD_ON          8
+
+      Sub-option Commands:
+
+        DSS_INITIALIZE           1
+        DSS_TOKENBA              2
+        DSS_CERTA_TOKENAB        3
+        DSS_CERTB_TOKENBA2       4
+]]></artwork>
+    </section>
+    <section anchor="telnet-security-extensions" numbered="true" removeInRFC="false" toc="include" pn="section-2">
+      <name slugifiedName="name-telnet-security-extensions">TELNETのセキュリティー拡張</name>
+      <t indent="0" pn="section-2-1">TELNETには、プロトコルとしてセキュリティーの概念がありません。ネゴシエートされたオプションがなければ、2つのTELNETプロセスが表すNVTの間で文字をやり取りするだけです。リモート端末アクセスのためのプロトコル（TCPポート23）としての最も一般的な使い方では、TELNETは、平文のユーザー名とパスワードによるユーザーレベルの認証を要求するサーバーに接続します。サーバーは、ユーザーに対して自身を認証しません。</t>
+      <t indent="0" pn="section-2-2">TELNET認証オプションは、ユーザー認証とサーバー認証を提供します。ユーザー認証は、通常のホストのパスワードメカニズムを置き換えるか、補強します。サーバー認証は、通常、ユーザー認証とともに行われます。</t>
+      <t indent="0" pn="section-2-3">これらのセキュリティーサービスをサポートするために、2つのTELNETエンティティーは、まずTELNET認証オプションをサポートする意思をネゴシエートしなければなりません。このオプションをサポートすることに合意すると、両当事者は、使用する認証プロトコルと、場合によっては認可の確認に使用するリモートユーザー名についてのサブオプションのネゴシエーションを行えるようになります。</t>
+      <t indent="0" pn="section-2-4">認証とパラメーターのネゴシエーションは、回数に制限のない一連の交換の中で行われます。サーバーは、自身がサポートする認証タイプ（メカニズム）を優先度順に並べたリストを提案します。サーバーは、サポートするメカニズムを列挙することに加えて、認証が一方向か相互か、また認証をどの方向で行うかを指定する修飾子によって、各メカニズムを修飾します。クライアントは、リストから1つのメカニズムを選択し、その選択と、選択した認証タイプに必要な認証データの最初の組を示してサーバーに応答します。その後、サーバーとクライアントは、要求された認証に到達するために必要な回数だけ反復を進めます。</t>
+    </section>
+    <section anchor="use-of-digital-signature-algorithm-dsa" numbered="true" removeInRFC="false" toc="include" pn="section-3">
+      <name slugifiedName="name-use-of-digital-signature-algorithm-dsa">デジタル署名アルゴリズム（DSA）の使用</name>
+      <t indent="0" pn="section-3-1">DSAは、デジタル署名標準（Digital Signature Standard、DSS）としても知られており、これらの名前は同じ意味で使用されます。この文書は、TELNET認証オプションと組み合わせて使用する場合に、DSAを使用して特定のセキュリティーサービスを実現する方法を規定します。SHA-1 <xref target="ref-fips180-1" format="default" sectionFormat="of" derivedContent="FIPS180-1"/>をDSA <xref target="ref-fips186" format="default" sectionFormat="of" derivedContent="FIPS186"/>とともに使用します。</t>
+      <t indent="0" pn="section-3-2">DSAは、片方向認証と相互認証のいずれも提供できます。TELNETは文字単位で動作する性質のため、完全性のみのサービスの適用にはあまり適していません。したがって、DSAプロファイルを使用すると認証は提供されますが、セッションの完全性は提供されません。この仕様は、メッセージとトークンのASN.1エンコーディングに関する付録Aを含め、NIST FIPS PUB 196 <xref target="ref-fips196" format="default" sectionFormat="of" derivedContent="FIPS196"/>「Standard for Public Key Cryptographic Entity Authentication Mechanisms」で定義されているトークンと交換に従います。デジタル署名の対象となるすべてのデータは、識別符号化規則（Distinguished Encoding Rules、DER）を使用してエンコードしなければなりません。ただし、その他のデータは、基本符号化規則（Basic Encoding Rules、BER）またはDER <xref target="ref-x.208" format="default" sectionFormat="of" derivedContent="X.208"/>のいずれを使用してもかまいません。</t>
+      <section anchor="unilateral-authentication-with-dsa" numbered="true" removeInRFC="false" toc="include" pn="section-3.1">
+        <name slugifiedName="name-unilateral-authentication-with-dsa">DSAによる片方向認証</name>
+        <t indent="0" pn="section-3.1-1">片方向認証は、クライアントからサーバーに対して行わなければなりません。以下に、TELNET認証オプションのフレームワークの下で、FIPS PUB 196で規定されているDSA認証を行うために必要なプロトコルの手順を示します。障害が発生した場合、戻りコードは、TELNET認証オプションで規定されているものに従います。それらは使用するメカニズムによらず不変であるため、ここでは列挙しません。FIPS PUB 196は、認証を提供するために転送される一連の交換を使用します。各交換ではさまざまなフィールドとトークンを使用し、その一部は任意です。さらに、各トークンには、任意のサブフィールドがいくつかあります。ここでは、フィールドとサブフィールドの適合するサブセットを選択しています。トークンは、FIPS PUB 196の付録Aで定義されているとおりにASN.1でエンコードされ、各トークンには、それが流れる方向を示す名前が付けられています（たとえば、TokenBAは当事者Bから当事者Aに流れます）。デジタル署名の対象となるすべてのデータは、識別符号化規則（DER）を使用してエンコードしなければなりません。デジタル署名の対象とならないデータは、基本符号化規則（BER）またはDER <xref target="ref-x.208" format="default" sectionFormat="of" derivedContent="X.208"/>のいずれを使用してもかまいません。図1に、片方向認証の交換を示します。</t>
+        <t indent="0" pn="section-3.1-2">認証中に、クライアントは、認証のnameサブオプションを使用して、ユーザー名をサーバーに提供してもかまいません。nameサブオプションを使用しない場合、サーバーは一般に、名前とパスワードを平文で入力するよう求めます。nameサブオプションは、サーバーがサポートする認証タイプのリストを送った後、かつクライアントが認証の交換を終える前に送らなければなりません。これにより、サーバーがユーザー名とパスワードの入力を求めないことが保証されます。図1では、サーバーがサポートする認証タイプのリストを提示した直後に、nameサブオプションを送っています。</t>
+        <t indent="0" pn="section-3.1-3">一方向のDSS認証の場合、2オクテットの認証タイプの組は、DSS AUTH_CLIENT_TO_SERVER | AUTH_HOW_ONE_WAY | ENCRYPT_OFF | INI_CRED_FWD_OFFです。これは、サーバーに対してクライアントを認証するためにDSS認証メカニズムを使用し、暗号化は行わないことを示します。</t>
+        <t indent="0" pn="section-3.1-4">CertAはクライアントの証明書です。どちらの証明書も、DSS公開鍵を含むX.509証明書<xref target="ref-rfc2459" format="default" sectionFormat="of" derivedContent="RFC2459"/>です。クライアントは、サーバーの証明書に含まれるDSA公開鍵を使用する前に、その証明書を検証しなければなりません。</t>
+        <t indent="0" pn="section-3.1-5">回数に制限のない認証の交換では、交換の各部分が一意の識別子を運ぶようにすると、実装が大幅に簡素化されます。このため、2オクテットの認証タイプの組の直後に、1オクテットのサブオプション識別子を置きます。</t>
+        <t indent="0" pn="section-3.1-6">以下の図1で詳述する交換は、FIPS PUB 196とTELNET認証オプションの知識を前提としています。クライアントは当事者A、サーバーは当事者Bです。交換が終わると、クライアントはサーバーに対して認証されています。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-3.1-7"><![CDATA[
+------------------------------------------------------------------
+ Client (Party A)                   Server (Party B)
+
+                                 <-- IAC DO AUTHENTICATION
+
+ IAC WILL AUTHENTICATION     -->
+
+                                 <-- IAC SB AUTHENTICATION SEND
+                                     <list of authentication options>
+                                     IAC SE
+
+ IAC SB AUTHENTICATION
+ NAME <user name>            -->
+
+ IAC SB AUTHENTICATION IS
+ DSS
+ AUTH_CLIENT_TO_SERVER |
+     AUTH_HOW_ONE_WAY |
+     ENCRYPT_OFF |
+     INI_CRED_FWD_OFF
+ DSS_INITIALIZE
+ IAC SE                     -->
+
+                                 <-- IAC SB AUTHENTICATION REPLY
+                                     DSS
+                                     AUTH_CLIENT_TO_SERVER |
+                                         AUTH_HOW_ONE_WAY |
+                                         ENCRYPT_OFF |
+                                         INI_CRED_FWD_OFF
+                                     DSS_TOKENBA
+                                     Sequence( TokenID, TokenBA )
+                                     IAC SE
+
+ IAC SB AUTHENTICATION IS
+ DSS
+ AUTH_CLIENT_TO_SERVER |
+     AUTH_HOW_ONE_WAY |
+     ENCRYPT_OFF |
+     INI_CRED_FWD_OFF
+ DSS_CERTA_TOKENAB
+ Sequence( TokenID, CertA, TokenAB )
+ IAC SE                     -->
+------------------------------------------------------------------
+                              Figure 1
+]]></artwork>
+      </section>
+      <section anchor="mutual-authentication-with-dsa" numbered="true" removeInRFC="false" toc="include" pn="section-3.2">
+        <name slugifiedName="name-mutual-authentication-with-dsa">DSAによる相互認証</name>
+        <t indent="0" pn="section-3.2-1">相互認証は、もう少し複雑です。図2に交換を示します。</t>
+        <t indent="0" pn="section-3.2-2">相互のDSS認証の場合、2オクテットの認証タイプの組は、DSS AUTH_CLIENT_TO_SERVER | AUTH_HOW_MUTUAL | ENCRYPT_OFF | INI_CRED_FWD_OFFです。これは、クライアントとサーバーを相互に認証するためにDSS認証メカニズムを使用し、暗号化は行わないことを示します。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-3.2-3"><![CDATA[
+---------------------------------------------------------------------
+ Client (Party A)                   Server (Party B)
+
+IAC WILL AUTHENTICATION        -->
+
+                                    <-- IAC DO AUTHENTICATION
+
+                                    <-- IAC SB AUTHENTICATION SEND
+                                        <list of authentication options>
+                                        IAC SE
+
+ IAC SB AUTHENTICATION
+ NAME <user name>              -->
+
+ IAC SB AUTHENTICATION IS
+ DSS
+ AUTH_CLIENT_TO_SERVER |
+     AUTH_HOW_MUTUAL |
+     ENCRYPT_OFF |
+     INI_CRED_FWD_OFF
+ DSS_INITIALIZE
+ IAC SE                        -->
+
+                                    <-- IAC SB AUTHENTICATION REPLY
+                                        DSS
+                                        AUTH_CLIENT_TO_SERVER |
+                                            AUTH_HOW_MUTUAL |
+                                            ENCRYPT_OFF |
+                                            INI_CRED_FWD_OFF
+                                        DSS_TOKENBA
+                                        Sequence( TokenID, TokenBA )
+                                        IAC SE
+
+ Client (Party A)                   Server (Party B)
+
+ IAC SB AUTHENTICATION IS
+ DSS
+ AUTH_CLIENT_TO_SERVER |
+     AUTH_HOW_MUTUAL |
+     ENCRYPT_OFF |
+     INI_CRED_FWD_OFF
+ DSS_CERTA_TOKENAB
+ Sequence( TokenID, CertA, TokenAB )
+ IAC SE                        -->
+
+                                    <-- IAC SB AUTHENTICATION REPLY
+                                        DSS
+                                        AUTH_CLIENT_TO_SERVER |
+                                            AUTH_HOW_MUTUAL |
+                                            ENCRYPT_OFF |
+                                            INI_CRED_FWD_OFF
+                                        DSS_CERTB_TOKENBA2
+                                        Sequence( TokenID, CertB,
+                                                  TokenBA2 )
+                                        IAC SE
+---------------------------------------------------------------------
+                              Figure 2
+]]></artwork>
+      </section>
+    </section>
+    <section anchor="asn-1-syntax" numbered="true" removeInRFC="false" toc="include" pn="section-4">
+      <name slugifiedName="name-asn-1-syntax">ASN.1構文</name>
+      <t indent="0" pn="section-4-1">前述のとおり、FIPS PUB 196で定義されているフィールドとサブフィールドの適合するサブセットを選択しています。このセクションでは、その適合するサブセットのASN.1構文を示します。</t>
+      <t indent="0" pn="section-4-2">図1と図2には、このセクションで定義する構造の表現が含まれています。実装者は、次の表を参照して、図中の参照に対応するASN.1定義を判断すべきです。</t>
+      <table align="center" pn="section-4-3">
+        <tbody>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">図1</td>
+            <td align="left" colspan="1" rowspan="1">Sequence( TokenID, TokenBA )</td>
+            <td align="left" colspan="1" rowspan="1">MessageBA</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1"></td>
+            <td align="left" colspan="1" rowspan="1">Sequence( TokenID, CertA, TokenAB )</td>
+            <td align="left" colspan="1" rowspan="1">MessageAB</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">図2</td>
+            <td align="left" colspan="1" rowspan="1">Sequence( TokenID, TokenBA )</td>
+            <td align="left" colspan="1" rowspan="1">MessageBA</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1"></td>
+            <td align="left" colspan="1" rowspan="1">Sequence( TokenID, CertA, TokenAB )</td>
+            <td align="left" colspan="1" rowspan="1">MessageAB</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1"></td>
+            <td align="left" colspan="1" rowspan="1">Sequence( TokenID, CertB, TokenBA2 )</td>
+            <td align="left" colspan="1" rowspan="1">MessageBA2</td>
+          </tr>
+        </tbody>
+      </table>
+      <t indent="0" pn="section-4-4">次のASN.1定義は、FIPS 196の適合するサブセットを規定します。簡単にするため、任意のフィールドとサブフィールドは含めていません。CertificationPathのASN.1定義はCCITT勧告X.509 <xref target="ref-x.509" format="default" sectionFormat="of" derivedContent="X.509"/>からインポートし、NameのASN.1定義はCCITT勧告X.501 <xref target="ref-x.501" format="default" sectionFormat="of" derivedContent="X.501"/>からインポートします。これらのASN.1定義は、ここでは繰り返しません。すべてのDSA署名値は、RFC 2459のセクション7.2.2で規定されているものと同じ規則を使用して、2つの整数のシーケンスとしてエンコードします。</t>
+      <sourcecode type="asn.1" markers="false" pn="section-4-5"><![CDATA[
+      MessageBA  ::=  SEQUENCE  {
+        tokenId       [0] TokenId,
+        tokenBA           TokenBA  }
+
+      TokenBA  ::=  SEQUENCE  {
+        ranB              RandomNumber,
+        timestampB        TimeStamp  }
+
+      MessageAB  ::=  SEQUENCE  {
+        tokenId       [0] TokenId,
+        certA         [1] CertData,
+        tokenAB           TokenAB  }
+
+      TokenAB  ::=  SEQUENCE  {
+        ranA              RandomNumber,
+        ranB              RandomNumber,
+        entityB           EntityName,
+        timestampB        TimeStamp,
+        absigValue        OCTET STRING  }
+
+      MessageBA2  ::=  SEQUENCE  {
+        tokenId       [0] TokenId,
+        certB         [1] CertData,
+        tokenBA2          TokenBA2  }
+
+      TokenBA2  ::=  SEQUENCE  {
+        ranB          [0] RandomNumber,
+        ranA          [1] RandomNumber,
+        entityA           EntityName,
+        timestampB2       TimeStamp,
+        ba2sigValue       OCTET STRING  }
+
+      CertData  ::=  SEQUENCE  {
+        certPath      [0] CertificationPath  }  -- X.509を参照
+
+      EntityName  ::=  SEQUENCE OF CHOICE  {    -- 1つだけ許可！
+        directoryName [4] Name  }               -- X.501を参照
+
+      RandomNumber  ::=  INTEGER                -- 20オクテット
+      TokenId  ::=  SEQUENCE  {
+        tokenType         INTEGER,              -- 以下の表を参照
+        protoVerNo        INTEGER  }            -- 常に0x0001
+
+      TimeStamp  ::=  GeneralizedTime
+]]></sourcecode>
+      <t indent="0" pn="section-4-6">TokenId.TokenTypeは、メッセージタイプと認証タイプ（片方向または相互のいずれか）を区別するために使用します。次の表に、この仕様を実装するために必要な値を示します。</t>
+      <table align="center" pn="section-4-7">
+        <thead>
+          <tr>
+            <th align="left" colspan="1" rowspan="1">メッセージタイプ</th>
+            <th align="left" colspan="1" rowspan="1">認証タイプ</th>
+            <th align="left" colspan="1" rowspan="1">TokenId.TokenType</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">MessageBA</td>
+            <td align="left" colspan="1" rowspan="1">片方向</td>
+            <td align="left" colspan="1" rowspan="1">0x0001</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1"></td>
+            <td align="left" colspan="1" rowspan="1">相互</td>
+            <td align="left" colspan="1" rowspan="1">0x0011</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">MessageAB</td>
+            <td align="left" colspan="1" rowspan="1">片方向</td>
+            <td align="left" colspan="1" rowspan="1">0x0002</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1"></td>
+            <td align="left" colspan="1" rowspan="1">相互</td>
+            <td align="left" colspan="1" rowspan="1">0x0012</td>
+          </tr>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">MessageBA</td>
+            <td align="left" colspan="1" rowspan="1">相互</td>
+            <td align="left" colspan="1" rowspan="1">0x0013</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+    <section anchor="security-considerations" numbered="true" removeInRFC="false" toc="include" pn="section-5">
+      <name slugifiedName="name-security-considerations">セキュリティーに関する考慮事項</name>
+      <t indent="0" pn="section-5-1">このメモ全体がセキュリティーメカニズムに関するものです。DSAがここで論じた認証を提供するためには、実装は秘密鍵を開示から保護しなければなりません。</t>
+      <t indent="0" pn="section-5-2">実装は、DSS秘密鍵、DSS署名で使用する'k'値、およびノンスをランダムに生成しなければなりません。暗号値の生成に不適切な疑似乱数生成器（PRNG）を使用すると、セキュリティーがほとんど、またはまったく得られない結果になることがあります。攻撃者にとっては、総当たりの探索を行うよりも、値を生成したPRNG環境を再現し、その結果得られる少数の可能性の集合を探索するほうが、はるかに容易な場合があります。高品質の乱数を生成することは困難です。RFC 1750 <xref target="ref-rfc1750" format="default" sectionFormat="of" derivedContent="RFC1750"/>は、この分野における重要なガイダンスを提供しており、FIPS PUB 186 <xref target="ref-fips186" format="default" sectionFormat="of" derivedContent="FIPS186"/>の付録3は、高品質なPRNG手法の1つを提供しています。</t>
+    </section>
+    <section anchor="acknowledgements" numbered="true" removeInRFC="false" toc="include" pn="section-6">
+      <name slugifiedName="name-acknowledgements">謝辞</name>
+      <t indent="0" pn="section-6-1">この仕様の実装中に支援してくださったWilliam Naceに感謝します。</t>
+    </section>
+    <section anchor="iana-considerations" numbered="true" removeInRFC="false" toc="include" pn="section-7">
+      <name slugifiedName="name-iana-considerations">IANAに関する考慮事項</name>
+      <t indent="0" pn="section-7-1">認証タイプDSSと、それに関連するサブオプションの値は、IANAに登録されています。この文書で説明されているプロトコルを拡張するために使用するサブオプションの値は、使用する前にIANAに登録しなければなりません。IANAは、用途についての文書が提出されない限り、新しいサブオプションの値を発行しないよう指示されています。</t>
+    </section>
+  </middle>
+  <back>
+    <references anchor="references" pn="section-8">
+      <name slugifiedName="name-references">参考文献</name>
+      <reference anchor="ref-fips180-1" target="http://csrc.nist.gov/fips/fips180-1.pdf" quoteTitle="true" derivedAnchor="FIPS180-1">
+        <front>
+          <title>Secure Hash Standard</title>
+          <author/>
+          <date year="1995" month="April" day="17"/>
+        </front>
+        <refcontent>FIPS Pub 180-1</refcontent>
+      </reference>
+      <reference anchor="ref-fips186" target="http://csrc.nist.gov/fips/fips186.pdf" quoteTitle="true" derivedAnchor="FIPS186">
+        <front>
+          <title>Digital Signature Standard (DSS)</title>
+          <author/>
+          <date year="1994" month="May" day="19"/>
+        </front>
+        <refcontent>FIPS Pub 186</refcontent>
+      </reference>
+      <reference anchor="ref-fips196" target="http://csrc.nist.gov/fips/fips196.pdf" quoteTitle="true" derivedAnchor="FIPS196">
+        <front>
+          <title>Standard for Entity Authentication Using Public Key Cryptography</title>
+          <author/>
+          <date year="1997" month="February" day="18"/>
+        </front>
+        <refcontent>FIPS Pub 196</refcontent>
+      </reference>
+      <reference anchor="ref-rfc1750" quoteTitle="true" derivedAnchor="RFC1750">
+        <front>
+          <title>Randomness Recommendations for Security</title>
+          <author fullname="D. Eastlake 3rd" initials="D." surname="Eastlake 3rd"/>
+          <author fullname="S. Crocker" initials="S." surname="Crocker"/>
+          <author fullname="J. Schiller" initials="J." surname="Schiller"/>
+          <date year="1994" month="December"/>
+        </front>
+        <seriesInfo name="RFC" value="1750"/>
+      </reference>
+      <reference anchor="ref-rfc2459" quoteTitle="true" derivedAnchor="RFC2459">
+        <front>
+          <title>Internet X.509 Public Key Infrastructure: X.509 Certificate and CRL Profile</title>
+          <author fullname="R. Housley" initials="R." surname="Housley"/>
+          <author fullname="W. Ford" initials="W." surname="Ford"/>
+          <author fullname="W. Polk" initials="W." surname="Polk"/>
+          <author fullname="D. Solo" initials="D." surname="Solo"/>
+          <date year="1999" month="January"/>
+        </front>
+        <seriesInfo name="RFC" value="2459"/>
+      </reference>
+      <reference anchor="ref-rfc2941" quoteTitle="true" derivedAnchor="RFC2941">
+        <front>
+          <title>Telnet Authentication Option</title>
+          <author fullname="T. T'so" initials="T." surname="T'so"/>
+          <author fullname="J. Altman" initials="J." surname="Altman"/>
+          <date year="2000" month="September"/>
+        </front>
+        <seriesInfo name="RFC" value="2941"/>
+      </reference>
+      <reference anchor="ref-x.208" quoteTitle="true" derivedAnchor="X.208">
+        <front>
+          <title>Recommendation X.208: Specification of Abstract Syntax Notation One (ASN.1)</title>
+          <author initials="" surname="CCITT"/>
+          <date year="1988"/>
+        </front>
+      </reference>
+      <reference anchor="ref-x.501" quoteTitle="true" derivedAnchor="X.501">
+        <front>
+          <title>Recommendation X.501: The Directory - Models</title>
+          <author initials="" surname="CCITT"/>
+          <date year="1988"/>
+        </front>
+      </reference>
+      <reference anchor="ref-x.509" quoteTitle="true" derivedAnchor="X.509">
+        <front>
+          <title>Recommendation X.509: The Directory - Authentication Framework</title>
+          <author initials="" surname="CCITT"/>
+          <date year="1988"/>
+        </front>
+      </reference>
+    </references>
+    <section anchor="authors-addresses" numbered="true" removeInRFC="false" toc="include" pn="section-9">
+      <name slugifiedName="name-authors-addresses">著者の連絡先</name>
+      <author fullname="Russell Housley" initials="R." surname="Housley">
+        <organization showOnFrontPage="true">SPYRUS</organization>
+        <address>
+          <postal>
+            <street>381 Elden Street, Suite 1120</street>
+            <city>Herndon</city>
+            <region>VA</region>
+            <code>20172</code>
+            <country>USA</country>
+          </postal>
+          <email>housley@spyrus.com</email>
+        </address>
+      </author>
+      <author fullname="Todd Horting" initials="T." surname="Horting">
+        <organization showOnFrontPage="true">SPYRUS</organization>
+        <address>
+          <postal>
+            <street>381 Elden Street, Suite 1120</street>
+            <city>Herndon</city>
+            <region>VA</region>
+            <code>20172</code>
+            <country>USA</country>
+          </postal>
+          <email>thorting@spyrus.com</email>
+        </address>
+      </author>
+      <author fullname="Peter Yee" initials="P." surname="Yee">
+        <organization showOnFrontPage="true">SPYRUS</organization>
+        <address>
+          <postal>
+            <street>5303 Betsy Ross Drive</street>
+            <city>Santa Clara</city>
+            <region>CA</region>
+            <code>95054</code>
+            <country>USA</country>
+          </postal>
+          <email>yee@spyrus.com</email>
+        </address>
+      </author>
+    </section>
+    <section anchor="full-copyright-statement" numbered="true" removeInRFC="false" toc="include" pn="section-10">
+      <name slugifiedName="name-full-copyright-statement">著作権表示全文</name>
+      <t indent="0" pn="section-10-1">Copyright (C) The Internet Society (2000).  All Rights Reserved.</t>
+      <t indent="0" pn="section-10-2">この文書およびその翻訳は、複製して他者に提供できます。また、この文書を論評もしくは説明する派生物、またはその実装を支援する派生物は、上記の著作権表示とこの段落をそのようなすべての複製物および派生物に含めることを条件として、いかなる制限もなく、その全部または一部を作成、複製、公開、配布できます。ただし、この文書自体は、著作権表示やインターネットソサエティー（Internet Society）その他のインターネット関連組織への言及を削除するなど、いかなる方法でも変更できません。例外は、インターネット標準を策定する目的で必要な場合（この場合は、インターネット標準化プロセスで定められた著作権の手続きに従う必要があります）と、英語以外の言語に翻訳するために必要な場合です。</t>
+      <t indent="0" pn="section-10-3">上記で付与された限定的な許諾は永続的なものであり、インターネットソサエティーまたはその承継人もしくは譲受人によって取り消されることはありません。</t>
+      <t indent="0" pn="section-10-4">この文書およびここに含まれる情報は「現状のまま（AS IS）」で提供されます。インターネットソサエティーおよびインターネット技術タスクフォース（IETF）は、ここに含まれる情報の使用がいかなる権利も侵害しないことの保証、および商品性または特定目的への適合性に関する黙示の保証を含め、ただしこれらに限らず、明示または黙示を問わず一切の保証を否認します。</t>
+    </section>
+    <section anchor="acknowledgement" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-1">
+      <name slugifiedName="name-acknowledgement">謝辞</name>
+      <t indent="0" pn="section-unnumbered-1-1">RFCエディター機能の資金は、現在インターネットソサエティー（Internet Society）が提供しています。</t>
+    </section>
+  </back>
+</rfc>

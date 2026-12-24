@@ -1,0 +1,282 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" number="2762" symRefs="true" tocDepth="3" tocInclude="false" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc2762" rel="alternate"/>
+  <front>
+    <title>RTPにおけるグループメンバーシップのサンプリング</title>
+    <seriesInfo name="RFC" value="2762" stream="IETF"/>
+    <author fullname="J. Rosenberg" initials="J." surname="Rosenberg">
+      <organization showOnFrontPage="true">dynamicsoft</organization>
+      <address/>
+    </author>
+    <author fullname="H. Schulzrinne" initials="H." surname="Schulzrinne">
+      <organization showOnFrontPage="true">Columbia U.</organization>
+      <address/>
+    </author>
+    <date year="2000" month="February"/>
+    <abstract pn="section-abstract">
+      <t indent="0" pn="section-abstract-1">大規模なマルチキャストグループでは、RTP（リアルタイムトランスポートプロトコル、Real Time Transport Protocol）の参加者が維持するグループメンバーシップテーブルのサイズが、特にメモリーと処理能力が限られた組み込みデバイスにとって、扱いにくいものになる可能性があります。この文書では、メモリー要件を減らすために、このグループメンバーシップテーブルをサンプリングするメカニズムについて議論します。いくつかのメカニズムを提案し、それぞれの性能を検討します。</t>
+    </abstract>
+    <boilerplate>
+      <section anchor="status-of-memo" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.1">
+        <name slugifiedName="name-status-of-this-memo">このメモのステータス</name>
+        <t indent="0" pn="section-boilerplate.1-1">このメモは、インターネットコミュニティーのための実験的なプロトコルを定義します。いかなる種類のインターネット標準も規定するものではありません。改善のための議論と提案を求めます。このメモの配布は無制限です。</t>
+      </section>
+      <section anchor="copyright-notice-bp" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.2">
+        <name slugifiedName="name-copyright-notice-bp">著作権表示</name>
+        <t indent="0" pn="section-boilerplate.2-1">Copyright (C) The Internet Society (2000).  All Rights Reserved.</t>
+      </section>
+    </boilerplate>
+  </front>
+  <middle>
+    <section anchor="introduction" numbered="true" removeInRFC="false" toc="include" pn="section-1">
+      <name slugifiedName="name-introduction">はじめに</name>
+      <t indent="0" pn="section-1-1">リアルタイムトランスポートプロトコル（Real Time Transport Protocol、RTP）<xref target="ref-1" format="default" sectionFormat="of" derivedContent="1"/>は、グループサイズにほぼ比例する周期で各参加者からRTCPパケットを送信することを義務付けています。グループサイズは、RTPパケットとRTCPパケットに現れた一意のSSRCごとにエントリーを1つ含むテーブルを格納することによって得られます。メンバーが離脱またはタイムアウトするとエントリーが削除され、新しいメンバーが参加するとエントリーが追加されます。したがって、このテーブルは非常に動的です。</t>
+      <t indent="0" pn="section-1-2">Mbone放送やIPベースのテレビ配信などの大規模なマルチキャストセッションでは、グループサイズが数十万から数百万の参加者という、極めて大きなものになる可能性があります。これらの環境ではRTCPが常に使用されるとは限らず、そのためグループメンバーシップテーブルは必要ありません。しかし、RTPが、メンバーが1つのグループからメンバーが100万のグループまで、もはや適切でなくなったときにRTCPを「オフにする」ための人間の介入なしに、うまくスケールすることが強く望まれます。これは、小規模な会議とテレビ放送の両方に、同じツールとシステムを円滑かつスケーラブルな形で使用できることを意味します。</t>
+      <t indent="0" pn="section-1-3">以前の研究<xref target="ref-2" format="default" sectionFormat="of" derivedContent="2"/>では、RTPの3つの主要なスケーラビリティーの問題が特定されています。それらは次のとおりです。</t>
+      <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-1-4">
+        <li pn="section-1-4.1" derivedCounter="1.">非常に動的なグループにおける、RTCPパケットのフラッドによる輻輳。</li>
+        <li pn="section-1-4.2" derivedCounter="2.">1人のユーザーからのRTCPパケットを受信する間隔の大きな遅延。</li>
+        <li pn="section-1-4.3" derivedCounter="3.">グループメンバーシップテーブルの大きなサイズ。</li>
+      </ol>
+      <t indent="0" pn="section-1-5">再考アルゴリズム<xref target="ref-2" format="default" sectionFormat="of" derivedContent="2"/>は、これらのうち最初の問題を緩和するのに役立ちます。この文書は3番目の問題、すなわちグループサイズのテーブルが大きいという問題に取り組みます。</t>
+      <t indent="0" pn="section-1-6">たとえば、100万のメンバーを持つSSRCテーブルを格納するには、少なくとも4メガバイトが必要です。その結果、メモリー容量の小さい組み込みデバイスは、このような条件下で困難に直面する可能性があります。この問題を解決するために、SSRCサンプリングが提案されています。SSRCサンプリングでは、統計的サンプリングを使用して、グループメンバーシップの確率的な推定値を得ます。これを行うと、多くの問題が生じます。この文書では、これらの問題を概観し、実装者が適用できるメカニズムについて議論します。特に、グループメンバーシップの変動に応じてサンプリング確率を調整するための3つの方法に焦点を当てます。この文書に含まれる仕様の一部または全部に関して、特に3つのメカニズムのうちの1つ、すなわち以下で説明するビニングアルゴリズムに関して、知的財産権が主張されていることがIETFに通知されている点に注意することが重要です。詳細については、主張されている権利のオンラインリストを参照してください。提示する他の2つのアプローチは、ビニングアルゴリズムより劣りますが、IPRによる制約がないと考えられているため、含めています。</t>
+    </section>
+    <section anchor="basic-operation" numbered="true" removeInRFC="false" toc="include" pn="section-2">
+      <name slugifiedName="name-basic-operation">基本動作</name>
+      <t indent="0" pn="section-2-1">SSRCサンプリングの背後にある基本的な考え方は単純です。各参加者は、32ビットのキーKと32ビットのマスクMを維持します。マスク内のビットのうちm個が1で、残りが0であると仮定します。あるSSRC Sを持つRTCPパケットが到着すると、それをテーブルに入れるのではなく、まずサンプリングします。サンプリングは、キーとマスクのANDを取り、SSRCとマスクのANDも取ることによって行います。その結果の値を比較します。等しい場合、SSRCはテーブルに格納されます。等しくない場合、SSRCは拒否され、そのパケットは一度も受信されなかったものとして扱われます。</t>
+      <t indent="0" pn="section-2-2">キーは何でもかまいませんが、通常は、サンプリングを行っているユーザーのSSRCから導出されます。</t>
+      <t indent="0" pn="section-2-3">このサンプリング処理は、数学的に次のように記述できます。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-2-4"><![CDATA[
+   D = (K*M == S*M)
+]]></artwork>
+      <t indent="0" pn="section-2-5">ここで、*演算子はANDを表し、==演算子は等価性のテストを表します。Dはサンプリングの判定を表します。</t>
+      <t indent="0" pn="section-2-6">RTP仕様によると、セッション参加者が使用するSSRCはランダムに選択されます。分布が一様でもある場合、上記のフィルタリングによって2**m個のSSRCのうち1個がテーブルに入れられることは容易にわかります。ここで、mはマスクM内の1であるビットの数です。したがって、サンプリング確率pは2**-mです。</t>
+      <t indent="0" pn="section-2-7">次に、実際のグループサイズの推定値Lを得るために、テーブル内のエントリー数Nに2**mを掛けます。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-2-8"><![CDATA[
+   L = N * 2**m
+]]></artwork>
+      <t indent="0" pn="section-2-9">マスク内のどのビットを1に設定するかを選択する際には、注意しなければなりません。RTP仕様はSSRCをランダムに選択することを義務付けていますが、これに準拠していない既知の実装が数多く存在します。特に、ITU H.323 <xref target="ref-3" format="default" sectionFormat="of" derivedContent="3"/>シリーズの勧告では、中央制御要素であるゲートキーパーがSSRCの最下位8ビットを割り当てることを許可しており、最上位側のビットはRTP参加者がランダムに選択します。</t>
+      <t indent="0" pn="section-2-10">この問題に対処する最も安全な方法は、まずMD5 <xref target="ref-4" format="default" sectionFormat="of" derivedContent="4"/>などの暗号学的に安全なハッシュを使用してSSRCをハッシュし、次に、その結果のビットのうち32個を、上記の計算で使用するSSRCとして選択することです。これにより、はるかに優れたランダム性が得られ、さまざまな実装が実際にSSRCをどのように設定しているかについての詳細な知識も必要ありません。</t>
+      <section anchor="performance" numbered="true" removeInRFC="false" toc="include" pn="section-2.1">
+        <name slugifiedName="name-performance">性能</name>
+        <t indent="0" pn="section-2.1-1">この推定値は、mの値が小さくなるほど正確になり、大きくなるほど不正確になります。これは解析的に示すことができます。実際のグループサイズがGの場合、推定値Lの平均に対する標準偏差の比（変動係数）は次のとおりです。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-2.1-2"><![CDATA[
+   sqrt((2**m - 1)/G)
+]]></artwork>
+        <t indent="0" pn="section-2.1-3">この式は、以下で議論するように、サンプリング係数を変更する時期のしきい値を選択するための指針として使用できます。たとえば、目標が平均に対して1%の標準偏差である場合、グループメンバーが1万人のとき、サンプリング確率p=2**-mは.5より小さくすべきではありません。より一般的には、平均に対する標準偏差の比として望ましい値Tを達成するには、サンプリング確率は次の値以上にすべきです。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-2.1-4"><![CDATA[
+   p > 1 / (1 + G*(T**2))
+]]></artwork>
+      </section>
+    </section>
+    <section anchor="increasing-the-sampling-probability" numbered="true" removeInRFC="false" toc="include" pn="section-3">
+      <name slugifiedName="name-increasing-the-sampling-probability">サンプリング確率の増加</name>
+      <t indent="0" pn="section-3-1">上記の単純なサンプリング手順は、グループサイズが静的であればうまく機能するでしょう。しかし、そうではありません。RTPセッションに参加する参加者には、最初は1人の参加者（自分自身）だけが見えます。パケットを受信するにつれて、その参加者から見えるグループサイズは増加します。これに対処するには、サンプリング確率を動的にしなければならず、グループサイズの変動に応じて増減させる必要があります。</t>
+      <t indent="0" pn="section-3-2">サンプリング確率を増加させる手順は簡単です。参加者は、m=0のマスクから開始します。この条件下では、受信したすべてのSSRCがテーブルに格納されるため、実質的にサンプリングは行われません。ある時点で、mの値を1だけ増やします。これは、すでにテーブルにあるSSRCの約半分が、マスク操作のもとでもはやキーと一致しなくなることを意味します。正しい推定値を維持するには、これらのSSRCをテーブルから破棄しなければなりません。新しいSSRCは、新しいマスクのもとでキーと一致する場合にのみ追加されます。</t>
+      <t indent="0" pn="section-3-3">マスク内のビット数をいつ増やすかの決定も単純です。あるRTP参加者が、テーブルにC個のエントリーを格納するのに十分な容量のメモリーを持っているとします。グループの最良の推定値は、最大のサンプリング確率によって得られます。これは、テーブルが埋まっているほど良い推定値が得られることも意味します。したがって、合理的なアプローチは、テーブルがCまで埋まったところで、マスク内のビット数を増やすことです。これにより、一般に、テーブルの内容は平均して半分に減少します。テーブルが再び埋まると、マスク内のビット数がさらに増やされます。</t>
+    </section>
+    <section anchor="reducing-the-sampling-probability" numbered="true" removeInRFC="false" toc="include" pn="section-4">
+      <name slugifiedName="name-reducing-the-sampling-probability">サンプリング確率の減少</name>
+      <t indent="0" pn="section-4-1">グループサイズが減少し始めた場合、マスク内の1のビットの数を減らす必要が生じる可能性があります。そうしないと、グループサイズの推定値が極めて不正確になります。残念ながら、マスク内のビット数を減らすことは、増やすことよりも困難です。</t>
+      <t indent="0" pn="section-4-2">マスク内のビット数が増えた場合、ユーザーは、もはや一致しなくなったSSRCを削除することによって補償します。ビット数が減った場合、ユーザーは理論的には、SSRCが一致するようになったユーザーを追加し直すべきです。しかし、サンプリングの要点は、それらを記憶しなくてよいようにすることだったため、これらのSSRCは不明です。したがって、メンバーシップテーブルを何も変更せずにマスク内のビット数だけを減らすと、グループの推定値は即座にちょうど半分に低下します。</t>
+      <t indent="0" pn="section-4-3">これを補償するには、何らかのアルゴリズムが必要です。ここでは2つのアプローチ、すなわち補正係数による解決策とビニングによる解決策を示します。ビニングによる解決策の方が理解しやすく、性能も優れています。しかし、完全を期し、また比較するため、さらに、IPRによる制約がないと考えられているため、補正係数による解決策についての議論も含めています。</t>
+      <section anchor="corrective-factors" numbered="true" removeInRFC="false" toc="include" pn="section-4.1">
+        <name slugifiedName="name-corrective-factors">補正係数</name>
+        <t indent="0" pn="section-4.1-1">補正係数の考え方は、2つのアプローチのうちの1つを取るというものです。第1のアプローチでは、グループサイズの推定値に補正係数を加え、第2のアプローチでは、グループサイズの推定値に補正係数を掛けます。どちらの場合も、目的は、サンプルマスクの変更を補償することです。「水増しされた」メンバーが最終的に判明し、実際にメンバーシップリストに入れられるにつれて、補正係数は減衰すべきです。</t>
+        <t indent="0" pn="section-4.1-2">加法的係数は、マスク内のビット数を減らす前後のグループサイズの推定値の差から始まり、0まで減衰します（補正係数は複合される可能性があるため、これは必ずしもグループサイズの推定値の半分ではありません。以下を参照してください）。乗法的補正係数は2から始まり、徐々に1まで減衰します。どちらの係数も、cL(ts-)の時間をかけて減衰します。ここで、cは平均RTCPパケットサイズを受信者用のRTCP帯域幅で割った値であり、L(ts-)は、時刻tsにマスク内のビット数を変更する直前のグループサイズの推定値です。この定数を使用する理由は次のとおりです。実際のグループメンバーシップが変化していない場合、忘れられたメンバーは引き続きRTCPパケットを送信しています。それぞれからRTCPパケットを受け取るまでにかかる時間は、平均RTCP間隔であり、これはcL(ts-)です。したがって、マスクの変更からcL(ts-)秒後までには、補正係数によって水増しされていたユーザーはパケットを送信しており、テーブルに現れているはずです。私たちは、両方の関数を線形に減衰させることを選択しました。これは、RTCPパケットの到着率が線形であるためです。</t>
+        <t indent="0" pn="section-4.1-3">直前の補正係数が期限切れになる前に、マスク内のビット数がもう一度減らされるとどうなるでしょうか。その場合は、さらに別の係数を使用して、係数を複合します。fi()がi番目の加法的補正関数を、gi()がi番目の乗法的補正関数を表すものとします。tsが、マスク内のビット数を減らした時刻である場合、加法的補正係数は次のように記述できます。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-4.1-4"><![CDATA[
+            / 0                                  ,   t < ts
+            |                   ts + cL(ts-) - t
+  fi(t)  =  |( L(ts-) - L(ts+)) ---------------- ,   ts < t < ts+cL(ts-)
+            |                        cL(ts-)
+            | 0                                  ,   t > ts + cL(ts-)
+            \
+]]></artwork>
+        <t indent="0" pn="section-4.1-5">また、乗法的係数は次のとおりです。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-4.1-6"><![CDATA[
+            /  1                      , t < ts
+            |
+            |  ts + 2cL(ts-) - t
+  gi(t)     |  -----------------      , ts < t < ts + cL(ts-)
+            |       cL(ts-)
+            |
+            \  1                      , t > ts + cL(ts-)
+]]></artwork>
+        <t indent="0" pn="section-4.1-7">これらの式において、L(t)は、新しい係数を除く補正係数を含めて得られるグループサイズの推定値を表すことに注意してください。ts-はビット数を減らす直前の時刻であり、ts+は直後の時刻です。その結果、L(ts-)は減少前のグループサイズの推定値を表し、L(ts+)は、減少直後の、ただし新しい係数を含まない推定値を表します。</t>
+        <t indent="0" pn="section-4.1-8">最後に、実際のグループサイズの推定値L(t)は、次の式で与えられます。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-4.1-9"><![CDATA[
+          -----
+          \
+   L(t) = /      fi(t) + N*(2**m)
+          -----
+            i
+]]></artwork>
+        <t indent="0" pn="section-4.1-10">上の式は加法的係数の場合です。もう一方は次のとおりです。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-4.1-11"><![CDATA[
+          ------
+           |  |
+           |  |
+   L(t)=   |  |  N*(2**m)*gi(t)
+]]></artwork>
+        <t indent="0" pn="section-4.1-12">上の式は乗法的係数の場合です。</t>
+        <t indent="0" pn="section-4.1-13">シミュレーションでは、両方のアルゴリズムの性能は同等に良好でしたが、グループメンバーシップが急速に減少しているときには、どちらもグループサイズを大幅に過小評価する傾向がありました<xref target="ref-5" format="default" sectionFormat="of" derivedContent="5"/>。これは、以下の性能データに示されています。</t>
+        <t indent="0" pn="section-4.1-14">例として、加法的係数の計算を考えます。グループサイズは1000、cは1秒、mは2です。このサイズのマスクでは、参加者は平均して250（N = 250）人のユーザーを観測します。t=0で、ユーザーはマスク内のビット数を1に減らすことを決定します。その結果、L(0-)は1000、L(0+)は500になります。したがって、加法的係数は500から始まり、時刻ts + cL(ts-) = 1000で0まで減衰します。時刻500で、Nが375に増加したとします（実際のグループサイズが変化していなければ、平均してこのようになります）。時刻500では、加法的係数は250です。これを、2**mにNを掛けた値である750に加えると、グループサイズの推定値は1000になります。ここで、ユーザーは、マスク内のビット数を再び減らしてm=0にすることを決定します。別の加法的係数が計算されます。この係数は、L(ts-)（1000）からL(ts+)を引いた値から始まります。L(ts+)は、新しい係数を含めずに計算されます。これは、この時点での最初の加法的係数（250）に、2**m（1）にN（375）を掛けた値を加えたものです。これは625です。その結果、新しい加法的係数は1000 - 625（375）から始まり、1000秒で0まで減衰します。</t>
+      </section>
+      <section anchor="binning-algorithm" numbered="true" removeInRFC="false" toc="include" pn="section-4.2">
+        <name slugifiedName="name-binning-algorithm">ビニングアルゴリズム</name>
+        <t indent="0" pn="section-4.2-1">グループサイズが急速に減少している場合でも、グループサイズをより正確に推定するために、ビニングアルゴリズムを使用できます。このアルゴリズムは次のように動作します。サンプルマスク内のビット数と同じ、32個のビンがあります。マスク操作のもとでSSRCがキーと一致する新しいユーザーからRTCPパケットが到着すると、そのユーザーはm番目のビンに入れられます（ここで、mはマスク内の1の数です）。そうでない場合は破棄されます。</t>
+        <t indent="0" pn="section-4.2-2">マスク内のビット数を増やす場合、そのビンのメンバーのうち、新しいマスクの後も一致するものは、次に高いビンに移されます。一致しないものは破棄されます。マスク内のビット数を減らす場合は、何も行いません。さまざまなビンのユーザーは、そのままの場所にとどまります。ただし、あるユーザーのRTCPパケットが現れ、そのユーザーが、マスク内の現在のビット数より大きい値のビンにいる場合、そのユーザーは、マスク内の現在のビット数に対応するビンに移されます。最後に、グループサイズの推定値L(t)は、次の式で得られます。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-4.2-3"><![CDATA[
+           31
+          ----
+          \
+   L(t) = /    B(i) * 2**i
+          ----
+           i=0
+]]></artwork>
+        <t indent="0" pn="section-4.2-4">ここで、B(i)はi番目のビンにいるユーザーの数です。</t>
+        <t indent="0" pn="section-4.2-5">このアルゴリズムは、基本的に、マスク内のビット数が減ったときに古い推定値を保持することによって機能します。ユーザーが到着するにつれて、ユーザーは徐々に低いビンに移され、高いビンが推定値の合計に寄与する量が減少します。ただし、タイムアウトしたユーザーは高いビンから削除され、BYEパケットを送信したユーザーも高いビンから削除されるという意味で、古い推定値も引き続き更新されます。これにより、古い推定値を徐々に段階的に廃止しながら、引き続き適応させることができます。この適応こそが、補正アルゴリズムよりはるかに優れた性能をもたらしています。また、このアルゴリズムは極めて単純です。</t>
+      </section>
+      <section anchor="comparison" numbered="true" removeInRFC="false" toc="include" pn="section-4.3">
+        <name slugifiedName="name-comparison">比較</name>
+        <t indent="0" pn="section-4.3-1">すべてのアルゴリズムを、シミュレーションによって表1で比較します。シミュレーションでは、t=0で10,001人のユーザーがグループに参加します。t=10,000で、そのうち5000人が離脱します。t=20,000で、さらに5000人が離脱します。全員が、SSRCサンプリングアルゴリズム、無条件前方再考、BYE再考を実装しています。表は、セッション全体を通じて存在する1人のユーザーから見た、時刻20,000から時刻25,000までのグループサイズの推定値を示しています。シミュレーションでは、1000個のSSRCのメモリーサイズを仮定しました。サンプリングなしの場合の性能と、加法的補正、乗法的補正、ビンベースの補正を用いたサンプリングありの場合の性能を示しています。</t>
+        <t indent="0" pn="section-4.3-2">表が示すように、ビンベースのアルゴリズムは、シミュレーションの終盤に向けてグループサイズの推定値を捉える点で、特に優れた性能を示します。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-4.3-3"><![CDATA[
+   Time    No Sampling     Binned  Additive  Multiplicative
+   ----    -----------     ------  --------  --------------
+   20000   5001            5024    5024      5024
+   20250   4379            4352    4352      4352
+   20500   3881            3888    3900      3853
+   20750   3420            3456    3508      3272
+   21000   3018            2992    3100      2701
+   21250   2677            2592    2724      2225
+   21500   2322            2272    2389      1783
+   21750   2034            2096    2125      1414
+   22000   1756            1760    1795      1007
+   22250   1476            1472    1459      582
+   22500   1243            1232    1135      230
+   22750   1047            1040    807       80
+   23000   856             864     468       59
+   23250   683             704     106       44
+   23500   535             512     32        32
+   23750   401             369     24        24
+   24000   290             257     17        17
+   24250   198             177     13        13
+   24500   119             129     11        11
+   24750   59              65      8         8
+   25000   18              1       2         2
+]]></artwork>
+      </section>
+      <section anchor="sender-sampling" numbered="true" removeInRFC="false" toc="include" pn="section-4.4">
+        <name slugifiedName="name-sender-sampling">送信者のサンプリング</name>
+        <t indent="0" pn="section-4.4-1">SSRCサンプリングを使用する場合、送信者の扱いには注意しなければなりません。送信者の数は一般に少なく、また、送信者はRTCP間隔の計算に大きく寄与するため、送信者にサンプリングを適用すべきではありません。ただし、送信者は別のテーブルに保持しなければならず、一般のグループメンバーシップの一部として「数えて」はなりません。送信者を一般のグループメンバーシップの一部として数え、サンプリングしない場合、グループサイズの推定値は、送信者を過度に重視して過大になります。</t>
+        <t indent="0" pn="section-4.4-2">これは解析的に容易に示されます。Nsを送信者の数、Nrを受信者の数とします。メンバーシップテーブルには、Ns人の送信者全員と、受信者の(1/2)**mが含まれます。現在のメモでは、グループサイズの推定値の合計は、テーブル内のエントリー数に2**mを掛けて得られます。したがって、グループサイズの推定値は次のようになります。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-4.4-3"><![CDATA[
+   L(t) = (2**m) Ns + Nr
+]]></artwork>
+        <t indent="0" pn="section-4.4-4">これは、送信者に指数関数的な重みを付けます。</t>
+        <t indent="0" pn="section-4.4-5">これは、ビニングアルゴリズムでは容易に補償されます。送信者は常に0番目のビンに入れられます。送信者が受信者になると、そのSSRCがマスク付き比較操作のもとでキーと一致する場合、mの現在の値に対応するビンに移されます。</t>
+      </section>
+    </section>
+    <section anchor="security-considerations" numbered="true" removeInRFC="false" toc="include" pn="section-5">
+      <name slugifiedName="name-security-considerations">セキュリティーに関する考慮事項</name>
+      <t indent="0" pn="section-5-1">SSRCサンプリングの使用は、<xref target="ref-1" format="default" sectionFormat="of" derivedContent="1"/>で説明されているもの以外に、追加のセキュリティーに関する考慮事項をもたらすことはないと思われます。実際、上記で説明したSSRCサンプリングは、特定の攻撃の影響を減らすのにある程度役立つ可能性があります。</t>
+      <t indent="0" pn="section-5-2">RTPは、RTCPパケットの認証なしで使用された場合、なりすまし攻撃を受けやすくなります。攻撃者は、それぞれ異なるSSRCを持つ多くのRTCPパケットをグループに注入できます。これにより、RTP参加者は、グループメンバーシップが実際よりはるかに多いと信じるようになります。その結果、各参加者がRTCPパケットを送信する頻度は、送信するとしても、非常に低くなります。SSRCサンプリングを使用する場合、参加者がSSRCをキーと照合する前にハッシュを適用していないと、この問題が増幅される可能性があります。これは、攻撃者が、それぞれ異なるSSRCを持ち、キーと一致する多くのパケットを送信できるためです。これにより、グループサイズは指数関数的に膨張します。しかし、ランダムなハッシュを適用すると、攻撃者は、どのSSRCがキーと一致するかを推測できません。実際、攻撃者は、一致するSSRCを見つけるまでに、平均して2**m個の異なるSSRCを送信しなければなりません。もちろん、一致の影響により、グループメンバーシップは2**mだけ増加します。しかし、サンプリングを使用するということは、影響が観測されるまでに、攻撃者が多くのパケットを送信しなければならないことを意味します。</t>
+    </section>
+    <section anchor="acknowledgements" numbered="true" removeInRFC="false" toc="include" pn="section-6">
+      <name slugifiedName="name-acknowledgements">謝辞</name>
+      <t indent="0" pn="section-6-1">著者らは、コメントを寄せてくれたBill FennerとVern Paxsonに感謝します。</t>
+    </section>
+  </middle>
+  <back>
+    <references anchor="bibliography" pn="section-7">
+      <name slugifiedName="name-bibliography">参考文献</name>
+      <reference anchor="ref-1" quoteTitle="true" derivedAnchor="1">
+        <front>
+          <title>RTP: a transport protocol for real-time applications</title>
+          <author fullname="H. Schulzrinne" initials="H." surname="Schulzrinne"/>
+          <author fullname="S. Casner" initials="S." surname="Casner"/>
+          <author fullname="R. Frederick" initials="R." surname="Frederick"/>
+          <author fullname="V. Jacobson" initials="V." surname="Jacobson"/>
+          <date year="1996" month="January"/>
+        </front>
+        <seriesInfo name="RFC" value="1889"/>
+      </reference>
+      <reference anchor="ref-2" quoteTitle="true" derivedAnchor="2">
+        <front>
+          <title>Timer reconsideration for enhanced RTP scalability</title>
+          <author fullname="J. Rosenberg" initials="J." surname="Rosenberg"/>
+          <author fullname="H. Schulzrinne" initials="H." surname="Schulzrinne"/>
+          <date year="1998"/>
+        </front>
+        <refcontent>IEEE Infocom, (San Francisco, California), March/April 1998</refcontent>
+      </reference>
+      <reference anchor="ref-3" quoteTitle="true" derivedAnchor="3">
+        <front>
+          <title>Visual telephone systems and equipment for local area networks which provide a nonguaranteed quality of service</title>
+          <author initials="" surname="International Telecommunication Union"/>
+          <date year="1996" month="May"/>
+        </front>
+        <refcontent>Recommendation H.323, Telecommunication Standardization Sector of ITU, Geneva, Switzerland</refcontent>
+      </reference>
+      <reference anchor="ref-4" quoteTitle="true" derivedAnchor="4">
+        <front>
+          <title>The MD5 message-digest algorithm</title>
+          <author fullname="R. Rivest" initials="R." surname="Rivest"/>
+          <date year="1992" month="April"/>
+        </front>
+        <seriesInfo name="RFC" value="1321"/>
+      </reference>
+      <reference anchor="ref-5" quoteTitle="true" derivedAnchor="5">
+        <front>
+          <title>Protocols and Algorithms for Supporting Distributed Internet Telephony</title>
+          <author fullname="J. Rosenberg" initials="J." surname="Rosenberg"/>
+          <date year="1999" month="December"/>
+        </front>
+        <refcontent>PhD Thesis, Columbia University; Work in Progress</refcontent>
+      </reference>
+    </references>
+    <section anchor="authors-addresses" numbered="true" removeInRFC="false" toc="include" pn="section-8">
+      <name slugifiedName="name-authors-addresses">著者の連絡先</name>
+      <author fullname="Jonathan Rosenberg" initials="J." surname="Rosenberg">
+        <organization showOnFrontPage="true">dynamicsoft</organization>
+        <address>
+          <postal>
+            <street>200 Executive Drive</street>
+            <city>West Orange</city>
+            <region>NJ</region>
+            <code>07052</code>
+            <country>USA</country>
+          </postal>
+          <email>jdrosen@dynamicsoft.com</email>
+        </address>
+      </author>
+      <author fullname="Henning Schulzrinne" initials="H." surname="Schulzrinne">
+        <organization showOnFrontPage="true">Columbia University</organization>
+        <address>
+          <postal>
+            <street>M/S 0401</street>
+            <street>1214 Amsterdam Ave.</street>
+            <city>New York</city>
+            <region>NY</region>
+            <code>10027-7003</code>
+            <country>USA</country>
+          </postal>
+          <email>schulzrinne@cs.columbia.edu</email>
+        </address>
+      </author>
+    </section>
+    <section anchor="full-copyright-statement" numbered="true" removeInRFC="false" toc="include" pn="section-9">
+      <name slugifiedName="name-full-copyright-statement">著作権表示全文</name>
+      <t indent="0" pn="section-9-1">Copyright (C) The Internet Society (2000).  All Rights Reserved.</t>
+      <t indent="0" pn="section-9-2">この文書およびその翻訳は、複製して他者に提供できます。また、この文書を論評もしくは説明する派生物、またはその実装を支援する派生物は、上記の著作権表示とこの段落をそのようなすべての複製物および派生物に含めることを条件として、いかなる制限もなく、その全部または一部を作成、複製、公開、配布できます。ただし、この文書自体は、著作権表示やインターネットソサエティー（Internet Society）その他のインターネット関連組織への言及を削除するなど、いかなる方法でも変更できません。例外は、インターネット標準を策定する目的で必要な場合（この場合は、インターネット標準化プロセスで定められた著作権の手続きに従う必要があります）と、英語以外の言語に翻訳するために必要な場合です。</t>
+      <t indent="0" pn="section-9-3">上記で付与された限定的な許諾は永続的なものであり、インターネットソサエティーまたはその承継人もしくは譲受人によって取り消されることはありません。</t>
+      <t indent="0" pn="section-9-4">この文書およびここに含まれる情報は「現状のまま（AS IS）」で提供されます。インターネットソサエティーおよびインターネット技術タスクフォース（IETF）は、ここに含まれる情報の使用がいかなる権利も侵害しないことの保証、および商品性または特定目的への適合性に関する黙示の保証を含め、ただしこれらに限らず、明示または黙示を問わず一切の保証を否認します。</t>
+    </section>
+    <section anchor="acknowledgement" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-1">
+      <name slugifiedName="name-acknowledgement">謝辞</name>
+      <t indent="0" pn="section-unnumbered-1-1">RFCエディター機能の資金は、現在インターネットソサエティー（Internet Society）が提供しています。</t>
+    </section>
+  </back>
+</rfc>

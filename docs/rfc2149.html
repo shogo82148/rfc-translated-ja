@@ -1,0 +1,975 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="initial-scale=1.0">
+<title>RFC 2149: MARSに基づくATMマルチキャストのためのマルチキャストサーバーアーキテクチャー（日本語訳）</title>
+<link rel="stylesheet" href="xml2rfc-ja.css">
+</head>
+<body>
+<nav id="site-nav"><a href="index.html">RFC日本語訳の一覧</a></nav><div id="external-metadata"><dl id="external-updates">
+<dt>ステータス:</dt>
+<dd>INFORMATIONAL</dd>
+<dt>発行日:</dt>
+<dd><time datetime="1997-05">1997年5月</time></dd>
+<dt>原文:</dt>
+<dd><a href="https://www.rfc-editor.org/rfc/rfc2149.html">RFC 2149</a></dd>
+<dt>その他の情報:</dt>
+<dd>
+<a href="https://datatracker.ietf.org/doc/rfc2149">Datatracker</a>|<a href="https://www.rfc-editor.org/info/rfc2149">Info page</a>
+</dd>
+</dl></div>
+<div class="row">
+<div lang="en" class="col">
+<span></span><h1 id="rfcnum-en">RFC 2149</h1>
+<h1 id="title-en">Multicast Server Architectures for MARS-based ATM multicasting</h1>
+</div>
+<div lang="ja" class="col">
+<span></span><h1 id="rfcnum-ja">RFC 2149</h1>
+<h1 id="title-ja">MARSに基づくATMマルチキャストのためのマルチキャストサーバーアーキテクチャー</h1>
+</div>
+</div>
+<div class="row">
+<div lang="en" class="col"><h2>Abstract</h2></div>
+<div lang="ja" class="col"><h2>概要</h2></div>
+</div>
+<section><div class="row">
+<div lang="en" class="col"><p id="section-abstract-1-en">A mechanism to support the multicast needs of layer 3 protocols in general, and IP in particular, over UNI 3.0/3.1 based ATM networks has been described in RFC 2022. Two basic approaches exist for the intra-subnet (intra-cluster) multicasting of IP packets. One makes use of a mesh of point to multipoint VCs (the 'VC Mesh' approach), while the other uses a shared point to multipoint tree rooted on a Multicast Server (MCS). This memo provides details on the design and implementation of an MCS, building on the core mechanisms defined in RFC 2022. It also provides a mechanism for using multiple MCSs per group for providing fault tolerance. This approach can be used with RFC 2022 based MARS server and clients, without needing any change in their functionality.</p></div>
+<div lang="ja" class="col"><p id="section-abstract-1-ja">UNI 3.0/3.1に基づくATMネットワーク上で、レイヤー3プロトコル全般、特にIPのマルチキャストのニーズをサポートするメカニズムは、RFC 2022で説明されています。IPパケットのサブネット内（クラスター内）マルチキャストには、2つの基本的なアプローチがあります。1つは、ポイントツーマルチポイントVCのメッシュを使用するもの（「VCメッシュ」アプローチ）で、もう1つは、マルチキャストサーバー（MCS）をルートとする共有のポイントツーマルチポイントツリーを使用するものです。このメモは、RFC 2022で定義されている中核的なメカニズムに基づいて、MCSの設計と実装の詳細を示します。また、フォールトトレランスを提供するために、グループごとに複数のMCSを使用するメカニズムも提供します。このアプローチは、RFC 2022に基づくMARSサーバーおよびクライアントとともに、それらの機能を変更する必要なく使用できます。</p></div>
+</div></section><section><span id="section-boilerplate.1"></span><span id="status-of-memo-en"></span><span id="status-of-memo-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-status-of-this-memo-en" lang="en">
+<span id="section-boilerplate.1-en"></span><a href="#name-status-of-this-memo-en" class="section-name selfRef">Status of this Memo</a>
+        </h2></div>
+<div lang="ja" class="col"><h2 id="name-status-of-this-memo-ja" lang="ja">
+<span id="section-boilerplate.1-ja"></span><a href="#name-status-of-this-memo-ja" class="section-name selfRef">このメモのステータス</a>
+        </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-boilerplate.1-1-en">This memo provides information for the Internet community. This memo does not specify an Internet standard of any kind. Distribution of this memo is unlimited.</p></div>
+<div lang="ja" class="col"><p id="section-boilerplate.1-1-ja">このメモは、インターネットコミュニティーに情報を提供するものです。いかなる種類のインターネット標準も規定するものではありません。このメモの配布は無制限です。</p></div>
+</div></section><section><span id="section-1"></span><span id="introduction-en"></span><span id="introduction-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-introduction-en" lang="en">
+<a id="section-1-en" href="#section-1-en" class="section-number selfRef">1.</a> <a href="#name-introduction-en" class="section-name selfRef">Introduction</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-introduction-ja" lang="ja">
+<a id="section-1-ja" href="#section-1-ja" class="section-number selfRef">1.</a> <a href="#name-introduction-ja" class="section-name selfRef">はじめに</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-1-1-en">A solution to the problem of mapping layer 3 multicast service over the connection-oriented ATM service provided by UNI 3.0/3.1, has been presented in <span>[<a href="#ref-ga96-en">GA96</a>]</span>. A Multicast Address Resolution Server (MARS) is used to maintain a mapping of layer 3 group addresses to ATM addresses in that architecture. It can be considered to be an extended analog of the ATM ARP Server introduced in RFC 1577 ([ML93]). Hosts in the ATM network use the MARS to resolve layer 3 multicast addresses into corresponding lists of ATM addresses of group members. Hosts keep the MARS informed when they need to join or leave a particular layer 3 group.</p></div>
+<div lang="ja" class="col"><p id="section-1-1-ja">UNI 3.0/3.1が提供するコネクション指向のATMサービス上にレイヤー3のマルチキャストサービスをマッピングする問題の解決策は、<span>[<a href="#ref-ga96-ja">GA96</a>]</span>で提示されています。そのアーキテクチャーでは、マルチキャストアドレス解決サーバー（Multicast Address Resolution Server、MARS）を使用して、レイヤー3グループアドレスからATMアドレスへのマッピングを維持します。これは、RFC 1577（[ML93]）で導入されたATM ARPサーバーを拡張した類似物と見なすことができます。ATMネットワーク内のホストは、MARSを使用して、レイヤー3マルチキャストアドレスを、対応するグループメンバーのATMアドレスのリストに解決します。ホストは、特定のレイヤー3グループに参加または離脱する必要があるときに、MARSに通知し続けます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-1-2-en">The MARS manages a "cluster" of ATM-attached endpoints. A "cluster" is defined as</p></div>
+<div lang="ja" class="col"><p id="section-1-2-ja">MARSは、ATMに接続されたエンドポイントの「クラスター」を管理します。「クラスター」は次のように定義されます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-1-3-en">"The set of ATM interfaces choosing to participate in direct ATM connections to achieve multicasting of AALSDUs between themselves."</p></div>
+<div lang="ja" class="col"><p id="section-1-3-ja">「AALSDUのマルチキャストを相互に実現するために、ATMの直接接続に参加することを選択したATMインターフェイスの集合。」</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-1-4-en">In practice, a cluster is the set of endpoints that choose to use the same MARS to register their memberships and receive their updates from.</p></div>
+<div lang="ja" class="col"><p id="section-1-4-ja">実際には、クラスターとは、メンバーシップの登録と更新の受信に同じMARSを使用することを選択したエンドポイントの集合です。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-1-5-en">A sender in the cluster has two options for multicasting data to the group members. It can either get the list of ATM addresses constituting the group from the MARS, set up a point-to-multipoint virtual circuit (VC) with the group members as leaves, and then proceed to send data out on it. Alternatively, the source can make use of a proxy Multicast Server (MCS). The source transmits data to such an MCS, which in turn uses a point-to-multipoint VC to get the data to the group members.</p></div>
+<div lang="ja" class="col"><p id="section-1-5-ja">クラスター内の送信者には、グループメンバーにデータをマルチキャストするための選択肢が2つあります。1つは、グループを構成するATMアドレスのリストをMARSから取得し、グループメンバーをリーフとするポイントツーマルチポイント仮想回線（VC）を設定し、その上でデータの送出に進むことです。もう1つは、送信元がプロキシーであるマルチキャストサーバー（MCS）を利用することです。送信元はそのようなMCSにデータを送信し、MCSはポイントツーマルチポイントVCを使用してグループメンバーにデータを届けます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-1-6-en">The MCS approach has been briefly introduced in <span>[<a href="#ref-ga96-en">GA96</a>]</span>. This memo presents a detailed description of MCS architecture and proposes a simple mechanism for supporting multiple MCSs for fault tolerance. We assume an understanding of the IP multicasting over UNI 3.0/3.1 ATM network concepts described in <span>[<a href="#ref-ga96-en">GA96</a>]</span>, and access to it. This document is organized as follows. <a href="#section-2-en">Section 2</a> presents interactions with the local UNI 3.0/3.1 signaling entity that are used later in the document and have been originally described in <span>[<a href="#ref-ga96-en">GA96</a>]</span>. <a href="#section-3-en">Section 3</a> presents an MCS architecture, along with a description of its interactions with the MARS. <a href="#section-4-en">Section 4</a> describes the working of an MCS. The possibility of using multiple MCSs for the same layer 3 group, and the mechanism needed to support such usage, is described in <a href="#section-5-en">Section 5</a>. A comparison of the VC Mesh approach and the MCS approach is presented in Appendix A.</p></div>
+<div lang="ja" class="col"><p id="section-1-6-ja">MCSアプローチは、<span>[<a href="#ref-ga96-ja">GA96</a>]</span>で簡単に紹介されています。このメモは、MCSアーキテクチャーの詳細な説明を提示し、フォールトトレランスのために複数のMCSをサポートする単純なメカニズムを提案します。<span>[<a href="#ref-ga96-ja">GA96</a>]</span>で説明されている、UNI 3.0/3.1 ATMネットワーク上のIPマルチキャストの概念を理解していること、およびその文書を参照できることを前提とします。この文書は次のように構成されています。<a href="#section-2-ja">セクション2</a>では、この文書の後の部分で使用する、ローカルのUNI 3.0/3.1シグナリングエンティティーとのやり取りを提示します。これらは元々<span>[<a href="#ref-ga96-ja">GA96</a>]</span>で説明されているものです。<a href="#section-3-ja">セクション3</a>では、MCSアーキテクチャーを、MCSとMARSとのやり取りの説明とともに提示します。<a href="#section-4-ja">セクション4</a>では、MCSの動作を説明します。同じレイヤー3グループに複数のMCSを使用する可能性と、そのような使用をサポートするために必要なメカニズムについては、<a href="#section-5-ja">セクション5</a>で説明します。VCメッシュアプローチとMCSアプローチの比較は、付録Aで提示します。</p></div>
+</div></section><section><span id="section-2"></span><span id="interaction-with-the-local-uni-3-0-3-1-signaling-entity-en"></span><span id="interaction-with-the-local-uni-3-0-3-1-signaling-entity-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-interaction-with-the-local-uni-3-0-3-1-signaling-entity-en" lang="en">
+<a id="section-2-en" href="#section-2-en" class="section-number selfRef">2.</a> <a href="#name-interaction-with-the-local-uni-3-0-3-1-signaling-entity-en" class="section-name selfRef">Interaction with the local UNI 3.0/3.1 signaling entity</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-interaction-with-the-local-uni-3-0-3-1-signaling-entity-ja" lang="ja">
+<a id="section-2-ja" href="#section-2-ja" class="section-number selfRef">2.</a> <a href="#name-interaction-with-the-local-uni-3-0-3-1-signaling-entity-ja" class="section-name selfRef">ローカルのUNI 3.0/3.1シグナリングエンティティーとのやり取り</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-2-1-en">The following generic signaling functions are presumed to be available to local AAL Users:</p></div>
+<div lang="ja" class="col"><p id="section-2-1-ja">ローカルのAALユーザーは、次の汎用的なシグナリング機能を利用できるものと想定します。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><dl id="section-2-2-en">
+<dt id="section-2-2.1-en">LCALL-RQ</dt>
+        <dd style="margin-left: 1.5em" id="section-2-2.2-en">Establish a unicast VC to a specific endpoint.</dd>
+        <dt id="section-2-2.3-en">LMULTI-RQ</dt>
+        <dd style="margin-left: 1.5em" id="section-2-2.4-en">Establish multicast VC to a specific endpoint.</dd>
+        <dt id="section-2-2.5-en">LMULTI-ADD</dt>
+        <dd style="margin-left: 1.5em" id="section-2-2.6-en">Add new leaf node to previously established VC.</dd>
+        <dt id="section-2-2.7-en">LMULTI-DROP</dt>
+        <dd style="margin-left: 1.5em" id="section-2-2.8-en">Remove specific leaf node from established VC.</dd>
+        <dt id="section-2-2.9-en">LRELEASE</dt>
+        <dd style="margin-left: 1.5em" id="section-2-2.10-en">Release unicast VC, or all Leaves of a multicast VC.</dd>
+      </dl></div>
+<div lang="ja" class="col"><dl id="section-2-2-ja">
+<dt id="section-2-2.1-ja">LCALL-RQ</dt>
+        <dd style="margin-left: 1.5em" id="section-2-2.2-ja">特定のエンドポイントへのユニキャストVCを確立します。</dd>
+        <dt id="section-2-2.3-ja">LMULTI-RQ</dt>
+        <dd style="margin-left: 1.5em" id="section-2-2.4-ja">特定のエンドポイントへのマルチキャストVCを確立します。</dd>
+        <dt id="section-2-2.5-ja">LMULTI-ADD</dt>
+        <dd style="margin-left: 1.5em" id="section-2-2.6-ja">以前に確立したVCに新しいリーフノードを追加します。</dd>
+        <dt id="section-2-2.7-ja">LMULTI-DROP</dt>
+        <dd style="margin-left: 1.5em" id="section-2-2.8-ja">確立済みのVCから特定のリーフノードを削除します。</dd>
+        <dt id="section-2-2.9-ja">LRELEASE</dt>
+        <dd style="margin-left: 1.5em" id="section-2-2.10-ja">ユニキャストVC、またはマルチキャストVCのすべてのリーフを解放します。</dd>
+      </dl></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-2-3-en">The following indications are assumed to be available to AAL Users, generated by by the local UNI 3.0/3.1 signaling entity:</p></div>
+<div lang="ja" class="col"><p id="section-2-3-ja">AALユーザーは、ローカルのUNI 3.0/3.1シグナリングエンティティーによって生成される次の指示を利用できるものと想定します。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><dl id="section-2-4-en">
+<dt id="section-2-4.1-en">LACK</dt>
+        <dd style="margin-left: 1.5em" id="section-2-4.2-en">Succesful completion of a local request.</dd>
+        <dt id="section-2-4.3-en">LREMOTE-CALL</dt>
+        <dd style="margin-left: 1.5em" id="section-2-4.4-en">A new VC has been established to the AAL User.</dd>
+        <dt id="section-2-4.5-en">ERRL-RQFAILED</dt>
+        <dd style="margin-left: 1.5em" id="section-2-4.6-en">A remote ATM endpoint rejected an LCALLRQ, LMULTIRQ, or L-MULTIADD.</dd>
+        <dt id="section-2-4.7-en">ERRL-DROP</dt>
+        <dd style="margin-left: 1.5em" id="section-2-4.8-en">A remote ATM endpoint dropped off an existing VC.</dd>
+        <dt id="section-2-4.9-en">ERRL-RELEASE</dt>
+        <dd style="margin-left: 1.5em" id="section-2-4.10-en">An existing VC was terminated.</dd>
+      </dl></div>
+<div lang="ja" class="col"><dl id="section-2-4-ja">
+<dt id="section-2-4.1-ja">LACK</dt>
+        <dd style="margin-left: 1.5em" id="section-2-4.2-ja">ローカルのリクエストが正常に完了しました。</dd>
+        <dt id="section-2-4.3-ja">LREMOTE-CALL</dt>
+        <dd style="margin-left: 1.5em" id="section-2-4.4-ja">AALユーザーへの新しいVCが確立されました。</dd>
+        <dt id="section-2-4.5-ja">ERRL-RQFAILED</dt>
+        <dd style="margin-left: 1.5em" id="section-2-4.6-ja">リモートのATMエンドポイントが、LCALLRQ、LMULTIRQ、またはL-MULTIADDを拒否しました。</dd>
+        <dt id="section-2-4.7-ja">ERRL-DROP</dt>
+        <dd style="margin-left: 1.5em" id="section-2-4.8-ja">リモートのATMエンドポイントが、既存のVCから離脱しました。</dd>
+        <dt id="section-2-4.9-ja">ERRL-RELEASE</dt>
+        <dd style="margin-left: 1.5em" id="section-2-4.10-ja">既存のVCが終了しました。</dd>
+      </dl></div>
+</div></section><section><span id="section-3"></span><span id="mcs-architecture-en"></span><span id="mcs-architecture-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-mcs-architecture-en" lang="en">
+<a id="section-3-en" href="#section-3-en" class="section-number selfRef">3.</a> <a href="#name-mcs-architecture-en" class="section-name selfRef">MCS Architecture</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-mcs-architecture-ja" lang="ja">
+<a id="section-3-ja" href="#section-3-ja" class="section-number selfRef">3.</a> <a href="#name-mcs-architecture-ja" class="section-name selfRef">MCSアーキテクチャー</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3-1-en">The MCS acts as a proxy server which multicasts data received from a source to the group members in the cluster. All multicast sources transmitting to an MCS-based group send the data to the specified MCS. The MCS then forwards the data over a point to multipoint VC that it maintains to group members in the cluster. Each multicast source thus maintains a single point-to-multipoint VC to the designated MCS for the group. The designated MCS terminates one point-to-multipoint VC from each cluster member that is multicasting to the layer 3 group. Each group member is the leaf of the point-to-multipoint VC originating from the MCS.</p></div>
+<div lang="ja" class="col"><p id="section-3-1-ja">MCSは、送信元から受信したデータをクラスター内のグループメンバーにマルチキャストするプロキシーサーバーとして機能します。MCSに基づくグループに送信するすべてのマルチキャスト送信元は、指定されたMCSにデータを送信します。MCSは、クラスター内のグループメンバーに対して維持しているポイントツーマルチポイントVC上で、そのデータを転送します。したがって、各マルチキャスト送信元は、そのグループの指定MCSへの単一のポイントツーマルチポイントVCを維持します。指定MCSは、レイヤー3グループにマルチキャストしている各クラスターメンバーからの1つのポイントツーマルチポイントVCを終端します。各グループメンバーは、MCSを起点とするポイントツーマルチポイントVCのリーフです。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3-2-en">A brief introduction to possible MCS architectures has been presented in <span>[<a href="#ref-ga96-en">GA96</a>]</span>. The main contribution of that document concerning the MCS approach is the specification of the MARS interaction with the MCS. The next section lists control messages exchanged by the MARS and MCS.</p></div>
+<div lang="ja" class="col"><p id="section-3-2-ja">考えられるMCSアーキテクチャーの簡単な紹介は、<span>[<a href="#ref-ga96-ja">GA96</a>]</span>で提示されています。MCSアプローチに関するその文書の主な貢献は、MARSとMCSとのやり取りの仕様です。次のセクションでは、MARSとMCSが交換する制御メッセージを列挙します。</p></div>
+</div>
+<section><span id="section-3.1"></span><span id="control-messages-exchanged-by-the-mcs-and-the-mars-en"></span><span id="control-messages-exchanged-by-the-mcs-and-the-mars-ja"></span><div class="row">
+<div lang="en" class="col"><h3 id="name-control-messages-exchanged-by-the-mcs-and-the-mars-en" lang="en">
+<a id="section-3.1-en" href="#section-3.1-en" class="section-number selfRef">3.1.</a> <a href="#name-control-messages-exchanged-by-the-mcs-and-the-mars-en" class="section-name selfRef">Control Messages exchanged by the MCS and the MARS</a>
+        </h3></div>
+<div lang="ja" class="col"><h3 id="name-control-messages-exchanged-by-the-mcs-and-the-mars-ja" lang="ja">
+<a id="section-3.1-ja" href="#section-3.1-ja" class="section-number selfRef">3.1.</a> <a href="#name-control-messages-exchanged-by-the-mcs-and-the-mars-ja" class="section-name selfRef">MCSとMARSが交換する制御メッセージ</a>
+        </h3></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3.1-1-en">The following control messages are exchanged by the MARS and the MCS.</p></div>
+<div lang="ja" class="col"><p id="section-3.1-1-ja">MARSとMCSは、次の制御メッセージを交換します。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><div class="table-wrapper"><table id="section-3.1-2-en">
+<caption><a href="#section-3.1-2-en" class="selfRef">Section 3.1-2</a></caption>
+<thead><tr>
+<th class="text-left" colspan="1" rowspan="1">operation code</th>
+              <th class="text-left" colspan="1" rowspan="1">Control Message</th>
+            </tr></thead>
+<tbody>
+<tr>
+<td class="text-left" colspan="1" rowspan="1">1</td>
+              <td class="text-left" colspan="1" rowspan="1">MARS_REQUEST</td>
+            </tr>
+<tr>
+<td class="text-left" colspan="1" rowspan="1">2</td>
+              <td class="text-left" colspan="1" rowspan="1">MARS_MULTI</td>
+            </tr>
+<tr>
+<td class="text-left" colspan="1" rowspan="1">3</td>
+              <td class="text-left" colspan="1" rowspan="1">MARS_MSERV</td>
+            </tr>
+<tr>
+<td class="text-left" colspan="1" rowspan="1">6</td>
+              <td class="text-left" colspan="1" rowspan="1">MARS_NAK</td>
+            </tr>
+<tr>
+<td class="text-left" colspan="1" rowspan="1">7</td>
+              <td class="text-left" colspan="1" rowspan="1">MARS_UNSERV</td>
+            </tr>
+<tr>
+<td class="text-left" colspan="1" rowspan="1">8</td>
+              <td class="text-left" colspan="1" rowspan="1">MARS_SJOIN</td>
+            </tr>
+<tr>
+<td class="text-left" colspan="1" rowspan="1">9</td>
+              <td class="text-left" colspan="1" rowspan="1">MARS_SLEAVE</td>
+            </tr>
+<tr>
+<td class="text-left" colspan="1" rowspan="1">12</td>
+              <td class="text-left" colspan="1" rowspan="1">MARS_REDIRECT_MAP</td>
+            </tr>
+</tbody>
+</table></div></div>
+<div lang="ja" class="col"><div class="table-wrapper"><table id="section-3.1-2-ja">
+<caption><a href="#section-3.1-2-ja" class="selfRef">Section 3.1-2</a></caption>
+<thead><tr>
+<th class="text-left" colspan="1" rowspan="1">操作コード</th>
+              <th class="text-left" colspan="1" rowspan="1">制御メッセージ</th>
+            </tr></thead>
+<tbody>
+<tr>
+<td class="text-left" colspan="1" rowspan="1">1</td>
+              <td class="text-left" colspan="1" rowspan="1">MARS_REQUEST</td>
+            </tr>
+<tr>
+<td class="text-left" colspan="1" rowspan="1">2</td>
+              <td class="text-left" colspan="1" rowspan="1">MARS_MULTI</td>
+            </tr>
+<tr>
+<td class="text-left" colspan="1" rowspan="1">3</td>
+              <td class="text-left" colspan="1" rowspan="1">MARS_MSERV</td>
+            </tr>
+<tr>
+<td class="text-left" colspan="1" rowspan="1">6</td>
+              <td class="text-left" colspan="1" rowspan="1">MARS_NAK</td>
+            </tr>
+<tr>
+<td class="text-left" colspan="1" rowspan="1">7</td>
+              <td class="text-left" colspan="1" rowspan="1">MARS_UNSERV</td>
+            </tr>
+<tr>
+<td class="text-left" colspan="1" rowspan="1">8</td>
+              <td class="text-left" colspan="1" rowspan="1">MARS_SJOIN</td>
+            </tr>
+<tr>
+<td class="text-left" colspan="1" rowspan="1">9</td>
+              <td class="text-left" colspan="1" rowspan="1">MARS_SLEAVE</td>
+            </tr>
+<tr>
+<td class="text-left" colspan="1" rowspan="1">12</td>
+              <td class="text-left" colspan="1" rowspan="1">MARS_REDIRECT_MAP</td>
+            </tr>
+</tbody>
+</table></div></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3.1-3-en">MARSMSERV and MARS-UNSERV are identical in format to the MARSJOIN message. MARSSJOIN and MARS-SLEAVE are also identical in format to MARSJOIN. As such, their formats and those of MARSREQUEST, MARS-MULTI, MARSNAK and MARSREDIRECT-MAP are described in <span>[<a href="#ref-ga96-en">GA96</a>]</span>. Their usage is described in <a href="#section-4-en">Section 4</a>. All control messages are LLC/SNAP encapsulated as described in section 4.2 of <span>[<a href="#ref-ga96-en">GA96</a>]</span>. (The "mar$" notation used in this document is borrowed from <span>[<a href="#ref-ga96-en">GA96</a>]</span>, and indicates a specific field in the control message.) Data messages are reflected without any modification by the MCS.</p></div>
+<div lang="ja" class="col"><p id="section-3.1-3-ja">MARSMSERVとMARS-UNSERVの形式は、MARSJOINメッセージと同一です。MARSSJOINとMARS-SLEAVEの形式も、MARSJOINと同一です。そのため、それらの形式と、MARSREQUEST、MARS-MULTI、MARSNAK、MARSREDIRECT-MAPの形式は、<span>[<a href="#ref-ga96-ja">GA96</a>]</span>で説明されています。それらの使用法は<a href="#section-4-ja">セクション4</a>で説明します。すべての制御メッセージは、<span>[<a href="#ref-ga96-ja">GA96</a>]</span>のセクション4.2で説明されているようにLLC/SNAPカプセル化されます。（この文書で使用する「mar$」という表記は、<span>[<a href="#ref-ga96-ja">GA96</a>]</span>から借用したもので、制御メッセージ内の特定のフィールドを示します。）データメッセージは、MCSによって一切変更されずに反射されます。</p></div>
+</div></section><section><span id="section-3.2"></span><span id="association-with-a-layer-3-group-en"></span><span id="association-with-a-layer-3-group-ja"></span><div class="row">
+<div lang="en" class="col"><h3 id="name-association-with-a-layer-3-group-en" lang="en">
+<a id="section-3.2-en" href="#section-3.2-en" class="section-number selfRef">3.2.</a> <a href="#name-association-with-a-layer-3-group-en" class="section-name selfRef">Association with a layer 3 group</a>
+        </h3></div>
+<div lang="ja" class="col"><h3 id="name-association-with-a-layer-3-group-ja" lang="ja">
+<a id="section-3.2-ja" href="#section-3.2-ja" class="section-number selfRef">3.2.</a> <a href="#name-association-with-a-layer-3-group-ja" class="section-name selfRef">レイヤー3グループとの関連付け</a>
+        </h3></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3.2-1-en">The simplest MCS architecture involves taking incoming AALSDUs from the multicast sources and sending them out over the point-to-multipoint VC to the group members. The MCS can service just one layer 3 group using this design, as it has no way of distinguishing between traffic destined for different groups. So each layer 3 MCS-supported group will have its own designated MCS.</p></div>
+<div lang="ja" class="col"><p id="section-3.2-1-ja">最も単純なMCSアーキテクチャーは、マルチキャスト送信元から到着するAALSDUを受け取り、グループメンバーへのポイントツーマルチポイントVC上に送出するというものです。この設計では、異なるグループ宛てのトラフィックを区別する方法がないため、MCSは1つのレイヤー3グループにしかサービスを提供できません。そのため、MCSでサポートされる各レイヤー3グループは、独自の指定MCSを持つことになります。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3.2-2-en">However it is desirable in the interests of saving resources to utilize the same MCS to support multiple groups. This can be done by adding minimal layer 3 specific processing into the MCS. The MCS can now look inside the received AALSDUs and determine which layer 3 group they are destined for. A single instance of such an MCS could register its ATM address with the MARS for multiple layer 3 groups, and manage multiple point-to-multipoint VCs, one for each group. This capability is included in the MCS architecture, as is the capability of having multiple MCSs per group (<a href="#section-5-en">Section 5</a>).</p></div>
+<div lang="ja" class="col"><p id="section-3.2-2-ja">しかし、リソースを節約するためには、同じMCSを利用して複数のグループをサポートすることが望まれます。これは、MCSに最小限のレイヤー3固有の処理を追加することで実現できます。これで、MCSは受信したAALSDUの内部を調べて、それらがどのレイヤー3グループ宛てであるかを判断できます。このようなMCSの単一のインスタンスは、複数のレイヤー3グループについて自身のATMアドレスをMARSに登録し、グループごとに1つずつ、複数のポイントツーマルチポイントVCを管理できるでしょう。この能力は、グループごとに複数のMCSを持つ能力（<a href="#section-5-ja">セクション5</a>）と同様に、このMCSアーキテクチャーに含まれています。</p></div>
+</div></section></section><section><span id="section-4"></span><span id="working-of-mcs-en"></span><span id="working-of-mcs-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-working-of-mcs-en" lang="en">
+<a id="section-4-en" href="#section-4-en" class="section-number selfRef">4.</a> <a href="#name-working-of-mcs-en" class="section-name selfRef">Working of MCS</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-working-of-mcs-ja" lang="ja">
+<a id="section-4-ja" href="#section-4-ja" class="section-number selfRef">4.</a> <a href="#name-working-of-mcs-ja" class="section-name selfRef">MCSの動作</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4-1-en">An MCS MUST NOT share its ATM address with any other cluster member (MARS or otherwise). However, it may share the same physical ATM interface (even with other MCSs or the MARS), provided that each logical entity has a different ATM address. This section describes the working of MCS and its interactions with the MARS and other cluster members.</p></div>
+<div lang="ja" class="col"><p id="section-4-1-ja">MCSは、自身のATMアドレスを、ほかのクラスターメンバー（MARSかどうかを問わず）と共有してはなりません。しかし、各論理エンティティーが異なるATMアドレスを持つのであれば、同じ物理ATMインターフェイスを（ほかのMCSやMARSとでも）共有してもかまいません。このセクションでは、MCSの動作と、MCSとMARSおよびほかのクラスターメンバーとのやり取りを説明します。</p></div>
+</div>
+<section><span id="section-4.1"></span><span id="usage-of-marsmserv-and-mars-unserv-en"></span><span id="usage-of-marsmserv-and-mars-unserv-ja"></span><div class="row">
+<div lang="en" class="col"><h3 id="name-usage-of-marsmserv-and-mars-unserv-en" lang="en">
+<a id="section-4.1-en" href="#section-4.1-en" class="section-number selfRef">4.1.</a> <a href="#name-usage-of-marsmserv-and-mars-unserv-en" class="section-name selfRef">Usage of MARSMSERV and MARS-UNSERV</a>
+        </h3></div>
+<div lang="ja" class="col"><h3 id="name-usage-of-marsmserv-and-mars-unserv-ja" lang="ja">
+<a id="section-4.1-ja" href="#section-4.1-ja" class="section-number selfRef">4.1.</a> <a href="#name-usage-of-marsmserv-and-mars-unserv-ja" class="section-name selfRef">MARSMSERVとMARS-UNSERVの使用法</a>
+        </h3></div>
+</div>
+<section><span id="section-4.1.1"></span><span id="registration-and-deregistration-with-the-mars-en"></span><span id="registration-and-deregistration-with-the-mars-ja"></span><div class="row">
+<div lang="en" class="col"><h4 id="name-registration-and-deregistration-with-the-mars-en" lang="en">
+<a id="section-4.1.1-en" href="#section-4.1.1-en" class="section-number selfRef">4.1.1.</a> <a href="#name-registration-and-deregistration-with-the-mars-en" class="section-name selfRef">Registration (and deregistration) with the MARS</a>
+          </h4></div>
+<div lang="ja" class="col"><h4 id="name-registration-and-deregistration-with-the-mars-ja" lang="ja">
+<a id="section-4.1.1-ja" href="#section-4.1.1-ja" class="section-number selfRef">4.1.1.</a> <a href="#name-registration-and-deregistration-with-the-mars-ja" class="section-name selfRef">MARSへの登録（および登録解除）</a>
+          </h4></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4.1.1-1-en">The ATM address of the MARS MUST be known to the MCS by out-of-band means at startup. One possible approach for doing this is for the network administrator to specify the MARS address at command line while invoking the MCS. On startup, the MCS MUST open a point-to-point control VC (MARSVC) with the MARS. All traffic from the MCS to the MARS MUST be carried over the MARSVC. The MCS MUST register with the MARS using the MARS-MSERV message on startup. To register, a MARSMSERV MUST be sent by the MCS to the MARS over the MARSVC. On receiving this MARS-MSERV, the MARS adds the MCS to the ServerControlVC. The ServerControlVC is maintained by the MARS with all MCSs as leaves, and is used to disseminate general control messages to all the MCSs. The MCS MUST terminate this VC, and MUST expect a copy of the MCS registration MARSMSERV on the MARS-VC from the MARS.</p></div>
+<div lang="ja" class="col"><p id="section-4.1.1-1-ja">MCSは、起動時に、帯域外の手段によってMARSのATMアドレスを知っていなければなりません。これを行う1つの可能なアプローチは、ネットワーク管理者が、MCSを起動するときにコマンドラインでMARSのアドレスを指定することです。起動時に、MCSはMARSとのポイントツーポイントの制御VC（MARSVC）を開かなければなりません。MCSからMARSへのすべてのトラフィックは、MARSVC上で運ばれなければなりません。MCSは、起動時にMARS-MSERVメッセージを使用してMARSに登録しなければなりません。登録するには、MCSはMARSVC上でMARSにMARSMSERVを送信しなければなりません。このMARS-MSERVを受信すると、MARSはMCSをServerControlVCに追加します。ServerControlVCは、すべてのMCSをリーフとしてMARSが維持するもので、すべてのMCSに一般的な制御メッセージを配布するために使用されます。MCSは、このVCを終端しなければならず、MARSからMARS-VC上で、MCSの登録のMARSMSERVのコピーが届くことを期待しなければなりません。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4.1.1-2-en">An MCS can deregister by sending a MARSUNSERV to the MARS. A copy of this MARSUNSERV MUST be expected back from the MARS. The MCS will then be dropped from the ServerControlVC.</p></div>
+<div lang="ja" class="col"><p id="section-4.1.1-2-ja">MCSは、MARSUNSERVをMARSに送信することで登録を解除できます。MARSからこのMARSUNSERVのコピーが返ってくることを期待しなければなりません。その後、MCSはServerControlVCから切り離されます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4.1.1-3-en">No protocol specific group addresses are included in MCS registration MARSMSERV and MARS-UNSERV. The mar$flags.register bit MUST be set, the mar$cmi field MUST be set to zero, the mar$flags.sequence field MUST be set to zero, the source ATM address MUST be included and a null source protocol address MAY be specified in these MARSMSERV and MARS-UNSERV. All other fields are set as described in section 5.2.1 of <span>[<a href="#ref-ga96-en">GA96</a>]</span> (the MCS can be considered to be a cluster member while reading that section). It MUST keep retransmitting (<a href="#section-4.1.3-en">Section 4.1.3</a>) the MARSMSERV/MARS-UNSERV over the MARSVC until it receives a copy back.</p></div>
+<div lang="ja" class="col"><p id="section-4.1.1-3-ja">MCSの登録のMARSMSERVとMARS-UNSERVには、プロトコル固有のグループアドレスは含まれません。これらのMARSMSERVとMARS-UNSERVでは、mar$flags.registerビットを設定しなければならず、mar$cmiフィールドを0に設定しなければならず、mar$flags.sequenceフィールドを0に設定しなければならず、送信元ATMアドレスを含めなければなりません。また、ヌルの送信元プロトコルアドレスを指定してもかまいません。ほかのすべてのフィールドは、<span>[<a href="#ref-ga96-ja">GA96</a>]</span>のセクション5.2.1で説明されているように設定します（そのセクションを読む際には、MCSをクラスターメンバーと見なすことができます）。MCSは、コピーが返ってくるまで、MARSVC上でMARSMSERV/MARS-UNSERVを再送し続けなければなりません（<a href="#section-4.1.3-ja">セクション4.1.3</a>）。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4.1.1-4-en">In case of failure to open the MARSVC, or error on it, the reconnection procedure outlined in <a href="#section-4.5.2-en">Section 4.5.2</a> is to be followed.</p></div>
+<div lang="ja" class="col"><p id="section-4.1.1-4-ja">MARSVCを開くことに失敗した場合、またはMARSVCでエラーが発生した場合は、<a href="#section-4.5.2-ja">セクション4.5.2</a>で概説する再接続手順に従います。</p></div>
+</div></section><section><span id="section-4.1.2"></span><span id="registration-and-deregistration-of-layer-3-groups-en"></span><span id="registration-and-deregistration-of-layer-3-groups-ja"></span><div class="row">
+<div lang="en" class="col"><h4 id="name-registration-and-deregistration-of-layer-3-groups-en" lang="en">
+<a id="section-4.1.2-en" href="#section-4.1.2-en" class="section-number selfRef">4.1.2.</a> <a href="#name-registration-and-deregistration-of-layer-3-groups-en" class="section-name selfRef">Registration (and deregistration) of layer 3 groups</a>
+          </h4></div>
+<div lang="ja" class="col"><h4 id="name-registration-and-deregistration-of-layer-3-groups-ja" lang="ja">
+<a id="section-4.1.2-ja" href="#section-4.1.2-ja" class="section-number selfRef">4.1.2.</a> <a href="#name-registration-and-deregistration-of-layer-3-groups-ja" class="section-name selfRef">レイヤー3グループの登録（および登録解除）</a>
+          </h4></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4.1.2-1-en">The MCS can register with the MARS to support particular group(s). To register groups X through Y, a MARSMSERV with a &lt;min, max&gt; pair of &lt;X, Y&gt; MUST be sent to the MARS. The MCS MUST expect a copy of the MARSMSERV back from the MARS. The retransmission strategy outlined in <a href="#section-4.1.3-en">Section 4.1.3</a> is to be followed if no copy is received.</p></div>
+<div lang="ja" class="col"><p id="section-4.1.2-1-ja">MCSは、特定のグループ（1つまたは複数）をサポートするためにMARSに登録できます。グループXからYを登録するには、&lt;X, Y&gt;という&lt;min, max&gt;の組を持つMARSMSERVをMARSに送信しなければなりません。MCSは、MARSからMARSMSERVのコピーが返ってくることを期待しなければなりません。コピーを受信しない場合は、<a href="#section-4.1.3-ja">セクション4.1.3</a>で概説する再送戦略に従います。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4.1.2-2-en">The MCS MUST similarly use MARSUNSERV if it wants to withdraw support for a specific layer 3 group. A copy of the group MARSUNSERV MUST be received, failing which the retransmission strategy in <a href="#section-4.1.3-en">Section 4.1.3</a> is to be followed.</p></div>
+<div lang="ja" class="col"><p id="section-4.1.2-2-ja">MCSは、特定のレイヤー3グループのサポートを取りやめたい場合、同様にMARSUNSERVを使用しなければなりません。グループのMARSUNSERVのコピーを受信しなければならず、受信できない場合は、<a href="#section-4.1.3-ja">セクション4.1.3</a>の再送戦略に従います。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4.1.2-3-en">The mar$flags.register bit MUST be reset and the mar$flags.sequence field MUST be set to zero in the group MARSMSERV and MARS-UNSERV. All other fields are set as described in section 5.2.1 of <span>[<a href="#ref-ga96-en">GA96</a>]</span> (the MCS can be considered to be a cluster member when reading that section).</p></div>
+<div lang="ja" class="col"><p id="section-4.1.2-3-ja">グループのMARSMSERVとMARS-UNSERVでは、mar$flags.registerビットをリセットしなければならず、mar$flags.sequenceフィールドを0に設定しなければなりません。ほかのすべてのフィールドは、<span>[<a href="#ref-ga96-ja">GA96</a>]</span>のセクション5.2.1で説明されているように設定します（そのセクションを読む際には、MCSをクラスターメンバーと見なすことができます）。</p></div>
+</div></section><section><span id="section-4.1.3"></span><span id="retransmission-of-marsmserv-and-mars-unserv-en"></span><span id="retransmission-of-marsmserv-and-mars-unserv-ja"></span><div class="row">
+<div lang="en" class="col"><h4 id="name-retransmission-of-marsmserv-and-mars-unserv-en" lang="en">
+<a id="section-4.1.3-en" href="#section-4.1.3-en" class="section-number selfRef">4.1.3.</a> <a href="#name-retransmission-of-marsmserv-and-mars-unserv-en" class="section-name selfRef">Retransmission of MARSMSERV and MARS-UNSERV</a>
+          </h4></div>
+<div lang="ja" class="col"><h4 id="name-retransmission-of-marsmserv-and-mars-unserv-ja" lang="ja">
+<a id="section-4.1.3-ja" href="#section-4.1.3-ja" class="section-number selfRef">4.1.3.</a> <a href="#name-retransmission-of-marsmserv-and-mars-unserv-ja" class="section-name selfRef">MARSMSERVとMARS-UNSERVの再送</a>
+          </h4></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4.1.3-1-en">Transient problems may cause loss of control messages. The MCS needs to retransmit MARSMSERV/MARS-UNSERV at regular intervals when it does not receive a copy back from the MARS. This interval should be no shorter than 5 seconds, and a default value of 10 seconds is recommended. A maximum of 5 retransmissions are permitted before a failure is logged. This MUST be considered a MARS failure, which SHOULD result in the MARS reconnection mechanism described in <a href="#section-4.5.2-en">Section 4.5.2</a>.</p></div>
+<div lang="ja" class="col"><p id="section-4.1.3-1-ja">一時的な問題によって、制御メッセージが失われることがあります。MCSは、MARSからコピーが返ってこない場合、MARSMSERV/MARS-UNSERVを一定の間隔で再送する必要があります。この間隔は5秒より短くすべきではなく、デフォルト値として10秒が推奨されます。最大5回の再送が許可され、その後、失敗がログに記録されます。これはMARSの障害と見なさなければならず、その結果として、<a href="#section-4.5.2-ja">セクション4.5.2</a>で説明するMARSへの再接続メカニズムを実行すべきです。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4.1.3-2-en">A "copy" is defined as a received message with the following fields matching the previously transmitted MARSMSERV/MARS-UNSERV:</p></div>
+<div lang="ja" class="col"><p id="section-4.1.3-2-ja">「コピー」は、次のフィールドが以前に送信したMARSMSERV/MARS-UNSERVと一致する受信メッセージとして定義されます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><ul style="padding-left: 1.5em" id="section-4.1.3-3-en">
+<li id="section-4.1.3-3.1-en">mar$op</li>
+            <li id="section-4.1.3-3.2-en">mar$flags.register</li>
+            <li id="section-4.1.3-3.3-en">mar$pnum</li>
+            <li id="section-4.1.3-3.4-en">Source ATM address</li>
+            <li id="section-4.1.3-3.5-en">first &lt;min, max&gt; pair</li>
+          </ul></div>
+<div lang="ja" class="col"><ul style="padding-left: 1.5em" id="section-4.1.3-3-ja">
+<li id="section-4.1.3-3.1-ja">mar$op</li>
+            <li id="section-4.1.3-3.2-ja">mar$flags.register</li>
+            <li id="section-4.1.3-3.3-ja">mar$pnum</li>
+            <li id="section-4.1.3-3.4-ja">送信元ATMアドレス</li>
+            <li id="section-4.1.3-3.5-ja">最初の&lt;min, max&gt;の組</li>
+          </ul></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4.1.3-4-en">In addition, a valid copy MUST have the following field values:</p></div>
+<div lang="ja" class="col"><p id="section-4.1.3-4-ja">さらに、有効なコピーは、次のフィールド値を持たなければなりません。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><ul style="padding-left: 1.5em" id="section-4.1.3-5-en">
+<li id="section-4.1.3-5.1-en">mar$flags.punched = 0</li>
+            <li id="section-4.1.3-5.2-en">mar$flags.copy = 1</li>
+          </ul></div>
+<div lang="ja" class="col"><ul style="padding-left: 1.5em" id="section-4.1.3-5-ja">
+<li id="section-4.1.3-5.1-ja">mar$flags.punched = 0</li>
+            <li id="section-4.1.3-5.2-ja">mar$flags.copy = 1</li>
+          </ul></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4.1.3-6-en">If either of the above is not true, the message MUST be dropped without resetting of the MARSMSERV/MARS-UNSERV timer. There MUST be only one MARSMSERV or MARS-UNSERV outstanding at a time.</p></div>
+<div lang="ja" class="col"><p id="section-4.1.3-6-ja">上記のいずれかが真でない場合、MARSMSERV/MARS-UNSERVタイマーをリセットせずに、メッセージを破棄しなければなりません。未処理のMARSMSERVまたはMARS-UNSERVは、同時に1つだけでなければなりません。</p></div>
+</div></section><section><span id="section-4.1.4"></span><span id="processing-of-marsmserv-and-mars-unserv-en"></span><span id="processing-of-marsmserv-and-mars-unserv-ja"></span><div class="row">
+<div lang="en" class="col"><h4 id="name-processing-of-marsmserv-and-mars-unserv-en" lang="en">
+<a id="section-4.1.4-en" href="#section-4.1.4-en" class="section-number selfRef">4.1.4.</a> <a href="#name-processing-of-marsmserv-and-mars-unserv-en" class="section-name selfRef">Processing of MARSMSERV and MARS-UNSERV</a>
+          </h4></div>
+<div lang="ja" class="col"><h4 id="name-processing-of-marsmserv-and-mars-unserv-ja" lang="ja">
+<a id="section-4.1.4-ja" href="#section-4.1.4-ja" class="section-number selfRef">4.1.4.</a> <a href="#name-processing-of-marsmserv-and-mars-unserv-ja" class="section-name selfRef">MARSMSERVとMARS-UNSERVの処理</a>
+          </h4></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4.1.4-1-en">The MARS transmits copies of group MARSMSERV and MARS-UNSERV on the ServerControlVC. So they are also received by MCSs other than the originating one. This section discusses the processing of these messages by the other MCSs.</p></div>
+<div lang="ja" class="col"><p id="section-4.1.4-1-ja">MARSは、グループのMARSMSERVとMARS-UNSERVのコピーをServerControlVC上で送信します。そのため、それらは発信元以外のMCSによっても受信されます。このセクションでは、ほかのMCSによるこれらのメッセージの処理について議論します。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4.1.4-2-en">If a MARSMSERV is seen that refers to a layer 3 group not supported by the MCS, it MUST be used to track the Server Sequence Number (<a href="#section-4.5.1-en">Section 4.5.1</a>) and then silently dropped.</p></div>
+<div lang="ja" class="col"><p id="section-4.1.4-2-ja">MCSがサポートしていないレイヤー3グループを参照するMARSMSERVが確認された場合、それをサーバーシーケンス番号（<a href="#section-4.5.1-ja">セクション4.5.1</a>）の追跡に使用し、その後、黙って破棄しなければなりません。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4.1.4-3-en">If a MARSMSERV is seen that refers to a layer 3 group supported by the MCS, the MCS learns of the existence of another MCS supporting the same group. This possibility is incorporated (of multiple MCSs per group) in this version of the MCS approach and is discussed in <a href="#section-5-en">Section 5</a>.</p></div>
+<div lang="ja" class="col"><p id="section-4.1.4-3-ja">MCSがサポートしているレイヤー3グループを参照するMARSMSERVが確認された場合、MCSは、同じグループをサポートする別のMCSの存在を知ります。この（グループごとに複数のMCSが存在する）可能性は、このバージョンのMCSアプローチに組み込まれており、<a href="#section-5-ja">セクション5</a>で議論します。</p></div>
+</div></section></section><section><span id="section-4.2"></span><span id="usage-of-marsrequest-and-mars-multi-en"></span><span id="usage-of-marsrequest-and-mars-multi-ja"></span><div class="row">
+<div lang="en" class="col"><h3 id="name-usage-of-marsrequest-and-mars-multi-en" lang="en">
+<a id="section-4.2-en" href="#section-4.2-en" class="section-number selfRef">4.2.</a> <a href="#name-usage-of-marsrequest-and-mars-multi-en" class="section-name selfRef">Usage of MARSREQUEST and MARS-MULTI</a>
+        </h3></div>
+<div lang="ja" class="col"><h3 id="name-usage-of-marsrequest-and-mars-multi-ja" lang="ja">
+<a id="section-4.2-ja" href="#section-4.2-ja" class="section-number selfRef">4.2.</a> <a href="#name-usage-of-marsrequest-and-mars-multi-ja" class="section-name selfRef">MARSREQUESTとMARS-MULTIの使用法</a>
+        </h3></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4.2-1-en">As described in <a href="#section-5.1-en">Section 5.1</a>, the MCS learns at startup whether it is an active or inactive MCS. After successful registration with the MARS, an MCS which has been designated as inactive for a particular group MUST NOT register to support that group with the MARS. It instead proceeds as in <a href="#section-5.4-en">Section 5.4</a>. The active MCS for a group also has to do some special processing, which we describe in that section. The rest of <a href="#section-4-en">Section 4</a> describes the working of a single active MCS, with <a href="#section-5-en">Section 5</a> describing the active MCSs actions for supporting multiple MCSs.</p></div>
+<div lang="ja" class="col"><p id="section-4.2-1-ja"><a href="#section-5.1-ja">セクション5.1</a>で説明するように、MCSは、起動時に自身がアクティブなMCSか非アクティブなMCSかを知ります。MARSへの登録に成功した後、特定のグループについて非アクティブとして指定されたMCSは、そのグループをサポートするためにMARSに登録してはなりません。その代わりに、<a href="#section-5.4-ja">セクション5.4</a>のとおりに進みます。グループのアクティブなMCSも、いくつかの特別な処理を行わなければならず、それについてはそのセクションで説明します。<a href="#section-4-ja">セクション4</a>の残りの部分では、単一のアクティブなMCSの動作を説明し、<a href="#section-5-ja">セクション5</a>では、複数のMCSをサポートするためのアクティブなMCSの動作を説明します。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4.2-2-en">After the active MCS registers to support a layer 3 group, it uses MARSREQUEST and MARS-MULTI to obtain information about group membership from the MARS. These messages are also used during the revalidation phase (<a href="#section-4.5-en">Section 4.5</a>) and when no outgoing VC exists for a received layer 3 packet (<a href="#section-4.3-en">Section 4.3</a>).</p></div>
+<div lang="ja" class="col"><p id="section-4.2-2-ja">アクティブなMCSは、レイヤー3グループをサポートするために登録した後、MARSREQUESTとMARS-MULTIを使用して、グループのメンバーシップに関する情報をMARSから取得します。これらのメッセージは、再検証フェーズ（<a href="#section-4.5-ja">セクション4.5</a>）の間、および受信したレイヤー3パケットに対する発信VCが存在しない場合（<a href="#section-4.3-ja">セクション4.3</a>）にも使用されます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4.2-3-en">On registering to support a particular layer 3 group, the MCS MUST send a MARSREQUEST to the MARS. The mechanism to retrieve group membership and the format of MARSREQUEST and MARS-MULTI is described in section 5.1.1 and 5.1.2 of <span>[<a href="#ref-ga96-en">GA96</a>]</span> respectively. The MCS MUST use this mechanism for sending (and retransmitting) the MARSREQUEST and processing the returned MARSMULTI(/s). The MARS-MULTI MUST be received correctly, and the MCS MUST use it to initialize its knowledge of group membership.</p></div>
+<div lang="ja" class="col"><p id="section-4.2-3-ja">特定のレイヤー3グループをサポートするために登録すると、MCSはMARSREQUESTをMARSに送信しなければなりません。グループのメンバーシップを取得するメカニズムと、MARSREQUESTおよびMARS-MULTIの形式は、それぞれ<span>[<a href="#ref-ga96-ja">GA96</a>]</span>のセクション5.1.1と5.1.2で説明されています。MCSは、MARSREQUESTの送信（および再送）と、返された（1つまたは複数の）MARSMULTIの処理に、このメカニズムを使用しなければなりません。MARS-MULTIは正しく受信されなければならず、MCSは、それを使用してグループのメンバーシップに関する自身の知識を初期化しなければなりません。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4.2-4-en">On successful reception of a MARSMULTI, the MCS MUST attempt to open the outgoing point-to-multipoint VC using the mechanism described in section 5.1.3 of <span>[<a href="#ref-ga96-en">GA96</a>]</span>, if any group members exist. The MCS however MUST start transmitting data on this VC after it has opened it successfully with at least one of the group members as a leaf, and after it has attempted to add all the group members at least once.</p></div>
+<div lang="ja" class="col"><p id="section-4.2-4-ja">MARSMULTIの受信に成功すると、グループメンバーが存在する場合、MCSは、<span>[<a href="#ref-ga96-ja">GA96</a>]</span>のセクション5.1.3で説明されているメカニズムを使用して、発信ポイントツーマルチポイントVCを開こうと試みなければなりません。ただし、MCSは、少なくとも1つのグループメンバーをリーフとしてこのVCを開くことに成功し、すべてのグループメンバーの追加を少なくとも1回試みた後に、このVC上でデータの送信を開始しなければなりません。</p></div>
+</div></section><section><span id="section-4.3"></span><span id="usage-of-outgoing-point-to-multipoint-vc-en"></span><span id="usage-of-outgoing-point-to-multipoint-vc-ja"></span><div class="row">
+<div lang="en" class="col"><h3 id="name-usage-of-outgoing-point-to-multipoint-vc-en" lang="en">
+<a id="section-4.3-en" href="#section-4.3-en" class="section-number selfRef">4.3.</a> <a href="#name-usage-of-outgoing-point-to-multipoint-vc-en" class="section-name selfRef">Usage of outgoing point-to-multipoint VC</a>
+        </h3></div>
+<div lang="ja" class="col"><h3 id="name-usage-of-outgoing-point-to-multipoint-vc-ja" lang="ja">
+<a id="section-4.3-ja" href="#section-4.3-ja" class="section-number selfRef">4.3.</a> <a href="#name-usage-of-outgoing-point-to-multipoint-vc-ja" class="section-name selfRef">発信ポイントツーマルチポイントVCの使用法</a>
+        </h3></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4.3-1-en">Cluster members which are sources for MCS-supported layer 3 groups send (encapsulated) layer 3 packets to the designated MCSs. An MCS, on receiving them from cluster members, has to send them out over the specific point-to-multipoint VC for that layer 3 group. This VC is setup as described in the previous section. However, it is possible that no group members currently exist, thus causing no VC to be setup. So an MCS may have no outgoing VC to forward received layer 3 packets on, in which case it MUST initiate the MARSREQUEST and MARS-MULTI sequence described in the previous section. This new MARSMULTI could contain new members, whose MARSSJOINs may have been not received by the MCS (and the loss not detected due to absence of traffic on the ServerControlVC).</p></div>
+<div lang="ja" class="col"><p id="section-4.3-1-ja">MCSでサポートされるレイヤー3グループの送信元であるクラスターメンバーは、（カプセル化された）レイヤー3パケットを指定MCSに送信します。MCSは、クラスターメンバーからそれらを受信すると、そのレイヤー3グループの特定のポイントツーマルチポイントVC上に送出しなければなりません。このVCは、前のセクションで説明したように設定されます。しかし、現在グループメンバーが存在せず、そのためVCが設定されていない可能性もあります。そのため、MCSには、受信したレイヤー3パケットを転送する発信VCがない場合があります。その場合、MCSは、前のセクションで説明したMARSREQUESTとMARS-MULTIのシーケンスを開始しなければなりません。この新しいMARSMULTIには、MCSがそのMARSSJOINを受信していなかった可能性のある（そしてServerControlVC上にトラフィックがないために、その損失が検出されなかった）新しいメンバーが含まれることがあります。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4.3-2-en">If an MCS learns that there are no group members (MARSNAK received from MARS), it MUST delay sending out a new MARSREQUEST for that group for a period no less than 5 seconds and no more than 10 seconds.</p></div>
+<div lang="ja" class="col"><p id="section-4.3-2-ja">MCSは、グループメンバーがいないことを知った場合（MARSからMARSNAKを受信した場合）、そのグループに対する新しいMARSREQUESTの送出を、5秒以上10秒以下の期間、遅らせなければなりません。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4.3-3-en">Layer 3 packets received from cluster members, while no outgoing point-to-multipoint VC exists for that group, MUST be silently dropped after following the guidelines in the previous paragraphs. This might result in some layer 3 packets being lost until the VC is setup.</p></div>
+<div lang="ja" class="col"><p id="section-4.3-3-ja">そのグループの発信ポイントツーマルチポイントVCが存在しない間にクラスターメンバーから受信したレイヤー3パケットは、これまでの段落のガイドラインに従った後、黙って破棄しなければなりません。これにより、VCが設定されるまで、一部のレイヤー3パケットが失われる可能性があります。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4.3-4-en">Each outgoing point-to-multipoint VC has a revalidate flag associated with it. This flag MUST be checked whenever a layer 3 packet is sent out on that VC. No action is taken if it is not set. If it is set, the packet is sent out, the revalidation procedure (<a href="#section-4.5.3-en">Section 4.5.3</a>) MUST be initiated for this group, and the flag MUST be reset.</p></div>
+<div lang="ja" class="col"><p id="section-4.3-4-ja">各発信ポイントツーマルチポイントVCには、再検証フラグが関連付けられています。このフラグは、そのVC上でレイヤー3パケットを送出するたびに確認しなければなりません。設定されていない場合は、何の動作も行いません。設定されている場合は、パケットを送出し、このグループの再検証手順（<a href="#section-4.5.3-ja">セクション4.5.3</a>）を開始しなければならず、フラグをリセットしなければなりません。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4.3-5-en">In case of error on a point-to-multipoint VC, the MCS MUST initiate revalidation procedures for that VC as described in <a href="#section-4.5.3-en">Section 4.5.3</a>. Once a point-to-multipoint VC has been setup for a particular layer 3 group, the MCS MUST hold the VC open and mark it as the outgoing path for any subsequent layer 3 packets being sent for that group address. A point-to-multipoint VC MUST NOT have an activity timer associated with it. It is to remain up at all times, unless the MCS explicitly stops supporting that layer 3 group, or no more leaves exist on the VC which causes it to be shut down. The VC is kept up inspite of non-existent traffic to reduce the delay suffered by MCS supported groups. If the VC were to be shut down on absence of traffic, the VC reestablishment procedure (needed when new traffic for the layer 3 group appears) would further increase the initial delay, which can be potentially higher than the VC mesh approach anyway as two VCs need to be setup in the MCS case (one from source to MCS, second from MCS to group) as opposed to only one (from source to group) in the VC Mesh approach. This approach of keeping the VC from the MCS open even in the absense of traffic is experimental. A decision either way can only be made after gaining experience (either through implementation or simulation) about the implications of keeping the VC open.</p></div>
+<div lang="ja" class="col"><p id="section-4.3-5-ja">ポイントツーマルチポイントVCでエラーが発生した場合、MCSは、<a href="#section-4.5.3-ja">セクション4.5.3</a>で説明するように、そのVCの再検証手順を開始しなければなりません。特定のレイヤー3グループのポイントツーマルチポイントVCが設定されると、MCSは、そのVCを開いたまま保持し、そのグループアドレス宛てに送信される後続のすべてのレイヤー3パケットの発信パスとしてマークしなければなりません。ポイントツーマルチポイントVCに、アクティビティータイマーを関連付けてはなりません。VCは、MCSがそのレイヤー3グループのサポートを明示的に停止するか、VC上にリーフが1つもなくなってシャットダウンされる場合を除き、常に稼働したままになります。トラフィックが存在しなくてもVCを稼働したままにするのは、MCSでサポートされるグループが被る遅延を減らすためです。トラフィックがないときにVCをシャットダウンするとすれば、（そのレイヤー3グループの新しいトラフィックが現れたときに必要となる）VCの再確立手順によって、初期遅延がさらに増加することになります。VCメッシュアプローチでは1つ（送信元からグループ）のVCだけを設定する必要があるのに対し、MCSの場合は2つのVC（1つは送信元からMCS、2つ目はMCSからグループ）を設定する必要があるため、初期遅延は、いずれにせよVCメッシュアプローチよりも高くなる可能性があります。トラフィックがない場合でもMCSからのVCを開いたままにするというこのアプローチは、実験的なものです。どちらにするかの決定は、VCを開いたままにすることの影響について（実装またはシミュレーションを通じて）経験を積んだ後にのみ行えます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4.3-6-en">If the MCS supports multiple layer 3 groups, it MUST follow the procedure outlined in the four previous subsections for each group that it is an active MCS. Each incoming data AALSDU MUST be examined for determining its recipient group, before being forwarded onto the appropriate outgoing point-to-multipoint VC.</p></div>
+<div lang="ja" class="col"><p id="section-4.3-6-ja">MCSが複数のレイヤー3グループをサポートする場合、自身がアクティブなMCSとなっているグループごとに、前の4つのサブセクションで概説した手順に従わなければなりません。到着する各データAALSDUは、適切な発信ポイントツーマルチポイントVCに転送する前に、受信者グループを判断するために検査しなければなりません。</p></div>
+</div>
+<section><span id="section-4.3.1"></span><span id="group-member-dropping-off-a-point-to-multipoint-vc-en"></span><span id="group-member-dropping-off-a-point-to-multipoint-vc-ja"></span><div class="row">
+<div lang="en" class="col"><h4 id="name-group-member-dropping-off-a-point-to-multipoint-vc-en" lang="en">
+<a id="section-4.3.1-en" href="#section-4.3.1-en" class="section-number selfRef">4.3.1.</a> <a href="#name-group-member-dropping-off-a-point-to-multipoint-vc-en" class="section-name selfRef">Group member dropping off a point-to-multipoint VC</a>
+          </h4></div>
+<div lang="ja" class="col"><h4 id="name-group-member-dropping-off-a-point-to-multipoint-vc-ja" lang="ja">
+<a id="section-4.3.1-ja" href="#section-4.3.1-ja" class="section-number selfRef">4.3.1.</a> <a href="#name-group-member-dropping-off-a-point-to-multipoint-vc-ja" class="section-name selfRef">ポイントツーマルチポイントVCからのグループメンバーの離脱</a>
+          </h4></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4.3.1-1-en">AN ERRL-DROP may be received during the lifetime of a point-to-multipoint VC indicating that a leaf node has terminated its participation at the ATM level. The ATM endpoint associated with the ERRL-DROP MUST be removed from the locally held set associated with the VC. The revalidate flag on the VC MUST be set after a random interval of 1 through 10 seconds.</p></div>
+<div lang="ja" class="col"><p id="section-4.3.1-1-ja">ポイントツーマルチポイントVCの存続中に、リーフノードがATMレベルで参加を終了したことを示すERRL-DROPを受信することがあります。ERRL-DROPに関連付けられたATMエンドポイントは、そのVCに関連付けられ、ローカルに保持されている集合から削除しなければなりません。VCの再検証フラグは、1秒から10秒のランダムな間隔の後に設定しなければなりません。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4.3.1-2-en">If an ERRL-RELEASE is received for a VC, then the entire set is cleared and the VC considered to be completely shutdown. A new VC for this layer 3 group will be established only on reception of new traffic for the group (as described in <a href="#section-4.3-en">Section 4.3</a>).</p></div>
+<div lang="ja" class="col"><p id="section-4.3.1-2-ja">VCに対してERRL-RELEASEを受信した場合、集合全体がクリアされ、そのVCは完全にシャットダウンされたと見なされます。このレイヤー3グループの新しいVCは、（<a href="#section-4.3-ja">セクション4.3</a>で説明したように）そのグループの新しいトラフィックを受信した場合にのみ確立されます。</p></div>
+</div></section></section><section><span id="section-4.4"></span><span id="processing-of-marssjoin-and-mars-sleave-en"></span><span id="processing-of-marssjoin-and-mars-sleave-ja"></span><div class="row">
+<div lang="en" class="col"><h3 id="name-processing-of-marssjoin-and-mars-sleave-en" lang="en">
+<a id="section-4.4-en" href="#section-4.4-en" class="section-number selfRef">4.4.</a> <a href="#name-processing-of-marssjoin-and-mars-sleave-en" class="section-name selfRef">Processing of MARSSJOIN and MARS-SLEAVE</a>
+        </h3></div>
+<div lang="ja" class="col"><h3 id="name-processing-of-marssjoin-and-mars-sleave-ja" lang="ja">
+<a id="section-4.4-ja" href="#section-4.4-ja" class="section-number selfRef">4.4.</a> <a href="#name-processing-of-marssjoin-and-mars-sleave-ja" class="section-name selfRef">MARSSJOINとMARS-SLEAVEの処理</a>
+        </h3></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4.4-1-en">The MARS transmits equivalent MARSSJOIN/MARS-SLEAVE on the ServerControlVC when it receives MARSJOIN/MARS-LEAVE from cluster members. The MCSs keep track of group membership updates through these messages. The format of these messages are identical to MARSJOIN and MARS-LEAVE, which are described in section 5.2.1 of <span>[<a href="#ref-ga96-en">GA96</a>]</span>. It is sufficient to note here that these messages carry the ATM address of the node joining/leaving the group(/s), the group(/s) being joined or left, and a Server Sequence Number from MARS.</p></div>
+<div lang="ja" class="col"><p id="section-4.4-1-ja">MARSは、クラスターメンバーからMARSJOIN/MARS-LEAVEを受信すると、ServerControlVC上で同等のMARSSJOIN/MARS-SLEAVEを送信します。MCSは、これらのメッセージを通じてグループのメンバーシップの更新を追跡します。これらのメッセージの形式は、<span>[<a href="#ref-ga96-ja">GA96</a>]</span>のセクション5.2.1で説明されているMARSJOINおよびMARS-LEAVEと同一です。ここでは、これらのメッセージが、（1つまたは複数の）グループに参加または離脱するノードのATMアドレス、参加または離脱の対象の（1つまたは複数の）グループ、MARSからのサーバーシーケンス番号を運ぶことに注意すれば十分です。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4.4-2-en">When a MARSSJOIN is seen which refers to (or encompasses) a layer 3 group (or groups) supported by the MCS, the following action MUST be taken. The new member's ATM address is extracted from the MARSSJOIN. An L-MULTIADD is issued for the new member for each of those referred groups which have an outgoing point-to-multipoint VC. An LMULTI-RQ is issued for the new member for each of those refered groups which have no outgoing VCs.</p></div>
+<div lang="ja" class="col"><p id="section-4.4-2-ja">MCSがサポートしているレイヤー3グループ（1つまたは複数）を参照する（または包含する）MARSSJOINが確認された場合、次の動作を行わなければなりません。MARSSJOINから新しいメンバーのATMアドレスを抽出します。参照されたグループのうち、発信ポイントツーマルチポイントVCがあるそれぞれについて、新しいメンバーに対するL-MULTIADDを発行します。参照されたグループのうち、発信VCがないそれぞれについて、新しいメンバーに対するLMULTI-RQを発行します。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4.4-3-en">When a MARSSLEAVE is seen that refers to (or encompasses) a layer 3 group (or groups) supported by the MCS, the following action MUST be taken. The leaving member's ATM address is extracted. An LMULTI-DROP is issued for the member for each of the refered groups which have an outgoing point-to-multipoint VC.</p></div>
+<div lang="ja" class="col"><p id="section-4.4-3-ja">MCSがサポートしているレイヤー3グループ（1つまたは複数）を参照する（または包含する）MARSSLEAVEが確認された場合、次の動作を行わなければなりません。離脱するメンバーのATMアドレスを抽出します。参照されたグループのうち、発信ポイントツーマルチポイントVCがあるそれぞれについて、そのメンバーに対するLMULTI-DROPを発行します。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4.4-4-en">There is a possibility of the above requests (LMULTI-RQ or LMULTIADD or LMULTI-DROP) failing. The UNI 3.0/3.1 failure cause must be returned in the ERRL-RQFAILED signal from the local signaling entity to the AAL User. If the failure cause is not 49 (Quality of Service unavailable), 51 (user cell rate not available - UNI 3.0), 37 (user cell rate not available - UNI 3.1), or 41 (Temporary failure), the endpoint's ATM address is dropped from the locally held view of the group by the MCS. Otherwise, the request MUST be re-attempted with increasing delay (initial value between 5 to 10 seconds, with delay value doubling after each attempt) until it either succeeds or the multipoint VC is released or a MARSSLEAVE is received for that group member. If the VC is open, traffic on the VC MUST continue during these attempts.</p></div>
+<div lang="ja" class="col"><p id="section-4.4-4-ja">上記のリクエスト（LMULTI-RQ、LMULTIADD、またはLMULTI-DROP）が失敗する可能性があります。UNI 3.0/3.1の失敗の原因は、ローカルのシグナリングエンティティーからAALユーザーへのERRL-RQFAILEDシグナルで返さなければなりません。失敗の原因が、49（Quality of Service unavailable）、51（user cell rate not available - UNI 3.0）、37（user cell rate not available - UNI 3.1）、41（Temporary failure）のいずれでもない場合、そのエンドポイントのATMアドレスは、MCSがローカルに保持しているグループのビューから削除されます。それ以外の場合は、成功するか、マルチポイントVCが解放されるか、そのグループメンバーに対するMARSSLEAVEを受信するまで、遅延を増やしながら（初期値は5秒から10秒の間で、試行のたびに遅延の値を2倍にして）リクエストを再試行しなければなりません。VCが開いている場合、これらの試行の間も、VC上のトラフィックは継続しなければなりません。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4.4-5-en">MARSSJOIN and MARS-SLEAVE are processed differently if multiple MCSs share the members of the same layer 3 group (<a href="#section-5.4-en">Section 5.4</a>). MARSSJOIN and MARSSLEAVE that do not refer to (or encompass) supported groups MUST be used to track the Server Sequence Number (<a href="#section-4.5.1-en">Section 4.5.1</a>), but are otherwise ignored.</p></div>
+<div lang="ja" class="col"><p id="section-4.4-5-ja">複数のMCSが同じレイヤー3グループのメンバーを分担している場合、MARSSJOINとMARS-SLEAVEは異なる方法で処理されます（<a href="#section-5.4-ja">セクション5.4</a>）。サポートしているグループを参照しない（または包含しない）MARSSJOINとMARSSLEAVEは、サーバーシーケンス番号（<a href="#section-4.5.1-ja">セクション4.5.1</a>）の追跡に使用しなければなりませんが、それ以外では無視されます。</p></div>
+</div></section><section><span id="section-4.5"></span><span id="revalidation-procedures-en"></span><span id="revalidation-procedures-ja"></span><div class="row">
+<div lang="en" class="col"><h3 id="name-revalidation-procedures-en" lang="en">
+<a id="section-4.5-en" href="#section-4.5-en" class="section-number selfRef">4.5.</a> <a href="#name-revalidation-procedures-en" class="section-name selfRef">Revalidation Procedures</a>
+        </h3></div>
+<div lang="ja" class="col"><h3 id="name-revalidation-procedures-ja" lang="ja">
+<a id="section-4.5-ja" href="#section-4.5-ja" class="section-number selfRef">4.5.</a> <a href="#name-revalidation-procedures-ja" class="section-name selfRef">再検証手順</a>
+        </h3></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4.5-1-en">The MCS has to initiate revalidation procedures in case of certain failures or errors.</p></div>
+<div lang="ja" class="col"><p id="section-4.5-1-ja">MCSは、特定の障害またはエラーが発生した場合、再検証手順を開始しなければなりません。</p></div>
+</div>
+<section><span id="section-4.5.1"></span><span id="server-sequence-number-en"></span><span id="server-sequence-number-ja"></span><div class="row">
+<div lang="en" class="col"><h4 id="name-server-sequence-number-en" lang="en">
+<a id="section-4.5.1-en" href="#section-4.5.1-en" class="section-number selfRef">4.5.1.</a> <a href="#name-server-sequence-number-en" class="section-name selfRef">Server Sequence Number</a>
+          </h4></div>
+<div lang="ja" class="col"><h4 id="name-server-sequence-number-ja" lang="ja">
+<a id="section-4.5.1-ja" href="#section-4.5.1-ja" class="section-number selfRef">4.5.1.</a> <a href="#name-server-sequence-number-ja" class="section-name selfRef">サーバーシーケンス番号</a>
+          </h4></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4.5.1-1-en">The MCS needs to track the Server Sequence Number (SSN) in the messages received on the ServerControlVC from the MARS. It is carried in the mar$msn of all messages (except MARSNAK) sent by the MARS to MCSs. A jump in SSN implies that the MCS missed the previous message(/s) sent by the MARS. The MCS then sets the revalidate flag on all outgoing point-to-multipoint VCs after a random delay of between 1 and 10 seconds, to avoid all MCSs inundating the MARS simultaneously in case of a more general failure.</p></div>
+<div lang="ja" class="col"><p id="section-4.5.1-1-ja">MCSは、MARSからServerControlVC上で受信するメッセージ内のサーバーシーケンス番号（Server Sequence Number、SSN）を追跡する必要があります。これは、MARSがMCSに送信する（MARSNAKを除く）すべてのメッセージのmar$msnで運ばれます。SSNの飛びは、MARSが以前に送信した（1つまたは複数の）メッセージをMCSが見逃したことを意味します。この場合、MCSは、1秒から10秒の間のランダムな遅延の後に、すべての発信ポイントツーマルチポイントVCに再検証フラグを設定します。これは、より広範な障害の場合に、すべてのMCSが同時にMARSに殺到することを避けるためです。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4.5.1-2-en">The only exception to the rule is if a sequence number is detected during the establishment of a new group's VC (i.e. a MARSMULTI was correctly received, but its mar$msn indicated that some previous MARS traffic had been missed on ClusterControlVC). In this case every open VC, EXCEPT the one just being established, MUST have its revalidate flag set at some random interval between 1 and 10 seconds from the time the jump in SSN was detected. (The VC being established is considered already validated in this case).</p></div>
+<div lang="ja" class="col"><p id="section-4.5.1-2-ja">この規則の唯一の例外は、新しいグループのVCの確立中にシーケンス番号が検出された場合です（すなわち、MARSMULTIは正しく受信したものの、そのmar$msnが、ClusterControlVC上の以前のMARSトラフィックの一部を見逃していたことを示していた場合）。この場合、確立中のVCを除く、開いているすべてのVCの再検証フラグを、SSNの飛びが検出された時点から1秒から10秒の間のランダムな間隔で設定しなければなりません。（この場合、確立中のVCは、すでに検証済みと見なされます。）</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4.5.1-3-en">Each MCS keeps its own 32 bit MCS Sequence Number (MSN) to track the SSN. Whenever a message is received that carries a mar$msn field, the following processing is performed:</p></div>
+<div lang="ja" class="col"><p id="section-4.5.1-3-ja">各MCSは、SSNを追跡するために、独自の32ビットのMCSシーケンス番号（MCS Sequence Number、MSN）を保持します。mar$msnフィールドを運ぶメッセージを受信するたびに、次の処理が実行されます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><div lang="" id="section-4.5.1-4-en"><pre tabindex="0" role="region" aria-label="Figure">
+     Seq.diff = mar$msn - MSN
+
+     mar$msn -&gt; MSN
+
+     (.... process MARS message ....)
+
+     if ((Seq.diff != 1) &amp;&amp; (Seq.diff != 0))
+           then (.... revalidate group membership information ....)
+</pre></div></div>
+<div lang="ja" class="col"><div lang="" id="section-4.5.1-4-ja"><pre tabindex="0" role="region" aria-label="図">
+     Seq.diff = mar$msn - MSN
+
+     mar$msn -&gt; MSN
+
+     (.... process MARS message ....)
+
+     if ((Seq.diff != 1) &amp;&amp; (Seq.diff != 0))
+           then (.... revalidate group membership information ....)
+</pre></div></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4.5.1-5-en">The mar$msn value in an individual MARSMULTI is not used to update the MSN until all parts of the MARSMULTI (if &gt; 1) have arrived. (If the mar$msn changes during reception of a MARSMULTI series, the MARS-MULTI is discarded as described in section 5.1.1 of <span>[<a href="#ref-ga96-en">GA96</a>]</span>).</p></div>
+<div lang="ja" class="col"><p id="section-4.5.1-5-ja">個々のMARSMULTIのmar$msnの値は、MARSMULTIのすべてのパート（2つ以上ある場合）が到着するまで、MSNの更新には使用されません。（一連のMARSMULTIの受信中にmar$msnが変わった場合、<span>[<a href="#ref-ga96-ja">GA96</a>]</span>のセクション5.1.1で説明されているように、そのMARS-MULTIは破棄されます。）</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4.5.1-6-en">The MCS sets its MSN to zero on startup. It gets the current value of SSN when it receives the copy of the registration MARSMSERV back from the MARS.</p></div>
+<div lang="ja" class="col"><p id="section-4.5.1-6-ja">MCSは、起動時に自身のMSNを0に設定します。MCSは、登録のMARSMSERVのコピーをMARSから受信したときに、SSNの現在の値を取得します。</p></div>
+</div></section><section><span id="section-4.5.2"></span><span id="reconnecting-to-the-mars-en"></span><span id="reconnecting-to-the-mars-ja"></span><div class="row">
+<div lang="en" class="col"><h4 id="name-reconnecting-to-the-mars-en" lang="en">
+<a id="section-4.5.2-en" href="#section-4.5.2-en" class="section-number selfRef">4.5.2.</a> <a href="#name-reconnecting-to-the-mars-en" class="section-name selfRef">Reconnecting to the MARS</a>
+          </h4></div>
+<div lang="ja" class="col"><h4 id="name-reconnecting-to-the-mars-ja" lang="ja">
+<a id="section-4.5.2-ja" href="#section-4.5.2-ja" class="section-number selfRef">4.5.2.</a> <a href="#name-reconnecting-to-the-mars-ja" class="section-name selfRef">MARSへの再接続</a>
+          </h4></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4.5.2-1-en">The MCSs are assumed to have been configured with the ATM address of at least one MARS at startup. MCSs MAY choose to maintain a table of ATM addresses, each address representing alternative MARS which will be contacted in case of failure of the previous one. This table is assumed to be ordered in descending order of preference.</p></div>
+<div lang="ja" class="col"><p id="section-4.5.2-1-ja">MCSには、起動時に、少なくとも1つのMARSのATMアドレスが設定されているものと想定します。MCSは、ATMアドレスのテーブルを維持することを選択してもかまいません。各アドレスは、前のMARSに障害が発生した場合に連絡を取る代替のMARSを表します。このテーブルは、優先度の高い順に並べられているものと想定します。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4.5.2-2-en">An MCS will decide that it has problems communicating with a MARS if:</p></div>
+<div lang="ja" class="col"><p id="section-4.5.2-2-ja">MCSは、次の場合に、MARSとの通信に問題があると判断します。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><ul style="padding-left: 1.5em" id="section-4.5.2-3-en">
+<li id="section-4.5.2-3.1-en">It fails to establish a point-to-point VC with the MARS.</li>
+            <li id="section-4.5.2-3.2-en">MARSREQUEST generates no response (no MARSMULTI or MARS-NAK returned).</li>
+            <li id="section-4.5.2-3.3-en">ServerControlVC fails.</li>
+            <li id="section-4.5.2-3.4-en">MARSMSERV or MARSUNSERV do not result in their respective copies being received.</li>
+          </ul></div>
+<div lang="ja" class="col"><ul style="padding-left: 1.5em" id="section-4.5.2-3-ja">
+<li id="section-4.5.2-3.1-ja">MARSとのポイントツーポイントVCの確立に失敗した場合。</li>
+            <li id="section-4.5.2-3.2-ja">MARSREQUESTに対するレスポンスがない場合（MARSMULTIもMARS-NAKも返されない場合）。</li>
+            <li id="section-4.5.2-3.3-ja">ServerControlVCに障害が発生した場合。</li>
+            <li id="section-4.5.2-3.4-ja">MARSMSERVまたはMARSUNSERVの結果として、それぞれのコピーを受信しない場合。</li>
+          </ul></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4.5.2-4-en">(reconnection as in section 5.4 in <span>[<a href="#ref-ga96-en">GA96</a>]</span>, with MCS-specific actions used where needed).</p></div>
+<div lang="ja" class="col"><p id="section-4.5.2-4-ja">（再接続は<span>[<a href="#ref-ga96-ja">GA96</a>]</span>のセクション5.4のとおりで、必要に応じてMCS固有の動作を使用します）。</p></div>
+</div></section><section><span id="section-4.5.3"></span><span id="revalidating-a-point-to-multipoint-vc-en"></span><span id="revalidating-a-point-to-multipoint-vc-ja"></span><div class="row">
+<div lang="en" class="col"><h4 id="name-revalidating-a-point-to-multipoint-vc-en" lang="en">
+<a id="section-4.5.3-en" href="#section-4.5.3-en" class="section-number selfRef">4.5.3.</a> <a href="#name-revalidating-a-point-to-multipoint-vc-en" class="section-name selfRef">Revalidating a point-to-multipoint VC</a>
+          </h4></div>
+<div lang="ja" class="col"><h4 id="name-revalidating-a-point-to-multipoint-vc-ja" lang="ja">
+<a id="section-4.5.3-ja" href="#section-4.5.3-ja" class="section-number selfRef">4.5.3.</a> <a href="#name-revalidating-a-point-to-multipoint-vc-ja" class="section-name selfRef">ポイントツーマルチポイントVCの再検証</a>
+          </h4></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4.5.3-1-en">The revalidation flag associated with a point-to-multipoint VC is checked when a layer 3 packet is to be sent out on the VC. Revalidation procedures MUST be initiated for a point-to-multipoint VC that has its revalidate flag set when a layer 3 packet is being sent out on it. Thus more active groups get revalidated faster than less active ones. The revalidation process MUST NOT result in disruption of normal traffic on the VC being revalidated.</p></div>
+<div lang="ja" class="col"><p id="section-4.5.3-1-ja">ポイントツーマルチポイントVCに関連付けられた再検証フラグは、そのVC上でレイヤー3パケットを送出しようとするときに確認されます。再検証フラグが設定されているポイントツーマルチポイントVC上でレイヤー3パケットを送出しているとき、そのVCの再検証手順を開始しなければなりません。したがって、より活発なグループは、あまり活発でないグループよりも早く再検証されます。再検証プロセスの結果として、再検証中のVC上の通常のトラフィックを中断させてはなりません。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4.5.3-2-en">The revalidation procedure is as follows. The MCS reissues a MARSREQUEST for the VC being revalidated. The returned set of members is compared with the locally held set; LMULTI-ADDs MUST be issued for new members, and LMULTI-DROPs MUST be issued for non-existent ones. The revalidate flag MUST be reset for the VC.</p></div>
+<div lang="ja" class="col"><p id="section-4.5.3-2-ja">再検証手順は次のとおりです。MCSは、再検証中のVCについてMARSREQUESTを再発行します。返されたメンバーの集合を、ローカルに保持している集合と比較します。新しいメンバーに対してはLMULTI-ADDを発行しなければならず、存在しなくなったメンバーに対してはLMULTI-DROPを発行しなければなりません。VCの再検証フラグはリセットしなければなりません。</p></div>
+</div></section></section></section><section><span id="section-5"></span><span id="multiple-mcss-for-a-layer-3-group-en"></span><span id="multiple-mcss-for-a-layer-3-group-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-multiple-mcss-for-a-layer-3-group-en" lang="en">
+<a id="section-5-en" href="#section-5-en" class="section-number selfRef">5.</a> <a href="#name-multiple-mcss-for-a-layer-3-group-en" class="section-name selfRef">Multiple MCSs for a layer 3 group</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-multiple-mcss-for-a-layer-3-group-ja" lang="ja">
+<a id="section-5-ja" href="#section-5-ja" class="section-number selfRef">5.</a> <a href="#name-multiple-mcss-for-a-layer-3-group-ja" class="section-name selfRef">1つのレイヤー3グループに対する複数のMCS</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5-1-en">Having a single MCS for a layer 3 group can cause it to become a single point of failure and a bottleneck for groups with large numbers of active senders. It is thus desirable to introduce a level of fault tolerance by having multiple MCS per group. Support for load sharing is not introduced in this document as to reduce the complexity of the protocol.</p></div>
+<div lang="ja" class="col"><p id="section-5-1-ja">1つのレイヤー3グループに対して単一のMCSを持つと、そのMCSが単一障害点となり、また、アクティブな送信者の数が多いグループではボトルネックになる可能性があります。したがって、グループごとに複数のMCSを持つことで、あるレベルのフォールトトレランスを導入することが望まれます。プロトコルの複雑さを減らすため、この文書では負荷分担のサポートは導入しません。</p></div>
+</div>
+<section><span id="section-5.1"></span><span id="outline-en"></span><span id="outline-ja"></span><div class="row">
+<div lang="en" class="col"><h3 id="name-outline-en" lang="en">
+<a id="section-5.1-en" href="#section-5.1-en" class="section-number selfRef">5.1.</a> <a href="#name-outline-en" class="section-name selfRef">Outline</a>
+        </h3></div>
+<div lang="ja" class="col"><h3 id="name-outline-ja" lang="ja">
+<a id="section-5.1-ja" href="#section-5.1-ja" class="section-number selfRef">5.1.</a> <a href="#name-outline-ja" class="section-name selfRef">概要</a>
+        </h3></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.1-1-en">The protocol described in this document offers fault tolerance by using multiple MCSs for the same group. This is achieved by having a standby MCS take over from a failed MCS which had been supporting the group. The MCS currently supporting a group is refered to as the active MCS, while the one or more standby MCSs are refered to as inactive MCSs. There is only one active MCS existing at any given instant for an MCS-supported group. The protocol makes use of the HELLO messages as described in <span>[<a href="#ref-la96-en">LA96</a>]</span>.</p></div>
+<div lang="ja" class="col"><p id="section-5.1-1-ja">この文書で説明するプロトコルは、同じグループに複数のMCSを使用することで、フォールトトレランスを提供します。これは、グループをサポートしていたMCSに障害が発生したときに、待機中のMCSに引き継がせることで実現します。現在グループをサポートしているMCSをアクティブなMCSと呼び、1つ以上の待機中のMCSを非アクティブなMCSと呼びます。MCSでサポートされるグループについて、任意の時点で存在するアクティブなMCSは1つだけです。このプロトコルは、<span>[<a href="#ref-la96-ja">LA96</a>]</span>で説明されているHELLOメッセージを利用します。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.1-2-en">To reduce the complexity of the protocol, the following operational guidelines need to be followed. These guidelines need to be enforced by out-of-band means which are not specified in this document and can be implementation dependent.</p></div>
+<div lang="ja" class="col"><p id="section-5.1-2-ja">プロトコルの複雑さを減らすために、次の運用上のガイドラインに従う必要があります。これらのガイドラインは、帯域外の手段によって守らせる必要があります。その手段は、この文書では規定せず、実装依存とすることができます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><ul style="padding-left: 1.5em" id="section-5.1-3-en">
+<li id="section-5.1-3.1-en">The set of (one or more) MCSs ("mcslist") that support a particular IP Multicast group is predetermined and fixed. This set MUST be known to each MCS in the set at startup, and the ordering of MCSs in the set is the same for all MCSs in the set. An implementation of this would be to maintain the set of ATM addresses of the MCSs in a file, an identical copy of which is kept at each MCS in the set.</li>
+          <li id="section-5.1-3.2-en">All MCSs in "mcslist" have to be started up together, with the first MCS in "mcslist" being the last to be started.</li>
+          <li id="section-5.1-3.3-en">A failed MCS cannot be started up again.</li>
+        </ul></div>
+<div lang="ja" class="col"><ul style="padding-left: 1.5em" id="section-5.1-3-ja">
+<li id="section-5.1-3.1-ja">特定のIPマルチキャストグループをサポートする（1つ以上の）MCSの集合（「mcslist」）は、あらかじめ決定され、固定されています。この集合は、起動時に集合内の各MCSに知られていなければならず、集合内のMCSの順序は、集合内のすべてのMCSで同じです。これを実装する方法の1つは、MCSのATMアドレスの集合をファイルに保持し、その同一のコピーを集合内の各MCSに保持することです。</li>
+          <li id="section-5.1-3.2-ja">「mcslist」内のすべてのMCSは、一緒に起動しなければならず、「mcslist」内の最初のMCSを最後に起動します。</li>
+          <li id="section-5.1-3.3-ja">障害が発生したMCSを再び起動することはできません。</li>
+        </ul></div>
+</div></section><section><span id="section-5.2"></span><span id="discussion-of-multiple-mcss-in-operation-en"></span><span id="discussion-of-multiple-mcss-in-operation-ja"></span><div class="row">
+<div lang="en" class="col"><h3 id="name-discussion-of-multiple-mcss-in-operation-en" lang="en">
+<a id="section-5.2-en" href="#section-5.2-en" class="section-number selfRef">5.2.</a> <a href="#name-discussion-of-multiple-mcss-in-operation-en" class="section-name selfRef">Discussion of Multiple MCSs in operation</a>
+        </h3></div>
+<div lang="ja" class="col"><h3 id="name-discussion-of-multiple-mcss-in-operation-ja" lang="ja">
+<a id="section-5.2-ja" href="#section-5.2-ja" class="section-number selfRef">5.2.</a> <a href="#name-discussion-of-multiple-mcss-in-operation-ja" class="section-name selfRef">複数のMCSの動作に関する議論</a>
+        </h3></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.2-1-en">An MCS on startup determines its position in the "mcslist". If the MCS is not the first in "mcslist", it does not register for supporting the group with the MARS. If the MCS is first in the set, it does register to support the group.</p></div>
+<div lang="ja" class="col"><p id="section-5.2-1-ja">MCSは、起動時に「mcslist」における自身の位置を判断します。MCSが「mcslist」の最初のものでない場合、そのグループをサポートするためのMARSへの登録は行いません。MCSが集合の最初のものである場合は、そのグループをサポートするために登録します。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.2-2-en">The first MCS thus becomes the active MCS and supports the group as described in <a href="#section-4-en">Section 4</a>. The active MCS also opens a point-to-multipoint VC (HelloVC) to the remaining MCSs in the set (the inactive MCSs). It starts sending HELLO messages on this VC at a fixed interval (HelloInterval seconds). The inactive MCSs maintain a timer to keep track of the last received HELLO message. If an inactive MCS does not receive a message within HelloInterval* DeadFactor seconds (values of HelloInterval and DeadFactor are the same at all the MCSs), or if the HelloVC is closed, it assumes failure of the active MCS and attempts to elect a new one. The election process is described in <a href="#section-5.5-en">Section 5.5</a>.</p></div>
+<div lang="ja" class="col"><p id="section-5.2-2-ja">したがって、最初のMCSがアクティブなMCSとなり、<a href="#section-4-ja">セクション4</a>で説明したようにグループをサポートします。アクティブなMCSは、集合内の残りのMCS（非アクティブなMCS）へのポイントツーマルチポイントVC（HelloVC）も開きます。アクティブなMCSは、固定の間隔（HelloInterval秒）で、このVC上でHELLOメッセージの送信を開始します。非アクティブなMCSは、最後に受信したHELLOメッセージを追跡するためのタイマーを維持します。非アクティブなMCSは、HelloInterval*DeadFactor秒以内にメッセージを受信しない場合（HelloIntervalとDeadFactorの値は、すべてのMCSで同じです）、またはHelloVCが閉じられた場合、アクティブなMCSに障害が発生したと仮定し、新しいアクティブなMCSを選出しようと試みます。選出プロセスは<a href="#section-5.5-ja">セクション5.5</a>で説明します。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.2-3-en">If an MCS is elected as the new active one, it registers to support the group with the MARS. It also initiates the transmission of HELLO messages to the remaining inactive MCSs.</p></div>
+<div lang="ja" class="col"><p id="section-5.2-3-ja">MCSは、新しいアクティブなMCSとして選出されると、そのグループをサポートするためにMARSに登録します。また、残りの非アクティブなMCSへのHELLOメッセージの送信も開始します。</p></div>
+</div></section><section><span id="section-5.3"></span><span id="inter-mcs-control-messages-en"></span><span id="inter-mcs-control-messages-ja"></span><div class="row">
+<div lang="en" class="col"><h3 id="name-inter-mcs-control-messages-en" lang="en">
+<a id="section-5.3-en" href="#section-5.3-en" class="section-number selfRef">5.3.</a> <a href="#name-inter-mcs-control-messages-en" class="section-name selfRef">Inter-MCS control messages</a>
+        </h3></div>
+<div lang="ja" class="col"><h3 id="name-inter-mcs-control-messages-ja" lang="ja">
+<a id="section-5.3-ja" href="#section-5.3-ja" class="section-number selfRef">5.3.</a> <a href="#name-inter-mcs-control-messages-ja" class="section-name selfRef">MCS間の制御メッセージ</a>
+        </h3></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.3-1-en">The protocol uses HELLO messages in the heartbeat mechanism, and also during the election process. The format of the HELLO message is based on that described in <span>[<a href="#ref-la96-en">LA96</a>]</span>. The Hello message type code is 5.</p></div>
+<div lang="ja" class="col"><p id="section-5.3-1-ja">このプロトコルは、ハートビートメカニズムで、また選出プロセスの間にも、HELLOメッセージを使用します。HELLOメッセージの形式は、<span>[<a href="#ref-la96-ja">LA96</a>]</span>で説明されているものに基づいています。Helloメッセージタイプコードは5です。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><div lang="" id="section-5.3-2-en"><pre tabindex="0" role="region" aria-label="Figure">
+    0                   1                   2                   3
+    0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1
+   +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+   | Sender Len    |    Recvr Len  | State | Type  |    unused     |
+   +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+   |         HelloInterval         |          DeadFactor           |
+   +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+   |                        IP Multicast address                   |
+   +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+   |                    Sender ATM address (variable length)       |
+   +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+   |                  Receiver ATM address (variable length)       |
+   +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+</pre></div></div>
+<div lang="ja" class="col"><div lang="" id="section-5.3-2-ja"><pre tabindex="0" role="region" aria-label="図">
+    0                   1                   2                   3
+    0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1
+   +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+   | Sender Len    |    Recvr Len  | State | Type  |    unused     |
+   +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+   |         HelloInterval         |          DeadFactor           |
+   +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+   |                        IP Multicast address                   |
+   +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+   |                    Sender ATM address (variable length)       |
+   +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+   |                  Receiver ATM address (variable length)       |
+   +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+</pre></div></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><dl class="newline" id="section-5.3-3-en">
+<dt id="section-5.3-3.1-en">Sender Len</dt>
+          <dd style="margin-left: 1.5em" id="section-5.3-3.2-en">This field holds the length in octets of the Sender ATM address.</dd>
+          <dt id="section-5.3-3.3-en">Recvr Len</dt>
+          <dd style="margin-left: 1.5em" id="section-5.3-3.4-en">This field holds the length in octets of the Receiver ATM address.</dd>
+          <dt id="section-5.3-3.5-en">State</dt>
+          <dd style="margin-left: 1.5em" id="section-5.3-3.6-en">Currently two states: No-Op (0x00) and Elected (0x01). It is used by a candidate MCS to indicate if it was successfully elected.</dd>
+          <dt id="section-5.3-3.7-en">Type</dt>
+          <dd style="margin-left: 1.5em" id="section-5.3-3.8-en">This is the code for the message type.</dd>
+          <dt id="section-5.3-3.9-en">HelloInterval</dt>
+          <dd style="margin-left: 1.5em" id="section-5.3-3.10-en">The hello interval advertises the time between sending of consecutive Hello Messages by an active MCS. If the time between Hello messages exceeds the HelloInterval then the Hello is to be considered late by the inactive MCS.</dd>
+          <dt id="section-5.3-3.11-en">DeadFactor</dt>
+          <dd style="margin-left: 1.5em" id="section-5.3-3.12-en">This is a multiplier to the HelloInterval. If an inactive MCS does not receive a Hello message within the interval HelloInterval*DeadFactor from an active MCS that advertised the HelloInterval then the inactive MCS MUST consider the active one to have failed.</dd>
+          <dt id="section-5.3-3.13-en">IP Multicast address</dt>
+          <dd style="margin-left: 1.5em" id="section-5.3-3.14-en">This field is used to indicate the group to associate the HELLO message with. It is useful if MCSs can support more than one group.</dd>
+          <dt id="section-5.3-3.15-en">Sender ATM address</dt>
+          <dd style="margin-left: 1.5em" id="section-5.3-3.16-en">This is the protocol address of the server which is sending the Hello.</dd>
+          <dt id="section-5.3-3.17-en">Receiver ATM address</dt>
+          <dd style="margin-left: 1.5em" id="section-5.3-3.18-en">This is the protocol address of the server which is to Reply to the Hello. If the sender does not know this address then the sender sets it to zero. (This happens in the HELLO messages sent from the active MCS to the inactive ones, as they are multicast and not sent to one specific receiver).</dd>
+        </dl></div>
+<div lang="ja" class="col"><dl class="newline" id="section-5.3-3-ja">
+<dt id="section-5.3-3.1-ja">Sender Len</dt>
+          <dd style="margin-left: 1.5em" id="section-5.3-3.2-ja">このフィールドは、Sender ATM addressの長さをオクテット単位で保持します。</dd>
+          <dt id="section-5.3-3.3-ja">Recvr Len</dt>
+          <dd style="margin-left: 1.5em" id="section-5.3-3.4-ja">このフィールドは、Receiver ATM addressの長さをオクテット単位で保持します。</dd>
+          <dt id="section-5.3-3.5-ja">State</dt>
+          <dd style="margin-left: 1.5em" id="section-5.3-3.6-ja">現在は、No-Op（0x00）とElected（0x01）の2つの状態があります。これは、候補のMCSが、自身の選出に成功したかどうかを示すために使用します。</dd>
+          <dt id="section-5.3-3.7-ja">Type</dt>
+          <dd style="margin-left: 1.5em" id="section-5.3-3.8-ja">これは、メッセージタイプのコードです。</dd>
+          <dt id="section-5.3-3.9-ja">HelloInterval</dt>
+          <dd style="margin-left: 1.5em" id="section-5.3-3.10-ja">helloの間隔は、アクティブなMCSによる連続するHelloメッセージの送信の間の時間を広告します。Helloメッセージの間の時間がHelloIntervalを超えた場合、非アクティブなMCSは、そのHelloを遅れていると見なします。</dd>
+          <dt id="section-5.3-3.11-ja">DeadFactor</dt>
+          <dd style="margin-left: 1.5em" id="section-5.3-3.12-ja">これは、HelloIntervalに対する乗数です。非アクティブなMCSは、HelloIntervalを広告したアクティブなMCSから、HelloInterval*DeadFactorの間隔内にHelloメッセージを受信しない場合、アクティブなMCSに障害が発生したと見なさなければなりません。</dd>
+          <dt id="section-5.3-3.13-ja">IP Multicast address</dt>
+          <dd style="margin-left: 1.5em" id="section-5.3-3.14-ja">このフィールドは、HELLOメッセージを関連付けるグループを示すために使用します。MCSが2つ以上のグループをサポートできる場合に有用です。</dd>
+          <dt id="section-5.3-3.15-ja">Sender ATM address</dt>
+          <dd style="margin-left: 1.5em" id="section-5.3-3.16-ja">これは、Helloを送信しているサーバーのプロトコルアドレスです。</dd>
+          <dt id="section-5.3-3.17-ja">Receiver ATM address</dt>
+          <dd style="margin-left: 1.5em" id="section-5.3-3.18-ja">これは、Helloに応答することになるサーバーのプロトコルアドレスです。送信者がこのアドレスを知らない場合、送信者はこれを0に設定します。（これは、アクティブなMCSから非アクティブなMCSに送信されるHELLOメッセージで発生します。それらはマルチキャストされるもので、1つの特定の受信者に送信されるものではないからです）。</dd>
+        </dl></div>
+</div></section><section><span id="section-5.4"></span><span id="the-multiple-mcs-protocol-en"></span><span id="the-multiple-mcs-protocol-ja"></span><div class="row">
+<div lang="en" class="col"><h3 id="name-the-multiple-mcs-protocol-en" lang="en">
+<a id="section-5.4-en" href="#section-5.4-en" class="section-number selfRef">5.4.</a> <a href="#name-the-multiple-mcs-protocol-en" class="section-name selfRef">The Multiple MCS protocol</a>
+        </h3></div>
+<div lang="ja" class="col"><h3 id="name-the-multiple-mcs-protocol-ja" lang="ja">
+<a id="section-5.4-ja" href="#section-5.4-ja" class="section-number selfRef">5.4.</a> <a href="#name-the-multiple-mcs-protocol-ja" class="section-name selfRef">複数MCSプロトコル</a>
+        </h3></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.4-1-en">As is indicated in <a href="#section-5.1-en">Section 5.1</a>, all the MCSs supporting the same IP Multicast group MUST be started up together. The set of MCSs ("mcslist") MUST be specified to each MCS in the set at startup. After registering to support the group with the MARS, the first MCS in the set MUST open a point-to-multipoint VC (HelloVC) with the remaining MCSs in the "mcslist" as leaves, and thus assumes the role of active MCS. It MUST send HELLO messages HelloInterval seconds apart on this VC. The Hello message sent by the active MCS MUST have the Receiver Len set to zero, the State field set to "Elected", with the other fields appropriately set. The Receiver ATM address field does not exist in this HELLO message. The initial value of HelloInterval and DeadFactor MUST be the same at all MCSs at startup. The active MCS can choose to change these values by introducing the new value in the HELLO messages that are sent out. The active MCS MUST support the group as described in <a href="#section-4-en">Section 4</a>.</p></div>
+<div lang="ja" class="col"><p id="section-5.4-1-ja"><a href="#section-5.1-ja">セクション5.1</a>で示したように、同じIPマルチキャストグループをサポートするすべてのMCSは、一緒に起動しなければなりません。MCSの集合（「mcslist」）は、起動時に集合内の各MCSに指定しなければなりません。グループをサポートするためにMARSに登録した後、集合内の最初のMCSは、「mcslist」内の残りのMCSをリーフとするポイントツーマルチポイントVC（HelloVC）を開かなければならず、これによってアクティブなMCSの役割を担います。アクティブなMCSは、このVC上でHelloInterval秒の間隔でHELLOメッセージを送信しなければなりません。アクティブなMCSが送信するHelloメッセージは、Receiver Lenを0に設定し、Stateフィールドを「Elected」に設定し、ほかのフィールドを適切に設定しなければなりません。このHELLOメッセージには、Receiver ATM addressフィールドは存在しません。HelloIntervalとDeadFactorの初期値は、起動時にすべてのMCSで同じでなければなりません。アクティブなMCSは、送出するHELLOメッセージに新しい値を導入することで、これらの値を変更することを選択できます。アクティブなMCSは、<a href="#section-4-ja">セクション4</a>で説明したようにグループをサポートしなければなりません。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.4-2-en">The other MCSs in "mcslist" determine the identity of the first MCS from the "mcslist". They MUST NOT register to support the group with the MARS, and become inactive MCSs. On startup, an inactive MCS expects HELLO messages from the active MCS. The inactive MCS MUST terminate the HelloVC. A timer MUST be maintained, and if the inactive MCS does not receive HELLO message from the active one within a period HelloInterval*DeadFactor seconds, it assumes that the active MCS died, and initiates the election process as described in <a href="#section-5.5-en">Section 5.5</a>. If a HELLO message is received within this period, the inactive MCS does not initiate any further action, other than restarting the timer. The inactive MCSs MUST set their values of HelloInterval and DeadFactor to those specified by the active MCS in the HELLO messages.</p></div>
+<div lang="ja" class="col"><p id="section-5.4-2-ja">「mcslist」内のほかのMCSは、「mcslist」から最初のMCSの識別情報を判断します。それらは、グループをサポートするためにMARSに登録してはならず、非アクティブなMCSになります。起動時に、非アクティブなMCSは、アクティブなMCSからのHELLOメッセージを期待します。非アクティブなMCSは、HelloVCを終端しなければなりません。タイマーを維持しなければならず、非アクティブなMCSは、HelloInterval*DeadFactor秒の期間内にアクティブなMCSからHELLOメッセージを受信しない場合、アクティブなMCSが停止したと仮定し、<a href="#section-5.5-ja">セクション5.5</a>で説明する選出プロセスを開始します。この期間内にHELLOメッセージを受信した場合、非アクティブなMCSは、タイマーを再起動する以外に、それ以上の動作を開始しません。非アクティブなMCSは、自身のHelloIntervalとDeadFactorの値を、アクティブなMCSがHELLOメッセージで指定した値に設定しなければなりません。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.4-3-en">In case of an MCS supporting multiple groups, it MUST register to support those groups for which it is the first MCS, and MUST NOT register for other groups. A MARSMSERV with multiple &lt;min, max&gt; pairs may be used for registering multiple disjoint sets of groups. Support MUST be provided for the use of a single "mcslist" for more than one group. This is intended to address the case wherein an MCS is intended to support multiple groups, with other MCSs acting as backups. This subverts the need for using a different "mcslist" for each group being supported by the same set of MCSs.</p></div>
+<div lang="ja" class="col"><p id="section-5.4-3-ja">MCSが複数のグループをサポートする場合、そのMCSは、自身が最初のMCSであるグループをサポートするために登録しなければならず、ほかのグループについては登録してはなりません。互いに素な複数のグループの集合を登録するために、複数の&lt;min, max&gt;の組を持つMARSMSERVを使用してもかまいません。2つ以上のグループに対して単一の「mcslist」を使用することのサポートを提供しなければなりません。これは、あるMCSが複数のグループをサポートすることを意図され、ほかのMCSがバックアップとして機能する場合に対処することを意図しています。これにより、MCSの同じ集合によってサポートされるグループごとに異なる「mcslist」を使用する必要がなくなります。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.4-4-en">On failure of the active MCS, a new MCS assumes its role as described in <a href="#section-5.5-en">Section 5.5</a>. In this case, the remaining inactive MCSs will expect HELLO messages from this new active MCS as described in the previous paragraph.</p></div>
+<div lang="ja" class="col"><p id="section-5.4-4-ja">アクティブなMCSに障害が発生すると、<a href="#section-5.5-ja">セクション5.5</a>で説明するように、新しいMCSがその役割を担います。この場合、残りの非アクティブなMCSは、前の段落で説明したように、この新しいアクティブなMCSからのHELLOメッセージを期待することになります。</p></div>
+</div></section><section><span id="section-5.5"></span><span id="failure-handling-en"></span><span id="failure-handling-ja"></span><div class="row">
+<div lang="en" class="col"><h3 id="name-failure-handling-en" lang="en">
+<a id="section-5.5-en" href="#section-5.5-en" class="section-number selfRef">5.5.</a> <a href="#name-failure-handling-en" class="section-name selfRef">Failure handling</a>
+        </h3></div>
+<div lang="ja" class="col"><h3 id="name-failure-handling-ja" lang="ja">
+<a id="section-5.5-ja" href="#section-5.5-ja" class="section-number selfRef">5.5.</a> <a href="#name-failure-handling-ja" class="section-name selfRef">障害処理</a>
+        </h3></div>
+</div>
+<section><span id="section-5.5.1"></span><span id="failure-of-active-mcs-en"></span><span id="failure-of-active-mcs-ja"></span><div class="row">
+<div lang="en" class="col"><h4 id="name-failure-of-active-mcs-en" lang="en">
+<a id="section-5.5.1-en" href="#section-5.5.1-en" class="section-number selfRef">5.5.1.</a> <a href="#name-failure-of-active-mcs-en" class="section-name selfRef">Failure of active MCS</a>
+          </h4></div>
+<div lang="ja" class="col"><h4 id="name-failure-of-active-mcs-ja" lang="ja">
+<a id="section-5.5.1-ja" href="#section-5.5.1-ja" class="section-number selfRef">5.5.1.</a> <a href="#name-failure-of-active-mcs-ja" class="section-name selfRef">アクティブなMCSの障害</a>
+          </h4></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.5.1-1-en">The failure of the active MCS is detected by the inactive MCSs if no HELLO message is received within an interval of HelloInterval*DeadFactor seconds, or if the HelloVC is closed. In this case the next MCS in "mcslist" becomes the candidate MCS. It MUST open a point-to-multipoint VC to the remaining inactive MCSs (HelloVC) and send a HELLO message on it with the State field set to No-Op. The rest of the message is formatted as described earlier.</p></div>
+<div lang="ja" class="col"><p id="section-5.5.1-1-ja">アクティブなMCSの障害は、HelloInterval*DeadFactor秒の間隔内にHELLOメッセージを受信しない場合、またはHelloVCが閉じられた場合に、非アクティブなMCSによって検出されます。この場合、「mcslist」内の次のMCSが候補のMCSになります。候補のMCSは、残りの非アクティブなMCSへのポイントツーマルチポイントVC（HelloVC）を開き、Stateフィールドを「No-Op」に設定したHELLOメッセージをその上で送信しなければなりません。メッセージの残りの部分は、前に説明したような形式にします。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.5.1-2-en">On receiving a HELLO message from a candidate MCS, an inactive MCS MUST open a point-to-point VC to that candidate. It MUST send a HELLO message back to it, with the Sender and Receiver fields appropriately set (not zero), and the State field being No-Op. If a HELLO message is received by an inactive MCS from a non-candidate MCS, it is ignored. If no HELLO message is received from the candidate with the State field set to "Elected" in HelloInterval seconds, the inactive MCS MUST retransmit the HELLO. If no HELLO message with State field set to "Elected" is received by the inactive MCSs within an interval of HelloInterval*DeadFactor seconds, the next MCS in "mcslist" is considered as the candidate MCS. Note that the values used for HelloInterval and DeadFactor in the election phase are the default ones.</p></div>
+<div lang="ja" class="col"><p id="section-5.5.1-2-ja">候補のMCSからHELLOメッセージを受信すると、非アクティブなMCSは、その候補へのポイントツーポイントVCを開かなければなりません。非アクティブなMCSは、SenderフィールドとReceiverフィールドを適切に（0以外に）設定し、StateフィールドをNo-Opとして、HELLOメッセージを候補に送り返さなければなりません。非アクティブなMCSが候補でないMCSからHELLOメッセージを受信した場合、そのメッセージは無視されます。HelloInterval秒以内に、Stateフィールドが「Elected」に設定されたHELLOメッセージを候補から受信しない場合、非アクティブなMCSはHELLOを再送しなければなりません。HelloInterval*DeadFactor秒の間隔内に、Stateフィールドが「Elected」に設定されたHELLOメッセージを非アクティブなMCSが受信しない場合、「mcslist」内の次のMCSが候補のMCSと見なされます。選出フェーズで使用されるHelloIntervalとDeadFactorの値は、デフォルトの値であることに注意してください。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.5.1-3-en">The candidate MCS MUST wait for a period of HelloInterval*DeadFactor seconds for receiving HELLO messages from inactive MCSs. It MUST transmit HELLO messages with State field set to No-Op at HelloInterval seconds interval during this period. If it receives messages from atleast half of the remaining inactive MCSs during this period, it considers itself elected and assumes the active MCS role. It then registers to support the group with the MARS, and starts sending HELLO messages at HelloInterval second intervals with State field set to "Elected" on the already existing HelloVC. The active MCS can then alter the HelloInterval and DeadFactor values if desired, and communicate the same to the inactive MCSs in the HELLO message.</p></div>
+<div lang="ja" class="col"><p id="section-5.5.1-3-ja">候補のMCSは、非アクティブなMCSからHELLOメッセージを受信するために、HelloInterval*DeadFactor秒の期間、待たなければなりません。この期間中、候補のMCSは、Stateフィールドを「No-Op」に設定したHELLOメッセージを、HelloInterval秒の間隔で送信しなければなりません。この期間中に、残りの非アクティブなMCSの少なくとも半数からメッセージを受信した場合、候補のMCSは、自身が選出されたと見なし、アクティブなMCSの役割を担います。その後、グループをサポートするためにMARSに登録し、すでに存在するHelloVC上で、Stateフィールドを「Elected」に設定したHELLOメッセージを、HelloInterval秒の間隔で送信し始めます。その後、アクティブなMCSは、必要に応じてHelloIntervalとDeadFactorの値を変更し、それをHELLOメッセージで非アクティブなMCSに伝えることができます。</p></div>
+</div></section><section><span id="section-5.5.2"></span><span id="failure-of-inactive-mcs-en"></span><span id="failure-of-inactive-mcs-ja"></span><div class="row">
+<div lang="en" class="col"><h4 id="name-failure-of-inactive-mcs-en" lang="en">
+<a id="section-5.5.2-en" href="#section-5.5.2-en" class="section-number selfRef">5.5.2.</a> <a href="#name-failure-of-inactive-mcs-en" class="section-name selfRef">Failure of inactive MCS</a>
+          </h4></div>
+<div lang="ja" class="col"><h4 id="name-failure-of-inactive-mcs-ja" lang="ja">
+<a id="section-5.5.2-ja" href="#section-5.5.2-ja" class="section-number selfRef">5.5.2.</a> <a href="#name-failure-of-inactive-mcs-ja" class="section-name selfRef">非アクティブなMCSの障害</a>
+          </h4></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.5.2-1-en">If an inactive MCS drops off the HelloVC, the active MCS MUST attempt to add that MCS back to the VC for three attempts, spaced HelloInterval*DeadFactor seconds apart. If even the third attempt fails, the inactive MCS is considered dead.</p></div>
+<div lang="ja" class="col"><p id="section-5.5.2-1-ja">非アクティブなMCSがHelloVCから離脱した場合、アクティブなMCSは、そのMCSをVCに再び追加することを、HelloInterval*DeadFactor秒の間隔を空けて3回試みなければなりません。3回目の試行も失敗した場合、その非アクティブなMCSは停止したと見なされます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.5.2-2-en">An MCS, active or inactive, MUST NOT be started up once it has failed. Failed MCSs can only be started up by manual intervention after shutting down all the MCSs, and restarting them together.</p></div>
+<div lang="ja" class="col"><p id="section-5.5.2-2-ja">MCSは、アクティブか非アクティブかを問わず、いったん障害が発生したら起動してはなりません。障害が発生したMCSは、すべてのMCSをシャットダウンした後、手動の介入によって、それらをすべて一緒に再起動することでのみ起動できます。</p></div>
+</div></section></section><section><span id="section-5.6"></span><span id="compatibility-with-future-mars-and-mcs-versions-en"></span><span id="compatibility-with-future-mars-and-mcs-versions-ja"></span><div class="row">
+<div lang="en" class="col"><h3 id="name-compatibility-with-future-mars-and-mcs-versions-en" lang="en">
+<a id="section-5.6-en" href="#section-5.6-en" class="section-number selfRef">5.6.</a> <a href="#name-compatibility-with-future-mars-and-mcs-versions-en" class="section-name selfRef">Compatibility with future MARS and MCS versions</a>
+        </h3></div>
+<div lang="ja" class="col"><h3 id="name-compatibility-with-future-mars-and-mcs-versions-ja" lang="ja">
+<a id="section-5.6-ja" href="#section-5.6-ja" class="section-number selfRef">5.6.</a> <a href="#name-compatibility-with-future-mars-and-mcs-versions-ja" class="section-name selfRef">将来のバージョンのMARSおよびMCSとの互換性</a>
+        </h3></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.6-1-en">Future versions of MCSs can be expected to use an enhanced MARS for load sharing and fault tolerance (<span>[<a href="#ref-ta96-en">TA96</a>]</span>). The MCS architecture described in this document is compatible with the enhanced MARS and the future MCS versions. This is because the active MCS is the only one which communicates with the MARS about the group. Hence the active MCS will only be informed by the enhanced MARS about the subset of the group that it is to support. Thus MCSs conforming to this document are compatible with <span>[<a href="#ref-ga96-en">GA96</a>]</span> based MARS, as well as enhanced MARS.</p></div>
+<div lang="ja" class="col"><p id="section-5.6-1-ja">将来のバージョンのMCSは、負荷分担とフォールトトレランスのために拡張されたMARSを使用することが予想されます（<span>[<a href="#ref-ta96-ja">TA96</a>]</span>）。この文書で説明するMCSアーキテクチャーは、拡張されたMARSおよび将来のバージョンのMCSと互換性があります。これは、グループについてMARSと通信するのがアクティブなMCSだけであるためです。したがって、拡張されたMARSは、アクティブなMCSに対してのみ、それがサポートすることになるグループの部分集合を通知します。このように、この文書に準拠するMCSは、拡張されたMARSだけでなく、<span>[<a href="#ref-ga96-ja">GA96</a>]</span>に基づくMARSとも互換性があります。</p></div>
+</div></section></section><section><span id="section-6"></span><span id="summary-en"></span><span id="summary-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-summary-en" lang="en">
+<a id="section-6-en" href="#section-6-en" class="section-number selfRef">6.</a> <a href="#name-summary-en" class="section-name selfRef">Summary</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-summary-ja" lang="ja">
+<a id="section-6-ja" href="#section-6-ja" class="section-number selfRef">6.</a> <a href="#name-summary-ja" class="section-name selfRef">まとめ</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-6-1-en">This document describes the architecture of an MCS. It also provides a mechanism for using multiple MCSs per group for providing fault tolerance. This approach can be used with <span>[<a href="#ref-ga96-en">GA96</a>]</span> based MARS server and clients, without needing any change in their functionality. It uses the HELLO packet format as described in <span>[<a href="#ref-la96-en">LA96</a>]</span> for the heartbeat messages.</p></div>
+<div lang="ja" class="col"><p id="section-6-1-ja">この文書では、MCSのアーキテクチャーを説明します。また、フォールトトレランスを提供するために、グループごとに複数のMCSを使用するメカニズムも提供します。このアプローチは、<span>[<a href="#ref-ga96-ja">GA96</a>]</span>に基づくMARSサーバーおよびクライアントとともに、それらの機能を変更する必要なく使用できます。ハートビートメッセージには、<span>[<a href="#ref-la96-ja">LA96</a>]</span>で説明されているHELLOパケット形式を使用します。</p></div>
+</div></section><section><span id="section-7"></span><span id="acknowledgements-en"></span><span id="acknowledgements-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-acknowledgements-en" lang="en">
+<a id="section-7-en" href="#section-7-en" class="section-number selfRef">7.</a> <a href="#name-acknowledgements-en" class="section-name selfRef">Acknowledgements</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-acknowledgements-ja" lang="ja">
+<a id="section-7-ja" href="#section-7-ja" class="section-number selfRef">7.</a> <a href="#name-acknowledgements-ja" class="section-name selfRef">謝辞</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-7-1-en">We would like to acknowledge Grenville Armitage (Bellcore) for reviewing the document and suggesting improvements towards simplifying the multiple MCS functionalities. Discussion with Joel Halpern (Newbridge) helped clarify the multiple MCS problem. Anthony Gallo (IBM RTP) pointed out security issues that are not adequately addressed in the current document. Arvind Murching (Microsoft) flagged a potential show stopper in <a href="#section-4.1.2-en">Section 4.1.2</a>.</p></div>
+<div lang="ja" class="col"><p id="section-7-1-ja">この文書をレビューし、複数MCSの機能の簡素化に向けた改善を提案してくださったGrenville Armitage（Bellcore）に感謝します。Joel Halpern（Newbridge）との議論は、複数MCSの問題を明確にするのに役立ちました。Anthony Gallo（IBM RTP）は、現在の文書では十分に対処されていないセキュリティー問題を指摘してくださいました。Arvind Murching（Microsoft）は、<a href="#section-4.1.2-ja">セクション4.1.2</a>の潜在的な致命的問題を指摘してくださいました。</p></div>
+</div></section><section><span id="section-8"></span><span id="authors-address-en"></span><span id="authors-address-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-authors-address-en" lang="en">
+<a id="section-8-en" href="#section-8-en" class="section-number selfRef">8.</a> <a href="#name-authors-address-en" class="section-name selfRef">Authors' Address</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-authors-address-ja" lang="ja">
+<a id="section-8-ja" href="#section-8-ja" class="section-number selfRef">8.</a> <a href="#name-authors-address-ja" class="section-name selfRef">著者の連絡先</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col">
+<address>
+<div class="author-name">Rajesh Talpade</div>
+<div class="author-org">College of Computing</div>
+<div class="author-postal"><span class="street-address">Georgia Institute of Technology</span></div>
+<div class="author-postal">
+<span class="locality">Atlanta</span>, <span class="region">GA</span> <span class="postal-code">30332-0280</span>
+</div>
+<div class="author-phone">
+<span>Phone:</span> <a href="tel:4048946737">(404)-894-6737</a>
+</div>
+<div class="author-email"><a href="mailto:taddy@cc.gatech.edu">taddy@cc.gatech.edu</a></div>
+</address>
+      </div>
+<div lang="ja" class="col">
+<address>
+<div class="author-name">Rajesh Talpade</div>
+<div class="author-org">College of Computing</div>
+<div class="author-postal"><span class="street-address">Georgia Institute of Technology</span></div>
+<div class="author-postal">
+<span class="locality">Atlanta</span>, <span class="region">GA</span> <span class="postal-code">30332-0280</span>
+</div>
+<div class="author-phone">
+<span>Phone:</span> <a href="tel:4048946737">(404)-894-6737</a>
+</div>
+<div class="author-email"><a href="mailto:taddy@cc.gatech.edu">taddy@cc.gatech.edu</a></div>
+</address>
+      </div>
+</div>
+<div class="row">
+<div lang="en" class="col">
+<address>
+<div class="author-name">Mostafa H. Ammar</div>
+<div class="author-org">College of Computing</div>
+<div class="author-postal"><span class="street-address">Georgia Institute of Technology</span></div>
+<div class="author-postal">
+<span class="locality">Atlanta</span>, <span class="region">GA</span> <span class="postal-code">30332-0280</span>
+</div>
+<div class="author-phone">
+<span>Phone:</span> <a href="tel:4048943292">(404)-894-3292</a>
+</div>
+<div class="author-email"><a href="mailto:ammar@cc.gatech.edu">ammar@cc.gatech.edu</a></div>
+</address>
+    </div>
+<div lang="ja" class="col">
+<address>
+<div class="author-name">Mostafa H. Ammar</div>
+<div class="author-org">College of Computing</div>
+<div class="author-postal"><span class="street-address">Georgia Institute of Technology</span></div>
+<div class="author-postal">
+<span class="locality">Atlanta</span>, <span class="region">GA</span> <span class="postal-code">30332-0280</span>
+</div>
+<div class="author-phone">
+<span>Phone:</span> <a href="tel:4048943292">(404)-894-3292</a>
+</div>
+<div class="author-email"><a href="mailto:ammar@cc.gatech.edu">ammar@cc.gatech.edu</a></div>
+</address>
+    </div>
+</div></section><div class="row">
+<div lang="en" class="col"><section id="references-en"><h2 id="name-references-en" lang="en">
+<span id="section-9-en"></span><a href="#name-references-en" class="section-name selfRef">References</a>
+      </h2>
+<dl class="references">
+<dt id="ref-ga96-en">[GA96]</dt>
+<dd class="break">
+<span class="refAuthor">Armitage, G.J.</span>, <span></span><span class="refTitle">"Support for Multicast over UNI 3.0/3.1 based ATM networks"</span>, <span class="seriesInfo">RFC 2022</span>, <time datetime="1996-11" class="refDate">November 1996</time>
+</dd>
+<dt id="ref-bk95-en">[BK95]</dt>
+<dd class="break">
+<span class="refAuthor">Birman, A.</span>, <span class="refAuthor">Kandlur, D.</span>, and <span class="refAuthor">J. Rubas</span>, <span></span><span class="refTitle">"An extension to the MARS model"</span>, <span class="refContent">Work in Progress</span>
+</dd>
+<dt id="ref-lm93-en">[LM93]</dt>
+<dd class="break">
+<span class="refAuthor">Laubach, M.</span>, <span></span><span class="refTitle">"Classical IP and ARP over ATM"</span>, <span class="refContent">Hewlett-Packard Laboratories</span>, <span class="seriesInfo">RFC 1577</span>, <time datetime="1993-12" class="refDate">December 1993</time>
+</dd>
+<dt id="ref-la96-en">[LA96]</dt>
+<dd class="break">
+<span class="refAuthor">Luciani, J.</span>, <span class="refAuthor">Armitage, G.</span>, and <span class="refAuthor">J. Halpern</span>, <span></span><span class="refTitle">"Server Cache Synchronization Protocol (SCSP) - NBMA"</span>, <span class="refContent">Work in Progress</span>
+</dd>
+<dt id="ref-ta96-en">[TA96]</dt>
+<dd class="break">
+<span class="refAuthor">Talpade, R.</span> and <span class="refAuthor">M.H. Ammar</span>, <span></span><span class="refTitle">"Multiple MCS support using an enhanced version of the MARS server."</span>, <span class="refContent">Work in Progress</span>
+</dd>
+</dl></section></div>
+<div lang="ja" class="col"><section id="references-ja"><h2 id="name-references-ja" lang="ja">
+<span id="section-9-ja"></span><a href="#name-references-ja" class="section-name selfRef">参考文献</a>
+      </h2>
+<dl class="references">
+<dt id="ref-ga96-ja">[GA96]</dt>
+<dd class="break">
+<span class="refAuthor">Armitage, G.J.</span>, <span></span><span class="refTitle">"Support for Multicast over UNI 3.0/3.1 based ATM networks"</span>, <span class="seriesInfo">RFC 2022</span>, <time datetime="1996-11" class="refDate">November 1996</time>
+</dd>
+<dt id="ref-bk95-ja">[BK95]</dt>
+<dd class="break">
+<span class="refAuthor">Birman, A.</span>, <span class="refAuthor">Kandlur, D.</span>, and <span class="refAuthor">J. Rubas</span>, <span></span><span class="refTitle">"An extension to the MARS model"</span>, <span class="refContent">Work in Progress</span>
+</dd>
+<dt id="ref-lm93-ja">[LM93]</dt>
+<dd class="break">
+<span class="refAuthor">Laubach, M.</span>, <span></span><span class="refTitle">"Classical IP and ARP over ATM"</span>, <span class="refContent">Hewlett-Packard Laboratories</span>, <span class="seriesInfo">RFC 1577</span>, <time datetime="1993-12" class="refDate">December 1993</time>
+</dd>
+<dt id="ref-la96-ja">[LA96]</dt>
+<dd class="break">
+<span class="refAuthor">Luciani, J.</span>, <span class="refAuthor">Armitage, G.</span>, and <span class="refAuthor">J. Halpern</span>, <span></span><span class="refTitle">"Server Cache Synchronization Protocol (SCSP) - NBMA"</span>, <span class="refContent">Work in Progress</span>
+</dd>
+<dt id="ref-ta96-ja">[TA96]</dt>
+<dd class="break">
+<span class="refAuthor">Talpade, R.</span> and <span class="refAuthor">M.H. Ammar</span>, <span></span><span class="refTitle">"Multiple MCS support using an enhanced version of the MARS server."</span>, <span class="refContent">Work in Progress</span>
+</dd>
+</dl></section></div>
+</div>
+</body>
+</html>

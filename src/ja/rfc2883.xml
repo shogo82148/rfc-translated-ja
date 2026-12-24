@@ -1,0 +1,473 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" number="2883" symRefs="true" tocDepth="3" tocInclude="false" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc2883" rel="alternate"/>
+  <front>
+    <title>TCPの選択的確認応答（SACK）オプションの拡張</title>
+    <seriesInfo name="RFC" value="2883" stream="IETF"/>
+    <author fullname="S. Floyd" initials="S." surname="Floyd">
+      <organization showOnFrontPage="true">ACIRI</organization>
+      <address/>
+    </author>
+    <author fullname="J. Mahdavi" initials="J." surname="Mahdavi">
+      <organization showOnFrontPage="true">Novell</organization>
+      <address/>
+    </author>
+    <author fullname="M. Mathis" initials="M." surname="Mathis">
+      <organization showOnFrontPage="true">Pittsburgh Supercomputing Center</organization>
+      <address/>
+    </author>
+    <author fullname="M. Podolsky" initials="M." surname="Podolsky">
+      <organization showOnFrontPage="true">UC Berkeley</organization>
+      <address/>
+    </author>
+    <date year="2000" month="July"/>
+    <abstract pn="section-abstract">
+      <t indent="0" pn="section-abstract-1">このノートは、TCPの選択的確認応答（SACK）オプション<xref target="ref-rfc2018" format="default" sectionFormat="of" derivedContent="RFC2018"/>の拡張を定義します。RFC 2018は、TCPの累積確認応答フィールドではカバーされない、シーケンス順でないデータに確認応答するためのSACKオプションの使用を規定しました。このノートは、重複パケットに確認応答するためのSACKオプションの使用を規定することで、RFC 2018を拡張します。このノートは、重複パケットを受信したとき、SACKオプションフィールドの最初のブロックを使用して、確認応答を引き起こしたパケットのシーケンス番号を報告できることを提案します。SACKオプションに対するこの拡張により、TCP送信者は受信者で受信されたパケットの順序を推測できるため、送信者は、自身がパケットを不要に再送したことを推測できます。TCP送信者は、並べ替えられたパケット<xref target="ref-bps99" format="default" sectionFormat="of" derivedContent="BPS99"/>、ACKの損失、パケットの複製、および/または早すぎる再送タイムアウトがある環境で、より堅牢に動作するために、この情報を使用できます。</t>
+    </abstract>
+    <boilerplate>
+      <section anchor="status-of-memo" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.1">
+        <name slugifiedName="name-status-of-this-memo">このメモのステータス</name>
+        <t indent="0" pn="section-boilerplate.1-1">この文書は、インターネットコミュニティーのためのインターネット標準化過程（Internet Standards Track）のプロトコルを規定し、改善のための議論と提案を求めるものです。このプロトコルの標準化の状態とステータスについては、「Internet Official Protocol Standards」（STD 1）の最新版を参照してください。このメモの配布は無制限です。</t>
+      </section>
+      <section anchor="copyright-notice-bp" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.2">
+        <name slugifiedName="name-copyright-notice-bp">著作権表示</name>
+        <t indent="0" pn="section-boilerplate.2-1">Copyright (C) The Internet Society (2000).  All Rights Reserved.</t>
+      </section>
+    </boilerplate>
+  </front>
+  <middle>
+    <section anchor="conventions-and-acronyms" numbered="true" removeInRFC="false" toc="include" pn="section-1">
+      <name slugifiedName="name-conventions-and-acronyms">表記規則と略語</name>
+      <t indent="0" pn="section-1-1">この文書に現れる場合、「<bcp14>しなければなりません（MUST）</bcp14>」、「<bcp14>してはなりません（MUST NOT）</bcp14>」、「<bcp14>要求されています（REQUIRED）</bcp14>」、「<bcp14>することになります（SHALL）</bcp14>」、「<bcp14>することはありません（SHALL NOT）</bcp14>」、「<bcp14>すべきです（SHOULD）</bcp14>」、「<bcp14>すべきではありません（SHOULD NOT）</bcp14>」、「<bcp14>推奨されます（RECOMMENDED）</bcp14>」、「<bcp14>してもよいです（MAY）</bcp14>」、および「<bcp14>選択できます（OPTIONAL）</bcp14>」というキーワードは、[B97]に記載されているとおりに解釈されるものとします。</t>
+    </section>
+    <section anchor="introduction" numbered="true" removeInRFC="false" toc="include" pn="section-2">
+      <name slugifiedName="name-introduction">はじめに</name>
+      <t indent="0" pn="section-2-1">RFC 2018で定義されている選択的確認応答（SACK）オプションは、累積確認応答フィールドではカバーされない不連続なデータのブロックに確認応答するために、TCPデータ受信者によって使用されます。しかし、RFC 2018は、重複セグメントを受信したときのSACKオプションの使用を規定していません。このノートは、重複パケットの受信に確認応答するときのSACKオプションの使用を規定します<xref target="ref-f99" format="default" sectionFormat="of" derivedContent="F99"/>。重複セグメントを報告するSACKブロックを指すために、D-SACK（duplicate-SACK）という用語を使用します。</t>
+      <t indent="0" pn="section-2-2">この文書は、TCPによる累積確認応答フィールドの使用や、*いつ*確認応答パケットを送信するかについてのTCP受信者の決定に、いかなる変更も加えません。この文書は、確認応答が送信されるときのSACKオプションの内容だけに関するものです。</t>
+      <t indent="0" pn="section-2-3">この拡張は、TCPにおけるSACKオプションの現在の実装と互換性があります。つまり、TCPのエンドノードの一方がこのD-SACK拡張を実装しておらず、もう一方のTCPエンドノードが実装している場合、エンドノードの一方がD-SACK拡張をこのように使用しても問題は生じないと考えています。</t>
+      <t indent="0" pn="section-2-4">D-SACKを使用するために、すでにSACK能力をネゴシエートしたTCP送信者と受信者の間で、別個のネゴシエーションを行う必要はありません。D-SACKのための別個のネゴシエーションがないということは、TCP送信者がSACKに対するこの拡張を理解しないときに、TCP受信者がD-SACKブロックを送信する可能性があることを意味します。この場合、TCP送信者は、単にD-SACKブロックを破棄し、SACKオプションフィールド内のほかのSACKブロックを通常どおりに処理します。</t>
+    </section>
+    <section anchor="the-sack-option-format-as-defined-in-rfc-2018" numbered="true" removeInRFC="false" toc="include" pn="section-3">
+      <name slugifiedName="name-the-sack-option-format-as-defined-in-rfc-2018">RFC 2018で定義されているSackオプションの形式</name>
+      <t indent="0" pn="section-3-1">RFC 2018で定義されているSACKオプションは、次のとおりです。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-3-2"><![CDATA[
+                            +--------+--------+
+                            | Kind=5 | Length |
+          +--------+--------+--------+--------+
+          |      Left Edge of 1st Block       |
+          +--------+--------+--------+--------+
+          |      Right Edge of 1st Block      |
+          +--------+--------+--------+--------+
+          |                                   |
+          /            . . .                  /
+          |                                   |
+          +--------+--------+--------+--------+
+          |      Left Edge of nth Block       |
+          +--------+--------+--------+--------+
+          |      Right Edge of nth Block      |
+          +--------+--------+--------+--------+
+]]></artwork>
+      <t indent="0" pn="section-3-3">TCPヘッダーの選択的確認応答（SACK）オプションには、いくつかのSACKブロックが含まれます。各ブロックは、TCP受信者で受信されたデータのブロックの左端と右端を指定します。具体的には、ブロックは、受信者で受信されキューに入れられたデータの連続したシーケンス空間を表します。ここで、ブロックの「左端（left edge）」は、ブロックの最初のシーケンス番号であり、「右端（right edge）」は、ブロックの最後のシーケンス番号の直後のシーケンス番号です。</t>
+      <t indent="0" pn="section-3-4">RFC 2018は、最初のSACKブロックが、確認応答を引き起こしたセグメントを指定することを暗に示しています。RFC 2018によると、データ受信者がSACKオプションを送信することを選択した場合、「最初のSACKブロック…は、このACKを引き起こしたセグメントを含む連続したデータのブロックを指定<bcp14>しなければなりません（MUST）</bcp14>。ただし、そのセグメントがヘッダーのAcknowledgment Numberフィールドを進めた場合を除きます。」</t>
+      <t indent="0" pn="section-3-5">しかし、RFC 2018は、重複セグメントに確認応答するときのSACKオプションの使用を扱っていません。たとえば、RFC 2018は、「各ブロックは、連続していて孤立している、受信済みのデータのバイトを表します」と規定しています。RFC 2018はさらに、「SACKオプションを送信するのであれば、データ受信者のキュー内の最大のシーケンス番号にACKしないすべてのACKに、SACKオプションを含める<bcp14>べきです（SHOULD）</bcp14>」と規定しています。RFC 2018は、重複セグメントを受信し、ACKの累積確認応答フィールドがデータ受信者のキュー内のすべてのデータに確認応答する場合の、SACKオプションの使用を規定していません。</t>
+    </section>
+    <section anchor="use-of-the-sack-option-for-reporting-a-duplicate-segment" numbered="true" removeInRFC="false" toc="include" pn="section-4">
+      <name slugifiedName="name-use-of-the-sack-option-for-reporting-a-duplicate-segment">重複セグメントを報告するためのSACKオプションの使用</name>
+      <t indent="0" pn="section-4-1">このセクションでは、重複セグメントの報告にSACKオプションを使用するときの、SACKブロックの使用を規定します。D-SACKを使用する場合、SACKオプションの最初のブロックは、確認応答を引き起こした重複セグメントのシーケンス番号を指定するD-SACKブロックであるべきです。重複セグメントが、受信者のデータキュー内の、より大きな不連続なデータのブロックの一部である場合、その次のSACKブロックは、このより大きなブロックを指定するために使用すべきです。RFC 2018で規定されているように、追加のSACKブロックを使用して、追加の不連続なデータのブロックを指定できます。</t>
+      <t indent="0" pn="section-4-2">重複セグメントを報告するためのガイドラインを、以下に要約します。</t>
+      <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-4-3">
+        <li pn="section-4-3.1" derivedCounter="(1)">D-SACKブロックは、最も最近のパケットで受信者が受信したデータの、重複した連続シーケンスを報告するためにのみ使用されます。</li>
+        <li pn="section-4-3.2" derivedCounter="(2)">受信したデータの重複した連続シーケンスのそれぞれは、最大で1つのD-SACKブロックで報告されます。（すなわち、受信者が後続のパケットで2つの同一のD-SACKブロックを送信するのは、受信者が2つの重複セグメントを受信した場合だけです。）</li>
+        <li pn="section-4-3.3" derivedCounter="(3)">D-SACKブロックの左端は、重複した連続シーケンスの最初のシーケンス番号を指定します。D-SACKブロックの右端は、重複した連続シーケンスの最後のシーケンスの直後のシーケンス番号を指定します。</li>
+        <li pn="section-4-3.4" derivedCounter="(4)">D-SACKブロックが、受信者のデータキュー内の、累積確認応答より上にある（より大きい可能性のある）データのブロックからの、重複した連続シーケンスを報告する場合、そのSACKオプションの2番目のSACKブロックは、その（より大きい可能性のある）データのブロックを指定すべきです。</li>
+        <li pn="section-4-3.5" derivedCounter="(5)">重複セグメントを報告するための上記のSACKブロックに続いて、RFC 2018で規定されているように、追加のデータのブロックを報告するために追加のSACKブロックを使用できます。</li>
+      </ol>
+      <t indent="0" pn="section-4-4">各重複セグメントは1つのACKパケットだけで報告されるため、そのACKパケットがネットワーク内で廃棄されると、その重複セグメントに関する情報は失われることに注意してください。</t>
+      <section anchor="reporting-full-duplicate-segments" numbered="true" removeInRFC="false" toc="include" pn="section-4.1">
+        <name slugifiedName="name-reporting-full-duplicate-segments">完全な重複セグメントの報告</name>
+        <t indent="0" pn="section-4.1-1">これらのガイドラインを3つの例で説明します。各例では、データ受信者が、まずそれぞれ500バイトの8つのセグメントを受信し、累積確認応答フィールドを4000に設定した確認応答を送信した（最初のシーケンス番号をゼロと仮定）ものと仮定します。各例では、D-SACKブロックに下線を付けています。</t>
+        <section anchor="example-1-reporting-a-duplicate-segment" numbered="true" removeInRFC="false" toc="include" pn="section-4.1.1">
+          <name slugifiedName="name-example-1-reporting-a-duplicate-segment">例1：重複セグメントの報告</name>
+          <t indent="0" pn="section-4.1.1-1">いくつかのACKパケットが失われたため、データ送信者はパケット3000-3499を再送し、データ受信者はその後、シーケンス番号3000-3499の重複セグメントを受信します。受信者は、累積確認応答フィールドを4000に設定し、最初のブロックであるD-SACKブロックでシーケンス番号3000-3500を指定した確認応答を送信します。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-4.1.1-2"><![CDATA[
+        Transmitted    Received    ACK Sent
+        Segment        Segment     (Including SACK Blocks)
+
+        3000-3499      3000-3499   3500 (ACK dropped)
+        3500-3999      3500-3999   4000 (ACK dropped)
+        3000-3499      3000-3499   4000, SACK=3000-3500
+                                              ---------
+]]></artwork>
+        </section>
+        <section anchor="example-2-reporting-an-out-of-order-segment-and-a-duplicate" numbered="true" removeInRFC="false" toc="include" pn="section-4.1.2">
+          <name slugifiedName="name-example-2-reporting-an-out-of-order-segment-and-a-duplicate">例2：順序外のセグメントと重複セグメントの報告</name>
+          <t indent="0" pn="section-4.1.2-1">データパケットが失われた後、受信者は順序外のデータセグメントを受信し、これにより、RFC 2018で規定されているとおりSACKオプションが引き起こされます。いくつかのACKパケットが失われたため、送信者はその後、データパケットを再送します。受信者は重複パケットを受信し、それを最初のブロックであるD-SACKブロックで報告します。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-4.1.2-2"><![CDATA[
+        Transmitted    Received    ACK Sent
+        Segment        Segment     (Including SACK Blocks)
+
+        3000-3499      3000-3499   3500 (ACK dropped)
+        3500-3999      3500-3999   4000 (ACK dropped)
+        4000-4499      (data packet dropped)
+        4500-4999      4500-4999   4000, SACK=4500-5000 (ACK dropped)
+        3000-3499      3000-3499   4000, SACK=3000-3500, 4500-5000
+                                                 ---------
+]]></artwork>
+        </section>
+        <section anchor="example-3-reporting-a-duplicate-of-an-out-of-order-segment" numbered="true" removeInRFC="false" toc="include" pn="section-4.1.3">
+          <name slugifiedName="name-example-3-reporting-a-duplicate-of-an-out-of-order-segment">例3：順序外のセグメントの重複の報告</name>
+          <t indent="0" pn="section-4.1.3-1">データパケットが失われたため、受信者は2つの順序外のセグメントを受信します。受信者は次に、これらの順序外のセグメントの1つに対する重複セグメントを受信します。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-4.1.3-2"><![CDATA[
+        Transmitted    Received    ACK Sent
+        Segment        Segment     (Including SACK Blocks)
+
+        3500-3999      3500-3999   4000
+        4000-4499      (data packet dropped)
+        4500-4999      4500-4999   4000, SACK=4500-5000
+        5000-5499      5000-5499   4000, SACK=4500-5500
+                       (duplicated packet)
+                       5000-5499   4000, SACK=5000-5500, 4500-5500
+                                              ---------
+]]></artwork>
+        </section>
+      </section>
+      <section anchor="reporting-partial-duplicate-segments" numbered="true" removeInRFC="false" toc="include" pn="section-4.2">
+        <name slugifiedName="name-reporting-partial-duplicate-segments">部分的な重複セグメントの報告</name>
+        <t indent="0" pn="section-4.2-1">送信者が、1つ以上の重複したサブセグメントを含むパケットを送信する可能性があります。すなわち、送信されたパケットの全部ではなく一部だけが、すでに受信者に到着している場合です。これは、送信者が送信するセグメントのサイズが増加したときに起こりえます。たとえば、TCPセッションの途中でPMTUが増加したときに、これが起こることがあります。上記の<xref target="section-4" format="default" sectionFormat="of" derivedContent="Section 4"/>のガイドラインは、完全な重複セグメントと同様に、部分的な重複セグメントの報告にも適用されます。このセクションでは、部分的な重複セグメントを報告するときの、これらのガイドラインの例を示します。</t>
+        <t indent="0" pn="section-4.2-2">部分的な重複セグメントを報告するためにSACKオプションを使用する場合、最初のD-SACKブロックは、最初の重複したサブセグメントを報告します。確認応答されるデータパケットに複数の部分的な重複サブセグメントが含まれる場合、SACKオプションで報告されるのは、そのような重複サブセグメントのうち最初のものだけです。これを、以下の例で説明します。</t>
+        <section anchor="example-4-reporting-a-single-duplicate-subsegment" numbered="true" removeInRFC="false" toc="include" pn="section-4.2.1">
+          <name slugifiedName="name-example-4-reporting-a-single-duplicate-subsegment">例4：単一の重複サブセグメントの報告</name>
+          <t indent="0" pn="section-4.2.1-1">送信者は、パケットサイズを500バイトから1000バイトに増やします。受信者はその後、すでに受信済みの500バイトのサブセグメント1つと、まだ受信していない500バイトのサブセグメント1つを含む、1000バイトのパケットを受信します。受信者は、すでに受信済みのサブセグメントだけを、単一のD-SACKブロックを使用して報告します。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-4.2.1-2"><![CDATA[
+        Transmitted    Received    ACK Sent
+        Segment        Segment     (Including SACK Blocks)
+
+        500-999        500-999     1000
+        1000-1499      (delayed)
+        1500-1999      (data packet dropped)
+        2000-2499      2000-2499   1000, SACK=2000-2500
+        1000-2000      1000-1499   1500, SACK=2000-2500
+                       1000-2000   2500, SACK=1000-1500
+                                              ---------
+]]></artwork>
+        </section>
+        <section anchor="example-5-two-non-contiguous-duplicate-subsegments-covered-b" numbered="true" removeInRFC="false" toc="include" pn="section-4.2.2">
+          <name slugifiedName="name-example-5-two-non-contiguous-duplicate-subsegments-covered-b">例5：累積確認応答でカバーされる2つの不連続な重複サブセグメント</name>
+          <t indent="0" pn="section-4.2.2-1">送信者がパケットサイズを500バイトから1500バイトに増やした後、受信者は、累積確認応答フィールドより小さい、2つの不連続な500バイトの重複サブセグメントを含むパケットを受信します。受信者は、そのような重複セグメントのうち最初のものを、単一のD-SACKブロックで報告します。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-4.2.2-2"><![CDATA[
+         Transmitted    Received    ACK Sent
+         Segment        Segment     (Including SACK Blocks)
+
+         500-999        500-999     1000
+         1000-1499      (delayed)
+         1500-1999      (data packet dropped)
+         2000-2499      (delayed)
+         2500-2999      (data packet dropped)
+         3000-3499      3000-3499   1000, SACK=3000-3500
+         1000-2499      1000-1499   1500, SACK=3000-3500
+                        2000-2499   1500, SACK=2000-2500, 3000-3500
+                        1000-2499   2500, SACK=1000-1500, 3000-3500
+                                               ---------
+]]></artwork>
+        </section>
+        <section anchor="example-6-two-non-contiguous-duplicate-subsegments-not-cover" numbered="true" removeInRFC="false" toc="include" pn="section-4.2.3">
+          <name slugifiedName="name-example-6-two-non-contiguous-duplicate-subsegments-not-cover">例6：累積確認応答でカバーされない2つの不連続な重複サブセグメント</name>
+          <t indent="0" pn="section-4.2.3-1">この例は例5と似ていますが、送信者がパケットサイズを増やした後、受信者が、累積確認応答フィールドより下ではなく上にある、2つの不連続な重複サブセグメントを含むパケットを受信する点が異なります。最初のブロックであるD-SACKブロックは、最初の重複サブセグメントを報告し、2番目のブロックであるSACKブロックは、それが属する、より大きな不連続なデータのブロックを報告します。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-4.2.3-2"><![CDATA[
+         Transmitted    Received    ACK Sent
+         Segment        Segment     (Including SACK Blocks)
+
+         500-999        500-999     1000
+         1000-1499      (data packet dropped)
+         1500-1999      (delayed)
+         2000-2499      (data packet dropped)
+         2500-2999      (delayed)
+         3000-3499      (data packet dropped)
+         3500-3999      3500-3999   1000, SACK=3500-4000
+         1000-1499      (data packet dropped)
+         1500-2999      1500-1999   1000, SACK=1500-2000, 3500-4000
+                        2000-2499   1000, SACK=2000-2500, 1500-2000,
+                                            3500-4000
+                        1500-2999   1000, SACK=1500-2000, 1500-3000,
+                                               ---------
+                                            3500-4000
+]]></artwork>
+        </section>
+      </section>
+      <section anchor="interaction-between-d-sack-and-paws" numbered="true" removeInRFC="false" toc="include" pn="section-4.3">
+        <name slugifiedName="name-interaction-between-d-sack-and-paws">D-SACKとPAWSの相互作用</name>
+        <t indent="0" pn="section-4.3-1">RFC 1323 <xref target="ref-rfc1323" format="default" sectionFormat="of" derivedContent="RFC1323"/>は、周回したシーケンス番号に対する保護（Protection Against Wrapped Sequence Numbers、PAWS）のアルゴリズムを規定しています。PAWSは、新しいデータのシーケンス番号と、シーケンス番号空間の以前の周回のシーケンス番号とを区別する方法を提供します。重複セグメントは、シーケンス番号空間の以前の周回に属するものとしてPAWSによって検出される可能性があります。</t>
+        <t indent="0" pn="section-4.3-2">RFC 1323は、このようなパケットについて、受信者は次のことをすべきであると規定しています。</t>
+        <t indent="3" pn="section-4.3-3">RFC 793の69ページで規定されているように、応答として確認応答を送信し、セグメントを廃棄します。</t>
+        <t indent="0" pn="section-4.3-4">PAWSでもACKの送信が必要であるため、PAWSとD-SACKの使用の間に有害な相互作用はありません。D-SACKブロックは、TCP受信者がPAWSを使用しているかどうかとは無関係に、また、データセグメントが有効か無効かについてのPAWSによる判定とも無関係に、<xref target="section-4" format="default" sectionFormat="of" derivedContent="Section 4"/>で概説したように、ACKのSACKオプションに含めることができます。</t>
+        <t indent="0" pn="section-4.3-5">D-SACKブロックを受信するTCP送信者は、重複セグメントとして報告されたセグメントが、シーケンス番号空間の以前の周回のものであった可能性があることを認識しておくべきです。これは、TCPデータ受信者がPAWSを使用しているかどうかとは無関係です。私たちは、これがD-SACK情報を使用する送信者に重大な問題をもたらすとは予想していません。</t>
+      </section>
+    </section>
+    <section anchor="detection-of-duplicate-packets" numbered="true" removeInRFC="false" toc="include" pn="section-5">
+      <name slugifiedName="name-detection-of-duplicate-packets">重複パケットの検出</name>
+      <t indent="0" pn="section-5-1">SACKオプションに対するこの拡張により、受信者は、重複データの受信を正確に報告できます。重複パケットの受信のそれぞれは1つのACKパケットだけで報告されるため、単一のACKの損失によって、この情報が送信者に届かなくなることがあります。さらに、送信者は、受信者が正確な情報を送信してくれると必ずしも信頼できるわけではないことを述べておきます<xref target="ref-scwa99" format="default" sectionFormat="of" derivedContent="SCWA99"/>。</t>
+      <t indent="0" pn="section-5-2">送信者が、確認応答の最初の(D)SACKブロックが実際に重複データに確認応答していることを確認するために、送信者は、最初のSACKブロックのシーケンス空間を、*同じパケットで*運ばれる累積ACKと比較すべきです。SACKのシーケンス空間がこの累積ACKより小さい場合、それは、SACKブロックで識別されるセグメントが、受信者によって2回以上受信されたことを示しています。実装は、SACKブロックのシーケンス空間を、（全体の累積ACKを保持する）TCP状態変数snd.unaと比較<bcp14>してはなりません（MUST NOT）</bcp14>。ACKパケットが並べ替えられた場合、誤った結論になる可能性があるためです。</t>
+      <t indent="0" pn="section-5-3">最初のSACKブロックのシーケンス空間が累積ACKより大きい場合、送信者は次に、最初のSACKブロックのシーケンス空間を、2番目のSACKブロックがあればそのシーケンス空間と比較します。この比較により、最初のSACKブロックが、累積ACKより上にある重複データを報告しているかどうかを判断できます。</t>
+      <t indent="0" pn="section-5-4">RFC 2581 <xref target="ref-rfc2581" format="default" sectionFormat="of" derivedContent="RFC2581"/>に従うTCP実装は、次の4つの状況のそれぞれで、重複パケットを目にする可能性があります。この文書は、これらの場合にTCP実装がどのような動作をとるべきかを規定しません。SACKオプションに対する拡張は、単に、送信者がこれらの場合のそれぞれを検出できるようにするものです。これら4つの条件は、重複パケットについて考えられるケースを網羅した一覧ではなく、最も一般的な/可能性の高いケースを代表するものであることに注意してください。後続の文書では、並べ替え、ACKの損失、または早すぎる再送タイムアウトによる不要な再送の検出に対する、送信者の応答についての実験的な提案を説明します。</t>
+      <section anchor="replication-by-the-network" numbered="true" removeInRFC="false" toc="include" pn="section-5.1">
+        <name slugifiedName="name-replication-by-the-network">ネットワークによる複製</name>
+        <t indent="0" pn="section-5.1-1">パケットがネットワーク内で複製された場合、SACKオプションに対するこの拡張によって、それを識別できます。例を次に示します。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-5.1-2"><![CDATA[
+             Transmitted    Received    ACK Sent
+             Segment        Segment     (Including SACK Blocks)
+
+             500-999        500-999     1000
+             1000-1499      1000-1499   1500
+                            (replicated)
+                            1000-1499   1500, SACK=1000-1500
+                                                   ---------
+]]></artwork>
+        <t indent="0" pn="section-5.1-3">この場合、2番目のパケットがネットワーク内で複製されました。ACKフィールドより低く、以前に再送されたセグメントと同一ではないD-SACKブロックを含むACKは、ネットワークによる複製を示します。</t>
+        <t indent="0" pn="section-5.1-4">D-SACKがない場合：</t>
+        <t indent="0" pn="section-5.1-5">D-SACKが使用されず、最後のACKがデータパケットに相乗りしていた場合、送信者には、パケットがネットワーク内で複製されたことがわかりません。D-SACKが使用されず、最後の2つのACKがどちらもデータパケットに相乗りしていなかった場合、送信者は、いずれかのデータパケット*または*最後のACKパケットがネットワーク内で複製されたと、合理的に推測できます。D-SACKパケットの受信により、送信者は、（受信者が嘘をついていないと仮定すれば）このデータパケットがネットワーク内で複製されたことを確実に知ることができます。</t>
+        <t indent="0" pn="section-5.1-6">研究課題：</t>
+        <t indent="0" pn="section-5.1-7">現在のSACKオプションでも、送信者は、新しいデータに確認応答しない重複ACKをすでに識別できますが、D-SACKオプションは、重複ACKが新しいデータに確認応答しないことを推測するための、より強い根拠を送信者に与えます。重複ACKが新しいデータに確認応答しないことを知ることで、送信者は、その重複ACKを使用してパケット損失を推測すること（たとえば、高速再送）や、さらにデータを送信すること（たとえば、高速回復）を控えることができます。</t>
+      </section>
+      <section anchor="false-retransmit-due-to-reordering" numbered="true" removeInRFC="false" toc="include" pn="section-5.2">
+        <name slugifiedName="name-false-retransmit-due-to-reordering">並べ替えによる誤った再送</name>
+        <t indent="0" pn="section-5.2-1">セグメントが3パケットを超えて順序を外れて到着するようにパケットがネットワーク内で並べ替えられた場合、TCPの高速再送アルゴリズムは、その順序外のパケットを再送します。この例を以下に示します。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-5.2-2"><![CDATA[
+             Transmitted    Received    ACK Sent
+             Segment        Segment     (Including SACK Blocks)
+
+             500-999        500-999     1000
+             1000-1499      (delayed)
+             1500-1999      1500-1999   1000, SACK=1500-2000
+             2000-2499      2000-2499   1000, SACK=1500-2500
+             2500-2999      2500-2999   1000, SACK=1500-3000
+             1000-1499      1000-1499   3000
+                            1000-1499   3000, SACK=1000-1500
+                                                   ---------
+]]></artwork>
+        <t indent="0" pn="section-5.2-3">この場合、ACKフィールドより低く、以前に再送されたセグメントと同一であるSACKブロックを含むACKは、大幅な並べ替えと、それに続く誤った（不要な）再送を示します。</t>
+        <t indent="0" pn="section-5.2-4">D-SACKがない場合：</t>
+        <t indent="0" pn="section-5.2-5">上記で示したD-SACKの使用により、送信者は、セグメント1000-1499の最初の送信がネットワーク内で遅延したか、またはセグメント1000-1499の最初の送信が廃棄され、セグメント1000-1499の2回目の送信が複製されたかの、いずれかであることがわかります。ネットワーク内でほかのセグメントが複製されていないことを踏まえると、この2番目の選択肢の可能性は低いとみなせます。</t>
+        <t indent="0" pn="section-5.2-6">D-SACKを使用しない場合、送信者にわかるのは、セグメント1000-1499の最初の送信がネットワーク内で遅延したか、またはデータセグメントの1つもしくは最後のACKがネットワーク内で複製されたかの、いずれかであることだけです。したがって、D-SACKの使用により、送信者は、セグメント1000-1499の最初の送信が廃棄されなかったことを、より確実に推測できます。</t>
+        <t indent="0" pn="section-5.2-7"><xref target="ref-ap99" format="default" sectionFormat="of" derivedContent="AP99"/>、<xref target="ref-l99" format="default" sectionFormat="of" derivedContent="L99"/>、および<xref target="ref-lk00" format="default" sectionFormat="of" derivedContent="LK00"/>は、送信者がタイムスタンプオプションを使用することで、不要な再送を明確に検出できることを指摘しています。<xref target="ref-lk00" format="default" sectionFormat="of" derivedContent="LK00"/>は、不要な再送のペナルティーを最小限に抑える、タイムスタンプに基づくアルゴリズムを提案しています。<xref target="ref-ap99" format="default" sectionFormat="of" derivedContent="AP99"/>は、タイムスタンプもSACKもない環境で不要な再送を検出するためのヒューリスティックを提案しています。<xref target="ref-l99" format="default" sectionFormat="of" derivedContent="L99"/>は、パケットの最初の3回の再送を明確にマークするための、タイムスタンプオプションの代替として、2ビットのフィールドも提案しています。同様のアイデアが<xref target="ref-iso8073" format="default" sectionFormat="of" derivedContent="ISO8073"/>で提案されました。</t>
+        <t indent="0" pn="section-5.2-8">研究課題：</t>
+        <t indent="0" pn="section-5.2-9">D-SACKの使用により、送信者は、高速再送がパケット損失ではなくパケットの並べ替えによるものであった場合を、一部のケースで（たとえば、ACKパケットがまったく失われていないときに）検出できます。これにより、TCP送信者は、重複確認応答のしきい値を調整して、将来そのような不要な高速再送を防ぐことができます。これと合わせて、送信者が、自身が不要なウィンドウの縮小を行ったと事後に判断した場合、送信者には、ssthreshを古い輻輳ウィンドウの値にリセットし、輻輳ウィンドウがその点に達するまでスロースタートを行うことで、輻輳ウィンドウのその縮小を「元に戻す（undo）」という選択肢があります。</t>
+        <t indent="0" pn="section-5.2-10">輻輳ウィンドウの縮小を「元に戻す」ためのいかなる提案も、受信したパケットに関するTCP受信者の報告が嘘である可能性に対処しなければならないでしょう<xref target="ref-scwa99" format="default" sectionFormat="of" derivedContent="SCWA99"/>。</t>
+      </section>
+      <section anchor="retransmit-timeout-due-to-ack-loss" numbered="true" removeInRFC="false" toc="include" pn="section-5.3">
+        <name slugifiedName="name-retransmit-timeout-due-to-ack-loss">ACKの損失による再送タイムアウト</name>
+        <t indent="0" pn="section-5.3-1">ウィンドウ全体のACKが失われると、タイムアウトが発生します。この例を以下に示します。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-5.3-2"><![CDATA[
+             Transmitted    Received    ACK Sent
+             Segment        Segment     (Including SACK Blocks)
+
+             500-999        500-999     1000 (ACK dropped)
+             1000-1499      1000-1499   1500 (ACK dropped)
+             1500-1999      1500-1999   2000 (ACK dropped)
+             2000-2499      2000-2499   2500 (ACK dropped)
+             (timeout)
+             500-999        500-999     2500, SACK=500-1000
+                                                   --------
+]]></artwork>
+        <t indent="0" pn="section-5.3-3">この場合、すべてのACKが廃棄され、タイムアウトが発生します。タイムアウトの後に受信した最初のACKが、重複データを受信したことを示すD-SACKブロックを運ぶため、この状態を識別できます。</t>
+        <t indent="0" pn="section-5.3-4">D-SACKがない場合：</t>
+        <t indent="0" pn="section-5.3-5">D-SACKを使用しない場合、このケースの送信者は、データパケットが1つも廃棄されていないと判断することができません。</t>
+        <t indent="0" pn="section-5.3-6">研究課題：</t>
+        <t indent="0" pn="section-5.3-7">何らかの形式のACK輻輳制御<xref target="ref-bpk97" format="default" sectionFormat="of" derivedContent="BPK97"/>を実装するTCPにとって、廃棄されたデータパケットと廃棄されたACKパケットを区別するこの能力は、特に有用です。この場合、コネクションは、順方向（データ）のパスの輻輳制御とは独立に、戻り（ACK）のパスの輻輳制御を実装できます。</t>
+      </section>
+      <section anchor="early-retransmit-timeout" numbered="true" removeInRFC="false" toc="include" pn="section-5.4">
+        <name slugifiedName="name-early-retransmit-timeout">早すぎる再送タイムアウト</name>
+        <t indent="0" pn="section-5.4-1">送信者のRTOが短すぎる場合、実際にはネットワーク内でパケットが1つも廃棄されていないのに、早すぎる再送タイムアウトが発生することがあります。この例を以下に示します。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-5.4-2"><![CDATA[
+             Transmitted    Received    ACK Sent
+             Segment        Segment     (Including SACK Blocks)
+
+             500-999        (delayed)
+             1000-1499      (delayed)
+             1500-1999      (delayed)
+             2000-2499      (delayed)
+             (timeout)
+             500-999        (delayed)
+                            500-999     1000
+             1000-1499      (delayed)
+                            1000-1499   1500
+             ...
+                            1500-1999   2000
+                            2000-2499   2500
+                            500-999     2500, SACK=500-1000
+                                                   --------
+                            1000-1499   2500, SACK=1000-1500
+                                                   ---------
+                            ...
+]]></artwork>
+        <t indent="0" pn="section-5.4-3">この場合、最初のパケットは、タイムアウトの後に再送されます。その後、元のウィンドウのパケットが受信者に到着し、これらのセグメントに対するACKが生じます。これに続いて、これらのセグメントの再送が到着し、重複セグメントを識別するSACKブロックを運ぶACKが生じます。</t>
+        <t indent="0" pn="section-5.4-4">これは、早すぎる再送タイムアウトとして識別できます。タイムアウトの後に、バイト1000に対するACKがSACK情報なしで受信され、続いて、再送されたセグメントがすでに受信されていたことを示すSACK情報(500-999)を運ぶACKが受信されるためです。</t>
+        <t indent="0" pn="section-5.4-5">D-SACKがない場合：</t>
+        <t indent="0" pn="section-5.4-6">D-SACKが使用されず、重複ACKの1つがデータパケットに相乗りしていた場合、送信者には、いくつの重複パケットが受信されたのかがわかりません。D-SACKが使用されず、重複ACKがいずれもデータパケットに相乗りしていなかった場合、送信者は、あるNについて、N個の重複パケットを送信し、N個の重複ACKを受信したことになります。この場合、送信者は、何らかのデータパケットもしくはACKパケットがネットワーク内で複製されたか、または早すぎる再送タイムアウトが発生した（あるいは、受信者が嘘をついている）と、合理的に推測できます。</t>
+        <t indent="0" pn="section-5.4-7">研究課題：</t>
+        <t indent="0" pn="section-5.4-8">不要な（すなわち、早すぎる）再送タイムアウトが発生したと送信者が判断した後、送信者は、さらなる不要な再送タイムアウトを防ぐために、RTOを設定するためのパラメーターを調整できます。これと合わせて、送信者が、自身が不要なウィンドウの縮小を行ったと事後に判断した場合、送信者には、輻輳ウィンドウのその縮小を「元に戻す（undo）」という選択肢があります。</t>
+      </section>
+    </section>
+    <section anchor="security-considerations" numbered="true" removeInRFC="false" toc="include" pn="section-6">
+      <name slugifiedName="name-security-considerations">セキュリティーに関する考慮事項</name>
+      <t indent="0" pn="section-6-1">この文書は、TCPの現在のセキュリティー特性を強めることも弱めることもありません。</t>
+    </section>
+    <section anchor="acknowledgements" numbered="true" removeInRFC="false" toc="include" pn="section-7">
+      <name slugifiedName="name-acknowledgements">謝辞</name>
+      <t indent="0" pn="section-7-1">これらの問題について議論してくださったMark Handley、Reiner Ludwig、およびVenkat Padmanabhanに感謝します。また、この文書に対する有益なフィードバックをくださったMark Allmanに感謝します。</t>
+    </section>
+  </middle>
+  <back>
+    <references anchor="references" pn="section-8">
+      <name slugifiedName="name-references">参考文献</name>
+      <reference anchor="ref-ap99" target="http://www.acm.org/sigcomm/sigcomm99/papers/session7-3.html" quoteTitle="true" derivedAnchor="AP99">
+        <front>
+          <title>On Estimating End-to-End Network Path Properties</title>
+          <author fullname="M. Allman" initials="M." surname="Allman"/>
+          <author fullname="V. Paxson" initials="V." surname="Paxson"/>
+          <date year="1999" month="August"/>
+        </front>
+        <refcontent>SIGCOMM 99</refcontent>
+      </reference>
+      <reference anchor="ref-bps99" quoteTitle="true" derivedAnchor="BPS99">
+        <front>
+          <title>Packet Reordering is Not Pathological Network Behavior</title>
+          <author fullname="J.C.R. Bennett" initials="J.C.R." surname="Bennett"/>
+          <author fullname="C. Partridge" initials="C." surname="Partridge"/>
+          <author fullname="N. Shectman" initials="N." surname="Shectman"/>
+          <date year="1999" month="December"/>
+        </front>
+        <refcontent>IEEE/ACM Transactions on Networking, Vol. 7, No. 6, pp. 789-798</refcontent>
+      </reference>
+      <reference anchor="ref-bpk97" target="http://www.cs.berkeley.edu/~padmanab/index.html#Publications" quoteTitle="true" derivedAnchor="BPK97">
+        <front>
+          <title>The Effects of Asymmetry on TCP Performance</title>
+          <author fullname="H. Balakrishnan" initials="H." surname="Balakrishnan"/>
+          <author fullname="V. Padmanabhan" initials="V." surname="Padmanabhan"/>
+          <author fullname="R. H. Katz" initials="R. H." surname="Katz"/>
+          <date year="1997" month="September"/>
+        </front>
+        <refcontent>Third ACM/IEEE Mobicom Conference, Budapest, Hungary</refcontent>
+      </reference>
+      <reference anchor="ref-f99" target="http://www.aciri.org/floyd/notes/TCP_Feb99.email" quoteTitle="true" derivedAnchor="F99">
+        <front>
+          <title>Re: TCP and out-of-order delivery</title>
+          <author fullname="S. Floyd" initials="S." surname="Floyd"/>
+          <date year="1999" month="February"/>
+        </front>
+        <refcontent>Message ID &lt;199902030027.QAA06775@owl.ee.lbl.gov&gt; to the end-to-end-interest mailing list</refcontent>
+      </reference>
+      <reference anchor="ref-iso8073" quoteTitle="true" derivedAnchor="ISO8073">
+        <front>
+          <title>Information-processing systems - Open Systems Interconnection - Connection Oriented Transport Protocol Specification</title>
+          <author initials="" surname="ISO/IEC"/>
+          <date year="1988" month="December"/>
+        </front>
+        <refcontent>Internation Standard ISO/IEC 8073</refcontent>
+      </reference>
+      <reference anchor="ref-l99" target="http://iceberg.cs.berkeley.edu/papers/Ludwig-FlowAdaptive/" quoteTitle="true" derivedAnchor="L99">
+        <front>
+          <title>A Case for Flow Adaptive Wireless links</title>
+          <author fullname="R. Ludwig" initials="R." surname="Ludwig"/>
+          <date year="1999" month="May"/>
+        </front>
+        <refcontent>Technical Report UCB//CSD-99-1053</refcontent>
+      </reference>
+      <reference anchor="ref-lk00" target="http://www.acm.org/sigcomm/ccr/archive/ccr-toc/ccr-toc-2000.html" quoteTitle="true" derivedAnchor="LK00">
+        <front>
+          <title>The Eifel Algorithm: Making TCP Robust Against Spurious Retransmissions</title>
+          <author fullname="R. Ludwig" initials="R." surname="Ludwig"/>
+          <author fullname="R. H. Katz" initials="R. H." surname="Katz"/>
+          <date year="2000" month="January"/>
+        </front>
+        <refcontent>SIGCOMM Computer Communication Review, V. 30, N. 1</refcontent>
+      </reference>
+      <reference anchor="ref-rfc1323" quoteTitle="true" derivedAnchor="RFC1323">
+        <front>
+          <title>TCP Extensions for High Performance</title>
+          <author fullname="V. Jacobson" initials="V." surname="Jacobson"/>
+          <author fullname="R. Braden" initials="R." surname="Braden"/>
+          <author fullname="D. Borman" initials="D." surname="Borman"/>
+          <date year="1992" month="May"/>
+        </front>
+        <seriesInfo name="RFC" value="1323"/>
+      </reference>
+      <reference anchor="ref-rfc2018" quoteTitle="true" derivedAnchor="RFC2018">
+        <front>
+          <title>TCP Selective Acknowledgement Options</title>
+          <author fullname="M. Mathis" initials="M." surname="Mathis"/>
+          <author fullname="J. Mahdavi" initials="J." surname="Mahdavi"/>
+          <author fullname="S. Floyd" initials="S." surname="Floyd"/>
+          <author fullname="A. Romanow" initials="A." surname="Romanow"/>
+          <date year="1996" month="April"/>
+        </front>
+        <seriesInfo name="RFC" value="2018"/>
+      </reference>
+      <reference anchor="ref-rfc2581" quoteTitle="true" derivedAnchor="RFC2581">
+        <front>
+          <title>TCP Congestion Control</title>
+          <author fullname="M. Allman" initials="M." surname="Allman"/>
+          <author fullname="V. Paxson" initials="V." surname="Paxson"/>
+          <author fullname="W. Stevens" initials="W." surname="Stevens"/>
+          <date year="1999" month="April"/>
+        </front>
+        <seriesInfo name="RFC" value="2581"/>
+      </reference>
+      <reference anchor="ref-scwa99" target="http://www.acm.org/sigcomm/ccr/archive/ccr-toc/ccr-toc-99.html" quoteTitle="true" derivedAnchor="SCWA99">
+        <front>
+          <title>TCP Congestion Control with a Misbehaving Receiver</title>
+          <author fullname="S. Savage" initials="S." surname="Savage"/>
+          <author fullname="N. Cardwell" initials="N." surname="Cardwell"/>
+          <author fullname="D. Wetherall" initials="D." surname="Wetherall"/>
+          <author fullname="T. Anderson" initials="T." surname="Anderson"/>
+          <date year="1999" month="October"/>
+        </front>
+        <refcontent>ACM Computer Communications Review, pp. 71-78, V. 29, N. 5</refcontent>
+      </reference>
+    </references>
+    <section anchor="authors-addresses" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-1">
+      <name slugifiedName="name-authors-addresses">著者の連絡先</name>
+      <author fullname="Sally Floyd" initials="S." surname="Floyd">
+        <organization showOnFrontPage="true">AT&amp;T Center for Internet Research at ICSI (ACIRI)</organization>
+        <address>
+          <phone>+1 510-666-6989</phone>
+          <email>floyd@aciri.org</email>
+          <uri>http://www.aciri.org/floyd/</uri>
+        </address>
+      </author>
+      <author fullname="Jamshid Mahdavi" initials="J." surname="Mahdavi">
+        <organization showOnFrontPage="true">Novell</organization>
+        <address>
+          <phone>1-408-967-3806</phone>
+          <email>mahdavi@novell.com</email>
+        </address>
+      </author>
+      <author fullname="Matt Mathis" initials="M." surname="Mathis">
+        <organization showOnFrontPage="true">Pittsburgh Supercomputing Center</organization>
+        <address>
+          <phone>412 268-3319</phone>
+          <email>mathis@psc.edu</email>
+          <uri>http://www.psc.edu/~mathis/</uri>
+        </address>
+      </author>
+      <author fullname="Matthew Podolsky" initials="M." surname="Podolsky">
+        <organization showOnFrontPage="true">UC Berkeley Electrical Engineering &amp; Computer Science Dept.</organization>
+        <address>
+          <phone>510-649-8914</phone>
+          <email>podolsky@eecs.berkeley.edu</email>
+          <uri>http://www.eecs.berkeley.edu/~podolsky</uri>
+        </address>
+      </author>
+    </section>
+    <section anchor="full-copyright-statement" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-2">
+      <name slugifiedName="name-full-copyright-statement">著作権表示全文</name>
+      <t indent="0" pn="section-unnumbered-2-1">Copyright (C) The Internet Society (2000).  All Rights Reserved.</t>
+      <t indent="0" pn="section-unnumbered-2-2">この文書およびその翻訳は、複製して他者に提供できます。また、この文書を論評もしくは説明する派生物、またはその実装を支援する派生物は、上記の著作権表示とこの段落をそのようなすべての複製物および派生物に含めることを条件として、いかなる制限もなく、その全部または一部を作成、複製、公開、配布できます。ただし、この文書自体は、著作権表示やインターネットソサエティー（Internet Society）その他のインターネット関連組織への言及を削除するなど、いかなる方法でも変更できません。例外は、インターネット標準を策定する目的で必要な場合（この場合は、インターネット標準化プロセスで定められた著作権の手続きに従う必要があります）と、英語以外の言語に翻訳するために必要な場合です。</t>
+      <t indent="0" pn="section-unnumbered-2-3">上記で付与された限定的な許諾は永続的なものであり、インターネットソサエティーまたはその承継人もしくは譲受人によって取り消されることはありません。</t>
+      <t indent="0" pn="section-unnumbered-2-4">この文書およびここに含まれる情報は「現状のまま（AS IS）」で提供されます。インターネットソサエティーおよびインターネット技術タスクフォース（IETF）は、ここに含まれる情報の使用がいかなる権利も侵害しないことの保証、および商品性または特定目的への適合性に関する黙示の保証を含め、ただしこれらに限らず、明示または黙示を問わず一切の保証を否認します。</t>
+    </section>
+    <section anchor="acknowledgement" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-3">
+      <name slugifiedName="name-acknowledgement">謝辞</name>
+      <t indent="0" pn="section-unnumbered-3-1">RFCエディター機能の資金は、現在インターネットソサエティー（Internet Society）が提供しています。</t>
+    </section>
+  </back>
+</rfc>

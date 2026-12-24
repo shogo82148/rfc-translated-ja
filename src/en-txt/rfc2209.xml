@@ -1,0 +1,725 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" number="2209" symRefs="true" tocDepth="3" tocInclude="false" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc2209" rel="alternate"/>
+  <front>
+    <title>Resource ReSerVation Protocol (RSVP) -- Version 1 Message Processing Rules</title>
+    <seriesInfo name="RFC" value="2209" stream="IETF"/>
+    <author fullname="R. Braden" initials="R." surname="Braden">
+      <organization showOnFrontPage="true">ISI</organization>
+      <address/>
+    </author>
+    <author fullname="L. Zhang" initials="L." surname="Zhang">
+      <organization showOnFrontPage="true">UCLA</organization>
+      <address/>
+    </author>
+    <date year="1997" month="September"/>
+    <abstract pn="section-abstract">
+      <t indent="0" pn="section-abstract-1">This memo contains an algorithmic description of the rules used by an RSVP implementation for processing messages. It is intended to clarify the version 1 RSVP protocol specification.</t>
+      <t indent="0" pn="section-abstract-2">This memo provides a generic description of the rules for the operation of Version 1 of RSVP <xref target="ref-rfc-2205" format="default" sectionFormat="of" derivedContent="RFC 2205"/>. It is intended to outline a set of algorithms that will accomplish the needed function, omitting many details.</t>
+    </abstract>
+    <boilerplate>
+      <section anchor="status-of-memo" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.1">
+        <name slugifiedName="name-status-of-this-memo">Status of this Memo</name>
+        <t indent="0" pn="section-boilerplate.1-1">This memo provides information for the Internet community. It does not specify an Internet standard of any kind. Distribution of this memo is unlimited.</t>
+      </section>
+    </boilerplate>
+  </front>
+  <middle>
+    <section anchor="generic-data-structures" numbered="true" removeInRFC="false" toc="include" pn="section-1">
+      <name slugifiedName="name-generic-data-structures">GENERIC DATA STRUCTURES</name>
+      <t indent="0" pn="section-1-1">This memo assumes the generic interface calls defined in [RFC 2005] and the following data structures. An actual implementation may use additional or different data structures and interfaces. The data structure fields that are shown are required unless they are explicitly labelled as optional.</t>
+      <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-1-2">
+        <li pn="section-1-2.1">
+          <t indent="0" pn="section-1-2.1.1">PSB -- Path State Block</t>
+          <t indent="0" pn="section-1-2.1.2">Each PSB holds path state for a particular (session, sender) pair, defined by SESSION and SENDER_TEMPLATE objects, respectively, received in a PATH message.</t>
+          <t indent="0" pn="section-1-2.1.3">PSB contents include the following values from a PATH message:</t>
+          <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-1-2.1.4">
+            <li pn="section-1-2.1.4.1">Session</li>
+            <li pn="section-1-2.1.4.2">Sender_Template</li>
+            <li pn="section-1-2.1.4.3">Sender_Tspec</li>
+            <li pn="section-1-2.1.4.4">The previous hop IP address and the Logical Interface Handle (LIH) from a PHOP object</li>
+            <li pn="section-1-2.1.4.5">The remaining IP TTL</li>
+            <li pn="section-1-2.1.4.6">POLICY_DATA and/or ADSPEC objects (optional)</li>
+            <li pn="section-1-2.1.4.7">Non_RSVP flag</li>
+            <li pn="section-1-2.1.4.8">E_Police flag</li>
+            <li pn="section-1-2.1.4.9">Local_Only flag</li>
+          </ul>
+          <t indent="0" pn="section-1-2.1.5">In addition, the PSB contains the following information provided by routing: OutInterface_list, which is the list of outgoing interfaces for this (sender, destination), and IncInterface, which is the expected incoming interface. For a unicast destination, OutInterface_list contains one entry and IncInterface is undefined.</t>
+          <t indent="0" pn="section-1-2.1.6">Note that there may be more than one PSB for the same (session, sender) pair but different incoming interfaces. At most one of these, which will have the Local_Only flag off, will be the PSB used for forwarding PATH messages downstream; we will refer to it as the "forwarding PSB" in the following. The other PSB's will have the Local_Only flag on and an empty OutInterface_list.h The Local_Only flag is needed to correctly match PSB's against RSB's, by the rules of <xref target="ref-rfc-2205" format="default" sectionFormat="of" derivedContent="RFC 2205"/>.</t>
+        </li>
+        <li pn="section-1-2.2">
+          <t indent="0" pn="section-1-2.2.1">RSB -- Reservation State Block</t>
+          <t indent="0" pn="section-1-2.2.2">Each RSB holds a reservation request that arrived in a particular RESV message, corresponding to the triple: (session, next hop, Filter_spec_list). Here "Filter_spec_list" may be a list of FILTER_SPECs (for SE style), a single FILTER_SPEC (FF style), or empty (WF style). We define the virtual object type "FILTER_SPEC*" for such a data structure.</t>
+          <t indent="0" pn="section-1-2.2.3">RSB contents include:</t>
+          <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-1-2.2.4">
+            <li pn="section-1-2.2.4.1">Session specification</li>
+            <li pn="section-1-2.2.4.2">Next hop IP address</li>
+            <li pn="section-1-2.2.4.3">Filter_spec_list</li>
+            <li pn="section-1-2.2.4.4">The outgoing (logical) interface OI on which the reservation is to be made or has been made.</li>
+            <li pn="section-1-2.2.4.5">Style</li>
+            <li pn="section-1-2.2.4.6">Flowspec</li>
+            <li pn="section-1-2.2.4.7">A SCOPE object (optional, depending upon style)</li>
+            <li pn="section-1-2.2.4.8">RESV_CONFIRM object that was received (optional)</li>
+          </ul>
+        </li>
+        <li pn="section-1-2.3">
+          <t indent="0" pn="section-1-2.3.1">TCSB -- Traffic Control State Block</t>
+          <t indent="0" pn="section-1-2.3.2">Each TCSB holds the reservation specification that has been handed to traffic control for a specific outgoing interface. In general, TCSB information is derived from RSB's for the same outgoing interface. Each TCSB defines a single reservation for a particular triple: (session, OI, Filter_spec_list). TCSB contents include:</t>
+          <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-1-2.3.3">
+            <li pn="section-1-2.3.3.1">Session</li>
+            <li pn="section-1-2.3.3.2">OI (Outgoing Interface)</li>
+            <li pn="section-1-2.3.3.3">Filter_spec_list</li>
+            <li pn="section-1-2.3.3.4">TC_Flowspec, the effective flowspec, i.e., the LUB over the corresponding FLOWSPEC values from matching RSB's. TC_Flowspec is passed to traffic control to make the actual reservation.</li>
+            <li pn="section-1-2.3.3.5">Fwd_Flowspec, the updated object to be forwarded after merging.</li>
+            <li pn="section-1-2.3.3.6">TC_Tspec, equal to Path_Te, the effective sender Tspec.</li>
+            <li pn="section-1-2.3.3.7">
+              <t indent="0" pn="section-1-2.3.3.7.1">Police Flags</t>
+              <t indent="0" pn="section-1-2.3.3.7.2">The flags are E_Police_Flag, M_Police_Flag, and B_Police_Flag.</t>
+            </li>
+            <li pn="section-1-2.3.3.8">
+              <t indent="0" pn="section-1-2.3.3.8.1">Rhandle, F_Handle_list</t>
+              <t indent="0" pn="section-1-2.3.3.8.2">Handles returned by the traffic control interface, corresponding to a flowspec and perhaps a list of filter specs.</t>
+            </li>
+            <li pn="section-1-2.3.3.9">A RESV_CONFIRM object to be forwarded.</li>
+          </ul>
+        </li>
+        <li pn="section-1-2.4">
+          <t indent="0" pn="section-1-2.4.1">BSB -- Blockade State Block</t>
+          <t indent="0" pn="section-1-2.4.2">Each BSB contains an element of blockade state. Depending upon the reservation style in use, the BSB's may be per (session, sender_template) pair or per (session, PHOP) pair. In practice, an implementation might embed a BSB within a PSB; however, for clarity we describe BSB's independently.</t>
+          <t indent="0" pn="section-1-2.4.3">The contents of a BSB include:</t>
+          <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-1-2.4.4">
+            <li pn="section-1-2.4.4.1">Session</li>
+            <li pn="section-1-2.4.4.2">Sender_Template (which is also a filter spec)</li>
+            <li pn="section-1-2.4.4.3">PHOP</li>
+            <li pn="section-1-2.4.4.4">FLOWSPEC Qb</li>
+            <li pn="section-1-2.4.4.5">Blockade timer Tb</li>
+          </ul>
+          <t indent="0" pn="section-1-2.4.5">The following Boolean Flag variables are used in this section: Path_Refresh_Needed, Resv_Refresh_Needed, Tear_Needed, Need_Scope, B_Merge, and NeworMod. Refresh_PHOP_list is a variable-length list of PHOPs to be refreshed.</t>
+        </li>
+      </ul>
+    </section>
+    <section anchor="processing-rules" numbered="true" removeInRFC="false" toc="include" pn="section-2">
+      <name slugifiedName="name-processing-rules">PROCESSING RULES</name>
+      <section anchor="message-arrives" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-1">
+        <name slugifiedName="name-message-arrives">MESSAGE ARRIVES</name>
+        <t indent="0" pn="section-unnumbered-1-1">Verify version number and RSVP checksum, and discard message if any mismatch is found.</t>
+        <t indent="0" pn="section-unnumbered-1-2">If the message type is not PATH or PTEAR or RACK and if the IP destination address does not match any of the addresses of the local interfaces, then forward the message to IP destination address and return.</t>
+        <t indent="0" pn="section-unnumbered-1-3">Parse the sequence of objects in the message. If any required objects are missing or the length field of the common header does not match an object boundary, discard the message and return.</t>
+        <t indent="0" pn="section-unnumbered-1-4">Verify the INTEGRITY object, if any. If the check fails, discard the message and return.</t>
+        <t indent="0" pn="section-unnumbered-1-5">Verify the consistent use of port fields. If the DstPort in the SESSION object is zero but the SrcPort in a SENDER_TEMPLATE or FILTER_SPEC object is non-zero, then the message has a "conflicting source port" error; silently discard the message and return.</t>
+        <t indent="0" pn="section-unnumbered-1-6">Processing of POLICY_DATA objects will be specified in the future.</t>
+        <t indent="0" pn="section-unnumbered-1-7">Further processing depends upon message type.</t>
+      </section>
+      <section anchor="path-message-arrives" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-2">
+        <name slugifiedName="name-path-message-arrives">PATH MESSAGE ARRIVES</name>
+        <t indent="0" pn="section-unnumbered-2-1">Assume the PATH message arrives on interface InIf.</t>
+        <t indent="0" pn="section-unnumbered-2-2">Process the sender descriptor object sequence in the message as follows. The Path_Refresh_Needed and Resv_Refresh_Needed flags are initially off.</t>
+        <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-unnumbered-2-3">
+          <li pn="section-unnumbered-2-3.1">
+            <t indent="0" pn="section-unnumbered-2-3.1.1">Search for a path state block (PSB) whose (session, sender_template) pair matches the corresponding objects in the message, and whose IncInterface matches InIf.</t>
+            <t indent="0" pn="section-unnumbered-2-3.1.2">During this search:</t>
+            <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-unnumbered-2-3.1.3">
+              <li pn="section-unnumbered-2-3.1.3.1" derivedCounter="1.">If a PSB is found whose session matches the DestAddress and Protocol Id fields of the received SESSION object, but the DstPorts differ and one is zero, then build and send a "Conflicting Dst Port" PERR message, drop the PATH message, and return.</li>
+              <li pn="section-unnumbered-2-3.1.3.2" derivedCounter="2.">If a PSB is found with a matching sender host but the Src Ports differ and one of the SrcPorts is zero, then build and send an "Ambiguous Path" PERR message, drop the PATH message, and return.</li>
+              <li pn="section-unnumbered-2-3.1.3.3" derivedCounter="3.">If a forwarding PSB is found, i.e., a PSB that matches the (session, sender_template) pair and whose Local_Only flag is off, save a pointer to it in the variable fPSB. If none is found, set fPSB to NULL.</li>
+            </ol>
+          </li>
+          <li pn="section-unnumbered-2-3.2">
+            <t indent="0" pn="section-unnumbered-2-3.2.1">If there was no matching PSB, then:</t>
+            <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-unnumbered-2-3.2.2">
+              <li pn="section-unnumbered-2-3.2.2.1" derivedCounter="1.">Create a new PSB.</li>
+              <li pn="section-unnumbered-2-3.2.2.2" derivedCounter="2.">Copy contents of the SESSION, SENDER_TEMPLATE, SENDER_TSPEC, and PHOP (IP address and LIH) objects into the PSB.</li>
+              <li pn="section-unnumbered-2-3.2.2.3" derivedCounter="3.">If the sender is from the local API, set OutInterface_List to the single interface whose address matches the sender address, and make IncInterface undefined. Otherwise, turn on the Local_Only flag.</li>
+              <li pn="section-unnumbered-2-3.2.2.4" derivedCounter="4.">Turn on the Path_Refresh_Needed flag.</li>
+            </ol>
+          </li>
+          <li pn="section-unnumbered-2-3.3">
+            <t indent="0" pn="section-unnumbered-2-3.3.1">Otherwise (there is a matching PSB):</t>
+            <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-unnumbered-2-3.3.2">
+              <li pn="section-unnumbered-2-3.3.2.1">If the PHOP IP address, the LIH, or Sender_Tspec differs between the message and the PSB, copy the new value into the PSB and turn on the Path_Refresh_Needed flag. If the PHOP IP address or the LIH differ, also turn on the Resv_Refresh_Needed flag.</li>
+            </ul>
+          </li>
+          <li pn="section-unnumbered-2-3.4">
+            <t indent="0" pn="section-unnumbered-2-3.4.1">Call the resulting PSB the "current PSB" (cPSB). Update the cPSB, as follows:</t>
+            <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-unnumbered-2-3.4.2">
+              <li pn="section-unnumbered-2-3.4.2.1">Start or Restart the cleanup timer for the PSB.</li>
+              <li pn="section-unnumbered-2-3.4.2.2">If the message contains an ADSPEC object, copy it into the PSB.</li>
+              <li pn="section-unnumbered-2-3.4.2.3">Copy E_Police flag from SESSION object into PSB.</li>
+              <li pn="section-unnumbered-2-3.4.2.4">Store the received TTL into the PSB. If the received TTL differs from Send_TTL in the RSVP common header, set the Non_RSVP flag on in the PSB.</li>
+            </ul>
+          </li>
+          <li pn="section-unnumbered-2-3.5">
+            <t indent="0" pn="section-unnumbered-2-3.5.1">If the PSB is new or if there is no route change notification in place, then perform the following routing manipulations, but not if the cPSB is from the local API.</t>
+            <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-unnumbered-2-3.5.2">
+              <li pn="section-unnumbered-2-3.5.2.1" derivedCounter="1.">
+                <t indent="0" pn="section-unnumbered-2-3.5.2.1.1">Invoke the appropriate Route_Query routine using DestAddress from SESSION and (for multicast routing) SrcAddress from Sender_Template.</t>
+                <t indent="0" pn="section-unnumbered-2-3.5.2.1.2">Call the results (Rt_OutL, Rt_InIf).</t>
+              </li>
+              <li pn="section-unnumbered-2-3.5.2.2" derivedCounter="2.">
+                <t indent="0" pn="section-unnumbered-2-3.5.2.2.1">If the destination is multicast and Rt_InIf differs from IncInterface in the cPSB, but fPSB points to the cPSB, then do the following.</t>
+                <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-unnumbered-2-3.5.2.2.2">
+                  <li pn="section-unnumbered-2-3.5.2.2.2.1">Turn on the Local_Only flag and clear the OutInterface_list of the fPSB. Set the fPSB pointer to NULL.</li>
+                  <li pn="section-unnumbered-2-3.5.2.2.2.2">Search for a PSB for the same (session, sender_template) pair whose IncInterface matches Rt_InIf. If one is found, set fPSB to point to it.</li>
+                </ul>
+              </li>
+              <li pn="section-unnumbered-2-3.5.2.3" derivedCounter="3.">
+                <t indent="0" pn="section-unnumbered-2-3.5.2.3.1">If the destination is multicast and Rt_InIf is the same as IncInterface in the cPSB, but fPSB does not point to the cPSB, then do the following.</t>
+                <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-unnumbered-2-3.5.2.3.2">
+                  <li pn="section-unnumbered-2-3.5.2.3.2.1">Copy into the cPSB the OutInterface_list from the PSB, if any, pointed to by fPSB. Clear OutInterface_list and turn on the Local_Only flag in the PSB pointed to by fPSB, if any.</li>
+                  <li pn="section-unnumbered-2-3.5.2.3.2.2">Turn off the Local_Only flag in the cPSB and set fPSB to point to cPSB.</li>
+                </ul>
+              </li>
+              <li pn="section-unnumbered-2-3.5.2.4" derivedCounter="4.">
+                <t indent="0" pn="section-unnumbered-2-3.5.2.4.1">If Rt_OutL differs from OutInterface_list of the PSB pointed to by fPSB, then:</t>
+                <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-unnumbered-2-3.5.2.4.2">
+                  <li pn="section-unnumbered-2-3.5.2.4.2.1">Update the OutInterface_list of the PSB from Rt_OutL, and then execute the PATH LOCAL REPAIR event sequence below.</li>
+                </ul>
+              </li>
+            </ol>
+          </li>
+          <li pn="section-unnumbered-2-3.6">
+            <t indent="0" pn="section-unnumbered-2-3.6.1">If the Path_Refresh_Needed flag is now off, drop the PATH message and return.</t>
+            <t indent="0" pn="section-unnumbered-2-3.6.2">Otherwise (the path state is new or modified), do refreshes, upcalls, and state updates as follows.</t>
+            <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-unnumbered-2-3.6.3">
+              <li pn="section-unnumbered-2-3.6.3.1" derivedCounter="1.">
+                <t indent="0" pn="section-unnumbered-2-3.6.3.1.1">If this PATH message came from a network interface and not from a local application, make a Path Event upcall for each local application for this session:</t>
+                <artwork name="" type="" align="left" alt="" pn="section-unnumbered-2-3.6.3.1.2"><![CDATA[
+   Call: <Upcall_Proc>( session-id, PATH_EVENT,
+                flags, sender_tspec, sender_template
+                [ , ADSPEC] [ , POLICY_DATA] )
+]]></artwork>
+              </li>
+              <li pn="section-unnumbered-2-3.6.3.2" derivedCounter="2.">If OutInterface_list is not empty, execute the PATH REFRESH event sequence (below) for the sender defined by the PSB.</li>
+              <li pn="section-unnumbered-2-3.6.3.3" derivedCounter="3.">
+                <t indent="0" pn="section-unnumbered-2-3.6.3.3.1">Search for any matching reservation state, i.e., an RSB whose Filter_spec_list includes a FILTER_SPEC matching the SENDER_TEMPLATE and whose OI appears in the OutInterface_list, and make this the `active RSB'.</t>
+                <t indent="0" pn="section-unnumbered-2-3.6.3.3.2">If none is found, drop the PATH message and return.</t>
+              </li>
+              <li pn="section-unnumbered-2-3.6.3.4" derivedCounter="4.">Execute the RESV REFRESH sequence (below) for the PHOP in the PSB.</li>
+              <li pn="section-unnumbered-2-3.6.3.5" derivedCounter="5.">Execute the event sequence UPDATE TRAFFIC CONTROL to update the local traffic control state if necessary. This sequence will turn on the Resv_Refresh_Needed flag if the traffic control state has been modified in a manner that should trigger a reservation refresh. If so, execute the RESV REFRESH sequence for the PHOP in the PSB.</li>
+            </ol>
+          </li>
+          <li pn="section-unnumbered-2-3.7">Drop the PATH message and return.</li>
+        </ul>
+      </section>
+      <section anchor="ptear-message-arrives" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-3">
+        <name slugifiedName="name-ptear-message-arrives">PTEAR MESSAGE ARRIVES</name>
+        <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-unnumbered-3-1">
+          <li pn="section-unnumbered-3-1.1">Search for a PSB whose (Session, Sender_Template) pair matches the corresponding objects in the message. If no matching PSB is found, drop the PTEAR message and return.</li>
+          <li pn="section-unnumbered-3-1.2">Forward a copy of the PTEAR message to each outgoing interface listed in OutInterface_list of the PSB.</li>
+          <li pn="section-unnumbered-3-1.3">
+            <t indent="0" pn="section-unnumbered-3-1.3.1">Find each RSB that matches this PSB, i.e., whose Filter_spec_list matches Sender_Template in the PSB and whose OI is included in OutInterface_list.</t>
+            <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-unnumbered-3-1.3.2">
+              <li pn="section-unnumbered-3-1.3.2.1" derivedCounter="1.">
+                <t indent="0" pn="section-unnumbered-3-1.3.2.1.1">If the RSB style is explicit, then:</t>
+                <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-unnumbered-3-1.3.2.1.2">
+                  <li pn="section-unnumbered-3-1.3.2.1.2.1">Delete from Filter_spec_list the FILTER_SPEC that matches the PSB.</li>
+                  <li pn="section-unnumbered-3-1.3.2.1.2.2">if Filter_spec_list is now empty, delete the RSB.</li>
+                </ul>
+              </li>
+              <li pn="section-unnumbered-3-1.3.2.2" derivedCounter="2.">
+                <t indent="0" pn="section-unnumbered-3-1.3.2.2.1">Otherwise (RSB style is wildcard) then:</t>
+                <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-unnumbered-3-1.3.2.2.2">
+                  <li pn="section-unnumbered-3-1.3.2.2.2.1">If this RSB matches no other PSB, then delete the RSB.</li>
+                </ul>
+              </li>
+              <li pn="section-unnumbered-3-1.3.2.3" derivedCounter="3.">If an RSB was found, execute the event sequence UPDATE TRAFFIC CONTROL (below) to update the traffic control state to be consistent with the current reservation and path state.</li>
+            </ol>
+          </li>
+          <li pn="section-unnumbered-3-1.4">Delete the PSB.</li>
+          <li pn="section-unnumbered-3-1.5">Drop the PTEAR message and return.</li>
+        </ul>
+      </section>
+      <section anchor="perr-message-arrives" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-4">
+        <name slugifiedName="name-perr-message-arrives">PERR MESSAGE ARRIVES</name>
+        <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-unnumbered-4-1">
+          <li pn="section-unnumbered-4-1.1">Search for a PSB whose (SESSION, SENDER_TEMPLATE) pair matches the corresponding objects in the message. If no matching PSB is found, drop the PERR message and return.</li>
+          <li pn="section-unnumbered-4-1.2">
+            <t indent="0" pn="section-unnumbered-4-1.2.1">If the previous hop address in the PSB is the local API, make an error upcall to the application:</t>
+            <artwork name="" type="" align="left" alt="" pn="section-unnumbered-4-1.2.2"><![CDATA[
+   Call: <Upcall_Proc>( session-id, PATH_ERROR,
+                  Error_code, Error_value, Node_Addr,
+                  Sender_Template [ , Policy_Data] )
+]]></artwork>
+            <t indent="0" pn="section-unnumbered-4-1.2.3">Any SENDER_TSPEC or ADSPEC object in the message is ignored.</t>
+            <t indent="0" pn="section-unnumbered-4-1.2.4">Otherwise, send a copy of the PERR message to the PHOP IP address.</t>
+          </li>
+          <li pn="section-unnumbered-4-1.3">Drop the PERR message and return.</li>
+        </ul>
+      </section>
+      <section anchor="resv-message-arrives" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-5">
+        <name slugifiedName="name-resv-message-arrives">RESV MESSAGE ARRIVES</name>
+        <t indent="0" pn="section-unnumbered-5-1">Initially, Refresh_PHOP_list is empty and the Resv_Refresh_Needed and NeworMod flags are off. These variables are used to control immediate reservation refreshes.</t>
+        <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-unnumbered-5-2">
+          <li pn="section-unnumbered-5-2.1">
+            <t indent="0" pn="section-unnumbered-5-2.1.1">Determine the Outgoing Interface OI</t>
+            <t indent="0" pn="section-unnumbered-5-2.1.2">The logical outgoing interface OI is taken from the LIH in the NHOP object. (If the physical interface is not implied by the LIH, it can be learned from the interface matching the IP destination address).</t>
+          </li>
+          <li pn="section-unnumbered-5-2.2">
+            <t indent="0" pn="section-unnumbered-5-2.2.1">Check the path state</t>
+            <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-unnumbered-5-2.2.2">
+              <li pn="section-unnumbered-5-2.2.2.1" derivedCounter="1.">If there are no existing PSB's for SESSION then build and send a RERR message (as described later) specifying "No path information", drop the RESV message, and return.</li>
+              <li pn="section-unnumbered-5-2.2.2.2" derivedCounter="2.">If a PSB is found with a matching sender host but the SrcPorts differ and one of the SrcPorts is zero, then build and send an "Ambiguous Path" PERR message, drop the RESV message, and return.</li>
+            </ol>
+          </li>
+          <li pn="section-unnumbered-5-2.3">
+            <t indent="0" pn="section-unnumbered-5-2.3.1">Check for incompatible styles.</t>
+            <t indent="0" pn="section-unnumbered-5-2.3.2">If any existing RSB for the session has a style that is incompatible with the style of the message, build and send a RERR message specifying "Conflicting Style", drop the RESV message, and return.</t>
+          </li>
+        </ul>
+        <t indent="0" pn="section-unnumbered-5-3">Process the flow descriptor list to make reservations, as follows, depending upon the style. The following uses a filter spec list struct Filtss of type FILTER_SPEC* (defined earlier).</t>
+        <t indent="0" pn="section-unnumbered-5-4">For FF style: execute the following steps independently for each flow descriptor in the message, i.e., for each (FLOWSPEC, Filtss) pair. Here the structure Filtss consists of the FILTER_SPEC from the flow descriptor.</t>
+        <t indent="0" pn="section-unnumbered-5-5">For SE style, execute the following steps once for (FLOWSPEC, Filtss), with Filtss consisting of the list of FILTER_SPEC objects from the flow descriptor.</t>
+        <t indent="0" pn="section-unnumbered-5-6">For WF style, execute the following steps once for (FLOWSPEC, Filtss), with Filtss an empty list.</t>
+        <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-unnumbered-5-7">
+          <li pn="section-unnumbered-5-7.1">
+            <t indent="0" pn="section-unnumbered-5-7.1.1">Check the path state, as follows.</t>
+            <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-unnumbered-5-7.1.2">
+              <li pn="section-unnumbered-5-7.1.2.1" derivedCounter="1.">
+                <t indent="0" pn="section-unnumbered-5-7.1.2.1.1">Locate the set of PSBs (senders) that route to OI and whose SENDER_TEMPLATEs match a FILTER_SPEC in Filtss.</t>
+                <t indent="0" pn="section-unnumbered-5-7.1.2.1.2">If this set is empty, build and send an error message specifying "No sender information", and continue with the next flow descriptor in the RESV message.</t>
+              </li>
+              <li pn="section-unnumbered-5-7.1.2.2" derivedCounter="2.">If the style has explicit sender selection (e.g., FF or SE) and if any FILTER_SPEC included in Filtss matches more than one PSB, build and send a RERR message specifying "Ambiguous filter spec" and continue with the next flow descriptor in the RESV message.</li>
+              <li pn="section-unnumbered-5-7.1.2.3" derivedCounter="3.">If the style is SE and if some FILTER_SPEC included in Filtss matches no PSB, delete that FILTER_SPEC from Filtss.</li>
+              <li pn="section-unnumbered-5-7.1.2.4" derivedCounter="4.">Add the PHOP from the PSB to Refresh_PHOP_list, if the PHOP is not already on the list.</li>
+            </ol>
+          </li>
+          <li pn="section-unnumbered-5-7.2">Find or create a reservation state block (RSB) for (SESSION, NHOP). If the style is distinct, Filtss is also used in the selection. Call this the "active RSB".</li>
+          <li pn="section-unnumbered-5-7.3">
+            <t indent="0" pn="section-unnumbered-5-7.3.1">If the active RSB is new:</t>
+            <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-unnumbered-5-7.3.2">
+              <li pn="section-unnumbered-5-7.3.2.1" derivedCounter="1.">Set the session, NHOP, OI and style of the RSB from the message.</li>
+              <li pn="section-unnumbered-5-7.3.2.2" derivedCounter="2.">Copy Filtss into the Filter_spec_list of the RSB.</li>
+              <li pn="section-unnumbered-5-7.3.2.3" derivedCounter="3.">Copy the FLOWSPEC and any SCOPE object from the message into the RSB.</li>
+              <li pn="section-unnumbered-5-7.3.2.4" derivedCounter="4.">Set NeworMod flag on.</li>
+            </ol>
+          </li>
+          <li pn="section-unnumbered-5-7.4">If the active RSB is not new, check whether Filtss from the message contains FILTER_SPECs that are not in the RSB; if so, add the new FILTER_SPECs and turn on the NeworMod flag.</li>
+          <li pn="section-unnumbered-5-7.5">Start or restart the cleanup timer on the active RSB, or, in the case of SE style, on each FILTER_SPEC of the RSB that also appears in Filtss.</li>
+          <li pn="section-unnumbered-5-7.6">If the active RSB is not new, check whether STYLE, FLOWSPEC or SCOPE objects have changed; if so, copy changed object into RSB and turn on the NeworMod flag.</li>
+          <li pn="section-unnumbered-5-7.7">If the message contained a RESV_CONFIRM object, copy it into the RSB and turn on NeworMod flag.</li>
+          <li pn="section-unnumbered-5-7.8">If the NeworMod flag is off, continue with the next flow descriptor in the RESV message, if any.</li>
+          <li pn="section-unnumbered-5-7.9">
+            <t indent="0" pn="section-unnumbered-5-7.9.1">Otherwise (the NeworMod flag is on, i.e., the active RSB is new or modified), execute the UPDATE TRAFFIC CONTROL event sequence (below). If the result is to modify the traffic control state, this sequence will turn on the Resv_Refresh_Needed flag and make a RESV_EVENT upcall to any local application.</t>
+            <t indent="0" pn="section-unnumbered-5-7.9.2">If the UPDATE TRAFFIC CONTROL sequence fails with an error, then delete a new RSB but restore the original reservation in an old RSB.</t>
+          </li>
+          <li pn="section-unnumbered-5-7.10">Continue with the next flow descriptor.</li>
+          <li pn="section-unnumbered-5-7.11">When all flow descriptors have been processed, check the Resv_Refresh_Needed flag. If it is now on, execute the RESV REFRESH sequence (below) for each PHOP in Refresh_PHOP_list.</li>
+          <li pn="section-unnumbered-5-7.12">
+            <t indent="0" pn="section-unnumbered-5-7.12.1">Drop the RESV message and return.</t>
+            <t indent="0" pn="section-unnumbered-5-7.12.2">If processing a RESV message finds an error, a RERR message is created containing flow descriptor and an ERRORS object. The Error Node field of the ERRORS object is set to the IP address of OI, and the message is sent unicast to NHOP.</t>
+          </li>
+        </ul>
+      </section>
+      <section anchor="rtear-message-arrives" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-6">
+        <name slugifiedName="name-rtear-message-arrives">RTEAR MESSAGE ARRIVES</name>
+        <t indent="0" pn="section-unnumbered-6-1">Processing of a RTEAR message roughly parallels the processing of the corresponding RESV message</t>
+        <t indent="0" pn="section-unnumbered-6-2">A RTEAR message arrives with an IP destination address matching outgoing interface OI. Flag Resv_Refresh_Needed is initially off and Refresh_PHOP_list is empty.</t>
+        <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-unnumbered-6-3">
+          <li pn="section-unnumbered-6-3.1">
+            <t indent="0" pn="section-unnumbered-6-3.1.1">Determine the Outgoing Interface OI</t>
+            <t indent="0" pn="section-unnumbered-6-3.1.2">The logical outgoing interface OI is taken from the LIH in the NHOP object. (If the physical interface is not implied by the LIH, it can be learned from the interface matching the IP destination address).</t>
+          </li>
+          <li pn="section-unnumbered-6-3.2">
+            <t indent="0" pn="section-unnumbered-6-3.2.1">Process the flow descriptor list in the RTEAR message to tear down local reservation state, as follows, depending upon the style. The following uses a filter spec list struct Filtss of type FILTER_SPEC* (defined earlier).</t>
+            <t indent="0" pn="section-unnumbered-6-3.2.2">For FF style: execute the following steps independently for each flow descriptor in the message, i.e., for each (FLOWSPEC, Filtss) pair. Here the structure Filtss consists of the FILTER_SPEC from the flow descriptor.</t>
+            <t indent="0" pn="section-unnumbered-6-3.2.3">For SE style, execute the following steps once for (FLOWSPEC, Filtss), with Filtss consisting of the list of FILTER_SPEC objects from the flow descriptor.</t>
+            <t indent="0" pn="section-unnumbered-6-3.2.4">For WF style, execute the following steps once for (FLOWSPEC, Filtss), with Filtss an empty list.</t>
+            <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-unnumbered-6-3.2.5">
+              <li pn="section-unnumbered-6-3.2.5.1" derivedCounter="1.">Find an RSB matching (SESSION, NHOP). If the style is distinct, Filtss is also used in the selection. Call this the "active RSB". If no active RSB is found, continue with next flow descriptor.</li>
+              <li pn="section-unnumbered-6-3.2.5.2" derivedCounter="2.">
+                <t indent="0" pn="section-unnumbered-6-3.2.5.2.1">Check the style</t>
+                <t indent="0" pn="section-unnumbered-6-3.2.5.2.2">If the active RSB has a style that is incompatible with the style of the message, drop the RTEAR message and return.</t>
+              </li>
+              <li pn="section-unnumbered-6-3.2.5.3" derivedCounter="3.">Delete from the active RSB each FILTER_SPEC that matches a FILTER_SPEC in Filtss.</li>
+              <li pn="section-unnumbered-6-3.2.5.4" derivedCounter="4.">If all FILTER_SPECs have now been deleted from the active RSB, delete the active RSB.</li>
+              <li pn="section-unnumbered-6-3.2.5.5" derivedCounter="5.">Execute the UPDATE TRAFFIC CONTROL event sequence (below) to update the traffic control state to be consistent with the reservation state. If the result is to modify the traffic control state, the Resv_Refresh_Needed flag will be turned on and a RESV_EVENT upcall will be made to any local application.</li>
+              <li pn="section-unnumbered-6-3.2.5.6" derivedCounter="6.">Continue with the next flow descriptor.</li>
+            </ol>
+          </li>
+          <li pn="section-unnumbered-6-3.3">
+            <t indent="0" pn="section-unnumbered-6-3.3.1">All flow descriptors have been processed.</t>
+            <t indent="0" pn="section-unnumbered-6-3.3.2">Build and send any RTEAR messages to be forwarded, in the following manner.</t>
+            <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-unnumbered-6-3.3.3">
+              <li pn="section-unnumbered-6-3.3.3.1" derivedCounter="1.">Select each PSB that routes to the outgoing interface OI, and, for distinct style, that has a SENDER_TEMPLATE matching Filtss.</li>
+              <li pn="section-unnumbered-6-3.3.3.2" derivedCounter="2.">
+                <t indent="0" pn="section-unnumbered-6-3.3.3.2.1">Select a flow descriptor (Qj,Fj) (where Fj may be a list) in the RTEAR message whose FILTER_SPEC matches the SENDER_TEMPLATE in the PSB. If not match is found, return for next PSB.</t>
+                <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-unnumbered-6-3.3.3.2.2">
+                  <li pn="section-unnumbered-6-3.3.3.2.2.1">Search for an RSB (for any outgoing interface) to which the PSB routes and whose Filter_spec_list includes the SENDER_TEMPLATE from the PSB.</li>
+                  <li pn="section-unnumbered-6-3.3.3.2.2.2">If an RSB is found, add the PHOP of the PSB to the Refresh_PHOP_list.</li>
+                  <li pn="section-unnumbered-6-3.3.3.2.2.3">Otherwise (no RSB is found), add the flow descriptor (Qj,Fj) to the new RTEAR message being built, in a manner appropriate to the style.</li>
+                  <li pn="section-unnumbered-6-3.3.3.2.2.4">Continue with the next PSB.</li>
+                </ul>
+              </li>
+              <li pn="section-unnumbered-6-3.3.3.3" derivedCounter="3.">If the next PSB is for a different PHOP or the last PSB has been processed, forward any RTEAR message that has been built.</li>
+            </ol>
+          </li>
+          <li pn="section-unnumbered-6-3.4">If any PSB's were found in the preceding step, and if the Resv_Refresh_Needed flag is now on, execute the RESV REFRESH sequence (below) for each PHOP in Refresh_PHOP_list.</li>
+          <li pn="section-unnumbered-6-3.5">Drop the RTEAR message and return.</li>
+        </ul>
+      </section>
+      <section anchor="rerr-message-arrives" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-7">
+        <name slugifiedName="name-rerr-message-arrives">RERR MESSAGE ARRIVES</name>
+        <t indent="0" pn="section-unnumbered-7-1">A RERR message arrives through the (real) incoming interface In_If.</t>
+        <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-unnumbered-7-2">
+          <li pn="section-unnumbered-7-2.1">If there is no path state for SESSION, drop the RERR message and return.</li>
+          <li pn="section-unnumbered-7-2.2">
+            <t indent="0" pn="section-unnumbered-7-2.2.1">If the Error Code = 01 (Admission Control failure), do special processing as follows:</t>
+            <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-unnumbered-7-2.2.2">
+              <li pn="section-unnumbered-7-2.2.2.1" derivedCounter="1.">
+                <t indent="0" pn="section-unnumbered-7-2.2.2.1.1">Find or create a Blockade State Block (BSB), in the following style-dependent manner.</t>
+                <t indent="0" pn="section-unnumbered-7-2.2.2.1.2">For WF (wildcard) style, there will be one BSB per (session, PHOP) pair.</t>
+                <t indent="0" pn="section-unnumbered-7-2.2.2.1.3">For FF style, there will be one BSB per (session, filter_spec) pair. Note that an FF style RERR message carries only one flow descriptor.</t>
+                <t indent="0" pn="section-unnumbered-7-2.2.2.1.4">For SE style, there will be one BSB per (session, filter_spec), for each filter_spec contained in the filter spec list of the flow descriptor.</t>
+              </li>
+              <li pn="section-unnumbered-7-2.2.2.2" derivedCounter="2.">For each BSB in the preceding step, set (or replace) its FLOWSPEC Qb with FLOWSPEC from the message, and set (or reset) its timer Tb to Kb*R seconds. If the BSB is new, set its PHOP value, and set its Sender_Template equal to the appropriate filter_spec from the message.</li>
+              <li pn="section-unnumbered-7-2.2.2.3" derivedCounter="3.">Execute the RESV REFRESH event sequence (shown below) for the previous hop PHOP, but only with the B_Merge flag off. That is, if processing in the RESV REFRESH sequence reaches the point of turning the B_Merge flag on (because all matching reservations are blockaded), do not turn it on but instead exit the REFRESH sequence and return here.</li>
+            </ol>
+          </li>
+          <li pn="section-unnumbered-7-2.3">
+            <t indent="0" pn="section-unnumbered-7-2.3.1">Execute the following for each RSB for this session whose OI differs from In_If and whose Filter_spec_list has at least one filter spec in common with the FILTER_SPEC* in the RERR message. For WF style, empty FILTER_SPEC* structures are assumed to match.</t>
+            <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-unnumbered-7-2.3.2">
+              <li pn="section-unnumbered-7-2.3.2.1" derivedCounter="1.">If Error_Code = 01 and the InPlace flag in the ERROR_SPEC is 1 and one or more of the BSB's found/created above has a Qb that is strictly greater than Flowspec in the RSB, then continue with the next matching RSB, if any.</li>
+              <li pn="section-unnumbered-7-2.3.2.2" derivedCounter="2.">
+                <t indent="0" pn="section-unnumbered-7-2.3.2.2.1">If NHOP in the RSB is the local API, then:</t>
+                <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-unnumbered-7-2.3.2.2.2">
+                  <li pn="section-unnumbered-7-2.3.2.2.2.1">If the FLOWSPEC in the RERR message is strictly greater than the RSB Flowspec, then turn on the NotGuilty flag in the ERROR_SPEC.</li>
+                  <li pn="section-unnumbered-7-2.3.2.2.2.2">
+                    <t indent="0" pn="section-unnumbered-7-2.3.2.2.2.2.1">Deliver an error upcall to application:</t>
+                    <artwork name="" type="" align="left" alt="" pn="section-unnumbered-7-2.3.2.2.2.2.2"><![CDATA[
+   Call: <Upcall_Proc>( session-id, RESV_ERROR,
+                   Error_code, Error_value,
+                      Node_Addr,  Error_flags,
+                      Flowspec, Filter_Spec_List
+                       [ , Policy_data] )
+]]></artwork>
+                    <t indent="0" pn="section-unnumbered-7-2.3.2.2.2.2.3">and continue with the next RSB.</t>
+                  </li>
+                </ul>
+              </li>
+              <li pn="section-unnumbered-7-2.3.2.3" derivedCounter="3.">If the style has wildcard sender selection, use the SCOPE object SC.In from the RERR message to construct a SCOPE object SC.Out to be forwarded. SC.Out should contain those sender addresses that appeared in SC.In and that route to OI, as determined by scanning the PSB's. If SC.Out is empty, continue with the next RSB.</li>
+              <li pn="section-unnumbered-7-2.3.2.4" derivedCounter="4.">Create a new RERR message containing the error flow descriptor and send to the NHOP address specified by the RSB. Include SC.Out if the style has wildcard sender selection.</li>
+              <li pn="section-unnumbered-7-2.3.2.5" derivedCounter="5.">Continue with the next RSB.</li>
+            </ol>
+          </li>
+          <li pn="section-unnumbered-7-2.4">Drop the RERR message and return.</li>
+        </ul>
+      </section>
+      <section anchor="resv-confirm-arrives" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-8">
+        <name slugifiedName="name-resv-confirm-arrives">RESV CONFIRM ARRIVES</name>
+        <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-unnumbered-8-1">
+          <li pn="section-unnumbered-8-1.1">
+            <t indent="0" pn="section-unnumbered-8-1.1.1">If the (unicast) IP address found in the RESV_CONFIRM object in the RACK message matches an interface of the node, a confirmation upcall is made to the matching application:</t>
+            <artwork name="" type="" align="left" alt="" pn="section-unnumbered-8-1.1.2"><![CDATA[
+   Call: <Upcall_Proc>( session-id, RESV_CONFIRM,
+               Error_code, Error_value, Node_Addr,
+                   LUB-Used, nlist, Flowspec,
+                   Filter_Spec_List, NULL, NULL )
+]]></artwork>
+          </li>
+          <li pn="section-unnumbered-8-1.2">Otherwise, forward the RACK message to the IP address in its RESV_CONFIRM object.</li>
+        </ul>
+        <t indent="0" pn="section-unnumbered-8-2">Drop the RACK message and return.</t>
+      </section>
+      <section anchor="update-traffic-control" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-9">
+        <name slugifiedName="name-update-traffic-control">UPDATE TRAFFIC CONTROL</name>
+        <t indent="0" pn="section-unnumbered-9-1">The sequence is invoked by many of the message arrival sequences to set or adjust the local traffic control state in accordance with the current reservation and path state. An implicit parameter of this sequence is the `active' RSB.</t>
+        <t indent="0" pn="section-unnumbered-9-2">If the result is to modify the traffic control state, this sequence notifies any matching local applications with a RESV_EVENT upcall. If the state change is such that it should trigger immediate RESV refresh messages, it also turns on the Resv_Refresh_Needed flag.</t>
+        <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-unnumbered-9-3">
+          <li pn="section-unnumbered-9-3.1">
+            <t indent="0" pn="section-unnumbered-9-3.1.1">Compute the traffic control parameters using the following steps.</t>
+            <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-unnumbered-9-3.1.2">
+              <li pn="section-unnumbered-9-3.1.2.1" derivedCounter="1.">Initially the local flag Is_Biggest is off.</li>
+              <li pn="section-unnumbered-9-3.1.2.2" derivedCounter="2.">
+                <t indent="0" pn="section-unnumbered-9-3.1.2.2.1">Consider the set of RSB's matching SESSION and OI from the active RSB. If the style of the active RSB is distinct, then the Filter_spec_list must also be matched.</t>
+                <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-unnumbered-9-3.1.2.2.2">
+                  <li pn="section-unnumbered-9-3.1.2.2.2.1">Compute the effective kernel flowspec, TC_Flowspec, as the LUB of the FLOWSPEC values in these RSB's.</li>
+                  <li pn="section-unnumbered-9-3.1.2.2.2.2">Compute the effective traffic control filter spec (list) TC_Filter_Spec* as the union of the Filter_spec_lists from these RSB's.</li>
+                  <li pn="section-unnumbered-9-3.1.2.2.2.3">If the active RSB has a FLOWSPEC larger than all the others, turn on the Is_Biggest flag.</li>
+                </ul>
+              </li>
+              <li pn="section-unnumbered-9-3.1.2.3" derivedCounter="3.">Scan all RSB's matching session and Filtss, for all OI. Set TC_B_Police_flag on if TC_Flowspec is smaller than, or incomparable to, any FLOWSPEC in those RSB's.</li>
+              <li pn="section-unnumbered-9-3.1.2.4" derivedCounter="4.">Locate the set of PSBs (senders) whose SENDER_TEMPLATEs match Filter_spec_list in the active RSB and whose OutInterface_list includes OI.</li>
+              <li pn="section-unnumbered-9-3.1.2.5" derivedCounter="5.">Set TC_E_Police_flag on if any of these PSBs have their E_Police flag on. Set TC_M_Police_flag on if it is a shared style and there is more than one PSB in the set.</li>
+              <li pn="section-unnumbered-9-3.1.2.6" derivedCounter="6.">Compute Path_Te as the sum of the SENDER_TSPEC objects in this set of PSBs.</li>
+            </ol>
+          </li>
+          <li pn="section-unnumbered-9-3.2">
+            <t indent="0" pn="section-unnumbered-9-3.2.1">Search for a TCSB matching SESSION and OI; for distinct style (FF), it must also match Filter_spec_list.</t>
+            <t indent="0" pn="section-unnumbered-9-3.2.2">If none is found, create a new TCSB.</t>
+          </li>
+          <li pn="section-unnumbered-9-3.3">
+            <t indent="0" pn="section-unnumbered-9-3.3.1">If TCSB is new:</t>
+            <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-unnumbered-9-3.3.2">
+              <li pn="section-unnumbered-9-3.3.2.1" derivedCounter="1.">Store TC_Flowspec, TC_Filter_Spec*, Path_Te, and the police flags into TCSB.</li>
+              <li pn="section-unnumbered-9-3.3.2.2" derivedCounter="2.">
+                <t indent="0" pn="section-unnumbered-9-3.3.2.2.1">Turn the Resv_Refresh_Needed flag on and make the traffic control call:</t>
+                <artwork name="" type="" align="left" alt="" pn="section-unnumbered-9-3.3.2.2.2"><![CDATA[
+   TC_AddFlowspec( OI, TC_Flowspec,
+                Path_Te, police_flags)
+                 ->  Rhandle, Fwd_Flowspec
+]]></artwork>
+              </li>
+              <li pn="section-unnumbered-9-3.3.2.3" derivedCounter="3.">If this call fails, build and send a RERR message specifying "Admission control failed" and with the InPlace flag off. Delete the TCSB, delete any RESV_CONFIRM object from the active RSB, and return.</li>
+              <li pn="section-unnumbered-9-3.3.2.4" derivedCounter="4.">
+                <t indent="0" pn="section-unnumbered-9-3.3.2.4.1">Otherwise (call succeeds), record Rhandle and Fwd_Flowspec in the TCSB. For each filter_spec F in TC_Filter_Spec*, call:</t>
+                <artwork name="" type="" align="left" alt="" pn="section-unnumbered-9-3.3.2.4.2"><![CDATA[
+   TC_AddFilter( OI, Rhandle, Session, F)
+                       -> Fhandle
+]]></artwork>
+                <t indent="0" pn="section-unnumbered-9-3.3.2.4.3">and record the returned Fhandle in the TCSB.</t>
+              </li>
+            </ol>
+          </li>
+          <li pn="section-unnumbered-9-3.4">
+            <t indent="0" pn="section-unnumbered-9-3.4.1">Otherwise, if TCSB is not new but no effective kernel flowspec TC_Flowspec was computed earlier, then:</t>
+            <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-unnumbered-9-3.4.2">
+              <li pn="section-unnumbered-9-3.4.2.1" derivedCounter="1.">Turn on the Resv_Refresh_Needed flag.</li>
+              <li pn="section-unnumbered-9-3.4.2.2" derivedCounter="2.">
+                <t indent="0" pn="section-unnumbered-9-3.4.2.2.1">Call traffic control to delete the reservation:</t>
+                <artwork name="" type="" align="left" alt="" pn="section-unnumbered-9-3.4.2.2.2"><![CDATA[
+   TC_DelFlowspec( OI, Rhandle )
+]]></artwork>
+              </li>
+              <li pn="section-unnumbered-9-3.4.2.3" derivedCounter="3.">Delete the TCSB and return.</li>
+            </ol>
+          </li>
+          <li pn="section-unnumbered-9-3.5">
+            <t indent="0" pn="section-unnumbered-9-3.5.1">Otherwise, if TCSB is not new but the TC_Flowspec, Path_Te, and/or police flags just computed differ from corresponding values in the TCSB, then:</t>
+            <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-unnumbered-9-3.5.2">
+              <li pn="section-unnumbered-9-3.5.2.1" derivedCounter="1.">If the TC_Flowspec and/or Path_Te values differ, turn the Resv_Refresh_Needed flag on.</li>
+              <li pn="section-unnumbered-9-3.5.2.2" derivedCounter="2.">
+                <t indent="0" pn="section-unnumbered-9-3.5.2.2.1">Call traffic control to modify the reservation:</t>
+                <artwork name="" type="" align="left" alt="" pn="section-unnumbered-9-3.5.2.2.2"><![CDATA[
+   TC_ModFlowspec( OI, Rhandle, TC_Flowspec,
+                  Path_Te, police_flags )
+                       -> Fwd_Flowspec
+]]></artwork>
+              </li>
+              <li pn="section-unnumbered-9-3.5.2.3" derivedCounter="3.">If this call fails, build and send a RERR message specifying "Admission control failed" and with the InPlace bit on. Delete any RESV_CONFIRM object from the active RSB and return.</li>
+              <li pn="section-unnumbered-9-3.5.2.4" derivedCounter="4.">Otherwise (the call succeeds), update the TCSB with the new values and save Fwd_Flowspec in the TCSB.</li>
+            </ol>
+          </li>
+          <li pn="section-unnumbered-9-3.6">
+            <t indent="0" pn="section-unnumbered-9-3.6.1">If the TCSB is not new but the TC_Filter_Spec* just computed differs from the FILTER_SPEC* in the TCSB, then:</t>
+            <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-unnumbered-9-3.6.2">
+              <li pn="section-unnumbered-9-3.6.2.1" derivedCounter="1.">Make an appropriate set of TC_DelFilter and TC_AddFilter calls to transform the Filter_spec_list in the TCSB into the new TC_Filter_Spec*.</li>
+              <li pn="section-unnumbered-9-3.6.2.2" derivedCounter="2.">Turn on the Resv_Refresh_Needed flag.</li>
+            </ol>
+          </li>
+          <li pn="section-unnumbered-9-3.7">
+            <t indent="0" pn="section-unnumbered-9-3.7.1">If the active RSB contains a RESV_CONFIRM object, then:</t>
+            <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-unnumbered-9-3.7.2">
+              <li pn="section-unnumbered-9-3.7.2.1" derivedCounter="1.">If the Is_Biggest flag is on, move the RESV_CONFIRM object into the TCSB and turn on the Resv_Refresh_Needed flag. (This will later cause the RESV REFRESH sequence to be invoked, which will either forward or return the RESV_CONFIRM object, deleting it from the TCSB in either case).</li>
+              <li pn="section-unnumbered-9-3.7.2.2" derivedCounter="2.">Otherwise, create and send a RACK message to the address in the RESV_CONFIRM object. Include the RESV_CONFIRM object in the RACK message. The RACK message should also include an ERROR_SPEC object whose Error_Node parameter is IP address of OI from the TCSB and that specifies "No Error".</li>
+            </ol>
+          </li>
+          <li pn="section-unnumbered-9-3.8">
+            <t indent="0" pn="section-unnumbered-9-3.8.1">If the Resv_Refresh_Needed flag is on and the RSB is not from the API, make a RESV_EVENT upcall to any matching application:</t>
+            <artwork name="" type="" align="left" alt="" pn="section-unnumbered-9-3.8.2"><![CDATA[
+   Call: <Upcall_Proc>( session-id, RESV_EVENT,
+               style, Flowspec, Filter_spec_list [ ,
+               POLICY_DATA] )
+]]></artwork>
+            <t indent="0" pn="section-unnumbered-9-3.8.3">where Flowspec and Filter_spec_list come from the TCSB and the style comes from the active RSB.</t>
+          </li>
+          <li pn="section-unnumbered-9-3.9">Return to the event sequence that invoked this one.</li>
+        </ul>
+      </section>
+      <section anchor="path-refresh" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-10">
+        <name slugifiedName="name-path-refresh">PATH REFRESH</name>
+        <t indent="0" pn="section-unnumbered-10-1">This sequence sends a path refresh for a particular sender, i.e., a PSB. This sequence may be entered by either the expiration of a refresh timer or directly as the result of the Path_Refresh_Needed flag being turned on during the processing of a received PATH message.</t>
+        <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-unnumbered-10-2">
+          <li pn="section-unnumbered-10-2.1">Insert TIME_VALUES object into the PATH message being built. Compute the IP TTL for the PATH message as one less than the TTL value received in the message. However, if the result is zero, return without sending the PATH message.</li>
+          <li pn="section-unnumbered-10-2.2">Create a sender descriptor containing the SENDER_TEMPLATE, SENDER_TSPEC, and POLICY_DATA objects, if present in the PSB, and pack it into the PATH message being built.</li>
+          <li pn="section-unnumbered-10-2.3">
+            <t indent="0" pn="section-unnumbered-10-2.3.1">Send a copy of the PATH message to each interface OI in OutInterface_list. Before sending each copy:</t>
+            <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-unnumbered-10-2.3.2">
+              <li pn="section-unnumbered-10-2.3.2.1" derivedCounter="1.">If the PSB has the E_Police flag on and if interface OI is not capable of policing, turn the E_Police flag on in the PATH message being built.</li>
+              <li pn="section-unnumbered-10-2.3.2.2" derivedCounter="2.">Pass the ADSPEC object and Non_RSVP flag present in the PSB to the traffic control call TC_Advertise. Insert the modified ADSPEC object that is returned into the PATH message being built.</li>
+              <li pn="section-unnumbered-10-2.3.2.3" derivedCounter="3.">Insert into its PHOP object the interface address and the LIH for the interface.</li>
+            </ol>
+          </li>
+        </ul>
+      </section>
+      <section anchor="resv-refresh" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-11">
+        <name slugifiedName="name-resv-refresh">RESV REFRESH</name>
+        <t indent="0" pn="section-unnumbered-11-1">This sequence sends a reservation refresh towards a particular previous hop with IP address PH. This sequence may be entered by the expiration of a refresh timer, or invoked from the PATH MESSAGE ARRIVES, RESV MESSAGE ARRIVES, RTEAR MESSAGE ARRIVES, or RERR MESSAGE ARRIVES sequence.</t>
+        <t indent="0" pn="section-unnumbered-11-2">In general, this sequence considers each of the PSB's with PHOP address PH. For a given PSB, it scans the TCSBs for matching reservations and merges the styles, FLOWSPECs and Filter_spec_list's appropriately. It then builds a RESV message and sends it to PH. The details depend upon the attributes of the style(s) included in the reservations.</t>
+        <t indent="0" pn="section-unnumbered-11-3">Initially the Need_Scope flag is off and the new_SCOPE object is empty.</t>
+        <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-unnumbered-11-4">
+          <li pn="section-unnumbered-11-4.1">Create an output message containing INTEGRITY (if configured), SESSION, RSVP_HOP, and TIME_VALUES objects.</li>
+          <li pn="section-unnumbered-11-4.2">Determine the style for these reservations from the first RSB for the session, and move the STYLE object into the proto-message. (Note that the present set of styles are never themselves merged; if future styles can be merged, these rules will become more complex).</li>
+          <li pn="section-unnumbered-11-4.3">If style is wildcard and if there are PSB's from more than one PHOP and if the multicast routing protocol does not use shared trees, set the Need_Scope flag on.</li>
+          <li pn="section-unnumbered-11-4.4">
+            <t indent="0" pn="section-unnumbered-11-4.4.1">Select each sender PSB whose PHOP has address PH. Set the local flag B_Merge off and execute the following steps.</t>
+            <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-unnumbered-11-4.4.2">
+              <li pn="section-unnumbered-11-4.4.2.1" derivedCounter="1.">Select all TCSB's whose Filter_spec_list's match the SENDER_TEMPLATE object in the PSB and whose OI appears in the OutInterface_list of the PSB.</li>
+              <li pn="section-unnumbered-11-4.4.2.2" derivedCounter="2.">
+                <t indent="0" pn="section-unnumbered-11-4.4.2.2.1">If the PSB is from the API, then:</t>
+                <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-unnumbered-11-4.4.2.2.2">
+                  <li pn="section-unnumbered-11-4.4.2.2.2.1">If TCSB contains a CONFIRM object, then create and send a RACK message containing the object and delete the CONFIRM object from the TCSB.</li>
+                  <li pn="section-unnumbered-11-4.4.2.2.2.2">Continue with next PSB.</li>
+                </ul>
+              </li>
+              <li pn="section-unnumbered-11-4.4.2.3" derivedCounter="3.">
+                <t indent="0" pn="section-unnumbered-11-4.4.2.3.1">If B_Merge flag is off then ignore a blockaded TCSB, as follows.</t>
+                <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-unnumbered-11-4.4.2.3.2">
+                  <li pn="section-unnumbered-11-4.4.2.3.2.1">Select BSB's that match this TCSB. If a selected BSB is expired, delete it. If any of the unexpired BSB's has a Qb that is not strictly larger than TC_Flowspec, then continue processing with the next TCSB.</li>
+                </ul>
+                <t indent="0" pn="section-unnumbered-11-4.4.2.3.3">However, if steps 1 and 2 result in finding that all TCSB's matching this PSB are blockaded, then:</t>
+                <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-unnumbered-11-4.4.2.3.4">
+                  <li pn="section-unnumbered-11-4.4.2.3.4.1">If this RESV REFRESH sequence was invoked from RESV ERROR RECEIVED, then return to the latter.</li>
+                  <li pn="section-unnumbered-11-4.4.2.3.4.2">Otherwise, turn on the B_Merge flag and restart at step 1, immediately above.</li>
+                </ul>
+              </li>
+              <li pn="section-unnumbered-11-4.4.2.4" derivedCounter="4.">
+                <t indent="0" pn="section-unnumbered-11-4.4.2.4.1">Merge the flowspecs from this set of TCSB's, as follows:</t>
+                <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-unnumbered-11-4.4.2.4.2">
+                  <li pn="section-unnumbered-11-4.4.2.4.2.1">
+                    <t indent="0" pn="section-unnumbered-11-4.4.2.4.2.1.1">If B_Merge flag is off, compute the LUB over the flowspec objects. From each TCSB, use the Fwd_Flowspec object if present, else use the normal Flowspec object.</t>
+                    <t indent="0" pn="section-unnumbered-11-4.4.2.4.2.1.2">While computing the LUB, check for a RESV_CONFIRM object in each TCSB. If a RESV_CONFIRM object is found:</t>
+                    <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-unnumbered-11-4.4.2.4.2.1.3">
+                      <li pn="section-unnumbered-11-4.4.2.4.2.1.3.1">If the flowspec (Fwd_Flowspec or Flowspec) in that TCSB is larger than all other (non-blockaded) flowspecs being compared, then save this RESV_CONFIRM object for forwarding and delete from the TCSB.</li>
+                      <li pn="section-unnumbered-11-4.4.2.4.2.1.3.2">Otherwise (the corresponding flowspec is not the largest), create and send a RACK message to the address in the RESV_CONFIRM object. Include the RESV_CONFIRM object in the RACK message. The RACK message should also include an ERROR_SPEC object whose Error_Node parameter is IP address of OI from the TCSB and specifying "No Error".</li>
+                      <li pn="section-unnumbered-11-4.4.2.4.2.1.3.3">Delete the RESV_CONFIRM object from the TCSB.</li>
+                    </ul>
+                  </li>
+                  <li pn="section-unnumbered-11-4.4.2.4.2.2">Otherwise (B_Merge flag is on), compute the GLB over the Flowspec objects of this set of TCSB's.</li>
+                </ul>
+                <t indent="0" pn="section-unnumbered-11-4.4.2.4.3">While computing the GLB, delete any RESV_CONFIRM object object in any of these TCSB's.</t>
+              </li>
+              <li pn="section-unnumbered-11-4.4.2.5" derivedCounter="5.">
+                <t indent="0" pn="section-unnumbered-11-4.4.2.5.1">(All matching TCSB's have been processed). The next step depends upon the style attributes.</t>
+                <dl newline="true" spacing="normal" indent="3" pn="section-unnumbered-11-4.4.2.5.2">
+                  <dt pn="section-unnumbered-11-4.4.2.5.2.1">Distinct reservation (FF) style</dt>
+                  <dd pn="section-unnumbered-11-4.4.2.5.2.2">Use the Sender_Template as the merged FILTER_SPEC. Pack the merged (FLOWSPEC, FILTER_SPEC, F_POLICY_DATA) triplet into the message as a flow descriptor.</dd>
+                  <dt pn="section-unnumbered-11-4.4.2.5.2.3">Shared wildcard reservation (WF) style</dt>
+                  <dd pn="section-unnumbered-11-4.4.2.5.2.4">There is no merged FILTER_SPEC. Merge (compute the LUB of) the merged FLOWSPECS from the TCSB's, across all PSB's for PH.</dd>
+                  <dt pn="section-unnumbered-11-4.4.2.5.2.5">Shared distinct reservation (SE) style</dt>
+                  <dd pn="section-unnumbered-11-4.4.2.5.2.6">Using the Sender_Template as the merged FILTER_SPEC, form the union of the FILTER_SPECS obtained from the TCSB's. Merge (compute the LUB of) the merged FLOWSPECS from the TCSB's, across all PSB's for PH.</dd>
+                </dl>
+              </li>
+              <li pn="section-unnumbered-11-4.4.2.6" derivedCounter="6.">
+                <t indent="0" pn="section-unnumbered-11-4.4.2.6.1">If the Need_Scope flag is on and the sender specified by the PSB is not the local API:</t>
+                <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-unnumbered-11-4.4.2.6.2">
+                  <li pn="section-unnumbered-11-4.4.2.6.2.1">Find each RSB that matches this PSB, i.e., whose Filter_spec_list matches Sender_Template in the PSB and whose OI is included in OutInterface_list.</li>
+                  <li pn="section-unnumbered-11-4.4.2.6.2.2">If the RSB either has no SCOPE list or its SCOPE list includes the sender IP address from the PSB, insert the sender IP address into new_SCOPE.</li>
+                </ul>
+              </li>
+            </ol>
+          </li>
+          <li pn="section-unnumbered-11-4.5">
+            <t indent="0" pn="section-unnumbered-11-4.5.1">(All PSB's for PH have been processed). Finish the RESV message.</t>
+            <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-unnumbered-11-4.5.2">
+              <li pn="section-unnumbered-11-4.5.2.1" derivedCounter="1.">If Need_Scope flag is on but new_SCOPE is empty, no RESV message should be sent; return. Otherwise, if Need_Scope is on, move new_SCOPE into the message.</li>
+              <li pn="section-unnumbered-11-4.5.2.2" derivedCounter="2.">If a shared reservation style is being built, move the final merged FLOWSPEC object and filter spec list into the message.</li>
+              <li pn="section-unnumbered-11-4.5.2.3" derivedCounter="3.">If a RESV_CONFIRM object was saved earlier, move it into the new RESV message.</li>
+              <li pn="section-unnumbered-11-4.5.2.4" derivedCounter="4.">Set the RSVP_HOP object in the message to contain the IncInterface address through which it will be sent and the LIH from (one of) the PSB's.</li>
+            </ol>
+          </li>
+          <li pn="section-unnumbered-11-4.6">Send the message to the address PH.</li>
+        </ul>
+      </section>
+      <section anchor="route-change-notification" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-12">
+        <name slugifiedName="name-route-change-notification">ROUTE CHANGE NOTIFICATION</name>
+        <t indent="0" pn="section-unnumbered-12-1">This sequence is triggered when routing sends a route change notification to RSVP.</t>
+        <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-unnumbered-12-2">
+          <li pn="section-unnumbered-12-2.1">
+            <t indent="0" pn="section-unnumbered-12-2.1.1">Each PSB is located whose SESSION matches the destination address and whose SENDER_TEMPLATE matches the source address (for multicast).</t>
+            <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-unnumbered-12-2.1.2">
+              <li pn="section-unnumbered-12-2.1.2.1" derivedCounter="1.">If the OutInterface_list from the notification differs from that in the PSB, execute the PATH LOCAL REPAIR sequence.</li>
+              <li pn="section-unnumbered-12-2.1.2.2" derivedCounter="2.">If the IncInterface from the notification differs from that in the PSB, update the PSB.</li>
+            </ol>
+          </li>
+        </ul>
+      </section>
+      <section anchor="path-local-repair" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-13">
+        <name slugifiedName="name-path-local-repair">PATH LOCAL REPAIR</name>
+        <t indent="0" pn="section-unnumbered-13-1">The sequence is entered to effect local repair after a route change for a given PSB.</t>
+        <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-unnumbered-13-2">
+          <li pn="section-unnumbered-13-2.1">Wait for a delay time of W seconds.</li>
+          <li pn="section-unnumbered-13-2.2">Execute the PATH REFRESH event sequence (above) for the PSB.</li>
+        </ul>
+      </section>
+    </section>
+  </middle>
+  <back>
+    <references anchor="references" pn="section-unnumbered-14">
+      <name slugifiedName="name-references">References</name>
+      <reference anchor="ref-baker96" quoteTitle="true" derivedAnchor="Baker96">
+        <front>
+          <title>RSVP Cryptographic Authentication</title>
+          <author fullname="F. Baker" initials="F." surname="Baker"/>
+        </front>
+        <refcontent>Work in Progress</refcontent>
+      </reference>
+      <reference anchor="ref-rfc-2205" quoteTitle="true" derivedAnchor="RFC 2205">
+        <front>
+          <title>Resource ReSerVation Protocol (RSVP) -- Version 1 FunctionalSpecification</title>
+          <author initials="" surname="Braden, R., Ed."/>
+          <author fullname="L. Zhang" initials="L." surname="Zhang"/>
+          <author fullname="S. Berson" initials="S." surname="Berson"/>
+          <author fullname="S. Herzog" initials="S." surname="Herzog"/>
+          <author fullname="S. Jamin" initials="S." surname="Jamin"/>
+          <date year="1997" month="September"/>
+        </front>
+        <seriesInfo name="RFC" value="2205"/>
+      </reference>
+      <reference anchor="ref-rfc-2207" quoteTitle="true" derivedAnchor="RFC 2207">
+        <front>
+          <title>RSVP Extensions for IPSEC IPv4 Data Flows</title>
+          <author fullname="L. Berger" initials="L." surname="Berger"/>
+          <author fullname="T. O'Malley" initials="T." surname="O'Malley"/>
+          <date year="1997" month="September"/>
+        </front>
+        <seriesInfo name="RFC" value="2207"/>
+      </reference>
+      <reference anchor="ref-rsvp93" quoteTitle="true" derivedAnchor="RSVP93">
+        <front>
+          <title>RSVP: A New Resource ReSerVation Protocol</title>
+          <author fullname="L. Zhang" initials="L." surname="Zhang"/>
+          <author fullname="S. Deering" initials="S." surname="Deering"/>
+          <author fullname="D. Estrin" initials="D." surname="Estrin"/>
+          <author fullname="S. Shenker" initials="S." surname="Shenker"/>
+          <author fullname="D. Zappala" initials="D." surname="Zappala"/>
+          <date year="1993" month="September"/>
+        </front>
+        <refcontent>IEEE Network</refcontent>
+      </reference>
+    </references>
+    <section anchor="security-considerations" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-15">
+      <name slugifiedName="name-security-considerations">Security Considerations</name>
+      <t indent="0" pn="section-unnumbered-15-1">Processing the RSVP INTEGRITY object <xref target="ref-baker96" format="default" sectionFormat="of" derivedContent="Baker96"/> is only mentioned in this memo, because the processing rules are described here only in general terms. The RSVP support for IPSEC <xref target="ref-rfc-2207" format="default" sectionFormat="of" derivedContent="RFC 2207"/> will imply modifications that have not yet been incorporated into these processing rules.</t>
+    </section>
+    <section anchor="authors-addresses" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-16">
+      <name slugifiedName="name-authors-addresses">Authors' Addresses</name>
+      <author fullname="Bob Braden" initials="B." surname="Braden">
+        <organization showOnFrontPage="true">USC Information Sciences Institute</organization>
+        <address>
+          <postal>
+            <street>4676 Admiralty Way</street>
+            <city>Marina del Rey</city>
+            <region>CA</region>
+            <code>90292</code>
+          </postal>
+          <phone>(310) 822-1511</phone>
+          <email>Braden@ISI.EDU</email>
+        </address>
+      </author>
+      <author fullname="Lixia Zhang" initials="L." surname="Zhang">
+        <organization showOnFrontPage="true">UCLA Computer Science Department</organization>
+        <address>
+          <postal>
+            <street>4531G Boelter Hall</street>
+            <city>Los Angeles</city>
+            <region>CA</region>
+            <code>90095-1596</code>
+            <country>USA</country>
+          </postal>
+          <phone>310-825-2695</phone>
+          <email>lixia@cs.ucla.edu</email>
+        </address>
+      </author>
+    </section>
+  </back>
+</rfc>

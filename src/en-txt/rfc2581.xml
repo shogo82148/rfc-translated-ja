@@ -1,0 +1,410 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" obsoletes="2001" number="2581" symRefs="true" tocDepth="3" tocInclude="false" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc2581" rel="alternate"/>
+  <front>
+    <title>TCP Congestion Control</title>
+    <seriesInfo name="RFC" value="2581" stream="IETF"/>
+    <author fullname="M. Allman" initials="M." surname="Allman">
+      <organization showOnFrontPage="true">NASA Glenn/Sterling Software</organization>
+      <address/>
+    </author>
+    <author fullname="V. Paxson" initials="V." surname="Paxson">
+      <organization showOnFrontPage="true">ACIRI / ICSI</organization>
+      <address/>
+    </author>
+    <author fullname="W. Stevens" initials="W." surname="Stevens">
+      <organization showOnFrontPage="true">Consultant</organization>
+      <address/>
+    </author>
+    <date year="1999" month="April"/>
+    <abstract pn="section-abstract">
+      <t indent="0" pn="section-abstract-1">This document defines TCP's four intertwined congestion control algorithms: slow start, congestion avoidance, fast retransmit, and fast recovery. In addition, the document specifies how TCP should begin transmission after a relatively long idle period, as well as discussing various acknowledgment generation methods.</t>
+    </abstract>
+    <boilerplate>
+      <section anchor="status-of-memo" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.1">
+        <name slugifiedName="name-status-of-this-memo">Status of this Memo</name>
+        <t indent="0" pn="section-boilerplate.1-1">This document specifies an Internet standards track protocol for the Internet community, and requests discussion and suggestions for improvements. Please refer to the current edition of the "Internet Official Protocol Standards" (STD 1) for the standardization state and status of this protocol. Distribution of this memo is unlimited.</t>
+      </section>
+      <section anchor="copyright-notice-bp" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.2">
+        <name slugifiedName="name-copyright-notice-bp">Copyright Notice</name>
+        <t indent="0" pn="section-boilerplate.2-1">Copyright (C) The Internet Society (1999). All Rights Reserved.</t>
+      </section>
+    </boilerplate>
+  </front>
+  <middle>
+    <section anchor="introduction" numbered="true" removeInRFC="false" toc="include" pn="section-1">
+      <name slugifiedName="name-introduction">Introduction</name>
+      <t indent="0" pn="section-1-1">This document specifies four TCP <xref target="ref-pos81" format="default" sectionFormat="of" derivedContent="Pos81"/> congestion control algorithms: slow start, congestion avoidance, fast retransmit and fast recovery. These algorithms were devised in <xref target="ref-jac88" format="default" sectionFormat="of" derivedContent="Jac88"/> and <xref target="ref-jac90" format="default" sectionFormat="of" derivedContent="Jac90"/>. Their use with TCP is standardized in <xref target="ref-bra89" format="default" sectionFormat="of" derivedContent="Bra89"/>.</t>
+      <t indent="0" pn="section-1-2">This document is an update of <xref target="ref-ste97" format="default" sectionFormat="of" derivedContent="Ste97"/>. In addition to specifying the congestion control algorithms, this document specifies what TCP connections should do after a relatively long idle period, as well as specifying and clarifying some of the issues pertaining to TCP ACK generation.</t>
+      <t indent="0" pn="section-1-3">Note that <xref target="ref-ste94" format="default" sectionFormat="of" derivedContent="Ste94"/> provides examples of these algorithms in action and <xref target="ref-ws95" format="default" sectionFormat="of" derivedContent="WS95"/> provides an explanation of the source code for the BSD implementation of these algorithms.</t>
+      <t indent="0" pn="section-1-4">This document is organized as follows. <xref target="section-2" format="default" sectionFormat="of" derivedContent="Section 2"/> provides various definitions which will be used throughout the document. <xref target="section-3" format="default" sectionFormat="of" derivedContent="Section 3"/> provides a specification of the congestion control algorithms. <xref target="section-4" format="default" sectionFormat="of" derivedContent="Section 4"/> outlines concerns related to the congestion control algorithms and finally, <xref target="section-5" format="default" sectionFormat="of" derivedContent="Section 5"/> outlines security considerations.</t>
+      <t indent="0" pn="section-1-5">The key words "<bcp14>MUST</bcp14>", "<bcp14>MUST NOT</bcp14>", "<bcp14>REQUIRED</bcp14>", "<bcp14>SHALL</bcp14>", "<bcp14>SHALL NOT</bcp14>", "<bcp14>SHOULD</bcp14>", "<bcp14>SHOULD NOT</bcp14>", "<bcp14>RECOMMENDED</bcp14>", "<bcp14>MAY</bcp14>", and "<bcp14>OPTIONAL</bcp14>" in this document are to be interpreted as described in <xref target="ref-bra97" format="default" sectionFormat="of" derivedContent="Bra97"/>.</t>
+    </section>
+    <section anchor="definitions" numbered="true" removeInRFC="false" toc="include" pn="section-2">
+      <name slugifiedName="name-definitions">Definitions</name>
+      <t indent="0" pn="section-2-1">This section provides the definition of several terms that will be used throughout the remainder of this document.</t>
+      <dl newline="true" spacing="normal" indent="3" pn="section-2-2">
+        <dt pn="section-2-2.1">SEGMENT:</dt>
+        <dd pn="section-2-2.2">A segment is ANY TCP/IP data or acknowledgment packet (or both).</dd>
+        <dt pn="section-2-2.3">SENDER MAXIMUM SEGMENT SIZE (SMSS):</dt>
+        <dd pn="section-2-2.4">The SMSS is the size of the largest segment that the sender can transmit. This value can be based on the maximum transmission unit of the network, the path MTU discovery <xref target="ref-md90" format="default" sectionFormat="of" derivedContent="MD90"/> algorithm, RMSS (see next item), or other factors. The size does not include the TCP/IP headers and options.</dd>
+        <dt pn="section-2-2.5">RECEIVER MAXIMUM SEGMENT SIZE (RMSS):</dt>
+        <dd pn="section-2-2.6">The RMSS is the size of the largest segment the receiver is willing to accept. This is the value specified in the MSS option sent by the receiver during connection startup. Or, if the MSS option is not used, 536 bytes <xref target="ref-bra89" format="default" sectionFormat="of" derivedContent="Bra89"/>. The size does not include the TCP/IP headers and options.</dd>
+        <dt pn="section-2-2.7">FULL-SIZED SEGMENT:</dt>
+        <dd pn="section-2-2.8">A segment that contains the maximum number of data bytes permitted (i.e., a segment containing SMSS bytes of data).</dd>
+        <dt pn="section-2-2.9">RECEIVER WINDOW (rwnd)</dt>
+        <dd pn="section-2-2.10">The most recently advertised receiver window.</dd>
+        <dt pn="section-2-2.11">CONGESTION WINDOW (cwnd):</dt>
+        <dd pn="section-2-2.12">A TCP state variable that limits the amount of data a TCP can send. At any given time, a TCP <bcp14>MUST NOT</bcp14> send data with a sequence number higher than the sum of the highest acknowledged sequence number and the minimum of cwnd and rwnd.</dd>
+        <dt pn="section-2-2.13">INITIAL WINDOW (IW):</dt>
+        <dd pn="section-2-2.14">The initial window is the size of the sender's congestion window after the three-way handshake is completed.</dd>
+        <dt pn="section-2-2.15">LOSS WINDOW (LW):</dt>
+        <dd pn="section-2-2.16">The loss window is the size of the congestion window after a TCP sender detects loss using its retransmission timer.</dd>
+        <dt pn="section-2-2.17">RESTART WINDOW (RW):</dt>
+        <dd pn="section-2-2.18">The restart window is the size of the congestion window after a TCP restarts transmission after an idle period (if the slow start algorithm is used; see <xref target="section-4.1" format="default" sectionFormat="of" derivedContent="Section 4.1"/> for more discussion).</dd>
+        <dt pn="section-2-2.19">FLIGHT SIZE:</dt>
+        <dd pn="section-2-2.20">The amount of data that has been sent but not yet acknowledged.</dd>
+      </dl>
+    </section>
+    <section anchor="congestion-control-algorithms" numbered="true" removeInRFC="false" toc="include" pn="section-3">
+      <name slugifiedName="name-congestion-control-algorithms">Congestion Control Algorithms</name>
+      <t indent="0" pn="section-3-1">This section defines the four congestion control algorithms: slow start, congestion avoidance, fast retransmit and fast recovery, developed in <xref target="ref-jac88" format="default" sectionFormat="of" derivedContent="Jac88"/> and <xref target="ref-jac90" format="default" sectionFormat="of" derivedContent="Jac90"/>. In some situations it may be beneficial for a TCP sender to be more conservative than the algorithms allow, however a TCP <bcp14>MUST NOT</bcp14> be more aggressive than the following algorithms allow (that is, <bcp14>MUST NOT</bcp14> send data when the value of cwnd computed by the following algorithms would not allow the data to be sent).</t>
+      <section anchor="slow-start-and-congestion-avoidance" numbered="true" removeInRFC="false" toc="include" pn="section-3.1">
+        <name slugifiedName="name-slow-start-and-congestion-avoidance">Slow Start and Congestion Avoidance</name>
+        <t indent="0" pn="section-3.1-1">The slow start and congestion avoidance algorithms <bcp14>MUST</bcp14> be used by a TCP sender to control the amount of outstanding data being injected into the network. To implement these algorithms, two variables are added to the TCP per-connection state. The congestion window (cwnd) is a sender-side limit on the amount of data the sender can transmit into the network before receiving an acknowledgment (ACK), while the receiver's advertised window (rwnd) is a receiver-side limit on the amount of outstanding data. The minimum of cwnd and rwnd governs data transmission.</t>
+        <t indent="0" pn="section-3.1-2">Another state variable, the slow start threshold (ssthresh), is used to determine whether the slow start or congestion avoidance algorithm is used to control data transmission, as discussed below.</t>
+        <t indent="0" pn="section-3.1-3">Beginning transmission into a network with unknown conditions requires TCP to slowly probe the network to determine the available capacity, in order to avoid congesting the network with an inappropriately large burst of data. The slow start algorithm is used for this purpose at the beginning of a transfer, or after repairing loss detected by the retransmission timer.</t>
+        <t indent="0" pn="section-3.1-4">IW, the initial value of cwnd, <bcp14>MUST</bcp14> be less than or equal to 2*SMSS bytes and <bcp14>MUST NOT</bcp14> be more than 2 segments.</t>
+        <t indent="0" pn="section-3.1-5">We note that a non-standard, experimental TCP extension allows that a TCP <bcp14>MAY</bcp14> use a larger initial window (IW), as defined in equation 1 <xref target="ref-afp98" format="default" sectionFormat="of" derivedContent="AFP98"/>:</t>
+        <artwork name="" type="" align="left" alt="" pn="section-3.1-6"><![CDATA[
+      IW = min (4*SMSS, max (2*SMSS, 4380 bytes))           (1)
+]]></artwork>
+        <t indent="0" pn="section-3.1-7">With this extension, a TCP sender <bcp14>MAY</bcp14> use a 3 or 4 segment initial window, provided the combined size of the segments does not exceed 4380 bytes. We do NOT allow this change as part of the standard defined by this document. However, we include discussion of (1) in the remainder of this document as a guideline for those experimenting with the change, rather than conforming to the present standards for TCP congestion control.</t>
+        <t indent="0" pn="section-3.1-8">The initial value of ssthresh <bcp14>MAY</bcp14> be arbitrarily high (for example, some implementations use the size of the advertised window), but it may be reduced in response to congestion. The slow start algorithm is used when cwnd &lt; ssthresh, while the congestion avoidance algorithm is used when cwnd &gt; ssthresh. When cwnd and ssthresh are equal the sender may use either slow start or congestion avoidance.</t>
+        <t indent="0" pn="section-3.1-9">During slow start, a TCP increments cwnd by at most SMSS bytes for each ACK received that acknowledges new data. Slow start ends when cwnd exceeds ssthresh (or, optionally, when it reaches it, as noted above) or when congestion is observed.</t>
+        <t indent="0" pn="section-3.1-10">During congestion avoidance, cwnd is incremented by 1 full-sized segment per round-trip time (RTT). Congestion avoidance continues until congestion is detected. One formula commonly used to update cwnd during congestion avoidance is given in equation 2:</t>
+        <artwork name="" type="" align="left" alt="" pn="section-3.1-11"><![CDATA[
+      cwnd += SMSS*SMSS/cwnd                     (2)
+]]></artwork>
+        <t indent="0" pn="section-3.1-12">This adjustment is executed on every incoming non-duplicate ACK. Equation (2) provides an acceptable approximation to the underlying principle of increasing cwnd by 1 full-sized segment per RTT. (Note that for a connection in which the receiver acknowledges every data segment, (2) proves slightly more aggressive than 1 segment per RTT, and for a receiver acknowledging every-other packet, (2) is less aggressive.)</t>
+        <t indent="0" pn="section-3.1-13">Implementation Note: Since integer arithmetic is usually used in TCP implementations, the formula given in equation 2 can fail to increase cwnd when the congestion window is very large (larger than SMSS*SMSS). If the above formula yields 0, the result <bcp14>SHOULD</bcp14> be rounded up to 1 byte.</t>
+        <t indent="0" pn="section-3.1-14">Implementation Note: older implementations have an additional additive constant on the right-hand side of equation (2). This is incorrect and can actually lead to diminished performance <xref target="ref-pad-98" format="default" sectionFormat="of" derivedContent="PAD+98"/>.</t>
+        <t indent="0" pn="section-3.1-15">Another acceptable way to increase cwnd during congestion avoidance is to count the number of bytes that have been acknowledged by ACKs for new data. (A drawback of this implementation is that it requires maintaining an additional state variable.) When the number of bytes acknowledged reaches cwnd, then cwnd can be incremented by up to SMSS bytes. Note that during congestion avoidance, cwnd <bcp14>MUST NOT</bcp14> be increased by more than the larger of either 1 full-sized segment per RTT, or the value computed using equation 2.</t>
+        <t indent="0" pn="section-3.1-16">Implementation Note: some implementations maintain cwnd in units of bytes, while others in units of full-sized segments. The latter will find equation (2) difficult to use, and may prefer to use the counting approach discussed in the previous paragraph.</t>
+        <t indent="0" pn="section-3.1-17">When a TCP sender detects segment loss using the retransmission timer, the value of ssthresh <bcp14>MUST</bcp14> be set to no more than the value given in equation 3:</t>
+        <artwork name="" type="" align="left" alt="" pn="section-3.1-18"><![CDATA[
+      ssthresh = max (FlightSize / 2, 2*SMSS)            (3)
+]]></artwork>
+        <t indent="0" pn="section-3.1-19">As discussed above, FlightSize is the amount of outstanding data in the network.</t>
+        <t indent="0" pn="section-3.1-20">Implementation Note: an easy mistake to make is to simply use cwnd, rather than FlightSize, which in some implementations may incidentally increase well beyond rwnd.</t>
+        <t indent="0" pn="section-3.1-21">Furthermore, upon a timeout cwnd <bcp14>MUST</bcp14> be set to no more than the loss window, LW, which equals 1 full-sized segment (regardless of the value of IW). Therefore, after retransmitting the dropped segment the TCP sender uses the slow start algorithm to increase the window from 1 full-sized segment to the new value of ssthresh, at which point congestion avoidance again takes over.</t>
+      </section>
+      <section anchor="fast-retransmit-fast-recovery" numbered="true" removeInRFC="false" toc="include" pn="section-3.2">
+        <name slugifiedName="name-fast-retransmit-fast-recovery">Fast Retransmit/Fast Recovery</name>
+        <t indent="0" pn="section-3.2-1">A TCP receiver <bcp14>SHOULD</bcp14> send an immediate duplicate ACK when an out-of-order segment arrives. The purpose of this ACK is to inform the sender that a segment was received out-of-order and which sequence number is expected. From the sender's perspective, duplicate ACKs can be caused by a number of network problems. First, they can be caused by dropped segments. In this case, all segments after the dropped segment will trigger duplicate ACKs. Second, duplicate ACKs can be caused by the re-ordering of data segments by the network (not a rare event along some network paths <xref target="ref-pax97" format="default" sectionFormat="of" derivedContent="Pax97"/>). Finally, duplicate ACKs can be caused by replication of ACK or data segments by the network. In addition, a TCP receiver <bcp14>SHOULD</bcp14> send an immediate ACK when the incoming segment fills in all or part of a gap in the sequence space. This will generate more timely information for a sender recovering from a loss through a retransmission timeout, a fast retransmit, or an experimental loss recovery algorithm, such as NewReno <xref target="ref-fh98" format="default" sectionFormat="of" derivedContent="FH98"/>.</t>
+        <t indent="0" pn="section-3.2-2">The TCP sender <bcp14>SHOULD</bcp14> use the "fast retransmit" algorithm to detect and repair loss, based on incoming duplicate ACKs. The fast retransmit algorithm uses the arrival of 3 duplicate ACKs (4 identical ACKs without the arrival of any other intervening packets) as an indication that a segment has been lost. After receiving 3 duplicate ACKs, TCP performs a retransmission of what appears to be the missing segment, without waiting for the retransmission timer to expire.</t>
+        <t indent="0" pn="section-3.2-3">After the fast retransmit algorithm sends what appears to be the missing segment, the "fast recovery" algorithm governs the transmission of new data until a non-duplicate ACK arrives. The reason for not performing slow start is that the receipt of the duplicate ACKs not only indicates that a segment has been lost, but also that segments are most likely leaving the network (although a massive segment duplication by the network can invalidate this conclusion). In other words, since the receiver can only generate a duplicate ACK when a segment has arrived, that segment has left the network and is in the receiver's buffer, so we know it is no longer consuming network resources. Furthermore, since the ACK "clock" <xref target="ref-jac88" format="default" sectionFormat="of" derivedContent="Jac88"/> is preserved, the TCP sender can continue to transmit new segments (although transmission must continue using a reduced cwnd).</t>
+        <t indent="0" pn="section-3.2-4">The fast retransmit and fast recovery algorithms are usually implemented together as follows.</t>
+        <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-3.2-5">
+          <li pn="section-3.2-5.1" derivedCounter="1.">When the third duplicate ACK is received, set ssthresh to no more than the value given in equation 3.</li>
+          <li pn="section-3.2-5.2" derivedCounter="2.">Retransmit the lost segment and set cwnd to ssthresh plus 3*SMSS. This artificially "inflates" the congestion window by the number of segments (three) that have left the network and which the receiver has buffered.</li>
+          <li pn="section-3.2-5.3" derivedCounter="3.">For each additional duplicate ACK received, increment cwnd by SMSS. This artificially inflates the congestion window in order to reflect the additional segment that has left the network.</li>
+          <li pn="section-3.2-5.4" derivedCounter="4.">Transmit a segment, if allowed by the new value of cwnd and the receiver's advertised window.</li>
+          <li pn="section-3.2-5.5" derivedCounter="5.">
+            <t indent="0" pn="section-3.2-5.5.1">When the next ACK arrives that acknowledges new data, set cwnd to ssthresh (the value set in step 1). This is termed "deflating" the window.</t>
+            <t indent="0" pn="section-3.2-5.5.2">This ACK should be the acknowledgment elicited by the retransmission from step 1, one RTT after the retransmission (though it may arrive sooner in the presence of significant out-of-order delivery of data segments at the receiver). Additionally, this ACK should acknowledge all the intermediate segments sent between the lost segment and the receipt of the third duplicate ACK, if none of these were lost.</t>
+          </li>
+        </ol>
+        <t indent="0" pn="section-3.2-6">Note: This algorithm is known to generally not recover very efficiently from multiple losses in a single flight of packets <xref target="ref-ff96" format="default" sectionFormat="of" derivedContent="FF96"/>. One proposed set of modifications to address this problem can be found in <xref target="ref-fh98" format="default" sectionFormat="of" derivedContent="FH98"/>.</t>
+      </section>
+    </section>
+    <section anchor="additional-considerations" numbered="true" removeInRFC="false" toc="include" pn="section-4">
+      <name slugifiedName="name-additional-considerations">Additional Considerations</name>
+      <section anchor="re-starting-idle-connections" numbered="true" removeInRFC="false" toc="include" pn="section-4.1">
+        <name slugifiedName="name-re-starting-idle-connections">Re-starting Idle Connections</name>
+        <t indent="0" pn="section-4.1-1">A known problem with the TCP congestion control algorithms described above is that they allow a potentially inappropriate burst of traffic to be transmitted after TCP has been idle for a relatively long period of time. After an idle period, TCP cannot use the ACK clock to strobe new segments into the network, as all the ACKs have drained from the network. Therefore, as specified above, TCP can potentially send a cwnd-size line-rate burst into the network after an idle period.</t>
+        <t indent="0" pn="section-4.1-2"><xref target="ref-jac88" format="default" sectionFormat="of" derivedContent="Jac88"/> recommends that a TCP use slow start to restart transmission after a relatively long idle period. Slow start serves to restart the ACK clock, just as it does at the beginning of a transfer. This mechanism has been widely deployed in the following manner. When TCP has not received a segment for more than one retransmission timeout, cwnd is reduced to the value of the restart window (RW) before transmission begins.</t>
+        <t indent="0" pn="section-4.1-3">For the purposes of this standard, we define RW = IW.</t>
+        <t indent="0" pn="section-4.1-4">We note that the non-standard experimental extension to TCP defined in <xref target="ref-afp98" format="default" sectionFormat="of" derivedContent="AFP98"/> defines RW = min(IW, cwnd), with the definition of IW adjusted per equation (1) above.</t>
+        <t indent="0" pn="section-4.1-5">Using the last time a segment was received to determine whether or not to decrease cwnd fails to deflate cwnd in the common case of persistent HTTP connections <xref target="ref-hth98" format="default" sectionFormat="of" derivedContent="HTH98"/>. In this case, a WWW server receives a request before transmitting data to the WWW browser. The reception of the request makes the test for an idle connection fail, and allows the TCP to begin transmission with a possibly inappropriately large cwnd.</t>
+        <t indent="0" pn="section-4.1-6">Therefore, a TCP <bcp14>SHOULD</bcp14> set cwnd to no more than RW before beginning transmission if the TCP has not sent data in an interval exceeding the retransmission timeout.</t>
+      </section>
+      <section anchor="generating-acknowledgments" numbered="true" removeInRFC="false" toc="include" pn="section-4.2">
+        <name slugifiedName="name-generating-acknowledgments">Generating Acknowledgments</name>
+        <t indent="0" pn="section-4.2-1">The delayed ACK algorithm specified in <xref target="ref-bra89" format="default" sectionFormat="of" derivedContent="Bra89"/> <bcp14>SHOULD</bcp14> be used by a TCP receiver. When used, a TCP receiver <bcp14>MUST NOT</bcp14> excessively delay acknowledgments. Specifically, an ACK <bcp14>SHOULD</bcp14> be generated for at least every second full-sized segment, and <bcp14>MUST</bcp14> be generated within 500 ms of the arrival of the first unacknowledged packet.</t>
+        <t indent="0" pn="section-4.2-2">The requirement that an ACK "<bcp14>SHOULD</bcp14>" be generated for at least every second full-sized segment is listed in <xref target="ref-bra89" format="default" sectionFormat="of" derivedContent="Bra89"/> in one place as a <bcp14>SHOULD</bcp14> and another as a <bcp14>MUST</bcp14>. Here we unambiguously state it is a <bcp14>SHOULD</bcp14>. We also emphasize that this is a <bcp14>SHOULD</bcp14>, meaning that an implementor should indeed only deviate from this requirement after careful consideration of the implications. See the discussion of "Stretch ACK violation" in <xref target="ref-pad-98" format="default" sectionFormat="of" derivedContent="PAD+98"/> and the references therein for a discussion of the possible performance problems with generating ACKs less frequently than every second full-sized segment.</t>
+        <t indent="0" pn="section-4.2-3">In some cases, the sender and receiver may not agree on what constitutes a full-sized segment. An implementation is deemed to comply with this requirement if it sends at least one acknowledgment every time it receives 2*RMSS bytes of new data from the sender, where RMSS is the Maximum Segment Size specified by the receiver to the sender (or the default value of 536 bytes, per <xref target="ref-bra89" format="default" sectionFormat="of" derivedContent="Bra89"/>, if the receiver does not specify an MSS option during connection establishment). The sender may be forced to use a segment size less than RMSS due to the maximum transmission unit (MTU), the path MTU discovery algorithm or other factors. For instance, consider the case when the receiver announces an RMSS of X bytes but the sender ends up using a segment size of Y bytes (Y &lt; X) due to path MTU discovery (or the sender's MTU size). The receiver will generate stretch ACKs if it waits for 2*X bytes to arrive before an ACK is sent. Clearly this will take more than 2 segments of size Y bytes. Therefore, while a specific algorithm is not defined, it is desirable for receivers to attempt to prevent this situation, for example by acknowledging at least every second segment, regardless of size. Finally, we repeat that an ACK <bcp14>MUST NOT</bcp14> be delayed for more than 500 ms waiting on a second full-sized segment to arrive.</t>
+        <t indent="0" pn="section-4.2-4">Out-of-order data segments <bcp14>SHOULD</bcp14> be acknowledged immediately, in order to accelerate loss recovery. To trigger the fast retransmit algorithm, the receiver <bcp14>SHOULD</bcp14> send an immediate duplicate ACK when it receives a data segment above a gap in the sequence space. To provide feedback to senders recovering from losses, the receiver <bcp14>SHOULD</bcp14> send an immediate ACK when it receives a data segment that fills in all or part of a gap in the sequence space.</t>
+        <t indent="0" pn="section-4.2-5">A TCP receiver <bcp14>MUST NOT</bcp14> generate more than one ACK for every incoming segment, other than to update the offered window as the receiving application consumes new data [page 42, Pos81]<xref target="ref-cla82" format="default" sectionFormat="of" derivedContent="Cla82"/>.</t>
+      </section>
+      <section anchor="loss-recovery-mechanisms" numbered="true" removeInRFC="false" toc="include" pn="section-4.3">
+        <name slugifiedName="name-loss-recovery-mechanisms">Loss Recovery Mechanisms</name>
+        <t indent="0" pn="section-4.3-1">A number of loss recovery algorithms that augment fast retransmit and fast recovery have been suggested by TCP researchers. While some of these algorithms are based on the TCP selective acknowledgment (SACK) option <xref target="ref-mmfr96" format="default" sectionFormat="of" derivedContent="MMFR96"/>, such as <xref target="ref-ff96" format="default" sectionFormat="of" derivedContent="FF96"/>, <xref target="ref-mm96a" format="default" sectionFormat="of" derivedContent="MM96a"/>, <xref target="ref-mm96b" format="default" sectionFormat="of" derivedContent="MM96b"/>, others do not require SACKs <xref target="ref-hoe96" format="default" sectionFormat="of" derivedContent="Hoe96"/>, <xref target="ref-ff96" format="default" sectionFormat="of" derivedContent="FF96"/>, <xref target="ref-fh98" format="default" sectionFormat="of" derivedContent="FH98"/>. The non-SACK algorithms use "partial acknowledgments" (ACKs which cover new data, but not all the data outstanding when loss was detected) to trigger retransmissions. While this document does not standardize any of the specific algorithms that may improve fast retransmit/fast recovery, these enhanced algorithms are implicitly allowed, as long as they follow the general principles of the basic four algorithms outlined above.</t>
+        <t indent="0" pn="section-4.3-2">Therefore, when the first loss in a window of data is detected, ssthresh <bcp14>MUST</bcp14> be set to no more than the value given by equation (3). Second, until all lost segments in the window of data in question are repaired, the number of segments transmitted in each RTT <bcp14>MUST</bcp14> be no more than half the number of outstanding segments when the loss was detected. Finally, after all loss in the given window of segments has been successfully retransmitted, cwnd <bcp14>MUST</bcp14> be set to no more than ssthresh and congestion avoidance <bcp14>MUST</bcp14> be used to further increase cwnd. Loss in two successive windows of data, or the loss of a retransmission, should be taken as two indications of congestion and, therefore, cwnd (and ssthresh) <bcp14>MUST</bcp14> be lowered twice in this case.</t>
+        <t indent="0" pn="section-4.3-3">The algorithms outlined in [Hoe96,FF96,MM96a,MM6b] follow the principles of the basic four congestion control algorithms outlined in this document.</t>
+      </section>
+    </section>
+    <section anchor="security-considerations" numbered="true" removeInRFC="false" toc="include" pn="section-5">
+      <name slugifiedName="name-security-considerations">Security Considerations</name>
+      <t indent="0" pn="section-5-1">This document requires a TCP to diminish its sending rate in the presence of retransmission timeouts and the arrival of duplicate acknowledgments. An attacker can therefore impair the performance of a TCP connection by either causing data packets or their acknowledgments to be lost, or by forging excessive duplicate acknowledgments. Causing two congestion control events back-to-back will often cut ssthresh to its minimum value of 2*SMSS, causing the connection to immediately enter the slower-performing congestion avoidance phase.</t>
+      <t indent="0" pn="section-5-2">The Internet to a considerable degree relies on the correct implementation of these algorithms in order to preserve network stability and avoid congestion collapse. An attacker could cause TCP endpoints to respond more aggressively in the face of congestion by forging excessive duplicate acknowledgments or excessive acknowledgments for new data. Conceivably, such an attack could drive a portion of the network into congestion collapse.</t>
+    </section>
+    <section anchor="changes-relative-to-rfc-2001" numbered="true" removeInRFC="false" toc="include" pn="section-6">
+      <name slugifiedName="name-changes-relative-to-rfc-2001">Changes Relative to RFC 2001</name>
+      <t indent="0" pn="section-6-1">This document has been extensively rewritten editorially and it is not feasible to itemize the list of changes between the two documents. The intention of this document is not to change any of the recommendations given in RFC 2001, but to further clarify cases that were not discussed in detail in 2001. Specifically, this document suggests what TCP connections should do after a relatively long idle period, as well as specifying and clarifying some of the issues pertaining to TCP ACK generation. Finally, the allowable upper bound for the initial congestion window has also been raised from one to two segments.</t>
+    </section>
+    <section anchor="acknowledgments" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-1">
+      <name slugifiedName="name-acknowledgments">Acknowledgments</name>
+      <t indent="0" pn="section-unnumbered-1-1">The four algorithms that are described were developed by Van Jacobson.</t>
+      <t indent="0" pn="section-unnumbered-1-2">Some of the text from this document is taken from "TCP/IP Illustrated, Volume 1: The Protocols" by W. Richard Stevens (Addison-Wesley, 1994) and "TCP/IP Illustrated, Volume 2: The Implementation" by Gary R. Wright and W. Richard Stevens (Addison-Wesley, 1995). This material is used with the permission of Addison-Wesley.</t>
+      <t indent="0" pn="section-unnumbered-1-3">Neal Cardwell, Sally Floyd, Craig Partridge and Joe Touch contributed a number of helpful suggestions.</t>
+    </section>
+  </middle>
+  <back>
+    <references anchor="references" pn="section-unnumbered-2">
+      <name slugifiedName="name-references">References</name>
+      <reference anchor="ref-afp98" quoteTitle="true" derivedAnchor="AFP98">
+        <front>
+          <title>Increasing TCP's Initial Window Size</title>
+          <author fullname="M. Allman" initials="M." surname="Allman"/>
+          <author fullname="S. Floyd" initials="S." surname="Floyd"/>
+          <author fullname="C. Partridge" initials="C." surname="Partridge"/>
+          <date year="1998" month="September"/>
+        </front>
+        <seriesInfo name="RFC" value="2414"/>
+      </reference>
+      <reference anchor="ref-bra89" quoteTitle="true" derivedAnchor="Bra89">
+        <front>
+          <title>Requirements for Internet Hosts -- Communication Layers</title>
+          <author fullname="R. Braden" initials="R." surname="Braden"/>
+          <date year="1989" month="October"/>
+        </front>
+        <seriesInfo name="RFC" value="1122"/>
+        <refcontent>STD 3</refcontent>
+      </reference>
+      <reference anchor="ref-bra97" quoteTitle="true" derivedAnchor="Bra97">
+        <front>
+          <title>Key words for use in RFCs to Indicate Requirement Levels</title>
+          <author fullname="S. Bradner" initials="S." surname="Bradner"/>
+          <date year="1997" month="March"/>
+        </front>
+        <seriesInfo name="RFC" value="2119"/>
+        <refcontent>BCP 14</refcontent>
+      </reference>
+      <reference anchor="ref-cla82" quoteTitle="true" derivedAnchor="Cla82">
+        <front>
+          <title>Window and Acknowledgment Strategy in TCP</title>
+          <author fullname="D. Clark" initials="D." surname="Clark"/>
+          <date year="1982" month="July"/>
+        </front>
+        <seriesInfo name="RFC" value="813"/>
+      </reference>
+      <reference anchor="ref-ff96" target="ftp://ftp.ee.lbl.gov/papers/sacks.ps.Z" quoteTitle="true" derivedAnchor="FF96">
+        <front>
+          <title>Simulation-based Comparisons of Tahoe, Reno and SACK TCP</title>
+          <author fullname="K. Fall" initials="K." surname="Fall"/>
+          <author fullname="S. Floyd" initials="S." surname="Floyd"/>
+          <date year="1996" month="July"/>
+        </front>
+        <refcontent>Computer Communication Review</refcontent>
+      </reference>
+      <reference anchor="ref-fh98" quoteTitle="true" derivedAnchor="FH98">
+        <front>
+          <title>The NewReno Modification to TCP's Fast Recovery Algorithm</title>
+          <author fullname="S. Floyd" initials="S." surname="Floyd"/>
+          <author fullname="T. Henderson" initials="T." surname="Henderson"/>
+          <date year="1999" month="April"/>
+        </front>
+        <seriesInfo name="RFC" value="2582"/>
+      </reference>
+      <reference anchor="ref-flo94" target="ftp://ftp.ee.lbl.gov/papers/fastretrans.ps" quoteTitle="true" derivedAnchor="Flo94">
+        <front>
+          <title>TCP and Successive Fast Retransmits. Technical report</title>
+          <author fullname="S. Floyd" initials="S." surname="Floyd"/>
+          <date year="1994" month="October"/>
+        </front>
+      </reference>
+      <reference anchor="ref-hoe96" quoteTitle="true" derivedAnchor="Hoe96">
+        <front>
+          <title>Improving the Start-up Behavior of a Congestion Control Scheme for TCP</title>
+          <author fullname="J. Hoe" initials="J." surname="Hoe"/>
+          <date year="1996" month="August"/>
+        </front>
+        <refcontent>In ACM SIGCOMM</refcontent>
+      </reference>
+      <reference anchor="ref-hth98" quoteTitle="true" derivedAnchor="HTH98">
+        <front>
+          <title>Issues in TCP Slow-Start Restart After Idle</title>
+          <author fullname="A. Hughes" initials="A." surname="Hughes"/>
+          <author fullname="J. Touch" initials="J." surname="Touch"/>
+          <author fullname="J. Heidemann" initials="J." surname="Heidemann"/>
+        </front>
+        <refcontent>Work in Progress</refcontent>
+      </reference>
+      <reference anchor="ref-jac88" target="ftp://ftp.ee.lbl.gov/papers/congavoid.ps.Z" quoteTitle="true" derivedAnchor="Jac88">
+        <front>
+          <title>Congestion Avoidance and Control</title>
+          <author fullname="V. Jacobson" initials="V." surname="Jacobson"/>
+          <date year="1988" month="August"/>
+        </front>
+        <refcontent>Computer Communication Review, vol. 18, no. 4, pp. 314-329</refcontent>
+      </reference>
+      <reference anchor="ref-jac90" target="ftp://ftp.isi.edu/end2end/end2end-interest-1990.mail" quoteTitle="true" derivedAnchor="Jac90">
+        <front>
+          <title>Modified TCP Congestion Avoidance Algorithm</title>
+          <author fullname="V. Jacobson" initials="V." surname="Jacobson"/>
+          <date year="1990" month="April" day="30"/>
+        </front>
+        <refcontent>end2end-interest mailing list</refcontent>
+      </reference>
+      <reference anchor="ref-md90" quoteTitle="true" derivedAnchor="MD90">
+        <front>
+          <title>Path MTU Discovery</title>
+          <author fullname="J. Mogul" initials="J." surname="Mogul"/>
+          <author fullname="S. Deering" initials="S." surname="Deering"/>
+          <date year="1990" month="November"/>
+        </front>
+        <seriesInfo name="RFC" value="1191"/>
+      </reference>
+      <reference anchor="ref-mm96a" target="http://www.psc.edu/networking/papers/papers.html" quoteTitle="true" derivedAnchor="MM96a">
+        <front>
+          <title>Forward Acknowledgment: Refining TCP Congestion Control</title>
+          <author fullname="M. Mathis" initials="M." surname="Mathis"/>
+          <author fullname="J. Mahdavi" initials="J." surname="Mahdavi"/>
+          <date year="1996" month="August"/>
+        </front>
+        <refcontent>Proceedings of SIGCOMM'96, Stanford, CA</refcontent>
+      </reference>
+      <reference anchor="ref-mm96b" target="http://www.psc.edu/networking/papers/FACKnotes/current" quoteTitle="true" derivedAnchor="MM96b">
+        <front>
+          <title>TCP Rate-Halving with Bounding Parameters</title>
+          <author fullname="M. Mathis" initials="M." surname="Mathis"/>
+          <author fullname="J. Mahdavi" initials="J." surname="Mahdavi"/>
+        </front>
+        <refcontent>Technical report</refcontent>
+      </reference>
+      <reference anchor="ref-mmfr96" quoteTitle="true" derivedAnchor="MMFR96">
+        <front>
+          <title>TCP Selective Acknowledgement Options</title>
+          <author fullname="M. Mathis" initials="M." surname="Mathis"/>
+          <author fullname="J. Mahdavi" initials="J." surname="Mahdavi"/>
+          <author fullname="S. Floyd" initials="S." surname="Floyd"/>
+          <author fullname="A. Romanow" initials="A." surname="Romanow"/>
+          <date year="1996" month="October"/>
+        </front>
+        <seriesInfo name="RFC" value="2018"/>
+      </reference>
+      <reference anchor="ref-pad-98" quoteTitle="true" derivedAnchor="PAD+98">
+        <front>
+          <title>Known TCP Implementation Problems</title>
+          <author fullname="V. Paxson" initials="V." surname="Paxson"/>
+          <author fullname="M. Allman" initials="M." surname="Allman"/>
+          <author fullname="S. Dawson" initials="S." surname="Dawson"/>
+          <author fullname="W. Fenner" initials="W." surname="Fenner"/>
+          <author fullname="J. Griner" initials="J." surname="Griner"/>
+          <author fullname="I. Heavens" initials="I." surname="Heavens"/>
+          <author fullname="K. Lahey" initials="K." surname="Lahey"/>
+          <author fullname="J. Semke" initials="J." surname="Semke"/>
+          <author fullname="B. Volz" initials="B." surname="Volz"/>
+          <date year="1999" month="March"/>
+        </front>
+        <seriesInfo name="RFC" value="2525"/>
+      </reference>
+      <reference anchor="ref-pax97" quoteTitle="true" derivedAnchor="Pax97">
+        <front>
+          <title>End-to-End Internet Packet Dynamics</title>
+          <author fullname="V. Paxson" initials="V." surname="Paxson"/>
+          <date year="1997" month="September"/>
+        </front>
+        <refcontent>Proceedings of SIGCOMM '97, Cannes, France</refcontent>
+      </reference>
+      <reference anchor="ref-pos81" quoteTitle="true" derivedAnchor="Pos81">
+        <front>
+          <title>Transmission Control Protocol</title>
+          <author fullname="J. Postel" initials="J." surname="Postel"/>
+          <date year="1981" month="September"/>
+        </front>
+        <seriesInfo name="RFC" value="793"/>
+        <refcontent>STD 7</refcontent>
+      </reference>
+      <reference anchor="ref-ste94" quoteTitle="true" derivedAnchor="Ste94">
+        <front>
+          <title>TCP/IP Illustrated, Volume 1: The Protocols</title>
+          <author fullname="W. Stevens" initials="W." surname="Stevens"/>
+          <date year="1994"/>
+        </front>
+        <refcontent>Addison-Wesley</refcontent>
+      </reference>
+      <reference anchor="ref-ste97" quoteTitle="true" derivedAnchor="Ste97">
+        <front>
+          <title>TCP Slow Start, Congestion Avoidance, Fast Retransmit, and Fast Recovery Algorithms</title>
+          <author fullname="W. Stevens" initials="W." surname="Stevens"/>
+          <date year="1997" month="January"/>
+        </front>
+        <seriesInfo name="RFC" value="2001"/>
+      </reference>
+      <reference anchor="ref-ws95" quoteTitle="true" derivedAnchor="WS95">
+        <front>
+          <title>TCP/IP Illustrated, Volume 2: The Implementation</title>
+          <author fullname="G. Wright" initials="G." surname="Wright"/>
+          <author fullname="W. Stevens" initials="W." surname="Stevens"/>
+          <date year="1995"/>
+        </front>
+        <refcontent>Addison-Wesley</refcontent>
+      </reference>
+    </references>
+    <section anchor="authors-addresses" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-3">
+      <name slugifiedName="name-authors-addresses">Authors' Addresses</name>
+      <author fullname="Mark Allman" initials="M." surname="Allman">
+        <organization showOnFrontPage="true">NASA Glenn Research Center/Sterling Software</organization>
+        <address>
+          <postal>
+            <street>Lewis Field</street>
+            <street>21000 Brookpark Rd.  MS 54-2</street>
+            <city>Cleveland</city>
+            <region>OH</region>
+            <code>44135</code>
+          </postal>
+          <phone>216-433-6586</phone>
+          <email>mallman@grc.nasa.gov</email>
+          <uri>http://roland.grc.nasa.gov/~mallman</uri>
+        </address>
+      </author>
+      <author fullname="Vern Paxson" initials="V." surname="Paxson">
+        <organization showOnFrontPage="true">ACIRI / ICSI</organization>
+        <address>
+          <postal>
+            <street>1947 Center Street</street>
+            <street>Suite 600</street>
+            <city>Berkeley</city>
+            <region>CA</region>
+            <code>94704-1198</code>
+          </postal>
+          <phone>+1 510/642-4274 x302</phone>
+          <email>vern@aciri.org</email>
+        </address>
+      </author>
+      <author fullname="W. Richard Stevens" initials="W." surname="Stevens">
+        <organization showOnFrontPage="true"></organization>
+        <address>
+          <postal>
+            <street>1202 E. Paseo del Zorro</street>
+            <city>Tucson</city>
+            <region>AZ</region>
+            <code>85718</code>
+          </postal>
+          <phone>520-297-9416</phone>
+          <email>rstevens@kohala.com</email>
+          <uri>http://www.kohala.com/~rstevens</uri>
+        </address>
+      </author>
+    </section>
+    <section anchor="full-copyright-statement" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-4">
+      <name slugifiedName="name-full-copyright-statement">Full Copyright Statement</name>
+      <t indent="0" pn="section-unnumbered-4-1">Copyright (C) The Internet Society (1999). All Rights Reserved.</t>
+      <t indent="0" pn="section-unnumbered-4-2">This document and translations of it may be copied and furnished to others, and derivative works that comment on or otherwise explain it or assist in its implementation may be prepared, copied, published and distributed, in whole or in part, without restriction of any kind, provided that the above copyright notice and this paragraph are included on all such copies and derivative works. However, this document itself may not be modified in any way, such as by removing the copyright notice or references to the Internet Society or other Internet organizations, except as needed for the purpose of developing Internet standards in which case the procedures for copyrights defined in the Internet Standards process must be followed, or as required to translate it into languages other than English.</t>
+      <t indent="0" pn="section-unnumbered-4-3">The limited permissions granted above are perpetual and will not be revoked by the Internet Society or its successors or assigns.</t>
+      <t indent="0" pn="section-unnumbered-4-4">This document and the information contained herein is provided on an "AS IS" basis and THE INTERNET SOCIETY AND THE INTERNET ENGINEERING TASK FORCE DISCLAIMS ALL WARRANTIES, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTY THAT THE USE OF THE INFORMATION HEREIN WILL NOT INFRINGE ANY RIGHTS OR ANY IMPLIED WARRANTIES OF MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE.</t>
+    </section>
+  </back>
+</rfc>

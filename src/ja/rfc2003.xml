@@ -1,0 +1,346 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" number="2003" symRefs="true" tocDepth="3" tocInclude="false" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc2003" rel="alternate"/>
+  <front>
+    <title>IP内でのIPカプセル化</title>
+    <seriesInfo name="RFC" value="2003" stream="IETF"/>
+    <author fullname="C. Perkins" initials="C." surname="Perkins">
+      <organization showOnFrontPage="true">IBM</organization>
+      <address/>
+    </author>
+    <date year="1996" month="October"/>
+    <abstract pn="section-abstract">
+      <t indent="0" pn="section-abstract-1">この文書は、IPデータグラムをIPデータグラム内にカプセル化（ペイロードとして搬送）する方法を規定します。カプセル化は、元のIPヘッダーのIP Destination Addressフィールド（のネットワーク部分）によっては選択されないような中間の宛先にデータグラムを配送することで、データグラムに対する通常のIPルーティングを変更する手段として提案されています。カプセル化は、Mobile IPを使用したモバイルノードへのデータグラムの配送など、さまざまな目的に役立つ可能性があります。</t>
+    </abstract>
+    <boilerplate>
+      <section anchor="status-of-memo" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.1">
+        <name slugifiedName="name-status-of-this-memo">このメモのステータス</name>
+        <t indent="0" pn="section-boilerplate.1-1">この文書は、インターネットコミュニティーのためのインターネット標準化過程のプロトコルを規定し、改善のための議論と提案を求めるものです。このプロトコルの標準化の状態とステータスについては、「Internet Official Protocol Standards」（STD 1）の最新版を参照してください。このメモの配布は無制限です。</t>
+      </section>
+    </boilerplate>
+  </front>
+  <middle>
+    <section anchor="introduction" numbered="true" removeInRFC="false" toc="include" pn="section-1">
+      <name slugifiedName="name-introduction">はじめに</name>
+      <t indent="0" pn="section-1-1">この文書は、IPデータグラムをIPデータグラム内にカプセル化（ペイロードとして搬送）する方法を規定します。カプセル化は、元のIPヘッダーのIP Destination Addressフィールド（のネットワーク部分）に基づいては選択されないような中間の宛先にデータグラムを配送することで、データグラムに対する通常のIPルーティングを変更する手段として提案されています。カプセル化されたデータグラムは、この中間の宛先ノードに到着するとカプセル化解除され、元のIPデータグラムが得られます。そして、そのデータグラムが、元のDestination Addressフィールドで示された宛先に配送されます。このようにデータグラムのカプセル化とカプセル化解除を使用することは、しばしばデータグラムを「トンネリングする」と呼ばれ、その場合、カプセル化器とカプセル化解除器はトンネルの「エンドポイント」とみなされます。</t>
+      <t indent="0" pn="section-1-2">トンネリングの最も一般的な場合は、次のようになります。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-1-3"><![CDATA[
+      source ---> encapsulator --------> decapsulator ---> destination
+]]></artwork>
+      <t indent="0" pn="section-1-4">ここで、送信元、カプセル化器、カプセル化解除器、および宛先は別々のノードです。カプセル化器のノードはトンネルの「入口点」とみなされ、カプセル化解除器のノードはトンネルの「出口点」とみなされます。一般に、カプセル化器とカプセル化解除器の間の同じトンネルを使用する送信元と宛先の組が複数存在する可能性があります。</t>
+    </section>
+    <section anchor="motivation" numbered="true" removeInRFC="false" toc="include" pn="section-2">
+      <name slugifiedName="name-motivation">動機</name>
+      <t indent="0" pn="section-2-1">Mobile IPワーキンググループは、モバイルノードの「ホームネットワーク」から、ホームから離れた現在の位置にいるモバイルノードに従来の手段によってデータグラムをローカルに配送できるエージェントへと、データグラムを配送する方法として、カプセル化の使用を規定しています<xref target="ref-8" format="default" sectionFormat="of" derivedContent="8"/>。カプセル化の使用は、IPデータグラムの送信元（または中間ルーター）が、データグラムを最終的な宛先に配送する経路に影響を与えなければならない場合にも、望ましいことがあります。カプセル化のその他の可能な用途には、マルチキャスト、優先的な課金、選択されたセキュリティー属性を持つ経路の選択、および一般的なポリシールーティングがあります。</t>
+      <t indent="0" pn="section-2-2">カプセル化とIPルーズソースルーティングオプション<xref target="ref-10" format="default" sectionFormat="of" derivedContent="10"/>は、一般に、データグラムのルーティングに影響を与えるために同様の方法で使用できますが、カプセル化のほうが好ましい技術的な理由がいくつかあります。</t>
+      <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-2-3">
+        <li pn="section-2-3.1">IPソースルーティングオプションの使用に関連する、未解決のセキュリティー上の問題があります。</li>
+        <li pn="section-2-3.2">現在のインターネットルーターは、IPソースルーティングオプションを含むIPオプションが入ったデータグラムを転送するときに、性能上の問題を示します。</li>
+        <li pn="section-2-3.3">現在の多くのインターネットノードは、IPソースルーティングオプションを正しく処理しません。</li>
+        <li pn="section-2-3.4">ファイアウォールは、IPソースルーティングされたデータグラムを排除する可能性があります。</li>
+        <li pn="section-2-3.5">IPソースルートオプションの挿入は、認証の実行方法がどのように規定されているかによっては、データグラムの送信元や宛先による認証情報の処理を複雑にする可能性があります。</li>
+        <li pn="section-2-3.6">中間ルーターが、自身が発信元ではないデータグラムに変更を加えることは、無作法であると考えられています。</li>
+      </ul>
+      <t indent="0" pn="section-2-4">これらの技術的な利点は、カプセル化の使用によってもたらされる次の欠点と比較検討しなければなりません。</t>
+      <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-2-5">
+        <li pn="section-2-5.1">カプセル化されたデータグラムは、通常、ソースルーティングされたデータグラムよりも大きくなります。</li>
+        <li pn="section-2-5.2">トンネルの出口点のノードがデータグラムのカプセル化を解除できることが事前にわかっていない限り、カプセル化は使用できません。</li>
+      </ul>
+      <t indent="0" pn="section-2-6">今日のインターネットノードの大多数は、IPルーズソースルートオプションが使用されると良好に動作しないため、カプセル化の2番目の技術的な欠点は、最初に思われるほど深刻ではありません。</t>
+    </section>
+    <section anchor="ip-in-ip-encapsulation" numbered="true" removeInRFC="false" toc="include" pn="section-3">
+      <name slugifiedName="name-ip-in-ip-encapsulation">IP in IPカプセル化</name>
+      <t indent="0" pn="section-3-1">IP in IPカプセル化を使用してIPデータグラムをカプセル化するには、次のように、データグラムの既存のIPヘッダーの前に外側のIPヘッダー<xref target="ref-10" format="default" sectionFormat="of" derivedContent="10"/>を挿入します。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-3-2"><![CDATA[
+                                         +---------------------------+
+                                         |                           |
+                                         |      Outer IP Header      |
+                                         |                           |
+     +---------------------------+       +---------------------------+
+     |                           |       |                           |
+     |         IP Header         |       |         IP Header         |
+     |                           |       |                           |
+     +---------------------------+ ====> +---------------------------+
+     |                           |       |                           |
+     |                           |       |                           |
+     |         IP Payload        |       |         IP Payload        |
+     |                           |       |                           |
+     |                           |       |                           |
+     +---------------------------+       +---------------------------+
+]]></artwork>
+      <t indent="0" pn="section-3-3">外側のIPヘッダーのSource AddressとDestination Addressは、トンネルの「エンドポイント」を識別します。内側のIPヘッダーのSource AddressとDestination Addressは、それぞれデータグラムの元の送信者と受信者を識別します。内側のIPヘッダーは、後述するようにTTLを減らすことを除いて、カプセル化器によって変更されず、トンネルの出口点に配送される間も変更されないままです。カプセル化されたデータグラムがトンネルを通って配送される間、内側のヘッダーのIPオプションは変更されません。必要であれば、IP認証ヘッダー<xref target="ref-1" format="default" sectionFormat="of" derivedContent="1"/>などの他のプロトコルヘッダーを、外側のIPヘッダーと内側のIPヘッダーの間に挿入してもかまいません。内側のIPヘッダーのセキュリティーオプションが、カプセル化する（外側の）IPヘッダーのセキュリティーオプションの選択に影響を与えてもかまわないことに注意してください。</t>
+      <section anchor="ip-header-fields-and-handling" numbered="true" removeInRFC="false" toc="include" pn="section-3.1">
+        <name slugifiedName="name-ip-header-fields-and-handling">IPヘッダーのフィールドと処理</name>
+        <t indent="0" pn="section-3.1-1">外側のIPヘッダーのフィールドは、カプセル化器によって次のように設定されます。</t>
+        <dl newline="true" spacing="normal" indent="3" pn="section-3.1-2">
+          <dt pn="section-3.1-2.1">Version</dt>
+          <dd pn="section-3.1-2.2">4</dd>
+          <dt pn="section-3.1-2.3">IHL</dt>
+          <dd pn="section-3.1-2.4">Internet Header Length（IHL）は、32ビットワード単位で測定した外側のIPヘッダーの長さです<xref target="ref-10" format="default" sectionFormat="of" derivedContent="10"/>。</dd>
+          <dt pn="section-3.1-2.5">TOS</dt>
+          <dd pn="section-3.1-2.6">Type of Service（TOS）は、内側のIPヘッダーからコピーされます。</dd>
+          <dt pn="section-3.1-2.7">Total Length</dt>
+          <dd pn="section-3.1-2.8">Total Lengthは、外側のIPヘッダー、内側のIPヘッダー、およびそのペイロードを含む、カプセル化されたIPデータグラム全体の長さを示します。</dd>
+          <dt pn="section-3.1-2.9">Identification, Flags, Fragment Offset</dt>
+          <dd pn="section-3.1-2.10">これら3つのフィールドは、<xref target="ref-10" format="default" sectionFormat="of" derivedContent="10"/>で規定されているとおりに設定されます。ただし、<xref target="section-5.1" format="default" sectionFormat="of" derivedContent="Section 5.1"/>で説明するように、内側のIPヘッダーで「Don't Fragment」ビットが設定されている場合は、外側のIPヘッダーでもそれを設定しなければなりません。内側のIPヘッダーで「Don't Fragment」ビットが設定されていない場合は、外側のIPヘッダーでそれを設定してもかまいません。</dd>
+          <dt pn="section-3.1-2.11">Time to Live</dt>
+          <dd pn="section-3.1-2.12">外側のIPヘッダーのTime To Live（TTL）フィールドは、カプセル化されたデータグラムをトンネルの出口点に配送するのに適切な値に設定されます。</dd>
+          <dt pn="section-3.1-2.13">Protocol</dt>
+          <dd pn="section-3.1-2.14">4</dd>
+          <dt pn="section-3.1-2.15">Header Checksum</dt>
+          <dd pn="section-3.1-2.16">外側のIPヘッダーのインターネットヘッダーチェックサム<xref target="ref-10" format="default" sectionFormat="of" derivedContent="10"/>です。</dd>
+          <dt pn="section-3.1-2.17">Source Address</dt>
+          <dd pn="section-3.1-2.18">カプセル化器、つまりトンネルの入口点のIPアドレスです。</dd>
+          <dt pn="section-3.1-2.19">Destination Address</dt>
+          <dd pn="section-3.1-2.20">カプセル化解除器、つまりトンネルの出口点のIPアドレスです。</dd>
+          <dt pn="section-3.1-2.21">Options</dt>
+          <dd pn="section-3.1-2.22">内側のIPヘッダーに存在するオプションは、一般に、外側のIPヘッダーにはコピーされません。ただし、トンネルのパスに特有の新しいオプションを追加してもかまいません。特に、内側のIPヘッダーのセキュリティーオプションのうち、サポートされている任意の種類のものが、外側のヘッダーのセキュリティーオプションの選択に影響を与えてもかまいません。そのようなオプションと、トンネルのために選択されたオプションまたはセキュリティーヘッダーとの間に、1対1の対応があることは想定されていません。</dd>
+        </dl>
+        <t indent="0" pn="section-3.1-3">データグラムをカプセル化するとき、トンネリングがデータグラムの転送の一部として行われている場合は、内側のIPヘッダーのTTLを1減らします。それ以外の場合、カプセル化の間に内側のヘッダーのTTLは変更されません。その結果、内側のIPヘッダーのTTLが0になった場合、データグラムは破棄され、ICMP Time Exceededメッセージを送信者に返すべきです。カプセル化器は、TTL = 0のデータグラムをカプセル化してはなりません。</t>
+        <t indent="0" pn="section-3.1-4">カプセル化解除のとき、内側のIPヘッダーのTTLは変更されません。カプセル化解除の後、内側のデータグラムがTTL = 0である場合、カプセル化解除器はそのデータグラムを破棄しなければなりません。カプセル化解除の後、カプセル化解除器がデータグラムを自身のネットワークインターフェイスの1つに転送する場合は、通常のIP転送を行う結果としてTTLを減らすことになります。<xref target="section-4.4" format="default" sectionFormat="of" derivedContent="Section 4.4"/>も参照してください。</t>
+        <t indent="0" pn="section-3.1-5">カプセル化器は、カプセル化されたペイロードをトンネルの出口点に配送するのに適切な、任意の既存のIPメカニズムを使用してもかまいません。特に、IPオプションの使用は許可され、断片化の使用も、内側のIPヘッダーで「Don't Fragment」ビットが設定されていない限り許可されます。断片化に対するこの制限は、パスMTU探索<xref target="ref-7" format="default" sectionFormat="of" derivedContent="7"/>を使用するノードが、求める情報を得られるようにするために必要です。</t>
+      </section>
+      <section anchor="routing-failures" numbered="true" removeInRFC="false" toc="include" pn="section-3.2">
+        <name slugifiedName="name-routing-failures">ルーティングの障害</name>
+        <t indent="0" pn="section-3.2-1">トンネル内のルーティングループは、データグラムが再びカプセル化器に到着する原因となる場合に、特に危険です。転送すべきデータグラムがルーターに到着し、そのルーターが、さらに配送する前にデータグラムをカプセル化する必要があると判断したとします。このとき、次のようになります。</t>
+        <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-3.2-2">
+          <li pn="section-3.2-2.1">データグラムのIP Source Addressが、いずれかのネットワークインターフェイスにおけるルーター自身のIPアドレスと一致する場合、ルーターはそのデータグラムをトンネリングしてはなりません。その代わりに、そのデータグラムを破棄すべきです。</li>
+          <li pn="section-3.2-2.2">データグラムのIP Source Addressが、トンネルの宛先のIPアドレスと一致する場合（トンネルの出口点は通常、データグラムのIPヘッダーのDestination Addressに基づいてルーターが選択します）、ルーターはそのデータグラムをトンネリングしてはなりません。その代わりに、そのデータグラムを破棄すべきです。</li>
+        </ul>
+        <t indent="0" pn="section-3.2-3"><xref target="section-4.4" format="default" sectionFormat="of" derivedContent="Section 4.4"/>も参照してください。</t>
+      </section>
+    </section>
+    <section anchor="icmp-messages-from-within-the-tunnel" numbered="true" removeInRFC="false" toc="include" pn="section-4">
+      <name slugifiedName="name-icmp-messages-from-within-the-tunnel">トンネル内からのICMPメッセージ</name>
+      <t indent="0" pn="section-4-1">カプセル化されたデータグラムが送信された後、カプセル化器は、トンネル内にある、トンネルの出口点以外の任意の中間ルーターから、ICMP<xref target="ref-9" format="default" sectionFormat="of" derivedContent="9"/>メッセージを受信する可能性があります。カプセル化器が取る動作は、受信したICMPメッセージのタイプによって異なります。受信したメッセージに十分な情報が含まれている場合、カプセル化器は、その受信メッセージを使用して同様のICMPメッセージを作成し、カプセル化されていない元のIPデータグラムの発信元（元の送信者）に送信してもかまいません。この処理を、トンネルからのICMPメッセージの「中継」と呼びます。</t>
+      <t indent="0" pn="section-4-2">データグラムの処理におけるエラーを示すICMPメッセージには、エラーの原因となったデータグラム（の一部）のコピーが含まれます。ICMPメッセージを中継するには、カプセル化器が、返された元のデータグラムのこのコピーから外側のIPヘッダーを取り除く必要があります。受信したICMPメッセージに、メッセージを中継するのに十分なデータが含まれていない場合については、<xref target="section-5" format="default" sectionFormat="of" derivedContent="Section 5"/>を参照してください。</t>
+      <section anchor="destination-unreachable-type-3" numbered="true" removeInRFC="false" toc="include" pn="section-4.1">
+        <name slugifiedName="name-destination-unreachable-type-3">Destination Unreachable（Type 3）</name>
+        <t indent="0" pn="section-4.1-1">ICMP Destination Unreachableメッセージは、そのCodeフィールドに応じてカプセル化器によって処理されます。ここで提案するモデルでは、トンネルがネットワークを「拡張」して、ローカルではない（たとえば、モバイルの）ノードを含めることができます。したがって、カプセル化されていないデータグラムの元の宛先がカプセル化器と同じネットワーク上にある場合、提案するモデルに準拠するように、特定のDestination UnreachableのCode値を変更してもかまいません。</t>
+        <dl newline="true" spacing="normal" indent="3" pn="section-4.1-2">
+          <dt pn="section-4.1-2.1">Network Unreachable（Code 0）</dt>
+          <dd pn="section-4.1-2.2">ICMP Destination Unreachableメッセージを元の送信者に返すべきです。カプセル化されていないデータグラムの元の宛先がカプセル化器と同じネットワーク上にある場合、カプセル化器が送信する、新しく生成されたDestination Unreachableメッセージは、Code 1（Host Unreachable）を持ってもかまいません。なぜなら、おそらくデータグラムは正しいネットワークに到着しており、カプセル化器は、たとえそうでなくても、元の宛先がそのネットワークにローカルであるかのように見せようとしているからです。それ以外の場合、カプセル化器がDestination Unreachableメッセージを返すのであれば、Codeフィールドは0（Network Unreachable）に設定しなければなりません。</dd>
+          <dt pn="section-4.1-2.3">Host Unreachable（Code 1）</dt>
+          <dd pn="section-4.1-2.4">カプセル化器は、可能であれば、Host Unreachableメッセージを、カプセル化されていない元のデータグラムの送信者に中継すべきです。</dd>
+          <dt pn="section-4.1-2.5">Protocol Unreachable（Code 2）</dt>
+          <dd pn="section-4.1-2.6">カプセル化器は、ICMP Protocol Unreachableメッセージを受信した場合、カプセル化されていない元のデータグラムの送信者に、Codeが0または1（Code 0の説明を参照）のDestination Unreachableメッセージを送信すべきです。元の送信者はデータグラムの送信にプロトコル4を使用していないため、その送信者にCode 2を返しても意味がありません。</dd>
+          <dt pn="section-4.1-2.7">Port Unreachable（Code 3）</dt>
+          <dd pn="section-4.1-2.8">外側のIPヘッダーはどのポート番号も参照しないため、カプセル化器がこのCodeを受信することは決してないはずです。これを、カプセル化されていない元のデータグラムの送信者に中継してはなりません。</dd>
+          <dt pn="section-4.1-2.9">Datagram Too Big（Code 4）</dt>
+          <dd pn="section-4.1-2.10">カプセル化器は、ICMP Datagram Too Bigメッセージを、カプセル化されていない元のデータグラムの送信者に中継しなければなりません。</dd>
+          <dt pn="section-4.1-2.11">Source Route Failed（Code 5）</dt>
+          <dd pn="section-4.1-2.12">このCodeは、カプセル化器自身が処理すべきです。これを、カプセル化されていない元のデータグラムの送信者に中継してはなりません。</dd>
+        </dl>
+      </section>
+      <section anchor="source-quench-type-4" numbered="true" removeInRFC="false" toc="include" pn="section-4.2">
+        <name slugifiedName="name-source-quench-type-4">Source Quench（Type 4）</name>
+        <t indent="0" pn="section-4.2-1">カプセル化器は、ICMP Source Quenchメッセージを、カプセル化されていない元のデータグラムの送信者に中継すべきではありません。その代わりに、トンネル内で検出された輻輳の緩和に役立てるため、自身が実装している任意の輻輳制御メカニズムを作動させるべきです。</t>
+      </section>
+      <section anchor="redirect-type-5" numbered="true" removeInRFC="false" toc="include" pn="section-4.3">
+        <name slugifiedName="name-redirect-type-5">Redirect（Type 5）</name>
+        <t indent="0" pn="section-4.3-1">カプセル化器は、ICMP Redirectメッセージを自身で処理してもかまいません。Redirectを、カプセル化されていない元のデータグラムの送信者に中継してはなりません。</t>
+      </section>
+      <section anchor="time-exceeded-type-11" numbered="true" removeInRFC="false" toc="include" pn="section-4.4">
+        <name slugifiedName="name-time-exceeded-type-11">Time Exceeded（Type 11）</name>
+        <t indent="0" pn="section-4.4-1">ICMP Time Exceededメッセージは、トンネル自体の内部での（推定される）ルーティングループを報告します。カプセル化器がTime Exceededメッセージを受信したことは、カプセル化されていない元のデータグラムの送信者に、Host Unreachable（Type 3、Code 1）として報告しなければなりません。Host Unreachableのほうが、Network Unreachableよりも望ましいです。データグラムはカプセル化器によって処理されており、カプセル化器は、カプセル化されていない元のデータグラムの宛先アドレスと同じネットワーク上にあるとみなされることが多いため、そのデータグラムは、正しいネットワークには到達したものの、そのネットワーク内の正しい宛先ノードには到達しなかったとみなされます。</t>
+      </section>
+      <section anchor="parameter-problem-type-12" numbered="true" removeInRFC="false" toc="include" pn="section-4.5">
+        <name slugifiedName="name-parameter-problem-type-12">Parameter Problem（Type 12）</name>
+        <t indent="0" pn="section-4.5-1">Parameter Problemメッセージが、カプセル化されていない元のデータグラムからコピーされたフィールドを指している場合、カプセル化器は、カプセル化されていない元のデータグラムの送信者にICMPメッセージを中継してもかまいません。それ以外の、カプセル化器が挿入したIPオプションで問題が発生した場合、カプセル化器は元の送信者にICMPメッセージを中継してはなりません。現在普及している慣行に従うカプセル化器は、おそらくセキュリティー上の理由がある場合を除き、カプセル化されたデータグラムにIPオプションを挿入することは決してないことに注意してください。</t>
+      </section>
+      <section anchor="other-icmp-messages" numbered="true" removeInRFC="false" toc="include" pn="section-4.6">
+        <name slugifiedName="name-other-icmp-messages">その他のICMPメッセージ</name>
+        <t indent="0" pn="section-4.6-1">その他のICMPメッセージは、このプロトコル仕様で説明するカプセル化の操作には関係がなく、カプセル化器は<xref target="ref-9" format="default" sectionFormat="of" derivedContent="9"/>で規定されているとおりに対処すべきです。</t>
+      </section>
+    </section>
+    <section anchor="tunnel-management" numbered="true" removeInRFC="false" toc="include" pn="section-5">
+      <name slugifiedName="name-tunnel-management">トンネル管理</name>
+      <t indent="0" pn="section-5-1">残念ながら、ICMPがIPルーターに返すことを要求しているのは、データグラムのIPヘッダーより後ろの8オクテット（64ビット）だけです。これは、カプセル化された（内側の）IPヘッダーのコピーを含めるには十分ではないため、カプセル化器がトンネルの内部からのICMPメッセージを元の送信者に中継することは、常に可能であるとは限りません。しかし、データグラムを送り込むトンネルに関する「ソフトステート」を注意深く維持することによって、カプセル化器は、ほとんどの場合に正確なICMPメッセージを元の送信者に返すことができます。カプセル化器は、各トンネルについて、少なくとも次のソフトステート情報を維持すべきです。</t>
+      <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-5-2">
+        <li pn="section-5-2.1">トンネルのMTU（<xref target="section-5.1" format="default" sectionFormat="of" derivedContent="Section 5.1"/>）</li>
+        <li pn="section-5-2.2">トンネルのTTL（パス長）</li>
+        <li pn="section-5-2.3">トンネルの終端の到達可能性</li>
+      </ul>
+      <t indent="0" pn="section-5-3">カプセル化器は、トンネルの内部から受信したICMPメッセージを使用して、そのトンネルのソフトステート情報を更新します。トンネル内部の経路上にあるルーターの1つから受信する可能性のあるICMPエラーには、次のものがあります。</t>
+      <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-5-4">
+        <li pn="section-5-4.1">Datagram Too Big</li>
+        <li pn="section-5-4.2">Time Exceeded</li>
+        <li pn="section-5-4.3">Destination Unreachable</li>
+        <li pn="section-5-4.4">Source Quench</li>
+      </ul>
+      <t indent="0" pn="section-5-5">その後、トンネルを通過することになるデータグラムが到着すると、カプセル化器はトンネルのソフトステートを確認します。データグラムがトンネルの状態に違反する場合（たとえば、新しいデータグラムのTTLがトンネルの「ソフトステート」のTTLより小さい場合）、カプセル化器はICMPエラーメッセージを元のデータグラムの送信者に送り返しますが、データグラムをカプセル化してトンネルに転送することも行います。</t>
+      <t indent="0" pn="section-5-6">この技術を使用すると、カプセル化器が送信するICMPエラーメッセージは、トンネル内で遭遇したエラーと必ずしも1対1で一致するとは限りませんが、ネットワークの状態を正確に反映します。</t>
+      <t indent="0" pn="section-5-7">トンネルのソフトステートは、もともとIP Address Encapsulation（IPAE）仕様<xref target="ref-4" format="default" sectionFormat="of" derivedContent="4"/>のために開発されました。</t>
+      <section anchor="tunnel-mtu-discovery" numbered="true" removeInRFC="false" toc="include" pn="section-5.1">
+        <name slugifiedName="name-tunnel-mtu-discovery">トンネルMTU探索</name>
+        <t indent="0" pn="section-5.1-1">発信元がDon't Fragmentビットを設定し、それが外側のIPヘッダーにコピーされた場合、トンネルの適切なMTUは、カプセル化器に報告されるICMP Datagram Too Big（Type 3、Code 4）メッセージから学習されます。パスMTU探索を使用する送信ノードをサポートするために、すべてのカプセル化器の実装は、トンネル内でパスMTU探索<xref target="ref-5" format="default" sectionFormat="of" derivedContent="5"/>, <xref target="ref-7" format="default" sectionFormat="of" derivedContent="7"/>のソフトステートをサポートしなければなりません。この特定の用途では、いくつかの利点があります。</t>
+        <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-5.1-2">
+          <li pn="section-5.1-2.1">トンネル内でのパスMTU探索の利点として、カプセル化ヘッダーのサイズが原因で発生する断片化は、カプセル化の後に1回だけ行われます。これにより、単一のデータグラムが複数回断片化されることが防がれ、カプセル化解除器とトンネル内のルーターの処理効率が向上します。</li>
+          <li pn="section-5.1-2.2">カプセル化されていないデータグラムの送信元がパスMTU探索を行っている場合、カプセル化器がトンネルのMTUを知っていることが望ましいです。トンネル内からのICMP Datagram Too Bigメッセージはカプセル化器に返されますが、<xref target="section-5" format="default" sectionFormat="of" derivedContent="Section 5"/>で述べたように、カプセル化器が、カプセル化されていない元のデータグラムの送信元にICMPメッセージを中継することは、常に可能であるとは限りません。トンネルのMTUに関する「ソフトステート」を維持することによって、カプセル化器は、カプセル化されていないデータグラムの元の送信者に正しいICMP Datagram Too Bigメッセージを返し、その送信者自身のパスMTU探索をサポートできます。この場合、カプセル化器が元の送信者に伝えるMTUは、トンネルのMTUからカプセル化するIPヘッダーのサイズを引いた値にすべきです。これにより、カプセル化器による元のIPデータグラムの断片化を避けられます。</li>
+          <li pn="section-5.1-2.3">カプセル化されていない元のデータグラムの送信元がパスMTU探索を行っていない場合でも、カプセル化器がトンネルのMTUを知っていることが望ましいです。特に、カプセル化されたデータグラムが断片化されるのを許すよりも、カプセル化するときに元のデータグラムを断片化するほうが、はるかに優れています。カプセル化器は、特別なバッファーの要件なしに、また、カプセル化解除器で再構築の状態を保持する必要なしに、元のデータグラムを断片化できます。対照的に、カプセル化されたデータグラムが断片化された場合、カプセル化解除器は、カプセル化を解除する前に、断片化された（カプセル化された）データグラムを再構築しなければならず、カプセル化解除器内に再構築の状態とバッファー領域が必要になります。</li>
+        </ul>
+        <t indent="0" pn="section-5.1-3">したがって、カプセル化器は、通常、パスMTU探索を行うべきです。そのためには、すべてのデータグラムを、外側のIPヘッダーの「Don't Fragment」ビットを設定してトンネルに送信する必要があります。しかし、このアプローチには問題があります。元の送信者が「Don't Fragment」ビットを設定した場合、その送信者は、返されたICMP Datagram Too Bigエラーメッセージに対して、元のデータグラムを再送することで迅速に対応できます。一方、カプセル化器が、トンネル内からICMP Datagram Too Bigメッセージを受信したとします。その場合、カプセル化されていないデータグラムの元の送信者が「Don't Fragment」ビットを設定していなかったのであれば、元の送信者にエラーを知らせるためにカプセル化器ができる合理的なことは何もありません。カプセル化器は、Datagram Too Bigの応答を受け取った場合にデータグラムを断片化して再送できるように、トンネルMTUを増やそうとするときは常に、送信したデータグラムのコピーを保持してもかまいません。あるいは、カプセル化されていないデータグラムの元の送信者が「Don't Fragment」ビットを設定していない場合、特定の種類のデータグラムについては「Don't Fragment」ビットを設定しないように、カプセル化器を設定してもかまいません。</t>
+      </section>
+      <section anchor="congestion" numbered="true" removeInRFC="false" toc="include" pn="section-5.2">
+        <name slugifiedName="name-congestion">輻輳</name>
+        <t indent="0" pn="section-5.2-1">カプセル化器は、たとえばトンネル内のノードからICMP Source Quenchメッセージを受信することによって、トンネルから輻輳の兆候を受け取る可能性があります。さらに、特定のリンク層や、インターネットプロトコルスイートに関係のないさまざまなプロトコルが、Congestion Experienced<xref target="ref-6" format="default" sectionFormat="of" derivedContent="6"/>フラグの形でそのような兆候を提供する可能性があります。カプセル化器は、トンネルの「ソフトステート」に輻輳の状況を反映すべきであり、その後データグラムをトンネルに転送するときには、輻輳を制御するための適切な手段<xref target="ref-3" format="default" sectionFormat="of" derivedContent="3"/>を使用すべきです。ただし、カプセル化器は、カプセル化されていないデータグラムの元の送信者にICMP Source Quenchメッセージを送信すべきではありません。</t>
+      </section>
+    </section>
+    <section anchor="security-considerations" numbered="true" removeInRFC="false" toc="include" pn="section-6">
+      <name slugifiedName="name-security-considerations">セキュリティーに関する考慮事項</name>
+      <t indent="0" pn="section-6-1">IPカプセル化は、インターネットのセキュリティーを低下させる可能性があり、IPカプセル化の実装と展開には注意を払う必要があります。たとえば、IPカプセル化によって、境界ルーターがヘッダーフィールドに基づいてデータグラムをフィルタリングすることが難しくなります。特に、IPヘッダーのSource Address、Destination Address、およびProtocolフィールドの元の値と、データグラム内のトランスポートヘッダーで使用されるポート番号は、カプセル化の後には、データグラム内の通常の位置にありません。任意のIPデータグラムをカプセル化してトンネルを通過させることができるため、そのようなフィルタリングを行う境界ルーターは、すべてのデータグラムを注意深く検査する必要があります。</t>
+      <section anchor="router-considerations" numbered="true" removeInRFC="false" toc="include" pn="section-6.1">
+        <name slugifiedName="name-router-considerations">ルーターに関する考慮事項</name>
+        <t indent="0" pn="section-6.1-1">ルーターは、受信データグラムを正しくフィルタリングするために、IPカプセル化プロトコルを認識する必要があります。そのようなフィルタリングは、IP認証<xref target="ref-1" format="default" sectionFormat="of" derivedContent="1"/>と統合されることが望ましいです。IP認証が使用される場合、カプセル化する（外側の）パケットまたはカプセル化された（内側の）パケットが、認証された信頼できる送信元によって送信されたものであれば、カプセル化されたパケットが組織に入ることを許可してもよいかもしれません。そのような認証を含まないカプセル化されたパケットは、潜在的に大きなセキュリティーリスクとなります。</t>
+        <t indent="0" pn="section-6.1-2">カプセル化され、かつ暗号化<xref target="ref-2" format="default" sectionFormat="of" derivedContent="2"/>されたIPデータグラムも、フィルタリングを行うルーターにとって問題となる可能性があります。この場合、ルーターは、暗号化に使用されるセキュリティーアソシエーションを共有している場合に限り、データグラムをフィルタリングできます。すべてのパケットをフィルタリングする（または少なくとも把握する）必要がある環境でこの種の暗号化を許可するには、受信ノードがセキュリティーアソシエーションを境界ルーターに安全に伝えるためのメカニズムが用意されていなければなりません。これは、よりまれではありますが、送信データグラムに使用されるセキュリティーアソシエーションにも当てはまる可能性があります。</t>
+      </section>
+      <section anchor="host-considerations" numbered="true" removeInRFC="false" toc="include" pn="section-6.2">
+        <name slugifiedName="name-host-considerations">ホストに関する考慮事項</name>
+        <t indent="0" pn="section-6.2-1">カプセル化されたIPデータグラムを受信できるホストの実装は、次のカテゴリーの1つ以上に当てはまるデータグラムだけを受け入れるべきです。</t>
+        <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-6.2-2">
+          <li pn="section-6.2-2.1">プロトコルが無害であり、送信元アドレスに基づく認証が必要ありません。</li>
+          <li pn="section-6.2-2.2">カプセル化する（外側の）データグラムが、真正に識別された信頼できる送信元から来ています。送信元の真正性は、境界ルーターの設定に加えて物理的なセキュリティーに依存することで確立することもできますが、IP認証ヘッダー<xref target="ref-1" format="default" sectionFormat="of" derivedContent="1"/>の使用によってもたらされる可能性のほうが高いです。</li>
+          <li pn="section-6.2-2.3">カプセル化された（内側の）データグラムに、IP認証ヘッダーが含まれています。</li>
+          <li pn="section-6.2-2.4">カプセル化された（内側の）データグラムの宛先が、カプセル化解除器に属するネットワークインターフェイス、または、そのようなカプセル化されたデータグラムを配送するためにカプセル化解除器が特別な関係を結んでいるノードになっています。</li>
+        </ul>
+        <t indent="0" pn="section-6.2-3">この検査の一部またはすべてを、受信ノードではなく境界ルーターで行うこともできますが、境界ルーターの検査は、唯一の検査とするよりも、バックアップとして使用するほうが優れています。</t>
+      </section>
+    </section>
+    <section anchor="acknowledgements" numbered="true" removeInRFC="false" toc="include" pn="section-7">
+      <name slugifiedName="name-acknowledgements">謝辞</name>
+      <t indent="0" pn="section-7-1">この文書のセクション3と5の一部は、Mobile IPインターネットドラフト<xref target="ref-8" format="default" sectionFormat="of" derivedContent="8"/>の以前の版の一部（Bill Simpsonが執筆）から採られました。<xref target="section-6" format="default" sectionFormat="of" derivedContent="Section 6"/>（セキュリティーに関する考慮事項）の元のテキストは、Bob Smartが寄稿しました。同じくBill Simpsonが執筆したRFC 1853<xref target="ref-11" format="default" sectionFormat="of" derivedContent="11"/>からも、優れたアイデアが取り入れられています。また、誤りを見つけ、ドラフトの改善を提案してくれたAnders Klemetsに感謝します。最後に、ドラフトを細部まで徹底的に調べ、誤りを見つけ、一貫性を向上させ、その他多くの改善をドラフトに加えてくれたDavid Johnsonに感謝します。</t>
+    </section>
+  </middle>
+  <back>
+    <references anchor="references" pn="section-unnumbered-1">
+      <name slugifiedName="name-references">参考文献</name>
+      <reference anchor="ref-1" quoteTitle="true" derivedAnchor="1">
+        <front>
+          <title>IP Authentication Header</title>
+          <author fullname="R. Atkinson" initials="R." surname="Atkinson"/>
+          <date year="1995" month="August"/>
+        </front>
+        <seriesInfo name="RFC" value="1826"/>
+      </reference>
+      <reference anchor="ref-2" quoteTitle="true" derivedAnchor="2">
+        <front>
+          <title>IP Encapsulating Security Payload</title>
+          <author fullname="R. Atkinson" initials="R." surname="Atkinson"/>
+          <date year="1995" month="August"/>
+        </front>
+        <seriesInfo name="RFC" value="1827"/>
+      </reference>
+      <reference anchor="ref-3" quoteTitle="true" derivedAnchor="3">
+        <front>
+          <title>Requirements for IP Version 4 Routers</title>
+          <author fullname="F. Baker" initials="F." surname="Baker"/>
+          <date year="1995" month="June"/>
+        </front>
+        <seriesInfo name="RFC" value="1812"/>
+      </reference>
+      <reference anchor="ref-4" quoteTitle="true" derivedAnchor="4">
+        <front>
+          <title>IPAE: The SIPP Interoperability and Transition Mechanism</title>
+          <author fullname="R. Gilligan" initials="R." surname="Gilligan"/>
+          <author fullname="E. Nordmark" initials="E." surname="Nordmark"/>
+          <author fullname="B. Hinden" initials="B." surname="Hinden"/>
+        </front>
+        <refcontent>Work in Progress</refcontent>
+      </reference>
+      <reference anchor="ref-5" quoteTitle="true" derivedAnchor="5">
+        <front>
+          <title>IESG Advice from Experience with Path MTU Discovery</title>
+          <author fullname="S. Knowles" initials="S." surname="Knowles"/>
+          <date year="1993" month="March"/>
+        </front>
+        <seriesInfo name="RFC" value="1435"/>
+      </reference>
+      <reference anchor="ref-6" quoteTitle="true" derivedAnchor="6">
+        <front>
+          <title>Gateway Congestion Control Survey</title>
+          <author fullname="A. Mankin" initials="A." surname="Mankin"/>
+          <author fullname="K. Ramakrishnan" initials="K." surname="Ramakrishnan"/>
+          <date year="1991" month="August"/>
+        </front>
+        <seriesInfo name="RFC" value="1254"/>
+      </reference>
+      <reference anchor="ref-7" quoteTitle="true" derivedAnchor="7">
+        <front>
+          <title>Path MTU Discovery</title>
+          <author fullname="J. Mogul" initials="J." surname="Mogul"/>
+          <author fullname="S. Deering" initials="S." surname="Deering"/>
+          <date year="1990" month="November"/>
+        </front>
+        <seriesInfo name="RFC" value="1191"/>
+      </reference>
+      <reference anchor="ref-8" quoteTitle="true" derivedAnchor="8">
+        <front>
+          <title>IP Mobility Support</title>
+          <author fullname="C. Perkins" initials="C." surname="Perkins"/>
+          <date year="1996" month="October"/>
+        </front>
+        <seriesInfo name="RFC" value="2002"/>
+      </reference>
+      <reference anchor="ref-9" quoteTitle="true" derivedAnchor="9">
+        <front>
+          <title>Internet Control Message Protocol</title>
+          <author fullname="J. Postel" initials="J." surname="Postel"/>
+          <date year="1981" month="September"/>
+        </front>
+        <seriesInfo name="RFC" value="792"/>
+        <refcontent>STD 5</refcontent>
+      </reference>
+      <reference anchor="ref-10" quoteTitle="true" derivedAnchor="10">
+        <front>
+          <title>Internet Protocol</title>
+          <author fullname="J. Postel" initials="J." surname="Postel"/>
+          <date year="1981" month="September"/>
+        </front>
+        <seriesInfo name="RFC" value="791"/>
+        <refcontent>STD 5</refcontent>
+      </reference>
+      <reference anchor="ref-11" quoteTitle="true" derivedAnchor="11">
+        <front>
+          <title>IP in IP Tunneling</title>
+          <author fullname="W. Simpson" initials="W." surname="Simpson"/>
+          <date year="1995" month="October"/>
+        </front>
+        <seriesInfo name="RFC" value="1853"/>
+      </reference>
+    </references>
+    <section anchor="authors-address" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-2">
+      <name slugifiedName="name-authors-address">著者の連絡先</name>
+      <t indent="0" pn="section-unnumbered-2-1">このメモに関する質問は次の宛先にお送りください。</t>
+      <author fullname="Charles Perkins" initials="C." surname="Perkins">
+        <organization showOnFrontPage="true">IBM Corporation</organization>
+        <address>
+          <postal>
+            <street>Room H3-D34</street>
+            <street>T. J. Watson Research Center</street>
+            <street>30 Saw Mill River Rd.</street>
+            <city>Hawthorne</city>
+            <region>NY</region>
+            <code>10532</code>
+          </postal>
+          <phone>+1-914-784-7350</phone>
+          <facsimile>+1-914-784-6205</facsimile>
+          <email>perk@watson.ibm.com</email>
+        </address>
+      </author>
+      <t indent="0" pn="section-unnumbered-2-2">ワーキンググループには、現在の議長を介して連絡できます。</t>
+      <author fullname="Jim Solomon" initials="J." surname="Solomon">
+        <organization showOnFrontPage="true">Motorola, Inc.</organization>
+        <address>
+          <postal>
+            <street>1301 E. Algonquin Rd.</street>
+            <city>Schaumburg</city>
+            <region>IL</region>
+            <code>60196</code>
+          </postal>
+          <phone>+1-847-576-2753</phone>
+          <email>solomon@comm.mot.com</email>
+        </address>
+      </author>
+    </section>
+  </back>
+</rfc>

@@ -1,0 +1,265 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" number="2582" symRefs="true" tocDepth="3" tocInclude="false" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc2582" rel="alternate"/>
+  <front>
+    <title>TCPの高速回復アルゴリズムに対するNewReno修正</title>
+    <seriesInfo name="RFC" value="2582" stream="IETF"/>
+    <author fullname="S. Floyd" initials="S." surname="Floyd">
+      <organization showOnFrontPage="true">ACIRI</organization>
+      <address/>
+    </author>
+    <author fullname="T. Henderson" initials="T." surname="Henderson">
+      <organization showOnFrontPage="true">U.C. Berkeley</organization>
+      <address/>
+    </author>
+    <date year="1999" month="April"/>
+    <abstract pn="section-abstract">
+      <t indent="0" pn="section-abstract-1">RFC 2001 <xref target="ref-rfc2001" format="default" sectionFormat="of" derivedContent="RFC2001"/>は、相互に絡み合ったTCPの次の4つの輻輳制御アルゴリズムを文書化しています。スロースタート、輻輳回避、高速再送、および高速回復です。RFC 2581 <xref target="ref-rfc2581" format="default" sectionFormat="of" derivedContent="RFC2581"/>は、これらのアルゴリズムに対する特定の修正を明示的に許可しています。これには、TCP選択的確認応答（SACK）オプション<xref target="ref-mmfr96" format="default" sectionFormat="of" derivedContent="MMFR96"/>を使用する修正や、SACKがない場合に「部分確認応答（partial acknowledgment）」（新しいデータをカバーするものの、損失が検出されたときに未確認であったデータのすべてはカバーしないACK）に応答する修正が含まれます。この文書は、部分確認応答に応答するための、NewRenoと呼ばれる特定のアルゴリズムを説明します。部分確認応答に対するこの応答は、Janey Hoeによって<xref target="ref-hoe95" format="default" sectionFormat="of" derivedContent="Hoe95"/>で最初に提案されました。</t>
+    </abstract>
+    <boilerplate>
+      <section anchor="status-of-memo" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.1">
+        <name slugifiedName="name-status-of-this-memo">このメモのステータス</name>
+        <t indent="0" pn="section-boilerplate.1-1">このメモは、インターネットコミュニティーのための実験的なプロトコルを定義します。いかなる種類のインターネット標準も規定するものではありません。改善のための議論と提案を求めます。このメモの配布は無制限です。</t>
+      </section>
+      <section anchor="copyright-notice-bp" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.2">
+        <name slugifiedName="name-copyright-notice-bp">著作権表示</name>
+        <t indent="0" pn="section-boilerplate.2-1">Copyright (C) The Internet Society (1999).  All Rights Reserved.</t>
+      </section>
+    </boilerplate>
+  </front>
+  <middle>
+    <section anchor="introduction" numbered="true" removeInRFC="false" toc="include" pn="section-1">
+      <name slugifiedName="name-introduction">はじめに</name>
+      <t indent="0" pn="section-1-1"><xref target="ref-rfc2581" format="default" sectionFormat="of" derivedContent="RFC2581"/>で説明されているTCPの高速回復アルゴリズムの典型的な実装（1990年のBSD Renoリリースで最初に実装され、<xref target="ref-ff96" format="default" sectionFormat="of" derivedContent="FF96"/>ではRenoアルゴリズムと呼ばれているもの）では、TCPデータ送信者がパケットを再送するのは、再送タイムアウトが発生した後か、3つの重複確認応答が到着して高速再送アルゴリズムが起動された後だけです。1回の再送タイムアウトによって複数のデータパケットが再送されることがありますが、Renoの高速再送アルゴリズムの各起動では、単一のデータパケットだけが再送されます。</t>
+      <t indent="0" pn="section-1-2">したがって、単一のデータウィンドウから複数のパケットが廃棄され、高速再送アルゴリズムと高速回復アルゴリズムが起動された場合に、問題が生じる可能性があります。この場合、SACKオプションが利用可能であれば、TCP送信者は、高速回復中にどのパケットを再送し、どのパケットを再送しないかについて賢明な決定を下すための情報を持っています。この文書は、TCP選択的確認応答（SACK）オプションを使用できないTCPコネクションにのみ適用されます。</t>
+      <t indent="0" pn="section-1-3">SACKがない場合、高速回復中に再送の決定を下す際にTCP送信者が利用できる情報はほとんどありません。3つの重複確認応答から、送信者はパケット損失を推測し、示されたパケットを再送します。この後、データ送信者は追加の重複確認応答を受信することがあります。送信者が高速再送に入ったときにすでに転送中だった追加のデータパケットに対して、データ受信者が確認応答するためです。</t>
+      <t indent="0" pn="section-1-4">単一のデータウィンドウから複数のパケットが廃棄された場合、送信者が利用できる最初の新しい情報は、再送されたパケット（つまり、最初に高速再送に入ったときに再送されたパケット）に対する確認応答を送信者が受信したときに得られます。廃棄されたパケットが1つだけであったなら、（順序の入れ替わりがなければ）このパケットに対する確認応答は、高速再送に入る前に送信されたすべてのパケットに確認応答します。しかし、複数のパケットが廃棄された場合、再送されたパケットに対する確認応答は、高速再送の前に送信されたパケットの一部に確認応答しますが、すべてには確認応答しません。このパケットを部分確認応答と呼びます。</t>
+      <t indent="0" pn="section-1-5"><xref target="ref-hoe95" format="default" sectionFormat="of" derivedContent="Hoe95"/>は、他のいくつかの提案とともに、高速回復中にTCPデータ送信者が、部分確認応答に対して、示されたパケットが失われたと推測し、そのパケットを再送することで応答することを提案しました。この文書は、高速回復中に受信した部分確認応答に対する応答を組み込んだ、Reno TCPの高速回復アルゴリズムに対する修正を説明します。この修正された高速回復アルゴリズムをNewRenoと呼びます。これは、基本的なRenoアルゴリズムの、わずかながら重要な変形であるためです。この文書では、スロースタート中のssthreshパラメーターの変更や、高速回復中に2つの重複確認応答ごとに1つの新しいパケットを送信するという提案など、<xref target="ref-hoe95" format="default" sectionFormat="of" derivedContent="Hoe95"/>および<xref target="ref-hoe96" format="default" sectionFormat="of" derivedContent="Hoe96"/>の他の提案については論じません。この文書のNewRenoのバージョンは、文献におけるNewRenoの他の議論<xref target="ref-lm97" format="default" sectionFormat="of" derivedContent="LM97"/>も参考にしています。</t>
+      <t indent="0" pn="section-1-6">ここで説明する高速回復のNewRenoバージョンが、SACKを使用できないTCPにとって、部分確認応答に応答するための高速回復の最適な修正であるとは主張しません。NSシミュレーター<xref target="ref-ns" format="default" sectionFormat="of" derivedContent="NS"/>でのNewReno修正に関する経験に基づき、この修正は、さまざまなシナリオで高速再送アルゴリズムと高速回復アルゴリズムの性能を向上させると考えており、IETFコミュニティーのためにこれを文書化しているにすぎません。高速回復に対するこの修正の使用を奨励し、さらに、この修正または関連する修正の運用経験についてのフィードバックを奨励します。</t>
+    </section>
+    <section anchor="definitions" numbered="true" removeInRFC="false" toc="include" pn="section-2">
+      <name slugifiedName="name-definitions">定義</name>
+      <t indent="0" pn="section-2-1">この文書は、<xref target="ref-rfc2581" format="default" sectionFormat="of" derivedContent="RFC2581"/>で定義されている、MAXIMUM SEGMENT SIZE（MSS）、CONGESTION WINDOW（cwnd）、およびFLIGHT SIZE（FlightSize）という用語に読者が精通していることを前提としています。FLIGHT SIZEは、<xref target="ref-rfc2581" format="default" sectionFormat="of" derivedContent="RFC2581"/>と同様に、次のように定義されます。</t>
+      <dl newline="false" spacing="normal" indent="3" pn="section-2-2">
+        <dt pn="section-2-2.1">フライトサイズ（FLIGHT SIZE）：</dt>
+        <dd pn="section-2-2.2">送信済みで、まだ確認応答されていないデータの量です。</dd>
+      </dl>
+    </section>
+    <section anchor="the-fast-retransmit-and-fast-recovery-algorithms-in-newreno" numbered="true" removeInRFC="false" toc="include" pn="section-3">
+      <name slugifiedName="name-the-fast-retransmit-and-fast-recovery-algorithms-in-newreno">NewRenoにおける高速再送アルゴリズムと高速回復アルゴリズム</name>
+      <t indent="0" pn="section-3-1">高速再送アルゴリズムと高速回復アルゴリズムの標準的な実装は、<xref target="ref-rfc2581" format="default" sectionFormat="of" derivedContent="RFC2581"/>に示されています。これらのアルゴリズムのNewReno修正を以下に示します。このNewReno修正が<xref target="ref-rfc2581" format="default" sectionFormat="of" derivedContent="RFC2581"/>の実装と異なるのは、ステップ1での変数「recover」の導入と、ステップ5での部分確認応答または新しい確認応答に対する応答だけです。この修正は、「高速回復手順（Fast Recovery procedure）」を定義します。この手順は、3つの重複ACKを受信したときに始まり、再送タイムアウトが発生したとき、または、高速回復手順の開始時に未確認だったデータまでの（そのデータを含む）すべてのデータに確認応答するACKが到着したときに終わります。</t>
+      <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-3-2">
+        <li pn="section-3-2.1" derivedCounter="1.">
+          <t indent="0" pn="section-3-2.1.1">3番目の重複ACKを受信し、送信者がまだ高速回復手順に入っていない場合、ssthreshを、以下の式1に示す値以下に設定します。（これは、<xref target="ref-rfc2581" format="default" sectionFormat="of" derivedContent="RFC2581"/>の式3です。）</t>
+          <artwork name="" type="" align="left" alt="" pn="section-3-2.1.2"><![CDATA[
+         ssthresh = max (FlightSize / 2, 2*MSS)           (1)
+]]></artwork>
+          <t indent="0" pn="section-3-2.1.3">送信済みの最大のシーケンス番号を、変数「recover」に記録します。</t>
+        </li>
+        <li pn="section-3-2.2" derivedCounter="2.">失われたセグメントを再送し、cwndをssthresh + 3*MSSに設定します。これにより、ネットワークを離れ、受信者がバッファーに格納したセグメントの数（3つ）だけ、輻輳ウィンドウが人為的に「膨張（inflate）」します。</li>
+        <li pn="section-3-2.3" derivedCounter="3.">さらに重複ACKを受信するたびに、cwndをMSSだけ増やします。これにより、ネットワークを離れた追加のセグメントを反映するために、輻輳ウィンドウが人為的に膨張します。</li>
+        <li pn="section-3-2.4" derivedCounter="4.">cwndの新しい値と受信者の広告ウィンドウが許す場合は、セグメントを送信します。</li>
+        <li pn="section-3-2.5" derivedCounter="5.">
+          <t indent="0" pn="section-3-2.5.1">新しいデータを確認応答するACKが到着した場合、このACKは、ステップ2での再送によって引き出された確認応答であることも、その後の再送によって引き出された確認応答であることもあります。</t>
+          <t indent="0" pn="section-3-2.5.2">このACKが「recover」までの（「recover」を含む）すべてのデータに確認応答する場合、このACKは、失われたセグメントの最初の送信と3番目の重複ACKの受信との間に送信された、中間のセグメントをすべて確認応答します。cwndを、(1) min (ssthresh, FlightSize + MSS)、または(2) ssthreshのいずれかに設定します。ここで、ssthreshはステップ1で設定した値です。これを、ウィンドウの「収縮（deflating）」と呼びます。（ステップ1の「FlightSize」は、高速回復に入ったときの、ステップ1における未確認のデータの量を指していたのに対し、ステップ5の「FlightSize」は、高速回復を終了するときの、ステップ5における未確認のデータの量を指すことを述べておきます。）2番目の選択肢を選んだ場合、ネットワーク内の未確認のデータの量が、新しい輻輳ウィンドウが許す量よりはるかに少なかったときのために、実装は、起こりうるデータのバーストを避けるための措置を講じるべきです<xref target="ref-hth98" format="default" sectionFormat="of" derivedContent="HTH98"/>。高速回復手順を終了します。</t>
+          <t indent="0" pn="section-3-2.5.3">このACKが「recover」までの（「recover」を含む）すべてのデータには確認応答し*ない*場合、これは部分ACKです。この場合、最初の未確認のセグメントを再送します。確認応答された新しいデータの量だけ輻輳ウィンドウを収縮させた後、1 MSSを加え戻し、cwndの新しい値が許す場合は新しいセグメントを送信します。この「部分的なウィンドウの収縮（partial window deflation）」は、高速回復が最終的に終了するときに、ネットワーク内の未確認のデータの量がおよそssthreshになるようにすることを試みるものです。高速回復手順を終了しません（すなわち、その後に重複ACKが到着した場合は、上記のステップ3と4を実行します）。</t>
+          <t indent="0" pn="section-3-2.5.4">高速回復中に到着する最初の部分ACKについては、再送タイマーのリセットも行います。</t>
+        </li>
+      </ol>
+      <t indent="0" pn="section-3-3">ステップ5では、部分確認応答を受信したときに輻輳ウィンドウを収縮させることに注意してください。部分確認応答を受信した時点では、輻輳ウィンドウは相当に膨張していた可能性が高いです。さらに、元のパケット損失のパターンによっては、部分確認応答が、ほぼ1ウィンドウ分のデータに確認応答することがあります。この場合、輻輳ウィンドウを収縮させなければ、データ送信者は、ほぼ1ウィンドウ分のデータを立て続けに送信できてしまう可能性があります。</t>
+      <t indent="0" pn="section-3-4">上記で説明した、部分確認応答に対する単純な応答には、いくつかの変形が考えられます。第一に、部分確認応答の後、いつ再送タイマーをリセットするかという問題があります。これについては、以下の<xref target="section-4" format="default" sectionFormat="of" derivedContent="Section 4"/>でさらに論じます。</t>
+      <t indent="0" pn="section-3-5">これに関連して、各部分確認応答の後にいくつのパケットを再送するかという問題があります。上記で説明したアルゴリズムは、各部分確認応答の後に単一のパケットを再送します。これは、不要に再送されるパケットが生じる可能性が最も低いという点で、最も保守的な選択肢です。多くのパケットが廃棄されたウィンドウからより速く回復する変形は、実質的にスロースタートを行い、N個の損失からの回復に必要な往復時間をN回未満にするものです<xref target="ref-hoe96" format="default" sectionFormat="of" derivedContent="Hoe96"/>。部分確認応答に対するこのわずかにより積極的な応答では、各再送の後に再送タイマーをリセットすることが有利です。私たちのシミュレーターではこの変形を実験していないため、この文書ではこの変形についてこれ以上論じません。</t>
+      <t indent="0" pn="section-3-6">第三の問題は、受信者がすでに受信したパケットの再送によって引き起こされる、複数回の高速再送を回避することに関するものです。これについては、以下の<xref target="section-5" format="default" sectionFormat="of" derivedContent="Section 5"/>で論じます。部分確認応答に対するより積極的な応答を実装する場合、複数回の高速再送を回避することは特に重要です。この場合、受信者がすでに受信したパケットを送信者が再送する可能性がより高いためです。</t>
+      <t indent="0" pn="section-3-7">最後に、SACKオプションがない場合、データ送信者は限られた情報をもとに動作していることを述べておきます。この場合に、どのシナリオに対して高速回復のどの変形が最適であるかを正確に検討することには、非常に多くの時間を費やすことができるでしょう。単一のデータウィンドウから複数のパケットが廃棄された場合の回復の問題が特に重要なときは、SACKオプションを使用することが最善の選択肢でしょう。</t>
+    </section>
+    <section anchor="resetting-the-retransmit-timer" numbered="true" removeInRFC="false" toc="include" pn="section-4">
+      <name slugifiedName="name-resetting-the-retransmit-timer">再送タイマーのリセット</name>
+      <t indent="0" pn="section-4-1"><xref target="section-3" format="default" sectionFormat="of" derivedContent="Section 3"/>のアルゴリズムは、最初の部分ACKの後にのみ再送タイマーをリセットします。この場合、データのウィンドウから大量のパケットが廃棄されると、TCPデータ送信者の再送タイマーは最終的に期限切れになり、TCPデータ送信者はスロースタートを起動します。（これは<xref target="ref-f98" format="default" sectionFormat="of" derivedContent="F98"/>の12ページに図示されています。）これを、NewRenoのせっかちな（Impatient）変形と呼びます。</t>
+      <t indent="0" pn="section-4-2">対照的に、<xref target="ref-ff96" format="default" sectionFormat="of" derivedContent="FF96"/>のNewRenoシミュレーションは、上記で説明したアルゴリズムに、各部分確認応答の後に再送タイマーをリセットするという修正を加えたものを図示しています。これを、NewRenoの遅いが着実な（Slow-but-Steady）変形と呼びます。この場合、大量のパケットが廃棄されたウィンドウについて、TCPデータ送信者は、往復時間ごとに最大で1つのパケットを再送します。（この振る舞いは、<xref target="ref-ff96" format="default" sectionFormat="of" derivedContent="FF96"/>の図5のNew-Reno TCPのシミュレーション、および<xref target="ref-f98" format="default" sectionFormat="of" derivedContent="F98"/>の11ページに図示されています。）</t>
+      <t indent="0" pn="section-4-3">再送タイムアウト値（RTO）が一般に往復時間（RTT）よりそれほど大きくないTCP実装では、Impatient変形は、廃棄されたパケットが少数であるシナリオでも、再送タイムアウトを引き起こすことがあります。再送タイムアウト値（RTO）が通常、往復時間（RTT）よりかなり大きいTCP実装では、データのウィンドウから複数のパケットが廃棄されたとき、Slow-but-Steady変形は、長い間高速回復にとどまることがあります。これらの変形はどちらも最適ではありません。より最適なアルゴリズムの可能性の1つは、複数のパケットの廃棄からより迅速に回復し、これを、再送タイマーのリセットに関してはSlow-but-Steady変形と組み合わせるものでしょう。ただし、SACKオプションがない場合、このケースで可能な性能には限界があることを述べておきます。</t>
+    </section>
+    <section anchor="avoiding-multiple-fast-retransmits" numbered="true" removeInRFC="false" toc="include" pn="section-5">
+      <name slugifiedName="name-avoiding-multiple-fast-retransmits">複数回の高速再送の回避</name>
+      <t indent="0" pn="section-5-1">SACKオプションがない場合、重複確認応答は、その重複確認応答を引き起こした、TCPデータ受信者における1つまたは複数のデータパケットを識別する情報を運びません。TCPデータ送信者は、失われたか遅延したデータパケットに起因する重複確認応答と、TCPデータ受信者がすでに受信していたデータパケットを送信者が再送したことに起因する重複確認応答とを区別できません。このため、単一のデータウィンドウでの複数のセグメントの損失が、不要な複数回の高速再送（および輻輳ウィンドウの複数回の縮小）を引き起こすことがあります<xref target="ref-flo94" format="default" sectionFormat="of" derivedContent="Flo94"/>。</t>
+      <t indent="0" pn="section-5-2">RenoまたはNewReno TCPの高速再送アルゴリズムと高速回復アルゴリズムでは、複数回の高速再送によって引き起こされる性能上の問題は、（高速回復を実装しないTahoe TCPで起こりうる問題と比べて）比較的軽微です。それでも、特に高速回復中に再送タイムアウトが発生した場合、RenoまたはNewReno TCPでは不要な高速再送が起こることがあります。（これは、Renoについては<xref target="ref-f98" format="default" sectionFormat="of" derivedContent="F98"/>の6ページに、NewRenoについては<xref target="ref-f98" format="default" sectionFormat="of" derivedContent="F98"/>の8ページに図示されています。）NewRenoでは、データ送信者は、再送タイムアウトが発生するか、または高速再送に入ったときに未確認であったデータがすべて確認応答されるまで、高速回復にとどまります。したがって、NewRenoでは、単一のデータウィンドウからの複数回の高速再送の問題は、再送タイムアウトの後にのみ発生する可能性があります。</t>
+      <t indent="0" pn="section-5-3"><xref target="section-3" format="default" sectionFormat="of" derivedContent="Section 3"/>のアルゴリズムに対する次の修正は、複数回の高速再送の問題を取り除きます。（この修正は、<xref target="ref-f98" format="default" sectionFormat="of" derivedContent="F98"/>では「bugfix」と呼ばれており、7ページと9ページに図示されています。）この修正では、新しい変数「send_high」を使用します。その初期値は、初期送信シーケンス番号です。各再送タイムアウトの後、それまでに送信された最大のシーケンス番号を、変数「send_high」に記録します。</t>
+      <t indent="0" pn="section-5-4">再送タイムアウトの後、データ受信者がすでに受信していた3つの連続するパケットをTCPデータ送信者が再送した場合、TCPデータ送信者は、「send_high」に確認応答しない3つの重複確認応答を受信します。この場合、重複確認応答は、新たな輻輳の発生を示すものではありません。これらは単に、送信者が少なくとも3つのパケットを不要に再送したことを示すものです。</t>
+      <t indent="0" pn="section-5-5">TCPデータ送信者が、「send_high」に確認応答しない3つの重複確認応答を受信した場合、送信者には、これらの重複確認応答が新たなパケットの廃棄に起因するものかどうかがわからないことを述べておきます。複数回の高速再送を回避するために、このセクションで説明するbugfixを実装するTCPでは、送信者は、このような状況の重複確認応答からはパケットの廃棄を推測しません。いつものように、この場合にパケット損失を推測するための予備のメカニズムは、再送タイマーです。</t>
+      <t indent="0" pn="section-5-6">複数回の高速再送を回避するための高速再送に対する修正は、<xref target="section-3" format="default" sectionFormat="of" derivedContent="Section 3"/>のステップ1を、以下のステップ1Aに置き換えます。さらに、この修正は、以下のステップ6を追加します。</t>
+      <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-5-7">
+        <li pn="section-5-7.1" derivedCounter="1A.">3番目の重複ACKを受信し、送信者がまだ高速回復手順に入っていない場合、それらの重複ACKが「send_high」を超える範囲をカバーしているかどうかを確認します。カバーしている場合、ssthreshを、式1に示す値以下に設定し、送信済みの最大のシーケンス番号を変数「recover」に記録し、ステップ2に進みます。重複ACKが「send_high」をカバーしていない場合、何もしません。つまり、高速再送および高速回復の手順に入らず、ssthreshを変更せず、「失われた」セグメントを再送するためにステップ2に進むこともせず、その後の重複ACKに対してステップ3を実行することもしません。</li>
+      </ol>
+      <t indent="0" pn="section-5-8">ステップ2～5は、上記の<xref target="section-3" format="default" sectionFormat="of" derivedContent="Section 3"/>のステップと同じです。</t>
+      <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-5-9">
+        <li pn="section-5-9.1" derivedCounter="6.">再送タイムアウトの後、送信済みの最大のシーケンス番号を変数「send_high」に記録し、該当する場合は高速回復手順を終了します。</li>
+      </ol>
+      <t indent="0" pn="section-5-10">重複ACKが「send_high」を*超える*範囲をカバーしているかどうかを確認する上記のステップ1Aは、このアルゴリズムの慎重な（Careful）変形です。考えられるもう1つの変形は、次の高速再送を開始する前に、3つの重複確認応答が「send_high」を*カバーする*ことだけを要求するものです。これを、高速再送のそれほど慎重でない（Less Careful）変形と呼びます。</t>
+      <t indent="0" pn="section-5-11">TCP送信者が、「send_high」に確認応答するものの、「send_high」を超えては確認応答しない3つの重複確認応答を受信しうる、2つの別個のシナリオがあります。1つのシナリオは、データ送信者が「send_high」より大きいシーケンス番号を持つ4つのパケットを送信し、最初のパケットがネットワーク内で廃棄され、それに続く3つのパケットが、「send_high」に確認応答する3つの重複確認応答を引き起こした、というものです。2番目のシナリオは、送信者が「send_high」より下の3つのパケットを不要に再送し、これら3つのパケットが、「send_high」に確認応答する3つの重複確認応答を引き起こした、というものです。SACKがない場合、TCP送信者は、これら2つのシナリオを区別できません。</t>
+      <t indent="0" pn="section-5-12">高速再送のCareful変形では、データ送信者は、最初のシナリオでは再送タイムアウトを待たなければなりませんが、2番目のシナリオでは不要な高速再送を行いません。高速再送のLess Careful変形では、データ送信者は、最初のシナリオでは望ましい形で高速再送を行い、2番目のシナリオでは不要に高速再送を行います。NSシミュレーターはNewRenoのLess Careful変形を実装しており、SunのSolaris 7のTCP実装はCareful変形を実装しています。この文書は、上記のステップ1Aに示したCareful変形を推奨します。</t>
+    </section>
+    <section anchor="implementation-issues-for-the-data-receiver" numbered="true" removeInRFC="false" toc="include" pn="section-6">
+      <name slugifiedName="name-implementation-issues-for-the-data-receiver">データ受信者の実装上の問題</name>
+      <t indent="0" pn="section-6-1"><xref target="ref-rfc2001" format="default" sectionFormat="of" derivedContent="RFC2001"/>は、「高速再送アルゴリズムを起動するために、順序外のデータセグメントには直ちに確認応答すべきです」と規定しています。Neal Cardwellは、一部のデータ受信者が、部分確認応答を送信するときに即時の確認応答を送信せず、代わりに、まず自身の遅延確認応答タイマーが期限切れになるのを待つことを指摘しています<xref target="ref-c98" format="default" sectionFormat="of" derivedContent="C98"/>。<xref target="ref-c98" format="default" sectionFormat="of" derivedContent="C98"/>が指摘するように、これは、データ送信者での部分確認応答の受信を遅らせることで、NewRenoから得られる可能性のある利益を大きく制限します。私たちの推奨事項は、順序外のセグメントがバッファー内の穴を埋める場合であっても、データ受信者がその順序外のセグメントに対して即時の確認応答を送信することです。</t>
+    </section>
+    <section anchor="simulations" numbered="true" removeInRFC="false" toc="include" pn="section-7">
+      <name slugifiedName="name-simulations">シミュレーション</name>
+      <t indent="0" pn="section-7-1">NewRenoのシミュレーションは、NSシミュレーターの検証テスト「tcl/test/test-all-newreno」で図示されます。コマンド「../../ns test-suite-newreno.tcl reno」は、Reno TCPのシミュレーションを表示し、部分確認応答に対するデータ送信者の応答の欠如を図示します。対照的に、コマンド「../../ns test-suite-newreno.tcl newreno_B」は、この文書で説明するNewRenoアルゴリズムを使用した、同じシナリオのシミュレーションを表示します。</t>
+      <t indent="0" pn="section-7-2">テスト「../../ns test-suite-newreno.tcl newreno1_B0」と「../../ns test-suite-newreno.tcl newreno1_B」は、それぞれNewRenoのSlow-but-Steady変形とImpatient変形を示します。</t>
+    </section>
+    <section anchor="conclusions" numbered="true" removeInRFC="false" toc="include" pn="section-8">
+      <name slugifiedName="name-conclusions">結論</name>
+      <t indent="0" pn="section-8-1">私たちの推奨事項は、TCP実装が、<xref target="section-3" format="default" sectionFormat="of" derivedContent="Section 3"/>に示した高速回復アルゴリズムに対するNewReno修正を、<xref target="section-5" format="default" sectionFormat="of" derivedContent="Section 5"/>に示した複数回の高速再送を回避するための修正とともに含めることです。<xref target="section-3" format="default" sectionFormat="of" derivedContent="Section 3"/>に示したNewReno修正は、SACKオプションをサポートするTCP実装にとっても重要になることがあります。SACKオプションは、TCPの両方のエンドノードがSACKオプションをサポートしている場合にのみ、TCPコネクションで使用できるためです。<xref target="section-3" format="default" sectionFormat="of" derivedContent="Section 3"/>に示したNewReno修正は、NewRenoのSlow-but-Steady変形ではなく、Impatient変形を実装するものです。</t>
+      <t indent="0" pn="section-8-2">この文書は、NewRenoアルゴリズムに対して考えられるいくつかの変形に言及していますが、私たちは、考えられるこれらの変形のすべてを調査したわけではないため、その一部については推奨を行うことができません。私たちの考えでは、NewRenoの任意の2つの変形の間の違いは、RenoとNewRenoの間の違いに比べれば小さいものです。つまり、重要なのは、SACKを使用しないTCPの起動において、Renoの代わりにNewRenoを実装することです。NewRenoのどの変形を実装するかは、それほど重要ではありません。</t>
+    </section>
+    <section anchor="acknowledgements" numbered="true" removeInRFC="false" toc="include" pn="section-9">
+      <name slugifiedName="name-acknowledgements">謝辞</name>
+      <t indent="0" pn="section-9-1">この文書に対する詳細なフィードバックをくださった、Anil Agarwal、Mark Allman、Vern Paxson、Kacheong Poon、およびBernie Volzに深く感謝します。</t>
+    </section>
+  </middle>
+  <back>
+    <references anchor="references" pn="section-10">
+      <name slugifiedName="name-references">参考文献</name>
+      <reference anchor="ref-c98" quoteTitle="true" derivedAnchor="C98">
+        <front>
+          <title>delayed ACKs for retransmitted packets: ouch!</title>
+          <author fullname="N. Cardwell" initials="N." surname="Cardwell"/>
+          <date year="1998" month="November"/>
+        </front>
+        <refcontent>Email to the tcpimpl mailing list, Message-ID "Pine.LNX.4.02A.9811021421340.26785-100000@sake.cs.washington.edu", archived at "http://tcp-impl.lerc.nasa.gov/tcp-impl"</refcontent>
+      </reference>
+      <reference anchor="ref-f98" quoteTitle="true" derivedAnchor="F98">
+        <front>
+          <title>Revisions to RFC 2001</title>
+          <author fullname="S. Floyd" initials="S." surname="Floyd"/>
+          <date year="1998" month="August"/>
+        </front>
+        <refcontent>Presentation to the TCPIMPL Working Group. URLs "ftp://ftp.ee.lbl.gov/talks/sf-tcpimpl-aug98.ps" and "ftp://ftp.ee.lbl.gov/talks/sf-tcpimpl-aug98.pdf"</refcontent>
+      </reference>
+      <reference anchor="ref-ff96" target="ftp://ftp.ee.lbl.gov/papers/sacks.ps.Z" quoteTitle="true" derivedAnchor="FF96">
+        <front>
+          <title>Simulation-based Comparisons of Tahoe, Reno and SACK TCP</title>
+          <author fullname="K. Fall" initials="K." surname="Fall"/>
+          <author fullname="S. Floyd" initials="S." surname="Floyd"/>
+          <date year="1996" month="July"/>
+        </front>
+        <refcontent>Computer Communication Review</refcontent>
+      </reference>
+      <reference anchor="ref-flo94" target="ftp://ftp.ee.lbl.gov/papers/fastretrans.ps" quoteTitle="true" derivedAnchor="Flo94">
+        <front>
+          <title>TCP and Successive Fast Retransmits</title>
+          <author fullname="S. Floyd" initials="S." surname="Floyd"/>
+          <date year="1994" month="October"/>
+        </front>
+        <refcontent>Technical report</refcontent>
+      </reference>
+      <reference anchor="ref-hen98" quoteTitle="true" derivedAnchor="Hen98">
+        <front>
+          <title>Re: NewReno and the 2001 Revision</title>
+          <author fullname="T. Henderson" initials="T." surname="Henderson"/>
+          <date year="1998" month="September"/>
+        </front>
+        <refcontent>Email to the tcpimpl mailing list, Message ID "Pine.BSI.3.95.980923224136.26134A-100000@raptor.CS.Berkeley.EDU", archived at "http://tcp-impl.lerc.nasa.gov/tcp-impl"</refcontent>
+      </reference>
+      <reference anchor="ref-hoe95" target="http://ana-www.lcs.mit.edu/anaweb/ps-papers/hoe-thesis.ps" quoteTitle="true" derivedAnchor="Hoe95">
+        <front>
+          <title>Startup Dynamics of TCP's Congestion Control and Avoidance Schemes</title>
+          <author fullname="J. Hoe" initials="J." surname="Hoe"/>
+          <date year="1995"/>
+        </front>
+        <refcontent>Master's Thesis, MIT</refcontent>
+      </reference>
+      <reference anchor="ref-hoe96" target="http://www.acm.org/sigcomm/sigcomm96/program.html" quoteTitle="true" derivedAnchor="Hoe96">
+        <front>
+          <title>Improving the Start-up Behavior of a Congestion Control Scheme for TCP</title>
+          <author fullname="J. Hoe" initials="J." surname="Hoe"/>
+          <date year="1996" month="August"/>
+        </front>
+        <refcontent>In ACM SIGCOMM</refcontent>
+      </reference>
+      <reference anchor="ref-hth98" quoteTitle="true" derivedAnchor="HTH98">
+        <front>
+          <title>Issues in TCP Slow-Start Restart After Idle</title>
+          <author fullname="A. Hughes" initials="A." surname="Hughes"/>
+          <author fullname="J. Touch" initials="J." surname="Touch"/>
+          <author fullname="J. Heidemann" initials="J." surname="Heidemann"/>
+          <date year="1998" month="March"/>
+        </front>
+        <refcontent>Work in Progress</refcontent>
+      </reference>
+      <reference anchor="ref-lm97" target="http://www.acm.org/sigcomm/sigcomm97/program.html" quoteTitle="true" derivedAnchor="LM97">
+        <front>
+          <title>Dynamics of Random Early Detection</title>
+          <author fullname="D. Lin" initials="D." surname="Lin"/>
+          <author fullname="R. Morris" initials="R." surname="Morris"/>
+          <date year="1997" month="September"/>
+        </front>
+        <refcontent>SIGCOMM 97</refcontent>
+      </reference>
+      <reference anchor="ref-mmfr96" quoteTitle="true" derivedAnchor="MMFR96">
+        <front>
+          <title>TCP Selective Acknowledgement Options</title>
+          <author fullname="M. Mathis" initials="M." surname="Mathis"/>
+          <author fullname="J. Mahdavi" initials="J." surname="Mahdavi"/>
+          <author fullname="S. Floyd" initials="S." surname="Floyd"/>
+          <author fullname="A. Romanow" initials="A." surname="Romanow"/>
+          <date year="1996" month="October"/>
+        </front>
+        <seriesInfo name="RFC" value="2018"/>
+      </reference>
+      <reference anchor="ref-ns" target="http://www-mash.cs.berkeley.edu/ns/" quoteTitle="true" derivedAnchor="NS">
+        <front>
+          <title>The UCB/LBNL/VINT Network Simulator (NS)</title>
+          <author/>
+        </front>
+      </reference>
+      <reference anchor="ref-rfc2001" quoteTitle="true" derivedAnchor="RFC2001">
+        <front>
+          <title>TCP Slow Start, Congestion Avoidance, Fast Retransmit, and Fast Recovery Algorithms</title>
+          <author fullname="W. Stevens" initials="W." surname="Stevens"/>
+          <date year="1997" month="January"/>
+        </front>
+        <seriesInfo name="RFC" value="2001"/>
+      </reference>
+      <reference anchor="ref-rfc2581" quoteTitle="true" derivedAnchor="RFC2581">
+        <front>
+          <title>TCP Congestion Control</title>
+          <author fullname="W. Stevens" initials="W." surname="Stevens"/>
+          <author fullname="M. Allman" initials="M." surname="Allman"/>
+          <author fullname="V. Paxson" initials="V." surname="Paxson"/>
+          <date year="1999" month="April"/>
+        </front>
+        <seriesInfo name="RFC" value="2581"/>
+      </reference>
+    </references>
+    <section anchor="security-considerations" numbered="true" removeInRFC="false" toc="include" pn="section-11">
+      <name slugifiedName="name-security-considerations">セキュリティーに関する考慮事項</name>
+      <t indent="0" pn="section-11-1">RFC 2581は、TCP輻輳制御についての一般的なセキュリティーに関する考慮事項を論じています。この文書は、RFC 2581の輻輳制御の要件に準拠する特定のアルゴリズムを説明しているため、それらの考慮事項はこのアルゴリズムにも適用されます。この特定のアルゴリズムについて、既知の追加のセキュリティー上の懸念はありません。</t>
+    </section>
+    <section anchor="authors-addresses" numbered="true" removeInRFC="false" toc="include" pn="section-12">
+      <name slugifiedName="name-authors-addresses">著者の連絡先</name>
+      <author fullname="Sally Floyd" initials="S." surname="Floyd">
+        <organization showOnFrontPage="true">AT&amp;T Center for Internet Research at ICSI (ACIRI)</organization>
+        <address>
+          <phone>+1 (510) 642-4274 x189</phone>
+          <email>floyd@acm.org</email>
+          <uri>http://www.aciri.org/floyd/</uri>
+        </address>
+      </author>
+      <author fullname="Tom Henderson" initials="T." surname="Henderson">
+        <organization showOnFrontPage="true">University of California at Berkeley</organization>
+        <address>
+          <phone>+1 (510) 642-8919</phone>
+          <email>tomh@cs.berkeley.edu</email>
+          <uri>http://www.cs.berkeley.edu/~tomh/</uri>
+        </address>
+      </author>
+    </section>
+    <section anchor="full-copyright-statement" numbered="true" removeInRFC="false" toc="include" pn="section-13">
+      <name slugifiedName="name-full-copyright-statement">著作権表示全文</name>
+      <t indent="0" pn="section-13-1">Copyright (C) The Internet Society (1999).  All Rights Reserved.</t>
+      <t indent="0" pn="section-13-2">この文書およびその翻訳は、複製して他者に提供できます。また、この文書を論評もしくは説明する派生物、またはその実装を支援する派生物は、上記の著作権表示とこの段落をそのようなすべての複製物および派生物に含めることを条件として、いかなる制限もなく、その全部または一部を作成、複製、公開、配布できます。ただし、この文書自体は、著作権表示やインターネットソサエティー（Internet Society）その他のインターネット関連組織への言及を削除するなど、いかなる方法でも変更できません。例外は、インターネット標準を策定する目的で必要な場合（この場合は、インターネット標準化プロセスで定められた著作権の手続きに従う必要があります）と、英語以外の言語に翻訳するために必要な場合です。</t>
+      <t indent="0" pn="section-13-3">上記で付与された限定的な許諾は永続的なものであり、インターネットソサエティーまたはその承継人もしくは譲受人によって取り消されることはありません。</t>
+      <t indent="0" pn="section-13-4">この文書およびここに含まれる情報は「現状のまま（AS IS）」で提供されます。インターネットソサエティーおよびインターネット技術タスクフォース（IETF）は、ここに含まれる情報の使用がいかなる権利も侵害しないことの保証、および商品性または特定目的への適合性に関する黙示の保証を含め、ただしこれらに限らず、明示または黙示を問わず一切の保証を否認します。</t>
+    </section>
+  </back>
+</rfc>

@@ -1,0 +1,504 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" number="2884" symRefs="true" tocDepth="3" tocInclude="false" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc2884" rel="alternate"/>
+  <front>
+    <title>IPネットワークにおける明示的輻輳通知（ECN）の性能評価</title>
+    <seriesInfo name="RFC" value="2884" stream="IETF"/>
+    <author fullname="J. Hadi Salim" initials="J." surname="Hadi Salim">
+      <organization showOnFrontPage="true">Nortel Networks</organization>
+      <address/>
+    </author>
+    <author fullname="U. Ahmed" initials="U." surname="Ahmed">
+      <organization showOnFrontPage="true">Carleton University</organization>
+      <address/>
+    </author>
+    <date year="2000" month="July"/>
+    <abstract pn="section-abstract">
+      <t indent="0" pn="section-abstract-1">このメモは、Linuxオペレーティングシステム上の私たちの実装を使用した、TCP/IPプロトコルにおける明示的輻輳通知（Explicit Congestion Notification、ECN）メカニズムの性能調査を示します。ECNは、<xref target="ref-6" format="default" sectionFormat="of" derivedContent="6"/>によって提案され、RFC 2481<xref target="ref-7" format="default" sectionFormat="of" derivedContent="7"/>に組み込まれたエンドツーエンドの輻輳回避メカニズムです。私たちは、バルク転送とトランザクション転送の両方についてECNの振る舞いを調査します。私たちの実験は、非ECN（Reno、SACK/FACK、またはNewRenoのいずれかの輻輳制御を採用したTCP）と比べて、バルク転送の場合にはスループットが改善し、トランザクション転送では大幅に改善することを示しています。</t>
+      <t indent="0" pn="section-abstract-2">この文書のより完全なpdf版は、次の場所で入手できます：<eref target="http://www7.nortel.com:8080/CTL/ecnperf.pdf" brackets="none"/></t>
+      <t indent="0" pn="section-abstract-3">現在の版のこのメモには、pdf版にある視覚的な表現と実験結果の多くが含まれていません。</t>
+    </abstract>
+    <boilerplate>
+      <section anchor="status-of-memo" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.1">
+        <name slugifiedName="name-status-of-this-memo">このメモのステータス</name>
+        <t indent="0" pn="section-boilerplate.1-1">このメモは、インターネットコミュニティーに情報を提供するものです。いかなる種類のインターネット標準も規定するものではありません。このメモの配布は無制限です。</t>
+      </section>
+      <section anchor="copyright-notice-bp" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.2">
+        <name slugifiedName="name-copyright-notice-bp">著作権表示</name>
+        <t indent="0" pn="section-boilerplate.2-1">Copyright (C) The Internet Society (2000).  All Rights Reserved.</t>
+      </section>
+    </boilerplate>
+  </front>
+  <middle>
+    <section anchor="introduction" numbered="true" removeInRFC="false" toc="include" pn="section-1">
+      <name slugifiedName="name-introduction">はじめに</name>
+      <t indent="0" pn="section-1-1">現在のIPネットワークでは、輻輳の管理は、IPの上で動作するプロトコルに任されています。IPルーターは、輻輳すると単にパケットを廃棄します。TCPは、今日の支配的なトランスポートプロトコルです<xref target="ref-26" format="default" sectionFormat="of" derivedContent="26"/>。TCPは、パケットの廃棄を検出することによって、ネットワークに輻輳があると推測します（RFC 2581）。その後、輻輳を緩和するために輻輳制御アルゴリズム<xref target="ref-11" format="default" sectionFormat="of" derivedContent="11"/> <xref target="ref-15" format="default" sectionFormat="of" derivedContent="15"/> <xref target="ref-21" format="default" sectionFormat="of" derivedContent="21"/>が呼び出されます。TCPは最初、パケット損失を検出するまで、より高いレートで送信します（スロースタート）。パケット損失は、3つの重複ACKの受信によって推測されるか、タイムアウトによって検出されます。その後、送信側のTCPは輻輳回避状態に移行し、（別のパケット損失が検出されるまで上昇する）より低いレートで送信することによって、ネットワークを慎重にプローブします。従来、ルーターは、バッファーの空きがないときにパケットを廃棄することによって輻輳に反応します。これはテールドロップ（Tail Drop）と呼ばれます。この方法には、いくつかの欠点があります（<xref target="section-2" format="default" sectionFormat="of" derivedContent="Section 2"/>で概説します）。これらの欠点は、エンドツーエンドの輻輳制御の限界と相まって、よりスマートな輻輳制御メカニズムをルーターに導入することへの関心につながりました。そのようなメカニズムの1つがランダム早期検出（Random Early Detection、RED）<xref target="ref-9" format="default" sectionFormat="of" derivedContent="9"/>です。REDは、初期の輻輳を検出し、過剰に使用しているフローのパケットを廃棄することによって、そのフローに速度を落とすよう暗黙的に通知します。REDを有効にしたルーターは、移動平均のキューサイズに基づいて、バッファーがオーバーフローする前に輻輳を検出し、キューが実際に満杯になる前に確率的にパケットを廃棄します。新しく到着するパケットを廃棄する確率は、平均キューサイズが低水準点minthを超えて高水準点maxthに向かって増加するにつれて高くなります。平均キューサイズがmaxthを超えると、到着するすべてのパケットが廃棄されます。</t>
+      <t indent="0" pn="section-1-2">REDの拡張として、（平均キューサイズがminthとmaxthの間にある場合に）パケットを廃棄する代わりにIPヘッダーをマークするというものがあります。maxthを超えると、到着するパケットは以前と同様に廃棄されます。協調するエンドシステムは、これをネットワークが輻輳していることの信号として使用し、速度を落とします。これは、明示的輻輳通知（ECN）として知られています。この論文では、稼働中のネットワークにおける、ルーターとエンドシステムの両方のためのLinux上のECNの実装を調査します。このメモの構成は次のとおりです。<xref target="section-2" format="default" sectionFormat="of" derivedContent="Section 2"/>では、ルーターにおけるキュー管理の概要を示します。<xref target="section-3" format="default" sectionFormat="of" derivedContent="Section 3"/>では、ECNの概要と、ECNをサポートするためにルーターとエンドホストで必要となる変更を示します。<xref target="section-4" format="default" sectionFormat="of" derivedContent="Section 4"/>では、実験用テストベッドと、このメモ全体で使用する用語を定義します。<xref target="section-5" format="default" sectionFormat="of" derivedContent="Section 5"/>では、実施した実験を紹介し、結果を概説して、得られた結果の分析を示します。<xref target="section-6" format="default" sectionFormat="of" derivedContent="Section 6"/>で、この論文の結論を述べます。</t>
+    </section>
+    <section anchor="queue-management-in-routers" numbered="true" removeInRFC="false" toc="include" pn="section-2">
+      <name slugifiedName="name-queue-management-in-routers">ルーターにおけるキュー管理</name>
+      <t indent="0" pn="section-2-1">TCPの輻輳制御および輻輳回避のアルゴリズムは、必要かつ強力ですが、ネットワークをブラックボックスとして扱うため、あらゆる状況で良好なサービスを提供するには十分ではありません。エンドシステムの輻輳制御メカニズムを補完するために、ルーターによる何らかの制御が必要です。より詳細な分析は<xref target="ref-19" format="default" sectionFormat="of" derivedContent="19"/>に記載されています。従来、キュー管理アルゴリズムは、バッファーがオーバーフローしたときにのみパケットを廃棄することによって、ルーター内のパケットキューの長さを管理します。各キューの最大長が設定されます。ルーターは、この最大サイズを超えるまでパケットを受け入れ、超えた時点で着信パケットを廃棄します。バッファーの空きができると、新しいパケットが受け入れられます。この手法は、テールドロップとして知られています。この方法は長年にわたってインターネットに十分に役立ってきましたが、いくつかの欠点があります。バッファーがオーバーフローすると、（すべてのフローからの）到着するすべてのパケットが廃棄されるため、これはTCPの輻輳制御メカニズムと悪い相互作用を起こします。最大キューサイズを超えた後に廃棄のバーストが発生し、続いてエンドシステムがバックオフするためにルーターで利用率の低い期間が生じるという周期が形成されます。その後、エンドシステムは、再び廃棄のバーストが発生する時点まで、同時にウィンドウを増やします。この現象は、グローバル同期（Global Synchronization）と呼ばれます。これは、リンクの利用率の低下と、全体的なスループットの低下につながります<xref target="ref-19" format="default" sectionFormat="of" derivedContent="19"/>。テールドロップのもう1つの問題は、状況によっては、単一のコネクションまたは少数のフローがキューの空間を独占しうることです。これは、同期やその他のタイミングの影響につながるロックアウト現象をもたらします<xref target="ref-19" format="default" sectionFormat="of" derivedContent="19"/>。最後に、テールドロップの主な欠点の1つは、キューが長期間にわたって満杯のままになることです。キュー管理の主な目標の1つは、定常状態のキューサイズを減らすことです<xref target="ref-19" format="default" sectionFormat="of" derivedContent="19"/>。その他のキュー管理手法には、満杯時のランダム廃棄（random drop on full）と満杯時の先頭廃棄（drop front on full）<xref target="ref-13" format="default" sectionFormat="of" derivedContent="13"/>があります。</t>
+      <section anchor="active-queue-management" numbered="true" removeInRFC="false" toc="include" pn="section-2.1">
+        <name slugifiedName="name-active-queue-management">アクティブキュー管理</name>
+        <t indent="0" pn="section-2.1-1">アクティブキュー管理のメカニズムは、キューがオーバーフローする前に輻輳を検出し、この輻輳の表示をエンドノードに提供します<xref target="ref-7" format="default" sectionFormat="of" derivedContent="7"/>。このアプローチでは、深刻な輻輳が発生する前に通知が行われるため、TCPは、輻輳の表示としてバッファーのオーバーフローだけに頼る必要がありません。そのようなアクティブ管理手法の1つがREDです。</t>
+        <section anchor="random-early-detection" numbered="true" removeInRFC="false" toc="include" pn="section-2.1.1">
+          <name slugifiedName="name-random-early-detection">ランダム早期検出</name>
+          <t indent="0" pn="section-2.1.1-1">ランダム早期検出（RED）<xref target="ref-9" format="default" sectionFormat="of" derivedContent="9"/>は、アクティブキュー管理に基づいて機能する、ルーターに実装される輻輳回避メカニズムです。REDは、テールドロップの欠点に対処します。REDルーターは、キューのバッファー空間がなくなる前に確率的にパケットを廃棄することによって、初期の輻輳をTCPに通知します。この廃棄確率は、バースト的なトラフィックに対する偏りを避けるために、移動平均のキューサイズに依存します。REDルーターは到着するパケットをランダムに廃棄します。その結果、特定のフローに属するパケットを廃棄する確率は、そのフローの帯域幅の占有率にほぼ比例します。したがって、送信者が相対的に多くの帯域幅を使用している場合、より多くのパケットが廃棄されることによってペナルティーを受けます。REDは、最小（minth）と最大（maxth）の2つのレベルのしきい値を維持することによって動作します。REDは、平均キューサイズがminthとmaxthのしきい値の間にある場合に限り、確率的にパケットを廃棄します。平均キューサイズが最大しきい値を超えている場合、到着するパケットは常に廃棄されます。平均キューサイズが最小しきい値と最大しきい値の間にある場合、到着する各パケットは確率paで廃棄されます。ここで、paは平均キューサイズの関数です。平均キュー長がminthとmaxthの間で変化するにつれて、paは、設定された最大廃棄確率maxpに向かって線形に増加します。maxthを超えると、廃棄確率は100%になります。このようにパケットを廃棄することで、送信元のTCPパケットの一部が廃棄されたときに、送信元が輻輳回避アルゴリズムを呼び出し、それによってゲートウェイでの輻輳が緩和されることが保証されます。廃棄は複数のフローに分散されるため、グローバル同期の問題は回避されます。</t>
+        </section>
+      </section>
+    </section>
+    <section anchor="explicit-congestion-notification" numbered="true" removeInRFC="false" toc="include" pn="section-3">
+      <name slugifiedName="name-explicit-congestion-notification">明示的輻輳通知</name>
+      <t indent="0" pn="section-3-1">明示的輻輳通知は、REDに対して提案された拡張であり、平均キューサイズがminthとmaxthの間にある場合に、パケットを廃棄する代わりにマークします<xref target="ref-7" format="default" sectionFormat="of" derivedContent="7"/>。ECNは、輻輳が実際に発生する前にパケットをマークするため、1つのパケット損失にさえ敏感なTCPのようなプロトコルに役立ちます。輻輳のマークが付いたパケットを受信すると、TCP受信者は（その後のACKで）初期の輻輳について送信者に知らせ、それによって送信者で輻輳回避アルゴリズムが起動されます。ECNには、ルーターとエンドホストの両方からのサポートが必要です。すなわち、エンドホストのTCPスタックを修正する必要があります。ECNに対応していないフローからのパケットは、（ECN以前と同様に）引き続きREDによって廃棄されます。</t>
+      <section anchor="changes-at-the-router" numbered="true" removeInRFC="false" toc="include" pn="section-3.1">
+        <name slugifiedName="name-changes-at-the-router">ルーターでの変更</name>
+        <t indent="0" pn="section-3.1-1">ルーター側のECNのサポートは、現在のREDの実装を修正することによって追加できます。ECNに対応したホストからのパケットについて、ルーターは（平均キューサイズがminthとmaxthの間にある場合に）パケットを廃棄するのではなくマークします。ルーターは、パケットがECNに対応していることを識別する必要があり、ECNに対応したホストからのパケットだけをマークすべきです。これには、IPヘッダーの2つのビットを使用します。ECN対応トランスポート（ECN Capable Transport、ECT）ビットは、両方のエンドシステムがECNに対応している場合（ユニキャストのトランスポートでは、両方のエンドシステムがECNに対応している場合のみ）に、送信者のエンドシステムによって設定されます。TCPでは、これはコネクションのセットアップ段階での事前ネゴシエーションで確認されます（<xref target="section-3.2" format="default" sectionFormat="of" derivedContent="Section 3.2"/>で説明します）。輻輳に遭遇したパケットは、（送信者のエンドシステムから）受信者のエンドシステムに向かう途中で、（平均キューサイズがminthとmaxthの間にある場合に）ルーターによって輻輳経験（Congestion Experienced、CE）を使用してマークされます。その確率は平均キューサイズに比例し、RED（RFC2309）ルーターで使用される手順に従います。IPV6ヘッダーのビット10および11が、それぞれECTビットおよびCEビットとして提案されています。IPV4ヘッダーのDSCPフィールドのビット6および7も、実験目的で、それぞれECTビットおよびCEビットとして規定されています。</t>
+      </section>
+      <section anchor="changes-at-the-tcp-host-side" numbered="true" removeInRFC="false" toc="include" pn="section-3.2">
+        <name slugifiedName="name-changes-at-the-tcp-host-side">TCPホスト側での変更</name>
+        <t indent="0" pn="section-3.2-1">TCPにECNを追加する提案は、TCPヘッダーの予約フィールドに2つの新しいフラグを規定します。TCPヘッダーの予約フィールドのビット9はECN-Echo（ECE）フラグとして指定され、ビット8は輻輳ウィンドウ縮小（Congestion Window Reduced、CWR）フラグとして指定されます。これらの2つのビットは、送信者と受信者がECNを使用する能力と意思をネゴシエートする初期化段階と、確立状態の間にネットワークで輻輳が発生した場合に取られるその後のアクションの両方で使用されます。</t>
+        <t indent="0" pn="section-3.2-2">TCPにECNを追加するには、エンドシステムに対して行う必要のある主な変更が2つと、REDを動作させているルーターに対する拡張が1つあります。</t>
+        <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-3.2-3">
+          <li pn="section-3.2-3.1" derivedCounter="1.">コネクションのセットアップ段階で、送信元と宛先のTCPは、ECNを使用する意思および能力、またはそのいずれかについての情報を交換しなければなりません。これは、送信者が、コネクションの初期段階のSYNパケットでECN-EchoフラグとCWRフラグの両方を設定することによって行われます。このSYNパケットを受信すると、受信者はSYN-ACK応答でECN-Echoフラグを設定します。この合意に達すると、送信者はそれ以降、そのフローのデータパケットのIPヘッダーにECTビットを設定し、ECNに参加する能力と意思があることをネットワークに示します。ECTビットは、純粋なACKを除くすべてのパケットに設定されます。</li>
+          <li pn="section-3.2-3.2" derivedCounter="2.">ルーターが、アクティブキュー管理メカニズムによって、パケットを廃棄またはマークすることを決定した場合、ルーターはパケットヘッダーのIP-ECTビットを確認します。IP-ECTビットが設定されている場合、IPヘッダーのCEビットを設定します。そのようなパケットが受信者に到達すると、受信者は、そのフローの次に送出されるACKで（TCPヘッダーの）ECN-Echoフラグを設定することによって応答します。受信者は、送信者が輻輳通知に応答したという表示をその送信者から受信するまで、その後のACKでこれを続けます。</li>
+          <li pn="section-3.2-3.3" derivedCounter="3.">このACKを受信すると、送信者は、輻輳ウィンドウcwndを半分にし、輻輳ウィンドウのしきい値ssthreshを更新することによって、輻輳回避アルゴリズムを起動します。これらの適切な手順を実行すると、送信者は、次に送出されるデータパケットにCWRビットを設定し、（受信者の）輻輳の通知に反応したことを受信者に伝えます。受信者は、ネットワークに新たな輻輳がなければ、送信者への輻輳通知（ECE）の送信を停止することによってCWRに反応します。</li>
+        </ol>
+        <t indent="0" pn="section-3.2-4">（ECN-Echoフラグが設定されたACKパケットを受信したときの）ネットワークの輻輳の表示に対する送信者の反応は、ECNに対応していないTCPにおける（輻輳による損失があるときの）高速再送/高速回復アルゴリズムと同等であることに注意してください。すなわち、送信者は輻輳ウィンドウcwndを半分にし、スロースタートしきい値ssthreshを減らします。高速再送/高速回復は、ECNに対応したスタックでも、3つの重複確認応答に応答するために引き続き利用できます。</t>
+      </section>
+    </section>
+    <section anchor="experimental-setup" numbered="true" removeInRFC="false" toc="include" pn="section-4">
+      <name slugifiedName="name-experimental-setup">実験のセットアップ</name>
+      <t indent="0" pn="section-4-1">テストの目的で、私たちはLinuxのTCP/IPスタックのカーネルバージョン2.0.32. 2.2.5, 2.3.43にECNを追加しました（テストした2.3のより古いリビジョンもありました）。2.0.32の実装は、エンドシステムについてのみRFC 2481<xref target="ref-7" format="default" sectionFormat="of" derivedContent="7"/>に準拠しています。また、2.1、2.2、および2.3の場合には、エンドシステムだけでなくルーター部分についても、このRFCに準拠するようにコードを修正しました。2.0のコードの古いバージョンは<xref target="ref-18" format="default" sectionFormat="of" derivedContent="18"/>で入手できます。Linuxバージョン2.0.32はTCP Renoの輻輳制御を実装していますが、2.2.0以上のカーネルはデフォルトでNew Renoを使用し、リモートエンドがSACKを理解する場合にはSACK/FACKの組み合わせを選択することに注意してください。私たちの最初のテストは、エンドシステムでは2.0カーネル、ルーター部分では2.1（2.2より前）を使用して実施しました。ここに示すテスト結果の大部分は、2.0のテストに該当します。2.2および2.3カーネルについては、より高速なマシンを備えた別のテストベッドで（PentiumからPentium-IIクラスのマシンに移行して）これらのテストを繰り返したため、2.0と2.2/3の比較は相対的なものではありません。</t>
+      <t indent="0" pn="section-4-2">このメモのリリースは、SACKおよびNew Renoに対するテストを反映するように更新しています。</t>
+      <section anchor="testbed-setup" numbered="true" removeInRFC="false" toc="include" pn="section-4.1">
+        <name slugifiedName="name-testbed-setup">テストベッドのセットアップ</name>
+        <artwork name="" type="" align="left" alt="" pn="section-4.1-1"><![CDATA[
+                                             -----      ----
+                                            | ECN |    | ECN |
+                                            | ON  |    | OFF |
+          data direction ---->>              -----      ----
+                                              |          |
+      server                                  |          |
+       ----        ------        ------       |          |
+      |    |      |  R1  |      |  R2  |      |          |
+      |    | -----|      | ---- |      | ----------------------
+       ----        ------ ^      ------             |
+                          ^                         |
+                          |                        -----
+      congestion point ___|                       |  C  |
+                                                  |     |
+                                                   -----
+]]></artwork>
+        <t indent="0" pn="section-4.1-2">上の図は、私たちのテストのセットアップを示しています。</t>
+        <t indent="0" pn="section-4.1-3">すべての物理リンクは10Mbpsのイーサネットです。クラスベースキューイング（Class Based Queuing、CBQ）<xref target="ref-22" format="default" sectionFormat="of" derivedContent="22"/>を使用して、データサーバーからのパケットは、ルーターR1で1.5Mbpsのパイプに絞られます。データは常に、サーバーから、「ECN ON」、「ECN OFF」、および「C」とラベル付けされたクライアントに向けて取得されます。サーバーからのパイプは10Mbpsであるため、これにより、競合するフローに対して、ルーターからクライアントに向かう出口で輻輳が発生します。「ECN ON」および「ECN OFF」とラベル付けされたマシンは、同じバージョンのLinuxを実行しており、ハードウェア構成もまったく同じです。サーバーは常にECNに対応しています（また、標準の輻輳アルゴリズムを使用して非ECNフローも処理できます）。「C」とラベル付けされたマシンは、ネットワークに輻輳を発生させるために使用します。ルーターR2は、パス遅延コントローラーとして機能します。これを使用して、クライアントから見えるRTTを調整します。ルーターR1にはREDが実装されており、ECNフローをサポートする能力があります。パス遅延ルーターは、LinuxプラットフォームでNistnet<xref target="ref-16" format="default" sectionFormat="of" derivedContent="16"/>パッケージを実行しているPCです。実験でのリンクの遅延は、20ミリ秒に設定しました。</t>
+      </section>
+      <section anchor="validating-the-implementation" numbered="true" removeInRFC="false" toc="include" pn="section-4.2">
+        <name slugifiedName="name-validating-the-implementation">実装の検証</name>
+        <t indent="0" pn="section-4.2-1">私たちは、実装がRFC 2481の仕様に準拠していることの検証に時間をかけました。これを行うために、マークされているパケットを表示するように、広く使われているtcpdumpスニファー<xref target="ref-24" format="default" sectionFormat="of" derivedContent="24"/>を修正しました。多くの異なるシナリオでRFCへの準拠を検証するために、tcpdumpのトレースを目視で検査しました。また、可視化と分析のためにマークされたパケットをプロットできるように、tcptrace<xref target="ref-25" format="default" sectionFormat="of" derivedContent="25"/>も修正しました。</t>
+        <t indent="0" pn="section-4.2-2">tcpdumpとtcptraceの両方によって、実装がRFCに準拠していることが明らかになりました。</t>
+      </section>
+      <section anchor="terminology-used" numbered="true" removeInRFC="false" toc="include" pn="section-4.3">
+        <name slugifiedName="name-terminology-used">使用する用語</name>
+        <t indent="0" pn="section-4.3-1">このセクションでは、次のいくつかのセクションで使用する背景用語を示します。</t>
+        <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-4.3-2">
+          <li pn="section-4.3-2.1">輻輳を起こすフロー（congesting flow）：R1からR2に向けて輻輳を発生させるために、バックグラウンドで開始されるTCPフローです。輻輳を起こすフローを導入するために、「C」とラベル付けされたラップトップを使用します。「C」は、他のクライアントの場合と同様に、サーバーからデータを取得することに注意してください。</li>
+          <li pn="section-4.3-2.2">低、中程度、および高い輻輳：低い輻輳の場合は、輻輳を起こすフローをバックグラウンドで2つ開始し、中程度の輻輳の場合は、輻輳を起こすフローを5つ開始し、高い輻輳の場合は、輻輳を起こすフローをバックグラウンドで10個開始します。</li>
+          <li pn="section-4.3-2.3">競合するフロー（competing flow）：私たちが関心を持つフローです。これらは、「ECN ON」との間のECN TCPフロー、または「ECN OFF」との間の非ECN TCPフローのいずれかです。</li>
+          <li pn="section-4.3-2.4">最大廃棄率：パケットがルーターでマークされる最大確率を設定するREDのパラメーターです。これは、<xref target="section-2.1" format="default" sectionFormat="of" derivedContent="Section 2.1"/>で説明したmaxpに対応します。</li>
+        </ul>
+        <t indent="0" pn="section-4.3-3">私たちのテストは、さまざまな最大廃棄率で、さまざまな輻輳レベルについて繰り返しました。結果は、後続のセクションで示します。</t>
+        <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-4.3-4">
+          <li pn="section-4.3-4.1">低、中、および高い廃棄確率：低い確率という用語は、廃棄確率maxpが0.02であることを意味し、中程度の確率は0.2、高い確率は0.5を意味します。また、0.05、0.1、および0.3の廃棄確率でも実験しました。</li>
+          <li pn="section-4.3-4.2">グッドプット：グッドプットを、ユーザーが観測する実効データレートと定義します。すなわち、4つのデータパケットを送信し、そのうちの2つが再送パケットであった場合、効率は50%であり、結果として得られるグッドプットは、2*パケットサイズ/送信にかかった時間です。</li>
+          <li pn="section-4.3-4.3">RED領域：ルーターの平均キューサイズがminthとmaxthの間にあるとき、RED領域で動作していると表現します。</li>
+        </ul>
+      </section>
+      <section anchor="red-parameter-selection" numbered="true" removeInRFC="false" toc="include" pn="section-4.4">
+        <name slugifiedName="name-red-parameter-selection">REDパラメーターの選択</name>
+        <t indent="0" pn="section-4.4-1">最初のテストで、私たちは、輻輳を起こすフローの数を増やすにつれて、REDキューが単純なテールドロップキューに退化することに気付きました。すなわち、平均キューは、ほとんどの場合に最大しきい値を超えます。この現象は<xref target="ref-5" format="default" sectionFormat="of" derivedContent="5"/>でも観察されており、そこでは、過去の平均キューサイズの履歴に基づいてパケット廃棄確率「maxp」を調整することによってこの現象を緩和する動的な解決策が提案されていることに注意してください。したがって、私たちの実験の過程では、ルーターがRED領域で動作することが必要です。すなわち、平均キューがminthとmaxthの間に維持されるようにしなければなりません。これが維持されない場合、キューはテールドロップキューのように動作し、ECNの利点は減少します。私たちの目標は、ルーターでREDとともに使用した場合のECNの利点を検証することです。RED領域で動作していることを確実にするために、低い輻輳、中程度の輻輳、および高い輻輳のときの平均キューサイズと実際のキューサイズを監視し、本番の実験を実行する前に、平均キューがRED領域の付近に収まるようにREDのパラメーターを微調整しました。したがって、私たちの結果は、誤ったRED領域で動作することによる影響を受けていません。</t>
+      </section>
+    </section>
+    <section anchor="the-experiments" numbered="true" removeInRFC="false" toc="include" pn="section-5">
+      <name slugifiedName="name-the-experiments">実験</name>
+      <t indent="0" pn="section-5-1">まず、<xref target="section-5.1" format="default" sectionFormat="of" derivedContent="Section 5.1"/>で公平性指数<xref target="ref-12" format="default" sectionFormat="of" derivedContent="12"/>を計算することによって、バックグラウンドのフローが結果に偏りをもたらさないことを確認します。続いて、バルク転送の実験を実施し、その結果と分析を<xref target="section-5.2" format="default" sectionFormat="of" derivedContent="Section 5.2"/>で示します。<xref target="section-5.3" format="default" sectionFormat="of" derivedContent="Section 5.3"/>では、トランザクション転送の結果を分析とともに示します。実験結果の詳細は<xref target="ref-27" format="default" sectionFormat="of" derivedContent="27"/>にあります。</t>
+      <section anchor="fairness" numbered="true" removeInRFC="false" toc="include" pn="section-5.1">
+        <name slugifiedName="name-fairness">公平性</name>
+        <t indent="0" pn="section-5.1-1">実験の過程で、私たちは、バックグラウンドのフローの種類の選択が、収集する結果に偏りをもたらさないことを確認したいと考えました。そのため、最初に、バックグラウンドのフローとしてECNフローと非ECNフローの両方を使用して、いくつかのテストを実施しました。さまざまな廃棄確率について実験を繰り返し、公平性指数<xref target="ref-12" format="default" sectionFormat="of" derivedContent="12"/>を計算しました。また、（ECNフローと非ECNフローの数が等しい場合に）非ECNフローで廃棄されたパケットの数が、ECNフローでマークされたパケットの数と等しいことにも気付きました。これは、REDアルゴリズムが両方の種類のフローに対して公平であったことを示しています。</t>
+        <t indent="0" pn="section-5.1-2">公平性指数：公平性指数は、<xref target="ref-12" format="default" sectionFormat="of" derivedContent="12"/>に記載されている性能メトリックです。Jain<xref target="ref-12" format="default" sectionFormat="of" derivedContent="12"/>は、ネットワークがマルチユーザーシステムであると仮定し、各ユーザーがどれだけ公平に扱われているかを確認するためのメトリックを導出しています。同氏は、公平性を、ユーザー間のスループットのばらつきの関数として定義しています。与えられたユーザースループットの集合（x1, x2...xn）について、その集合に対する公平性指数は次のように定義されます。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-5.1-3"><![CDATA[
+   f(x1,x2,.....,xn) = square((sum[i=1..n]xi))/(n*sum[i=1..n]square(xi))
+]]></artwork>
+        <t indent="0" pn="section-5.1-4">公平性指数は、常に0と1の間にあります。値1は、すべてのフローがまったく同じスループットを得たことを示します。結果の信頼性を高めるために、各テストを10回実施しました。公平性指数を計算するために、FTPを使用してトラフィックを生成しました。</t>
+        <t indent="0" pn="section-5.1-5">実験の詳細：時刻t = 0で、輻輳を発生させるために、2つの非ECN FTPセッションをバックグラウンドで開始します。時刻t=20秒で、2つの競合するフローを開始します。ネットワーク内のすべてのフローのスループットを記録し、公平性指数を計算します。この実験は、さまざまな最大廃棄確率と、さまざまな輻輳レベルについて実施しました。バックグラウンドのフローをECNとして、同じ手順を繰り返します。公平性指数は、バックグラウンドのフローがECNの場合と非ECNの場合の両方でほぼ一定であり、バックグラウンドのフローがECNであっても非ECNであっても偏りがなかったことを示しています。</t>
+        <table align="center" pn="section-5.1-6">
+          <thead>
+            <tr>
+              <th align="left" colspan="1" rowspan="1">最大廃棄確率</th>
+              <th align="left" colspan="1" rowspan="1">バックグラウンドのフローがECNの場合の公平性</th>
+              <th align="left" colspan="1" rowspan="1">バックグラウンドのフローが非ECNの場合の公平性</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">0.02</td>
+              <td align="left" colspan="1" rowspan="1">0.996888</td>
+              <td align="left" colspan="1" rowspan="1">0.991946</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">0.05</td>
+              <td align="left" colspan="1" rowspan="1">0.995987</td>
+              <td align="left" colspan="1" rowspan="1">0.988286</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">0.1</td>
+              <td align="left" colspan="1" rowspan="1">0.985403</td>
+              <td align="left" colspan="1" rowspan="1">0.989726</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">0.2</td>
+              <td align="left" colspan="1" rowspan="1">0.979368</td>
+              <td align="left" colspan="1" rowspan="1">0.983342</td>
+            </tr>
+          </tbody>
+        </table>
+        <t indent="0" pn="section-5.1-7">バックグラウンドのフローの性質が結果を変えないことが観察されたため、残りの実験では、バックグラウンドのフローとして非ECNを使用して進めます。</t>
+      </section>
+      <section anchor="bulk-transfers" numbered="true" removeInRFC="false" toc="include" pn="section-5.2">
+        <name slugifiedName="name-bulk-transfers">バルク転送</name>
+        <t indent="0" pn="section-5.2-1">バルク転送のために選択したメトリックは、エンドユーザーのスループットです。</t>
+        <t indent="0" pn="section-5.2-2">実験の詳細：使用するすべてのTCPフローはRENO TCPです。低い輻輳の場合、時刻0に2つのFTPフローをバックグラウンドで開始します。その後、約20秒後に競合するフローを開始します。1つはECNマシンへのデータ転送で、もう1つは非ECNマシンへのデータ転送です。使用するファイルのサイズは20MBです。中程度の輻輳の場合は5つのFTPフローをバックグラウンドで開始し、高い輻輳の場合は10個のFTPフローをバックグラウンドで開始します。さまざまな最大廃棄率について実験を繰り返し、それぞれを何セットか繰り返します。</t>
+        <t indent="0" pn="section-5.2-3">観察と分析：</t>
+        <t indent="0" pn="section-5.2-4">私たちは、3つの重要な観察を行います。</t>
+        <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-5.2-5">
+          <li pn="section-5.2-5.1" derivedCounter="1)">輻輳レベルが高くなるにつれて、ECNの相対的な優位性は増加しますが、絶対的な優位性は減少します（同じリンクのリソースをめぐって競合するフローが増えるため、これは予想どおりです）。ECNは、高い輻輳の下でも、依然として非ECNより優れています。収集した結果からサンプルを推測すると、たとえば、最大廃棄確率が0.1の場合、輻輳レベルが低から高に上がるにつれて、ECNの相対的な優位性は23%から50%に増加します。</li>
+          <li pn="section-5.2-5.2" derivedCounter="2)">輻輳レベルを維持して最大廃棄確率（MDP）を変化させると、MDPの増加に伴ってECNの相対的な優位性が増加することが明らかになります。一例として、高い輻輳の場合に廃棄確率を0.02から0.5に変化させると、ECNの相対的な優位性は10%から60%に増加します。</li>
+          <li pn="section-5.2-5.3" derivedCounter="3)">ECNフローでは、再送はほとんどありませんでした（高い輻輳と低い最大廃棄確率の場合に、少数のテストでたまに発生したパケットの廃棄を除きます）。</li>
+        </ol>
+        <t indent="0" pn="section-5.2-6">私たちは、tcptraceを利用して非ECNのtcpdumpトレースを分析し、タイムアウトによる再送がほとんどないことを観察しました。（タイムアウトによる再送は、3つのDUPACKによる再送の数を数え、それを記録された再送の総数から差し引くことによって推測します。）これは、（長いバルク転送の場合のように）長い期間にわたって、高速再送/高速回復アルゴリズムのデータ駆動型の損失回復メカニズムが非常に効果的であることを意味します。ECEからの輻輳通知に対するECNのアルゴリズムは、非ECNの高速再送のアルゴリズムと同じです。両方ともRED領域で動作しているため、ECNは、シグナリング（パケットの廃棄かマーキングか）からは、非ECNに対してほとんど優位性を得られません。</t>
+        <t indent="0" pn="section-5.2-7">しかし、この結果から、ECNフローがバルク転送で利益を得ることは明らかです。バルク転送におけるECNの主な利点は、回復に費やす時間が少なく（一方、非ECNは再送に時間を費やします）、タイムアウトが完全に回避されることであると、私たちは考えています。<xref target="ref-23" format="default" sectionFormat="of" derivedContent="23"/>は、REDが展開されていても、TCP RENOが同じデータウィンドウ内での複数のパケットの廃棄に悩まされる可能性があり、それが複数の輻輳反応またはタイムアウトにつながる可能性が高いことを示しています（これらの問題はECNによって緩和されます）。ただし、TCP Renoは、1つのデータウィンドウで複数のパケットが廃棄されると性能の問題を抱えますが、New RenoとSACKにはそのような問題はありません。</t>
+        <t indent="0" pn="section-5.2-8">したがって、輻輳レベルが非常に高いシナリオでは、TCP RenoフローにとってのECNの利点は、NewRenoフローまたはSACKフローにとってのECNの利点よりも劇的なものになる可能性があります。私たちの結果から得られる重要な観察は、単一のデータウィンドウ内で複数の廃棄が見られないことです。したがって、私たちの結果は、1つのデータウィンドウから複数のパケットが廃棄される場合のRenoの性能の問題に大きく影響されてはいないと予想されます。私たちは、ECNのパッチを適用したより新しいLinuxカーネルで、これらのテストを繰り返しました。前述のとおり、これらのカーネルはSACK/FACKの組み合わせを使用し、New Renoにフォールバックします。SACKは選択的にオフにできます（デフォルトでNew Renoになります）。私たちの結果は、ECNが依然としてバルク転送の性能を改善することを示しています。さらに多くの結果は、pdf版<xref target="ref-27" format="default" sectionFormat="of" derivedContent="27"/>で入手できます。上記の1)と同様に、最大廃棄確率を0.1に維持して輻輳レベルを高くすると、ECN-SACKが、低い輻輳での約5%から高い輻輳での約15%まで性能を改善することが観察されます。高い輻輳を維持し、最大廃棄確率を0.02から0.5に変化させるシナリオでは、ECN-SACKの相対的な優位性は10%から40%に向上します。これらの数値はRenoが示すものより低いものの、SACKのような堅牢な回復メカニズムが存在する場合でもECNが提供する改善を反映しています。</t>
+      </section>
+      <section anchor="transactional-transfers" numbered="true" removeInRFC="false" toc="include" pn="section-5.3">
+        <name slugifiedName="name-transactional-transfers">トランザクション転送</name>
+        <t indent="0" pn="section-5.3-1">私たちは、次のリクエストを送信する前に、小さなリクエストを送信してサーバーからレスポンスを得ることによって、トランザクション転送をモデル化します。トランザクション転送のトラフィックを生成するために、CRR（Connect Request Response）オプションを指定したNetperf<xref target="ref-17" format="default" sectionFormat="of" derivedContent="17"/>を使用します。一例として、たとえば5～20 KBの小さなファイルを取得すると仮定すると、実質的に、私たちはサーバーに小さなリクエストを送信し、サーバーはファイルを送ることによって応答します。ファイル全体を受信すると、トランザクションは完了します。結果の信頼性を高めるために、シミュレーションを約1時間実施します。各テストでは、これらのリクエストとレスポンスが数千回行われます。複数の並行セッションが開かれるHTTP 1.0のトラフィックを正確にモデル化しているわけではありませんが、それでもNetperf-CRRは近い近似です。Netperf-CRRは、1つのコネクションが完了するのを待ってから次のコネクションを開くため（思考時間0）、その単一のコネクションは、（HTTPにおいて）開かれた並行セッションの集合の中で最も遅いレスポンスとみなすことができます。トランザクションデータのサイズは、平均的なウェブのトランザクションが約8～10 KBであったことを示している<xref target="ref-2" format="default" sectionFormat="of" derivedContent="2"/>に基づいて選択しました。より小さなサイズ（5KB）は、diffserv<xref target="ref-4" format="default" sectionFormat="of" derivedContent="4"/>の文脈におけるポリシー管理方式によって普及する可能性があるトランザクション処理のサイズを大まかに推定するために選択しました。Netperfを使用することで、この種のトランザクション転送を可変の時間にわたって開始できます。この場合に主に関心のあるメトリックはトランザクションレートであり、Netperfによって記録されます。</t>
+        <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-5.3-2">
+          <li pn="section-5.3-2.1">トランザクションレートの定義：特定の要求サイズについて、1秒あたりに実行できるリクエストと完全なレスポンスの数です。たとえば、リクエストが1KBでレスポンスが5KBの場合、トランザクションレートを、1秒あたりに達成できるそのような完全なトランザクションの数と定義します。</li>
+        </ul>
+        <t indent="0" pn="section-5.3-3">実験の詳細：バルク転送の場合と同様に、時刻0にバックグラウンドのFTPフローを開始して、ネットワークに輻輳を導入します。約20秒後にトランザクション転送を開始し、各テストを3分間実行します。完了した1秒あたりのトランザクション数を記録します。テストを約1時間繰り返し、実行全体で平均したさまざまな1秒あたりのトランザクション数をプロットします。実験は、さまざまな最大廃棄確率、ファイルサイズ、およびさまざまな輻輳レベルについて繰り返します。</t>
+        <t indent="0" pn="section-5.3-4">観察と分析</t>
+        <t indent="0" pn="section-5.3-5">3つの重要な観察があります。</t>
+        <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-5.3-6">
+          <li pn="section-5.3-6.1" derivedCounter="1)">（廃棄確率を固定して）輻輳が増加するにつれて、ECNの相対的な優位性は増加します（ここでも、より多くのフローが同じ帯域幅を共有しているため、絶対的な優位性は増加しません）。たとえば、結果から、5KBのトランザクションフローについて考えると、最大廃棄確率0.1で、輻輳を中程度の輻輳（輻輳を起こすフローが5つ）から高い輻輳（輻輳を起こすフローが10個）に高めるにつれて、ECNの相対的な利得は42%から62%に増加します。</li>
+          <li pn="section-5.3-6.2" derivedCounter="2)">輻輳レベルを維持しながら最大廃棄確率を調整すると、ECNフローの相対的な優位性が増加することが示されます。5KBのフローの高い輻輳の場合から、1秒あたりのトランザクション数が0.8から2.2に増加することが観察されます。これは、ECNの相対的な利得が20%から140%に増加することに相当します。</li>
+          <li pn="section-5.3-6.3" derivedCounter="3)">トランザクションデータのサイズが大きくなるにつれて、非ECNでは高速再送から回復する確率が高くなるため、ECNの優位性は減少します。したがって、結果に見られるように、ECNは、トランザクションデータのサイズが小さくなるにつれて大きな優位性を持ちます。これは、TCPの回復メカニズムを見ることで説明できます。短いフローにおける非ECNは、回復に関して、3つの重複ACKの受信による輻輳シグナリング、またはさらに悪い場合には再送タイマーの満了に依存しますが、ECNは主にTCP-ECEフラグに依存します。これは、私たちの実験のセットアップにおける設計によるものです。<xref target="ref-3" format="default" sectionFormat="of" derivedContent="3"/>は、短いフローでは、TCPの損失回復のほとんどが実際にはタイムアウトで起こることを示しています。高速再送/高速回復アルゴリズムの有効性は、パイプ内に3つの重複ACKを引き出すのに十分なデータがない可能性があるという事実によって制限されます。TCP RENOは、タイムアウトに陥らずに損失から回復するために、少なくとも4つの未確認のパケットを必要とします。5KB（1500バイトのMTUで4パケット）の場合、非ECNフローは、そのパケットのいずれかが失われると、常に再送タイムアウトを待たなければなりません。（このタイムアウトは、フローが4パケットの初期ウィンドウを使用しており、かつ廃棄されたパケットが4つのパケットのうちの最初のものであった場合にのみ回避できました。）私たちは、SACK/FACKおよびNew Renoのアルゴリズムを実装したカーネルで、これらの実験を繰り返しました。私たちの観察では、Renoで見られたものとの違いはほとんどありませんでした。たとえば、SACK-ECNを有効にした場合、最大廃棄確率を0.1に維持し、5KBのトランザクションの輻輳レベルを高くすると、ECNを有効にしたフローの相対的な利得が47%から80%に増加することに気付きました。代わりに、5KBのトランザクションの輻輳レベルを維持し、最大廃棄確率を高くすると、SACKの性能が15%から120%に増加することに気付きます。テストベッドの違い（異なるマシン、同じトポロジー）が結果に寄与した可能性があると述べるのが公正です。しかし、SACK-ECNの相対的な優位性が明らかであることは注目に値します。</li>
+        </ol>
+      </section>
+    </section>
+    <section anchor="conclusion" numbered="true" removeInRFC="false" toc="include" pn="section-6">
+      <name slugifiedName="name-conclusion">結論</name>
+      <t indent="0" pn="section-6-1">ECNによる拡張は、バルクとトランザクションの両方のTCPトラフィックを改善します。この改善は、短いトランザクション型のフロー（一般にマイス（mice）と呼ばれます）でより明白です。</t>
+      <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-6-2">
+        <li pn="section-6-2.1">ECNでは再送の発生が少ないため、ネットワーク上のトラフィックが少なくなります。私たちの場合、再送されるデータの相対的な量は小さいですが、寄与するエンドシステムがより多い場合には、影響がより大きくなる可能性があります。再送がないことは、グッドプットの改善も意味します。これは、低帯域幅のリンクのように、帯域幅が高価なシナリオで非常に重要になります。これはまた、信頼性を必要とするものの不要な再送は避けたいアプリケーションに、ECNが適していることも意味します。</li>
+        <li pn="section-6-2.2">（3つの重複ACK、またはさらに悪い場合にはタイムアウトからの、従来のパケット廃棄の推測とは対照的に）ECNがより速い通知を得ることによってタイムアウトを回避するという事実は、エラー回復に費やす時間が少なくなることを意味します。これもグッドプットを改善します。</li>
+        <li pn="section-6-2.3">ECNは、エンドユーザーが目標レートをより速く「プローブ」できるサービス差別化に役立てるために使用できます。IETFのdiffservワーキンググループにおけるAssured Forwarding<xref target="ref-1" format="default" sectionFormat="of" derivedContent="1"/>は、サービス差別化メカニズムとして、さまざまな廃棄確率を持つREDを使用することを提案しています。TCP RENOの単一のウィンドウ内の複数のパケットは、REDが存在する場合でも廃棄される可能性があり、タイムアウトにつながる可能性が高くなります<xref target="ref-23" format="default" sectionFormat="of" derivedContent="23"/>。ECNのエンドシステムは複数の通知を無視します。これは、このシナリオへの対処に役立ち、グッドプットの改善をもたらします。ECNのエンドシステムは、結果的に、（最適な帯域幅に達するために）より速くネットワークをプローブすることにもなります。<xref target="ref-23" format="default" sectionFormat="of" derivedContent="23"/>は、RENOが今日最も広く展開されているTCPの実装であることも指摘しています。</li>
+      </ul>
+      <t indent="0" pn="section-6-3">ポリシー管理方式の出現が、トランザクション型のアプリケーションに新しい要件をもたらすことは明らかです。そのようなアプリケーションは、非常に短いクエリーと、数パケット程度のレスポンスからなります。私たちが実験で示したように、ECNはトランザクショントラフィックに利点を提供します。</t>
+    </section>
+    <section anchor="acknowledgements" numbered="true" removeInRFC="false" toc="include" pn="section-7">
+      <name slugifiedName="name-acknowledgements">謝辞</name>
+      <t indent="0" pn="section-7-1">有益なフィードバックと貴重な提案をくださったAlan Chapman、Ioannis Lambadaris、Thomas Kunz、Biswajit Nandy、Nabil Seddigh、Sally Floyd、およびRupinder Makkarに感謝します。</t>
+    </section>
+    <section anchor="security-considerations" numbered="true" removeInRFC="false" toc="include" pn="section-8">
+      <name slugifiedName="name-security-considerations">セキュリティーに関する考慮事項</name>
+      <t indent="0" pn="section-8-1">セキュリティーに関する考慮事項は、RFC 2481のセクション9で議論されているとおりです。</t>
+    </section>
+  </middle>
+  <back>
+    <references anchor="references" pn="section-9">
+      <name slugifiedName="name-references">参考文献</name>
+      <reference anchor="ref-1" quoteTitle="true" derivedAnchor="1">
+        <front>
+          <title>Assured Forwarding PHB Group</title>
+          <author fullname="J. Heinanen" initials="J." surname="Heinanen"/>
+          <author fullname="T. Finland" initials="T." surname="Finland"/>
+          <author fullname="F. Baker" initials="F." surname="Baker"/>
+          <author fullname="W. Weiss" initials="W." surname="Weiss"/>
+          <author fullname="J. Wroclawski" initials="J." surname="Wroclawski"/>
+          <date year="1999" month="June"/>
+        </front>
+        <seriesInfo name="RFC" value="2597"/>
+      </reference>
+      <reference anchor="ref-2" quoteTitle="true" derivedAnchor="2">
+        <front>
+          <title>An empirical model of HTTP network traffic</title>
+          <author fullname="B.A. Mat" initials="B.A." surname="Mat"/>
+        </front>
+        <refcontent>In proceedings INFOCOMM'97</refcontent>
+      </reference>
+      <reference anchor="ref-3" target="http://nms.lcs.mit.edu/~hari/papers/infocom98.ps.gz" quoteTitle="true" derivedAnchor="3">
+        <front>
+          <title>TCP Behavior of a busy Internet Server: Analysis and Improvements</title>
+          <author fullname="H. Balakrishnan" initials="H." surname="Balakrishnan"/>
+          <author fullname="V. Padmanabhan" initials="V." surname="Padmanabhan"/>
+          <author fullname="S. Seshan" initials="S." surname="Seshan"/>
+          <author fullname="M. Stemn" initials="M." surname="Stemn"/>
+          <author fullname="R. H. Katz" initials="R. H." surname="Katz"/>
+          <date year="1998" month="March"/>
+        </front>
+        <refcontent>Proceedings of IEEE Infocom, San Francisco, CA, USA</refcontent>
+      </reference>
+      <reference anchor="ref-4" quoteTitle="true" derivedAnchor="4">
+        <front>
+          <title>An Architecture for Differentiated Services</title>
+          <author fullname="S. Blake" initials="S." surname="Blake"/>
+          <author fullname="D. Black" initials="D." surname="Black"/>
+          <author fullname="M. Carlson" initials="M." surname="Carlson"/>
+          <author fullname="E. Davies" initials="E." surname="Davies"/>
+          <author fullname="Z. Wang" initials="Z." surname="Wang"/>
+          <author fullname="W. Weiss" initials="W." surname="Weiss"/>
+          <date year="1998" month="December"/>
+        </front>
+        <seriesInfo name="RFC" value="2475"/>
+      </reference>
+      <reference anchor="ref-5" quoteTitle="true" derivedAnchor="5">
+        <front>
+          <title>Techniques for Eliminating Packet Loss in Congested TCP/IP Networks</title>
+          <author fullname="W. Feng" initials="W." surname="Feng"/>
+          <author fullname="D. Kandlur" initials="D." surname="Kandlur"/>
+          <author fullname="D. Saha" initials="D." surname="Saha"/>
+          <author fullname="K. Shin" initials="K." surname="Shin"/>
+          <date year="1997" month="November"/>
+        </front>
+        <refcontent>U. Michigan CSE-TR-349-97</refcontent>
+      </reference>
+      <reference anchor="ref-6" quoteTitle="true" derivedAnchor="6">
+        <front>
+          <title>TCP and Explicit Congestion Notification</title>
+          <author fullname="S. Floyd" initials="S." surname="Floyd"/>
+          <date year="1994" month="October"/>
+        </front>
+        <refcontent>ACM Computer Communications Review, 24</refcontent>
+      </reference>
+      <reference anchor="ref-7" quoteTitle="true" derivedAnchor="7">
+        <front>
+          <title>A Proposal to add Explicit Congestion Notification (ECN) to IP</title>
+          <author fullname="K. Ramakrishnan" initials="K." surname="Ramakrishnan"/>
+          <author fullname="S. Floyd" initials="S." surname="Floyd"/>
+          <date year="1999" month="January"/>
+        </front>
+        <seriesInfo name="RFC" value="2481"/>
+      </reference>
+      <reference anchor="ref-8" quoteTitle="true" derivedAnchor="8">
+        <front>
+          <title>Comparisons of Tahoe, RENO and Sack TCP</title>
+          <author fullname="K. Fall" initials="K." surname="Fall"/>
+          <author fullname="S. Floyd" initials="S." surname="Floyd"/>
+          <date year="1996" month="July"/>
+        </front>
+        <refcontent>Computer Communications Review, V. 26 N. 3, pp. 5-21</refcontent>
+      </reference>
+      <reference anchor="ref-9" quoteTitle="true" derivedAnchor="9">
+        <front>
+          <title>Random Early Detection Gateways for Congestion Avoidance</title>
+          <author fullname="S. Floyd" initials="S." surname="Floyd"/>
+          <author fullname="V. Jacobson" initials="V." surname="Jacobson"/>
+          <date year="1993" month="August"/>
+        </front>
+        <refcontent>IEEE/ACM Transactions on Networking, 3(1)</refcontent>
+      </reference>
+      <reference anchor="ref-10" quoteTitle="true" derivedAnchor="10">
+        <front>
+          <title>Analysis of random drop for gateway congestion control</title>
+          <author fullname="E. Hashem" initials="E." surname="Hashem"/>
+          <date year="1989"/>
+        </front>
+        <refcontent>Rep. Lcs tr-465, Lav. Fot Comput. Sci., M.I.T.</refcontent>
+      </reference>
+      <reference anchor="ref-11" quoteTitle="true" derivedAnchor="11">
+        <front>
+          <title>Congestion Avoidance and Control</title>
+          <author fullname="V. Jacobson" initials="V." surname="Jacobson"/>
+          <date year="1988" month="August"/>
+        </front>
+        <refcontent>In Proceedings of SIGCOMM '88, Stanford, CA</refcontent>
+      </reference>
+      <reference anchor="ref-12" quoteTitle="true" derivedAnchor="12">
+        <front>
+          <title>The art of computer systems performance analysis</title>
+          <author fullname="R. Jain" initials="R." surname="Jain"/>
+          <date year="1991"/>
+        </front>
+        <refcontent>John Wiley and sons QA76.9.E94J32</refcontent>
+      </reference>
+      <reference anchor="ref-13" quoteTitle="true" derivedAnchor="13">
+        <front>
+          <title>The Drop From Front Strategy in TCP Over ATM and Its Interworking with Other Control Features</title>
+          <author fullname="T. V. Lakshman" initials="T. V." surname="Lakshman"/>
+          <author fullname="A. Neidhardt" initials="A." surname="Neidhardt"/>
+          <author fullname="T. Ott" initials="T." surname="Ott"/>
+        </front>
+        <refcontent>Infocom 96, MA28.1</refcontent>
+      </reference>
+      <reference anchor="ref-14" quoteTitle="true" derivedAnchor="14">
+        <front>
+          <title>A hop by hop rate based congestion control scheme</title>
+          <author fullname="P. Mishra" initials="P." surname="Mishra"/>
+          <author fullname="H. Kanakia" initials="H." surname="Kanakia"/>
+          <date year="1992" month="August"/>
+        </front>
+        <refcontent>Proc. SIGCOMM '92, pp. 112-123</refcontent>
+      </reference>
+      <reference anchor="ref-15" quoteTitle="true" derivedAnchor="15">
+        <front>
+          <title>The NewReno Modification to TCP's Fast Recovery Algorithm</title>
+          <author fullname="S. Floyd" initials="S." surname="Floyd"/>
+          <author fullname="T. Henderson" initials="T." surname="Henderson"/>
+          <date year="1999" month="April"/>
+        </front>
+        <seriesInfo name="RFC" value="2582"/>
+      </reference>
+      <reference anchor="ref-16" target="http://www.antd.nist.gov/itg/nistnet/" quoteTitle="true" derivedAnchor="16">
+        <front>
+          <title>The NIST Network Emulation Tool</title>
+          <author/>
+        </front>
+      </reference>
+      <reference anchor="ref-17" target="http://www.netperf.org/netperf/NetperfPage.html" quoteTitle="true" derivedAnchor="17">
+        <front>
+          <title>The network performance tool</title>
+          <author/>
+        </front>
+      </reference>
+      <reference anchor="ref-18" quoteTitle="true" derivedAnchor="18">
+        <front>
+          <title>ftp://ftp.ee.lbl.gov/ECN/ECN-package.tgz</title>
+          <author/>
+        </front>
+      </reference>
+      <reference anchor="ref-19" quoteTitle="true" derivedAnchor="19">
+        <front>
+          <title>Recommendations on Queue Management and Congestion Avoidance in the Internet</title>
+          <author fullname="B. Braden" initials="B." surname="Braden"/>
+          <author fullname="D. Clark" initials="D." surname="Clark"/>
+          <author fullname="J. Crowcroft" initials="J." surname="Crowcroft"/>
+          <author fullname="B. Davie" initials="B." surname="Davie"/>
+          <author fullname="S. Deering" initials="S." surname="Deering"/>
+          <author fullname="D. Estrin" initials="D." surname="Estrin"/>
+          <author fullname="S. Floyd" initials="S." surname="Floyd"/>
+          <author fullname="V. Jacobson" initials="V." surname="Jacobson"/>
+          <author fullname="G. Minshall" initials="G." surname="Minshall"/>
+          <author fullname="C. Partridge" initials="C." surname="Partridge"/>
+          <author fullname="L. Peterson" initials="L." surname="Peterson"/>
+          <author fullname="K. Ramakrishnan" initials="K." surname="Ramakrishnan"/>
+          <author fullname="S. Shenker" initials="S." surname="Shenker"/>
+          <author fullname="J. Wroclawski" initials="J." surname="Wroclawski"/>
+          <author fullname="L. Zhang" initials="L." surname="Zhang"/>
+          <date year="1998" month="April"/>
+        </front>
+        <seriesInfo name="RFC" value="2309"/>
+      </reference>
+      <reference anchor="ref-20" quoteTitle="true" derivedAnchor="20">
+        <front>
+          <title>A Binary feedback scheme for congestion avoidance in computer networks</title>
+          <author fullname="K. K. Ramakrishnan" initials="K. K." surname="Ramakrishnan"/>
+          <author fullname="R. Jain" initials="R." surname="Jain"/>
+          <date year="1990"/>
+        </front>
+        <refcontent>ACM Trans. Comput. Syst., 8(2):158-181</refcontent>
+      </reference>
+      <reference anchor="ref-21" quoteTitle="true" derivedAnchor="21">
+        <front>
+          <title>TCP Selective Acknowledgement Options</title>
+          <author fullname="M. Mathis" initials="M." surname="Mathis"/>
+          <author fullname="J. Mahdavi" initials="J." surname="Mahdavi"/>
+          <author fullname="S. Floyd" initials="S." surname="Floyd"/>
+          <author fullname="A. Romanow" initials="A." surname="Romanow"/>
+          <date year="1996" month="October"/>
+        </front>
+        <seriesInfo name="RFC" value="2018"/>
+      </reference>
+      <reference anchor="ref-22" quoteTitle="true" derivedAnchor="22">
+        <front>
+          <title>Link sharing and Resource Management Models for packet Networks</title>
+          <author fullname="S. Floyd" initials="S." surname="Floyd"/>
+          <author fullname="V. Jacobson" initials="V." surname="Jacobson"/>
+          <date year="1995" month="August"/>
+        </front>
+        <refcontent>IEEE/ACM Transactions on Networking, Vol. 3 No.4</refcontent>
+      </reference>
+      <reference anchor="ref-23" target="http://www.packeteer.com/technology/Pdf/packeteer-final.pdf" quoteTitle="true" derivedAnchor="23">
+        <front>
+          <title>Comparative study of RED, ECN and TCP Rate Control</title>
+          <author fullname="P. Bagal" initials="P." surname="Bagal"/>
+          <author fullname="S. Kalyanaraman" initials="S." surname="Kalyanaraman"/>
+          <author fullname="B. Packer" initials="B." surname="Packer"/>
+        </front>
+      </reference>
+      <reference anchor="ref-24" target="ftp://ftp.ee.lbl.gov/tcpdump.tar.Z" quoteTitle="true" derivedAnchor="24">
+        <front>
+          <title>tcpdump, the protocol packet capture &amp; dumper program</title>
+          <author/>
+        </front>
+      </reference>
+      <reference anchor="ref-25" target="http://jarok.cs.ohiou.edu/software/tcptrace/tcptrace.html" quoteTitle="true" derivedAnchor="25">
+        <front>
+          <title>TCP dump file analysis tool</title>
+          <author/>
+        </front>
+      </reference>
+      <reference anchor="ref-26" quoteTitle="true" derivedAnchor="26">
+        <front>
+          <title>Wide-Area Internet Traffic Patterns and Characteristics</title>
+          <author fullname="K. Thompson" initials="K." surname="Thompson"/>
+          <author fullname="G.J. Miller" initials="G.J." surname="Miller"/>
+          <author fullname="R. Wilder" initials="R." surname="Wilder"/>
+        </front>
+        <refcontent>IEEE Networks Magazine, November/December 1997</refcontent>
+      </reference>
+      <reference anchor="ref-27" quoteTitle="true" derivedAnchor="27">
+        <front>
+          <title>http://www7.nortel.com:8080/CTL/ecnperf.pdf</title>
+          <author/>
+        </front>
+      </reference>
+    </references>
+    <section anchor="authors-addresses" numbered="true" removeInRFC="false" toc="include" pn="section-10">
+      <name slugifiedName="name-authors-addresses">著者の連絡先</name>
+      <author fullname="Jamal Hadi Salim" initials="J." surname="Salim">
+        <organization showOnFrontPage="true">Nortel Networks</organization>
+        <address>
+          <postal>
+            <street>3500 Carling Ave</street>
+            <city>Ottawa</city>
+            <region>ON</region>
+            <code>K2H 8E9</code>
+            <country>Canada</country>
+          </postal>
+          <email>hadi@nortelnetworks.com</email>
+        </address>
+      </author>
+      <author fullname="Uvaiz Ahmed" initials="U." surname="Ahmed">
+        <organization showOnFrontPage="true">Dept. of Systems and Computer Engineering</organization>
+        <address>
+          <postal>
+            <street>Carleton University</street>
+            <city>Ottawa</city>
+            <country>Canada</country>
+          </postal>
+          <email>ahmed@sce.carleton.ca</email>
+        </address>
+      </author>
+    </section>
+    <section anchor="full-copyright-statement" numbered="true" removeInRFC="false" toc="include" pn="section-11">
+      <name slugifiedName="name-full-copyright-statement">著作権表示全文</name>
+      <t indent="0" pn="section-11-1">Copyright (C) The Internet Society (2000).  All Rights Reserved.</t>
+      <t indent="0" pn="section-11-2">この文書およびその翻訳は、複製して他者に提供できます。また、この文書を論評もしくは説明する派生物、またはその実装を支援する派生物は、上記の著作権表示とこの段落をそのようなすべての複製物および派生物に含めることを条件として、いかなる制限もなく、その全部または一部を作成、複製、公開、配布できます。ただし、この文書自体は、著作権表示やインターネットソサエティー（Internet Society）その他のインターネット関連組織への言及を削除するなど、いかなる方法でも変更できません。例外は、インターネット標準を策定する目的で必要な場合（この場合は、インターネット標準化プロセスで定められた著作権の手続きに従う必要があります）と、英語以外の言語に翻訳するために必要な場合です。</t>
+      <t indent="0" pn="section-11-3">上記で付与された限定的な許諾は永続的なものであり、インターネットソサエティーまたはその承継人もしくは譲受人によって取り消されることはありません。</t>
+      <t indent="0" pn="section-11-4">この文書およびここに含まれる情報は「現状のまま（AS IS）」で提供されます。インターネットソサエティーおよびインターネット技術タスクフォース（IETF）は、ここに含まれる情報の使用がいかなる権利も侵害しないことの保証、および商品性または特定目的への適合性に関する黙示の保証を含め、ただしこれらに限らず、明示または黙示を問わず一切の保証を否認します。</t>
+    </section>
+    <section anchor="acknowledgement" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-1">
+      <name slugifiedName="name-acknowledgement">謝辞</name>
+      <t indent="0" pn="section-unnumbered-1-1">RFCエディター機能の資金は、現在インターネットソサエティー（Internet Society）が提供しています。</t>
+    </section>
+  </back>
+</rfc>

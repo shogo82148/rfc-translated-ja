@@ -1,0 +1,317 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" updates="1966" number="2796" symRefs="true" tocDepth="3" tocInclude="false" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc2796" rel="alternate"/>
+  <front>
+    <title>BGPルートリフレクション：フルメッシュIBGPの代替</title>
+    <seriesInfo name="RFC" value="2796" stream="IETF"/>
+    <author fullname="T. Bates" initials="T." surname="Bates">
+      <organization showOnFrontPage="true">Cisco Systems</organization>
+      <address/>
+    </author>
+    <author fullname="R. Chandra" initials="R." surname="Chandra">
+      <organization showOnFrontPage="true">Redback Networks</organization>
+      <address/>
+    </author>
+    <author fullname="E. Chen" initials="E." surname="Chen">
+      <organization showOnFrontPage="true">Redback Networks</organization>
+      <address/>
+    </author>
+    <date year="2000" month="April"/>
+    <abstract pn="section-abstract">
+      <t indent="0" pn="section-abstract-1">ボーダーゲートウェイプロトコル<xref target="ref-1" format="default" sectionFormat="of" derivedContent="1"/>は、TCP/IPインターネット向けに設計された自律システム間ルーティングプロトコルです。現在のインターネットでは、BGPの展開は、単一のAS内のすべてのBGPスピーカーがフルメッシュでなければならないように設定されるため、あらゆる外部ルーティング情報を、そのAS内の他のすべてのルーターに再配布しなければなりません。これは深刻なスケーリング問題を表しており、この問題は十分に文書化され、いくつかの代替案が提案されています<xref target="ref-2" format="default" sectionFormat="of" derivedContent="2"/>, <xref target="ref-3" format="default" sectionFormat="of" derivedContent="3"/>。</t>
+      <t indent="0" pn="section-abstract-2">この文書は、「フルメッシュ」IBGPの必要性を軽減するための、「ルートリフレクション」と呼ばれる方法の使用方法と設計について説明します。</t>
+    </abstract>
+    <boilerplate>
+      <section anchor="status-of-memo" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.1">
+        <name slugifiedName="name-status-of-this-memo">このメモのステータス</name>
+        <t indent="0" pn="section-boilerplate.1-1">この文書は、インターネットコミュニティーのためのインターネット標準化過程（Internet Standards Track）のプロトコルを規定し、改善のための議論と提案を求めるものです。このプロトコルの標準化の状態とステータスについては、「Internet Official Protocol Standards」（STD 1）の最新版を参照してください。このメモの配布は無制限です。</t>
+      </section>
+      <section anchor="copyright-notice-bp" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.2">
+        <name slugifiedName="name-copyright-notice-bp">著作権表示</name>
+        <t indent="0" pn="section-boilerplate.2-1">Copyright (C) The Internet Society (2000).  All Rights Reserved.</t>
+      </section>
+    </boilerplate>
+  </front>
+  <middle>
+    <section anchor="introduction" numbered="true" removeInRFC="false" toc="include" pn="section-1">
+      <name slugifiedName="name-introduction">はじめに</name>
+      <t indent="0" pn="section-1-1">現在のインターネットでは、BGPの展開は、単一のAS内のすべてのBGPスピーカーがフルメッシュでなければならず、あらゆる外部ルーティング情報を、そのAS内の他のすべてのルーターに再配布しなければならないように設定されます。AS内のn個のBGPスピーカーに対して、n*(n-1)/2個の一意のIBGPセッションを維持する必要があります。この「フルメッシュ」の要件は、今日の多くのインターネットネットワークで一般的であるように、多数のIBGPスピーカーが存在し、それぞれが大量のルーティング情報を交換する場合、明らかにスケールしません。</t>
+      <t indent="0" pn="section-1-2">このスケーリング問題は十分に文書化されており、これを軽減するためにいくつかの提案が行われてきました<xref target="ref-2" format="default" sectionFormat="of" derivedContent="2"/>, <xref target="ref-3" format="default" sectionFormat="of" derivedContent="3"/>。この文書は、「フルメッシュ」の必要性を軽減する別の代替案を示すもので、「ルートリフレクション」と呼ばれます。このアプローチでは、BGPスピーカー（「ルートリフレクター」と呼ばれます）が、IBGPで学習した経路を特定のIBGPピアに広告できます。これは、一般に理解されているIBGPの概念の変更と、ルーティング更新におけるループを防ぐための2つの新しいオプションの推移的BGP属性の追加を表します。</t>
+      <t indent="0" pn="section-1-3">この文書はRFC1966<xref target="ref-4" format="default" sectionFormat="of" derivedContent="4"/>の改訂版であり、ルートリフレクションの展開経験に基づく編集上の変更、明確化、訂正を含みます。これらの改訂は付録に要約されています。</t>
+    </section>
+    <section anchor="design-criteria" numbered="true" removeInRFC="false" toc="include" pn="section-2">
+      <name slugifiedName="name-design-criteria">設計基準</name>
+      <t indent="0" pn="section-2-1">ルートリフレクションは、次の基準を満たすように設計されました。</t>
+      <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-2-2">
+        <li pn="section-2-2.1">
+          <t indent="0" pn="section-2-2.1.1">単純さ</t>
+          <t indent="0" pn="section-2-2.1.2">どの代替案も、設定と理解の両方が単純でなければなりません。</t>
+        </li>
+        <li pn="section-2-2.2">
+          <t indent="0" pn="section-2-2.2.1">容易な移行</t>
+          <t indent="0" pn="section-2-2.2.2">トポロジーとASのどちらも変更する必要なしに、フルメッシュ構成から移行できなければなりません。これは、<xref target="ref-3" format="default" sectionFormat="of" derivedContent="3"/>で提案された技術の残念な管理オーバーヘッドです。</t>
+        </li>
+        <li pn="section-2-2.3">
+          <t indent="0" pn="section-2-2.3.1">互換性</t>
+          <t indent="0" pn="section-2-2.3.2">非準拠のIBGPピアが、BGPルーティング情報を一切失うことなく、元のASまたはドメインの一部であり続けることができなければなりません。</t>
+        </li>
+      </ul>
+      <t indent="0" pn="section-2-3">これらの基準は、多くの外部接続を持つ、非常に大規模でトポロジーの豊富なネットワークの運用経験に動機付けられたものです。</t>
+    </section>
+    <section anchor="route-reflection" numbered="true" removeInRFC="false" toc="include" pn="section-3">
+      <name slugifiedName="name-route-reflection">ルートリフレクション</name>
+      <t indent="0" pn="section-3-1">ルートリフレクションの基本的な考え方は非常に単純です。以下の図1に示す単純な例を考えます。</t>
+      <figure anchor="figure-1" align="left" suppress-title="false" pn="figure-1">
+        <name slugifiedName="name-figure-1">フルメッシュIBGP</name>
+        <artwork name="" type="" align="left" alt="" pn="figure-1.1"><![CDATA[
+                   +-------+        +-------+
+                   |       |  IBGP  |       |
+                   | RTR-A |--------| RTR-B |
+                   |       |        |       |
+                   +-------+        +-------+
+                         \            /
+                     IBGP \   ASX    / IBGP
+                           \        /
+                            +-------+
+                            |       |
+                            | RTR-C |
+                            |       |
+                            +-------+
+]]></artwork>
+      </figure>
+      <t indent="0" pn="section-3-3">ASXには、3つのIBGPスピーカー（ルーターRTR-A、RTR-B、RTR-C）があります。既存のBGPモデルでは、RTR-Aが外部経路を受信し、それが最良のパスとして選択された場合、RTR-AはRTR-BとRTR-Cの両方にその外部経路を広告しなければなりません。RTR-BとRTR-Cは（IBGPスピーカーとして）、これらのIBGPで学習した経路を他のIBGPスピーカーに再広告しません。</t>
+      <t indent="0" pn="section-3-4">この規則が緩和され、RTR-CがIBGPで学習した経路をIBGPピアに広告することが許可された場合、RTR-CはRTR-Aから学習したIBGP経路をRTR-Bに再広告（または反射）でき、その逆も可能です。これにより、以下の図2に示すように、RTR-AとRTR-Bの間のIBGPセッションが不要になります。</t>
+      <figure anchor="figure-2" align="left" suppress-title="false" pn="figure-2">
+        <name slugifiedName="name-figure-2">ルートリフレクションIBGP</name>
+        <artwork name="" type="" align="left" alt="" pn="figure-2.1"><![CDATA[
+                  +-------+        +-------+
+                  |       |        |       |
+                  | RTR-A |        | RTR-B |
+                  |       |        |       |
+                  +-------+        +-------+
+                        \            /
+                    IBGP \   ASX    / IBGP
+                          \        /
+                           +-------+
+                           |       |
+                           | RTR-C |
+                           |       |
+                           +-------+
+]]></artwork>
+      </figure>
+      <t indent="0" pn="section-3-6">ルートリフレクション方式は、この基本原則に基づいています。</t>
+    </section>
+    <section anchor="terminology-and-concepts" numbered="true" removeInRFC="false" toc="include" pn="section-4">
+      <name slugifiedName="name-terminology-and-concepts">用語と概念</name>
+      <t indent="0" pn="section-4-1">BGPスピーカーが、IBGPで学習した経路を別のIBGPピアに広告する動作を表すために、「ルートリフレクション」という用語を使用します。このようなBGPスピーカーを「ルートリフレクター」（Route Reflector、RR）と呼び、このような経路を反射された経路と呼びます。</t>
+      <t indent="0" pn="section-4-2">RRの内部ピアは、次の2つのグループに分けられます。</t>
+      <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-4-3">
+        <li pn="section-4-3.1" derivedCounter="1)">クライアントピア</li>
+        <li pn="section-4-3.2" derivedCounter="2)">非クライアントピア</li>
+      </ol>
+      <t indent="0" pn="section-4-4">RRは、これらのグループ間で経路を反射します。また、クライアントピアの間で経路を反射してもかまいません。RRとそのクライアントピアは、クラスターを形成します。非クライアントピアはフルメッシュでなければなりませんが、クライアントピアはフルメッシュである必要はありません。図3は、上記の用語を使用して基本的なRRのコンポーネントを概説する単純な例を示しています。</t>
+      <figure anchor="figure-3" align="left" suppress-title="false" pn="figure-3">
+        <name slugifiedName="name-figure-3">RRのコンポーネント</name>
+        <artwork name="" type="" align="left" alt="" pn="figure-3.1"><![CDATA[
+                 / - - - - - - - - - - - - -  -
+                 |           Cluster           |
+                   +-------+        +-------+
+                 | |       |        |       |  |
+                   | RTR-A |        | RTR-B |
+                 | |Client |        |Client |  |
+                   +-------+        +-------+
+                 |      \            /         |
+                    IBGP \          / IBGP
+                 |        \        /           |
+                           +-------+
+                 |         |       |           |
+                           | RTR-C |
+                 |         |  RR   |           |
+                           +-------+
+                 |           /   \             |
+                  - - - - - /- - -\- - - - - - /
+                     IBGP  /       \ IBGP
+                  +-------+         +-------+
+                  | RTR-D |  IBGP   | RTR-E |
+                  |  Non- |---------|  Non- |
+                  |Client |         |Client |
+                  +-------+         +-------+
+]]></artwork>
+      </figure>
+    </section>
+    <section anchor="operation" numbered="true" removeInRFC="false" toc="include" pn="section-5">
+      <name slugifiedName="name-operation">動作</name>
+      <t indent="0" pn="section-5-1">RRは、IBGPピアから経路を受信すると、パス選択規則に基づいて最良のパスを選択します。最良のパスが選択された後、RRは、最良のパスの受信元であるピアのタイプに応じて、次のことを行わなければなりません。</t>
+      <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-5-2">
+        <li pn="section-5-2.1" derivedCounter="1)">
+          <t indent="0" pn="section-5-2.1.1">非クライアントIBGPピアからの経路</t>
+          <t indent="0" pn="section-5-2.1.2">すべてのクライアントに反射します。</t>
+        </li>
+        <li pn="section-5-2.2" derivedCounter="2)">
+          <t indent="0" pn="section-5-2.2.1">クライアントピアからの経路</t>
+          <t indent="0" pn="section-5-2.2.2">すべての非クライアントピアに反射し、さらにクライアントピアにも反射します（したがって、クライアントピアはフルメッシュである必要はありません）。</t>
+        </li>
+      </ol>
+      <t indent="0" pn="section-5-3">自律システムは、多数のRRを持つことができます。RRは、他のRRを他の内部BGPスピーカーとまったく同じように扱います。RRは、クライアントグループまたは非クライアントグループに他のRRを含めるように設定できます。</t>
+      <t indent="0" pn="section-5-4">単純な構成では、バックボーンを多数のクラスターに分割できます。各RRには、他のRRが非クライアントピアとして設定されます（したがって、すべてのRRがフルメッシュになります）。クライアントは、自身のクラスター内のRRとのみIBGPセッションを維持するように設定されます。ルートリフレクションによって、すべてのIBGPスピーカーが、反射されたルーティング情報を受信します。</t>
+      <t indent="0" pn="section-5-5">自律システム内に、ルートリフレクターの概念を理解しないBGPスピーカー（従来のBGPスピーカーと呼ぶことにします）が存在する可能性があります。ルートリフレクター方式では、このような従来のBGPスピーカーが共存できます。従来のBGPスピーカーは、非クライアントグループまたはクライアントグループのいずれかのメンバーになることができます。これにより、現在のIBGPモデルからルートリフレクションモデルへ、容易かつ段階的に移行できます。単一のルーターを指定RRとして設定し、他のRRとそのクライアントを通常のIBGPピアとして設定することで、クラスターの作成を始めることができます。追加のクラスターは段階的に作成できます。</t>
+    </section>
+    <section anchor="redundant-rrs" numbered="true" removeInRFC="false" toc="include" pn="section-6">
+      <name slugifiedName="name-redundant-rrs">冗長なRR</name>
+      <t indent="0" pn="section-6-1">通常、クライアントのクラスターは単一のRRを持ちます。その場合、クラスターはRRのROUTER_IDによって識別されます。しかし、これは単一障害点となるため、同じクラスター内に複数のRRを持てるように、同じクラスター内のすべてのRRに4バイトのCLUSTER_IDを設定できます。これにより、RRは同じクラスター内の他のRRからの経路を破棄できます。</t>
+    </section>
+    <section anchor="avoiding-routing-information-loops" numbered="true" removeInRFC="false" toc="include" pn="section-7">
+      <name slugifiedName="name-avoiding-routing-information-loops">ルーティング情報ループの回避</name>
+      <t indent="0" pn="section-7-1">経路が反射されるとき、誤設定によって経路再配布のループが形成される可能性があります。ルートリフレクションの方法は、ルーティング情報ループを検出して回避するために、次の属性を定義します。</t>
+      <dl newline="false" spacing="normal" indent="3" pn="section-7-2">
+        <dt pn="section-7-2.1">ORIGINATOR_ID</dt>
+        <dd pn="section-7-2.2">
+          <t indent="0" pn="section-7-2.2.1">ORIGINATOR_IDは、タイプコード9の新しいオプションの非推移的BGP属性です。この属性は4バイト長で、RRが経路を反射するときに作成します。この属性は、ローカルAS内の経路の生成元のROUTER_IDを運びます。BGPスピーカーは、ORIGINATOR_ID属性がすでに存在する場合、ORIGINATOR_ID属性を作成すべきではありません。ORIGINATOR_ID属性を認識するルーターは、自身のROUTER_IDがORIGINATOR_IDとなっている経路を受信した場合、その経路を無視すべきです。</t>
+        </dd>
+        <dt pn="section-7-2.3">CLUSTER_LIST</dt>
+        <dd pn="section-7-2.4">
+          <t indent="0" pn="section-7-2.4.1">cluster-listは、タイプコード10の新しいオプションの非推移的BGP属性です。これは、経路が通過した反射パスを表すCLUSTER_ID値の並びです。次のようにエンコードされます。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-7-2.4.2"><![CDATA[
+             0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3
+    +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+    |  Attr. Flags  |Attr. Type Code|   Length      | value ...
+    +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+]]></artwork>
+          <t indent="0" pn="section-7-2.4.3">ここで、Lengthはオクテット数です。</t>
+          <t indent="0" pn="section-7-2.4.4">RRは、経路を反射するとき、ローカルのCLUSTER_IDをCLUSTER_LISTの先頭に追加しなければなりません。CLUSTER_LISTが空の場合は、新しいものを作成しなければなりません。この属性を使用して、RRは、誤設定によってルーティング情報が同じクラスターにループバックされたかどうかを識別できます。ローカルのCLUSTER_IDがcluster-listで見つかった場合、受信した広告は無視すべきです。</t>
+        </dd>
+      </dl>
+    </section>
+    <section anchor="implementation-considerations" numbered="true" removeInRFC="false" toc="include" pn="section-8">
+      <name slugifiedName="name-implementation-considerations">実装に関する考慮事項</name>
+      <t indent="0" pn="section-8-1">RRとクライアントおよび非クライアントの間で内部ルーティング情報を交換するときに、上で定義したBGPパス属性のいずれも設定によって変更できないように注意すべきです。これらを変更すると、ルーティングループが生じる可能性があります。</t>
+      <t indent="0" pn="section-8-2">さらに、RRは、経路を反射するとき、NEXT_HOP、AS_PATH、LOCAL_PREF、MEDの各パス属性を変更すべきではありません。これらを変更すると、ルーティングループが生じる可能性があります。</t>
+    </section>
+    <section anchor="configuration-and-deployment-considerations" numbered="true" removeInRFC="false" toc="include" pn="section-9">
+      <name slugifiedName="name-configuration-and-deployment-considerations">設定と展開に関する考慮事項</name>
+      <t indent="0" pn="section-9-1">BGPプロトコルには、クライアントが、自身がRRのクライアントであることを動的に示す方法がありません。これを実現する最も単純な方法は、手動設定によるものです。</t>
+      <t indent="0" pn="section-9-2">スケーリングの問題に対処する上でのルートリフレクションのアプローチの重要な要素の1つは、RRがルーティング情報を要約し、自身の最良のパスのみを反射することです。</t>
+      <t indent="0" pn="section-9-3">MEDとIGPメトリックはどちらも、BGPの経路選択に影響を与えることがあります。MEDは常に比較可能であるとは限らず、IGPメトリックはルーターごとに異なる場合があるため、特定のルートリフレクショントポロジーでは、ルートリフレクションのアプローチによる経路選択の結果が、完全なIBGPメッシュのアプローチの結果と同じにならないことがあります。経路選択を完全なIBGPメッシュのアプローチの場合と同じにする方法の1つは、ルートリフレクターが、クライアントのIGPメトリックと大きく異なるIGPメトリックに基づいて、または比較不可能なMEDに基づいて、BGPの経路選択を行わざるを得なくなることが決してないようにすることです。前者は、クラスター内のIGPメトリックがクラスター間のIGPメトリックよりも良くなるように設定し、クラスター内でフルメッシュを維持することによって実現できます。後者は、次の方法によって実現できます。</t>
+      <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-9-4">
+        <li pn="section-9-4.1">MEDの値を反映するように、境界ルーターで経路のローカルプリファレンスを設定します。</li>
+        <li pn="section-9-4.2">または、ASパス長を経路選択の基準として使用する場合に、異なるASからのASパス長が異なるようにします。</li>
+        <li pn="section-9-4.3">または、リフレクターが最良の経路を決定するために使用できる、コミュニティーベースのポリシーを設定します。</li>
+      </ul>
+      <t indent="0" pn="section-9-5">ただし、後者の要件は制限が厳しすぎ、場合によってはおそらく非現実的であると主張することもできます。さらに、ルーティングループが存在しない限り、ルートリフレクターを使用した経路選択を、完全なIBGPメッシュのアプローチの場合と同じになるように強制する説得力のある理由はないと主張することもできます。</t>
+      <t indent="0" pn="section-9-6">ルーティングループを防ぎ、一貫したルーティングビューを維持するには、ルートリフレクショントポロジーを設計する際に、ネットワークトポロジーを慎重に考慮することが不可欠です。一般に、あるプレフィックスに対して複数のパスが存在する場合、ルートリフレクショントポロジーはネットワークトポロジーと一致しているべきです。一般的に使用されるアプローチの1つは、POPベースのリフレクションです。この方法では、各POPが、そのPOP内のクライアントにサービスを提供する独自のルートリフレクターを維持し、すべてのルートリフレクターがフルメッシュになります。さらに、最適なPOP内ルーティングのために、各POP内のリフレクターのクライアントもフルメッシュにすることが多く、POP内のIGPメトリックは、POP間のIGPメトリックよりも良くなるように設定されます。</t>
+    </section>
+    <section anchor="security-considerations" numbered="true" removeInRFC="false" toc="include" pn="section-10">
+      <name slugifiedName="name-security-considerations">セキュリティーに関する考慮事項</name>
+      <t indent="0" pn="section-10-1">このBGPの拡張は、既存のIBGP<xref target="ref-5" format="default" sectionFormat="of" derivedContent="5"/>に内在する根本的なセキュリティーの問題を変えるものではありません。</t>
+    </section>
+    <section anchor="acknowledgments" numbered="true" removeInRFC="false" toc="include" pn="section-11">
+      <name slugifiedName="name-acknowledgments">謝辞</name>
+      <t indent="0" pn="section-11-1">著者らは、この成果につながった多くの議論に対して、Dennis Ferguson、John Scudder、Paul Traina、Tony Liに感謝します。この着想は、Tony LiとDimitri Haskinの間の以前の議論から発展したものです。</t>
+      <t indent="0" pn="section-11-2">さらに著者らは、この文書に対するYakov Rekhterの貴重なレビューと提案、<xref target="section-9" format="default" sectionFormat="of" derivedContent="Section 9"/>に対するTony Li、Rohit Dube、John Scudderの有益なコメント、およびBruce Coleの有益なコメントに感謝します。</t>
+    </section>
+  </middle>
+  <back>
+    <references anchor="references" pn="section-13">
+      <name slugifiedName="name-references">参考文献</name>
+      <reference anchor="ref-1" quoteTitle="true" derivedAnchor="1">
+        <front>
+          <title>A Border Gateway Protocol 4 (BGP-4)</title>
+          <author fullname="Y. Rekhter" initials="Y." surname="Rekhter"/>
+          <author fullname="T. Li" initials="T." surname="Li"/>
+          <date year="1995" month="March"/>
+        </front>
+        <seriesInfo name="RFC" value="1771"/>
+      </reference>
+      <reference anchor="ref-2" quoteTitle="true" derivedAnchor="2">
+        <front>
+          <title>A BGP/IDRP Route Server alternative to a full mesh routing</title>
+          <author fullname="D. Haskin" initials="D." surname="Haskin"/>
+          <date year="1995" month="October"/>
+        </front>
+        <seriesInfo name="RFC" value="1863"/>
+      </reference>
+      <reference anchor="ref-3" quoteTitle="true" derivedAnchor="3">
+        <front>
+          <title>Limited Autonomous System Confederations for BGP</title>
+          <author fullname="P. Traina" initials="P." surname="Traina"/>
+          <date year="1996" month="June"/>
+        </front>
+        <seriesInfo name="RFC" value="1965"/>
+      </reference>
+      <reference anchor="ref-4" quoteTitle="true" derivedAnchor="4">
+        <front>
+          <title>BGP Route Reflection An alternative to full mesh IBGP</title>
+          <author fullname="T. Bates" initials="T." surname="Bates"/>
+          <author fullname="R. Chandra" initials="R." surname="Chandra"/>
+          <date year="1996" month="June"/>
+        </front>
+        <seriesInfo name="RFC" value="1966"/>
+      </reference>
+      <reference anchor="ref-5" quoteTitle="true" derivedAnchor="5">
+        <front>
+          <title>Protection of BGP Sessions via the TCP MD5 Signature Option</title>
+          <author fullname="A. Heffernan" initials="A." surname="Heffernan"/>
+          <date year="1998" month="August"/>
+        </front>
+        <seriesInfo name="RFC" value="2385"/>
+      </reference>
+    </references>
+    <section anchor="authors-addresses" numbered="true" removeInRFC="false" toc="include" pn="section-14">
+      <name slugifiedName="name-authors-addresses">著者の連絡先</name>
+      <author fullname="Tony Bates" initials="T." surname="Bates">
+        <organization showOnFrontPage="true">Cisco Systems, Inc.</organization>
+        <address>
+          <postal>
+            <street>170 West Tasman Drive</street>
+            <city>San Jose</city>
+            <region>CA</region>
+            <code>95134</code>
+          </postal>
+          <email>tbates@cisco.com</email>
+        </address>
+      </author>
+      <author fullname="Ravi Chandra" initials="R." surname="Chandra">
+        <organization showOnFrontPage="true">Redback Networks Inc.</organization>
+        <address>
+          <postal>
+            <street>350 Holger Way.</street>
+            <city>San Jose</city>
+            <region>CA</region>
+            <code>95134</code>
+          </postal>
+          <email>rchandra@redback.com</email>
+        </address>
+      </author>
+      <author fullname="Enke Chen" initials="E." surname="Chen">
+        <organization showOnFrontPage="true">Redback Networks Inc.</organization>
+        <address>
+          <postal>
+            <street>350 Holger Way.</street>
+            <city>San Jose</city>
+            <region>CA</region>
+            <code>95134</code>
+          </postal>
+          <email>enke@redback.com</email>
+        </address>
+      </author>
+    </section>
+    <section anchor="appendix-comparison-with-rfc-1966" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-1">
+      <name slugifiedName="name-appendix-comparison-with-rfc-1966">付録：RFC 1966との比較</name>
+      <t indent="0" pn="section-unnumbered-1-1">ルートリフレクションに関連するいくつかの用語を明確にし、EBGPの経路およびピアへの言及を削除しました。</t>
+      <t indent="0" pn="section-unnumbered-1-2">（ルートリフレクションによる）ルーティング情報ループの受信者による処理を明確にし、より一貫性のあるものにしました。</t>
+      <t indent="0" pn="section-unnumbered-1-3">CLUSTER_LISTへのCLUSTER_IDの追加を、展開済みのコードを反映して、「末尾に追加（append）」から「先頭に追加（prepend）」に変更しました。</t>
+      <t indent="0" pn="section-unnumbered-1-4">「設定と展開に関する考慮事項」のセクションを拡張し、いくつかの運用上の問題を扱うようにしました。</t>
+    </section>
+    <section anchor="full-copyright-statement" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-2">
+      <name slugifiedName="name-full-copyright-statement">著作権表示全文</name>
+      <t indent="0" pn="section-unnumbered-2-1">Copyright (C) The Internet Society (2000).  All Rights Reserved.</t>
+      <t indent="0" pn="section-unnumbered-2-2">この文書およびその翻訳は、複製して他者に提供できます。また、この文書を論評もしくは説明する派生物、またはその実装を支援する派生物は、上記の著作権表示とこの段落をそのようなすべての複製物および派生物に含めることを条件として、いかなる制限もなく、その全部または一部を作成、複製、公開、配布できます。ただし、この文書自体は、著作権表示やインターネットソサエティー（Internet Society）その他のインターネット関連組織への言及を削除するなど、いかなる方法でも変更できません。例外は、インターネット標準を策定する目的で必要な場合（この場合は、インターネット標準化プロセスで定められた著作権の手続きに従う必要があります）と、英語以外の言語に翻訳するために必要な場合です。</t>
+      <t indent="0" pn="section-unnumbered-2-3">上記で付与された限定的な許諾は永続的なものであり、インターネットソサエティーまたはその承継人もしくは譲受人によって取り消されることはありません。</t>
+      <t indent="0" pn="section-unnumbered-2-4">この文書およびここに含まれる情報は「現状のまま（AS IS）」で提供されます。インターネットソサエティーおよびインターネット技術タスクフォース（IETF）は、ここに含まれる情報の使用がいかなる権利も侵害しないことの保証、および商品性または特定目的への適合性に関する黙示の保証を含め、ただしこれらに限らず、明示または黙示を問わず一切の保証を否認します。</t>
+    </section>
+    <section anchor="acknowledgement" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-3">
+      <name slugifiedName="name-acknowledgement">謝辞</name>
+      <t indent="0" pn="section-unnumbered-3-1">RFCエディター機能の資金は、現在インターネットソサエティー（Internet Society）が提供しています。</t>
+    </section>
+  </back>
+</rfc>

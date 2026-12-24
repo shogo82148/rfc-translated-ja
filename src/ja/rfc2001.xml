@@ -1,0 +1,139 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" number="2001" symRefs="true" tocDepth="3" tocInclude="false" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc2001" rel="alternate"/>
+  <front>
+    <title>TCPのスロースタート、輻輳回避、高速再送、および高速回復アルゴリズム</title>
+    <seriesInfo name="RFC" value="2001" stream="IETF"/>
+    <author fullname="W. Stevens" initials="W." surname="Stevens">
+      <organization showOnFrontPage="true">NOAO</organization>
+      <address/>
+    </author>
+    <date year="1997" month="January"/>
+    <abstract pn="section-abstract">
+      <t indent="0" pn="section-abstract-1">現代のTCP実装には、インターネット標準として完全に文書化されたことのない、相互に絡み合った4つのアルゴリズムが含まれています。スロースタート、輻輳回避、高速再送、および高速回復です。<xref target="ref-2" format="default" sectionFormat="of" derivedContent="2"/>と<xref target="ref-3" format="default" sectionFormat="of" derivedContent="3"/>は、これらのアルゴリズムの詳細をいくらか提供し、<xref target="ref-4" format="default" sectionFormat="of" derivedContent="4"/>はアルゴリズムの動作例を提供し、<xref target="ref-5" format="default" sectionFormat="of" derivedContent="5"/>は4.4BSD実装のソースコードを提供しています。RFC 1122は、<xref target="ref-2" format="default" sectionFormat="of" derivedContent="2"/>を参照先として挙げて、TCPがスロースタートと輻輳回避を実装しなければならないことを要求しています（<xref target="ref-1" format="default" sectionFormat="of" derivedContent="1"/>のセクション4.2.2.15）。しかし、高速再送と高速回復が実装されたのは、RFC 1122より後のことです。この文書の目的は、これら4つのアルゴリズムをインターネットのために文書化することです。</t>
+    </abstract>
+    <boilerplate>
+      <section anchor="status-of-memo" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.1">
+        <name slugifiedName="name-status-of-this-memo">このメモのステータス</name>
+        <t indent="0" pn="section-boilerplate.1-1">この文書は、インターネットコミュニティーのためのインターネット標準化過程（Internet Standards Track）のプロトコルを規定し、改善のための議論と提案を求めるものです。このプロトコルの標準化の状態とステータスについては、「Internet Official Protocol Standards」（STD 1）の最新版を参照してください。このメモの配布は無制限です。</t>
+      </section>
+    </boilerplate>
+  </front>
+  <middle>
+    <section anchor="acknowledgments" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-1">
+      <name slugifiedName="name-acknowledgments">謝辞</name>
+      <t indent="0" pn="section-unnumbered-1-1">このメモの多くは、W. Richard Stevensによる「TCP/IP Illustrated, Volume 1:  The Protocols」（Addison-Wesley、1994年）、およびGary R. WrightとW. Richard Stevensによる「TCP/IP Illustrated, Volume 2: The Implementation」（Addison-Wesley、1995年）から引用したものです。この資料は、Addison-Wesleyの許可を得て使用しています。説明している4つのアルゴリズムは、Van Jacobsonが開発したものです。</t>
+    </section>
+    <section anchor="slow-start" numbered="true" removeInRFC="false" toc="include" pn="section-1">
+      <name slugifiedName="name-slow-start">スロースタート</name>
+      <t indent="0" pn="section-1-1">古いTCPは、コネクションの開始時に、送信者が、受信者によって広告されたウィンドウサイズまで、複数のセグメントをネットワークに注入していました。2つのホストが同じLAN上にある場合はこれで問題ありませんが、送信者と受信者の間にルーターやより低速なリンクがある場合は、問題が生じる可能性があります。中間のルーターがパケットをキューに入れなければならず、そのルーターの領域が不足する可能性があります。<xref target="ref-2" format="default" sectionFormat="of" derivedContent="2"/>は、この素朴な手法がTCPコネクションのスループットをどれほど大幅に低下させうるかを示しています。</t>
+      <t indent="0" pn="section-1-2">これを避けるためのアルゴリズムを、スロースタートと呼びます。このアルゴリズムは、新しいパケットをネットワークに注入すべきレートは、相手側から確認応答が返されるレートである、という観察に基づいて動作します。</t>
+      <t indent="0" pn="section-1-3">スロースタートは、送信者のTCPに別のウィンドウ、すなわち「cwnd」と呼ばれる輻輳ウィンドウを追加します。別のネットワーク上のホストとの間に新しいコネクションが確立されると、輻輳ウィンドウは1セグメント（すなわち、相手側が通知したセグメントサイズ、またはデフォルト値。デフォルト値は通常536または512）に初期化されます。ACKを受信するたびに、輻輳ウィンドウは1セグメント増やされます。送信者は、輻輳ウィンドウと広告ウィンドウのうち小さい方まで送信できます。輻輳ウィンドウは送信者が課すフロー制御であり、広告ウィンドウは受信者が課すフロー制御です。前者は、認識されたネットワークの輻輳に対する送信者の評価に基づきます。後者は、このコネクションのために受信者で利用可能なバッファー領域の量に関係します。</t>
+      <t indent="0" pn="section-1-4">送信者は、まず1つのセグメントを送信し、そのACKを待ちます。そのACKを受信すると、輻輳ウィンドウは1から2に増やされ、2つのセグメントを送信できるようになります。その2つのセグメントのそれぞれが確認応答されると、輻輳ウィンドウは4に増やされます。これにより指数的な増加が得られますが、厳密に指数的ではありません。受信者がACKを遅延させることがあり、通常、受信した2つのセグメントごとに1つのACKを送信するためです。</t>
+      <t indent="0" pn="section-1-5">ある時点でインターネットの容量に達することがあり、中間のルーターがパケットの破棄を始めます。これは、輻輳ウィンドウが大きくなりすぎたことを送信者に伝えます。</t>
+      <t indent="0" pn="section-1-6">初期の実装は、相手側が別のネットワーク上にある場合にのみスロースタートを実行していました。現在の実装は、常にスロースタートを実行します。</t>
+    </section>
+    <section anchor="congestion-avoidance" numbered="true" removeInRFC="false" toc="include" pn="section-2">
+      <name slugifiedName="name-congestion-avoidance">輻輳回避</name>
+      <t indent="0" pn="section-2-1">輻輳は、データが太いパイプ（高速なLAN）に到着し、より細いパイプ（より低速なWAN）へ送り出されるときに発生することがあります。また、出力容量が入力の合計より小さいルーターに、複数の入力ストリームが到着するときにも、輻輳が発生することがあります。輻輳回避は、失われたパケットに対処する方法です。<xref target="ref-2" format="default" sectionFormat="of" derivedContent="2"/>で説明されています。</t>
+      <t indent="0" pn="section-2-2">このアルゴリズムの前提は、破損によるパケット損失は非常に少ない（1%よりはるかに少ない）ため、パケットの損失は、送信元と宛先の間のネットワークのどこかで輻輳が起きていることを知らせるというものです。パケット損失を示すものは2つあります。タイムアウトの発生と、重複ACKの受信です。</t>
+      <t indent="0" pn="section-2-3">輻輳回避とスロースタートは、目的の異なる独立したアルゴリズムです。しかし、輻輳が発生すると、TCPはネットワークへのパケットの送信レートを下げ、その後、再び動き出すためにスロースタートを起動しなければなりません。実際には、これらは一緒に実装されます。</t>
+      <t indent="0" pn="section-2-4">輻輳回避とスロースタートでは、コネクションごとに2つの変数を維持する必要があります。輻輳ウィンドウcwndと、スロースタートしきい値のサイズssthreshです。組み合わせたアルゴリズムは、次のように動作します。</t>
+      <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-2-5">
+        <li pn="section-2-5.1" derivedCounter="1.">特定のコネクションの初期化では、cwndを1セグメントに、ssthreshを65535バイトに設定します。</li>
+        <li pn="section-2-5.2" derivedCounter="2.">TCPの出力ルーチンは、cwndと受信者の広告ウィンドウのうち小さい方を超えて送信することは決してありません。</li>
+        <li pn="section-2-5.3" derivedCounter="3.">輻輳が発生すると（タイムアウトまたは重複ACKの受信によって示されます）、現在のウィンドウサイズ（cwndと受信者の広告ウィンドウのうち小さい方。ただし、少なくとも2セグメント）の半分がssthreshに保存されます。さらに、輻輳がタイムアウトによって示された場合、cwndは1セグメントに設定されます（すなわち、スロースタート）。</li>
+        <li pn="section-2-5.4" derivedCounter="4.">
+          <t indent="0" pn="section-2-5.4.1">新しいデータが相手側によって確認応答されたら、cwndを増やします。ただし、増やし方は、TCPがスロースタートと輻輳回避のどちらを実行しているかによって異なります。</t>
+          <t indent="0" pn="section-2-5.4.2">cwndがssthresh以下であれば、TCPはスロースタート中です。それ以外の場合、TCPは輻輳回避を実行しています。スロースタートは、輻輳が発生したときの位置の半分にTCPが達するまで続き（ステップ2で、問題を引き起こしたウィンドウサイズの半分を記録しているためです）、その後、輻輳回避が引き継ぎます。</t>
+          <t indent="0" pn="section-2-5.4.3">スロースタートでは、cwndは1セグメントから始まり、ACKを受信するたびに1セグメントずつ増やされます。前述のとおり、これによりウィンドウは指数的に開きます。1セグメントを送信し、次に2セグメント、次に4セグメント、というように続きます。輻輳回避では、ACKを受信するたびに、cwndをsegsize*segsize/cwndだけ増やすことが定められています。ここで、segsizeはセグメントサイズであり、cwndはバイト単位で維持されます。スロースタートの指数的な増加と比べて、これはcwndの線形の増加です。cwndの増加は、往復時間ごとに最大で1セグメントであるべきです（そのRTTの間に受信したACKの数には関係しません）。一方、スロースタートは、往復時間の間に受信したACKの数だけcwndを増やします。</t>
+        </li>
+      </ol>
+      <t indent="0" pn="section-2-6">多くの実装は、輻輳回避中に、セグメントサイズのわずかな割合（通常はセグメントサイズを8で割った値）を誤って加算しています。これは誤りであり、今後のリリースで見習うべきではありません。</t>
+    </section>
+    <section anchor="fast-retransmit" numbered="true" removeInRFC="false" toc="include" pn="section-3">
+      <name slugifiedName="name-fast-retransmit">高速再送</name>
+      <t indent="0" pn="section-3-1">輻輳回避アルゴリズムに対する修正が、1990年に提案されました<xref target="ref-3" format="default" sectionFormat="of" derivedContent="3"/>。その変更を説明する前に、順序外のセグメントを受信すると、TCPが即時の確認応答（重複ACK）を生成することがある点を理解してください（<xref target="ref-1" format="default" sectionFormat="of" derivedContent="1"/>のセクション4.2.2.21。そうする理由の1つは実験的な高速再送アルゴリズムのためであった、という注記があります）。この重複ACKは遅延させるべきではありません。この重複ACKの目的は、セグメントを順序外で受信したことを相手側に知らせ、どのシーケンス番号が期待されているかを伝えることです。</t>
+      <t indent="0" pn="section-3-2">TCPは、重複ACKが、失われたセグメントによって引き起こされたのか、単なるセグメントの並べ替えによって引き起こされたのかがわからないため、少数の重複ACKを受信するまで待ちます。単なるセグメントの並べ替えであれば、並べ替えられたセグメントが処理されるまでの重複ACKは1つか2つだけであり、その処理によって新しいACKが生成されると想定しています。3つ以上の重複ACKを連続して受信した場合、それはセグメントが失われたことを強く示しています。その場合、TCPは、再送タイマーが期限切れになるのを待たずに、欠落しているとみられるセグメントの再送を行います。</t>
+    </section>
+    <section anchor="fast-recovery" numbered="true" removeInRFC="false" toc="include" pn="section-4">
+      <name slugifiedName="name-fast-recovery">高速回復</name>
+      <t indent="0" pn="section-4-1">高速再送が、欠落しているとみられるセグメントを送信した後は、輻輳回避を実行しますが、スロースタートは実行しません。これが高速回復アルゴリズムです。これは、特に大きなウィンドウの場合に、中程度の輻輳のもとで高いスループットを可能にする改善です。</t>
+      <t indent="0" pn="section-4-2">この場合にスロースタートを実行しない理由は、重複ACKの受信が、単にパケットが失われたということだけでなく、それより多くのことをTCPに伝えるためです。受信者が重複ACKを生成できるのは、別のセグメントを受信したときだけなので、そのセグメントはネットワークを離れ、受信者のバッファーにあります。つまり、2つのエンドの間ではまだデータが流れており、TCPは、スロースタートに入ることで急激にフローを減らしたくはありません。</t>
+      <t indent="0" pn="section-4-3">高速再送アルゴリズムと高速回復アルゴリズムは、通常、次のように一緒に実装されます。</t>
+      <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-4-4">
+        <li pn="section-4-4.1" derivedCounter="1.">3番目の連続する重複ACKを受信したら、ssthreshを、現在の輻輳ウィンドウcwndの半分に設定します。ただし、2セグメント未満にはしません。欠落しているセグメントを再送します。cwndを、ssthreshにセグメントサイズの3倍を加えた値に設定します。これにより、ネットワークを離れ、相手側がキャッシュしたセグメントの数（3）だけ、輻輳ウィンドウが膨らみます。</li>
+        <li pn="section-4-4.2" derivedCounter="2.">さらに重複ACKが到着するたびに、cwndをセグメントサイズだけ増やします。これにより、ネットワークを離れた追加のセグメントの分だけ、輻輳ウィンドウが膨らみます。cwndの新しい値が許す場合は、パケットを送信します。</li>
+        <li pn="section-4-4.3" derivedCounter="3.">新しいデータを確認応答する次のACKが到着したら、cwndをssthresh（ステップ1で設定した値）に設定します。このACKは、ステップ1での再送に対する、再送から1往復時間後の確認応答であるはずです。さらに、このACKは、失われたパケットと最初の重複ACKの受信との間に送信された、中間のセグメントをすべて確認応答するはずです。TCPは、パケットが失われたときのレートの半分に下がっているので、このステップは輻輳回避です。</li>
+      </ol>
+      <t indent="0" pn="section-4-5">高速再送アルゴリズムは、4.3BSD Tahoeリリースで最初に登場し、その後にスロースタートが続くものでした。高速回復アルゴリズムは、4.3BSD Renoリリースで登場しました。</t>
+    </section>
+    <section anchor="security-considerations" numbered="true" removeInRFC="false" toc="include" pn="section-5">
+      <name slugifiedName="name-security-considerations">セキュリティーに関する考慮事項</name>
+      <t indent="0" pn="section-5-1">このメモでは、セキュリティーに関する考慮事項については議論しません。</t>
+    </section>
+  </middle>
+  <back>
+    <references anchor="references" pn="section-6">
+      <name slugifiedName="name-references">参考文献</name>
+      <reference anchor="ref-1" quoteTitle="true" derivedAnchor="1">
+        <front>
+          <title>Requirements for Internet Hosts -- Communication Layers</title>
+          <author initials="" surname="Braden, B., ed."/>
+          <date year="1989" month="October"/>
+        </front>
+        <seriesInfo name="RFC" value="1122"/>
+      </reference>
+      <reference anchor="ref-2" target="ftp://ftp.ee.lbl.gov/papers/congavoid.ps.Z" quoteTitle="true" derivedAnchor="2">
+        <front>
+          <title>Congestion Avoidance and Control</title>
+          <author fullname="V. Jacobson" initials="V." surname="Jacobson"/>
+          <date year="1988" month="August"/>
+        </front>
+        <refcontent>Computer Communication Review, vol. 18, no. 4, pp. 314-329</refcontent>
+      </reference>
+      <reference anchor="ref-3" target="ftp://ftp.isi.edu/end2end/end2end-interest-1990.mail" quoteTitle="true" derivedAnchor="3">
+        <front>
+          <title>Modified TCP Congestion Avoidance Algorithm</title>
+          <author fullname="V. Jacobson" initials="V." surname="Jacobson"/>
+          <date year="1990" month="April" day="30"/>
+        </front>
+        <refcontent>end2end-interest mailing list</refcontent>
+      </reference>
+      <reference anchor="ref-4" quoteTitle="true" derivedAnchor="4">
+        <front>
+          <title>TCP/IP Illustrated, Volume 1: The Protocols</title>
+          <author fullname="W. R. Stevens" initials="W. R." surname="Stevens"/>
+          <date year="1994"/>
+        </front>
+        <refcontent>Addison-Wesley</refcontent>
+      </reference>
+      <reference anchor="ref-5" quoteTitle="true" derivedAnchor="5">
+        <front>
+          <title>TCP/IP Illustrated, Volume 2: The Implementation</title>
+          <author fullname="G. R. Wright" initials="G. R." surname="Wright"/>
+          <author fullname="W. R. Stevens" initials="W. R." surname="Stevens"/>
+          <date year="1995"/>
+        </front>
+        <refcontent>Addison-Wesley</refcontent>
+      </reference>
+    </references>
+    <section anchor="authors-address" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-2">
+      <name slugifiedName="name-authors-address">著者の連絡先</name>
+      <author fullname="W. Richard Stevens" initials="W." surname="Stevens">
+        <organization showOnFrontPage="true"></organization>
+        <address>
+          <postal>
+            <street>1202 E. Paseo del Zorro</street>
+            <city>Tucson</city>
+            <region>AZ</region>
+            <code>85718</code>
+          </postal>
+          <phone>520-297-9416</phone>
+          <email>rstevens@noao.edu</email>
+          <uri>http://www.noao.edu/~rstevens</uri>
+        </address>
+      </author>
+    </section>
+  </back>
+</rfc>

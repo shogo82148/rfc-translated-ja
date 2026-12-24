@@ -1,0 +1,725 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" number="2209" symRefs="true" tocDepth="3" tocInclude="false" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc2209" rel="alternate"/>
+  <front>
+    <title>リソース予約プロトコル（RSVP）：バージョン1メッセージ処理規則</title>
+    <seriesInfo name="RFC" value="2209" stream="IETF"/>
+    <author fullname="R. Braden" initials="R." surname="Braden">
+      <organization showOnFrontPage="true">ISI</organization>
+      <address/>
+    </author>
+    <author fullname="L. Zhang" initials="L." surname="Zhang">
+      <organization showOnFrontPage="true">UCLA</organization>
+      <address/>
+    </author>
+    <date year="1997" month="September"/>
+    <abstract pn="section-abstract">
+      <t indent="0" pn="section-abstract-1">このメモには、RSVPの実装がメッセージを処理するために使用する規則のアルゴリズム的な記述が含まれています。これは、バージョン1のRSVPプロトコル仕様を明確にすることを意図しています。</t>
+      <t indent="0" pn="section-abstract-2">このメモは、RSVPバージョン1<xref target="ref-rfc-2205" format="default" sectionFormat="of" derivedContent="RFC 2205"/>の動作の規則についての汎用的な記述を提供します。多くの詳細を省略し、必要な機能を実現する一連のアルゴリズムの概略を示すことを意図しています。</t>
+    </abstract>
+    <boilerplate>
+      <section anchor="status-of-memo" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.1">
+        <name slugifiedName="name-status-of-this-memo">このメモのステータス</name>
+        <t indent="0" pn="section-boilerplate.1-1">このメモは、インターネットコミュニティーに情報を提供するものです。いかなる種類のインターネット標準も規定するものではありません。このメモの配布は無制限です。</t>
+      </section>
+    </boilerplate>
+  </front>
+  <middle>
+    <section anchor="generic-data-structures" numbered="true" removeInRFC="false" toc="include" pn="section-1">
+      <name slugifiedName="name-generic-data-structures">汎用データ構造</name>
+      <t indent="0" pn="section-1-1">このメモは、[RFC 2005]で定義されている汎用インターフェイス呼び出しと、次のデータ構造を前提としています。実際の実装は、追加の、または異なるデータ構造とインターフェイスを使用してもかまいません。示されているデータ構造のフィールドは、任意であると明示的に記されていない限り、必須です。</t>
+      <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-1-2">
+        <li pn="section-1-2.1">
+          <t indent="0" pn="section-1-2.1.1">PSB：パス状態ブロック（Path State Block）</t>
+          <t indent="0" pn="section-1-2.1.2">各PSBは、PATHメッセージで受信された、それぞれSESSIONオブジェクトとSENDER_TEMPLATEオブジェクトによって定義される、特定の（セッション、送信者）の組のパス状態を保持します。</t>
+          <t indent="0" pn="section-1-2.1.3">PSBの内容には、PATHメッセージからの次の値が含まれます。</t>
+          <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-1-2.1.4">
+            <li pn="section-1-2.1.4.1">Session</li>
+            <li pn="section-1-2.1.4.2">Sender_Template</li>
+            <li pn="section-1-2.1.4.3">Sender_Tspec</li>
+            <li pn="section-1-2.1.4.4">PHOPオブジェクトからの前ホップIPアドレスと論理インターフェイスハンドル（LIH）</li>
+            <li pn="section-1-2.1.4.5">残りのIP TTL</li>
+            <li pn="section-1-2.1.4.6">POLICY_DATAオブジェクトおよび/またはADSPECオブジェクト（任意）</li>
+            <li pn="section-1-2.1.4.7">Non_RSVPフラグ</li>
+            <li pn="section-1-2.1.4.8">E_Policeフラグ</li>
+            <li pn="section-1-2.1.4.9">Local_Onlyフラグ</li>
+          </ul>
+          <t indent="0" pn="section-1-2.1.5">さらに、PSBには、ルーティングによって提供される次の情報が含まれます。この（送信者、宛先）に対する出力インターフェイスのリストであるOutInterface_listと、期待される入力インターフェイスであるIncInterfaceです。ユニキャストの宛先の場合、OutInterface_listには1つのエントリーが含まれ、IncInterfaceは未定義です。</t>
+          <t indent="0" pn="section-1-2.1.6">同じ（セッション、送信者）の組に対して、入力インターフェイスが異なる複数のPSBが存在する場合があることに注意してください。これらのうち、PATHメッセージを下流に転送するために使用されるPSBは最大でも1つであり、そのPSBではLocal_Onlyフラグがオフになっています。以下では、これを「転送PSB（forwarding PSB）」と呼びます。他のPSBでは、Local_Onlyフラグがオンになっており、OutInterface_listは空です。Local_Onlyフラグは、<xref target="ref-rfc-2205" format="default" sectionFormat="of" derivedContent="RFC 2205"/>の規則に従って、PSBをRSBと正しく照合するために必要です。</t>
+        </li>
+        <li pn="section-1-2.2">
+          <t indent="0" pn="section-1-2.2.1">RSB：予約状態ブロック（Reservation State Block）</t>
+          <t indent="0" pn="section-1-2.2.2">各RSBは、特定のRESVメッセージで到着した予約リクエストを保持し、（セッション、ネクストホップ、Filter_spec_list）の三つ組に対応します。ここで、「Filter_spec_list」は、FILTER_SPECのリスト（SEスタイルの場合）、単一のFILTER_SPEC（FFスタイルの場合）、または空（WFスタイルの場合）です。このようなデータ構造のために、仮想的なオブジェクトタイプ「FILTER_SPEC*」を定義します。</t>
+          <t indent="0" pn="section-1-2.2.3">RSBの内容には、次のものが含まれます。</t>
+          <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-1-2.2.4">
+            <li pn="section-1-2.2.4.1">セッション仕様</li>
+            <li pn="section-1-2.2.4.2">ネクストホップIPアドレス</li>
+            <li pn="section-1-2.2.4.3">Filter_spec_list</li>
+            <li pn="section-1-2.2.4.4">予約が行われる、またはすでに行われた、出力（論理）インターフェイスOI。</li>
+            <li pn="section-1-2.2.4.5">Style</li>
+            <li pn="section-1-2.2.4.6">Flowspec</li>
+            <li pn="section-1-2.2.4.7">SCOPEオブジェクト（任意。スタイルに依存します）</li>
+            <li pn="section-1-2.2.4.8">受信されたRESV_CONFIRMオブジェクト（任意）</li>
+          </ul>
+        </li>
+        <li pn="section-1-2.3">
+          <t indent="0" pn="section-1-2.3.1">TCSB：トラフィック制御状態ブロック（Traffic Control State Block）</t>
+          <t indent="0" pn="section-1-2.3.2">各TCSBは、特定の出力インターフェイスについてトラフィック制御に渡された予約仕様を保持します。一般に、TCSBの情報は、同じ出力インターフェイスのRSBから導出されます。各TCSBは、特定の（セッション、OI、Filter_spec_list）の三つ組に対する単一の予約を定義します。TCSBの内容には、次のものが含まれます。</t>
+          <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-1-2.3.3">
+            <li pn="section-1-2.3.3.1">Session</li>
+            <li pn="section-1-2.3.3.2">OI（出力インターフェイス（Outgoing Interface））</li>
+            <li pn="section-1-2.3.3.3">Filter_spec_list</li>
+            <li pn="section-1-2.3.3.4">TC_Flowspec。実効フロー仕様、すなわち、一致するRSBの対応するFLOWSPEC値全体のLUBです。TC_Flowspecは、実際の予約を行うためにトラフィック制御に渡されます。</li>
+            <li pn="section-1-2.3.3.5">Fwd_Flowspec。マージ後に転送される、更新されたオブジェクトです。</li>
+            <li pn="section-1-2.3.3.6">TC_Tspec。実効送信者TspecであるPath_Teと等しくなります。</li>
+            <li pn="section-1-2.3.3.7">
+              <t indent="0" pn="section-1-2.3.3.7.1">ポリシングフラグ</t>
+              <t indent="0" pn="section-1-2.3.3.7.2">フラグは、E_Police_Flag、M_Police_Flag、およびB_Police_Flagです。</t>
+            </li>
+            <li pn="section-1-2.3.3.8">
+              <t indent="0" pn="section-1-2.3.3.8.1">Rhandle, F_Handle_list</t>
+              <t indent="0" pn="section-1-2.3.3.8.2">トラフィック制御インターフェイスから返されたハンドルであり、フロー仕様と、場合によってはフィルター仕様のリストに対応します。</t>
+            </li>
+            <li pn="section-1-2.3.3.9">転送されるRESV_CONFIRMオブジェクト。</li>
+          </ul>
+        </li>
+        <li pn="section-1-2.4">
+          <t indent="0" pn="section-1-2.4.1">BSB：封鎖状態ブロック（Blockade State Block）</t>
+          <t indent="0" pn="section-1-2.4.2">各BSBには、封鎖状態の1つの要素が含まれます。使用中の予約スタイルに応じて、BSBは（セッション、sender_template）の組ごと、または（セッション、PHOP）の組ごとになります。実際には、実装がBSBをPSBの中に埋め込むこともあります。しかし、明確にするために、ここではBSBを独立して説明します。</t>
+          <t indent="0" pn="section-1-2.4.3">BSBの内容には、次のものが含まれます。</t>
+          <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-1-2.4.4">
+            <li pn="section-1-2.4.4.1">Session</li>
+            <li pn="section-1-2.4.4.2">Sender_Template（フィルター仕様でもあります）</li>
+            <li pn="section-1-2.4.4.3">PHOP</li>
+            <li pn="section-1-2.4.4.4">FLOWSPEC Qb</li>
+            <li pn="section-1-2.4.4.5">封鎖タイマーTb</li>
+          </ul>
+          <t indent="0" pn="section-1-2.4.5">このセクションでは、次の真偽値のフラグ変数を使用します。Path_Refresh_Needed、Resv_Refresh_Needed、Tear_Needed、Need_Scope、B_Merge、およびNeworMod。Refresh_PHOP_listは、リフレッシュすべきPHOPの可変長リストです。</t>
+        </li>
+      </ul>
+    </section>
+    <section anchor="processing-rules" numbered="true" removeInRFC="false" toc="include" pn="section-2">
+      <name slugifiedName="name-processing-rules">処理規則</name>
+      <section anchor="message-arrives" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-1">
+        <name slugifiedName="name-message-arrives">メッセージの到着（MESSAGE ARRIVES）</name>
+        <t indent="0" pn="section-unnumbered-1-1">バージョン番号とRSVPチェックサムを検証し、不一致が見つかった場合はメッセージを破棄します。</t>
+        <t indent="0" pn="section-unnumbered-1-2">メッセージタイプがPATH、PTEAR、RACKのいずれでもなく、かつIP宛先アドレスがローカルインターフェイスのどのアドレスとも一致しない場合は、メッセージをIP宛先アドレスに転送して戻ります。</t>
+        <t indent="0" pn="section-unnumbered-1-3">メッセージ内のオブジェクトの並びを解析します。必須のオブジェクトが欠けている場合、または共通ヘッダーの長さフィールドがオブジェクトの境界と一致しない場合は、メッセージを破棄して戻ります。</t>
+        <t indent="0" pn="section-unnumbered-1-4">INTEGRITYオブジェクトがあれば、それを検証します。検査に失敗した場合は、メッセージを破棄して戻ります。</t>
+        <t indent="0" pn="section-unnumbered-1-5">ポートフィールドが一貫して使用されていることを検証します。SESSIONオブジェクトのDstPortがゼロであるにもかかわらず、SENDER_TEMPLATEオブジェクトまたはFILTER_SPECオブジェクトのSrcPortがゼロでない場合、メッセージには「conflicting source port」エラーがあります。メッセージを黙って破棄して戻ります。</t>
+        <t indent="0" pn="section-unnumbered-1-6">POLICY_DATAオブジェクトの処理は、将来規定される予定です。</t>
+        <t indent="0" pn="section-unnumbered-1-7">以降の処理は、メッセージタイプによって異なります。</t>
+      </section>
+      <section anchor="path-message-arrives" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-2">
+        <name slugifiedName="name-path-message-arrives">PATHメッセージの到着（PATH MESSAGE ARRIVES）</name>
+        <t indent="0" pn="section-unnumbered-2-1">PATHメッセージがインターフェイスInIfに到着したとします。</t>
+        <t indent="0" pn="section-unnumbered-2-2">メッセージ内の送信者記述子オブジェクトの並びを、次のように処理します。Path_Refresh_NeededフラグとResv_Refresh_Neededフラグは、最初はオフです。</t>
+        <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-unnumbered-2-3">
+          <li pn="section-unnumbered-2-3.1">
+            <t indent="0" pn="section-unnumbered-2-3.1.1">（セッション、sender_template）の組がメッセージ内の対応するオブジェクトと一致し、かつIncInterfaceがInIfと一致するパス状態ブロック（PSB）を検索します。</t>
+            <t indent="0" pn="section-unnumbered-2-3.1.2">この検索中に、次の処理を行います。</t>
+            <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-unnumbered-2-3.1.3">
+              <li pn="section-unnumbered-2-3.1.3.1" derivedCounter="1.">セッションが受信したSESSIONオブジェクトのDestAddressフィールドおよびProtocol Idフィールドと一致するが、DstPortが異なり、その一方がゼロであるPSBが見つかった場合は、「Conflicting Dst Port」のPERRメッセージを作成して送信し、PATHメッセージを破棄して戻ります。</li>
+              <li pn="section-unnumbered-2-3.1.3.2" derivedCounter="2.">送信者ホストは一致するが、SrcPortが異なり、その一方がゼロであるPSBが見つかった場合は、「Ambiguous Path」のPERRメッセージを作成して送信し、PATHメッセージを破棄して戻ります。</li>
+              <li pn="section-unnumbered-2-3.1.3.3" derivedCounter="3.">転送PSB、すなわち（セッション、sender_template）の組と一致し、Local_OnlyフラグがオフであるPSBが見つかった場合は、それへのポインターを変数fPSBに保存します。見つからない場合は、fPSBをNULLに設定します。</li>
+            </ol>
+          </li>
+          <li pn="section-unnumbered-2-3.2">
+            <t indent="0" pn="section-unnumbered-2-3.2.1">一致するPSBがなかった場合は、次のようにします。</t>
+            <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-unnumbered-2-3.2.2">
+              <li pn="section-unnumbered-2-3.2.2.1" derivedCounter="1.">新しいPSBを作成します。</li>
+              <li pn="section-unnumbered-2-3.2.2.2" derivedCounter="2.">SESSION、SENDER_TEMPLATE、SENDER_TSPEC、およびPHOP（IPアドレスとLIH）の各オブジェクトの内容をPSBにコピーします。</li>
+              <li pn="section-unnumbered-2-3.2.2.3" derivedCounter="3.">送信者がローカルAPIからのものである場合は、OutInterface_Listを、アドレスが送信者アドレスと一致する単一のインターフェイスに設定し、IncInterfaceを未定義にします。それ以外の場合は、Local_Onlyフラグをオンにします。</li>
+              <li pn="section-unnumbered-2-3.2.2.4" derivedCounter="4.">Path_Refresh_Neededフラグをオンにします。</li>
+            </ol>
+          </li>
+          <li pn="section-unnumbered-2-3.3">
+            <t indent="0" pn="section-unnumbered-2-3.3.1">それ以外の場合（一致するPSBがある場合）は、次のようにします。</t>
+            <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-unnumbered-2-3.3.2">
+              <li pn="section-unnumbered-2-3.3.2.1">PHOP IPアドレス、LIH、またはSender_TspecがメッセージとPSBの間で異なる場合は、新しい値をPSBにコピーし、Path_Refresh_Neededフラグをオンにします。PHOP IPアドレスまたはLIHが異なる場合は、Resv_Refresh_Neededフラグもオンにします。</li>
+            </ul>
+          </li>
+          <li pn="section-unnumbered-2-3.4">
+            <t indent="0" pn="section-unnumbered-2-3.4.1">結果として得られたPSBを「現在のPSB（current PSB）」（cPSB）と呼びます。cPSBを次のように更新します。</t>
+            <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-unnumbered-2-3.4.2">
+              <li pn="section-unnumbered-2-3.4.2.1">PSBのクリーンアップタイマーを開始または再開始します。</li>
+              <li pn="section-unnumbered-2-3.4.2.2">メッセージにADSPECオブジェクトが含まれている場合は、それをPSBにコピーします。</li>
+              <li pn="section-unnumbered-2-3.4.2.3">SESSIONオブジェクトのE_PoliceフラグをPSBにコピーします。</li>
+              <li pn="section-unnumbered-2-3.4.2.4">受信したTTLをPSBに格納します。受信したTTLがRSVP共通ヘッダーのSend_TTLと異なる場合は、PSBのNon_RSVPフラグをオンに設定します。</li>
+            </ul>
+          </li>
+          <li pn="section-unnumbered-2-3.5">
+            <t indent="0" pn="section-unnumbered-2-3.5.1">PSBが新しい場合、または経路変更通知が設けられていない場合は、次のルーティング操作を実行します。ただし、cPSBがローカルAPIからのものである場合は実行しません。</t>
+            <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-unnumbered-2-3.5.2">
+              <li pn="section-unnumbered-2-3.5.2.1" derivedCounter="1.">
+                <t indent="0" pn="section-unnumbered-2-3.5.2.1.1">SESSIONのDestAddressと、（マルチキャストルーティングの場合は）Sender_TemplateのSrcAddressを使用して、適切なRoute_Queryルーチンを呼び出します。</t>
+                <t indent="0" pn="section-unnumbered-2-3.5.2.1.2">結果を（Rt_OutL、Rt_InIf）と呼びます。</t>
+              </li>
+              <li pn="section-unnumbered-2-3.5.2.2" derivedCounter="2.">
+                <t indent="0" pn="section-unnumbered-2-3.5.2.2.1">宛先がマルチキャストであり、Rt_InIfがcPSBのIncInterfaceと異なるが、fPSBがcPSBを指している場合は、次のことを行います。</t>
+                <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-unnumbered-2-3.5.2.2.2">
+                  <li pn="section-unnumbered-2-3.5.2.2.2.1">fPSBのLocal_Onlyフラグをオンにし、OutInterface_listをクリアします。fPSBポインターをNULLに設定します。</li>
+                  <li pn="section-unnumbered-2-3.5.2.2.2.2">同じ（セッション、sender_template）の組で、IncInterfaceがRt_InIfと一致するPSBを検索します。見つかった場合は、それを指すようにfPSBを設定します。</li>
+                </ul>
+              </li>
+              <li pn="section-unnumbered-2-3.5.2.3" derivedCounter="3.">
+                <t indent="0" pn="section-unnumbered-2-3.5.2.3.1">宛先がマルチキャストであり、Rt_InIfがcPSBのIncInterfaceと同じであるが、fPSBがcPSBを指していない場合は、次のことを行います。</t>
+                <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-unnumbered-2-3.5.2.3.2">
+                  <li pn="section-unnumbered-2-3.5.2.3.2.1">fPSBが指すPSBがあれば、そのPSBからOutInterface_listをcPSBにコピーします。fPSBが指すPSBがあれば、そのPSBのOutInterface_listをクリアし、Local_Onlyフラグをオンにします。</li>
+                  <li pn="section-unnumbered-2-3.5.2.3.2.2">cPSBのLocal_Onlyフラグをオフにし、cPSBを指すようにfPSBを設定します。</li>
+                </ul>
+              </li>
+              <li pn="section-unnumbered-2-3.5.2.4" derivedCounter="4.">
+                <t indent="0" pn="section-unnumbered-2-3.5.2.4.1">Rt_OutLが、fPSBが指すPSBのOutInterface_listと異なる場合は、次のようにします。</t>
+                <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-unnumbered-2-3.5.2.4.2">
+                  <li pn="section-unnumbered-2-3.5.2.4.2.1">Rt_OutLからPSBのOutInterface_listを更新し、その後、後述のPATH LOCAL REPAIRイベントシーケンスを実行します。</li>
+                </ul>
+              </li>
+            </ol>
+          </li>
+          <li pn="section-unnumbered-2-3.6">
+            <t indent="0" pn="section-unnumbered-2-3.6.1">この時点でPath_Refresh_Neededフラグがオフの場合は、PATHメッセージを破棄して戻ります。</t>
+            <t indent="0" pn="section-unnumbered-2-3.6.2">それ以外の場合（パス状態が新しいか、変更された場合）は、リフレッシュ、アップコール、および状態の更新を次のように行います。</t>
+            <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-unnumbered-2-3.6.3">
+              <li pn="section-unnumbered-2-3.6.3.1" derivedCounter="1.">
+                <t indent="0" pn="section-unnumbered-2-3.6.3.1.1">このPATHメッセージがローカルアプリケーションからではなくネットワークインターフェイスから来た場合は、このセッションの各ローカルアプリケーションに対して、パスイベントアップコールを行います。</t>
+                <artwork name="" type="" align="left" alt="" pn="section-unnumbered-2-3.6.3.1.2"><![CDATA[
+   Call: <Upcall_Proc>( session-id, PATH_EVENT,
+                flags, sender_tspec, sender_template
+                [ , ADSPEC] [ , POLICY_DATA] )
+]]></artwork>
+              </li>
+              <li pn="section-unnumbered-2-3.6.3.2" derivedCounter="2.">OutInterface_listが空でない場合は、PSBによって定義される送信者について、PATH REFRESHイベントシーケンス（後述）を実行します。</li>
+              <li pn="section-unnumbered-2-3.6.3.3" derivedCounter="3.">
+                <t indent="0" pn="section-unnumbered-2-3.6.3.3.1">一致する予約状態、すなわち、Filter_spec_listにSENDER_TEMPLATEと一致するFILTER_SPECが含まれ、かつOIがOutInterface_listに現れるRSBを検索し、これを「アクティブRSB（active RSB）」とします。</t>
+                <t indent="0" pn="section-unnumbered-2-3.6.3.3.2">見つからない場合は、PATHメッセージを破棄して戻ります。</t>
+              </li>
+              <li pn="section-unnumbered-2-3.6.3.4" derivedCounter="4.">PSB内のPHOPについて、RESV REFRESHシーケンス（後述）を実行します。</li>
+              <li pn="section-unnumbered-2-3.6.3.5" derivedCounter="5.">必要に応じてローカルのトラフィック制御状態を更新するために、イベントシーケンスUPDATE TRAFFIC CONTROLを実行します。このシーケンスは、予約リフレッシュを引き起こすべき形でトラフィック制御状態が変更された場合、Resv_Refresh_Neededフラグをオンにします。その場合は、PSB内のPHOPについてRESV REFRESHシーケンスを実行します。</li>
+            </ol>
+          </li>
+          <li pn="section-unnumbered-2-3.7">PATHメッセージを破棄して戻ります。</li>
+        </ul>
+      </section>
+      <section anchor="ptear-message-arrives" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-3">
+        <name slugifiedName="name-ptear-message-arrives">PTEARメッセージの到着（PTEAR MESSAGE ARRIVES）</name>
+        <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-unnumbered-3-1">
+          <li pn="section-unnumbered-3-1.1">（Session、Sender_Template）の組がメッセージ内の対応するオブジェクトと一致するPSBを検索します。一致するPSBが見つからない場合は、PTEARメッセージを破棄して戻ります。</li>
+          <li pn="section-unnumbered-3-1.2">PSBのOutInterface_listに記載されている各出力インターフェイスに、PTEARメッセージのコピーを転送します。</li>
+          <li pn="section-unnumbered-3-1.3">
+            <t indent="0" pn="section-unnumbered-3-1.3.1">このPSBと一致する各RSB、すなわち、Filter_spec_listがPSBのSender_Templateと一致し、かつOIがOutInterface_listに含まれる各RSBを見つけます。</t>
+            <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-unnumbered-3-1.3.2">
+              <li pn="section-unnumbered-3-1.3.2.1" derivedCounter="1.">
+                <t indent="0" pn="section-unnumbered-3-1.3.2.1.1">RSBのスタイルが明示的である場合は、次のようにします。</t>
+                <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-unnumbered-3-1.3.2.1.2">
+                  <li pn="section-unnumbered-3-1.3.2.1.2.1">PSBと一致するFILTER_SPECをFilter_spec_listから削除します。</li>
+                  <li pn="section-unnumbered-3-1.3.2.1.2.2">この時点でFilter_spec_listが空になっている場合は、RSBを削除します。</li>
+                </ul>
+              </li>
+              <li pn="section-unnumbered-3-1.3.2.2" derivedCounter="2.">
+                <t indent="0" pn="section-unnumbered-3-1.3.2.2.1">それ以外の場合（RSBのスタイルがワイルドカードである場合）は、次のようにします。</t>
+                <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-unnumbered-3-1.3.2.2.2">
+                  <li pn="section-unnumbered-3-1.3.2.2.2.1">このRSBが他のどのPSBとも一致しない場合は、RSBを削除します。</li>
+                </ul>
+              </li>
+              <li pn="section-unnumbered-3-1.3.2.3" derivedCounter="3.">RSBが見つかった場合は、イベントシーケンスUPDATE TRAFFIC CONTROL（後述）を実行して、現在の予約状態およびパス状態と整合するようにトラフィック制御状態を更新します。</li>
+            </ol>
+          </li>
+          <li pn="section-unnumbered-3-1.4">PSBを削除します。</li>
+          <li pn="section-unnumbered-3-1.5">PTEARメッセージを破棄して戻ります。</li>
+        </ul>
+      </section>
+      <section anchor="perr-message-arrives" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-4">
+        <name slugifiedName="name-perr-message-arrives">PERRメッセージの到着（PERR MESSAGE ARRIVES）</name>
+        <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-unnumbered-4-1">
+          <li pn="section-unnumbered-4-1.1">（SESSION、SENDER_TEMPLATE）の組がメッセージ内の対応するオブジェクトと一致するPSBを検索します。一致するPSBが見つからない場合は、PERRメッセージを破棄して戻ります。</li>
+          <li pn="section-unnumbered-4-1.2">
+            <t indent="0" pn="section-unnumbered-4-1.2.1">PSBの前ホップアドレスがローカルAPIである場合は、アプリケーションに対してエラーアップコールを行います。</t>
+            <artwork name="" type="" align="left" alt="" pn="section-unnumbered-4-1.2.2"><![CDATA[
+   Call: <Upcall_Proc>( session-id, PATH_ERROR,
+                  Error_code, Error_value, Node_Addr,
+                  Sender_Template [ , Policy_Data] )
+]]></artwork>
+            <t indent="0" pn="section-unnumbered-4-1.2.3">メッセージ内のSENDER_TSPECオブジェクトやADSPECオブジェクトは無視されます。</t>
+            <t indent="0" pn="section-unnumbered-4-1.2.4">それ以外の場合は、PERRメッセージのコピーをPHOP IPアドレスに送信します。</t>
+          </li>
+          <li pn="section-unnumbered-4-1.3">PERRメッセージを破棄して戻ります。</li>
+        </ul>
+      </section>
+      <section anchor="resv-message-arrives" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-5">
+        <name slugifiedName="name-resv-message-arrives">RESVメッセージの到着（RESV MESSAGE ARRIVES）</name>
+        <t indent="0" pn="section-unnumbered-5-1">最初、Refresh_PHOP_listは空であり、Resv_Refresh_NeededフラグとNeworModフラグはオフです。これらの変数は、即時の予約リフレッシュを制御するために使用されます。</t>
+        <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-unnumbered-5-2">
+          <li pn="section-unnumbered-5-2.1">
+            <t indent="0" pn="section-unnumbered-5-2.1.1">出力インターフェイスOIの決定</t>
+            <t indent="0" pn="section-unnumbered-5-2.1.2">論理出力インターフェイスOIは、NHOPオブジェクトのLIHから取得されます。（物理インターフェイスがLIHによって暗示されない場合は、IP宛先アドレスと一致するインターフェイスから知ることができます）。</t>
+          </li>
+          <li pn="section-unnumbered-5-2.2">
+            <t indent="0" pn="section-unnumbered-5-2.2.1">パス状態の検査</t>
+            <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-unnumbered-5-2.2.2">
+              <li pn="section-unnumbered-5-2.2.2.1" derivedCounter="1.">SESSIONに対する既存のPSBがない場合は、「No path information」を指定したRERRメッセージ（後述）を作成して送信し、RESVメッセージを破棄して戻ります。</li>
+              <li pn="section-unnumbered-5-2.2.2.2" derivedCounter="2.">送信者ホストは一致するが、SrcPortが異なり、SrcPortの一方がゼロであるPSBが見つかった場合は、「Ambiguous Path」のPERRメッセージを作成して送信し、RESVメッセージを破棄して戻ります。</li>
+            </ol>
+          </li>
+          <li pn="section-unnumbered-5-2.3">
+            <t indent="0" pn="section-unnumbered-5-2.3.1">互換性のないスタイルがないか検査します。</t>
+            <t indent="0" pn="section-unnumbered-5-2.3.2">セッションに対する既存のRSBのいずれかが、メッセージのスタイルと互換性のないスタイルを持つ場合は、「Conflicting Style」を指定したRERRメッセージを作成して送信し、RESVメッセージを破棄して戻ります。</t>
+          </li>
+        </ul>
+        <t indent="0" pn="section-unnumbered-5-3">予約を行うために、スタイルに応じて、フロー記述子リストを次のように処理します。以下では、FILTER_SPEC*型（前に定義）のフィルター仕様リスト構造体Filtssを使用します。</t>
+        <t indent="0" pn="section-unnumbered-5-4">FFスタイルの場合：メッセージ内の各フロー記述子、すなわち各（FLOWSPEC、Filtss）の組について、次のステップを独立して実行します。ここで、構造体Filtssは、フロー記述子からのFILTER_SPECで構成されます。</t>
+        <t indent="0" pn="section-unnumbered-5-5">SEスタイルの場合は、（FLOWSPEC、Filtss）について次のステップを1回実行します。このとき、Filtssは、フロー記述子からのFILTER_SPECオブジェクトのリストで構成されます。</t>
+        <t indent="0" pn="section-unnumbered-5-6">WFスタイルの場合は、（FLOWSPEC、Filtss）について次のステップを1回実行します。このとき、Filtssは空のリストです。</t>
+        <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-unnumbered-5-7">
+          <li pn="section-unnumbered-5-7.1">
+            <t indent="0" pn="section-unnumbered-5-7.1.1">パス状態を次のように検査します。</t>
+            <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-unnumbered-5-7.1.2">
+              <li pn="section-unnumbered-5-7.1.2.1" derivedCounter="1.">
+                <t indent="0" pn="section-unnumbered-5-7.1.2.1.1">OIにルーティングされ、かつSENDER_TEMPLATEがFiltss内のFILTER_SPECと一致するPSB（送信者）の集合を特定します。</t>
+                <t indent="0" pn="section-unnumbered-5-7.1.2.1.2">この集合が空の場合は、「No sender information」を指定したエラーメッセージを作成して送信し、RESVメッセージ内の次のフロー記述子に進みます。</t>
+              </li>
+              <li pn="section-unnumbered-5-7.1.2.2" derivedCounter="2.">スタイルが明示的な送信者選択を持ち（FFやSEなど）、かつFiltssに含まれるいずれかのFILTER_SPECが複数のPSBと一致する場合は、「Ambiguous filter spec」を指定したRERRメッセージを作成して送信し、RESVメッセージ内の次のフロー記述子に進みます。</li>
+              <li pn="section-unnumbered-5-7.1.2.3" derivedCounter="3.">スタイルがSEであり、かつFiltssに含まれるいずれかのFILTER_SPECがどのPSBとも一致しない場合は、そのFILTER_SPECをFiltssから削除します。</li>
+              <li pn="section-unnumbered-5-7.1.2.4" derivedCounter="4.">PSBのPHOPがまだRefresh_PHOP_listに含まれていない場合は、そのPHOPをリストに追加します。</li>
+            </ol>
+          </li>
+          <li pn="section-unnumbered-5-7.2">（SESSION、NHOP）に対する予約状態ブロック（RSB）を見つけるか、作成します。スタイルが個別の場合は、Filtssも選択に使用されます。これを「アクティブRSB（active RSB）」と呼びます。</li>
+          <li pn="section-unnumbered-5-7.3">
+            <t indent="0" pn="section-unnumbered-5-7.3.1">アクティブRSBが新しい場合は、次のようにします。</t>
+            <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-unnumbered-5-7.3.2">
+              <li pn="section-unnumbered-5-7.3.2.1" derivedCounter="1.">メッセージから、RSBのセッション、NHOP、OI、およびスタイルを設定します。</li>
+              <li pn="section-unnumbered-5-7.3.2.2" derivedCounter="2.">FiltssをRSBのFilter_spec_listにコピーします。</li>
+              <li pn="section-unnumbered-5-7.3.2.3" derivedCounter="3.">メッセージからFLOWSPECオブジェクトと、もしあればSCOPEオブジェクトをRSBにコピーします。</li>
+              <li pn="section-unnumbered-5-7.3.2.4" derivedCounter="4.">NeworModフラグをオンに設定します。</li>
+            </ol>
+          </li>
+          <li pn="section-unnumbered-5-7.4">アクティブRSBが新しくない場合は、メッセージからのFiltssに、RSBにないFILTER_SPECが含まれているかどうかを検査します。含まれている場合は、新しいFILTER_SPECを追加し、NeworModフラグをオンにします。</li>
+          <li pn="section-unnumbered-5-7.5">アクティブRSBのクリーンアップタイマー、またはSEスタイルの場合は、Filtssにも現れるRSBの各FILTER_SPECのクリーンアップタイマーを開始または再開始します。</li>
+          <li pn="section-unnumbered-5-7.6">アクティブRSBが新しくない場合は、STYLE、FLOWSPEC、またはSCOPEの各オブジェクトが変更されたかどうかを検査します。変更されている場合は、変更されたオブジェクトをRSBにコピーし、NeworModフラグをオンにします。</li>
+          <li pn="section-unnumbered-5-7.7">メッセージにRESV_CONFIRMオブジェクトが含まれていた場合は、それをRSBにコピーし、NeworModフラグをオンにします。</li>
+          <li pn="section-unnumbered-5-7.8">NeworModフラグがオフの場合は、RESVメッセージ内に次のフロー記述子があれば、それに進みます。</li>
+          <li pn="section-unnumbered-5-7.9">
+            <t indent="0" pn="section-unnumbered-5-7.9.1">それ以外の場合（NeworModフラグがオンの場合、すなわち、アクティブRSBが新しいか、変更された場合）は、UPDATE TRAFFIC CONTROLイベントシーケンス（後述）を実行します。その結果としてトラフィック制御状態が変更される場合、このシーケンスはResv_Refresh_Neededフラグをオンにし、ローカルアプリケーションがあればRESV_EVENTアップコールを行います。</t>
+            <t indent="0" pn="section-unnumbered-5-7.9.2">UPDATE TRAFFIC CONTROLシーケンスがエラーで失敗した場合は、新しいRSBであれば削除しますが、古いRSBであれば元の予約を復元します。</t>
+          </li>
+          <li pn="section-unnumbered-5-7.10">次のフロー記述子に進みます。</li>
+          <li pn="section-unnumbered-5-7.11">すべてのフロー記述子が処理されたら、Resv_Refresh_Neededフラグを検査します。この時点でオンになっている場合は、Refresh_PHOP_list内の各PHOPについてRESV REFRESHシーケンス（後述）を実行します。</li>
+          <li pn="section-unnumbered-5-7.12">
+            <t indent="0" pn="section-unnumbered-5-7.12.1">RESVメッセージを破棄して戻ります。</t>
+            <t indent="0" pn="section-unnumbered-5-7.12.2">RESVメッセージの処理でエラーが見つかった場合は、フロー記述子とERRORSオブジェクトを含むRERRメッセージが作成されます。ERRORSオブジェクトのError NodeフィールドはOIのIPアドレスに設定され、メッセージはNHOPにユニキャストで送信されます。</t>
+          </li>
+        </ul>
+      </section>
+      <section anchor="rtear-message-arrives" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-6">
+        <name slugifiedName="name-rtear-message-arrives">RTEARメッセージの到着（RTEAR MESSAGE ARRIVES）</name>
+        <t indent="0" pn="section-unnumbered-6-1">RTEARメッセージの処理は、対応するRESVメッセージの処理とおおむね並行しています。</t>
+        <t indent="0" pn="section-unnumbered-6-2">RTEARメッセージは、出力インターフェイスOIと一致するIP宛先アドレスを持って到着します。Resv_Refresh_Neededフラグは最初はオフであり、Refresh_PHOP_listは空です。</t>
+        <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-unnumbered-6-3">
+          <li pn="section-unnumbered-6-3.1">
+            <t indent="0" pn="section-unnumbered-6-3.1.1">出力インターフェイスOIの決定</t>
+            <t indent="0" pn="section-unnumbered-6-3.1.2">論理出力インターフェイスOIは、NHOPオブジェクトのLIHから取得されます。（物理インターフェイスがLIHによって暗示されない場合は、IP宛先アドレスと一致するインターフェイスから知ることができます）。</t>
+          </li>
+          <li pn="section-unnumbered-6-3.2">
+            <t indent="0" pn="section-unnumbered-6-3.2.1">ローカルの予約状態をティアダウンするために、スタイルに応じて、RTEARメッセージ内のフロー記述子リストを次のように処理します。以下では、FILTER_SPEC*型（前に定義）のフィルター仕様リスト構造体Filtssを使用します。</t>
+            <t indent="0" pn="section-unnumbered-6-3.2.2">FFスタイルの場合：メッセージ内の各フロー記述子、すなわち各（FLOWSPEC、Filtss）の組について、次のステップを独立して実行します。ここで、構造体Filtssは、フロー記述子からのFILTER_SPECで構成されます。</t>
+            <t indent="0" pn="section-unnumbered-6-3.2.3">SEスタイルの場合は、（FLOWSPEC、Filtss）について次のステップを1回実行します。このとき、Filtssは、フロー記述子からのFILTER_SPECオブジェクトのリストで構成されます。</t>
+            <t indent="0" pn="section-unnumbered-6-3.2.4">WFスタイルの場合は、（FLOWSPEC、Filtss）について次のステップを1回実行します。このとき、Filtssは空のリストです。</t>
+            <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-unnumbered-6-3.2.5">
+              <li pn="section-unnumbered-6-3.2.5.1" derivedCounter="1.">（SESSION、NHOP）と一致するRSBを見つけます。スタイルが個別の場合は、Filtssも選択に使用されます。これを「アクティブRSB（active RSB）」と呼びます。アクティブRSBが見つからない場合は、次のフロー記述子に進みます。</li>
+              <li pn="section-unnumbered-6-3.2.5.2" derivedCounter="2.">
+                <t indent="0" pn="section-unnumbered-6-3.2.5.2.1">スタイルの検査</t>
+                <t indent="0" pn="section-unnumbered-6-3.2.5.2.2">アクティブRSBが、メッセージのスタイルと互換性のないスタイルを持つ場合は、RTEARメッセージを破棄して戻ります。</t>
+              </li>
+              <li pn="section-unnumbered-6-3.2.5.3" derivedCounter="3.">Filtss内のFILTER_SPECと一致する各FILTER_SPECを、アクティブRSBから削除します。</li>
+              <li pn="section-unnumbered-6-3.2.5.4" derivedCounter="4.">この時点ですべてのFILTER_SPECがアクティブRSBから削除されている場合は、アクティブRSBを削除します。</li>
+              <li pn="section-unnumbered-6-3.2.5.5" derivedCounter="5.">UPDATE TRAFFIC CONTROLイベントシーケンス（後述）を実行して、予約状態と整合するようにトラフィック制御状態を更新します。その結果としてトラフィック制御状態が変更される場合は、Resv_Refresh_Neededフラグがオンになり、ローカルアプリケーションがあればRESV_EVENTアップコールが行われます。</li>
+              <li pn="section-unnumbered-6-3.2.5.6" derivedCounter="6.">次のフロー記述子に進みます。</li>
+            </ol>
+          </li>
+          <li pn="section-unnumbered-6-3.3">
+            <t indent="0" pn="section-unnumbered-6-3.3.1">すべてのフロー記述子が処理されました。</t>
+            <t indent="0" pn="section-unnumbered-6-3.3.2">転送すべきRTEARメッセージがあれば、次の方法で作成して送信します。</t>
+            <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-unnumbered-6-3.3.3">
+              <li pn="section-unnumbered-6-3.3.3.1" derivedCounter="1.">出力インターフェイスOIにルーティングされ、かつ、個別スタイルの場合はFiltssと一致するSENDER_TEMPLATEを持つ各PSBを選択します。</li>
+              <li pn="section-unnumbered-6-3.3.3.2" derivedCounter="2.">
+                <t indent="0" pn="section-unnumbered-6-3.3.3.2.1">FILTER_SPECがPSBのSENDER_TEMPLATEと一致するフロー記述子（Qj,Fj）（Fjはリストの場合があります）を、RTEARメッセージから選択します。一致するものが見つからない場合は、戻って次のPSBに進みます。</t>
+                <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-unnumbered-6-3.3.3.2.2">
+                  <li pn="section-unnumbered-6-3.3.3.2.2.1">PSBのルーティング先であり（出力インターフェイスは問いません）、かつFilter_spec_listにPSBのSENDER_TEMPLATEが含まれるRSBを検索します。</li>
+                  <li pn="section-unnumbered-6-3.3.3.2.2.2">RSBが見つかった場合は、PSBのPHOPをRefresh_PHOP_listに追加します。</li>
+                  <li pn="section-unnumbered-6-3.3.3.2.2.3">それ以外の場合（RSBが見つからない場合）は、スタイルに適した方法で、作成中の新しいRTEARメッセージにフロー記述子（Qj,Fj）を追加します。</li>
+                  <li pn="section-unnumbered-6-3.3.3.2.2.4">次のPSBに進みます。</li>
+                </ul>
+              </li>
+              <li pn="section-unnumbered-6-3.3.3.3" derivedCounter="3.">次のPSBが異なるPHOPのものである場合、または最後のPSBが処理された場合は、作成されたRTEARメッセージがあれば転送します。</li>
+            </ol>
+          </li>
+          <li pn="section-unnumbered-6-3.4">前のステップでPSBが見つかり、かつこの時点でResv_Refresh_Neededフラグがオンになっている場合は、Refresh_PHOP_list内の各PHOPについてRESV REFRESHシーケンス（後述）を実行します。</li>
+          <li pn="section-unnumbered-6-3.5">RTEARメッセージを破棄して戻ります。</li>
+        </ul>
+      </section>
+      <section anchor="rerr-message-arrives" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-7">
+        <name slugifiedName="name-rerr-message-arrives">RERRメッセージの到着（RERR MESSAGE ARRIVES）</name>
+        <t indent="0" pn="section-unnumbered-7-1">RERRメッセージは、（実際の）入力インターフェイスIn_Ifを通じて到着します。</t>
+        <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-unnumbered-7-2">
+          <li pn="section-unnumbered-7-2.1">SESSIONに対するパス状態がない場合は、RERRメッセージを破棄して戻ります。</li>
+          <li pn="section-unnumbered-7-2.2">
+            <t indent="0" pn="section-unnumbered-7-2.2.1">Error Code = 01（受付制御の失敗）の場合は、次のように特別な処理を行います。</t>
+            <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-unnumbered-7-2.2.2">
+              <li pn="section-unnumbered-7-2.2.2.1" derivedCounter="1.">
+                <t indent="0" pn="section-unnumbered-7-2.2.2.1.1">次のスタイル依存の方法で、封鎖状態ブロック（BSB）を見つけるか、作成します。</t>
+                <t indent="0" pn="section-unnumbered-7-2.2.2.1.2">WF（ワイルドカード）スタイルの場合、（セッション、PHOP）の組ごとに1つのBSBがあります。</t>
+                <t indent="0" pn="section-unnumbered-7-2.2.2.1.3">FFスタイルの場合、（セッション、filter_spec）の組ごとに1つのBSBがあります。FFスタイルのRERRメッセージは、フロー記述子を1つだけ運ぶことに注意してください。</t>
+                <t indent="0" pn="section-unnumbered-7-2.2.2.1.4">SEスタイルの場合、フロー記述子のフィルター仕様リストに含まれる各filter_specについて、（セッション、filter_spec）ごとに1つのBSBがあります。</t>
+              </li>
+              <li pn="section-unnumbered-7-2.2.2.2" derivedCounter="2.">前のステップの各BSBについて、そのFLOWSPEC QbをメッセージからのFLOWSPECに設定し（または置き換え）、そのタイマーTbをKb*R秒に設定（またはリセット）します。BSBが新しい場合は、そのPHOP値を設定し、そのSender_Templateをメッセージからの適切なfilter_specと等しい値に設定します。</li>
+              <li pn="section-unnumbered-7-2.2.2.3" derivedCounter="3.">前ホップPHOPについてRESV REFRESHイベントシーケンス（後述）を実行します。ただし、B_Mergeフラグがオフの状態でのみ実行します。つまり、RESV REFRESHシーケンスの処理が、（一致するすべての予約が封鎖されているために）B_Mergeフラグをオンにする地点に達した場合は、フラグをオンにせず、代わりにREFRESHシーケンスを終了してここに戻ります。</li>
+            </ol>
+          </li>
+          <li pn="section-unnumbered-7-2.3">
+            <t indent="0" pn="section-unnumbered-7-2.3.1">このセッションのRSBのうち、OIがIn_Ifと異なり、かつFilter_spec_listがRERRメッセージ内のFILTER_SPEC*と少なくとも1つの共通のフィルター仕様を持つ各RSBについて、次のことを実行します。WFスタイルの場合、空のFILTER_SPEC*構造体は一致するものとみなされます。</t>
+            <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-unnumbered-7-2.3.2">
+              <li pn="section-unnumbered-7-2.3.2.1" derivedCounter="1.">Error_Code = 01であり、ERROR_SPECのInPlaceフラグが1であり、かつ上記で見つけた、または作成したBSBの1つ以上が、RSBのFlowspecより厳密に大きいQbを持つ場合は、一致する次のRSBがあれば、それに進みます。</li>
+              <li pn="section-unnumbered-7-2.3.2.2" derivedCounter="2.">
+                <t indent="0" pn="section-unnumbered-7-2.3.2.2.1">RSBのNHOPがローカルAPIである場合は、次のようにします。</t>
+                <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-unnumbered-7-2.3.2.2.2">
+                  <li pn="section-unnumbered-7-2.3.2.2.2.1">RERRメッセージ内のFLOWSPECがRSBのFlowspecより厳密に大きい場合は、ERROR_SPECのNotGuiltyフラグをオンにします。</li>
+                  <li pn="section-unnumbered-7-2.3.2.2.2.2">
+                    <t indent="0" pn="section-unnumbered-7-2.3.2.2.2.2.1">アプリケーションにエラーアップコールを渡します。</t>
+                    <artwork name="" type="" align="left" alt="" pn="section-unnumbered-7-2.3.2.2.2.2.2"><![CDATA[
+   Call: <Upcall_Proc>( session-id, RESV_ERROR,
+                   Error_code, Error_value,
+                      Node_Addr,  Error_flags,
+                      Flowspec, Filter_Spec_List
+                       [ , Policy_data] )
+]]></artwork>
+                    <t indent="0" pn="section-unnumbered-7-2.3.2.2.2.2.3">そして、次のRSBに進みます。</t>
+                  </li>
+                </ul>
+              </li>
+              <li pn="section-unnumbered-7-2.3.2.3" derivedCounter="3.">スタイルがワイルドカード送信者選択を持つ場合は、RERRメッセージからのSCOPEオブジェクトSC.Inを使用して、転送するSCOPEオブジェクトSC.Outを構築します。SC.Outには、SC.Inに現れ、かつPSBを走査して判断した結果OIにルーティングされる送信者アドレスが含まれるべきです。SC.Outが空の場合は、次のRSBに進みます。</li>
+              <li pn="section-unnumbered-7-2.3.2.4" derivedCounter="4.">エラーフロー記述子を含む新しいRERRメッセージを作成し、RSBで指定されたNHOPアドレスに送信します。スタイルがワイルドカード送信者選択を持つ場合は、SC.Outを含めます。</li>
+              <li pn="section-unnumbered-7-2.3.2.5" derivedCounter="5.">次のRSBに進みます。</li>
+            </ol>
+          </li>
+          <li pn="section-unnumbered-7-2.4">RERRメッセージを破棄して戻ります。</li>
+        </ul>
+      </section>
+      <section anchor="resv-confirm-arrives" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-8">
+        <name slugifiedName="name-resv-confirm-arrives">RESV CONFIRMの到着（RESV CONFIRM ARRIVES）</name>
+        <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-unnumbered-8-1">
+          <li pn="section-unnumbered-8-1.1">
+            <t indent="0" pn="section-unnumbered-8-1.1.1">RACKメッセージ内のRESV_CONFIRMオブジェクトにある（ユニキャスト）IPアドレスが、ノードのインターフェイスと一致する場合は、一致するアプリケーションに対して確認アップコールを行います。</t>
+            <artwork name="" type="" align="left" alt="" pn="section-unnumbered-8-1.1.2"><![CDATA[
+   Call: <Upcall_Proc>( session-id, RESV_CONFIRM,
+               Error_code, Error_value, Node_Addr,
+                   LUB-Used, nlist, Flowspec,
+                   Filter_Spec_List, NULL, NULL )
+]]></artwork>
+          </li>
+          <li pn="section-unnumbered-8-1.2">それ以外の場合は、RACKメッセージを、そのRESV_CONFIRMオブジェクト内のIPアドレスに転送します。</li>
+        </ul>
+        <t indent="0" pn="section-unnumbered-8-2">RACKメッセージを破棄して戻ります。</t>
+      </section>
+      <section anchor="update-traffic-control" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-9">
+        <name slugifiedName="name-update-traffic-control">トラフィック制御の更新（UPDATE TRAFFIC CONTROL）</name>
+        <t indent="0" pn="section-unnumbered-9-1">このシーケンスは、現在の予約状態およびパス状態に従ってローカルのトラフィック制御状態を設定または調整するために、メッセージ到着シーケンスの多くから呼び出されます。このシーケンスの暗黙のパラメーターは、「アクティブ」RSBです。</t>
+        <t indent="0" pn="section-unnumbered-9-2">結果としてトラフィック制御状態が変更される場合、このシーケンスは、一致するローカルアプリケーションがあれば、RESV_EVENTアップコールで通知します。状態の変化が即時のRESVリフレッシュメッセージを引き起こすべきものである場合は、Resv_Refresh_Neededフラグもオンにします。</t>
+        <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-unnumbered-9-3">
+          <li pn="section-unnumbered-9-3.1">
+            <t indent="0" pn="section-unnumbered-9-3.1.1">次のステップを使用して、トラフィック制御パラメーターを計算します。</t>
+            <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-unnumbered-9-3.1.2">
+              <li pn="section-unnumbered-9-3.1.2.1" derivedCounter="1.">最初、ローカルフラグIs_Biggestはオフです。</li>
+              <li pn="section-unnumbered-9-3.1.2.2" derivedCounter="2.">
+                <t indent="0" pn="section-unnumbered-9-3.1.2.2.1">アクティブRSBのSESSIONおよびOIと一致するRSBの集合を考えます。アクティブRSBのスタイルが個別の場合は、Filter_spec_listも一致しなければなりません。</t>
+                <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-unnumbered-9-3.1.2.2.2">
+                  <li pn="section-unnumbered-9-3.1.2.2.2.1">実効カーネルフロー仕様TC_Flowspecを、これらのRSBのFLOWSPEC値のLUBとして計算します。</li>
+                  <li pn="section-unnumbered-9-3.1.2.2.2.2">実効トラフィック制御フィルター仕様（リスト）TC_Filter_Spec*を、これらのRSBのFilter_spec_listの和集合として計算します。</li>
+                  <li pn="section-unnumbered-9-3.1.2.2.2.3">アクティブRSBが他のすべてより大きいFLOWSPECを持つ場合は、Is_Biggestフラグをオンにします。</li>
+                </ul>
+              </li>
+              <li pn="section-unnumbered-9-3.1.2.3" derivedCounter="3.">すべてのOIについて、セッションおよびFiltssと一致するすべてのRSBを走査します。TC_Flowspecが、それらのRSB内のいずれかのFLOWSPECより小さいか、またはそれと比較不能である場合は、TC_B_Police_flagをオンに設定します。</li>
+              <li pn="section-unnumbered-9-3.1.2.4" derivedCounter="4.">SENDER_TEMPLATEがアクティブRSBのFilter_spec_listと一致し、かつOutInterface_listにOIが含まれるPSB（送信者）の集合を特定します。</li>
+              <li pn="section-unnumbered-9-3.1.2.5" derivedCounter="5.">これらのPSBのいずれかでE_Policeフラグがオンになっている場合は、TC_E_Police_flagをオンに設定します。共有スタイルであり、かつ集合内に複数のPSBがある場合は、TC_M_Police_flagをオンに設定します。</li>
+              <li pn="section-unnumbered-9-3.1.2.6" derivedCounter="6.">Path_Teを、このPSBの集合内のSENDER_TSPECオブジェクトの合計として計算します。</li>
+            </ol>
+          </li>
+          <li pn="section-unnumbered-9-3.2">
+            <t indent="0" pn="section-unnumbered-9-3.2.1">SESSIONおよびOIと一致するTCSBを検索します。個別スタイル（FF）の場合は、Filter_spec_listとも一致しなければなりません。</t>
+            <t indent="0" pn="section-unnumbered-9-3.2.2">見つからない場合は、新しいTCSBを作成します。</t>
+          </li>
+          <li pn="section-unnumbered-9-3.3">
+            <t indent="0" pn="section-unnumbered-9-3.3.1">TCSBが新しい場合は、次のようにします。</t>
+            <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-unnumbered-9-3.3.2">
+              <li pn="section-unnumbered-9-3.3.2.1" derivedCounter="1.">TC_Flowspec、TC_Filter_Spec*、Path_Te、およびポリシングフラグをTCSBに格納します。</li>
+              <li pn="section-unnumbered-9-3.3.2.2" derivedCounter="2.">
+                <t indent="0" pn="section-unnumbered-9-3.3.2.2.1">Resv_Refresh_Neededフラグをオンにし、次のトラフィック制御呼び出しを行います。</t>
+                <artwork name="" type="" align="left" alt="" pn="section-unnumbered-9-3.3.2.2.2"><![CDATA[
+   TC_AddFlowspec( OI, TC_Flowspec,
+                Path_Te, police_flags)
+                 ->  Rhandle, Fwd_Flowspec
+]]></artwork>
+              </li>
+              <li pn="section-unnumbered-9-3.3.2.3" derivedCounter="3.">この呼び出しが失敗した場合は、「Admission control failed」を指定し、InPlaceフラグをオフにしたRERRメッセージを作成して送信します。TCSBを削除し、アクティブRSBにRESV_CONFIRMオブジェクトがあれば削除して、戻ります。</li>
+              <li pn="section-unnumbered-9-3.3.2.4" derivedCounter="4.">
+                <t indent="0" pn="section-unnumbered-9-3.3.2.4.1">それ以外の場合（呼び出しが成功した場合）は、RhandleとFwd_FlowspecをTCSBに記録します。TC_Filter_Spec*内の各filter_spec Fについて、次の呼び出しを行います。</t>
+                <artwork name="" type="" align="left" alt="" pn="section-unnumbered-9-3.3.2.4.2"><![CDATA[
+   TC_AddFilter( OI, Rhandle, Session, F)
+                       -> Fhandle
+]]></artwork>
+                <t indent="0" pn="section-unnumbered-9-3.3.2.4.3">そして、返されたFhandleをTCSBに記録します。</t>
+              </li>
+            </ol>
+          </li>
+          <li pn="section-unnumbered-9-3.4">
+            <t indent="0" pn="section-unnumbered-9-3.4.1">それ以外の場合で、TCSBが新しくはないが、先に実効カーネルフロー仕様TC_Flowspecが計算されなかったときは、次のようにします。</t>
+            <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-unnumbered-9-3.4.2">
+              <li pn="section-unnumbered-9-3.4.2.1" derivedCounter="1.">Resv_Refresh_Neededフラグをオンにします。</li>
+              <li pn="section-unnumbered-9-3.4.2.2" derivedCounter="2.">
+                <t indent="0" pn="section-unnumbered-9-3.4.2.2.1">予約を削除するために、トラフィック制御を呼び出します。</t>
+                <artwork name="" type="" align="left" alt="" pn="section-unnumbered-9-3.4.2.2.2"><![CDATA[
+   TC_DelFlowspec( OI, Rhandle )
+]]></artwork>
+              </li>
+              <li pn="section-unnumbered-9-3.4.2.3" derivedCounter="3.">TCSBを削除して戻ります。</li>
+            </ol>
+          </li>
+          <li pn="section-unnumbered-9-3.5">
+            <t indent="0" pn="section-unnumbered-9-3.5.1">それ以外の場合で、TCSBが新しくはないが、今計算したTC_Flowspec、Path_Te、および/またはポリシングフラグがTCSB内の対応する値と異なるときは、次のようにします。</t>
+            <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-unnumbered-9-3.5.2">
+              <li pn="section-unnumbered-9-3.5.2.1" derivedCounter="1.">TC_Flowspecおよび/またはPath_Teの値が異なる場合は、Resv_Refresh_Neededフラグをオンにします。</li>
+              <li pn="section-unnumbered-9-3.5.2.2" derivedCounter="2.">
+                <t indent="0" pn="section-unnumbered-9-3.5.2.2.1">予約を変更するために、トラフィック制御を呼び出します。</t>
+                <artwork name="" type="" align="left" alt="" pn="section-unnumbered-9-3.5.2.2.2"><![CDATA[
+   TC_ModFlowspec( OI, Rhandle, TC_Flowspec,
+                  Path_Te, police_flags )
+                       -> Fwd_Flowspec
+]]></artwork>
+              </li>
+              <li pn="section-unnumbered-9-3.5.2.3" derivedCounter="3.">この呼び出しが失敗した場合は、「Admission control failed」を指定し、InPlaceビットをオンにしたRERRメッセージを作成して送信します。アクティブRSBにRESV_CONFIRMオブジェクトがあれば削除して、戻ります。</li>
+              <li pn="section-unnumbered-9-3.5.2.4" derivedCounter="4.">それ以外の場合（呼び出しが成功した場合）は、TCSBを新しい値で更新し、Fwd_FlowspecをTCSBに保存します。</li>
+            </ol>
+          </li>
+          <li pn="section-unnumbered-9-3.6">
+            <t indent="0" pn="section-unnumbered-9-3.6.1">TCSBが新しくはないが、今計算したTC_Filter_Spec*がTCSB内のFILTER_SPEC*と異なる場合は、次のようにします。</t>
+            <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-unnumbered-9-3.6.2">
+              <li pn="section-unnumbered-9-3.6.2.1" derivedCounter="1.">TCSB内のFilter_spec_listを新しいTC_Filter_Spec*に変換するために、適切な一連のTC_DelFilter呼び出しとTC_AddFilter呼び出しを行います。</li>
+              <li pn="section-unnumbered-9-3.6.2.2" derivedCounter="2.">Resv_Refresh_Neededフラグをオンにします。</li>
+            </ol>
+          </li>
+          <li pn="section-unnumbered-9-3.7">
+            <t indent="0" pn="section-unnumbered-9-3.7.1">アクティブRSBにRESV_CONFIRMオブジェクトが含まれている場合は、次のようにします。</t>
+            <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-unnumbered-9-3.7.2">
+              <li pn="section-unnumbered-9-3.7.2.1" derivedCounter="1.">Is_Biggestフラグがオンの場合は、RESV_CONFIRMオブジェクトをTCSBに移動し、Resv_Refresh_Neededフラグをオンにします。（これにより、後でRESV REFRESHシーケンスが呼び出され、RESV_CONFIRMオブジェクトが転送されるか返送されます。どちらの場合も、このオブジェクトはTCSBから削除されます）。</li>
+              <li pn="section-unnumbered-9-3.7.2.2" derivedCounter="2.">それ以外の場合は、RACKメッセージを作成し、RESV_CONFIRMオブジェクト内のアドレスに送信します。RACKメッセージにはRESV_CONFIRMオブジェクトを含めます。RACKメッセージには、Error_NodeパラメーターがTCSBからのOIのIPアドレスであり、「No Error」を指定するERROR_SPECオブジェクトも含めるべきです。</li>
+            </ol>
+          </li>
+          <li pn="section-unnumbered-9-3.8">
+            <t indent="0" pn="section-unnumbered-9-3.8.1">Resv_Refresh_Neededフラグがオンであり、かつRSBがAPIからのものでない場合は、一致するアプリケーションがあれば、RESV_EVENTアップコールを行います。</t>
+            <artwork name="" type="" align="left" alt="" pn="section-unnumbered-9-3.8.2"><![CDATA[
+   Call: <Upcall_Proc>( session-id, RESV_EVENT,
+               style, Flowspec, Filter_spec_list [ ,
+               POLICY_DATA] )
+]]></artwork>
+            <t indent="0" pn="section-unnumbered-9-3.8.3">ここで、FlowspecとFilter_spec_listはTCSBから、スタイルはアクティブRSBから取得されます。</t>
+          </li>
+          <li pn="section-unnumbered-9-3.9">このシーケンスを呼び出したイベントシーケンスに戻ります。</li>
+        </ul>
+      </section>
+      <section anchor="path-refresh" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-10">
+        <name slugifiedName="name-path-refresh">パスリフレッシュ（PATH REFRESH）</name>
+        <t indent="0" pn="section-unnumbered-10-1">このシーケンスは、特定の送信者、すなわちPSBについて、パスリフレッシュを送信します。このシーケンスには、リフレッシュタイマーの期限切れによって入る場合と、受信したPATHメッセージの処理中にPath_Refresh_Neededフラグがオンになった結果として直接入る場合があります。</t>
+        <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-unnumbered-10-2">
+          <li pn="section-unnumbered-10-2.1">作成中のPATHメッセージにTIME_VALUESオブジェクトを挿入します。PATHメッセージのIP TTLを、メッセージで受信したTTL値より1小さい値として計算します。ただし、結果がゼロの場合は、PATHメッセージを送信せずに戻ります。</li>
+          <li pn="section-unnumbered-10-2.2">SENDER_TEMPLATE、SENDER_TSPEC、およびPOLICY_DATAの各オブジェクトがPSBに存在する場合はそれらを含む送信者記述子を作成し、作成中のPATHメッセージに詰め込みます。</li>
+          <li pn="section-unnumbered-10-2.3">
+            <t indent="0" pn="section-unnumbered-10-2.3.1">OutInterface_list内の各インターフェイスOIに、PATHメッセージのコピーを送信します。各コピーを送信する前に、次のことを行います。</t>
+            <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-unnumbered-10-2.3.2">
+              <li pn="section-unnumbered-10-2.3.2.1" derivedCounter="1.">PSBのE_Policeフラグがオンであり、かつインターフェイスOIにポリシングを行う能力がない場合は、作成中のPATHメッセージのE_Policeフラグをオンにします。</li>
+              <li pn="section-unnumbered-10-2.3.2.2" derivedCounter="2.">PSBに存在するADSPECオブジェクトとNon_RSVPフラグを、トラフィック制御呼び出しTC_Advertiseに渡します。返された変更後のADSPECオブジェクトを、作成中のPATHメッセージに挿入します。</li>
+              <li pn="section-unnumbered-10-2.3.2.3" derivedCounter="3.">そのPHOPオブジェクトに、インターフェイスアドレスと、そのインターフェイスのLIHを挿入します。</li>
+            </ol>
+          </li>
+        </ul>
+      </section>
+      <section anchor="resv-refresh" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-11">
+        <name slugifiedName="name-resv-refresh">予約リフレッシュ（RESV REFRESH）</name>
+        <t indent="0" pn="section-unnumbered-11-1">このシーケンスは、IPアドレスPHを持つ特定の前ホップに向けて、予約リフレッシュを送信します。このシーケンスには、リフレッシュタイマーの期限切れによって入る場合と、PATH MESSAGE ARRIVES、RESV MESSAGE ARRIVES、RTEAR MESSAGE ARRIVES、またはRERR MESSAGE ARRIVESの各シーケンスから呼び出される場合があります。</t>
+        <t indent="0" pn="section-unnumbered-11-2">一般に、このシーケンスは、PHOPアドレスがPHである各PSBを考慮します。あるPSBについて、一致する予約を求めてTCSBを走査し、スタイル、FLOWSPEC、およびFilter_spec_listを適切にマージします。その後、RESVメッセージを作成し、PHに送信します。詳細は、予約に含まれるスタイルの属性によって異なります。</t>
+        <t indent="0" pn="section-unnumbered-11-3">最初、Need_Scopeフラグはオフであり、new_SCOPEオブジェクトは空です。</t>
+        <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-unnumbered-11-4">
+          <li pn="section-unnumbered-11-4.1">INTEGRITY（設定されている場合）、SESSION、RSVP_HOP、およびTIME_VALUESの各オブジェクトを含む出力メッセージを作成します。</li>
+          <li pn="section-unnumbered-11-4.2">セッションの最初のRSBからこれらの予約のスタイルを決定し、STYLEオブジェクトを原型メッセージ（proto-message）に移動します。（現在のスタイルの集合は、それ自体がマージされることは決してないことに注意してください。将来のスタイルがマージ可能な場合、これらの規則はより複雑になります）。</li>
+          <li pn="section-unnumbered-11-4.3">スタイルがワイルドカードであり、複数のPHOPからのPSBがあり、かつマルチキャストルーティングプロトコルが共有ツリーを使用しない場合は、Need_Scopeフラグをオンに設定します。</li>
+          <li pn="section-unnumbered-11-4.4">
+            <t indent="0" pn="section-unnumbered-11-4.4.1">PHOPがアドレスPHを持つ各送信者PSBを選択します。ローカルフラグB_Mergeをオフに設定し、次のステップを実行します。</t>
+            <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-unnumbered-11-4.4.2">
+              <li pn="section-unnumbered-11-4.4.2.1" derivedCounter="1.">Filter_spec_listがPSB内のSENDER_TEMPLATEオブジェクトと一致し、かつOIがPSBのOutInterface_listに現れるすべてのTCSBを選択します。</li>
+              <li pn="section-unnumbered-11-4.4.2.2" derivedCounter="2.">
+                <t indent="0" pn="section-unnumbered-11-4.4.2.2.1">PSBがAPIからのものである場合は、次のようにします。</t>
+                <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-unnumbered-11-4.4.2.2.2">
+                  <li pn="section-unnumbered-11-4.4.2.2.2.1">TCSBにCONFIRMオブジェクトが含まれている場合は、そのオブジェクトを含むRACKメッセージを作成して送信し、CONFIRMオブジェクトをTCSBから削除します。</li>
+                  <li pn="section-unnumbered-11-4.4.2.2.2.2">次のPSBに進みます。</li>
+                </ul>
+              </li>
+              <li pn="section-unnumbered-11-4.4.2.3" derivedCounter="3.">
+                <t indent="0" pn="section-unnumbered-11-4.4.2.3.1">B_Mergeフラグがオフの場合は、封鎖されているTCSBを次のように無視します。</t>
+                <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-unnumbered-11-4.4.2.3.2">
+                  <li pn="section-unnumbered-11-4.4.2.3.2.1">このTCSBと一致するBSBを選択します。選択したBSBが期限切れの場合は、それを削除します。期限切れでないBSBのいずれかが、TC_Flowspecより厳密には大きくないQbを持つ場合は、次のTCSBの処理に進みます。</li>
+                </ul>
+                <t indent="0" pn="section-unnumbered-11-4.4.2.3.3">ただし、ステップ1と2の結果、このPSBと一致するすべてのTCSBが封鎖されていることがわかった場合は、次のようにします。</t>
+                <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-unnumbered-11-4.4.2.3.4">
+                  <li pn="section-unnumbered-11-4.4.2.3.4.1">このRESV REFRESHシーケンスがRESV ERROR RECEIVEDから呼び出された場合は、後者に戻ります。</li>
+                  <li pn="section-unnumbered-11-4.4.2.3.4.2">それ以外の場合は、B_Mergeフラグをオンにし、すぐ上のステップ1から再開します。</li>
+                </ul>
+              </li>
+              <li pn="section-unnumbered-11-4.4.2.4" derivedCounter="4.">
+                <t indent="0" pn="section-unnumbered-11-4.4.2.4.1">このTCSBの集合からのフロー仕様を、次のようにマージします。</t>
+                <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-unnumbered-11-4.4.2.4.2">
+                  <li pn="section-unnumbered-11-4.4.2.4.2.1">
+                    <t indent="0" pn="section-unnumbered-11-4.4.2.4.2.1.1">B_Mergeフラグがオフの場合は、フロー仕様オブジェクト全体のLUBを計算します。各TCSBから、Fwd_Flowspecオブジェクトが存在する場合はそれを使用し、存在しない場合は通常のFlowspecオブジェクトを使用します。</t>
+                    <t indent="0" pn="section-unnumbered-11-4.4.2.4.2.1.2">LUBを計算する間、各TCSBにRESV_CONFIRMオブジェクトがあるかどうかを検査します。RESV_CONFIRMオブジェクトが見つかった場合は、次のようにします。</t>
+                    <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-unnumbered-11-4.4.2.4.2.1.3">
+                      <li pn="section-unnumbered-11-4.4.2.4.2.1.3.1">そのTCSB内のフロー仕様（Fwd_FlowspecまたはFlowspec）が、比較対象の他のすべての（封鎖されていない）フロー仕様より大きい場合は、このRESV_CONFIRMオブジェクトを転送のために保存し、TCSBから削除します。</li>
+                      <li pn="section-unnumbered-11-4.4.2.4.2.1.3.2">それ以外の場合（対応するフロー仕様が最大でない場合）は、RACKメッセージを作成し、RESV_CONFIRMオブジェクト内のアドレスに送信します。RACKメッセージにはRESV_CONFIRMオブジェクトを含めます。RACKメッセージには、Error_NodeパラメーターがTCSBからのOIのIPアドレスであり、「No Error」を指定するERROR_SPECオブジェクトも含めるべきです。</li>
+                      <li pn="section-unnumbered-11-4.4.2.4.2.1.3.3">RESV_CONFIRMオブジェクトをTCSBから削除します。</li>
+                    </ul>
+                  </li>
+                  <li pn="section-unnumbered-11-4.4.2.4.2.2">それ以外の場合（B_Mergeフラグがオンの場合）は、このTCSBの集合のFlowspecオブジェクト全体のGLBを計算します。</li>
+                </ul>
+                <t indent="0" pn="section-unnumbered-11-4.4.2.4.3">GLBを計算する間、これらのTCSBのいずれかにRESV_CONFIRMオブジェクトがあれば削除します。</t>
+              </li>
+              <li pn="section-unnumbered-11-4.4.2.5" derivedCounter="5.">
+                <t indent="0" pn="section-unnumbered-11-4.4.2.5.1">（一致するすべてのTCSBが処理されました）。次のステップは、スタイルの属性によって異なります。</t>
+                <dl newline="true" spacing="normal" indent="3" pn="section-unnumbered-11-4.4.2.5.2">
+                  <dt pn="section-unnumbered-11-4.4.2.5.2.1">個別予約（FF）スタイル</dt>
+                  <dd pn="section-unnumbered-11-4.4.2.5.2.2">Sender_Templateを、マージされたFILTER_SPECとして使用します。マージされた（FLOWSPEC、FILTER_SPEC、F_POLICY_DATA）の三つ組を、フロー記述子としてメッセージに詰め込みます。</dd>
+                  <dt pn="section-unnumbered-11-4.4.2.5.2.3">共有ワイルドカード予約（WF）スタイル</dt>
+                  <dd pn="section-unnumbered-11-4.4.2.5.2.4">マージされたFILTER_SPECはありません。PHに対するすべてのPSBにわたって、TCSBからのマージされたFLOWSPECをマージします（LUBを計算します）。</dd>
+                  <dt pn="section-unnumbered-11-4.4.2.5.2.5">共有個別予約（SE）スタイル</dt>
+                  <dd pn="section-unnumbered-11-4.4.2.5.2.6">Sender_TemplateをマージされたFILTER_SPECとして使用し、TCSBから得られたFILTER_SPECの和集合を作ります。PHに対するすべてのPSBにわたって、TCSBからのマージされたFLOWSPECをマージします（LUBを計算します）。</dd>
+                </dl>
+              </li>
+              <li pn="section-unnumbered-11-4.4.2.6" derivedCounter="6.">
+                <t indent="0" pn="section-unnumbered-11-4.4.2.6.1">Need_Scopeフラグがオンであり、かつPSBで指定された送信者がローカルAPIでない場合は、次のようにします。</t>
+                <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-unnumbered-11-4.4.2.6.2">
+                  <li pn="section-unnumbered-11-4.4.2.6.2.1">このPSBと一致する各RSB、すなわち、Filter_spec_listがPSBのSender_Templateと一致し、かつOIがOutInterface_listに含まれる各RSBを見つけます。</li>
+                  <li pn="section-unnumbered-11-4.4.2.6.2.2">RSBがSCOPEリストを持たないか、またはそのSCOPEリストにPSBからの送信者IPアドレスが含まれている場合は、その送信者IPアドレスをnew_SCOPEに挿入します。</li>
+                </ul>
+              </li>
+            </ol>
+          </li>
+          <li pn="section-unnumbered-11-4.5">
+            <t indent="0" pn="section-unnumbered-11-4.5.1">（PHに対するすべてのPSBが処理されました）。RESVメッセージを完成させます。</t>
+            <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-unnumbered-11-4.5.2">
+              <li pn="section-unnumbered-11-4.5.2.1" derivedCounter="1.">Need_Scopeフラグがオンであるがnew_SCOPEが空の場合は、RESVメッセージを送信すべきではありません。戻ります。それ以外の場合で、Need_Scopeがオンのときは、new_SCOPEをメッセージに移動します。</li>
+              <li pn="section-unnumbered-11-4.5.2.2" derivedCounter="2.">共有予約スタイルを作成している場合は、最終的にマージされたFLOWSPECオブジェクトとフィルター仕様リストをメッセージに移動します。</li>
+              <li pn="section-unnumbered-11-4.5.2.3" derivedCounter="3.">先にRESV_CONFIRMオブジェクトを保存した場合は、それを新しいRESVメッセージに移動します。</li>
+              <li pn="section-unnumbered-11-4.5.2.4" derivedCounter="4.">メッセージ内のRSVP_HOPオブジェクトに、メッセージの送信に使用されるIncInterfaceのアドレスと、PSB（の1つ）からのLIHが含まれるように設定します。</li>
+            </ol>
+          </li>
+          <li pn="section-unnumbered-11-4.6">メッセージをアドレスPHに送信します。</li>
+        </ul>
+      </section>
+      <section anchor="route-change-notification" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-12">
+        <name slugifiedName="name-route-change-notification">経路変更通知（ROUTE CHANGE NOTIFICATION）</name>
+        <t indent="0" pn="section-unnumbered-12-1">このシーケンスは、ルーティングがRSVPに経路変更通知を送信したときに起動されます。</t>
+        <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-unnumbered-12-2">
+          <li pn="section-unnumbered-12-2.1">
+            <t indent="0" pn="section-unnumbered-12-2.1.1">SESSIONが宛先アドレスと一致し、かつ（マルチキャストの場合は）SENDER_TEMPLATEが送信元アドレスと一致する各PSBを特定します。</t>
+            <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-unnumbered-12-2.1.2">
+              <li pn="section-unnumbered-12-2.1.2.1" derivedCounter="1.">通知からのOutInterface_listがPSB内のものと異なる場合は、PATH LOCAL REPAIRシーケンスを実行します。</li>
+              <li pn="section-unnumbered-12-2.1.2.2" derivedCounter="2.">通知からのIncInterfaceがPSB内のものと異なる場合は、PSBを更新します。</li>
+            </ol>
+          </li>
+        </ul>
+      </section>
+      <section anchor="path-local-repair" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-13">
+        <name slugifiedName="name-path-local-repair">パスのローカル修復（PATH LOCAL REPAIR）</name>
+        <t indent="0" pn="section-unnumbered-13-1">このシーケンスには、特定のPSBについて、経路変更後のローカル修復を行うために入ります。</t>
+        <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-unnumbered-13-2">
+          <li pn="section-unnumbered-13-2.1">W秒の遅延時間だけ待ちます。</li>
+          <li pn="section-unnumbered-13-2.2">PSBについてPATH REFRESHイベントシーケンス（前述）を実行します。</li>
+        </ul>
+      </section>
+    </section>
+  </middle>
+  <back>
+    <references anchor="references" pn="section-unnumbered-14">
+      <name slugifiedName="name-references">参考文献</name>
+      <reference anchor="ref-baker96" quoteTitle="true" derivedAnchor="Baker96">
+        <front>
+          <title>RSVP Cryptographic Authentication</title>
+          <author fullname="F. Baker" initials="F." surname="Baker"/>
+        </front>
+        <refcontent>Work in Progress</refcontent>
+      </reference>
+      <reference anchor="ref-rfc-2205" quoteTitle="true" derivedAnchor="RFC 2205">
+        <front>
+          <title>Resource ReSerVation Protocol (RSVP) -- Version 1 FunctionalSpecification</title>
+          <author initials="" surname="Braden, R., Ed."/>
+          <author fullname="L. Zhang" initials="L." surname="Zhang"/>
+          <author fullname="S. Berson" initials="S." surname="Berson"/>
+          <author fullname="S. Herzog" initials="S." surname="Herzog"/>
+          <author fullname="S. Jamin" initials="S." surname="Jamin"/>
+          <date year="1997" month="September"/>
+        </front>
+        <seriesInfo name="RFC" value="2205"/>
+      </reference>
+      <reference anchor="ref-rfc-2207" quoteTitle="true" derivedAnchor="RFC 2207">
+        <front>
+          <title>RSVP Extensions for IPSEC IPv4 Data Flows</title>
+          <author fullname="L. Berger" initials="L." surname="Berger"/>
+          <author fullname="T. O'Malley" initials="T." surname="O'Malley"/>
+          <date year="1997" month="September"/>
+        </front>
+        <seriesInfo name="RFC" value="2207"/>
+      </reference>
+      <reference anchor="ref-rsvp93" quoteTitle="true" derivedAnchor="RSVP93">
+        <front>
+          <title>RSVP: A New Resource ReSerVation Protocol</title>
+          <author fullname="L. Zhang" initials="L." surname="Zhang"/>
+          <author fullname="S. Deering" initials="S." surname="Deering"/>
+          <author fullname="D. Estrin" initials="D." surname="Estrin"/>
+          <author fullname="S. Shenker" initials="S." surname="Shenker"/>
+          <author fullname="D. Zappala" initials="D." surname="Zappala"/>
+          <date year="1993" month="September"/>
+        </front>
+        <refcontent>IEEE Network</refcontent>
+      </reference>
+    </references>
+    <section anchor="security-considerations" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-15">
+      <name slugifiedName="name-security-considerations">セキュリティーに関する考慮事項</name>
+      <t indent="0" pn="section-unnumbered-15-1">このメモでは、処理規則を一般的な用語でのみ説明しているため、RSVP INTEGRITYオブジェクト<xref target="ref-baker96" format="default" sectionFormat="of" derivedContent="Baker96"/>の処理については言及するだけにとどめています。IPSECに対するRSVPのサポート<xref target="ref-rfc-2207" format="default" sectionFormat="of" derivedContent="RFC 2207"/>は、これらの処理規則にまだ組み込まれていない変更を必要とします。</t>
+    </section>
+    <section anchor="authors-addresses" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-16">
+      <name slugifiedName="name-authors-addresses">著者の連絡先</name>
+      <author fullname="Bob Braden" initials="B." surname="Braden">
+        <organization showOnFrontPage="true">USC Information Sciences Institute</organization>
+        <address>
+          <postal>
+            <street>4676 Admiralty Way</street>
+            <city>Marina del Rey</city>
+            <region>CA</region>
+            <code>90292</code>
+          </postal>
+          <phone>(310) 822-1511</phone>
+          <email>Braden@ISI.EDU</email>
+        </address>
+      </author>
+      <author fullname="Lixia Zhang" initials="L." surname="Zhang">
+        <organization showOnFrontPage="true">UCLA Computer Science Department</organization>
+        <address>
+          <postal>
+            <street>4531G Boelter Hall</street>
+            <city>Los Angeles</city>
+            <region>CA</region>
+            <code>90095-1596</code>
+            <country>USA</country>
+          </postal>
+          <phone>310-825-2695</phone>
+          <email>lixia@cs.ucla.edu</email>
+        </address>
+      </author>
+    </section>
+  </back>
+</rfc>

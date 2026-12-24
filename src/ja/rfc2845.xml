@@ -1,0 +1,614 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" updates="1035" number="2845" symRefs="true" tocDepth="3" tocInclude="false" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc2845" rel="alternate"/>
+  <front>
+    <title>DNSのための秘密鍵トランザクション認証（TSIG）</title>
+    <seriesInfo name="RFC" value="2845" stream="IETF"/>
+    <author fullname="P. Vixie" initials="P." surname="Vixie">
+      <organization showOnFrontPage="true">ISC</organization>
+      <address/>
+    </author>
+    <author fullname="O. Gudmundsson" initials="O." surname="Gudmundsson">
+      <organization showOnFrontPage="true">NAI Labs</organization>
+      <address/>
+    </author>
+    <author fullname="D. Eastlake 3rd" initials="D." surname="Eastlake 3rd">
+      <organization showOnFrontPage="true">Motorola</organization>
+      <address/>
+    </author>
+    <author fullname="B. Wellington" initials="B." surname="Wellington">
+      <organization showOnFrontPage="true">Nominum</organization>
+      <address/>
+    </author>
+    <date year="2000" month="May"/>
+    <abstract pn="section-abstract">
+      <t indent="0" pn="section-abstract-1">このプロトコルは、共有秘密と一方向ハッシュを使用した、トランザクションレベルの認証を可能にします。動的更新が承認されたクライアントからのものであることを認証したり、レスポンスが承認された再帰ネームサーバーからのものであることを認証したりするために使用できます。</t>
+      <t indent="0" pn="section-abstract-2">ここでは、共有秘密の配布については何も規定していません。鍵配布のための安全な自動化メカニズムが利用可能になるまでは、ネットワーク管理者が、スニーカーネットなどの何らかの帯域外のメカニズムを使用して、ネームサーバーとクライアントを静的に設定することを想定しています。</t>
+    </abstract>
+    <boilerplate>
+      <section anchor="status-of-memo" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.1">
+        <name slugifiedName="name-status-of-this-memo">このメモのステータス</name>
+        <t indent="0" pn="section-boilerplate.1-1">この文書は、インターネットコミュニティーのためのインターネット標準化過程（Internet Standards Track）のプロトコルを規定し、改善のための議論と提案を求めるものです。このプロトコルの標準化の状態とステータスについては、「Internet Official Protocol Standards」（STD 1）の最新版を参照してください。このメモの配布は無制限です。</t>
+      </section>
+      <section anchor="copyright-notice-bp" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.2">
+        <name slugifiedName="name-copyright-notice-bp">著作権表示</name>
+        <t indent="0" pn="section-boilerplate.2-1">Copyright (C) The Internet Society (2000).  All Rights Reserved.</t>
+      </section>
+    </boilerplate>
+  </front>
+  <middle>
+    <section anchor="introduction" numbered="true" removeInRFC="false" toc="include" pn="section-1">
+      <name slugifiedName="name-introduction">はじめに</name>
+      <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-1-1">
+        <li pn="section-1-1.1" derivedCounter="1.1.">ドメインネームシステム（DNS）<xref target="ref-rfc1034" format="default" sectionFormat="of" derivedContent="RFC1034"/>, <xref target="ref-rfc1035" format="default" sectionFormat="of" derivedContent="RFC1035"/>は、名前とアドレスとの間の変換やメール処理の情報など、インターネットの運用に不可欠な情報を提供する、複製された階層型分散データベースシステムです。DNSは最近、データ発信元認証と公開鍵配布を提供するために拡張されました<xref target="ref-rfc2535" format="default" sectionFormat="of" derivedContent="RFC2535"/>。これらはすべて、公開鍵暗号と公開鍵ベースのデジタル署名に基づいています。実用的であるためには、この形式のセキュリティーには一般に、鍵の広範なローカルキャッシュと、複数の鍵と署名をたどって、事前に信頼されたローカルに設定された鍵に至るまでの認証の追跡が必要です。</li>
+        <li pn="section-1-1.2" derivedCounter="1.2."><xref target="ref-rfc2535" format="default" sectionFormat="of" derivedContent="RFC2535"/>の方式における難点の1つは、一般的なDNS実装には、キャッシュを持たない単純な「スタブ」リゾルバーが含まれていることです。このようなリゾルバーは通常、別のホスト上のキャッシュDNSサーバーに依存しています。これらのスタブリゾルバーが一般的な<xref target="ref-rfc2535" format="default" sectionFormat="of" derivedContent="RFC2535"/>の認証を実行するのは現実的ではなく、当然、そのようなサービスの実行はキャッシュDNSサーバーに頼ることになります。これを安全に行うには、クエリーとレスポンスの安全な通信が必要です。<xref target="ref-rfc2535" format="default" sectionFormat="of" derivedContent="RFC2535"/>はこれをサポートするために公開鍵によるトランザクション署名を提供していますが、そのような署名の生成は計算コストが非常に高くなります。一般に、これらの署名には、スタブにとって現実的ではない、同じ複雑な公開鍵のロジックが必要です。この文書では、トランザクションのポイントツーポイントの認証と完全性検査を行う効率的な手段を提供するために、メッセージ認証コード（MAC）、具体的にはHMAC-MD5（鍵付きハッシュ関数）の使用を規定します。</li>
+        <li pn="section-1-1.3" derivedCounter="1.3."><xref target="ref-rfc2535" format="default" sectionFormat="of" derivedContent="RFC2535"/>の公開鍵ベースのメカニズムをそのまま使用することが現実的でない可能性がある2つ目の領域は、動的更新<xref target="ref-rfc2136" format="default" sectionFormat="of" derivedContent="RFC2136"/>のリクエストの認証です。<xref target="ref-rfc2535" format="default" sectionFormat="of" derivedContent="RFC2535"/>はリクエストの署名を提供しますが、<xref target="ref-rfc2535" format="default" sectionFormat="of" derivedContent="RFC2535"/>では、それらの署名も、トランザクション署名と同様に、計算コストの高い公開鍵暗号と複雑な認証ロジックを必要とします。Secure Domain Name System Dynamic Update（<xref target="ref-rfc2137" format="default" sectionFormat="of" derivedContent="RFC2137"/>）では、動的に更新されるゾーンで異なる鍵がどのように使用されるかを説明しています。この文書の秘密鍵ベースのMACは、トランザクションのレスポンスだけでなく、DNSの更新リクエストの認証にも使用でき、<xref target="ref-rfc2137" format="default" sectionFormat="of" derivedContent="RFC2137"/>で説明されているプロトコルに代わる軽量な手段を提供します。</li>
+        <li pn="section-1-1.4" derivedCounter="1.4.">このメカニズムのもう1つの用途は、ゾーン転送の保護です。この場合、対象となるデータは、送信されるグルーレコードを含むゾーン転送全体になります。<xref target="ref-rfc2535" format="default" sectionFormat="of" derivedContent="RFC2535"/>で説明されているプロトコルは、SIG(0)（トランザクション署名）を使用しない限り、グルーレコードや署名されていないレコードを保護しません。</li>
+        <li pn="section-1-1.5" derivedCounter="1.5.">この文書で提案する認証メカニズムは、共有秘密鍵を使用して、2つのエンティティー間に信頼関係を確立します。第三者が（MACを偽造して）意図された当事者の一方になりすますことがないように、このような鍵は秘密鍵（private key）と同様の方法で保護しなければなりません。クライアントとローカルサーバーの間のシンプルで効率的な認証を提供することが急務となっており、この提案はその必要に応えるものです。共有鍵の数が2乗で増加して鍵管理が煩雑になるため、この提案は、多数の他のサーバーと通信するサーバーのための、一般的なサーバー間の認証には適していません。しかし、少数の再帰サーバーとだけ通信するホスト上の多くのリゾルバーには適しています。</li>
+        <li pn="section-1-1.6" derivedCounter="1.6.">間接的なキャッシュリゾルバー（一般的な用法では「フォワーダー」）として動作するサーバーは、事前に設定された少数の「上流」サーバーと通信するときに、トランザクションベースの認証を使用する場合があります。DNSの秘密鍵認証のその他の用途、および秘密鍵の自動配布のために考えられるシステムは、将来、別の文書で提案されるかもしれません。</li>
+        <li pn="section-1-1.7" derivedCounter="1.7.">
+          <t indent="0" pn="section-1-1.7.1">新しく割り当てられた番号</t>
+          <artwork name="" type="" align="left" alt="" pn="section-1-1.7.2"><![CDATA[
+      RRTYPE = TSIG (250)
+      ERROR = 0..15 (a DNS RCODE)
+      ERROR = 16 (BADSIG)
+      ERROR = 17 (BADKEY)
+      ERROR = 18 (BADTIME)
+]]></artwork>
+        </li>
+        <li pn="section-1-1.8" derivedCounter="1.8.">この文書のキーワード「<bcp14>しなければなりません（MUST）</bcp14>」、「<bcp14>要求されています（REQUIRED）</bcp14>」、「<bcp14>すべきです（SHOULD）</bcp14>」、「<bcp14>推奨されます（RECOMMENDED）</bcp14>」、および「<bcp14>してもよいです（MAY）</bcp14>」は、<xref target="ref-rfc2119" format="default" sectionFormat="of" derivedContent="RFC2119"/>に記載されているとおりに解釈されるものとします。</li>
+      </ol>
+    </section>
+    <section anchor="tsig-rr-format" numbered="true" removeInRFC="false" toc="include" pn="section-2">
+      <name slugifiedName="name-tsig-rr-format">TSIG RRの形式</name>
+      <section anchor="tsig-rr-type" numbered="true" removeInRFC="false" toc="include" pn="section-2.1">
+        <name slugifiedName="name-tsig-rr-type">TSIG RRタイプ</name>
+        <t indent="0" pn="section-2.1-1">秘密鍵による認証を提供するために、ニーモニックがTSIGで、タイプコードが250の新しいRRタイプを使用します。TSIGはメタRRであり、キャッシュしないように<bcp14>しなければなりません（MUST）</bcp14>。TSIG RRは、共有秘密鍵を確立したDNSエンティティー間の認証に使用されます。TSIG RRは、特定のDNSトランザクションを対象として動的に計算されるものであり、通常の意味でのDNS RRではありません。</t>
+      </section>
+      <section anchor="tsig-calculation" numbered="true" removeInRFC="false" toc="include" pn="section-2.2">
+        <name slugifiedName="name-tsig-calculation">TSIGの計算</name>
+        <t indent="0" pn="section-2.2-1">TSIG RRは1つのDNSのリクエスト/レスポンスに関連するものであるため、それを保存したり再送したりすることには価値がなく、したがって、DNSメッセージの認証に使用された後、TSIG RRは破棄されます。この文書で規定するメッセージダイジェストアルゴリズムは、「HMAC-MD5」（<xref target="ref-rfc1321" format="default" sectionFormat="of" derivedContent="RFC1321"/>、<xref target="ref-rfc2104" format="default" sectionFormat="of" derivedContent="RFC2104"/>を参照）だけです。「HMAC-MD5」アルゴリズムは、相互運用性のために実装が必須です。その他のアルゴリズムは、後日規定することができます。新しいアルゴリズムの名前と定義は、IANAに登録<bcp14>しなければなりません（MUST）</bcp14>。TSIGレコード内の複数オクテットの整数はすべて、ネットワークバイトオーダーで送信されます（[RFC1035 2.3.2]を参照）。</t>
+      </section>
+      <section anchor="record-format" numbered="true" removeInRFC="false" toc="include" pn="section-2.3">
+        <name slugifiedName="name-record-format">レコード形式</name>
+        <dl newline="false" spacing="normal" indent="3" pn="section-2.3-1">
+          <dt pn="section-2.3-1.1">NAME</dt>
+          <dd pn="section-2.3-1.2">
+            <t indent="0" pn="section-2.3-1.2.1">使用される鍵の名前で、ドメイン名の構文で表します。この名前はホストの名前を反映し、2つのホストがある時点で共有する可能性のある鍵の集合の中で、その鍵を一意に識別すべきです。ホストA.site.exampleとB.example.netが鍵を共有する場合、鍵名の候補として、&lt;id&gt;.A.site.example、&lt;id&gt;.B.example.net、&lt;id&gt;.A.site.example.B.example.netなどがあります。相互に通信するホストの集合の中で、複数の鍵を同時に使用できるようにすべきです。この名前は、通信するホストにとって意味があれば十分ですが、上記のような意味のある覚えやすい名前にすることが強く推奨されます。</t>
+            <t indent="0" pn="section-2.3-1.2.2">この名前は、関係する鍵のローカルなインデックスとして使用してもかまいませんが、グローバルに一意であることが推奨されます。鍵が2つのホスト間でのみ共有される場合、その名前は実際にはそれらのホストにとってのみ意味があればよいのですが、鍵名は覚えやすいものにし、リゾルバーとサーバーのホスト名をその順序で組み込むことが推奨されます。</t>
+          </dd>
+          <dt pn="section-2.3-1.3">TYPE</dt>
+          <dd pn="section-2.3-1.4">TSIG (250: Transaction SIGnature)</dd>
+          <dt pn="section-2.3-1.5">CLASS</dt>
+          <dd pn="section-2.3-1.6">ANY</dd>
+          <dt pn="section-2.3-1.7">TTL</dt>
+          <dd pn="section-2.3-1.8">0</dd>
+          <dt pn="section-2.3-1.9">RdLen</dt>
+          <dd pn="section-2.3-1.10">（可変）</dd>
+          <dt pn="section-2.3-1.11">RDATA</dt>
+          <dd pn="section-2.3-1.12">
+            <table align="center" pn="section-2.3-1.12.1">
+              <thead>
+                <tr>
+                  <th align="left" colspan="1" rowspan="1">フィールド名</th>
+                  <th align="left" colspan="1" rowspan="1">データ型</th>
+                  <th align="left" colspan="1" rowspan="1">注記</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td align="left" colspan="1" rowspan="1">Algorithm Name</td>
+                  <td align="left" colspan="1" rowspan="1">domain-name</td>
+                  <td align="left" colspan="1" rowspan="1">ドメイン名の構文によるアルゴリズムの名前。</td>
+                </tr>
+                <tr>
+                  <td align="left" colspan="1" rowspan="1">Time Signed</td>
+                  <td align="left" colspan="1" rowspan="1">u_int48_t</td>
+                  <td align="left" colspan="1" rowspan="1">1970年1月1日（UTC）からの秒数。</td>
+                </tr>
+                <tr>
+                  <td align="left" colspan="1" rowspan="1">Fudge</td>
+                  <td align="left" colspan="1" rowspan="1">u_int16_t</td>
+                  <td align="left" colspan="1" rowspan="1">Time Signedで許容される誤差の秒数。</td>
+                </tr>
+                <tr>
+                  <td align="left" colspan="1" rowspan="1">MAC Size</td>
+                  <td align="left" colspan="1" rowspan="1">u_int16_t</td>
+                  <td align="left" colspan="1" rowspan="1">MACのオクテット数。</td>
+                </tr>
+                <tr>
+                  <td align="left" colspan="1" rowspan="1">MAC</td>
+                  <td align="left" colspan="1" rowspan="1">オクテットストリーム</td>
+                  <td align="left" colspan="1" rowspan="1">Algorithm Nameによって定義されます。</td>
+                </tr>
+                <tr>
+                  <td align="left" colspan="1" rowspan="1">Original ID</td>
+                  <td align="left" colspan="1" rowspan="1">u_int16_t</td>
+                  <td align="left" colspan="1" rowspan="1">元のメッセージID</td>
+                </tr>
+                <tr>
+                  <td align="left" colspan="1" rowspan="1">Error</td>
+                  <td align="left" colspan="1" rowspan="1">u_int16_t</td>
+                  <td align="left" colspan="1" rowspan="1">TSIG処理を対象とする拡張RCODE。</td>
+                </tr>
+                <tr>
+                  <td align="left" colspan="1" rowspan="1">Other Len</td>
+                  <td align="left" colspan="1" rowspan="1">u_int16_t</td>
+                  <td align="left" colspan="1" rowspan="1">Other Dataの長さ（オクテット単位）。</td>
+                </tr>
+                <tr>
+                  <td align="left" colspan="1" rowspan="1">Other Data</td>
+                  <td align="left" colspan="1" rowspan="1">オクテットストリーム</td>
+                  <td align="left" colspan="1" rowspan="1">Error == BADTIMEでない限り空</td>
+                </tr>
+              </tbody>
+            </table>
+          </dd>
+        </dl>
+      </section>
+      <section anchor="example" numbered="true" removeInRFC="false" toc="include" pn="section-2.4">
+        <name slugifiedName="name-example">例</name>
+        <dl newline="false" spacing="normal" indent="3" pn="section-2.4-1">
+          <dt pn="section-2.4-1.1">NAME</dt>
+          <dd pn="section-2.4-1.2">HOST.EXAMPLE.</dd>
+          <dt pn="section-2.4-1.3">TYPE</dt>
+          <dd pn="section-2.4-1.4">TSIG</dd>
+          <dt pn="section-2.4-1.5">CLASS</dt>
+          <dd pn="section-2.4-1.6">ANY</dd>
+          <dt pn="section-2.4-1.7">TTL</dt>
+          <dd pn="section-2.4-1.8">0</dd>
+          <dt pn="section-2.4-1.9">RdLen</dt>
+          <dd pn="section-2.4-1.10">適切な値</dd>
+          <dt pn="section-2.4-1.11">RDATA</dt>
+          <dd pn="section-2.4-1.12">
+            <table align="center" pn="section-2.4-1.12.1">
+              <thead>
+                <tr>
+                  <th align="left" colspan="1" rowspan="1">フィールド名</th>
+                  <th align="left" colspan="1" rowspan="1">内容</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td align="left" colspan="1" rowspan="1">Algorithm Name</td>
+                  <td align="left" colspan="1" rowspan="1">SAMPLE-ALG.EXAMPLE.</td>
+                </tr>
+                <tr>
+                  <td align="left" colspan="1" rowspan="1">Time Signed</td>
+                  <td align="left" colspan="1" rowspan="1">853804800</td>
+                </tr>
+                <tr>
+                  <td align="left" colspan="1" rowspan="1">Fudge</td>
+                  <td align="left" colspan="1" rowspan="1">300</td>
+                </tr>
+                <tr>
+                  <td align="left" colspan="1" rowspan="1">MAC Size</td>
+                  <td align="left" colspan="1" rowspan="1">適切な値</td>
+                </tr>
+                <tr>
+                  <td align="left" colspan="1" rowspan="1">MAC</td>
+                  <td align="left" colspan="1" rowspan="1">適切な値</td>
+                </tr>
+                <tr>
+                  <td align="left" colspan="1" rowspan="1">Original ID</td>
+                  <td align="left" colspan="1" rowspan="1">適切な値</td>
+                </tr>
+                <tr>
+                  <td align="left" colspan="1" rowspan="1">Error</td>
+                  <td align="left" colspan="1" rowspan="1">0 (NOERROR)</td>
+                </tr>
+                <tr>
+                  <td align="left" colspan="1" rowspan="1">Other Len</td>
+                  <td align="left" colspan="1" rowspan="1">0</td>
+                </tr>
+                <tr>
+                  <td align="left" colspan="1" rowspan="1">Other Data</td>
+                  <td align="left" colspan="1" rowspan="1">空</td>
+                </tr>
+              </tbody>
+            </table>
+          </dd>
+        </dl>
+      </section>
+    </section>
+    <section anchor="protocol-operation" numbered="true" removeInRFC="false" toc="include" pn="section-3">
+      <name slugifiedName="name-protocol-operation">プロトコルの動作</name>
+      <section anchor="effects-of-adding-tsig-to-outgoing-message" numbered="true" removeInRFC="false" toc="include" pn="section-3.1">
+        <name slugifiedName="name-effects-of-adding-tsig-to-outgoing-message">送信メッセージへのTSIGの追加による影響</name>
+        <t indent="0" pn="section-3.1-1">送信メッセージが構築されると、鍵付きメッセージダイジェスト操作を実行できます。結果のメッセージダイジェストはTSIGに格納され、そのTSIGは追加データセクションに追加されます（これを反映するためにARCOUNTがインクリメントされます）。TSIGレコードを追加するとメッセージが切り詰められてしまう場合、サーバーは、TSIGを含められるようにレスポンスを変更<bcp14>しなければなりません（MUST）</bcp14>。このレスポンスは、質問とTSIGレコードのみで構成され、TCビットがセットされ、RCODEが0（NOERROR）になります。この時点で、クライアントは（[RFC1035 4.2.2]に従い）TCPを使用してリクエストを再試行<bcp14>すべきです（SHOULD）</bcp14>。</t>
+      </section>
+      <section anchor="tsig-processing-on-incoming-messages" numbered="true" removeInRFC="false" toc="include" pn="section-3.2">
+        <name slugifiedName="name-tsig-processing-on-incoming-messages">受信メッセージに対するTSIGの処理</name>
+        <t indent="0" pn="section-3.2-1">受信メッセージにTSIGレコードが含まれている場合、それは追加セクションの最後のレコードで<bcp14>なければなりません（MUST）</bcp14>。複数のTSIGレコードは許可されません。TSIGレコードが他の位置に存在する場合、そのパケットは破棄され、RCODE 1（FORMERR）のレスポンスを返さ<bcp14>なければなりません（MUST）</bcp14>。正しい位置に置かれたTSIG RRを持つメッセージを受信すると、TSIG RRは安全な場所にコピーされ、DNSメッセージから削除され、DNSメッセージヘッダーのARCOUNTからその分が減算されます。この時点で、鍵付きメッセージダイジェスト操作が実行されます。アルゴリズム名または鍵名が受信者にとって未知の場合、またはメッセージダイジェストが一致しない場合、DNSメッセージ全体を破棄<bcp14>しなければなりません（MUST）</bcp14>。メッセージがクエリーである場合は、TSIG ERROR 17（BADKEY）またはTSIG ERROR 16（BADSIG）とともに、RCODE 9（NOTAUTH）のレスポンスを発信者に送り返さ<bcp14>なければなりません（MUST）</bcp14>。このメッセージに署名するために利用できる鍵がない場合は、署名なし（MAC size == 0で、MACが空）で送信<bcp14>しなければなりません（MUST）</bcp14>。セキュリティーインシデントが進行中である可能性を運用スタッフに警告するために、システム運用ログへのメッセージを生成<bcp14>すべきです（SHOULD）</bcp14>。この種のイベントをログに記録することによって、システムがサービス拒否攻撃にさらされることがないように注意すべきです。</t>
+      </section>
+      <section anchor="time-values-used-in-tsig-calculations" numbered="true" removeInRFC="false" toc="include" pn="section-3.3">
+        <name slugifiedName="name-time-values-used-in-tsig-calculations">TSIGの計算で使用される時刻の値</name>
+        <t indent="0" pn="section-3.3-1">リプレイ攻撃を防ぐため、ダイジェストの対象となるデータには、TSIGヘッダー内の2つのタイマー値が含まれます。これを行わない場合、攻撃者は、古いメッセージをリプレイし、その際に「Time Signed」フィールドと「Fudge」フィールドを更新して、メッセージを新しく見せかけることができてしまいます。このデータは「TSIGタイマー（TSIG Timers）」と呼ばれ、ダイジェスト計算のために、「ワイヤー上」の形式で、最初にTime Signed、次にFudgeという順序で使用されます。例：</t>
+        <table align="center" pn="section-3.3-2">
+          <thead>
+            <tr>
+              <th align="left" colspan="1" rowspan="1">フィールド名</th>
+              <th align="left" colspan="1" rowspan="1">値</th>
+              <th align="left" colspan="1" rowspan="1">ワイヤー形式</th>
+              <th align="left" colspan="1" rowspan="1">意味</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">Time Signed</td>
+              <td align="left" colspan="1" rowspan="1">853804800</td>
+              <td align="left" colspan="1" rowspan="1">00 00 32 e4 07 00</td>
+              <td align="left" colspan="1" rowspan="1">1997年1月21日（火）00:00:00</td>
+            </tr>
+            <tr>
+              <td align="left" colspan="1" rowspan="1">Fudge</td>
+              <td align="left" colspan="1" rowspan="1">300</td>
+              <td align="left" colspan="1" rowspan="1">01 2C</td>
+              <td align="left" colspan="1" rowspan="1">5分</td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
+      <section anchor="tsig-variables-and-coverage" numbered="true" removeInRFC="false" toc="include" pn="section-3.4">
+        <name slugifiedName="name-tsig-variables-and-coverage">TSIG変数と対象範囲</name>
+        <t indent="0" pn="section-3.4-1">TSIGレコードの内容を生成または検証するときは、次のデータが、ネットワークバイトオーダーまたはワイヤー形式のうち適切なほうで、ダイジェストの対象となります。</t>
+        <section anchor="dns-message" numbered="true" removeInRFC="false" toc="include" pn="section-3.4.1">
+          <name slugifiedName="name-dns-message">DNSメッセージ</name>
+          <t indent="0" pn="section-3.4.1-1">ワイヤー形式の完全なDNSメッセージ全体。これは、TSIG RRが追加データセクションに追加される前、かつ、DNSメッセージヘッダーのARCOUNTフィールドがTSIG RRを含むようにインクリメントされる前のものです。メッセージIDが元のメッセージIDと異なる場合は、メッセージIDを元のメッセージIDに置き換えます。これは、たとえば、動的更新リクエストを転送するときに起こる可能性があります。</t>
+        </section>
+        <section anchor="tsig-variables" numbered="true" removeInRFC="false" toc="include" pn="section-3.4.2">
+          <name slugifiedName="name-tsig-variables">TSIG変数</name>
+          <table align="center" pn="section-3.4.2-1">
+            <thead>
+              <tr>
+                <th align="left" colspan="1" rowspan="1">取得元</th>
+                <th align="left" colspan="1" rowspan="1">フィールド名</th>
+                <th align="left" colspan="1" rowspan="1">注記</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">TSIG RR</td>
+                <td align="left" colspan="1" rowspan="1">NAME</td>
+                <td align="left" colspan="1" rowspan="1">鍵名、正規のワイヤー形式</td>
+              </tr>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">TSIG RR</td>
+                <td align="left" colspan="1" rowspan="1">CLASS</td>
+                <td align="left" colspan="1" rowspan="1">（現在の仕様では常にANY）</td>
+              </tr>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">TSIG RR</td>
+                <td align="left" colspan="1" rowspan="1">TTL</td>
+                <td align="left" colspan="1" rowspan="1">（現在の仕様では常に0）</td>
+              </tr>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">TSIG RDATA</td>
+                <td align="left" colspan="1" rowspan="1">Algorithm Name</td>
+                <td align="left" colspan="1" rowspan="1">正規のワイヤー形式</td>
+              </tr>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">TSIG RDATA</td>
+                <td align="left" colspan="1" rowspan="1">Time Signed</td>
+                <td align="left" colspan="1" rowspan="1">ネットワークバイトオーダー</td>
+              </tr>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">TSIG RDATA</td>
+                <td align="left" colspan="1" rowspan="1">Fudge</td>
+                <td align="left" colspan="1" rowspan="1">ネットワークバイトオーダー</td>
+              </tr>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">TSIG RDATA</td>
+                <td align="left" colspan="1" rowspan="1">Error</td>
+                <td align="left" colspan="1" rowspan="1">ネットワークバイトオーダー</td>
+              </tr>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">TSIG RDATA</td>
+                <td align="left" colspan="1" rowspan="1">Other Len</td>
+                <td align="left" colspan="1" rowspan="1">ネットワークバイトオーダー</td>
+              </tr>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">TSIG RDATA</td>
+                <td align="left" colspan="1" rowspan="1">Other Data</td>
+                <td align="left" colspan="1" rowspan="1">送信されたとおり</td>
+              </tr>
+            </tbody>
+          </table>
+          <t indent="0" pn="section-3.4.2-2">RRのRDLENとRDATAのMAC Lengthは、MACが生成される前に判明していることが保証されないため、ハッシュには含めません。</t>
+          <t indent="0" pn="section-3.4.2-3">Original IDフィールドは、すでにDNSヘッダーのメッセージIDと置き換えられてハッシュされているため、このセクションには含めません。</t>
+          <t indent="0" pn="section-3.4.2-4">各ラベルタイプには、ラベルを曖昧さなく表現する方法を規定する「正規のワイヤー形式（Canonical wire format）」が定義されていなければなりません。ラベルタイプ00については<xref target="ref-rfc2535" format="default" sectionFormat="of" derivedContent="RFC2535"/>で、ラベルタイプ01については<xref target="ref-rfc2673" format="default" sectionFormat="of" derivedContent="RFC2673"/>で定義されています。この仕様では、00と01以外のラベルタイプの使用は定義されていません。</t>
+        </section>
+        <section anchor="request-mac" numbered="true" removeInRFC="false" toc="include" pn="section-3.4.3">
+          <name slugifiedName="name-request-mac">リクエストMAC</name>
+          <t indent="0" pn="section-3.4.3-1">レスポンスに含めるMACを生成するときは、リクエストMACをダイジェストに含めなければなりません。リクエストのMACは、次のフィールドを含め、ワイヤー形式でダイジェストの対象となります。</t>
+          <table align="center" pn="section-3.4.3-2">
+            <thead>
+              <tr>
+                <th align="left" colspan="1" rowspan="1">フィールド</th>
+                <th align="left" colspan="1" rowspan="1">型</th>
+                <th align="left" colspan="1" rowspan="1">説明</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">MAC Length</td>
+                <td align="left" colspan="1" rowspan="1">u_int16_t</td>
+                <td align="left" colspan="1" rowspan="1">ネットワークバイトオーダー</td>
+              </tr>
+              <tr>
+                <td align="left" colspan="1" rowspan="1">MAC Data</td>
+                <td align="left" colspan="1" rowspan="1">オクテットストリーム</td>
+                <td align="left" colspan="1" rowspan="1">送信されたとおり</td>
+              </tr>
+            </tbody>
+          </table>
+        </section>
+      </section>
+      <section anchor="padding" numbered="true" removeInRFC="false" toc="include" pn="section-3.5">
+        <name slugifiedName="name-padding">パディング</name>
+        <t indent="0" pn="section-3.5-1">ダイジェストの対象となる構成要素は、フィールド間のパディングなしの連続したオクテットストリームとしてハッシュ関数に入力されます。</t>
+      </section>
+    </section>
+    <section anchor="protocol-details" numbered="true" removeInRFC="false" toc="include" pn="section-4">
+      <name slugifiedName="name-protocol-details">プロトコルの詳細</name>
+      <section anchor="tsig-generation-on-requests" numbered="true" removeInRFC="false" toc="include" pn="section-4.1">
+        <name slugifiedName="name-tsig-generation-on-requests">リクエストにおけるTSIGの生成</name>
+        <t indent="0" pn="section-4.1-1">クライアントは、メッセージダイジェスト操作を実行し、追加データセクションにTSIGレコードを追加して、リクエストをサーバーに送信します。クライアントは、回答を待つ間、リクエストのメッセージダイジェストを保存<bcp14>しなければなりません（MUST）</bcp14>。リクエストのダイジェストの構成要素は、次のとおりです。</t>
+        <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-4.1-2">
+          <li pn="section-4.1-2.1">DNSメッセージ（リクエスト）</li>
+          <li pn="section-4.1-2.2">TSIG変数（リクエスト）</li>
+        </ul>
+        <t indent="0" pn="section-4.1-3">一部の古いネームサーバーは、空でない追加データセクションを持つリクエストを受け入れないことに注意してください。クライアントは、TSIGをサポートし、かつクライアントと何らかの秘密鍵を共有していることがわかっているサーバーとの間でのみ、署名付きのトランザクションを試みる<bcp14>べきです（SHOULD）</bcp14>。したがって、これは実際には問題になりません。</t>
+      </section>
+      <section anchor="tsig-on-answers" numbered="true" removeInRFC="false" toc="include" pn="section-4.2">
+        <name slugifiedName="name-tsig-on-answers">回答におけるTSIG</name>
+        <t indent="0" pn="section-4.2-1">サーバーは、署名されたリクエストに対するレスポンスを生成した場合、同じアルゴリズムと鍵を使用してそのレスポンスに署名します。サーバーは、署名されていないリクエストに対して、署名付きのレスポンスを生成しないように<bcp14>しなければなりません（MUST）</bcp14>。ダイジェストの構成要素は、次のとおりです。</t>
+        <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-4.2-2">
+          <li pn="section-4.2-2.1">リクエストMAC</li>
+          <li pn="section-4.2-2.2">DNSメッセージ（レスポンス）</li>
+          <li pn="section-4.2-2.3">TSIG変数（レスポンス）</li>
+        </ul>
+      </section>
+      <section anchor="tsig-on-tsig-error-returns" numbered="true" removeInRFC="false" toc="include" pn="section-4.3">
+        <name slugifiedName="name-tsig-on-tsig-error-returns">TSIGエラーの返信におけるTSIG</name>
+        <t indent="0" pn="section-4.3-1">サーバーは、鍵またはMACに関するエラーを検出した場合、署名なしのエラーメッセージ（MAC size == 0で、MACが空）を送り返す<bcp14>べきです（SHOULD）</bcp14>。TSIGの有効期間に関するエラーを検出した場合、サーバーは署名付きのエラーメッセージを送り返す<bcp14>べきです（SHOULD）</bcp14>。ダイジェストの構成要素は、次のとおりです。</t>
+        <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-4.3-2">
+          <li pn="section-4.3-2.1">リクエストMAC（リクエストMACが検証された場合）</li>
+          <li pn="section-4.3-2.2">DNSメッセージ（レスポンス）</li>
+          <li pn="section-4.3-2.3">TSIG変数（レスポンス）</li>
+        </ul>
+        <t indent="0" pn="section-4.3-3">場合によってリクエストをこのダイジェストに含めない理由は、クライアントがエラーを検証できるようにするためです。エラーがTSIGのエラーでない場合、レスポンスは[4.2]で規定されているとおりに生成<bcp14>しなければなりません（MUST）</bcp14>。</t>
+      </section>
+      <section anchor="tsig-on-tcp-connection" numbered="true" removeInRFC="false" toc="include" pn="section-4.4">
+        <name slugifiedName="name-tsig-on-tcp-connection">TCPコネクションにおけるTSIG</name>
+        <t indent="0" pn="section-4.4-1">DNSのTCPセッションには、複数のDNSエンベロープを含めることができます。これは、たとえば、ゾーン転送で一般的に使用されます。このようなコネクションでTSIGを使用すると、コネクションを乗っ取りから保護し、データの完全性を提供できます。最初と最後のDNSエンベロープには、TSIGを含め<bcp14>なければなりません（MUST）</bcp14>。中間のエンベロープには、任意で付けることができます。すべてのエンベロープにTSIGを含めるのはコストがかかりますが、少なくとも100番目ごとのエンベロープには付け<bcp14>なければなりません（MUST）</bcp14>。最初のエンベロープは標準の回答として処理され、後続のメッセージのダイジェストの構成要素は次のとおりです。</t>
+        <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-4.4-2">
+          <li pn="section-4.4-2.1">直前のダイジェスト（継続）</li>
+          <li pn="section-4.4-2.2">DNSメッセージ（最後のTSIGより後の、署名されていないすべてのメッセージ）</li>
+          <li pn="section-4.4-2.3">TSIGタイマー（現在のメッセージ）</li>
+        </ul>
+        <t indent="0" pn="section-4.4-3">これにより、クライアントはセッションが改変されたことをすばやく検出でき、その時点でコネクションを閉じて再試行できます。クライアントでのTSIGの検証に失敗した場合、クライアントはコネクションを閉じ<bcp14>なければなりません（MUST）</bcp14>。クライアントが（上で規定したように）十分な頻度でTSIGレコードを受信しない場合、コネクションが乗っ取られたとみなす<bcp14>べきです（SHOULD）</bcp14>。そして、コネクションを閉じる<bcp14>べきです（SHOULD）</bcp14>。クライアントは、これを他の中断された転送と同じように扱う<bcp14>べきです（SHOULD）</bcp14>（ただし、正確な振る舞いは規定されていません）。</t>
+      </section>
+      <section anchor="server-tsig-checks" numbered="true" removeInRFC="false" toc="include" pn="section-4.5">
+        <name slugifiedName="name-server-tsig-checks">サーバーによるTSIGのチェック</name>
+        <t indent="0" pn="section-4.5-1">メッセージを受信すると、サーバーはTSIG RRがあるかどうかをチェックします。存在する場合、サーバーはレスポンスでTSIG RRを返すことが<bcp14>要求されています（REQUIRED）</bcp14>。サーバーは、KEYのチェック、TIMEの値のチェック、MACのチェックという順序で、これらのチェックを実行<bcp14>しなければなりません（MUST）</bcp14>。</t>
+        <section anchor="key-check-and-error-handling" numbered="true" removeInRFC="false" toc="include" pn="section-4.5.1">
+          <name slugifiedName="name-key-check-and-error-handling">KEYのチェックとエラー処理</name>
+          <t indent="0" pn="section-4.5.1-1">転送を行わないサーバーが、クライアントが使用した鍵を認識しない場合、サーバーはRCODE 9（NOTAUTH）とTSIG ERROR 17（BADKEY）のエラーレスポンスを生成<bcp14>しなければなりません（MUST）</bcp14>。このレスポンスは、[4.3]で規定されているように署名なしで<bcp14>なければなりません（MUST）</bcp14>。サーバーはこのエラーをログに記録<bcp14>すべきです（SHOULD）</bcp14>。</t>
+        </section>
+        <section anchor="time-check-and-error-handling" numbered="true" removeInRFC="false" toc="include" pn="section-4.5.2">
+          <name slugifiedName="name-time-check-and-error-handling">TIMEのチェックとエラー処理</name>
+          <t indent="0" pn="section-4.5.2-1">サーバーの時刻がリクエストで指定された時間間隔（Time Signedの値にFudgeの値を加減した範囲）の外にある場合、サーバーはRCODE 9（NOTAUTH）とTSIG ERROR 18（BADTIME）のエラーレスポンスを生成<bcp14>しなければなりません（MUST）</bcp14>。サーバーはまた、ある鍵によって生成されたメッセージの最新のTime Signedの値をキャッシュ<bcp14>すべきです（SHOULD）</bcp14>。そして、後から受信したメッセージのTime Signedの値がそれより前である場合は、BADTIMEを返す<bcp14>べきです（SHOULD）</bcp14>。BADTIMEエラーを示すレスポンスは、リクエストと同じ鍵で署名<bcp14>しなければなりません（MUST）</bcp14>。このレスポンスには、Time Signedフィールドにクライアントの現在時刻、Other Dataフィールドにサーバーの現在時刻（u_int48_t）、Other Dataの長さのフィールドに6を含め<bcp14>なければなりません（MUST）</bcp14>。これは、クライアントがBADTIMEエラーのメッセージを、別のBADTIMEエラーによって検証が失敗することなく検証できるようにするためです。署名されるデータは[4.3]で規定されています。サーバーはこのエラーをログに記録<bcp14>すべきです（SHOULD）</bcp14>。</t>
+        </section>
+        <section anchor="mac-check-and-error-handling" numbered="true" removeInRFC="false" toc="include" pn="section-4.5.3">
+          <name slugifiedName="name-mac-check-and-error-handling">MACのチェックとエラー処理</name>
+          <t indent="0" pn="section-4.5.3-1">TSIGの検証に失敗した場合、サーバーは、[4.3]で規定されているように、RCODE 9（NOTAUTH）とTSIG ERROR 16（BADSIG）のエラーレスポンスを生成<bcp14>しなければなりません（MUST）</bcp14>。このレスポンスは、[4.3]で規定されているように署名なしで<bcp14>なければなりません（MUST）</bcp14>。サーバーはこのエラーをログに記録<bcp14>すべきです（SHOULD）</bcp14>。</t>
+        </section>
+      </section>
+      <section anchor="client-processing-of-answer" numbered="true" removeInRFC="false" toc="include" pn="section-4.6">
+        <name slugifiedName="name-client-processing-of-answer">クライアントによる回答の処理</name>
+        <t indent="0" pn="section-4.6-1">クライアントは、サーバーからレスポンスを受信し、TSIGがあることを期待している場合、まずTSIG RRがレスポンスに存在するかどうかをチェックします。存在しない場合、そのレスポンスは形式エラーがあるものとして扱われ、破棄されます。次に、クライアントは、サーバーと同じ方法で、TSIGを抽出し、ARCOUNTを調整し、鍵付きダイジェストを計算します。TSIGの検証が成功しない場合、そのレスポンスは破棄<bcp14>しなければなりません（MUST）</bcp14>。ただし、RCODEが9（NOTAUTH）の場合は例外で、クライアントは、[4.3]で規定されているように、そのレスポンスをTSIGエラーのレスポンスであるかのように検証しようと試みる<bcp14>べきです（SHOULD）</bcp14>。署名されていないTSIGレコードを含むメッセージ、または検証に失敗したTSIGレコードを含むメッセージは、許容できるレスポンスとはみなさないように<bcp14>すべきです（SHOULD）</bcp14>。クライアントは、エラーをログに記録し、リクエストがタイムアウトするまで、署名されたレスポンスを待ち続ける<bcp14>べきです（SHOULD）</bcp14>。</t>
+        <section anchor="key-error-handling" numbered="true" removeInRFC="false" toc="include" pn="section-4.6.1">
+          <name slugifiedName="name-key-error-handling">鍵に関するエラーの処理</name>
+          <t indent="0" pn="section-4.6.1-1">レスポンスのRCODEが9（NOTAUTH）で、レスポンスのTSIGの検証に成功し、そのTSIG鍵がリクエストで使用した鍵と異なる場合、これは鍵に関するエラーです。クライアントは、サーバーが指定した鍵を使用してリクエストを再試行<bcp14>してもよいです（MAY）</bcp14>。サーバーは、リクエストの署名に使用されたものと異なる鍵でレスポンスに署名<bcp14>してはなりません（MUST NOT）</bcp14>。したがって、このようなことは決して起こらないはずです。</t>
+        </section>
+        <section anchor="time-error-handling" numbered="true" removeInRFC="false" toc="include" pn="section-4.6.2">
+          <name slugifiedName="name-time-error-handling">時刻に関するエラーの処理</name>
+          <t indent="0" pn="section-4.6.2-1">レスポンスのRCODEが9（NOTAUTH）でTSIG ERRORが18（BADTIME）である場合、または現在時刻がTSIGレコードで指定された範囲に収まらない場合、これは時刻に関するエラーです。これは、クライアントとサーバーの時計が同期していないことを示しています。この場合、クライアントはこのイベントをログに記録<bcp14>すべきです（SHOULD）</bcp14>。DNSリゾルバーは、BADTIMEエラーに基づいてクライアントの時計を調整<bcp14>してはなりません（MUST NOT）</bcp14>。ただし、Other Dataフィールドにあるサーバーの時刻はログに記録<bcp14>すべきです（SHOULD）</bcp14>。</t>
+        </section>
+        <section anchor="mac-error-handling" numbered="true" removeInRFC="false" toc="include" pn="section-4.6.3">
+          <name slugifiedName="name-mac-error-handling">MACに関するエラーの処理</name>
+          <t indent="0" pn="section-4.6.3-1">レスポンスのRCODEが9（NOTAUTH）でTSIG ERRORが16（BADSIG）である場合、これはMACに関するエラーです。クライアントは新しいリクエストIDでリクエストを再試行<bcp14>してもよいです（MAY）</bcp14>が、別の共有鍵が利用可能であればそれを試すほうがよいでしょう。クライアントは、各鍵に関連するMACエラーの数を追跡<bcp14>すべきです（SHOULD）</bcp14>。クライアントはこのイベントをログに記録<bcp14>すべきです（SHOULD）</bcp14>。</t>
+        </section>
+      </section>
+      <section anchor="special-considerations-for-forwarding-servers" numbered="true" removeInRFC="false" toc="include" pn="section-4.7">
+        <name slugifiedName="name-special-considerations-for-forwarding-servers">転送サーバーに関する特別な考慮事項</name>
+        <t indent="0" pn="section-4.7-1">DNSメッセージの転送サーバーとして動作するサーバーは、TSIGレコードが存在するかどうかをチェック<bcp14>すべきです（SHOULD）</bcp14>。TSIGの名前が、サーバーが発信者と共有している秘密のものでない場合、サーバーはTSIGを含めてメッセージを変更せずに転送<bcp14>しなければなりません（MUST）</bcp14>。TSIGの名前が、このサーバーが発信者と共有している鍵のものである場合、サーバーはそのTSIGを処理<bcp14>しなければなりません（MUST）</bcp14>。TSIGがすべてのチェックに合格した場合、転送サーバーは、可能であれば、宛先または次のフォワーダーに対して自身のTSIGを含め<bcp14>なければなりません（MUST）</bcp14>。宛先に対して利用できるトランザクションセキュリティーがなく、かつレスポンスにADフラグ（<xref target="ref-rfc2535" format="default" sectionFormat="of" derivedContent="RFC2535"/>を参照）がある場合、フォワーダーは、回答にTSIGを追加する前に、ADフラグをクリア<bcp14>しなければなりません（MUST）</bcp14>。</t>
+      </section>
+    </section>
+    <section anchor="shared-secrets" numbered="true" removeInRFC="false" toc="include" pn="section-5">
+      <name slugifiedName="name-shared-secrets">共有秘密</name>
+      <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-5-1">
+        <li pn="section-5-1.1" derivedCounter="5.1.">秘密鍵は非常に機密性の高い情報であり、それが保存されているすべてのホストにおいて、保護のために可能なあらゆる手段を講じるべきです。一般に、そのようなホストは物理的に保護される必要があります。マルチユーザーのマシンである場合は、特権を持たないユーザーが鍵素材にアクセスできないよう細心の注意を払うべきです。リゾルバーは特権なしで実行されることが多く、これは、ホストのすべてのユーザーが、リゾルバーが使用するあらゆる設定データを見ることができることを意味します。</li>
+        <li pn="section-5-1.2" derivedCounter="5.2.">ネームサーバーは通常、特権付きで実行されます。つまり、その設定データをホストのすべてのユーザーに見えるようにする必要はありません。このため、トランザクションベースの認証を実装するホストは、おそらく「スタブリゾルバー」と、ローカルのキャッシュおよび転送を行うネームサーバーで構成すべきでしょう。これは、本来であればクライアントがゾーンの権威ネームサーバーとのみ通信することに依存している<xref target="ref-rfc2136" format="default" sectionFormat="of" derivedContent="RFC2136"/>にとって、特別な問題となります。</li>
+        <li pn="section-5-1.3" derivedCounter="5.3.">強力でランダムな共有秘密を使用することは、TSIGのセキュリティーにとって不可欠です。この問題に関する議論については<xref target="ref-rfc1750" format="default" sectionFormat="of" derivedContent="RFC1750"/>を参照してください。秘密は、少なくとも鍵付きメッセージダイジェストと同じ長さ、つまり、HMAC-MD5では16バイト以上、HMAC-SHA1では20バイト以上であるべきです。</li>
+      </ol>
+    </section>
+    <section anchor="security-considerations" numbered="true" removeInRFC="false" toc="include" pn="section-6">
+      <name slugifiedName="name-security-considerations">セキュリティーに関する考慮事項</name>
+      <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-6-1">
+        <li pn="section-6-1.1" derivedCounter="6.1.">ここで規定する方式は、<xref target="ref-rfc2535" format="default" sectionFormat="of" derivedContent="RFC2535"/>で規定されている署名よりも計算コストがはるかに低くなります。共有秘密鍵が侵害されない限り、ローカルネームサーバーからユーザーのリゾルバーへの最後のホップについて、強力な認証が提供されます。</li>
+        <li pn="section-6-1.2" derivedCounter="6.2.">秘密鍵は定期的に変更すべきです。クライアントホストが侵害された場合、サーバーはそのクライアントが知っているすべての秘密の使用を停止すべきです。可能であれば、秘密は暗号化された形式で保存すべきです。秘密は、いかなるネットワーク上でも決して平文で送信すべきではありません。この文書は、秘密の配布方法の問題を扱いません。秘密は、決して3つ以上のエンティティーで共有すべきではありません。</li>
+        <li pn="section-6-1.3" derivedCounter="6.3.">このメカニズムは、ソースデータを認証するのではなく、何らかの秘密を共有する2つの当事者間でのその伝送のみを認証します。元のソースデータは、侵害されたゾーンマスターから来ている可能性もあれば、正当なゾーンマスターから何らかの「キャッシュフォワーダー」へ転送される途中で破損する可能性もあります。ただし、サーバーが<xref target="ref-rfc2535" format="default" sectionFormat="of" derivedContent="RFC2535"/>のセキュリティーチェックを完全かつ忠実に実行している場合、クライアントが利用できるのはセキュリティーチェック済みのデータだけになります。</li>
+        <li pn="section-6-1.4" derivedCounter="6.4.">fudge値が大きすぎると、サーバーがリプレイ攻撃を受けやすくなる可能性があります。fudge値が小さすぎると、マシンの時刻が同期されていない場合や、予期しないネットワーク遅延がある場合に、失敗を引き起こす可能性があります。ほとんどの状況における推奨値は300秒です。</li>
+      </ol>
+    </section>
+    <section anchor="iana-considerations" numbered="true" removeInRFC="false" toc="include" pn="section-7">
+      <name slugifiedName="name-iana-considerations">IANAに関する考慮事項</name>
+      <t indent="0" pn="section-7-1">IANAは、<xref target="section-2.3" format="default" sectionFormat="of" derivedContent="Section 2.3"/>で定義する「Algorithm Name」として使用されるアルゴリズム名のレジストリーを作成し、維持することが期待されています。初期値は「HMAC-MD5.SIG-ALG.REG.INT」とすべきです。アルゴリズム名は、ドメイン名の構文を使用してエンコードされたテキスト文字列です。異なるアルゴリズムの名前は、DNS名として比較したとき、つまり大文字と小文字を区別しない比較をしたときに一意でなければならないという点以外に、必要な構造はありません。上記の初期値はドメイン名ではないため、DNS内に登録された名前である必要はないことに注意してください。新しいアルゴリズムは、RFC 2434で定義されているIETF合意（IETF Consensus）ポリシーを使用して割り当てられます。アルゴリズム名HMAC-MD5.SIG-ALG.REG.INTがFQDNのように見えるのは、歴史的な理由によるものです。将来のアルゴリズム名は、単純な（つまり、単一の構成要素からなる）名前になると予想されます。</t>
+      <t indent="0" pn="section-7-2">IANAは、<xref target="section-2.3" format="default" sectionFormat="of" derivedContent="Section 2.3"/>で定義する「Error」の値に使用される「TSIGエラー値」のレジストリーを作成し、維持することが期待されています。初期値は、セクション1.7で定義するものとすべきです。TSIGエラーフィールド用の新しいTSIGエラーコードは、RFC 2434で定義されているIETF合意（IETF Consensus）ポリシーを使用して割り当てられます。</t>
+    </section>
+  </middle>
+  <back>
+    <references anchor="references" pn="section-8">
+      <name slugifiedName="name-references">参考文献</name>
+      <reference anchor="ref-rfc1034" quoteTitle="true" derivedAnchor="RFC1034">
+        <front>
+          <title>Domain Names - Concepts and Facilities</title>
+          <author fullname="P. Mockapetris" initials="P." surname="Mockapetris"/>
+          <date year="1987" month="November"/>
+        </front>
+        <seriesInfo name="RFC" value="1034"/>
+        <refcontent>STD 13</refcontent>
+      </reference>
+      <reference anchor="ref-rfc1035" quoteTitle="true" derivedAnchor="RFC1035">
+        <front>
+          <title>Domain Names - Implementation and Specification</title>
+          <author fullname="P. Mockapetris" initials="P." surname="Mockapetris"/>
+          <date year="1987" month="November"/>
+        </front>
+        <seriesInfo name="RFC" value="1034"/>
+        <refcontent>STD 13</refcontent>
+      </reference>
+      <reference anchor="ref-rfc1321" quoteTitle="true" derivedAnchor="RFC1321">
+        <front>
+          <title>The MD5 Message-Digest Algorithm</title>
+          <author fullname="R. Rivest" initials="R." surname="Rivest"/>
+          <date year="1992" month="April"/>
+        </front>
+        <seriesInfo name="RFC" value="1321"/>
+      </reference>
+      <reference anchor="ref-rfc1750" quoteTitle="true" derivedAnchor="RFC1750">
+        <front>
+          <title>Randomness Recommendations for Security</title>
+          <author fullname="D. Eastlake" initials="D." surname="Eastlake"/>
+          <author fullname="S. Crocker" initials="S." surname="Crocker"/>
+          <author fullname="J. Schiller" initials="J." surname="Schiller"/>
+          <date year="1995" month="December"/>
+        </front>
+        <seriesInfo name="RFC" value="1750"/>
+      </reference>
+      <reference anchor="ref-rfc2104" quoteTitle="true" derivedAnchor="RFC2104">
+        <front>
+          <title>HMAC-MD5: Keyed-MD5 for Message Authentication</title>
+          <author fullname="H. Krawczyk" initials="H." surname="Krawczyk"/>
+          <author fullname="M. Bellare" initials="M." surname="Bellare"/>
+          <author fullname="R. Canetti" initials="R." surname="Canetti"/>
+          <date year="1997" month="February"/>
+        </front>
+        <seriesInfo name="RFC" value="2104"/>
+      </reference>
+      <reference anchor="ref-rfc2119" quoteTitle="true" derivedAnchor="RFC2119">
+        <front>
+          <title>Key words for use in RFCs to Indicate Requirement Levels</title>
+          <author fullname="S. Bradner" initials="S." surname="Bradner"/>
+          <date year="1997" month="March"/>
+        </front>
+        <seriesInfo name="RFC" value="2119"/>
+        <refcontent>BCP 14</refcontent>
+      </reference>
+      <reference anchor="ref-rfc2136" quoteTitle="true" derivedAnchor="RFC2136">
+        <front>
+          <title>Dynamic Updates in the Domain Name System</title>
+          <author fullname="P. Vixie" initials="P." surname="Vixie"/>
+          <author fullname="S. Thomson" initials="S." surname="Thomson"/>
+          <author fullname="Y. Rekhter" initials="Y." surname="Rekhter"/>
+          <author fullname="J. Bound" initials="J." surname="Bound"/>
+          <date year="1997" month="April"/>
+        </front>
+        <seriesInfo name="RFC" value="2136"/>
+      </reference>
+      <reference anchor="ref-rfc2137" quoteTitle="true" derivedAnchor="RFC2137">
+        <front>
+          <title>Secure Domain Name System Dynamic Update</title>
+          <author fullname="D. Eastlake 3rd" initials="D." surname="Eastlake 3rd"/>
+          <date year="1997" month="April"/>
+        </front>
+        <seriesInfo name="RFC" value="2137"/>
+      </reference>
+      <reference anchor="ref-rfc2535" quoteTitle="true" derivedAnchor="RFC2535">
+        <front>
+          <title>Domain Name System Security Extensions</title>
+          <author fullname="D. Eastlake" initials="D." surname="Eastlake"/>
+          <date year="1999" month="March"/>
+        </front>
+        <seriesInfo name="RFC" value="2535"/>
+      </reference>
+      <reference anchor="ref-rfc2673" quoteTitle="true" derivedAnchor="RFC2673">
+        <front>
+          <title>Binary Labels in the Domain Name System</title>
+          <author fullname="M. Crawford" initials="M." surname="Crawford"/>
+          <date year="1999" month="August"/>
+        </front>
+        <seriesInfo name="RFC" value="2673"/>
+      </reference>
+    </references>
+    <section anchor="authors-addresses" numbered="true" removeInRFC="false" toc="include" pn="section-9">
+      <name slugifiedName="name-authors-addresses">著者の連絡先</name>
+      <author fullname="Paul Vixie" initials="P." surname="Vixie">
+        <organization showOnFrontPage="true">Internet Software Consortium</organization>
+        <address>
+          <postal>
+            <street>950 Charter Street</street>
+            <city>Redwood City</city>
+            <region>CA</region>
+            <code>94063</code>
+          </postal>
+          <phone>+1 650 779 7001</phone>
+          <email>vixie@isc.org</email>
+        </address>
+      </author>
+      <author fullname="Olafur Gudmundsson" initials="O." surname="Gudmundsson">
+        <organization showOnFrontPage="true">NAI Labs</organization>
+        <address>
+          <postal>
+            <street>3060 Washington Road, Route 97</street>
+            <city>Glenwood</city>
+            <region>MD</region>
+            <code>21738</code>
+          </postal>
+          <phone>+1 443 259 2389</phone>
+          <email>ogud@tislabs.com</email>
+        </address>
+      </author>
+      <author fullname="Donald E. Eastlake 3rd" initials="D." surname="Eastlake 3rd">
+        <organization showOnFrontPage="true">Motorola</organization>
+        <address>
+          <postal>
+            <street>140 Forest Avenue</street>
+            <city>Hudson</city>
+            <region>MA</region>
+            <code>01749</code>
+            <country>USA</country>
+          </postal>
+          <phone>+1 508 261 5434</phone>
+          <email>dee3@torque.pothole.com</email>
+        </address>
+      </author>
+      <author fullname="Brian Wellington" initials="B." surname="Wellington">
+        <organization showOnFrontPage="true">Nominum, Inc.</organization>
+        <address>
+          <postal>
+            <street>950 Charter Street</street>
+            <city>Redwood City</city>
+            <region>CA</region>
+            <code>94063</code>
+          </postal>
+          <phone>+1 650 779 6022</phone>
+          <email>Brian.Wellington@nominum.com</email>
+        </address>
+      </author>
+    </section>
+    <section anchor="full-copyright-statement" numbered="true" removeInRFC="false" toc="include" pn="section-10">
+      <name slugifiedName="name-full-copyright-statement">著作権表示全文</name>
+      <t indent="0" pn="section-10-1">Copyright (C) The Internet Society (2000).  All Rights Reserved.</t>
+      <t indent="0" pn="section-10-2">この文書およびその翻訳は、複製して他者に提供できます。また、この文書を論評もしくは説明する派生物、またはその実装を支援する派生物は、上記の著作権表示とこの段落をそのようなすべての複製物および派生物に含めることを条件として、いかなる制限もなく、その全部または一部を作成、複製、公開、配布できます。ただし、この文書自体は、著作権表示やインターネットソサエティー（Internet Society）その他のインターネット関連組織への言及を削除するなど、いかなる方法でも変更できません。例外は、インターネット標準を策定する目的で必要な場合（この場合は、インターネット標準化プロセスで定められた著作権の手続きに従う必要があります）と、英語以外の言語に翻訳するために必要な場合です。</t>
+      <t indent="0" pn="section-10-3">上記で付与された限定的な許諾は永続的なものであり、インターネットソサエティーまたはその承継人もしくは譲受人によって取り消されることはありません。</t>
+      <t indent="0" pn="section-10-4">この文書およびここに含まれる情報は「現状のまま（AS IS）」で提供されます。インターネットソサエティーおよびインターネット技術タスクフォース（IETF）は、ここに含まれる情報の使用がいかなる権利も侵害しないことの保証、および商品性または特定目的への適合性に関する黙示の保証を含め、ただしこれらに限らず、明示または黙示を問わず一切の保証を否認します。</t>
+    </section>
+    <section anchor="acknowledgement" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-1">
+      <name slugifiedName="name-acknowledgement">謝辞</name>
+      <t indent="0" pn="section-unnumbered-1-1">RFCエディター機能の資金は、現在インターネットソサエティー（Internet Society）が提供しています。</t>
+    </section>
+  </back>
+</rfc>

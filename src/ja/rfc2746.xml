@@ -1,0 +1,546 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" number="2746" symRefs="true" tocDepth="3" tocInclude="false" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc2746" rel="alternate"/>
+  <front>
+    <title>IPトンネル上でのRSVPの動作</title>
+    <seriesInfo name="RFC" value="2746" stream="IETF"/>
+    <author fullname="A. Terzis" initials="A." surname="Terzis">
+      <organization showOnFrontPage="true">UCLA</organization>
+      <address/>
+    </author>
+    <author fullname="J. Krawczyk" initials="J." surname="Krawczyk">
+      <organization showOnFrontPage="true">ArrowPoint Communications</organization>
+      <address/>
+    </author>
+    <author fullname="J. Wroclawski" initials="J." surname="Wroclawski">
+      <organization showOnFrontPage="true">MIT LCS</organization>
+      <address/>
+    </author>
+    <author fullname="L. Zhang" initials="L." surname="Zhang">
+      <organization showOnFrontPage="true">UCLA</organization>
+      <address/>
+    </author>
+    <date year="2000" month="January"/>
+    <abstract pn="section-abstract">
+      <t indent="0" pn="section-abstract-1">この文書は、IPトンネル上でRSVPプロトコルサービスを提供するための手法を説明します。問題、考えられる解決策の特性、および私たちの手法の設計目標を簡単に説明します。次に、設計目標を満たす実装の詳細を示します。</t>
+    </abstract>
+    <boilerplate>
+      <section anchor="status-of-memo" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.1">
+        <name slugifiedName="name-status-of-this-memo">このメモのステータス</name>
+        <t indent="0" pn="section-boilerplate.1-1">この文書は、インターネットコミュニティーのためのインターネット標準化過程（Internet Standards Track）のプロトコルを規定し、改善のための議論と提案を求めるものです。このプロトコルの標準化の状態とステータスについては、「Internet Official Protocol Standards」（STD 1）の最新版を参照してください。このメモの配布は無制限です。</t>
+      </section>
+      <section anchor="copyright-notice-bp" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.2">
+        <name slugifiedName="name-copyright-notice-bp">著作権表示</name>
+        <t indent="0" pn="section-boilerplate.2-1">Copyright (C) The Internet Society (2000).  All Rights Reserved.</t>
+      </section>
+    </boilerplate>
+  </front>
+  <middle>
+    <section anchor="introduction" numbered="true" removeInRFC="false" toc="include" pn="section-1">
+      <name slugifiedName="name-introduction">はじめに</name>
+      <t indent="0" pn="section-1-1">IP-in-IP「トンネル」は、インターネットでデータグラムを伝送するための広く普及したメカニズムになっています。通常、トンネルは、望ましいサービス（IPv6など）を直接実装していないネットワークの部分を通してパケットをルーティングするため、または、展開されているルーティングアーキテクチャーの振る舞いを拡張および変更するため（マルチキャストルーティング、モバイルIP、仮想プライベートネットなど）に使用されます。</t>
+      <t indent="0" pn="section-1-2">今日、多くのIP-in-IPトンネリングプロトコルが存在します。<xref target="ref-ip4inip4" format="default" sectionFormat="of" derivedContent="IP4INIP4"/>は、追加のIPv4ヘッダーを使用したトンネリングの方法を詳述しています。<xref target="ref-minenc" format="default" sectionFormat="of" derivedContent="MINENC"/>は、元のデータグラムが断片化されていない場合に、<xref target="ref-ip4inip4" format="default" sectionFormat="of" derivedContent="IP4INIP4"/>で使用される「内側の」IPヘッダーのサイズを減らす方法を説明しています。<xref target="ref-ipv6gen" format="default" sectionFormat="of" derivedContent="IPV6GEN"/>の汎用トンネリング方法は、IPv4パケットまたはIPv6パケットのいずれかをIPv6内でトンネリングするために使用できます。<xref target="ref-rfc1933" format="default" sectionFormat="of" derivedContent="RFC1933"/>は、IPv4ネットワークを通してIPv6データグラムをトンネリングする方法を説明しています。<xref target="ref-rfc1701" format="default" sectionFormat="of" derivedContent="RFC1701"/>は汎用ルーティングカプセル化を説明しており、<xref target="ref-rfc1702" format="default" sectionFormat="of" derivedContent="RFC1702"/>はこのカプセル化をIPv4に適用しています。最後に、<xref target="ref-esp" format="default" sectionFormat="of" derivedContent="ESP"/>は、暗号化されたIPデータグラムをトンネリングするために使用できるメカニズムを説明しています。</t>
+      <t indent="0" pn="section-1-3">従来のベストエフォートのIPパケット配送の観点からは、トンネルはほかのリンクと同じように振る舞います。パケットはトンネルの一端に入り、リソースの過負荷またはエラーによって失われない限り、もう一方の端に配送されます。</t>
+      <t indent="0" pn="section-1-4">RSVPセットアッププロトコル<xref target="ref-rfc2205" format="default" sectionFormat="of" derivedContent="RFC2205"/>は、多種多様なリンクレベル技術上で、制御された複数のサービスクラスをサポートするようにIPを拡張するために設計されたフレームワークの、1つのコンポーネントです。この技術を最大限の柔軟性で展開するには、トンネルがネットワーク内でRSVPによって制御可能なリンクとして動作することが望ましいです。</t>
+      <t indent="0" pn="section-1-5">トンネル、そして実際にはあらゆる種類のリンクは、トンネルを構成する機器の能力と運用者の要望に応じて、次の3つの方法のいずれかでRSVP対応のネットワークに参加できます。</t>
+      <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-1-6">
+        <li pn="section-1-6.1" derivedCounter="1.">（論理）リンクは、リソース予約やQoS制御をまったくサポートしない場合があります。これはベストエフォートのリンクです。このメモでは、これをベストエフォートトンネルまたはタイプ1トンネルと呼びます。</li>
+        <li pn="section-1-6.2" derivedCounter="2.">（論理）リンクは、トラフィックを運ぶために、全体としてあるレベルのリソースが利用できることを約束できても、個々のデータフローに特定してリソースを割り当てることはできない場合があります。トンネル上に設定されたリソース割り当ては、この例です。このメモでは、このケースをタイプ2トンネルと呼びます。</li>
+        <li pn="section-1-6.3" derivedCounter="3.">（論理）リンクは、個々のエンドツーエンドのデータフローのために予約を行うことができる場合があります。このケースをタイプ3トンネルと呼びます。タイプ3トンネルをタイプ2トンネルと区別する主要な特徴は、タイプ3トンネルでは、エンドツーエンドの予約の発生と消滅に応じて、新しいトンネル予約が動的に作成およびティアダウンされることである点に注意してください。</li>
+      </ol>
+      <t indent="0" pn="section-1-7">タイプ1トンネルは、トンネルエンドポイントを構成するルーターの少なくとも1つが、ここで説明する方式をサポートしていない場合に存在します。この場合、トンネルはベストエフォートのリンクとして動作します。私たちの目標は、単に、統合サービスフレームワークで要求されているように、RSVPメッセージがリンクを正しく通過し、制御されていないリンクの存在が検出されるようにすることです。</t>
+      <t indent="0" pn="section-1-8">トンネルの2つのエンドポイントがトンネル上のRSVPをサポートできる場合、トンネルに沿って適切なリソースを予約したいと考えます。状況の要件に応じて、これは、1つのクライアントのデータフローが、より大きな集約予約に入れられること（タイプ2トンネル）を意味する場合もあれば、場合によっては、データフローのために新しい別個の予約が行われること（タイプ3トンネル）を意味する場合もあります。2つのトンネルエンドポイント間のRSVP予約は、トンネルパスに沿ったすべての中間ルーターがRSVPをサポートしていることを必ずしも意味しないことに注意してください。これは、既存のエンドツーエンドのRSVPセッションが非RSVPクラウドを透過的に通過する場合と同等です。</t>
+      <t indent="0" pn="section-1-9">しかし、現在、トンネル上のRSVPシグナリングは不可能です。トンネルに入るRSVPパケットは、46以外のプロトコル番号（たとえば、IP-in-IPカプセル化の場合は4）を持つ外側のIPヘッダーでカプセル化され、Router-Alertオプションを運びません。そのため、2つのトンネルエンドポイント間のRSVPルーターにとって、事実上「見えない」ものになります。さらに、現在のIP-in-IPカプセル化方式は、外部のラッパーとしてIPヘッダーだけを追加します。カプセル化ではUDPポートなどの区別する情報が利用できないため、予約を使用するパケットと使用しないパケットを区別することも、トンネル内にある間に、異なるRSVPセッションに属するパケットを区別することも不可能です。</t>
+      <t indent="0" pn="section-1-10">この文書は、RSVPがすべてのIP-in-IPトンネルにわたって予約を行うことを可能にする、IPトンネリングの拡張メカニズムを説明します。このメカニズムは、上述のタイプ2トンネルとタイプ3トンネルの両方をサポートでき、RSVPと、統合サービスフレームワークのほかの部分の両方に対して、最小限の変更しか必要としません。</t>
+    </section>
+    <section anchor="the-design" numbered="true" removeInRFC="false" toc="include" pn="section-2">
+      <name slugifiedName="name-the-design">設計</name>
+      <section anchor="design-goals" numbered="true" removeInRFC="false" toc="include" pn="section-2.1">
+        <name slugifiedName="name-design-goals">設計目標</name>
+        <t indent="0" pn="section-2.1-1">私たちの設計上の選択は、いくつかの目標に動機付けられています。</t>
+        <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-2.1-2">
+          <li pn="section-2.1-2.1">現在のIP-in-IPトンネリング方式の、すべてではないとしてもほとんどと共存すること。</li>
+          <li pn="section-2.1-2.2">RSVP仕様に対する変更を可能な限り最小限に抑えること。</li>
+          <li pn="section-2.1-2.3">必要な変更を、トンネルの2つのエンドポイントだけに限定すること。この要件により、展開がより単純になり、中間ルーターでのオーバーヘッドがより低くなり、ルーティングの変化によって中間ルーターの集合が変更されたときに失敗する可能性がより低くなります。</li>
+          <li pn="section-2.1-2.4">トンネル上のRSVPを処理するようにアップグレードされていないRSVPルーターや、非RSVPトンネルエンドポイントルーターとの正しい相互運用をサポートすること。これらの場合、トンネルは非RSVPリンクとして振る舞います。</li>
+        </ul>
+      </section>
+      <section anchor="basic-approach" numbered="true" removeInRFC="false" toc="include" pn="section-2.2">
+        <name slugifiedName="name-basic-approach">基本的な手法</name>
+        <t indent="0" pn="section-2.2-1">この文書で説明する方法の基本的な考え方は、パスのトンネル部分にRSVPを再帰的に適用することです。この新しいセッションでは、トンネル上でエンドツーエンドのセッションのためのリソースを予約するために、トンネル入口点RentryがPATHメッセージを送信し、トンネル出口点RexitがRESVメッセージを送信します。</t>
+        <t indent="0" pn="section-2.2-2">次に、設計の2つの異なる側面、すなわち、RSVPの能力でIP-in-IPトンネルを拡張する方法と、エンドツーエンドのRSVPセッションをトンネルセッションにマッピングする方法について議論します。</t>
+        <section anchor="design-decisions" numbered="true" removeInRFC="false" toc="include" pn="section-2.2.1">
+          <name slugifiedName="name-design-decisions">設計上の決定</name>
+          <t indent="0" pn="section-2.2.1-1">ユニキャストのIP-in-IPトンネル上でRSVP予約を確立するために、次の設計上の決定を行いました。</t>
+          <t indent="0" pn="section-2.2.1-2">トンネルの2つのエンドポイント間の1つ以上の固定フィルタースタイルのユニキャスト予約を使用して、トンネルを通過するパケットのためのリソースを予約します。タイプ2の場合、これらの予約は、管理インターフェイスによって静的に設定されます。タイプ3の場合、これらの予約は、エンドツーエンドの予約リクエストの発生と消滅に応じて、オンデマンドで作成およびティアダウンされます。</t>
+          <t indent="0" pn="section-2.2.1-3">予約を必要としないパケットは、通常の方法でカプセル化されます。たとえば、送信元としてトンネル入口点を、宛先として出口点を指定するIPヘッダーだけでラップされます。</t>
+          <t indent="0" pn="section-2.2.1-4">トンネル内でリソース予約を必要とするデータパケットは、中間ルーターがパケットを適切な予約にマッピングできるように、IPアドレス以外の、中間ルーターから見える何らかの属性を持たなければなりません。中間ルーターが標準のRSVPフィルター仕様の処理を使用できるようにするために、IPヘッダーとUDPヘッダーを前に付加することによってこのようなデータパケットをカプセル化し、UDPポート番号を使用して異なるRSVPセッションのパケットを区別することを選択します。この場合、外側のIPヘッダーのプロトコル番号はUDPになります。</t>
+          <t indent="0" pn="section-2.2.1-5">図1は、トンネル上で動作するRSVPを示しています。Rentryは、データをトンネルにカプセル化するトンネル入口ルーターです。いくつかの中間ルーターは、Rentryが追加したカプセル化用のIPヘッダーに基づいて、ネットワークを越えてデータを転送します。Rexitは、トンネルのエンドポイントです。Rexitは、データのカプセル化を解除し、元の「内側の」IPヘッダーに基づいてデータを転送します。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-2.2.1-6"><![CDATA[
+     ...........             ...............            .............
+               :   _______   :             :   _____    :
+               :  |       |  :             :  |     |   :
+     Intranet  :--| Rentry|===================|Rexit|___:Intranet
+               :  |_______|  :             :  |_____|   :
+     ..........:             :   Internet  :            :...........
+                             :..............
+                          |___________________|
+
+                 Figure 1.  An example IP Tunnel
+]]></artwork>
+        </section>
+        <section anchor="mapping-between-end-to-end-and-tunnel-sessions" numbered="true" removeInRFC="false" toc="include" pn="section-2.2.2">
+          <name slugifiedName="name-mapping-between-end-to-end-and-tunnel-sessions">エンドツーエンドセッションとトンネルセッションの間のマッピング</name>
+          <t indent="0" pn="section-2.2.2-1">図2は、1つのトンネルといくつかのホストを持つ単純なトポロジーを示しています。送信ホストH1とH3は、Rentryから1つまたは複数のIPホップ離れている場合があります。受信ホストH2とH4も、Rexitから1つまたは複数のIPホップ離れている場合があります。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-2.2.2-2"><![CDATA[
+             H1                                          H2
+             :                                            :
+             :                                            :
+         +--------+     +---+     +---+     +---+     +-------+
+         |        |     |   |     |   |     |   |     |       |
+   H3... | Rentry |===================================| Rexit |.....  H4
+         |        |     |   |     |   |     |   |     |       |
+         +--------+     +---+     +---+     +---+     +-------+
+
+            Figure 2: An example end-to-end path with
+                      a tunnel in the middle.
+]]></artwork>
+          <t indent="0" pn="section-2.2.2-3">ホストH1とH2のエンドポイント間に、RSVPセッションが設定されている場合があります。このセッションを「エンドツーエンド（end-to-end）」（略してE2E）セッションまたは「元の」セッションと呼び、そのPATHメッセージとRESVメッセージをエンドツーエンドメッセージと呼びます。トンネル上でリソース予約を提供するために、RentryとRexitの間に1つ以上のRSVPセッションが設定されている場合があります。これらをトンネルRSVPセッションと呼び、そのPATHメッセージとRESVメッセージをトンネルメッセージまたはトンネリングメッセージと呼びます。トンネルRSVPセッションは、どのエンドツーエンドセッションからも独立して存在することができます。たとえば、H3とH4の間にエンドツーエンドのRSVPセッションがなくても、ネットワーク管理インターフェイスを通じて、H3からH4へのデータフローにQoSのサポートを提供するために、トンネル上にRSVPセッションを作成できます。</t>
+          <t indent="0" pn="section-2.2.2-4">エンドツーエンドのRSVPセッションがRSVP対応トンネルを横切る場合、トンネル上でエンドツーエンドの予約をサポートするメカニズムの設計では、2つのケースを検討する必要があります。E2Eセッションを既存のトンネルRSVPセッションにマッピングするケース（タイプ2トンネル）と、各エンドツーエンドセッションに対して新しいトンネルRSVPセッションを動的に作成するケース（タイプ3トンネル）です。いずれの場合も、その全体像は、RSVPの再帰的な適用のように見えます。トンネルRSVPセッションは、2つのトンネルエンドポイントを、間にユニキャストの固定フィルタースタイルの予約がある2つのエンドホストとみなします。元のエンドツーエンドのRSVPセッションは、トンネルを、送信元と宛先の間のパス上にある単一の（論理）リンクとみなします。</t>
+          <t indent="0" pn="section-2.2.2-5">実際には、トンネルがタイプ2とタイプ3の特性を組み合わせる場合があることに注意してください。一部のエンドツーエンドのRSVPセッションが新しいトンネルセッションの作成を引き起こす一方で、ほかのセッションは既存のトンネルRSVPセッションにマッピングされる場合があります。トンネルでエンドツーエンドセッションをどのように扱うかの選択は、ローカルポリシーの問題です。</t>
+          <t indent="0" pn="section-2.2.2-6">エンドツーエンドのRSVPセッションがRSVP対応トンネルを横切る場合、2つのRSVPセッションの動作を調整し、トンネルRSVPセッションを作成およびティアダウンすべきかどうか、またはいつそうすべきかを判断し、2つのRSVPセッション間でエラー情報とADSPEC情報を正しく転送する必要があります。私たちは、次の設計上の決定を行いました。</t>
+          <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-2.2.2-7">
+            <li pn="section-2.2.2-7.1">トンネルを通して転送されるエンドツーエンドのRSVP制御メッセージは、通常のIPパケットと同じ方法でカプセル化されます。たとえば、送信元としてトンネル入口点を、宛先として出口点を指定するトンネルIPヘッダーだけでラップされます。</li>
+          </ul>
+        </section>
+      </section>
+      <section anchor="major-issues" numbered="true" removeInRFC="false" toc="include" pn="section-2.3">
+        <name slugifiedName="name-major-issues">主要な課題</name>
+        <t indent="0" pn="section-2.3-1">IP-in-IPトンネルは、ネットワークトラフィック管理の目的でより広く使用されるようになっているため、タイプ2トンネル（集約されたエンドツーエンドセッションのためのトンネル予約）をサポートしなければならないことは明らかです。さらに、これらのタイプ2トンネルは、トンネル内で異なるトラフィッククラスをサポートするために、2つ以上の（設定可能で静的な）予約を同時に使用できるようにすべきです。タイプ3トンネル（エンドツーエンドセッションごとの動的なトンネル予約）をサポートする必要があるかどうかは、未決定のままにしておくべきポリシーの問題です。私たちの設計は、両方のケースをサポートします。</t>
+        <t indent="0" pn="section-2.3-2">トンネル上に設定されたRSVPセッションが1つだけの場合、（このトンネルセッションの使用を許可された）すべてのエンドツーエンドのRSVPセッションは、この設定されたトンネルセッションにバインドされます。しかし、IPトンネル上で2つ以上のRSVPセッションが使用されている場合、2番目の設計上の課題は、元のRSVP予約とトンネル予約との間の関連付け、すなわちバインディングをどのように作成し、トンネルの一端からもう一方の端に伝えるかです。元の予約状態の変化をトンネル予約状態の変化に正しくマッピングでき、中間ルーターがトンネルエンドポイントに報告したエラーを、トンネルエンドポイントがエンドツーエンドのRSVPセッションに報告するエラーに正しく変換できるように、入口ルーターRentryと出口ルーターRexitは、これらの関連付けについて合意していなければなりません。</t>
+        <t indent="0" pn="section-2.3-3">私たちは、この同じ関連付けメカニズムが、トンネル上のまとめられた予約のケース（タイプ2トンネル）と、元の予約とトンネル予約の間の1対1のマッピングのケース（タイプ3トンネル）の両方で機能することを要求します。私たちの方式では、トンネル入口点がエンドツーエンドセッションのRESVメッセージを最初に確認し、新しいトンネルセッションをセットアップするか、既存のトンネルセッションに追加するときに、関連付けが作成されます。Rexitがトンネル内でエンドツーエンドセッションのためのリソースを予約できるように、この新しい関連付けをRexitに伝えなければなりません。この情報には、トンネルセッションの識別子と特定のパラメーター、およびトンネルセッションがバインドされるエンドツーエンドセッションの識別子が含まれます。私たちの方式では、同じ2つのルーターRentryとRexitの間のすべてのRSVPセッションは、送信元IPアドレス、宛先IPアドレス、および宛先UDPポート番号について同一の値を持ちます。個々のセッションは、主に送信元ポートの値によって識別されます。</t>
+        <t indent="0" pn="section-2.3-4">私たちは、バインディングメカニズムについて、考えられる3つの選択肢を識別しました。</t>
+        <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-2.3-5">
+          <li pn="section-2.3-5.1" derivedCounter="1.">バインディング情報を伝えるために、2つのトンネルエンドポイント間だけで交換される新しいRSVPメッセージを定義します。</li>
+          <li pn="section-2.3-5.2" derivedCounter="2.">エンドツーエンドセッションをトンネルセッションの1つに関連付けるために、RentryでエンドツーエンドのPATHメッセージに付加される新しいRSVPオブジェクトを定義します。この新しいオブジェクトは、Rexitによって解釈され、エンドツーエンドセッションを、Rentryで生成されたトンネルセッションの1つに関連付けます。</li>
+          <li pn="section-2.3-5.3" derivedCounter="3.">エンドツーエンドのPATHメッセージに、セッションのデータパケットと同じUDPカプセル化を適用します。Rexitは、PATHメッセージのカプセル化を解除するとき、カプセル化で使用された送信元UDPポートと、元のPATHメッセージで指定されたRSVPセッションとの関係を推定します。</li>
+        </ol>
+        <t indent="0" pn="section-2.3-6">上記の最後の手法は、新しい設計を必要としません。しかし、PATHメッセージのために追加のリソースを予約することが必要です（PATHメッセージがトンネル予約の対象となるためです）。また、RexitがUDPカプセル化によるトンネル上のRSVPをサポートしているかどうかを事前に知っていることも必要です。RentryがすべてのエンドツーエンドのPATHメッセージをUDPカプセル化でカプセル化し、Rexitがこのカプセル化を理解しない場合、カプセル化されたPATHメッセージはRexitで失われます。</t>
+        <t indent="0" pn="section-2.3-7">一方、選択肢(1)と(2)は、このケースを透過的に処理できます。これらの選択肢では、Rexitは、追加の設定を一切行わずに、トンネルを経由して受信したエンドツーエンドのPATHを（通常どおりカプセル化が解除されるため）渡しつつ、トンネルのPATHを捨てることができます。選択肢(2)の方が単純であるため、それを選択しました。このオブジェクトについては、次のセクションで説明します。</t>
+        <t indent="0" pn="section-2.3-8">パケット交換は、次の制約に従わなければなりません。</t>
+        <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-2.3-9">
+          <li pn="section-2.3-9.1" derivedCounter="1.">Rentryは、エンドツーエンドのPATHメッセージをカプセル化し、トンネル上でRexitに送信します。そこで、PATHメッセージはカプセル化が解除され、下流に転送されます。</li>
+          <li pn="section-2.3-9.2" derivedCounter="2.">対応するエンドツーエンドのRESVメッセージがRexitに到着すると、Rexitはそれをカプセル化し、Rentryに送信します。</li>
+          <li pn="section-2.3-9.3" derivedCounter="3.">エンドツーエンドのPATHメッセージ内の情報、エンドツーエンドのRESVメッセージ内のフロー仕様、およびローカルポリシーの一部またはすべてに基づいて、Rentryは、エンドツーエンドセッションをトンネルセッションにマッピングするかどうか、およびその方法を決定します。</li>
+          <li pn="section-2.3-9.4" derivedCounter="4.">エンドツーエンドセッションをトンネルセッションにマッピングすべき場合、Rentryは、新しいトンネルセッションのPATHメッセージを送信するか、既存のトンネルセッションを更新します。</li>
+          <li pn="section-2.3-9.5" derivedCounter="5.">Rentryは、エンドツーエンドセッションを上記のトンネルセッションに関連付けるSESSION_ASSOCオブジェクトを含むE2E Pathを送信します。Rexitは、関連付けを記録し、Pathメッセージをさらに転送する前にこのオブジェクトを取り除きます。</li>
+          <li pn="section-2.3-9.6" derivedCounter="6.">Rexitは、トンネルRESVメッセージを送信してトンネル内のリソースを予約することによって、トンネルPATHメッセージに応答します。</li>
+          <li pn="section-2.3-9.7" derivedCounter="7.">Rentryは、パケットに対応するトンネルセッション予約が実際に設定されている場合に限り、到着したパケットをUDPカプセル化します。</li>
+        </ol>
+        <section anchor="session-assoc-object" numbered="true" removeInRFC="false" toc="include" pn="section-2.3.1">
+          <name slugifiedName="name-session-assoc-object">SESSION_ASSOCオブジェクト</name>
+          <t indent="0" pn="section-2.3.1-1">SESSION_ASSOCと呼ばれるこの新しいオブジェクトは、次の形式で定義されます。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-2.3.1-2"><![CDATA[
+    +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+    |          length               |  class        |     c-type    |
+    +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+    |                                                               |
+    |          SESSION object  (for the end-to-end session)         |
+    |                                                               |
+    +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+    |                                                               |
+    |           Sender FILTER-SPEC (for the tunnel session)         |
+    |                                                               |
+    +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+
+                           SESSION_ASSOC Object
+]]></artwork>
+          <dl newline="true" spacing="normal" indent="3" pn="section-2.3.1-3">
+            <dt pn="section-2.3.1-3.1">Length</dt>
+            <dd pn="section-2.3.1-3.2">このフィールドには、SESSION_ASSOCオブジェクトのサイズがバイト単位で含まれます。</dd>
+            <dt pn="section-2.3.1-3.3">Class</dt>
+            <dd pn="section-2.3.1-3.4">192にすべきです。</dd>
+            <dt pn="section-2.3.1-3.5">Ctype</dt>
+            <dd pn="section-2.3.1-3.6">ゼロとして送信し、受信時には無視すべきです。</dd>
+            <dt pn="section-2.3.1-3.7">SESSIONオブジェクト</dt>
+            <dd pn="section-2.3.1-3.8">このオブジェクトに含まれるエンドツーエンドのSESSIONは、以下で定義する送信者FILTER-SPECによって記述されるトンネルセッションにマッピングされます。</dd>
+            <dt pn="section-2.3.1-3.9">送信者FILTER-SPEC</dt>
+            <dd pn="section-2.3.1-3.10">これは、上記のエンドツーエンドセッションがトンネル上でマッピングされるトンネルセッションです。上で述べたように、トンネルセッションは、主に送信元ポートによって識別されます。これが、トンネルセッションについて、SESSIONオブジェクトの代わりに送信者Filter-Specを使用する理由です。</dd>
+          </dl>
+        </section>
+        <section anchor="node-char-object" numbered="true" removeInRFC="false" toc="include" pn="section-2.3.2">
+          <name slugifiedName="name-node-char-object">NODE_CHARオブジェクト</name>
+          <t indent="0" pn="section-2.3.2-1">自身が、この文書で説明する方式をサポートするトンネルエンドポイントであるという事実を、RexitがRentryに（設定以外の方法で）伝える手段が必要です。この理由から、この情報を運ぶ、NODE_CHARと呼ばれる新しいオブジェクトを定義しました。ノードがこのオブジェクトを受信したものの理解しない場合、そのノードは、エラー報告を生成せずにこのオブジェクトを破棄すべきです。RSVP仕様<xref target="ref-rfc2205" format="default" sectionFormat="of" derivedContent="RFC2205"/>で定義されているように、Class-Num = 10bbbbbb（「b」は1ビットを表します）のオブジェクトは、私たちが必要とする特性を持っています。現時点では、このオブジェクトは1ビットの情報しか運びませんが、将来は、元のRSVP仕様の一部ではない、RSVP対応ノードのほかの特性を記述するために使用できます。</t>
+          <t indent="0" pn="section-2.3.2-2">NODE_CHARオブジェクトの形式は次のとおりです。</t>
+          <artwork name="" type="" align="left" alt="" pn="section-2.3.2-3"><![CDATA[
+    +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+    |          length               |  class        |     c-type    |
+    +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+    |                         Reserved                            |T|
+    +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+]]></artwork>
+          <dl newline="false" spacing="normal" indent="3" pn="section-2.3.2-4">
+            <dt pn="section-2.3.2-4.1">Length</dt>
+            <dd pn="section-2.3.2-4.2">このフィールドには、NODE_CHARオブジェクトのサイズがバイト単位で含まれます。8に設定すべきです。</dd>
+            <dt pn="section-2.3.2-4.3">Class</dt>
+            <dd pn="section-2.3.2-4.4">適切な値をIANAが割り当てるべきです。この値を128とすることを提案します。</dd>
+            <dt pn="section-2.3.2-4.5">Ctype</dt>
+            <dd pn="section-2.3.2-4.6">ゼロとして送信し、受信時には無視すべきです。</dd>
+            <dt pn="section-2.3.2-4.7">Tビット</dt>
+            <dd pn="section-2.3.2-4.8">このビットは、ノードがRSVPトンネル対応ノードであることを示します。</dd>
+          </dl>
+          <t indent="0" pn="section-2.3.2-5">Rexitは、エンドツーエンドの予約を受信すると、Tビットを設定したNODE_CHARオブジェクトをRESVオブジェクトに追加し、それをカプセル化してRentryに送信します。Rentryは、このRESVメッセージを受信すると、Rexitがここで説明するメカニズムを実装していると推定し、トンネルセッションを作成または調整し、SESSION_ASSOCオブジェクトを介してトンネルセッションをエンドツーエンドセッションに関連付けます。Rentryは、RESVメッセージを上流に転送する前に、NODE_CHARオブジェクトを取り除くべきです。一方、RentryがRSVPトンネルのメカニズムをサポートしていない場合、Rentryは、単にNODE_CHARオブジェクトを無視し、それを上流にさらに転送することはありません。</t>
+        </section>
+      </section>
+    </section>
+    <section anchor="implementation" numbered="true" removeInRFC="false" toc="include" pn="section-3">
+      <name slugifiedName="name-implementation">実装</name>
+      <t indent="0" pn="section-3-1">このセクションでは、最も単純なシナリオから始めて、より複雑なシナリオに進みながら、いくつかのケースについて個別に議論します。</t>
+      <section anchor="single-configured-rsvp-session-over-an-ip-in-ip-tunnel" numbered="true" removeInRFC="false" toc="include" pn="section-3.1">
+        <name slugifiedName="name-single-configured-rsvp-session-over-an-ip-in-ip-tunnel">IP-in-IPトンネル上の単一の設定されたRSVPセッション</name>
+        <t indent="0" pn="section-3.1-1">2つのトンネルエンドポイントを送信元ホストと宛先ホストとして扱うことにより、その間にFFスタイルの予約を簡単にセットアップできます。ここで問題となるのは、トンネル予約にどのような種類のフィルター仕様を使用するかであり、これは、トンネル上でパケットがどのようにカプセル化されるかに直接関係します。以下では、2つのケースについて議論します。</t>
+        <section anchor="in-the-absence-of-end-to-end-rsvp-session" numbered="true" removeInRFC="false" toc="include" pn="section-3.1.1">
+          <name slugifiedName="name-in-the-absence-of-end-to-end-rsvp-session">エンドツーエンドのRSVPセッションがない場合</name>
+          <t indent="0" pn="section-3.1.1-1">トンネルを通過するすべてのパケットが予約されたリソースを使用する場合は、現在のIP-in-IPカプセル化を使用できます。トンネル上のRSVPセッションは、Rentryを送信元アドレス、Rexitを宛先アドレスとする、（ポート番号がゼロの）FFスタイルの予約を単に指定します。</t>
+          <t indent="0" pn="section-3.1.1-2">しかし、トンネルを通過するパケットの一部だけが予約の恩恵を受けるべき場合は、対象となるパケットをIPとUDPでカプセル化しなければなりません。これにより、中間ルーターは、トンネルの存在を知る必要なく、標準のRSVPフィルター仕様の処理を使用できます。</t>
+          <t indent="0" pn="section-3.1.1-3">両方のケースをサポートするのではなく、予約を使用するすべてのデータパケットを、外側のIPヘッダーとUDPヘッダーでカプセル化することを要求することによって、実装を単純化することを選択します。これにより、特別なケースの検査と処理が削減されます。</t>
+        </section>
+        <section anchor="in-the-presence-of-end-to-end-rsvp-session-s" numbered="true" removeInRFC="false" toc="include" pn="section-3.1.2">
+          <name slugifiedName="name-in-the-presence-of-end-to-end-rsvp-session-s">エンドツーエンドのRSVPセッションがある場合</name>
+          <t indent="0" pn="section-3.1.2-1">何らかの管理インターフェイスを通じて設定されたトンネル制御ポリシーに応じて、エンドツーエンドのRSVPセッションの一部またはすべてが、トンネル上の単一のRSVPセッションにマッピングされることを許可される場合があります。この場合、トンネルセッションは一意で事前設定されており、したがってよく知られているため、エンドツーエンドセッションとトンネルセッションの間の動的なバインディング情報を提供する必要はありません。</t>
+          <t indent="0" pn="section-3.1.2-2">しかし、複数のエンドツーエンドセッションを1つのトンネルセッションにバインドすると、そのトンネルセッションにマッピングされたエンドツーエンドセッションに対応するために、トンネル予約のサイズをいつ、どのように調整すべきかという新しい問題が生じます。ここでも、トンネル管理者がこのようなポリシーの決定を行います。いくつかのシナリオが考えられます。1番目のシナリオでは、トンネル予約は決して調整されません。これにより、トンネルは、固定容量のハードウェアリンクとおおよそ同等になります。2番目のシナリオでは、新しいエンドツーエンドの予約が到着するか、古い予約がティアダウンされるたびに、トンネル予約が調整されます。3番目のシナリオでは、エンドツーエンドの予約レベルが、調整を正当化するのに十分なほど変化したときはいつでも、トンネル予約がときどき上方または下方に調整されます。これは、制御トラフィックとオーバーヘッドの削減と引き換えに、トンネル内で余分なリソースを使用するものです。</t>
+          <t indent="0" pn="section-3.1.2-3">予約を調整できないトンネルを「ハードパイプ（hard pipe）」と呼びます。これに対して、割り当てられるリソースの量を調整できるものを「ソフトパイプ（soft pipe）」と呼びます。セクション5.2では、ソフトパイプの調整をどのように実行できるかを説明します。</t>
+        </section>
+      </section>
+      <section anchor="multiple-configured-rsvp-sessions-over-an-ip-in-ip-tunnel" numbered="true" removeInRFC="false" toc="include" pn="section-3.2">
+        <name slugifiedName="name-multiple-configured-rsvp-sessions-over-an-ip-in-ip-tunnel">IP-in-IPトンネル上の複数の設定されたRSVPセッション</name>
+        <t indent="0" pn="section-3.2-1">管理インターフェイスを使用して、2つのトンネルエンドポイント間に複数のFFスタイルの予約をセットアップすることによって、トンネル上の単一の設定されたRSVPセッションのケースを発展させることは簡単です。この場合、異なるトンネルセッションに属するパケットが中間のRSVPルーターによって区別されるように、Rentryは、適切なUDPポート番号でデータパケットを注意深くカプセル化しなければなりません。このケースと前に説明したケースは、私たちがタイプ2トンネルと呼ぶものを説明していることに注意してください。</t>
+        <section anchor="in-the-absence-of-end-to-end-rsvp-session-2" numbered="true" removeInRFC="false" toc="include" pn="section-3.2.1">
+          <name slugifiedName="name-in-the-absence-of-end-to-end-rsvp-session-2">エンドツーエンドのRSVPセッションがない場合</name>
+          <t indent="0" pn="section-3.2.1-1">このケースについては、これ以上述べる必要はありません。Rentryは、パケットを分類し、それに応じてカプセル化します。予約のないパケットは、外側のIPヘッダーだけでカプセル化されますが、予約の対象となるパケットは、IPヘッダーに加えてUDPヘッダーでもカプセル化されます。UDP送信元ポートの値は、パケットが使用することになっている対応するトンネル予約にマッピングされるように、適切に設定すべきです。</t>
+        </section>
+        <section anchor="in-the-presence-of-end-to-end-rsvp-session-s-2" numbered="true" removeInRFC="false" toc="include" pn="section-3.2.2">
+          <name slugifiedName="name-in-the-presence-of-end-to-end-rsvp-session-s-2">エンドツーエンドのRSVPセッションがある場合</name>
+          <t indent="0" pn="section-3.2.2-1">この場合、トンネル上で2つ以上のRSVPセッションが動作しているため、各エンドツーエンドのRSVPセッションを、対応するトンネルセッションに明示的にバインドしなければなりません。前に議論したように、このバインディングは、エンドツーエンドのPATHメッセージによって運ばれる新しいSESSION_ASSOCオブジェクトによって提供されます。</t>
+        </section>
+      </section>
+      <section anchor="dynamically-created-tunnel-rsvp-sessions" numbered="true" removeInRFC="false" toc="include" pn="section-3.3">
+        <name slugifiedName="name-dynamically-created-tunnel-rsvp-sessions">動的に作成されるトンネルRSVPセッション</name>
+        <t indent="0" pn="section-3.3-1">これは、タイプ3トンネルのケースです。このケースと<xref target="section-4.2" format="default" sectionFormat="of" derivedContent="Section 4.2"/>のケースの違いは、次の点だけです。</t>
+        <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-3.3-2">
+          <li pn="section-3.3-2.1">新しいエンドツーエンドセッションが現れたときに、トンネルセッションが作成されます。</li>
+          <li pn="section-3.3-2.2"><xref target="section-4.2" format="default" sectionFormat="of" derivedContent="Section 4.2"/>で説明するケースで許される、多対1になる可能性のあるマッピングとは対照的に、エンドツーエンドのRSVPセッションとトンネルRSVPセッションの間に1対1のマッピングがあります。</li>
+        </ul>
+      </section>
+    </section>
+    <section anchor="rsvp-messages-handling-over-an-ip-in-ip-tunnel" numbered="true" removeInRFC="false" toc="include" pn="section-4">
+      <name slugifiedName="name-rsvp-messages-handling-over-an-ip-in-ip-tunnel">IP-in-IPトンネル上でのRSVPメッセージの処理</name>
+      <section anchor="rsvp-messages-for-configured-session-s-over-a-tunnel" numbered="true" removeInRFC="false" toc="include" pn="section-4.1">
+        <name slugifiedName="name-rsvp-messages-for-configured-session-s-over-a-tunnel">トンネル上の設定されたセッションのRSVPメッセージ</name>
+        <t indent="0" pn="section-4.1-1">ここでは、管理インターフェイスを通じて、トンネル上に1つ以上のRSVPセッションがセットアップされます。「ハードパイプ」トンネルでは、セッションの予約パラメーターは決して変化しません。「ソフトパイプ」トンネルでは、予約パラメーターが変化する場合があります。Rentryが生成するトンネルセッションPATHメッセージは、Rexit宛てであり、そこで処理され、削除されます。</t>
+      </section>
+      <section anchor="handling-of-rsvp-messages-at-tunnel-endpoints" numbered="true" removeInRFC="false" toc="include" pn="section-4.2">
+        <name slugifiedName="name-handling-of-rsvp-messages-at-tunnel-endpoints">トンネルエンドポイントでのRSVPメッセージの処理</name>
+        <section anchor="handling-end-to-end-path-messages-at-rentry" numbered="true" removeInRFC="false" toc="include" pn="section-4.2.1">
+          <name slugifiedName="name-handling-end-to-end-path-messages-at-rentry">RentryでのエンドツーエンドのPATHメッセージの処理</name>
+          <t indent="0" pn="section-4.2.1-1">トンネル入口点として動作するルーターRentryは、エンドツーエンドのPATHメッセージを転送するとき、PATHメッセージに記載されたエンドツーエンドセッションに応じて、次の動作を取ります。2つのケースが考えられます。</t>
+          <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-4.2.1-2">
+            <li pn="section-4.2.1-2.1" derivedCounter="1.">エンドツーエンドのPATHメッセージが、すでに知られているエンドツーエンドセッションのリフレッシュである場合。</li>
+            <li pn="section-4.2.1-2.2" derivedCounter="2.">エンドツーエンドのPATHメッセージが、新しいエンドツーエンドセッションからのものである場合。</li>
+          </ol>
+          <t indent="0" pn="section-4.2.1-3">PATHメッセージが、すでに知られているエンドツーエンドセッションのリフレッシュである場合、Rentryは、エンドツーエンドセッションのPath状態をリフレッシュし、このセッションがトンネルセッションにマッピングされているかどうかを確認します。マッピングされている場合、Rentryは、エンドツーエンドセッションをリフレッシュするときに、このセッションを対応するトンネルセッションに結び付けるSESSION_ASSOCオブジェクトを、エンドツーエンドのPATHメッセージに含めます。次に、エンドツーエンドのPATHメッセージをカプセル化し、トンネル上でRexitに送信します。トンネルセッションが動的に作成されたものである場合、エンドツーエンドのPATHメッセージは、エンドツーエンドセッションのリフレッシュとして機能するとともに、Rentryのローカルなトンネル状態のリフレッシュとしても機能します。</t>
+          <t indent="0" pn="section-4.2.1-4">そうではなく、PATHメッセージが、まだトンネルセッションにマッピングされていない新しいエンドツーエンドセッションからのものである場合、Rentryは、出力インターフェイスをトンネルインターフェイスに設定して、この新しいセッションのPath状態を作成します。その後、Rentryは、SESSION_ASSOCメッセージを追加せずにPATHメッセージをカプセル化し、Rexitに送信します。</t>
+          <t indent="0" pn="section-4.2.1-5">RentryがエンドツーエンドのPATH TEARを受信すると、このノードはメッセージをカプセル化してRexitに転送します。このエンドツーエンドセッションがトンネルセッションに1対1でマッピングされている場合、またはこれが、トンネルセッションにマッピングされている多数のエンドツーエンドセッションの最後の1つである場合、Rentryは、そのセッションのPATH TEARをRexitに送信することによって、トンネルセッションをティアダウンします。一方、トンネルセッションにマッピングされているエンドツーエンドセッションが残っている場合、Rentryは、トンネルセッションのTspecを調整するトンネルPATHメッセージを送信します。</t>
+        </section>
+        <section anchor="handling-end-to-end-path-messages-at-rexit" numbered="true" removeInRFC="false" toc="include" pn="section-4.2.2">
+          <name slugifiedName="name-handling-end-to-end-path-messages-at-rexit">RexitでのエンドツーエンドのPATHメッセージの処理</name>
+          <t indent="0" pn="section-4.2.2-1">カプセル化されたエンドツーエンドのPATHメッセージは、Rexitでカプセル化が解除され、処理されます。エンドツーエンドのPATHメッセージにSESSION_ASSOCオブジェクトが含まれているかどうかに応じて、Rexitは次のステップを取ります。</t>
+          <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-4.2.2-2">
+            <li pn="section-4.2.2-2.1" derivedCounter="1.">エンドツーエンドのPATHメッセージにSESSION_ASSOCオブジェクトが含まれていない場合、Rentryは、このエンドツーエンドの送信者について保存されているPath状態にNon_RSVPフラグを設定し、ADSPECのグローバルブレークビットを設定し、パケットを下流に転送します。あるいは、トンネルセッションが存在し、そのいずれにもNon_RSVPフラグが設定されていない場合、Rexitは、既存のトンネルセッションから最悪ケースのPath ADSPECパラメーターを選び、これらの値を使用してエンドツーエンドのADSPECを更新できます。これは、合成されたADSPECの控えめな推定ですが、マッピング情報が利用可能になる前に、エンドツーエンドのADSPECにブレークビットを設定することを避けられるという利点があります。この場合、エンドツーエンドのPath状態のNon_RSVPフラグは設定されません。</li>
+            <li pn="section-4.2.2-2.2" derivedCounter="2.">
+              <t indent="0" pn="section-4.2.2-2.2.1">PATHメッセージにSESSION_ASSOCオブジェクトが含まれており、このエンドツーエンドセッションの関連付けがまだ存在しない場合、Rexitは、エンドツーエンドセッションと、オブジェクトによって記述されるトンネルセッションとの間の関連付けを記録します。エンドツーエンドのPATHが、トンネルPATHメッセージが到着する前に早く到着した場合は、それによって、RexitにトンネルセッションのPATH状態が作成されます。トンネルセッションの実際のPATHメッセージが到着すると、それは既存のPATH状態の更新として扱われ、欠けている情報を更新します。私たちは、この状況は、RSVPに存在するほかのものと並ぶもう1つの一時的な状況であり、ここで説明するメカニズムの正しい動作に長期的な影響を与えないと考えています。</t>
+              <t indent="0" pn="section-4.2.2-2.2.2">Rexitは、宛先へのパスに沿ったネクストホップにメッセージをさらに転送する前に、対応するトンネルセッションの記録された状態を見つけ、そのトンネルセッションのNon_RSVPビットがオンになっている場合は、エンドツーエンドのPath状態のNon_RSVPフラグをオンにします。エンドツーエンドのPATHメッセージがADSPECオブジェクトを運んでいる場合、Rexitは、ADSPECに含まれる特性パラメーターの合成を実行します。これは、トンネルセッションの全体的な（合成された）特性パラメーターを、トンネルによって実装される論理リンクのローカルパラメーターとみなし、各パラメーターの定義された合成関数を実行することによって、これらのパラメーターをエンドツーエンドのADSPEC内のパラメーターと合成することで行います。論理リンクの特性パラメーターでは、最小パスレイテンシーは、カプセル化/カプセル化解除の遅延を考慮に入れることができ、帯域幅の推定値は、余分なUDPヘッダーの追加によって生じる利用可能な帯域幅の減少を表すことができます。ADSPECと合成関数については、<xref target="ref-rfc2210" format="default" sectionFormat="of" derivedContent="RFC2210"/>で非常に詳しく議論されています。</t>
+              <t indent="0" pn="section-4.2.2-2.2.3">エンドツーエンドセッションに予約状態がある一方で、一致するトンネルセッションの予約状態が存在しない場合、Rexitは、エンドツーエンドセッションの予約に一致するトンネルRESVメッセージをRentryに送信します。</t>
+            </li>
+          </ol>
+          <t indent="0" pn="section-4.2.2-3">RentryがRSVPトンネリングをサポートしていない場合、Rexitは、トンネルのPATH状態を持ちません。この場合、Rexitは、単に、カプセル化を解除したエンドツーエンドのPATHメッセージのグローバルブレークビットをオンにし、それを転送します。</t>
+        </section>
+        <section anchor="handling-end-to-end-resv-messages-at-rexit" numbered="true" removeInRFC="false" toc="include" pn="section-4.2.3">
+          <name slugifiedName="name-handling-end-to-end-resv-messages-at-rexit">RexitでのエンドツーエンドのRESVメッセージの処理</name>
+          <t indent="0" pn="section-4.2.3-1">出口ルーターRexitとして機能するルーターは、RESVメッセージを上流に転送するとき、上流インターフェイスの1つがトンネルであることを発見する場合があります。この場合、ルーターはいくつかのテストを実行します。</t>
+          <t indent="0" pn="section-4.2.3-2">ステップ1：Rexitは、RESVメッセージで示されたエンドツーエンドセッションにバインドされたトンネルセッションがあるかどうかを判断しなければなりません。ない場合、トンネルは非RSVPリンクとして扱われ、Rexitは、Tビットを設定したNODE_CHARオブジェクトをRESVメッセージに追加し、それをトンネルインターフェイス上で転送します（そこで、メッセージは通常のIPデータグラムとしてカプセル化され、Rentryに向けて転送されます）。</t>
+          <t indent="0" pn="section-4.2.3-3">ステップ2：バインドされたトンネルセッションが見つかった場合、Rexitは、RESVメッセージで示されたエンドツーエンドセッションにバインドされたトンネルセッションについて、予約がすでに設定されているかどうかを確認します。到着したエンドツーエンドのRESVメッセージが既存のRESV状態のリフレッシュである場合、Rexitは、（NODE_CHARオブジェクトを追加した後に）元のRESVをトンネルインターフェイスを通して送信します。動的なトンネルセッションの場合、エンドツーエンドのRESVメッセージは、トンネルセッションの予約状態のリフレッシュとして機能しますが、設定されたトンネルセッションの場合、予約状態は決して期限切れになりません。</t>
+          <t indent="0" pn="section-4.2.3-4">到着したエンドツーエンドのRESVメッセージが、エンドツーエンドのRESVのフロー仕様パラメーターの変更を引き起こす場合、トンネルセッションのフロー仕様パラメーターを変更する試みも引き起こすことがあります。この場合、Rexitは、RESV_CONFIRMオブジェクトを含むトンネルセッションRESVを送信します。</t>
+          <t indent="0" pn="section-4.2.3-5">「ハードパイプ」トンネルの場合、新しいエンドツーエンドの予約、または既存の予約がリクエストするリソースのレベルの変更によって、エンドツーエンドの予約が必要とするリソースの合計レベルが、トンネル予約によって予約されたリソースのレベルを超えることがあります。この事象は、RSVPリクエストがハードウェアリンク上で利用可能なリソースのレベルを超える場合と同じように、受付制御の失敗として扱うべきです。エラーコードを01（Admission Control failure）に設定したRESV_ERRメッセージを、エンドツーエンドのRESVメッセージの発信元に送り返すべきです。</t>
+          <t indent="0" pn="section-4.2.3-6">RESV CONFIRMレスポンスが到着した場合、元のRESVはカプセル化され、トンネルを通して送信されます。更新されたトンネル予約が失敗した場合、Rexitは、受信したトンネルセッションRESV ERRメッセージのERROR_SPECオブジェクトのエラーコードフィールドと値フィールドを使用して、エンドツーエンドのRESVメッセージの発信元にRESV ERRを送信しなければなりません。トンネルを通る既存の予約は、そのまま残ることに注意してください。Rexitは、古いフロー仕様を使用してトンネルRESVのリフレッシュを続けます。</t>
+          <t indent="0" pn="section-4.2.3-7">「ソフトパイプ」のトンネルセッション状態は、エンドツーエンドの予約が削除されたときにも調整される場合があります。トンネルを使用しているエンドツーエンドセッションの1つがなくなる（または、それ自体が縮小される）たびに、トンネルセッションは縮小されます。ただし、そのトンネルにバインドされた最後のエンドツーエンドセッションがなくなった場合でも、設定されたトンネルセッションは、おそらくは設定された最小限のフロー仕様で、アクティブなまま残ります。</t>
+          <t indent="0" pn="section-4.2.3-8">エンドツーエンドの予約が到着または離脱するたびにトンネル予約を増減させるのではなく、トンネル予約パラメーターの調整に何らかのヒステリシスを使用することが適切な場合が多いことに注意してください。これを行うには、トンネル出口ルーターが、トンネルに割り当てられたリソース（トンネルのフロー仕様）と、エンドツーエンドの予約が実際に使用しているリソース（エンドツーエンドの予約のフロー仕様の合計または統計的合計）を別々に追跡することが必要です。</t>
+          <t indent="0" pn="section-4.2.3-9">Rexitは、エンドツーエンドのRESV TEARを受信すると、メッセージをカプセル化してRentryに転送します。エンドツーエンドセッションが動的なトンネルセッションを作成していた場合、Rexitは、対応するトンネルセッションのRESV TEARを送信します。</t>
+        </section>
+        <section anchor="handling-of-end-to-end-resv-messages-at-rentry" numbered="true" removeInRFC="false" toc="include" pn="section-4.2.4">
+          <name slugifiedName="name-handling-of-end-to-end-resv-messages-at-rentry">RentryでのエンドツーエンドのRESVメッセージの処理</name>
+          <t indent="0" pn="section-4.2.4-1">受信したRESVメッセージが既存の予約のリフレッシュである場合、Rentryは、予約状態を更新し、メッセージを上流に転送します。一方、これがこのエンドツーエンドセッションの最初のRESVメッセージであり、Tビットが設定されたNODE_CHARオブジェクトが存在する場合、Rentryは、このエンドツーエンドセッションと、何らかの（場合によっては新しい）トンネルセッションとの間のマッピングを開始すべきです。このマッピングは、エンドツーエンドのPATHメッセージの内容、エンドツーエンドのRESVメッセージの内容、およびローカルポリシーの一部またはすべてに基づきます。たとえば、エンドツーエンドセッションの帯域幅または遅延の要件に基づいて、異なるトンネルセッションが存在する可能性があります。</t>
+          <t indent="0" pn="section-4.2.4-2">このエンドツーエンドセッションを、既存の設定されたトンネルセッションにマッピングすべきであるとRentryが決定した場合、Rentryは、このエンドツーエンドセッションをそのトンネルセッションにバインドします。</t>
+          <t indent="0" pn="section-4.2.4-3">このエンドツーエンドのRSVPセッションが新しいトンネルセッションをセットアップすることを許可されている場合、Rentryは、データのユニキャスト宛先として扱われるRexitにトンネルセッションPATHメッセージの送信を開始することによって、自身がデータの送信元であるかのように、トンネルセッションのPATH状態をセットアップします。この新しいPATHメッセージのTspecは、データパケットのカプセル化によるトンネルのオーバーヘッドを含むようにTspecパラメーターを調整することによって、元のPATHメッセージから計算されます。この場合、Rentryは、エンドツーエンドセッションからのPATHメッセージも送信すべきです。今度は、このメッセージに、2つのセッションを結び付けるSESSION_ASSOCオブジェクトが含まれます。RexitがこのPATHメッセージを受信すると、エンドツーエンドのPath状態の更新が引き起こされ、その結果、RexitはトンネルRESVメッセージを送信し、トンネル内のリソースを割り当てます。</t>
+          <t indent="0" pn="section-4.2.4-4">最後のケースは、エンドツーエンドセッションがトンネルのリソースを使用することを許可されていない場合です。この場合、このエンドツーエンドセッションとトンネルセッションとの間の関連付けは作成されず、新しいトンネルセッションも作成されません。</t>
+          <t indent="0" pn="section-4.2.4-5">私たちの方式の1つの制限は、エンドツーエンドセッションの最初のRESVメッセージが、そのエンドツーエンドセッションと、トンネル上の対応するセッションとの間のマッピングを決定することです。さらに、予約がアクティブである限り、このマッピングを変更することはできません。</t>
+        </section>
+      </section>
+    </section>
+    <section anchor="forwarding-data" numbered="true" removeInRFC="false" toc="include" pn="section-5">
+      <name slugifiedName="name-forwarding-data">データの転送</name>
+      <t indent="0" pn="section-5-1">データパケットがトンネル入口点Rentryに到着すると、Rentryは、通常のIP-in-IPトンネルカプセル化を使用してパケットを転送するか、トンネルセッションが期待するIP+UDPカプセル化を使用してパケットを転送するかを決定しなければなりません。この決定は、到着したパケットにバインドされたトンネルセッションについて、（PATH状態だけでなく）リソース予約が実際に設定されているかどうか、すなわち、パケットがアクティブなフィルター仕様のいずれかに一致するかどうかを判断することによって行われます。</t>
+      <t indent="0" pn="section-5-2">予約が設定されている場合、それは、RentryとRexitの両方がRSVPトンネリングを認識するルーターであり、データがRexitで正しくカプセル化解除されることを意味します。</t>
+      <t indent="0" pn="section-5-3">トンネルセッションの予約が設定されていない場合は、データを対象とするエンドツーエンドのPATH状態が存在するかどうかに関係なく、トンネルの通常の形式でデータをカプセル化すべきです。</t>
+    </section>
+    <section anchor="details" numbered="true" removeInRFC="false" toc="include" pn="section-6">
+      <name slugifiedName="name-details">詳細</name>
+      <section anchor="selecting-udp-port-numbers" numbered="true" removeInRFC="false" toc="include" pn="section-6.1">
+        <name slugifiedName="name-selecting-udp-port-numbers">UDPポート番号の選択</name>
+        <t indent="0" pn="section-6.1-1">2つのエンドポイントRentryとRexitの間に、複数のエンドツーエンドのRSVPセッションが存在する場合があります。これらのセッションは、送信元UDPポートによって区別されます。セッションIDのほかのコンポーネント、すなわち、送信元と宛先のIPアドレスおよび宛先UDPポートは、このようなすべてのセッションで同一です。</t>
+        <t indent="0" pn="section-6.1-2">送信元UDPポートは、トンネル入口点Rentryが、新しいトンネルセッションの最初のPATH状態を確立するときに選択します。その後、新しいセッションに関連付けられた送信元UDPポートは、SESSION_ASSOCオブジェクトによってRexitに伝えられます。</t>
+        <t indent="0" pn="section-6.1-3">トンネルセッションで使用される宛先UDPポートは、IANAによって割り当てられたもの（363）にすべきです。</t>
+      </section>
+      <section anchor="error-reporting" numbered="true" removeInRFC="false" toc="include" pn="section-6.2">
+        <name slugifiedName="name-error-reporting">エラー報告</name>
+        <t indent="0" pn="section-6.2-1">トンネルセッションPATHメッセージがエラーに遭遇すると、エラーはRentryに報告されます。Rentryは、エラー報告を、エンドツーエンドセッションの元の送信元に中継しなければなりません。</t>
+        <t indent="0" pn="section-6.2-2">トンネルセッションRESVリクエストが失敗すると、エラーメッセージがRexitに返されます。Rexitは、これを論理リンク（トンネル）を越える際のエラーとして扱い、エラーメッセージをエンドホストに転送しなければなりません。</t>
+      </section>
+      <section anchor="mtu-discovery" numbered="true" removeInRFC="false" toc="include" pn="section-6.3">
+        <name slugifiedName="name-mtu-discovery">MTU探索</name>
+        <t indent="0" pn="section-6.3-1">UDPカプセル化されたパケットは断片化すべきではないため、トンネル入口ルーターは、<xref target="ref-ip4inip4" format="default" sectionFormat="of" derivedContent="IP4INIP4"/>のセクション5.1で議論されているトンネルMTU探索をサポートしなければなりません。あるいは、RFC 2210 <xref target="ref-rfc2210" format="default" sectionFormat="of" derivedContent="RFC2210"/>で議論されているパスMTU探索メカニズムを使用できます。</t>
+      </section>
+      <section anchor="tspec-and-flowspec-calculations" numbered="true" removeInRFC="false" toc="include" pn="section-6.4">
+        <name slugifiedName="name-tspec-and-flowspec-calculations">Tspecとフロー仕様の計算</name>
+        <t indent="0" pn="section-6.4-1">複数のエンドツーエンドセッションを単一のトンネルセッションにマッピングできるため、それらのエンドツーエンドセッションのすべての送信者の集約Tspecを計算する必要があります。この集約Tspecが、代表となるトンネルセッションのTspecになります。Rexitに到着するエンドツーエンドの予約のフロー仕様についても、同じ操作を実行する必要があります。</t>
+        <t indent="0" pn="section-6.4-2">これらの操作のセマンティクスは、ここでは扱いません。これらを行う最も単純な方法は、（それぞれ<xref target="ref-rfc2211" format="default" sectionFormat="of" derivedContent="RFC2211"/>と<xref target="ref-rfc2212" format="default" sectionFormat="of" derivedContent="RFC2212"/>にある）制御負荷サービスと保証サービスの仕様で定義されているように、エンドツーエンドのTspecの合計を計算することです。しかし、より高度な統計的計算または測定に基づく計算を使用して、トンネルの集約予約レベルを計算することが適切な場合もあります。</t>
+      </section>
+    </section>
+    <section anchor="ipsec-tunnels" numbered="true" removeInRFC="false" toc="include" pn="section-7">
+      <name slugifiedName="name-ipsec-tunnels">IPSECトンネル</name>
+      <t indent="0" pn="section-7-1">IP-in-IPトンネルがIPSEC（特に、AHを伴う、または伴わないトンネルモードのESP）をサポートする場合、トンネルセッションは、PATHメッセージとRESVメッセージに、<xref target="ref-rsvpesp" format="default" sectionFormat="of" derivedContent="RSVPESP"/>で定義されているGPI SESSIONとGPI SENDER_TEMPLATE/FILTER_SPECを使用します。</t>
+      <t indent="0" pn="section-7-2">SPIは、中間ノードが分類の目的で使用できるため、データパケットはUDPヘッダーでカプセル化されません。予約を持つデータパケットと「ベストエフォート」のパケット、および、異なるトンネルセッションがサポートされる場合はそれらに属するパケットに、異なるSPIが割り当てられるように、RentryとRexitの間ではユーザー指向の鍵設定を使用しなければならないことに注意してください。</t>
+    </section>
+    <section anchor="rsvp-support-for-multicast-and-multipoint-tunnels" numbered="true" removeInRFC="false" toc="include" pn="section-8">
+      <name slugifiedName="name-rsvp-support-for-multicast-and-multipoint-tunnels">マルチキャストトンネルとマルチポイントトンネルのRSVPサポート</name>
+      <t indent="0" pn="section-8-1">上述のメカニズムは、ユニキャストトンネルに有用です。ユニキャストトンネルは、IP基盤内に論理的なポイントツーポイントリンクを提供しますが、それらの地点間で、ユニキャストトラフィックまたはマルチキャストトラフィックのいずれかをカプセル化して運ぶことができます。</t>
+      <t indent="0" pn="section-8-2">ほかに2種類のトンネルが考えられます。その1つ目は、「マルチキャスト」トンネルです。この種類のトンネルでは、入口点に到着したパケットは、カプセル化され、-すべての-出口点に（マルチキャストで）伝送されます。この種のトンネルは、階層的なマルチキャスト配信ネットワークを実装したり、ネイティブなマルチキャスト配信ツリーの一部を効率的にエミュレートしたりするのに有用であるかもしれません。</t>
+      <t indent="0" pn="section-8-3">考えられる2つ目の種類のトンネルは、「マルチポイント」トンネルです。この種類のトンネルでは、入口点に到着したパケットは、通常、何らかの経路選択アルゴリズムに従って、カプセル化され、出口点の-1つ-に伝送されます。</t>
+      <t indent="0" pn="section-8-4">この種類のトンネルは、通常のデータ配信パスの「形」がトンネルの「形」と一致しないという点で、前述のすべての種類と異なります。トンネルのトポロジー自体は、トンネルが実行するデータ伝送機能を定義しません。その代わりに、トンネルは、接続されたトンネルエンドポイントの集合が共有する何らかの特性を表現する方法になります。たとえば、「トンネル」を使用して、より大きなネットワーク内に論理的な共有ブロードキャストネットワークを作成し、埋め込むことができます。この場合、トンネルエンドポイントは、論理的な共有ブロードキャストネットワークに接続されたノードです。データトラフィックは、このような2つのノード間のユニキャスト、接続されたすべてのノードへのブロードキャスト、または接続されたノードの一部の間のマルチキャストである可能性があります。トンネル自体は、ルーティングとリソース管理を管理するドメイン、すなわち、本質的には仮想プライベートネットワークを定義するために使用されます。</t>
+      <t indent="0" pn="section-8-5">この形のVPNは、ブロードキャスト媒体をエミュレートするマルチキャストトンネルを使用して常に実装できますが、この手法は、広域VPNの場合には非常に非効率的であり、適切な制御メカニズムを備えたマルチポイントトンネルの方が望ましいことに注意してください。</t>
+      <t indent="0" pn="section-8-6">以下の段落では、これらの状況でのRSVPの使用について、簡単な解説を提供します。このメモの将来のバージョンでは、より具体的な詳細と仕様を提供する予定です。</t>
+      <t indent="0" pn="section-8-7">マルチキャストトンネル上でリソース管理を提供するためにRSVPを使用することは、比較的簡単です。ユニキャストの場合と同様に、1つ以上のRSVPセッションを使用でき、エンドツーエンドのRSVPセッションは、多対1または1対1でトンネルRSVPセッションにマッピングできます。しかし、ユニキャストの場合とは異なり、マッピングは、RSVPの異種性のセマンティクスによって複雑になります。異なる受信者が異なる予約リクエストを行った場合、トンネルに到着するRESVメッセージが、論理的には、受信者のリクエストを異なるトンネルセッションにマッピングすることになる可能性があります。データを実際に入れることができるのは1つのセッションだけであるため、すべてのアプリケーションのニーズを満たすセッションを選択するように、セッションの選択を調整（マージ）しなければなりません。これには、セッションマッピングメカニズムに対する比較的単純な拡張が必要です。</t>
+      <t indent="0" pn="section-8-8">マルチポイントトンネルをサポートするためにRSVPを使用することは、いくらか難しくなります。この場合の目標は、トンネル全体に特定のレベルのリソースを与えることです。たとえば、「論理的な共有イーサネット」ではなく、「論理的な共有10メガビットイーサネット」をエミュレートしたい場合があります。しかし、この種類のトンネルでは、データが常にすべてのトンネルエンドポイントに送られるわけではないという事実によって、問題が複雑になります。これは、カプセル化されたパケットの宛先アドレスが、トンネル内の異なるパケットごとに変化するため、パケット分類フィルターの一部として宛先アドレスを使用できないことを意味します。</t>
+      <t indent="0" pn="section-8-9">これは、現在のRSVPセッションのセマンティクスに対して、セッションID（宛先IPアドレス）が、ネットワークノード内のセッション状態を識別するため-だけ-に使用され、パケットの分類には使用されないようにする拡張が必要であることを意味します。これ以外については、マルチポイントトンネルでのRSVPの使用は、マルチキャストトンネルでの使用に従います。トンネルエンドポイントであるノードの集合を表すためにマルチキャストグループが作成され、カプセル化されたパケットのためのリソースを予約するために1つ以上のトンネルRSVPセッションが作成されます。単純なVPNを実装するトンネルの場合、VPN全体のリソースを予約するために1つのセッションが存在する可能性が最も高くなります。各トンネルエンドポイントは、この単一のセッションについて、PATHメッセージの送信元と、（FFまたはSEの）RESVメッセージの送信元の両方として参加し、論理的な共有媒体全体のための単一の共有予約を事実上作成します。トンネルエンドポイントは、マルチポイントトンネル上でワイルドカード予約を行ってはなりません。</t>
+    </section>
+    <section anchor="extensions-to-the-rsvp-routing-interface" numbered="true" removeInRFC="false" toc="include" pn="section-9">
+      <name slugifiedName="name-extensions-to-the-rsvp-routing-interface">RSVP/ルーティングインターフェイスの拡張</name>
+      <t indent="0" pn="section-9-1">RSVP仕様<xref target="ref-rfc2205" format="default" sectionFormat="of" derivedContent="RFC2205"/>では、RSVPデーモンは、RSVP/ルーティングインターフェイスを通じて、ローカルインターフェイスのリストとそのIPアドレスを知ることができなければならないと述べられています。RSVPトンネルの場合、RSVPデーモンは、どのローカルインターフェイスが、ここで説明する能力を持つIP-in-IPトンネルであるかも知る必要があります。RSVPデーモンは、下位のネットワーク層と物理層に直接問い合わせることによって、またはこの情報を提供するように適切に拡張された、RSVPとルーティングプロトコルの間の既存の任意のインターフェイスを使用することによって、この情報を取得できます。</t>
+    </section>
+    <section anchor="security-considerations" numbered="true" removeInRFC="false" toc="include" pn="section-10">
+      <name slugifiedName="name-security-considerations">セキュリティーに関する考慮事項</name>
+      <t indent="0" pn="section-10-1">RSVPトンネルの導入は、RSVPとトンネルの使用に関連するもの以外に、新しいセキュリティー上の問題を引き起こしません。RSVPに関する主要な問題は、拡張されたサービス品質へのアクセスを制御し、認証する必要があることです。この要件については、<xref target="ref-rfc2205" format="default" sectionFormat="of" derivedContent="RFC2205"/>でさらに議論されています。<xref target="ref-rsvpcrypto" format="default" sectionFormat="of" derivedContent="RSVPCRYPTO"/>は、ここで説明する情報を運ぶRSVPメッセージの完全性を保護するために使用されるメカニズムを説明しています。IP-in-IPトンネルに関連するセキュリティー上の問題は、[IPINIP4]と<xref target="ref-ipv6gen" format="default" sectionFormat="of" derivedContent="IPV6GEN"/>で議論されています。</t>
+    </section>
+    <section anchor="iana-considerations" numbered="true" removeInRFC="false" toc="include" pn="section-11">
+      <name slugifiedName="name-iana-considerations">IANAに関する考慮事項</name>
+      <t indent="0" pn="section-11-1">IANAは、セクション3.3.2で定義されたNODE_CHARオブジェクトにClass番号を割り当てるべきです。この番号は、10bbbbbbの範囲内にすべきです。推奨値は128です。</t>
+    </section>
+    <section anchor="acknowledgments" numbered="true" removeInRFC="false" toc="include" pn="section-12">
+      <name slugifiedName="name-acknowledgments">謝辞</name>
+      <t indent="0" pn="section-12-1">この更新版の文書を作成するのに役立つ洞察に満ちたコメントをくださったBob Bradenに感謝します。</t>
+    </section>
+  </middle>
+  <back>
+    <references anchor="references" pn="section-13">
+      <name slugifiedName="name-references">参考文献</name>
+      <reference anchor="ref-esp" quoteTitle="true" derivedAnchor="ESP">
+        <front>
+          <title>IP Encapsulating Security Payload (ESP)</title>
+          <author fullname="R. Atkinson" initials="R." surname="Atkinson"/>
+          <date year="1995" month="August"/>
+        </front>
+        <seriesInfo name="RFC" value="1827"/>
+      </reference>
+      <reference anchor="ref-ip4inip4" quoteTitle="true" derivedAnchor="IP4INIP4">
+        <front>
+          <title>IP Encapsulation within IP</title>
+          <author fullname="C. Perkins" initials="C." surname="Perkins"/>
+          <date year="1996" month="October"/>
+        </front>
+        <seriesInfo name="RFC" value="2003"/>
+      </reference>
+      <reference anchor="ref-ipv6gen" quoteTitle="true" derivedAnchor="IPV6GEN">
+        <front>
+          <title>Generic Packet Tunneling in IPv6 Specification</title>
+          <author fullname="A. Conta" initials="A." surname="Conta"/>
+          <author fullname="S. Deering" initials="S." surname="Deering"/>
+          <date year="1998" month="December"/>
+        </front>
+        <seriesInfo name="RFC" value="2473"/>
+      </reference>
+      <reference anchor="ref-minenc" quoteTitle="true" derivedAnchor="MINENC">
+        <front>
+          <title>Minimal Encapsulation within IP</title>
+          <author fullname="C. Perkins" initials="C." surname="Perkins"/>
+          <date year="1996" month="October"/>
+        </front>
+        <seriesInfo name="RFC" value="2004"/>
+      </reference>
+      <reference anchor="ref-rfc1701" quoteTitle="true" derivedAnchor="RFC1701">
+        <front>
+          <title>Generic Routing Encapsulation (GRE)</title>
+          <author fullname="S. Hanks" initials="S." surname="Hanks"/>
+          <author fullname="T. Li" initials="T." surname="Li"/>
+          <author fullname="D. Farinacci" initials="D." surname="Farinacci"/>
+          <author fullname="P. Traina" initials="P." surname="Traina"/>
+          <date year="1994" month="October"/>
+        </front>
+        <seriesInfo name="RFC" value="1701"/>
+      </reference>
+      <reference anchor="ref-rfc1702" quoteTitle="true" derivedAnchor="RFC1702">
+        <front>
+          <title>Generic Routing Encapsulation over IPv4 Networks</title>
+          <author fullname="S. Hanks" initials="S." surname="Hanks"/>
+          <author fullname="T. Li" initials="T." surname="Li"/>
+          <author fullname="D. Farinacci" initials="D." surname="Farinacci"/>
+          <author fullname="P. Traina" initials="P." surname="Traina"/>
+          <date year="1994" month="October"/>
+        </front>
+        <seriesInfo name="RFC" value="1702"/>
+      </reference>
+      <reference anchor="ref-rfc1933" quoteTitle="true" derivedAnchor="RFC1933">
+        <front>
+          <title>Transition Mechanisms for IPv6 Hosts and Routers</title>
+          <author fullname="R. Gilligan" initials="R." surname="Gilligan"/>
+          <author fullname="E. Nordmark" initials="E." surname="Nordmark"/>
+          <date year="1996" month="April"/>
+        </front>
+        <seriesInfo name="RFC" value="1933"/>
+      </reference>
+      <reference anchor="ref-rfc2210" quoteTitle="true" derivedAnchor="RFC2210">
+        <front>
+          <title>The Use of RSVP with IETF Integrated Services</title>
+          <author fullname="J. Wroclawski" initials="J." surname="Wroclawski"/>
+          <date year="1997" month="September"/>
+        </front>
+        <seriesInfo name="RFC" value="2210"/>
+      </reference>
+      <reference anchor="ref-rfc2211" quoteTitle="true" derivedAnchor="RFC2211">
+        <front>
+          <title>Specification of the Controlled-Load Network Element Service</title>
+          <author fullname="J. Wroclawski" initials="J." surname="Wroclawski"/>
+          <date year="1997" month="September"/>
+        </front>
+        <seriesInfo name="RFC" value="2211"/>
+      </reference>
+      <reference anchor="ref-rfc2212" quoteTitle="true" derivedAnchor="RFC2212">
+        <front>
+          <title>Specification of the Guaranteed Quality of Service</title>
+          <author fullname="S. Shenker" initials="S." surname="Shenker"/>
+          <author fullname="C. Partridge" initials="C." surname="Partridge"/>
+          <author fullname="R. Guerin" initials="R." surname="Guerin"/>
+          <date year="1997" month="September"/>
+        </front>
+        <seriesInfo name="RFC" value="2212"/>
+      </reference>
+      <reference anchor="ref-rfc2205" quoteTitle="true" derivedAnchor="RFC2205">
+        <front>
+          <title>Resource ReSerVation Protocol (RSVP) -- Version 1 Functional Specification</title>
+          <author fullname="R. Braden" initials="R." surname="Braden"/>
+          <author fullname="L. Zhang" initials="L." surname="Zhang"/>
+          <author fullname="S. Berson" initials="S." surname="Berson"/>
+          <author fullname="S. Herzog" initials="S." surname="Herzog"/>
+          <author fullname="S. Jamin" initials="S." surname="Jamin"/>
+          <date year="1997" month="September"/>
+        </front>
+        <seriesInfo name="RFC" value="2205"/>
+      </reference>
+      <reference anchor="ref-rsvpesp" quoteTitle="true" derivedAnchor="RSVPESP">
+        <front>
+          <title>RSVP Extensions for IPSEC Data Flows</title>
+          <author fullname="L. Berger" initials="L." surname="Berger"/>
+          <author fullname="T. O'Malley" initials="T." surname="O'Malley"/>
+          <date year="1997" month="September"/>
+        </front>
+        <seriesInfo name="RFC" value="2207"/>
+      </reference>
+      <reference anchor="ref-rsvpcrypto" quoteTitle="true" derivedAnchor="RSVPCRYPTO">
+        <front>
+          <title>RSVP Cryptographic Authentication</title>
+          <author fullname="F. Baker" initials="F." surname="Baker"/>
+          <author fullname="B. Lindell" initials="B." surname="Lindell"/>
+          <author fullname="M. Talwar" initials="M." surname="Talwar"/>
+          <date year="2000" month="January"/>
+        </front>
+        <seriesInfo name="RFC" value="2747"/>
+      </reference>
+    </references>
+    <section anchor="authors-addresses" numbered="true" removeInRFC="false" toc="include" pn="section-14">
+      <name slugifiedName="name-authors-addresses">著者の連絡先</name>
+      <author fullname="John Krawczyk" initials="J." surname="Krawczyk">
+        <organization showOnFrontPage="true">ArrowPoint Communications</organization>
+        <address>
+          <postal>
+            <street>50 Nagog Park</street>
+            <city>Acton</city>
+            <region>MA</region>
+            <code>01720</code>
+          </postal>
+          <phone>978-206-3027</phone>
+          <email>jj@arrowpoint.com</email>
+        </address>
+      </author>
+      <author fullname="John Wroclawski" initials="J." surname="Wroclawski">
+        <organization showOnFrontPage="true">MIT Laboratory for Computer Science</organization>
+        <address>
+          <postal>
+            <street>545 Technology Sq.</street>
+            <city>Cambridge</city>
+            <region>MA</region>
+            <code>02139</code>
+          </postal>
+          <phone>617-253-7885</phone>
+          <facsimile>617-253-2673</facsimile>
+          <email>jtw@lcs.mit.edu</email>
+        </address>
+      </author>
+      <author fullname="Lixia Zhang" initials="L." surname="Zhang">
+        <organization showOnFrontPage="true">UCLA</organization>
+        <address>
+          <postal>
+            <street>4531G Boelter Hall</street>
+            <city>Los Angeles</city>
+            <region>CA</region>
+            <code>90095</code>
+          </postal>
+          <phone>310-825-2695</phone>
+          <email>lixia@cs.ucla.edu</email>
+        </address>
+      </author>
+      <author fullname="Andreas Terzis" initials="A." surname="Terzis">
+        <organization showOnFrontPage="true">UCLA</organization>
+        <address>
+          <postal>
+            <street>4677 Boelter Hall</street>
+            <city>Los Angeles</city>
+            <region>CA</region>
+            <code>90095</code>
+          </postal>
+          <phone>310-267-2190</phone>
+          <email>terzis@cs.ucla.edu</email>
+        </address>
+      </author>
+    </section>
+    <section anchor="full-copyright-statement" numbered="true" removeInRFC="false" toc="include" pn="section-15">
+      <name slugifiedName="name-full-copyright-statement">著作権表示全文</name>
+      <t indent="0" pn="section-15-1">Copyright (C) The Internet Society (2000).  All Rights Reserved.</t>
+      <t indent="0" pn="section-15-2">この文書およびその翻訳は、複製して他者に提供できます。また、この文書を論評もしくは説明する派生物、またはその実装を支援する派生物は、上記の著作権表示とこの段落をそのようなすべての複製物および派生物に含めることを条件として、いかなる制限もなく、その全部または一部を作成、複製、公開、配布できます。ただし、この文書自体は、著作権表示やインターネットソサエティー（Internet Society）その他のインターネット関連組織への言及を削除するなど、いかなる方法でも変更できません。例外は、インターネット標準を策定する目的で必要な場合（この場合は、インターネット標準化プロセスで定められた著作権の手続きに従う必要があります）と、英語以外の言語に翻訳するために必要な場合です。</t>
+      <t indent="0" pn="section-15-3">上記で付与された限定的な許諾は永続的なものであり、インターネットソサエティーまたはその承継人もしくは譲受人によって取り消されることはありません。</t>
+      <t indent="0" pn="section-15-4">この文書およびここに含まれる情報は「現状のまま（AS IS）」で提供されます。インターネットソサエティーおよびインターネット技術タスクフォース（IETF）は、ここに含まれる情報の使用がいかなる権利も侵害しないことの保証、および商品性または特定目的への適合性に関する黙示の保証を含め、ただしこれらに限らず、明示または黙示を問わず一切の保証を否認します。</t>
+    </section>
+    <section anchor="acknowledgement" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-1">
+      <name slugifiedName="name-acknowledgement">謝辞</name>
+      <t indent="0" pn="section-unnumbered-1-1">RFCエディター機能の資金は、現在インターネットソサエティー（Internet Society）が提供しています。</t>
+    </section>
+  </back>
+</rfc>

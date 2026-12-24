@@ -1,0 +1,221 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" number="2991" symRefs="true" tocDepth="3" tocInclude="false" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc2991" rel="alternate"/>
+  <front>
+    <title>Multipath Issues in Unicast and Multicast Next-Hop Selection</title>
+    <seriesInfo name="RFC" value="2991" stream="IETF"/>
+    <author fullname="D. Thaler" initials="D." surname="Thaler">
+      <organization showOnFrontPage="true">Microsoft</organization>
+      <address/>
+    </author>
+    <author fullname="C. Hopps" initials="C." surname="Hopps">
+      <organization showOnFrontPage="true">NextHop Technologies</organization>
+      <address/>
+    </author>
+    <date year="2000" month="November"/>
+    <abstract pn="section-abstract">
+      <t indent="0" pn="section-abstract-1">Various routing protocols, including Open Shortest Path First (OSPF) and Intermediate System to Intermediate System (ISIS), explicitly allow "Equal-Cost Multipath" (ECMP) routing. Some router implementations also allow equal-cost multipath usage with RIP and other routing protocols. The effect of multipath routing on a forwarder is that the forwarder potentially has several next-hops for any given destination and must use some method to choose which next-hop should be used for a given data packet.</t>
+    </abstract>
+    <boilerplate>
+      <section anchor="status-of-memo" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.1">
+        <name slugifiedName="name-status-of-this-memo">Status of this Memo</name>
+        <t indent="0" pn="section-boilerplate.1-1">This memo provides information for the Internet community. It does not specify an Internet standard of any kind. Distribution of this memo is unlimited.</t>
+      </section>
+      <section anchor="copyright-notice-bp" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.2">
+        <name slugifiedName="name-copyright-notice-bp">Copyright Notice</name>
+        <t indent="0" pn="section-boilerplate.2-1">Copyright (C) The Internet Society (2000). All Rights Reserved.</t>
+      </section>
+    </boilerplate>
+  </front>
+  <middle>
+    <section anchor="introduction" numbered="true" removeInRFC="false" toc="include" pn="section-1">
+      <name slugifiedName="name-introduction">Introduction</name>
+      <t indent="0" pn="section-1-1">Various routing protocols, including OSPF and ISIS, explicitly allow "Equal-Cost Multipath" routing. Some router implementations also allow equal-cost multipath usage with RIP and other routing protocols. Using equal-cost multipath means that if multiple equal-cost routes to the same destination exist, they can be discovered and used to provide load balancing among redundant paths.</t>
+      <t indent="0" pn="section-1-2">The effect of multipath routing on a forwarder is that the forwarder potentially has several next-hops for any given destination and must use some method to choose which next-hop should be used for a given data packet. This memo summarizes current practices, problems, and solutions.</t>
+    </section>
+    <section anchor="concerns" numbered="true" removeInRFC="false" toc="include" pn="section-2">
+      <name slugifiedName="name-concerns">Concerns</name>
+      <t indent="0" pn="section-2-1">Several router implementations allow multipath forwarding. This is sometimes done naively via round-robin, where each packet matching a given destination route is forwarded using the subsequent next-hop, in a round-robin fashion. This does provide a form of load balancing, but there are several problems with approaches such as round-robin or random:</t>
+      <dl newline="true" spacing="normal" indent="3" pn="section-2-2">
+        <dt pn="section-2-2.1">Variable Path MTU</dt>
+        <dd pn="section-2-2.2">Since each of the redundant paths may have a different MTU, this means that the overall path MTU can change on a packet-by-packet basis, negating the usefulness of path MTU discovery.</dd>
+        <dt pn="section-2-2.3">Variable Latencies</dt>
+        <dd pn="section-2-2.4">
+          <t indent="0" pn="section-2-2.4.1">Since each of the redundant paths may have a different latency involved, having packets take separate paths can cause packets to always arrive out of order, increasing delivery latency and buffering requirements.</t>
+          <t indent="0" pn="section-2-2.4.2">Packet reordering causes TCP to believe that loss has taken place when packets with higher sequence numbers arrive before an earlier one. When three or more packets are received before a "late" packet, TCP enters a mode called "fast-retransmit" <xref target="ref-6" format="default" sectionFormat="of" derivedContent="6"/> which consumes extra bandwidth (which could potentially cause more loss, decreasing throughput) as it attempts to unnecessarily retransmit the delayed packet(s). Hence, reordering can be detrimental to network performance.</t>
+        </dd>
+        <dt pn="section-2-2.5">Debugging</dt>
+        <dd pn="section-2-2.6">Common debugging utilities such as ping and traceroute are much less reliable in the presence of multiple paths and may even present completely wrong results.</dd>
+      </dl>
+      <t indent="0" pn="section-2-3">In multicast routing, the problem with multiple paths is that multicast routing protocols prevent loops and duplicates by constructing a single tree to all receivers of the same group address. Multicast routing protocols deployed today (DVMRP, PIM-DM, PIM-SM) <xref target="ref-2" format="default" sectionFormat="of" derivedContent="2"/> construct shortest-path trees rooted at either the source, or another router known as a Core or Rendezvous Point. Hence, the way they ensure that duplicates will not arise is that a given tree must use only a single next-hop towards the root of the tree.</t>
+    </section>
+    <section anchor="requirements" numbered="true" removeInRFC="false" toc="include" pn="section-3">
+      <name slugifiedName="name-requirements">Requirements</name>
+      <t indent="0" pn="section-3-1">In the remainder of this document, we will use the term "flow" to represent the granularity at which the router keeps state (if at all) for classes of traffic. The exact definition of a flow may depend on the actual implementation. For example, a flow might be identified solely by destination address, or it might be identified by (source address, destination address, protocol id) triplet. Hence "flow" is not necessarily synonymous with the term "microflow" as used in RFC 2474 <xref target="ref-7" format="default" sectionFormat="of" derivedContent="7"/>, which also includes port numbers. Indeed, including transport-layer information in the next-hop selection process can actually be problematic. For example, if packets are fragmented, the transport-layer information may not be available in every packet. Furthermore, having the choice of path depend on transport-layer fields may negate the benefit of caching information such as MTU for use in subsequent connections between the same endpoints.</t>
+      <t indent="0" pn="section-3-2">All of the problems outlined in the previous section arise when packets in the same unicast or multicast "flow" are split among multiple paths. The natural solution is therefore to ensure that packets for the same flow always use the same path.</t>
+      <t indent="0" pn="section-3-3">Two additional features are desirable:</t>
+      <dl newline="true" spacing="normal" indent="3" pn="section-3-4">
+        <dt pn="section-3-4.1">Minimal disruption</dt>
+        <dd pn="section-3-4.2">When multipath is used, meaning that multiple routes contribute valid next-hops, the chances are higher of routes being added and deleted from consideration than when only the "best" route is used (in which case metric changes in alternate routes have no effect on traffic paths). Since a higher number of routes may actually be used for forwarding when multipath is in use, the potential for packet reordering and packet loss due to route flaps can be much greater than when not using multipath. Hence, it is desirable to minimize the number of active flows affected by the addition or deletion of another next-hop.</dd>
+        <dt pn="section-3-4.3">Fast implementation</dt>
+        <dd pn="section-3-4.4">The amount of additional computation required to forward a packet should be small. For example, when doing round-robin, this computation might consist of incrementing (modulo the number of next-hops) a next-hop index.</dd>
+      </dl>
+    </section>
+    <section anchor="solutions" numbered="true" removeInRFC="false" toc="include" pn="section-4">
+      <name slugifiedName="name-solutions">Solutions</name>
+      <t indent="0" pn="section-4-1">We now provide three possible methods for improving the performance of multipath and then discuss their applicability to unicast and multicast forwarding.</t>
+      <dl newline="true" spacing="normal" indent="3" pn="section-4-2">
+        <dt pn="section-4-2.1">Modulo-N Hash</dt>
+        <dd pn="section-4-2.2">To select a next-hop from the list of N next-hops, the router performs a modulo-N hash over the packet header fields that identify a flow. This has the advantage of being fast, at the expense of (N-1)/N of all flows changing paths whenever a next-hop is added or removed.</dd>
+        <dt pn="section-4-2.3">Hash-Threshold</dt>
+        <dd pn="section-4-2.4">The router first selects a key by performing a hash over the packet header fields that identify the flow. The N next-hops have been assigned unique regions in the hash function's output space. By comparing the hash value against region boundaries the router can determine which region the hash value belongs to and thus which next-hop to use. This method has the advantage of only affecting flows near the region boundaries (or thresholds) when next-hops are added or removed. For ECMP hash-threshold's lookup can be done with a simple division (hash_value / fixed_region_size). When a next-hop is added or removed, between 1/4 and 1/2 of all flows change paths. An analysis of this method can be found in <xref target="ref-3" format="default" sectionFormat="of" derivedContent="3"/>.</dd>
+        <dt pn="section-4-2.5">Highest Random Weight (HRW)</dt>
+        <dd pn="section-4-2.6">The router computes a key for EACH next-hop by performing a hash over the packet header fields that identify the flow, as well as over the address of the next-hop. The router then chooses the next-hop with the highest resulting key value <xref target="ref-4" format="default" sectionFormat="of" derivedContent="4"/>. This has the advantage of minimizing the number of flows affected by a next-hop addition or deletion (only 1/N of them), but is approximately N times as expensive as a modulo-N hash.</dd>
+      </dl>
+      <t indent="0" pn="section-4-3">The applicability of these three alternatives depends on (at least) two factors: whether the forwarder maintains per-flow state, and how precious CPU is to a multipath forwarder.</t>
+      <t indent="0" pn="section-4-4">Some routers may maintain per-flow state for reasons other than for supporting multipath. For example, routers typically keep per-flow state for multicast flows so that they can maintain the list of interfaces to which packets in the flow should be copied.</t>
+      <t indent="0" pn="section-4-5">If per-flow state is maintained in a multipath forwarder, then computation of the next-hop can be done by the router at state creation time. This entails no additional computations at packet forwarding time compared with normal forwarding to a single next-hop, since the next-hop is precomputed. In this case, any method can be used, including round-robin, random, modulo-N, hash-threshold or HRW. Hash functions such as modulo-N, hash-threshold and HRW are better if the forwarder state may be deleted for any reason during the lifetime of a flow since subsequent next-hop computations by the router will always select the same path. This also improves the usefulness of debugging utilities such as traceroute. Finally, to maximize the stability of paths (and hence the usefulness of traceroute, etc.), the use of HRW is recommended over the other methods mentioned herein.</t>
+      <t indent="0" pn="section-4-6">If per-flow state is not maintained by the forwarder, then using multiple next-hops requires that the next-hop be calculated at packet arrival time. When CPU is more precious than stability of flow paths, hash-threshold is recommended over the other methods mentioned herein.</t>
+      <section anchor="unicast-forwarding" numbered="true" removeInRFC="false" toc="include" pn="section-4.1">
+        <name slugifiedName="name-unicast-forwarding">Unicast Forwarding</name>
+        <t indent="0" pn="section-4.1-1">Depending on the implementation, unicast forwarding may or may not keep per-flow state. We recommend that where forwarder implementations keep flow state, routers should use HRW at state creation time (and next-hop deletion time) to select the next-hop, and that forwarders without per-flow state use hash-threshold.</t>
+      </section>
+      <section anchor="multicast-forwarding" numbered="true" removeInRFC="false" toc="include" pn="section-4.2">
+        <name slugifiedName="name-multicast-forwarding">Multicast Forwarding</name>
+        <t indent="0" pn="section-4.2-1">Today's multicast forwarding engines use a cache of forwarding entries indexed by group (or group prefix) and source (or source prefix). This means that today's multicast forwarder's always keep per-flow state, although for some multicast routing protocols, the "flow" may be fairly coarse (e.g., traffic from all sources to the same destination). Since per-flow state is kept by the forwarder, it is recommended that the router always use HRW to select the next-hop.</t>
+        <t indent="0" pn="section-4.2-2">Routers using explicit-joining protocols such as PIM-SM <xref target="ref-5" format="default" sectionFormat="of" derivedContent="5"/> should thus use the multipath information when determining to which neighbor a join message should be sent. For example, when multiple next-hops exist for a given Rendezvous Point (RP) toward which a (*,G) Join should be sent, it is recommended that HRW be used to select the next-hop to use for each group.</t>
+      </section>
+    </section>
+    <section anchor="applicability" numbered="true" removeInRFC="false" toc="include" pn="section-5">
+      <name slugifiedName="name-applicability">Applicability</name>
+      <t indent="0" pn="section-5-1">The algorithms discussed above (except round-robin) all rely on some form of hash function. Equal flow distribution is achieved when the hash function is uniformly distributed. Since the commonly used hash functions only become uniformly distributed when the number of inputs is relatively large, these algorithms are more applicable to routers used to route many flows, than in, for example, a small business setting.</t>
+    </section>
+    <section anchor="redundant-parallel-links" numbered="true" removeInRFC="false" toc="include" pn="section-6">
+      <name slugifiedName="name-redundant-parallel-links">Redundant Parallel Links</name>
+      <t indent="0" pn="section-6-1">A related problem occurs when multiple parallel links are used between the same pair of routers. A common solution is to bundle the two links together into a "super"-link when is then used for routing. For multicast forwarding, this results in the two links being reduced to a single next-hop (over the combined link) which can be used to prevent duplicates. When a unicast or multicast packet is queued to the combined link, some method, such as those discussed earlier, is still required to determine the physical link on which to transmit the packet. If the parallel links are identical, then most of the concerns discussed in this document are avoided with the combined link. The exception is packet reordering, which can still occur with round-robin, adversely affecting TCP.</t>
+    </section>
+    <section anchor="security-considerations" numbered="true" removeInRFC="false" toc="include" pn="section-7">
+      <name slugifiedName="name-security-considerations">Security Considerations</name>
+      <t indent="0" pn="section-7-1">This document discusses issues with various methods of choosing a next-hop from among multiple valid next-hops. As such, it does not directly impact the security of the Internet infrastructure or its applications.</t>
+      <t indent="0" pn="section-7-2">One issue that is worth mentioning, however, is that when next-hop selection is predictable, an attacker can synthesize traffic that will all hash the same, making it possible to launch a denial-of-service attack that overloads a particular path. Since a special case of this is when the same (single) next-hop is always selected, such an attack is easiest when multipath is not being used. Introducing multipath routing can make such an attack more difficult; the more unpredictable the hash is, the harder it becomes to conduct a denial-of-service attack against any single link.</t>
+    </section>
+  </middle>
+  <back>
+    <references anchor="references" pn="section-8">
+      <name slugifiedName="name-references">References</name>
+      <reference anchor="ref-1" quoteTitle="true" derivedAnchor="1">
+        <front>
+          <title>OSPF Version 2</title>
+          <author fullname="J. Moy" initials="J." surname="Moy"/>
+          <date year="1998" month="April"/>
+        </front>
+        <seriesInfo name="RFC" value="2328"/>
+        <refcontent>STD 54</refcontent>
+      </reference>
+      <reference anchor="ref-2" quoteTitle="true" derivedAnchor="2">
+        <front>
+          <title>Deploying IP Multicast in the Enterprise</title>
+          <author fullname="T. Maufer" initials="T." surname="Maufer"/>
+          <date year="1998"/>
+        </front>
+        <refcontent>Prentice-Hall</refcontent>
+      </reference>
+      <reference anchor="ref-3" quoteTitle="true" derivedAnchor="3">
+        <front>
+          <title>Analysis of an Equal-Cost Multi-Path Algorithm</title>
+          <author fullname="C. Hopps" initials="C." surname="Hopps"/>
+          <date year="2000" month="November"/>
+        </front>
+        <seriesInfo name="RFC" value="2992"/>
+      </reference>
+      <reference anchor="ref-4" quoteTitle="true" derivedAnchor="4">
+        <front>
+          <title>Using Name-Based Mappings to Increase Hit Rates</title>
+          <author fullname="D. Thaler" initials="D." surname="Thaler"/>
+          <author fullname="C.V. Ravishankar" initials="C.V." surname="Ravishankar"/>
+          <date year="1998" month="February"/>
+        </front>
+        <refcontent>IEEE/ACM Transactions on Networking</refcontent>
+      </reference>
+      <reference anchor="ref-5" quoteTitle="true" derivedAnchor="5">
+        <front>
+          <title>Protocol Independent Multicast-Sparse Mode (PIM-SM): Protocol Specification</title>
+          <author fullname="D. Estrin" initials="D." surname="Estrin"/>
+          <author fullname="D. Farinacci" initials="D." surname="Farinacci"/>
+          <author fullname="A. Helmy" initials="A." surname="Helmy"/>
+          <author fullname="D. Thaler" initials="D." surname="Thaler"/>
+          <author fullname="S. Deering" initials="S." surname="Deering"/>
+          <author fullname="M. Handley" initials="M." surname="Handley"/>
+          <author fullname="V. Jacobson" initials="V." surname="Jacobson"/>
+          <author fullname="C. Liu" initials="C." surname="Liu"/>
+          <author fullname="P. Sharma" initials="P." surname="Sharma"/>
+          <author fullname="L. Wei" initials="L." surname="Wei"/>
+          <date year="1998" month="June"/>
+        </front>
+        <seriesInfo name="RFC" value="2362"/>
+      </reference>
+      <reference anchor="ref-6" quoteTitle="true" derivedAnchor="6">
+        <front>
+          <title>TCP Congestion Control</title>
+          <author fullname="M. Allman" initials="M." surname="Allman"/>
+          <author fullname="V. Paxson" initials="V." surname="Paxson"/>
+          <author fullname="W. Stevens" initials="W." surname="Stevens"/>
+          <date year="1999" month="April"/>
+        </front>
+        <seriesInfo name="RFC" value="2581"/>
+      </reference>
+      <reference anchor="ref-7" quoteTitle="true" derivedAnchor="7">
+        <front>
+          <title>Definition of the Differentiated Services Field (DS Field) in the IPv4 and IPv6 Headers</title>
+          <author fullname="K. Nichols" initials="K." surname="Nichols"/>
+          <author fullname="S. Blake" initials="S." surname="Blake"/>
+          <author fullname="F. Baker" initials="F." surname="Baker"/>
+          <author fullname="D. Black" initials="D." surname="Black"/>
+          <date year="1998" month="December"/>
+        </front>
+        <seriesInfo name="RFC" value="2474"/>
+      </reference>
+    </references>
+    <section anchor="authors-addresses" numbered="true" removeInRFC="false" toc="include" pn="section-9">
+      <name slugifiedName="name-authors-addresses">Authors' Addresses</name>
+      <author fullname="Dave Thaler" initials="D." surname="Thaler">
+        <organization showOnFrontPage="true">Microsoft</organization>
+        <address>
+          <postal>
+            <street>One Microsoft Way</street>
+            <city>Redmond</city>
+            <region>WA</region>
+            <code>98052</code>
+          </postal>
+          <phone>+1 425 703 8835</phone>
+          <email>dthaler@dthaler.microsoft.com</email>
+        </address>
+      </author>
+      <author fullname="Christian E. Hopps" initials="C." surname="Hopps">
+        <organization showOnFrontPage="true">NextHop Technologies, Inc.</organization>
+        <address>
+          <postal>
+            <street>517 W. William Street</street>
+            <city>Ann Arbor</city>
+            <region>MI</region>
+            <code>48103-4943</code>
+            <country>U.S.A</country>
+          </postal>
+          <phone>+1 734 936 0291</phone>
+          <email>chopps@nexthop.com</email>
+        </address>
+      </author>
+    </section>
+    <section anchor="full-copyright-statement" numbered="true" removeInRFC="false" toc="include" pn="section-10">
+      <name slugifiedName="name-full-copyright-statement">Full Copyright Statement</name>
+      <t indent="0" pn="section-10-1">Copyright (C) The Internet Society (2000). All Rights Reserved.</t>
+      <t indent="0" pn="section-10-2">This document and translations of it may be copied and furnished to others, and derivative works that comment on or otherwise explain it or assist in its implementation may be prepared, copied, published and distributed, in whole or in part, without restriction of any kind, provided that the above copyright notice and this paragraph are included on all such copies and derivative works. However, this document itself may not be modified in any way, such as by removing the copyright notice or references to the Internet Society or other Internet organizations, except as needed for the purpose of developing Internet standards in which case the procedures for copyrights defined in the Internet Standards process must be followed, or as required to translate it into languages other than English.</t>
+      <t indent="0" pn="section-10-3">The limited permissions granted above are perpetual and will not be revoked by the Internet Society or its successors or assigns.</t>
+      <t indent="0" pn="section-10-4">This document and the information contained herein is provided on an "AS IS" basis and THE INTERNET SOCIETY AND THE INTERNET ENGINEERING TASK FORCE DISCLAIMS ALL WARRANTIES, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTY THAT THE USE OF THE INFORMATION HEREIN WILL NOT INFRINGE ANY RIGHTS OR ANY IMPLIED WARRANTIES OF MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE.</t>
+    </section>
+    <section anchor="acknowledgement" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-1">
+      <name slugifiedName="name-acknowledgement">Acknowledgement</name>
+      <t indent="0" pn="section-unnumbered-1-1">Funding for the RFC Editor function is currently provided by the Internet Society.</t>
+    </section>
+  </back>
+</rfc>

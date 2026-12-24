@@ -1,0 +1,515 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" number="2923" symRefs="true" tocDepth="3" tocInclude="false" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc2923" rel="alternate"/>
+  <front>
+    <title>パスMTU探索に関するTCPの問題</title>
+    <seriesInfo name="RFC" value="2923" stream="IETF"/>
+    <author fullname="K. Lahey" initials="K." surname="Lahey">
+      <organization showOnFrontPage="true">dotRocket, Inc.</organization>
+      <address/>
+    </author>
+    <date year="2000" month="September"/>
+    <abstract pn="section-abstract">
+      <t indent="0" pn="section-abstract-1">このメモは、パス最大転送単位探索（Path Maximum Transmission Unit Discovery、PMTUD）に関係する、伝送制御プロトコル（Transmission Control Protocol、TCP）の実装の既知の問題をいくつか列挙します。これには、長年にわたるブラックホール問題、最大セグメントサイズ（Maximum Segment Size、MSS）とセグメントサイズの混同によるストレッチ確認応答（ACK）、およびPMTUに基づくMSSの広告が含まれます。</t>
+    </abstract>
+    <boilerplate>
+      <section anchor="status-of-memo" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.1">
+        <name slugifiedName="name-status-of-this-memo">このメモのステータス</name>
+        <t indent="0" pn="section-boilerplate.1-1">このメモは、インターネットコミュニティーに情報を提供するものです。いかなる種類のインターネット標準も規定するものではありません。このメモの配布は無制限です。</t>
+      </section>
+      <section anchor="copyright-notice-bp" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.2">
+        <name slugifiedName="name-copyright-notice-bp">著作権表示</name>
+        <t indent="0" pn="section-boilerplate.2-1">Copyright (C) The Internet Society (2000).  All Rights Reserved.</t>
+      </section>
+    </boilerplate>
+  </front>
+  <middle>
+    <section anchor="introduction" numbered="true" removeInRFC="false" toc="include" pn="section-1">
+      <name slugifiedName="name-introduction">はじめに</name>
+      <t indent="0" pn="section-1-1">このメモは、パスMTU探索<xref target="ref-rfc1191" format="default" sectionFormat="of" derivedContent="RFC1191"/>に関係するTCPの実装の既知の問題をいくつか列挙します。これには、長年にわたるブラックホール問題、MSSとセグメントサイズの混同によるストレッチACK、およびPMTUに基づくMSSの広告が含まれます。その目的は、現在のTCP/IPの実装の品質を高めることによって、既存のインターネットの状況を改善することです。</t>
+      <t indent="0" pn="section-1-2">パスMTU探索（PMTUD）は任意の上位層プロトコルで使用できますが、最もよく使用しているのはTCPです。この文書では、他の上位層プロトコルが遭遇する問題を扱うことは試みません。IPv6のためのパスMTU探索<xref target="ref-rfc1981" format="default" sectionFormat="of" derivedContent="RFC1981"/>は、IPv6に依存する問題だけを扱っており、この文書で取り上げるTCPの問題は扱っていません。</t>
+      <t indent="0" pn="section-1-3">各問題は次のように定義されます。</t>
+      <dl newline="true" spacing="normal" indent="3" pn="section-1-4">
+        <dt pn="section-1-4.1">問題の名前</dt>
+        <dd pn="section-1-4.2">問題に関連付けられた名前です。このメモでは、名前はサブセクションの見出しとして示されます。</dd>
+        <dt pn="section-1-4.3">分類</dt>
+        <dd pn="section-1-4.4">問題が分類される1つ以上の問題カテゴリーです。「輻輳制御」、「性能」、「信頼性」、「相互運用の不成立 -- 接続性の障害」があります。</dd>
+        <dt pn="section-1-4.5">説明</dt>
+        <dd pn="section-1-4.6">問題の定義です。簡潔でありながら、必要な背景資料を含みます。</dd>
+        <dt pn="section-1-4.7">重要性</dt>
+        <dd pn="section-1-4.8">問題が重要となる環境の種類についての簡単な要約です。</dd>
+        <dt pn="section-1-4.9">影響</dt>
+        <dd pn="section-1-4.10">その問題が問題とみなされる理由です。</dd>
+        <dt pn="section-1-4.11">関連するRFC</dt>
+        <dd pn="section-1-4.12">問題が抵触するTCP仕様を定義しているRFCです。これらのRFCでは、MUST、SHOULD、MAYなどの大文字で書かれた用語を使って振る舞いを限定することがよくあります。これらの用語の正確な解釈については、RFC 2119を参照してください。</dd>
+        <dt pn="section-1-4.13">問題を示すトレースファイル</dt>
+        <dd pn="section-1-4.14">該当する場合、問題を示す1つ以上のASCIIトレースファイルです。</dd>
+        <dt pn="section-1-4.15">正しい振る舞いを示すトレースファイル</dt>
+        <dd pn="section-1-4.16">該当する場合、正しい振る舞いがトレースにどのように現れるかを示す1つ以上の例です。</dd>
+        <dt pn="section-1-4.17">参考文献</dt>
+        <dd pn="section-1-4.18">問題についてさらに議論している参考文献です。</dd>
+        <dt pn="section-1-4.19">検出方法</dt>
+        <dd pn="section-1-4.20">実装が問題を示すかどうかを確認するためのテスト方法です。この議論には、問題を発現させること、および（該当する場合）トレースを解釈して問題の存在を検出することに関連する難しさや微妙な点が含まれる場合があります。</dd>
+        <dt pn="section-1-4.21">修正方法</dt>
+        <dd pn="section-1-4.22">問題の既知の原因について、実装を修正する方法です。</dd>
+      </dl>
+    </section>
+    <section anchor="known-implementation-problems" numbered="true" removeInRFC="false" toc="include" pn="section-2">
+      <name slugifiedName="name-known-implementation-problems">既知の実装の問題</name>
+      <section anchor="2-1" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-1">
+        <name slugifiedName="name-2-1">2.1.</name>
+        <dl newline="true" spacing="normal" indent="3" pn="section-unnumbered-1-1">
+          <dt pn="section-unnumbered-1-1.1">問題の名前</dt>
+          <dd pn="section-unnumbered-1-1.2">ブラックホールの検出</dd>
+          <dt pn="section-unnumbered-1-1.3">分類</dt>
+          <dd pn="section-unnumbered-1-1.4">相互運用の不成立 -- 接続性の障害</dd>
+          <dt pn="section-unnumbered-1-1.5">説明</dt>
+          <dd pn="section-unnumbered-1-1.6">
+            <t indent="0" pn="section-unnumbered-1-1.6.1">ホストは、IPヘッダーにDon't Fragment（DF）ビットを設定し、できるだけ大きなパケットを送信することによって、パスMTU探索を行います。パケットが大きすぎてルーターが特定のリンクに転送できない場合、そのルーターは送信元アドレスにICMP Destination Unreachable -- Fragmentation Neededメッセージを送信しなければなりません。その後、ホストはそのICMPメッセージに基づいてパケットサイズを調整します。</t>
+            <t indent="0" pn="section-unnumbered-1-1.6.2"><xref target="ref-rfc1435" format="default" sectionFormat="of" derivedContent="RFC1435"/>で指摘されているように、ルーターは必ずしもこれを正しく行うとは限りません。カーネルのバグから設定の問題に至るまでさまざまな理由で、多くのルーターがICMPメッセージの送信に失敗します。ファイアウォールは、すべてのICMPメッセージを抑止するように誤って設定されていることがよくあります。IPsec[RFC2401]およびIP-in-IP[RFC2003]のトンネルは、実装が該当する文書の助言に従っていれば、この種の問題を引き起こさないはずです。</t>
+            <t indent="0" pn="section-unnumbered-1-1.6.3"><xref target="ref-rfc1191" format="default" sectionFormat="of" derivedContent="RFC1191"/>に記載されているPMTUDは、発信元ホストが適切なICMPメッセージを受信しない場合に失敗します。上位層プロトコルは大きなパケットを送信しようとし続け、ICMPメッセージがないため、それらのパケットのサイズを小さくする必要があることに決して気付きません。そのパケットは、PMTUDのブラックホールの中に消えていきます。</t>
+          </dd>
+          <dt pn="section-unnumbered-1-1.7">重要性</dt>
+          <dd pn="section-unnumbered-1-1.8">ICMPメッセージがないためにPMTUDが失敗すると、条件によってはTCPも完全に失敗します。</dd>
+          <dt pn="section-unnumbered-1-1.9">影響</dt>
+          <dd pn="section-unnumbered-1-1.10">
+            <t indent="0" pn="section-unnumbered-1-1.10.1">宛先ホストへのpingや一部の対話型TCPコネクションは機能するため、この障害のデバッグは特に困難です。バルク転送は最初の大きなパケットで失敗し、コネクションは最終的にタイムアウトします。</t>
+            <t indent="0" pn="section-unnumbered-1-1.10.2">このような状況は、ほとんどの場合、ネットワーク内の設定の誤りが原因であると考えることができ、その誤りは修正されるべきです。しかし、他のTCPの実装（すなわち、PMTUDを備えていないもの）には影響しないパスで、一部のTCPの実装が相互運用性の障害を被るのは不適切であると思われます。これは、PMTUDを有効にしたTCPの実装を展開することに対する、市場での阻害要因を生み出します。</t>
+          </dd>
+          <dt pn="section-unnumbered-1-1.11">関連するRFC</dt>
+          <dd pn="section-unnumbered-1-1.12">RFC 1191は、パスMTU探索について記述しています。RFC 1435は、この種の問題についての初期の説明を示しています。</dd>
+          <dt pn="section-unnumbered-1-1.13">問題を示すトレースファイル</dt>
+          <dd pn="section-unnumbered-1-1.14">
+            <t indent="0" pn="section-unnumbered-1-1.14.1">中間のホストでtcpdump<xref target="ref-jacobson89" format="default" sectionFormat="of" derivedContent="Jacobson89"/>の記録を使って作成しました。</t>
+            <artwork name="" type="" align="left" alt="" pn="section-unnumbered-1-1.14.2"><![CDATA[
+20:12:11.951321 A > B: S 1748427200:1748427200(0)
+     win 49152 <mss 1460>
+20:12:11.951829 B > A: S 1001927984:1001927984(0)
+     ack 1748427201 win 16384 <mss 65240>
+20:12:11.955230 A > B: . ack 1 win 49152 (DF)
+20:12:11.959099 A > B: . 1:1461(1460) ack 1 win 49152 (DF)
+20:12:13.139074 A > B: . 1:1461(1460) ack 1 win 49152 (DF)
+20:12:16.188685 A > B: . 1:1461(1460) ack 1 win 49152 (DF)
+20:12:22.290483 A > B: . 1:1461(1460) ack 1 win 49152 (DF)
+20:12:34.491856 A > B: . 1:1461(1460) ack 1 win 49152 (DF)
+20:12:58.896405 A > B: . 1:1461(1460) ack 1 win 49152 (DF)
+20:13:47.703184 A > B: . 1:1461(1460) ack 1 win 49152 (DF)
+20:14:52.780640 A > B: . 1:1461(1460) ack 1 win 49152 (DF)
+20:15:57.856037 A > B: . 1:1461(1460) ack 1 win 49152 (DF)
+20:17:02.932431 A > B: . 1:1461(1460) ack 1 win 49152 (DF)
+20:18:08.009337 A > B: . 1:1461(1460) ack 1 win 49152 (DF)
+20:19:13.090521 A > B: . 1:1461(1460) ack 1 win 49152 (DF)
+20:20:18.168066 A > B: . 1:1461(1460) ack 1 win 49152 (DF)
+20:21:23.242761 A > B: R 1461:1461(0) ack 1 win 49152 (DF)
+]]></artwork>
+            <t indent="0" pn="section-unnumbered-1-1.14.3">短いSYNパケットは、サイズが小さいため、問題なくネットワークを通過します。同様に、接続性の問題の診断に使用されるICMPエコーパケットも成功します。</t>
+            <t indent="0" pn="section-unnumbered-1-1.14.4">大きなデータパケットは、ネットワークの通過に失敗します。最終的に、コネクションはタイムアウトします。アプリケーションが非常に小さな書き込みから開始してそれが成功し、続いて多数の大きな書き込みを行い、それらが失敗する場合、これは特に混乱を招く可能性があります。</t>
+          </dd>
+          <dt pn="section-unnumbered-1-1.15">正しい振る舞いを示すトレースファイル</dt>
+          <dd pn="section-unnumbered-1-1.16">
+            <t indent="0" pn="section-unnumbered-1-1.16.1">中間のホストでtcpdumpの記録を使って作成しました。</t>
+            <artwork name="" type="" align="left" alt="" pn="section-unnumbered-1-1.16.2"><![CDATA[
+16:48:42.659115 A > B: S 271394446:271394446(0)
+     win 8192 <mss 1460> (DF)
+16:48:42.672279 B > A: S 2837734676:2837734676(0)
+     ack 271394447 win 16384 <mss 65240>
+16:48:42.676890 A > B: . ack 1 win 8760 (DF)
+16:48:42.870574 A > B: . 1:1461(1460) ack 1 win 8760 (DF)
+16:48:42.871799 A > B: . 1461:2921(1460) ack 1 win 8760 (DF)
+16:48:45.786814 A > B: . 1:1461(1460) ack 1 win 8760 (DF)
+16:48:51.794676 A > B: . 1:1461(1460) ack 1 win 8760 (DF)
+16:49:03.808912 A > B: . 1:537(536) ack 1 win 8760
+16:49:04.016476 B > A: . ack 537 win 16384
+16:49:04.021245 A > B: . 537:1073(536) ack 1 win 8760
+16:49:04.021697 A > B: . 1073:1609(536) ack 1 win 8760
+16:49:04.120694 B > A: . ack 1609 win 16384
+16:49:04.126142 A > B: . 1609:2145(536) ack 1 win 8760
+]]></artwork>
+            <t indent="0" pn="section-unnumbered-1-1.16.3">この場合、送信者は（2パケットの初期送信ウィンドウを使用して）4つのパケットがネットワークの通過に失敗したことを確認し、PMTUDをオフにします。後続のパケットはすべて、DFフラグがオフにされ、サイズがデフォルト値の536<xref target="ref-rfc1122" format="default" sectionFormat="of" derivedContent="RFC1122"/>に設定されています。</t>
+          </dd>
+          <dt pn="section-unnumbered-1-1.17">参考文献</dt>
+          <dd pn="section-unnumbered-1-1.18">この問題は、tcp-implメーリングリストで広範に議論されてきました。「ブラックホール」という名前は、長年にわたって使われています。</dd>
+          <dt pn="section-unnumbered-1-1.19">検出方法</dt>
+          <dd pn="section-unnumbered-1-1.20">
+            <t indent="0" pn="section-unnumbered-1-1.20.1">これは、タイムアウトによってクローズされるまでハングする（進行しない）TCPコネクションとして現れます（多くの場合、接続して転送を開始し、その後、転送バイト数がゼロのまま15分後に最終的に終了するコネクションとして現れます）。これは、ftpのようなアプリケーションでは特に厄介です。制御情報に小さなパケットを使用している間は完全に機能し、その後のバルク転送で失敗するからです。</t>
+            <t indent="0" pn="section-unnumbered-1-1.20.2">一連のICMPエコーパケットは、2つのエンドホストが依然としてパケットを受け渡しできることを示し、一連のMTUサイズのICMPエコーパケットは、いくらかの断片化を示し、DFを設定した一連のMTUサイズのICMPエコーパケットは失敗します。これは、問題を診断しようとしているネットワークエンジニアを混乱させる可能性があります。</t>
+            <t indent="0" pn="section-unnumbered-1-1.20.3">PMTUDを行い、この問題を実証できるtracerouteの実装がいくつかあります。</t>
+          </dd>
+          <dt pn="section-unnumbered-1-1.21">修正方法</dt>
+          <dd pn="section-unnumbered-1-1.22">
+            <t indent="0" pn="section-unnumbered-1-1.22.1">TCPは、コネクションがタイムアウトしつつあることに気付くべきです。数回のタイムアウトの後、TCPは、場合によっては各パケットのDFフラグをオフにして、より小さなパケットの送信を試みるべきです。これが成功した場合、TCPは、ある妥当な期間、そのコネクションのPMTUDをオフにし続けるべきです。その期間の後、パスが変化したかどうかを判断するために、再びプローブを行うべきです。</t>
+            <t indent="0" pn="section-unnumbered-1-1.22.2">IPv6ではDFビットがなく、常に暗黙的にオンであることに注意してください。断片化は、ルーターでは許可されず、発信元ホストでのみ許可されます。幸い、IPv6でサポートされる最小のMTUは1280オクテットであり、IPv4の最小値である68オクテットよりもかなり大きな値です。IPv4の実装がブラックホールの検出に対応するにはおそらくDFをオフにしなければならないのに対し、IPv6のTCPの実装にとっては、これによって1280オクテットのパケットにフォールバックすることがより妥当になるはずです。</t>
+            <t indent="0" pn="section-unnumbered-1-1.22.3">理想的には、ICMPブラックホールは見つかったときに修正されるべきです。</t>
+            <t indent="0" pn="section-unnumbered-1-1.22.4">ホストがブラックホールの検出を実装し始めると、これらの問題が気付かれず、修正されないままになるかもしれません。検出には毎回数秒かかる可能性があり、その遅延が性能の重大な隠れた低下をもたらす可能性があるため、これは特に残念なことです。ブラックホールの検出を実装するホストは、検出したブラックホールを修正できるように、おそらくそれらをログに記録するべきです。</t>
+          </dd>
+        </dl>
+      </section>
+      <section anchor="2-2" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-2">
+        <name slugifiedName="name-2-2">2.2.</name>
+        <dl newline="true" spacing="normal" indent="3" pn="section-unnumbered-2-1">
+          <dt pn="section-unnumbered-2-1.1">問題の名前</dt>
+          <dd pn="section-unnumbered-2-1.2">PMTUDによるストレッチACK</dd>
+          <dt pn="section-unnumbered-2-1.3">分類</dt>
+          <dd pn="section-unnumbered-2-1.4">輻輳制御／性能</dd>
+          <dt pn="section-unnumbered-2-1.5">説明</dt>
+          <dd pn="section-unnumbered-2-1.6">
+            <t indent="0" pn="section-unnumbered-2-1.6.1">単純に実装されたTCPスタックがPMTUDを備えたスタックと通信する場合、そのTCPスタックは、フルサイズのセグメント2つごとにACKを生成しようとします。広告されたMSSに基づいてフルサイズのセグメントを判断する場合、PMTUDに直面すると、これは大幅に劣化する可能性があります。</t>
+            <t indent="0" pn="section-unnumbered-2-1.6.2">PMTUは、最終的に、広告されたMSSのごく一部の大きさになることがあります。この場合、ACKはごくまれにしか生成されません。</t>
+          </dd>
+          <dt pn="section-unnumbered-2-1.7">重要性</dt>
+          <dd pn="section-unnumbered-2-1.8">ストレッチACKには、さまざまな好ましくない影響があり、<xref target="ref-rfc2525" format="default" sectionFormat="of" derivedContent="RFC2525"/>でより詳しく概説されています。そのほとんどは、ACKの到着頻度が低いために、コネクションがよりバースト的になりやすいことに関係しています。ストレッチACKは、輻輳ウィンドウの増加を妨げることもあります。</dd>
+          <dt pn="section-unnumbered-2-1.9">影響</dt>
+          <dd pn="section-unnumbered-2-1.10">ストレッチACKの影響の全容は、<xref target="ref-rfc2525" format="default" sectionFormat="of" derivedContent="RFC2525"/>で概説されています。</dd>
+          <dt pn="section-unnumbered-2-1.11">関連するRFC</dt>
+          <dd pn="section-unnumbered-2-1.12">RFC 1122は、ACKの生成頻度に関する要件を概説しています。<xref target="ref-rfc2581" format="default" sectionFormat="of" derivedContent="RFC2581"/>はこれを詳しく説明し、遅延ACKがMUSTではなくSHOULDであることを明確にしています。</dd>
+          <dt pn="section-unnumbered-2-1.13">それを示すトレースファイル</dt>
+          <dd pn="section-unnumbered-2-1.14">
+            <t indent="0" pn="section-unnumbered-2-1.14.1">中間のホストでtcpdumpの記録を使って作成しました。見やすくするために、最初の2つのパケットを除くすべてのパケットからタイムスタンプオプションを取り除いています。</t>
+            <artwork name="" type="" align="left" alt="" pn="section-unnumbered-2-1.14.2"><![CDATA[
+18:16:52.976657 A > B: S 3183102292:3183102292(0) win 16384
+     <mss 4312,nop,wscale 0,nop,nop,timestamp 12128 0> (DF)
+18:16:52.979580 B > A: S 2022212745:2022212745(0) ack 3183102293 win
+     49152 <mss 4312,nop,wscale 1,nop,nop,timestamp 1592957 12128> (DF)
+18:16:52.979738 A > B: . ack 1 win 17248  (DF)
+18:16:52.982473 A > B: . 1:4301(4300) ack 1 win 17248  (DF)
+18:16:52.982557 C > A: icmp: B unreachable -
+     need to frag (mtu 1500)! (DF)
+18:16:52.985839 B > A: . ack 1 win 32768  (DF)
+18:16:54.129928 A > B: . 1:1449(1448) ack 1 win 17248  (DF)
+     .
+     .
+     .
+18:16:58.507078 A > B: . 1463941:1465389(1448) ack 1 win 17248  (DF)
+18:16:58.507200 A > B: . 1465389:1466837(1448) ack 1 win 17248  (DF)
+18:16:58.507326 A > B: . 1466837:1468285(1448) ack 1 win 17248  (DF)
+18:16:58.507439 A > B: . 1468285:1469733(1448) ack 1 win 17248  (DF)
+18:16:58.524763 B > A: . ack 1452357 win 32768  (DF)
+18:16:58.524986 B > A: . ack 1461045 win 32768  (DF)
+18:16:58.525138 A > B: . 1469733:1471181(1448) ack 1 win 17248  (DF)
+18:16:58.525268 A > B: . 1471181:1472629(1448) ack 1 win 17248  (DF)
+18:16:58.525393 A > B: . 1472629:1474077(1448) ack 1 win 17248  (DF)
+18:16:58.525516 A > B: . 1474077:1475525(1448) ack 1 win 17248  (DF)
+18:16:58.525642 A > B: . 1475525:1476973(1448) ack 1 win 17248  (DF)
+18:16:58.525766 A > B: . 1476973:1478421(1448) ack 1 win 17248  (DF)
+18:16:58.526063 A > B: . 1478421:1479869(1448) ack 1 win 17248  (DF)
+18:16:58.526187 A > B: . 1479869:1481317(1448) ack 1 win 17248  (DF)
+18:16:58.526310 A > B: . 1481317:1482765(1448) ack 1 win 17248  (DF)
+18:16:58.526432 A > B: . 1482765:1484213(1448) ack 1 win 17248  (DF)
+18:16:58.526561 A > B: . 1484213:1485661(1448) ack 1 win 17248  (DF)
+18:16:58.526671 A > B: . 1485661:1487109(1448) ack 1 win 17248  (DF)
+18:16:58.537944 B > A: . ack 1478421 win 32768  (DF)
+18:16:58.538328 A > B: . 1487109:1488557(1448) ack 1 win 17248  (DF)
+]]></artwork>
+            <t indent="0" pn="section-unnumbered-2-1.14.3">ACKの間隔が、セグメントサイズの2倍よりもかなり大きいことに注意してください。計算すると、広告されたMSSのほぼちょうど2倍になります。この転送は十分に長かったため、ストレッチACKがACKパケットの損失の結果ではないことを確認できました。</t>
+          </dd>
+          <dt pn="section-unnumbered-2-1.15">正しい振る舞いを示すトレースファイル</dt>
+          <dd pn="section-unnumbered-2-1.16">
+            <t indent="0" pn="section-unnumbered-2-1.16.1">中間のホストでtcpdumpの記録を使って作成しました。見やすくするために、最初の2つのパケットを除くすべてのパケットからタイムスタンプオプションを取り除いています。</t>
+            <artwork name="" type="" align="left" alt="" pn="section-unnumbered-2-1.16.2"><![CDATA[
+18:13:32.287965 A > B: S 2972697496:2972697496(0)
+     win 16384 <mss 4312,nop,wscale 0,nop,nop,timestamp 11326 0> (DF)
+18:13:32.290785 B > A: S 245639054:245639054(0)
+     ack 2972697497 win 34496 <mss 4312> (DF)
+18:13:32.290941 A > B: . ack 1 win 17248 (DF)
+18:13:32.293774 A > B: . 1:4313(4312) ack 1 win 17248 (DF)
+18:13:32.293856 C > A: icmp: B unreachable -
+     need to frag (mtu 1500)! (DF)
+18:13:33.637338 A > B: . 1:1461(1460) ack 1 win 17248 (DF)
+     .
+     .
+     .
+18:13:35.561691 A > B: . 1514021:1515481(1460) ack 1 win 17248 (DF)
+18:13:35.561814 A > B: . 1515481:1516941(1460) ack 1 win 17248 (DF)
+18:13:35.561938 A > B: . 1516941:1518401(1460) ack 1 win 17248 (DF)
+18:13:35.562059 A > B: . 1518401:1519861(1460) ack 1 win 17248 (DF)
+18:13:35.562174 A > B: . 1519861:1521321(1460) ack 1 win 17248 (DF)
+18:13:35.564008 B > A: . ack 1481901 win 64680 (DF)
+18:13:35.564383 A > B: . 1521321:1522781(1460) ack 1 win 17248 (DF)
+18:13:35.564499 A > B: . 1522781:1524241(1460) ack 1 win 17248 (DF)
+18:13:35.615576 B > A: . ack 1484821 win 64680 (DF)
+18:13:35.615646 B > A: . ack 1487741 win 64680 (DF)
+18:13:35.615716 B > A: . ack 1490661 win 64680 (DF)
+18:13:35.615784 B > A: . ack 1493581 win 64680 (DF)
+18:13:35.615856 B > A: . ack 1496501 win 64680 (DF)
+18:13:35.615952 A > B: . 1524241:1525701(1460) ack 1 win 17248 (DF)
+18:13:35.615966 B > A: . ack 1499421 win 64680 (DF)
+18:13:35.616088 A > B: . 1525701:1527161(1460) ack 1 win 17248 (DF)
+18:13:35.616105 B > A: . ack 1502341 win 64680 (DF)
+18:13:35.616211 A > B: . 1527161:1528621(1460) ack 1 win 17248 (DF)
+18:13:35.616228 B > A: . ack 1505261 win 64680 (DF)
+18:13:35.616327 A > B: . 1528621:1530081(1460) ack 1 win 17248 (DF)
+18:13:35.616349 B > A: . ack 1508181 win 64680 (DF)
+18:13:35.616448 A > B: . 1530081:1531541(1460) ack 1 win 17248 (DF)
+18:13:35.616565 A > B: . 1531541:1533001(1460) ack 1 win 17248 (DF)
+18:13:35.616891 A > B: . 1533001:1534461(1460) ack 1 win 17248 (DF)
+]]></artwork>
+            <t indent="0" pn="section-unnumbered-2-1.16.3">このトレースでは、到着するセグメント2つごとにACKが生成されています。（送信元ホストは同じですが、このトレースにはタイムスタンプオプションがないため、このトレースのセグメントサイズはわずかに大きくなっています。）</t>
+          </dd>
+          <dt pn="section-unnumbered-2-1.17">検出方法</dt>
+          <dd pn="section-unnumbered-2-1.18">この状態は、広告されたMSSがコネクションの実際のPMTUよりもかなり大きい場合に、パケットトレースで観察できます。</dd>
+          <dt pn="section-unnumbered-2-1.19">修正方法</dt>
+          <dd pn="section-unnumbered-2-1.20">
+            <t indent="0" pn="section-unnumbered-2-1.20.1">この問題に対して、いくつかの解決策が提案されています。</t>
+            <t indent="0" pn="section-unnumbered-2-1.20.2">単純な解決策は、サイズに関係なく、1つおきのパケットにACKを返すことです。これには、非常に小さなパケットが多数ある場合に、大量のACKを生成するという欠点があります。これは、X Window Systemのようなアプリケーションで現れます。</t>
+            <t indent="0" pn="section-unnumbered-2-1.20.3">もう少し複雑な解決策は、着信セグメントのサイズを監視し、送信者が使用しているセグメントサイズを判断しようとするものです。これには、受信者にわずかに多くの状態が必要ですが、受信者の愚かなウィンドウ症候群（silly window syndrome）の回避の計算がより正確になるという利点があります<xref target="ref-rfc813" format="default" sectionFormat="of" derivedContent="RFC813"/>。</t>
+          </dd>
+        </dl>
+      </section>
+      <section anchor="2-3" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-3">
+        <name slugifiedName="name-2-3">2.3.</name>
+        <dl newline="true" spacing="normal" indent="3" pn="section-unnumbered-3-1">
+          <dt pn="section-unnumbered-3-1.1">問題の名前</dt>
+          <dd pn="section-unnumbered-3-1.2">PMTUからのMSSの決定</dd>
+          <dt pn="section-unnumbered-3-1.3">分類</dt>
+          <dd pn="section-unnumbered-3-1.4">性能</dd>
+          <dt pn="section-unnumbered-3-1.5">説明</dt>
+          <dd pn="section-unnumbered-3-1.6">
+            <t indent="0" pn="section-unnumbered-3-1.6.1">コネクションの開始時に広告されるMSSは、システム上のインターフェイスのMTUに基づくべきです。（効率やその他の理由により、これは可能な最大のMSSではない場合があります。）一部のシステムは、広告するMSSを決定するために、PMTUDで決定された値を使用します。</t>
+            <t indent="0" pn="section-unnumbered-3-1.6.2">その結果、広告されるMSSは、システムが受信できる最大のMTUよりも小さくなります。</t>
+          </dd>
+          <dt pn="section-unnumbered-3-1.7">重要性</dt>
+          <dd pn="section-unnumbered-3-1.8">
+            <t indent="0" pn="section-unnumbered-3-1.8.1">広告されたMSSは、受信可能な最大のTCPセグメントについてリモートシステムに示すものです<xref target="ref-rfc879" format="default" sectionFormat="of" derivedContent="RFC879"/>。この値が小さすぎると、単にローカルシステムが以前に特定のPMTUを発見したという理由だけで、リモートシステムは送信時により小さなセグメントサイズを使用することを強いられます。</t>
+            <t indent="0" pn="section-unnumbered-3-1.8.2">インターネット上の多くの経路が非対称な性質を持つこと[Paxson97]を考えると、戻りのPMTUが送信のPMTUと異なることは十分にありうると思われます。このようにセグメントサイズを制限すると、性能が低下し、PMTUDアルゴリズムが妨げられる可能性があります。</t>
+            <t indent="0" pn="section-unnumbered-3-1.8.3">経路が対称であったとしても、このように人為的に引き下げた制限をセグメントサイズに設定すると、PMTUが変化したかどうかを判断するために後でプローブを行うことが不可能になります。</t>
+          </dd>
+          <dt pn="section-unnumbered-3-1.9">影響</dt>
+          <dd pn="section-unnumbered-3-1.10">PMTUDの本来の目的は、できるだけ大きなセグメントを送信することです。長時間続くコネクションが、より大きなPMTUをうまくプローブできなければ、潜在的な性能の向上を実現することは不可能になります。これは、PMTUDの本来の目的を台無しにします。</dd>
+          <dt pn="section-unnumbered-3-1.11">関連するRFC</dt>
+          <dd pn="section-unnumbered-3-1.12">RFC 1191です。<xref target="ref-rfc879" format="default" sectionFormat="of" derivedContent="RFC879"/>は、MSSの計算と適切な値について完全に説明しています。この慣行は、これらのRFCのいずれの仕様にも違反しないことに注意してください。</dd>
+          <dt pn="section-unnumbered-3-1.13">それを示すトレースファイル</dt>
+          <dd pn="section-unnumbered-3-1.14">
+            <t indent="0" pn="section-unnumbered-3-1.14.1">このトレースは、中間のホスト上で動作するtcpdumpを使って作成しました。ホストAは、ホストBへの2つの別々の連続したコネクションA1およびA2を開始します。ルーターCは、MTUのボトルネックの位置にあります。いつものように、SYN以外のすべてのパケットからTCPオプションを取り除いています。</t>
+            <artwork name="" type="" align="left" alt="" pn="section-unnumbered-3-1.14.2"><![CDATA[
+22:33:32.305912 A1 > B: S 1523306220:1523306220(0)
+     win 8760 <mss 1460> (DF)
+22:33:32.306518 B > A1: S 729966260:729966260(0)
+     ack 1523306221 win 16384 <mss 65240>
+22:33:32.310307 A1 > B: . ack 1 win 8760 (DF)
+22:33:32.323496 A1 > B: P 1:1461(1460) ack 1 win 8760 (DF)
+22:33:32.323569 C > A1: icmp: 129.99.238.5 unreachable -
+     need to frag (mtu 1024) (DF) (ttl 255, id 20666)
+22:33:32.783694 A1 > B: . 1:985(984) ack 1 win 8856 (DF)
+22:33:32.840817 B > A1: . ack 985 win 16384
+22:33:32.845651 A1 > B: . 1461:2445(984) ack 1 win 8856 (DF)
+22:33:32.846094 B > A1: . ack 985 win 16384
+22:33:33.724392 A1 > B: . 985:1969(984) ack 1 win 8856 (DF)
+22:33:33.724893 B > A1: . ack 2445 win 14924
+22:33:33.728591 A1 > B: . 2445:2921(476) ack 1 win 8856 (DF)
+22:33:33.729161 A1 > B: . ack 1 win 8856 (DF)
+22:33:33.840758 B > A1: . ack 2921 win 16384
+
+[...]
+
+22:33:34.238659 A1 > B: F 7301:8193(892) ack 1 win 8856 (DF)
+22:33:34.239036 B > A1: . ack 8194 win 15492
+22:33:34.239303 B > A1: F 1:1(0) ack 8194 win 16384
+22:33:34.242971 A1 > B: . ack 2 win 8856 (DF)
+22:33:34.454218 A2 > B: S 1523591299:1523591299(0)
+     win 8856 <mss 984> (DF)
+22:33:34.454617 B > A2: S 732408874:732408874(0)
+     ack 1523591300 win 16384 <mss 65240>
+22:33:34.457516 A2 > B: . ack 1 win 8856 (DF)
+22:33:34.470683 A2 > B: P 1:985(984) ack 1 win 8856 (DF)
+22:33:34.471144 B > A2: . ack 985 win 16384
+22:33:34.476554 A2 > B: . 985:1969(984) ack 1 win 8856 (DF)
+22:33:34.477580 A2 > B: P 1969:2953(984) ack 1 win 8856 (DF)
+
+[...]
+]]></artwork>
+            <t indent="0" pn="section-unnumbered-3-1.14.3">セッションA2のSYNパケットが、984のMSSを指定していることに注目してください。</t>
+          </dd>
+          <dt pn="section-unnumbered-3-1.15">正しい振る舞いを示すトレースファイル</dt>
+          <dd pn="section-unnumbered-3-1.16">
+            <t indent="0" pn="section-unnumbered-3-1.16.1">前と同様に、このトレースは、中間のホスト上で動作するtcpdumpを使って作成しました。ホストAは、ホストBへの2つの別々の連続したコネクションA1およびA2を開始します。ルーターCは、MTUのボトルネックの位置にあります。いつものように、SYN以外のすべてのパケットからTCPオプションを取り除いています。</t>
+            <artwork name="" type="" align="left" alt="" pn="section-unnumbered-3-1.16.2"><![CDATA[
+22:36:58.828602 A1 > B: S 3402991286:3402991286(0) win 32768
+     <mss 4312,wscale 0,nop,timestamp 1123370309 0,
+      echo 1123370309> (DF)
+22:36:58.844040 B > A1: S 946999880:946999880(0)
+     ack 3402991287 win 16384
+     <mss 65240,nop,wscale 0,nop,nop,timestamp 429552 1123370309>
+22:36:58.848058 A1 > B: . ack 1 win 32768  (DF)
+22:36:58.851514 A1 > B: P 1:1025(1024) ack 1 win 32768  (DF)
+22:36:58.851584 C > A1: icmp: 129.99.238.5 unreachable -
+     need to frag (mtu 1024) (DF)
+22:36:58.855885 A1 > B: . 1:969(968) ack 1 win 32768  (DF)
+22:36:58.856378 A1 > B: . 969:985(16) ack 1 win 32768  (DF)
+22:36:59.036309 B > A1: . ack 985 win 16384
+22:36:59.039255 A1 > B: FP 985:1025(40) ack 1 win 32768  (DF)
+22:36:59.039623 B > A1: . ack 1026 win 16344
+22:36:59.039828 B > A1: F 1:1(0) ack 1026 win 16384
+22:36:59.043037 A1 > B: . ack 2 win 32768  (DF)
+22:37:01.436032 A2 > B: S 3404812097:3404812097(0) win 32768
+     <mss 4312,wscale 0,nop,timestamp 1123372916 0,
+      echo 1123372916> (DF)
+22:37:01.436424 B > A2: S 949814769:949814769(0)
+     ack 3404812098 win 16384
+     <mss 65240,nop,wscale 0,nop,nop,timestamp 429562 1123372916>
+22:37:01.440147 A2 > B: . ack 1 win 32768  (DF)
+22:37:01.442736 A2 > B: . 1:969(968) ack 1 win 32768  (DF)
+22:37:01.442894 A2 > B: P 969:985(16) ack 1 win 32768  (DF)
+22:37:01.443283 B > A2: . ack 985 win 16384
+22:37:01.446068 A2 > B: P 985:1025(40) ack 1 win 32768  (DF)
+22:37:01.446519 B > A2: . ack 1025 win 16384
+22:37:01.448465 A2 > B: F 1025:1025(0) ack 1 win 32768  (DF)
+22:37:01.448837 B > A2: . ack 1026 win 16384
+22:37:01.449007 B > A2: F 1:1(0) ack 1026 win 16384
+22:37:01.452201 A2 > B: . ack 2 win 32768  (DF)
+]]></artwork>
+            <t indent="0" pn="section-unnumbered-3-1.16.3">セッションA1とセッションA2の両方で、同じMSSが使用されたことに注意してください。</t>
+          </dd>
+          <dt pn="section-unnumbered-3-1.17">検出方法</dt>
+          <dd pn="section-unnumbered-3-1.18">これは、2つの別々のコネクションのパケットトレースを使用して検出できます。1つ目のコネクションはPMTUDを発動させるべきです。2つ目のコネクションは、PMTUの値がタイムアウトしないように、1つ目の後、十分に早く開始するべきです。</dd>
+          <dt pn="section-unnumbered-3-1.19">修正方法</dt>
+          <dd pn="section-unnumbered-3-1.20"><xref target="ref-rfc1122" format="default" sectionFormat="of" derivedContent="RFC1122"/>および<xref target="ref-rfc1191" format="default" sectionFormat="of" derivedContent="RFC1191"/>で概説されているように、MSSは、システム上のインターフェイスのMTUに基づいて決定されるべきです。</dd>
+        </dl>
+      </section>
+    </section>
+    <section anchor="security-considerations" numbered="true" removeInRFC="false" toc="include" pn="section-3">
+      <name slugifiedName="name-security-considerations">セキュリティーに関する考慮事項</name>
+      <t indent="0" pn="section-3-1">このメモが提起する唯一のセキュリティー上の懸念は、ICMPブラックホールが、すべてのICMPメッセージをブロックする過度に熱心なセキュリティー管理者によって引き起こされることが多いという点です。セキュリティーシステムを設計および展開する人々が、厳格なフィルタリングが上位層プロトコルに及ぼす影響を理解することは、極めて重要です。ほとんどのTCPの実装がデータを転送できないのであれば、世界で最も安全なウェブサイトも価値がありません。すべてのTCPの実装を修正するよりも、すべてのブラックホールが修正されるほうがはるかに望ましいでしょう。</t>
+    </section>
+    <section anchor="acknowledgements" numbered="true" removeInRFC="false" toc="include" pn="section-4">
+      <name slugifiedName="name-acknowledgements">謝辞</name>
+      <t indent="0" pn="section-4-1">この文書のレビューに惜しみなく協力してくれたMark Allman、Vern Paxson、およびJamshid Mahdavi、ならびに、PMTUDのブラックホールを引き起こす可能性のあるさまざまなメカニズムについて初期に示唆を与え、レビューも行ってくれたMatt Mathisに感謝します。TCPの問題を記述するための構造、およびその構造の初期の説明は、<xref target="ref-rfc2525" format="default" sectionFormat="of" derivedContent="RFC2525"/>によるものです。これらのバグを発見したPMTUDの試験の実施を手伝ってくれたAmy Bockに特に感謝します。</t>
+    </section>
+  </middle>
+  <back>
+    <references anchor="references" pn="section-5">
+      <name slugifiedName="name-references">参考文献</name>
+      <reference anchor="ref-rfc2581" quoteTitle="true" derivedAnchor="RFC2581">
+        <front>
+          <title>TCP Congestion Control</title>
+          <author fullname="M. Allman" initials="M." surname="Allman"/>
+          <author fullname="V. Paxson" initials="V." surname="Paxson"/>
+          <author fullname="W. Stevens" initials="W." surname="Stevens"/>
+          <date year="1999" month="April"/>
+        </front>
+        <seriesInfo name="RFC" value="2581"/>
+      </reference>
+      <reference anchor="ref-rfc1122" quoteTitle="true" derivedAnchor="RFC1122">
+        <front>
+          <title>Requirements for Internet Hosts -- Communication Layers</title>
+          <author fullname="R. Braden" initials="R." surname="Braden"/>
+          <date year="1989" month="October"/>
+        </front>
+        <seriesInfo name="RFC" value="1122"/>
+        <refcontent>STD 3</refcontent>
+      </reference>
+      <reference anchor="ref-rfc813" quoteTitle="true" derivedAnchor="RFC813">
+        <front>
+          <title>Window and Acknowledgement Strategy in TCP</title>
+          <author fullname="D. Clark" initials="D." surname="Clark"/>
+          <date year="1982" month="July"/>
+        </front>
+        <seriesInfo name="RFC" value="813"/>
+      </reference>
+      <reference anchor="ref-jacobson89" quoteTitle="true" derivedAnchor="Jacobson89">
+        <front>
+          <title>tcpdump</title>
+          <author fullname="V. Jacobson" initials="V." surname="Jacobson"/>
+          <author fullname="C. Leres" initials="C." surname="Leres"/>
+          <author fullname="S. McCanne" initials="S." surname="McCanne"/>
+          <date year="1989" month="June"/>
+        </front>
+        <refcontent>ftp.ee.lbl.gov</refcontent>
+      </reference>
+      <reference anchor="ref-rfc1435" quoteTitle="true" derivedAnchor="RFC1435">
+        <front>
+          <title>IESG Advice from Experience with Path MTU Discovery</title>
+          <author fullname="S. Knowles" initials="S." surname="Knowles"/>
+          <date year="1993" month="March"/>
+        </front>
+        <seriesInfo name="RFC" value="1435"/>
+      </reference>
+      <reference anchor="ref-rfc1191" quoteTitle="true" derivedAnchor="RFC1191">
+        <front>
+          <title>Path MTU discovery</title>
+          <author fullname="J. Mogul" initials="J." surname="Mogul"/>
+          <author fullname="S. Deering" initials="S." surname="Deering"/>
+          <date year="1990" month="November"/>
+        </front>
+        <seriesInfo name="RFC" value="1191"/>
+      </reference>
+      <reference anchor="ref-rfc1981" quoteTitle="true" derivedAnchor="RFC1981">
+        <front>
+          <title>Path MTU Discovery for IP version 6</title>
+          <author fullname="J. McCann" initials="J." surname="McCann"/>
+          <author fullname="S. Deering" initials="S." surname="Deering"/>
+          <author fullname="J. Mogul" initials="J." surname="Mogul"/>
+          <date year="1996" month="August"/>
+        </front>
+        <seriesInfo name="RFC" value="1981"/>
+      </reference>
+      <reference anchor="ref-paxson96" quoteTitle="true" derivedAnchor="Paxson96">
+        <front>
+          <title>End-to-End Routing Behavior in the Internet</title>
+          <author fullname="V. Paxson" initials="V." surname="Paxson"/>
+          <date year="1997" month="October"/>
+        </front>
+        <refcontent>IEEE/ACM Transactions on Networking (5), pp.~601-615</refcontent>
+      </reference>
+      <reference anchor="ref-rfc2525" quoteTitle="true" derivedAnchor="RFC2525">
+        <front>
+          <title>Known TCP Implementation Problems</title>
+          <author fullname="V. Paxon" initials="V." surname="Paxon"/>
+          <author fullname="M. Allman" initials="M." surname="Allman"/>
+          <author fullname="S. Dawson" initials="S." surname="Dawson"/>
+          <author fullname="W. Fenner" initials="W." surname="Fenner"/>
+          <author fullname="J. Griner" initials="J." surname="Griner"/>
+          <author fullname="I. Heavens" initials="I." surname="Heavens"/>
+          <author fullname="K. Lahey" initials="K." surname="Lahey"/>
+          <author fullname="I. Semke" initials="I." surname="Semke"/>
+          <author fullname="B. Volz" initials="B." surname="Volz"/>
+          <date year="1999" month="March"/>
+        </front>
+        <seriesInfo name="RFC" value="2525"/>
+      </reference>
+      <reference anchor="ref-rfc879" quoteTitle="true" derivedAnchor="RFC879">
+        <front>
+          <title>The TCP Maximum Segment Size and Related Topics</title>
+          <author fullname="J. Postel" initials="J." surname="Postel"/>
+          <date year="1983" month="November"/>
+        </front>
+        <seriesInfo name="RFC" value="879"/>
+      </reference>
+      <reference anchor="ref-rfc2001" quoteTitle="true" derivedAnchor="RFC2001">
+        <front>
+          <title>TCP Slow Start, Congestion Avoidance, Fast Retransmit, and Fast Recovery Algorithms</title>
+          <author fullname="W. Stevens" initials="W." surname="Stevens"/>
+          <date year="1997" month="January"/>
+        </front>
+        <seriesInfo name="RFC" value="2001"/>
+      </reference>
+    </references>
+    <section anchor="authors-address" numbered="true" removeInRFC="false" toc="include" pn="section-6">
+      <name slugifiedName="name-authors-address">著者の連絡先</name>
+      <author fullname="Kevin Lahey" initials="K." surname="Lahey">
+        <organization showOnFrontPage="true">dotRocket, Inc.</organization>
+        <address>
+          <postal>
+            <street>1901 S. Bascom Ave., Suite 300</street>
+            <city>Campbell</city>
+            <region>CA</region>
+            <code>95008</code>
+            <country>USA</country>
+          </postal>
+          <phone>+1 408-371-8977 x115</phone>
+          <email>kml@dotrocket.com</email>
+        </address>
+      </author>
+    </section>
+    <section anchor="full-copyright-statement" numbered="true" removeInRFC="false" toc="include" pn="section-7">
+      <name slugifiedName="name-full-copyright-statement">著作権表示全文</name>
+      <t indent="0" pn="section-7-1">Copyright (C) The Internet Society (2000).  All Rights Reserved.</t>
+      <t indent="0" pn="section-7-2">この文書およびその翻訳は、複製して他者に提供できます。また、この文書を論評もしくは説明する派生物、またはその実装を支援する派生物は、上記の著作権表示とこの段落をそのようなすべての複製物および派生物に含めることを条件として、いかなる制限もなく、その全部または一部を作成、複製、公開、配布できます。ただし、この文書自体は、著作権表示やインターネットソサエティー（Internet Society）その他のインターネット関連組織への言及を削除するなど、いかなる方法でも変更できません。例外は、インターネット標準を策定する目的で必要な場合（この場合は、インターネット標準化プロセスで定められた著作権の手続きに従う必要があります）と、英語以外の言語に翻訳するために必要な場合です。</t>
+      <t indent="0" pn="section-7-3">上記で付与された限定的な許諾は永続的なものであり、インターネットソサエティーまたはその承継人もしくは譲受人によって取り消されることはありません。</t>
+      <t indent="0" pn="section-7-4">この文書およびここに含まれる情報は「現状のまま（AS IS）」で提供されます。インターネットソサエティーおよびインターネット技術タスクフォース（IETF）は、ここに含まれる情報の使用がいかなる権利も侵害しないことの保証、および商品性または特定目的への適合性に関する黙示の保証を含め、ただしこれらに限らず、明示または黙示を問わず一切の保証を否認します。</t>
+    </section>
+    <section anchor="acknowledgement" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-4">
+      <name slugifiedName="name-acknowledgement">謝辞</name>
+      <t indent="0" pn="section-unnumbered-4-1">RFCエディター機能の資金は、現在インターネットソサエティー（Internet Society）が提供しています。</t>
+    </section>
+  </back>
+</rfc>

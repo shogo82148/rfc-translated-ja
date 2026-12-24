@@ -1,0 +1,1880 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="initial-scale=1.0">
+<title>RFC 6069: 長時間の接続性の途絶に対するTCPの堅牢性の向上（TCP-LCD）（日本語訳）</title>
+<link rel="stylesheet" href="xml2rfc-ja.css">
+</head>
+<body>
+<nav id="site-nav"><a href="index.html">RFC日本語訳の一覧</a></nav><div id="external-metadata"><dl id="external-updates">
+<dt>ステータス:</dt>
+<dd>EXPERIMENTAL</dd>
+<dt>発行日:</dt>
+<dd><time datetime="2010-12">2010年12月</time></dd>
+<dt>原文:</dt>
+<dd><a href="https://www.rfc-editor.org/rfc/rfc6069.html">RFC 6069</a></dd>
+<dt>その他の情報:</dt>
+<dd>
+<a href="https://datatracker.ietf.org/doc/rfc6069">Datatracker</a>|<a href="https://www.rfc-editor.org/info/rfc6069">Info page</a>
+</dd>
+</dl></div>
+<div class="row">
+<div lang="en" class="col">
+<span></span><h1 id="rfcnum-en">RFC 6069</h1>
+<h1 id="title-en">Making TCP More Robust to Long Connectivity Disruptions (TCP-LCD)</h1>
+</div>
+<div lang="ja" class="col">
+<span></span><h1 id="rfcnum-ja">RFC 6069</h1>
+<h1 id="title-ja">長時間の接続性の途絶に対するTCPの堅牢性の向上（TCP-LCD）</h1>
+</div>
+</div>
+<div class="row">
+<div lang="en" class="col"><h2>Abstract</h2></div>
+<div lang="ja" class="col"><h2>概要</h2></div>
+</div>
+<section><div class="row">
+<div lang="en" class="col"><p id="section-abstract-1-en">Disruptions in end-to-end path connectivity, which last longer than
+one retransmission timeout, cause suboptimal TCP performance.  The
+reason for this performance degradation is that TCP interprets
+segment loss induced by long connectivity disruptions as a sign of
+congestion, resulting in repeated retransmission timer backoffs.
+This, in turn, leads to a delayed detection of the re-establishment
+of the connection since TCP waits for the next retransmission timeout
+before it attempts a retransmission.</p></div>
+<div lang="ja" class="col"><p id="section-abstract-1-ja">再送タイムアウト1回分より長く続く、エンドツーエンドのパスの接続性の途絶は、TCPの性能を最適でないものにします。この性能低下の理由は、長時間の接続性の途絶によって引き起こされたセグメント損失を、TCPが輻輳の兆候と解釈し、その結果、再送タイマーのバックオフを繰り返すことにあります。TCPは再送を試みる前に次の再送タイムアウトを待つため、これはさらに、コネクションの再確立の検出の遅れにつながります。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-abstract-2-en">This document proposes an algorithm to make TCP more robust to long
+connectivity disruptions (TCP-LCD).  It describes how standard ICMP
+messages can be exploited during timeout-based loss recovery to
+disambiguate true congestion loss from non-congestion loss caused by
+connectivity disruptions.  Moreover, a reversion strategy of the
+retransmission timer is specified that enables a more prompt
+detection of whether or not the connectivity to a previously
+disconnected peer node has been restored.  TCP-LCD is a TCP sender-only modification that effectively improves TCP performance in the
+case of connectivity disruptions.</p></div>
+<div lang="ja" class="col"><p id="section-abstract-2-ja">この文書は、長時間の接続性の途絶に対してTCPをより堅牢にするためのアルゴリズム（TCP-LCD）を提案します。タイムアウトベースの損失回復の間に、標準のICMPメッセージを利用して、真の輻輳による損失と、接続性の途絶によって引き起こされた輻輳以外の損失とを区別する方法を説明します。さらに、以前に切断されたピアノードへの接続性が復元されたかどうかをより迅速に検出できるようにする、再送タイマーの復帰戦略を規定します。TCP-LCDは、TCP送信者だけの変更であり、接続性の途絶の場合にTCPの性能を効果的に向上させます。</p></div>
+</div></section><section><span id="section-boilerplate.1"></span><span id="status-of-memo-en"></span><span id="status-of-memo-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-status-of-this-memo-en" lang="en">
+<span id="section-boilerplate.1-en"></span><a href="#name-status-of-this-memo-en" class="section-name selfRef">Status of This Memo</a>
+        </h2></div>
+<div lang="ja" class="col"><h2 id="name-status-of-this-memo-ja" lang="ja">
+<span id="section-boilerplate.1-ja"></span><a href="#name-status-of-this-memo-ja" class="section-name selfRef">このメモのステータス</a>
+        </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-boilerplate.1.1-en">This document is not an Internet Standards Track specification; it is
+published for examination, experimental implementation, and
+evaluation.</p></div>
+<div lang="ja" class="col"><p id="section-boilerplate.1.1-ja">この文書はインターネット標準化過程（Internet Standards Track）の仕様ではなく、検討、実験的な実装、評価のために公開されています。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-boilerplate.1.2-en">This document defines an Experimental Protocol for the Internet
+community.  This document is a product of the Internet Engineering
+Task Force (IETF).  It represents the consensus of the IETF
+community.  It has received public review and has been approved for
+publication by the Internet Engineering Steering Group (IESG).  Not
+all documents approved by the IESG are a candidate for any level of
+Internet Standard; see Section 2 of RFC 5741.</p></div>
+<div lang="ja" class="col"><p id="section-boilerplate.1.2-ja">この文書は、インターネットコミュニティーのための実験的プロトコル（Experimental Protocol）を定義しています。
+この文書は、インターネット技術タスクフォース（IETF）の成果物です。
+この文書は、IETFコミュニティーのコンセンサスを代表するものです。
+この文書は公開レビューを受けており、インターネット技術運営グループ（IESG）により発行が承認されています。
+IESGによって承認された文書のすべてが、いずれかのレベルのインターネット標準の候補となるわけではありません。
+RFC 5741のセクション2を参照してください。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-boilerplate.1.3-en">Information about the current status of this document, any errata,
+and how to provide feedback on it may be obtained at
+<span><a href="http://www.rfc-editor.org/info/rfc6069" class="eref">http://www.rfc-editor.org/info/rfc6069</a>.</span></p></div>
+<div lang="ja" class="col"><p id="section-boilerplate.1.3-ja">この文書の現在の状態、正誤表、それに対するフィードバックの提供方法に関する情報は、
+<span><a href="http://www.rfc-editor.org/info/rfc6069" class="eref">http://www.rfc-editor.org/info/rfc6069</a>で入手できます。</span></p></div>
+</div></section><section><span id="section-boilerplate.2"></span><span id="copyright-en"></span><span id="copyright-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-copyright-notice-en" lang="en">
+<span id="section-boilerplate.2-en"></span><a href="#name-copyright-notice-en" class="section-name selfRef">Copyright Notice</a>
+        </h2></div>
+<div lang="ja" class="col"><h2 id="name-copyright-notice-ja" lang="ja">
+<span id="section-boilerplate.2-ja"></span><a href="#name-copyright-notice-ja" class="section-name selfRef">著作権表示</a>
+        </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-boilerplate.2-1-en">Copyright (c) 2010 IETF Trust and the persons identified as the
+document authors.  All rights reserved.</p></div>
+<div lang="ja" class="col"><p id="section-boilerplate.2-1-ja">Copyright (c) 2010 IETF Trust and the persons identified as the
+document authors.  All rights reserved.</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-boilerplate.2-2-en">This document is subject to BCP 78 and the IETF Trust's Legal
+Provisions Relating to IETF Documents
+(<span><a href="http://trustee.ietf.org/license-info" class="eref">http://trustee.ietf.org/license-info</a>) in effect on the date of
+publication of this document.  Please review these documents
+carefully, as they describe your rights and restrictions with respect
+to this document.  Code Components extracted from this document must
+include Simplified BSD License text as described in Section 4.e of
+the Trust Legal Provisions and are provided without warranty as
+described in the Simplified BSD License.</span></p></div>
+<div lang="ja" class="col"><p id="section-boilerplate.2-2-ja">この文書は、この文書の発行日に有効なBCP 78およびIETFトラストのIETF文書に関する法的規定（<span><a href="http://trustee.ietf.org/license-info" class="eref">http://trustee.ietf.org/license-info</a>）に従うものとします。これらの文書は、この文書に関するあなたの権利と制限を記述しているので、注意深く確認してください。この文書から抽出されたコードコンポーネントには、Trust Legal Provisionsのセクション4.eに記載されているように、Simplified BSD Licenseのテキストを含める必要があり、Simplified BSD Licenseに記載されているように保証なしで提供されます。</span></p></div>
+</div></section><section><span id="section-toc.1"></span><span id="toc-en"></span><span id="toc-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-table-of-contents-en" lang="en">
+<span id="section-toc.1-en"></span><a href="#name-table-of-contents-en" class="section-name selfRef">Table of Contents</a>
+        </h2></div>
+<div lang="ja" class="col"><h2 id="name-table-of-contents-ja" lang="ja">
+<span id="section-toc.1-ja"></span><a href="#name-table-of-contents-ja" class="section-name selfRef">目次</a>
+        </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><ul class="empty bare compact" style="padding-left: 1em" id="section-toc.1-1-en">
+<li id="section-toc.1-1.1-en">
+            <p id="section-toc.1-1.1.1-en"><a href="#section-1-en">1</a>.  <a href="#name-introduction-en">Introduction</a></p>
+</li>
+          <li id="section-toc.1-1.2-en">
+            <p id="section-toc.1-1.2.1-en"><a href="#section-2-en">2</a>.  <a href="#name-terminology-en">Terminology</a></p>
+</li>
+          <li id="section-toc.1-1.3-en">
+            <p id="section-toc.1-1.3.1-en"><a href="#section-3-en">3</a>.  <a href="#name-connectivity-disruption-indication-en">Connectivity Disruption Indication</a></p>
+</li>
+          <li id="section-toc.1-1.4-en">
+            <p id="section-toc.1-1.4.1-en"><a href="#section-4-en">4</a>.  <a href="#name-connectivity-disruption-reaction-en">Connectivity Disruption Reaction</a></p>
+<ul class="empty bare compact" style="padding-left: 1em">
+<li>
+                <p id="section-toc.1-1.4.1.1-en"><a href="#section-4.1-en">4.1</a>.  <a href="#name-basic-idea-en">Basic Idea</a></p>
+</li>
+              <li id="section-toc.1-1.4.2-en">
+                <p id="section-toc.1-1.4.2.1-en"><a href="#section-4.2-en">4.2</a>.  <a href="#name-algorithm-details-en">Algorithm Details</a></p>
+</li>
+            </ul>
+</li>
+          <li id="section-toc.1-1.5-en">
+            <p id="section-toc.1-1.5.1-en"><a href="#section-5-en">5</a>.  <a href="#name-discussion-of-tcp-lcd-en">Discussion of TCP-LCD</a></p>
+<ul class="empty bare compact" style="padding-left: 1em">
+<li>
+                <p id="section-toc.1-1.5.1.1-en"><a href="#section-5.1-en">5.1</a>.  <a href="#name-retransmission-ambiguity-en">Retransmission Ambiguity</a></p>
+</li>
+              <li id="section-toc.1-1.5.2-en">
+                <p id="section-toc.1-1.5.2.1-en"><a href="#section-5.2-en">5.2</a>.  <a href="#name-wrapped-sequence-numbers-en">Wrapped Sequence Numbers</a></p>
+</li>
+              <li id="section-toc.1-1.5.3-en">
+                <p id="section-toc.1-1.5.3.1-en"><a href="#section-5.3-en">5.3</a>.  <a href="#name-packet-duplication-en">Packet Duplication</a></p>
+</li>
+              <li id="section-toc.1-1.5.4-en">
+                <p id="section-toc.1-1.5.4.1-en"><a href="#section-5.4-en">5.4</a>.  <a href="#name-probing-frequency-en">Probing Frequency</a></p>
+</li>
+              <li id="section-toc.1-1.5.5-en">
+                <p id="section-toc.1-1.5.5.1-en"><a href="#section-5.5-en">5.5</a>.  <a href="#name-reaction-during-connection-establishment-en">Reaction during Connection Establishment</a></p>
+</li>
+              <li id="section-toc.1-1.5.6-en">
+                <p id="section-toc.1-1.5.6.1-en"><a href="#section-5.6-en">5.6</a>.  <a href="#name-reaction-in-steady-state-en">Reaction in Steady-State</a></p>
+</li>
+            </ul>
+</li>
+          <li id="section-toc.1-1.6-en">
+            <p id="section-toc.1-1.6.1-en"><a href="#section-6-en">6</a>.  <a href="#name-dissolving-ambiguity-issues-using-the-tcp-timestamps-option-en">Dissolving Ambiguity Issues Using the TCP Timestamps Option</a></p>
+</li>
+          <li id="section-toc.1-1.7-en">
+            <p id="section-toc.1-1.7.1-en"><a href="#section-7-en">7</a>.  <a href="#name-interoperability-issues-en">Interoperability Issues</a></p>
+<ul class="empty bare compact" style="padding-left: 1em">
+<li>
+                <p id="section-toc.1-1.7.1.1-en"><a href="#section-7.1-en">7.1</a>.  <a href="#name-detection-of-tcp-connection-failures-en">Detection of TCP Connection Failures</a></p>
+</li>
+              <li id="section-toc.1-1.7.2-en">
+                <p id="section-toc.1-1.7.2.1-en"><a href="#section-7.2-en">7.2</a>.  <a href="#name-explicit-congestion-notification-ecn-en">Explicit Congestion Notification (ECN)</a></p>
+</li>
+              <li id="section-toc.1-1.7.3-en">
+                <p id="section-toc.1-1.7.3.1-en"><a href="#section-7.3-en">7.3</a>.  <a href="#name-tcp-lcd-and-ip-tunnels-en">TCP-LCD and IP Tunnels</a></p>
+</li>
+            </ul>
+</li>
+          <li id="section-toc.1-1.8-en">
+            <p id="section-toc.1-1.8.1-en"><a href="#section-8-en">8</a>.  <a href="#name-related-work-en">Related Work</a></p>
+</li>
+          <li id="section-toc.1-1.9-en">
+            <p id="section-toc.1-1.9.1-en"><a href="#section-9-en">9</a>.  <a href="#name-security-considerations-en">Security Considerations</a></p>
+</li>
+          <li id="section-toc.1-1.10-en">
+            <p id="section-toc.1-1.10.1-en"><a href="#section-10-en">10</a>.  <a href="#name-acknowledgments-en">Acknowledgments</a></p>
+</li>
+          <li id="section-toc.1-1.11-en">
+            <p id="section-toc.1-1.11.1-en"><a href="#section-11-en">11</a>.  <a href="#name-references-en">References</a></p>
+<ul class="empty bare compact" style="padding-left: 1em">
+<li>
+                <p id="section-toc.1-1.11.1.1-en"><a href="#section-11.1-en">11.1</a>.  <a href="#name-normative-references-en">Normative References</a></p>
+</li>
+              <li id="section-toc.1-1.11.2-en">
+                <p id="section-toc.1-1.11.2.1-en"><a href="#section-11.2-en">11.2</a>.  <a href="#name-informative-references-en">Informative References</a></p>
+</li>
+            </ul>
+</li>
+          <li id="section-toc.1-1.a-en">
+            <p id="section-toc.1-1.a.1-en"><a href="#name-authors-addresses-en">Authors' Addresses</a></p>
+</li>
+        </ul></div>
+<div lang="ja" class="col"><ul class="empty bare compact" style="padding-left: 1em" id="section-toc.1-1-ja">
+<li id="section-toc.1-1.1-ja">
+            <p id="section-toc.1-1.1.1-ja"><a href="#section-1-ja">1</a>.  <a href="#name-introduction-ja">はじめに</a></p>
+</li>
+          <li id="section-toc.1-1.2-ja">
+            <p id="section-toc.1-1.2.1-ja"><a href="#section-2-ja">2</a>.  <a href="#name-terminology-ja">用語</a></p>
+</li>
+          <li id="section-toc.1-1.3-ja">
+            <p id="section-toc.1-1.3.1-ja"><a href="#section-3-ja">3</a>.  <a href="#name-connectivity-disruption-indication-ja">接続性の途絶の兆候</a></p>
+</li>
+          <li id="section-toc.1-1.4-ja">
+            <p id="section-toc.1-1.4.1-ja"><a href="#section-4-ja">4</a>.  <a href="#name-connectivity-disruption-reaction-ja">接続性の途絶への反応</a></p>
+<ul class="empty bare compact" style="padding-left: 1em">
+<li>
+                <p id="section-toc.1-1.4.1.1-ja"><a href="#section-4.1-ja">4.1</a>.  <a href="#name-basic-idea-ja">基本的な考え方</a></p>
+</li>
+              <li id="section-toc.1-1.4.2-ja">
+                <p id="section-toc.1-1.4.2.1-ja"><a href="#section-4.2-ja">4.2</a>.  <a href="#name-algorithm-details-ja">アルゴリズムの詳細</a></p>
+</li>
+            </ul>
+</li>
+          <li id="section-toc.1-1.5-ja">
+            <p id="section-toc.1-1.5.1-ja"><a href="#section-5-ja">5</a>.  <a href="#name-discussion-of-tcp-lcd-ja">TCP-LCDに関する議論</a></p>
+<ul class="empty bare compact" style="padding-left: 1em">
+<li>
+                <p id="section-toc.1-1.5.1.1-ja"><a href="#section-5.1-ja">5.1</a>.  <a href="#name-retransmission-ambiguity-ja">再送の曖昧さ</a></p>
+</li>
+              <li id="section-toc.1-1.5.2-ja">
+                <p id="section-toc.1-1.5.2.1-ja"><a href="#section-5.2-ja">5.2</a>.  <a href="#name-wrapped-sequence-numbers-ja">シーケンス番号のラップ</a></p>
+</li>
+              <li id="section-toc.1-1.5.3-ja">
+                <p id="section-toc.1-1.5.3.1-ja"><a href="#section-5.3-ja">5.3</a>.  <a href="#name-packet-duplication-ja">パケットの重複</a></p>
+</li>
+              <li id="section-toc.1-1.5.4-ja">
+                <p id="section-toc.1-1.5.4.1-ja"><a href="#section-5.4-ja">5.4</a>.  <a href="#name-probing-frequency-ja">プローブの頻度</a></p>
+</li>
+              <li id="section-toc.1-1.5.5-ja">
+                <p id="section-toc.1-1.5.5.1-ja"><a href="#section-5.5-ja">5.5</a>.  <a href="#name-reaction-during-connection-establishment-ja">コネクション確立中の反応</a></p>
+</li>
+              <li id="section-toc.1-1.5.6-ja">
+                <p id="section-toc.1-1.5.6.1-ja"><a href="#section-5.6-ja">5.6</a>.  <a href="#name-reaction-in-steady-state-ja">定常状態での反応</a></p>
+</li>
+            </ul>
+</li>
+          <li id="section-toc.1-1.6-ja">
+            <p id="section-toc.1-1.6.1-ja"><a href="#section-6-ja">6</a>.  <a href="#name-dissolving-ambiguity-issues-using-the-tcp-timestamps-option-ja">TCPタイムスタンプオプションを使用した曖昧さの問題の解消</a></p>
+</li>
+          <li id="section-toc.1-1.7-ja">
+            <p id="section-toc.1-1.7.1-ja"><a href="#section-7-ja">7</a>.  <a href="#name-interoperability-issues-ja">相互運用性の問題</a></p>
+<ul class="empty bare compact" style="padding-left: 1em">
+<li>
+                <p id="section-toc.1-1.7.1.1-ja"><a href="#section-7.1-ja">7.1</a>.  <a href="#name-detection-of-tcp-connection-failures-ja">TCPコネクションの障害の検出</a></p>
+</li>
+              <li id="section-toc.1-1.7.2-ja">
+                <p id="section-toc.1-1.7.2.1-ja"><a href="#section-7.2-ja">7.2</a>.  <a href="#name-explicit-congestion-notification-ecn-ja">明示的輻輳通知（ECN）</a></p>
+</li>
+              <li id="section-toc.1-1.7.3-ja">
+                <p id="section-toc.1-1.7.3.1-ja"><a href="#section-7.3-ja">7.3</a>.  <a href="#name-tcp-lcd-and-ip-tunnels-ja">TCP-LCDとIPトンネル</a></p>
+</li>
+            </ul>
+</li>
+          <li id="section-toc.1-1.8-ja">
+            <p id="section-toc.1-1.8.1-ja"><a href="#section-8-ja">8</a>.  <a href="#name-related-work-ja">関連研究</a></p>
+</li>
+          <li id="section-toc.1-1.9-ja">
+            <p id="section-toc.1-1.9.1-ja"><a href="#section-9-ja">9</a>.  <a href="#name-security-considerations-ja">セキュリティーに関する考慮事項</a></p>
+</li>
+          <li id="section-toc.1-1.10-ja">
+            <p id="section-toc.1-1.10.1-ja"><a href="#section-10-ja">10</a>.  <a href="#name-acknowledgments-ja">謝辞</a></p>
+</li>
+          <li id="section-toc.1-1.11-ja">
+            <p id="section-toc.1-1.11.1-ja"><a href="#section-11-ja">11</a>.  <a href="#name-references-ja">参考文献</a></p>
+<ul class="empty bare compact" style="padding-left: 1em">
+<li>
+                <p id="section-toc.1-1.11.1.1-ja"><a href="#section-11.1-ja">11.1</a>.  <a href="#name-normative-references-ja">引用規格</a></p>
+</li>
+              <li id="section-toc.1-1.11.2-ja">
+                <p id="section-toc.1-1.11.2.1-ja"><a href="#section-11.2-ja">11.2</a>.  <a href="#name-informative-references-ja">参考文献</a></p>
+</li>
+            </ul>
+</li>
+          <li id="section-toc.1-1.a-ja">
+            <p id="section-toc.1-1.a.1-ja"><a href="#name-authors-addresses-ja">著者の連絡先</a></p>
+</li>
+        </ul></div>
+</div></section><section><span id="section-1"></span><span id="introduction-en"></span><span id="introduction-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-introduction-en" lang="en">
+<a id="section-1-en" href="#section-1-en" class="section-number selfRef">1.</a> <a href="#name-introduction-en" class="section-name selfRef">Introduction</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-introduction-ja" lang="ja">
+<a id="section-1-ja" href="#section-1-ja" class="section-number selfRef">1.</a> <a href="#name-introduction-ja" class="section-name selfRef">はじめに</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-1-1-en">Connectivity disruptions can occur in many different situations.  The
+frequency of connectivity disruptions depends on the properties of
+the end-to-end path between the communicating hosts.  While
+connectivity disruptions can occur in traditional wired networks,
+e.g., disruption caused by an unplugged network cable, the likelihood
+of their occurrence is significantly higher in wireless (multi-hop)
+networks.  Especially, end-host mobility, network topology changes,
+and wireless interferences are crucial factors.  In the case of the
+Transmission Control Protocol (TCP) <span>[<a href="#RFC0793-en">RFC0793</a>]</span>, the performance of the
+connection can experience a significant reduction compared to a
+permanently connected path <span>[<a href="#SESB05-en">SESB05</a>]</span>.  This is because TCP, which was
+originally designed to operate in fixed and wired networks, generally
+assumes that the end-to-end path connectivity is relatively stable
+over the connection's lifetime.</p></div>
+<div lang="ja" class="col"><p id="section-1-1-ja">接続性の途絶は、さまざまな状況で発生する可能性があります。接続性の途絶の頻度は、通信するホスト間のエンドツーエンドのパスの特性に依存します。接続性の途絶は、ネットワークケーブルが抜けたことによる途絶など、従来の有線ネットワークでも発生する可能性がありますが、無線（マルチホップ）ネットワークでは、その発生の可能性が著しく高くなります。特に、エンドホストのモビリティー、ネットワークトポロジーの変化、無線の干渉が、決定的な要因となります。伝送制御プロトコル（TCP）<span>[<a href="#RFC0793-ja">RFC0793</a>]</span>の場合、恒久的に接続されたパスと比べて、コネクションの性能が大幅に低下する可能性があります<span>[<a href="#SESB05-ja">SESB05</a>]</span>。これは、もともと固定の有線ネットワークで動作するように設計されたTCPが、一般に、エンドツーエンドのパスの接続性がコネクションの存続期間にわたって比較的安定していることを前提としているためです。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-1-2-en">Depending on their duration, connectivity disruptions can be
+classified into two groups <span>[<a href="#TCP-RLCI-en">TCP-RLCI</a>]</span>: "short" and "long".  A
+connectivity disruption is "short" if connectivity returns before the
+retransmission timer fires for the first time.  In this case, TCP
+recovers lost data segments through Fast Retransmit and lost
+acknowledgments (ACKs) through successfully delivered later ACKs.
+Connectivity disruptions are declared as "long" for a given TCP
+connection if the retransmission timer fires at least once before
+connectivity is resumed.  Whether or not path characteristics, like
+the round-trip time (RTT) or the available bandwidth, have changed
+when connectivity resumes after a disruption is another important
+aspect for TCP's retransmission scheme <span>[<a href="#TCP-RLCI-en">TCP-RLCI</a>]</span>.</p></div>
+<div lang="ja" class="col"><p id="section-1-2-ja">接続性の途絶は、その継続時間に応じて、「短時間」と「長時間」の2つのグループに分類できます<span>[<a href="#TCP-RLCI-ja">TCP-RLCI</a>]</span>。再送タイマーが最初に発火する前に接続性が回復する場合、接続性の途絶は「短時間」です。この場合、TCPは、失われたデータセグメントを高速再送によって回復し、失われた確認応答（ACK）を、正常に配送された後続のACKによって回復します。接続性が再開する前に再送タイマーが少なくとも1回発火する場合、接続性の途絶は、そのTCPコネクションにとって「長時間」であるとされます。途絶の後に接続性が再開したときに、往復時間（RTT）や利用可能な帯域幅などのパスの特性が変化しているかどうかは、TCPの再送方式にとってもう1つの重要な側面です<span>[<a href="#TCP-RLCI-ja">TCP-RLCI</a>]</span>。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-1-3-en">The algorithm specified in this document improves TCP's behavior in
+the case of "long connectivity disruptions".  In particular, it
+focuses on the period prior to the re-establishment of the
+connectivity to a previously disconnected peer node.  The document
+does not describe any modifications to TCP's behavior and its
+congestion control mechanisms <span>[<a href="#RFC5681-en">RFC5681</a>]</span> after connectivity has been
+restored.</p></div>
+<div lang="ja" class="col"><p id="section-1-3-ja">この文書で規定するアルゴリズムは、「長時間の接続性の途絶」の場合のTCPの振る舞いを改善します。特に、以前に切断されたピアノードへの接続性が再確立される前の期間に焦点を当てます。この文書は、接続性が復元された後のTCPの振る舞いや輻輳制御メカニズム<span>[<a href="#RFC5681-ja">RFC5681</a>]</span>に対する変更については説明しません。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-1-4-en">When a long connectivity disruption occurs on a TCP connection, the
+TCP sender eventually does not receive any more acknowledgments.
+After the retransmission timer expires, the TCP sender enters the
+timeout-based loss recovery and declares the oldest outstanding
+segment (SND.UNA) as lost.  Since TCP tightly couples reliability and
+congestion control, the retransmission of SND.UNA is triggered
+together with the reduction of the transmission rate.  This is based
+on the assumption that segment loss is an indication of congestion
+<span>[<a href="#RFC5681-en">RFC5681</a>]</span>.  As long as the connectivity disruption persists, TCP will
+repeat this procedure until the oldest outstanding segment has
+successfully been acknowledged or until the connection has timed out.
+TCP implementations that follow the recommended retransmission
+timeout (RTO) management of RFC 2988 <span>[<a href="#RFC2988-en">RFC2988</a>]</span> double the RTO after
+each retransmission attempt.  However, the RTO growth may be bounded
+by an upper limit, the maximum RTO, which is at least 60 s, but may
+be longer: Linux, for example, uses 120 s.  If connectivity is
+restored between two retransmission attempts, TCP still has to wait
+until the retransmission timer expires before resuming transmission,
+since it simply does not have any means to know if the connectivity
+has been re-established.  Therefore, depending on when connectivity
+becomes available again, this can waste up to a maximum RTO of
+possible transmission time.</p></div>
+<div lang="ja" class="col"><p id="section-1-4-ja">TCPコネクションで長時間の接続性の途絶が発生すると、TCP送信者は、やがて確認応答をまったく受信しなくなります。再送タイマーが期限切れになると、TCP送信者はタイムアウトベースの損失回復に入り、最も古い未確認応答のセグメント（SND.UNA）が失われたと宣言します。TCPは信頼性と輻輳制御を密接に結び付けているため、SND.UNAの再送は、送信レートの低減とともにトリガーされます。これは、セグメント損失は輻輳の兆候であるという前提に基づいています<span>[<a href="#RFC5681-ja">RFC5681</a>]</span>。接続性の途絶が続く限り、TCPは、最も古い未確認応答のセグメントが正常に確認応答されるか、コネクションがタイムアウトするまで、この手順を繰り返します。RFC 2988<span>[<a href="#RFC2988-ja">RFC2988</a>]</span>で推奨されている再送タイムアウト（RTO）管理に従うTCPの実装は、再送を試みるたびにRTOを2倍にします。ただし、RTOの増加は、上限である最大RTOによって制限されることがあります。最大RTOは少なくとも60秒ですが、より長いこともあります。たとえば、Linuxは120秒を使用します。2回の再送の試みの間に接続性が復元された場合でも、TCPには接続性が再確立されたかどうかを知る手段がまったくないため、送信を再開する前に、再送タイマーが期限切れになるまで待たなければなりません。したがって、接続性が再び利用可能になる時期によっては、送信可能な時間を最大で最大RTOの分だけ無駄にする可能性があります。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-1-5-en">This retransmission behavior is not efficient, especially in
+scenarios with long connectivity disruptions.  In the ideal case, TCP
+would attempt a retransmission as soon as connectivity to its peer
+has been re-established.  In this document, we specify a TCP sender-only modification to provide robustness to long connectivity
+disruptions (TCP-LCD).  The memo describes how the standard Internet
+Control Message Protocol (ICMP) can be exploited during timeout-based
+loss recovery to identify non-congestion loss caused by long
+connectivity disruptions.  TCP-LCD's reversion strategy of the
+retransmission timer enables higher-frequency retransmissions and
+thereby a prompt detection when connectivity to a previously
+disconnected peer node has been restored.  If no congestion is
+present, TCP-LCD approaches the ideal behavior.</p></div>
+<div lang="ja" class="col"><p id="section-1-5-ja">この再送の振る舞いは、特に長時間の接続性の途絶があるシナリオでは、効率的ではありません。理想的な場合、TCPは、ピアへの接続性が再確立されるとすぐに再送を試みます。この文書では、長時間の接続性の途絶に対する堅牢性を提供する、TCP送信者だけの変更（TCP-LCD）を規定します。このメモは、タイムアウトベースの損失回復の間に、標準のインターネット制御メッセージプロトコル（ICMP）を利用して、長時間の接続性の途絶によって引き起こされた輻輳以外の損失を識別する方法を説明します。TCP-LCDの再送タイマーの復帰戦略は、より高い頻度での再送を可能にし、それによって、以前に切断されたピアノードへの接続性が復元されたときに、迅速に検出できるようにします。輻輳が存在しない場合、TCP-LCDは理想的な振る舞いに近づきます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-1-6-en">Experimental results of a Linux implementation of TCP-LCD have been
+presented in <span>[<a href="#ZimHan09-en">ZimHan09</a>]</span>.  The implementation has been incorporated
+into mainline Linux, and is already used within the Internet.  Thus
+far, no negative experiences have been reported that could be
+attributed to the algorithm.  However, we consider TCP-LCD as
+experimental until more real-life results have been obtained.
+Nevertheless, we encourage implementation of TCP-LCD under other
+operating systems to provide for broader testing and experimentation
+opportunities.</p></div>
+<div lang="ja" class="col"><p id="section-1-6-ja">TCP-LCDのLinux実装の実験結果は、<span>[<a href="#ZimHan09-ja">ZimHan09</a>]</span>で発表されています。この実装はメインラインのLinuxに組み込まれており、すでにインターネット内で使用されています。これまでのところ、このアルゴリズムに起因すると考えられる否定的な経験は報告されていません。しかし、より多くの現実の結果が得られるまで、TCP-LCDは実験的なものであると考えています。それでも、より広範なテストと実験の機会を提供するために、他のオペレーティングシステムでTCP-LCDを実装することを奨励します。</p></div>
+</div></section><section><span id="section-2"></span><span id="terminology-en"></span><span id="terminology-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-terminology-en" lang="en">
+<a id="section-2-en" href="#section-2-en" class="section-number selfRef">2.</a> <a href="#name-terminology-en" class="section-name selfRef">Terminology</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-terminology-ja" lang="ja">
+<a id="section-2-ja" href="#section-2-ja" class="section-number selfRef">2.</a> <a href="#name-terminology-ja" class="section-name selfRef">用語</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-2-1-en">The key words "<span class="bcp14">MUST</span>", "<span class="bcp14">MUST NOT</span>", "<span class="bcp14">REQUIRED</span>", "<span class="bcp14">SHALL</span>", "<span class="bcp14">SHALL NOT</span>",
+"<span class="bcp14">SHOULD</span>", "<span class="bcp14">SHOULD NOT</span>", "<span class="bcp14">RECOMMENDED</span>", "<span class="bcp14">MAY</span>", and "<span class="bcp14">OPTIONAL</span>" in this
+document are to be interpreted as described in <span>[<a href="#RFC2119-en">RFC2119</a>]</span>.</p></div>
+<div lang="ja" class="col"><p id="section-2-1-ja">この文書における「<span class="bcp14">しなければなりません（MUST）</span>」、「<span class="bcp14">してはなりません（MUST NOT）</span>」、「<span class="bcp14">要求されています（REQUIRED）</span>」、「<span class="bcp14">することになります（SHALL）</span>」、「<span class="bcp14">することはありません（SHALL NOT）</span>」、「<span class="bcp14">すべきです（SHOULD）</span>」、「<span class="bcp14">すべきではありません（SHOULD NOT）</span>」、「<span class="bcp14">推奨されます（RECOMMENDED）</span>」、「<span class="bcp14">してもよいです（MAY）</span>」、「<span class="bcp14">選択できます（OPTIONAL）</span>」というキーワードは、<span>[<a href="#RFC2119-ja">RFC2119</a>]</span>に記載されているとおりに解釈されるものとします。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-2-2-en">The reader should be familiar with the algorithm and terminology from
+<span>[<a href="#RFC2988-en">RFC2988</a>]</span>, which defines the standard algorithm that Transmission
+Control Protocol (TCP) senders are required to use to compute and
+manage their retransmission timer.  In this document, the terms
+"retransmission timer" and "retransmission timeout" are used as
+defined in <span>[<a href="#RFC2988-en">RFC2988</a>]</span>.  The retransmission timer ensures data delivery
+in the absence of any feedback from the receiver.  The duration of
+this timer is referred to as retransmission timeout (RTO).</p></div>
+<div lang="ja" class="col"><p id="section-2-2-ja">読者は、伝送制御プロトコル（TCP）の送信者が再送タイマーを計算し管理するために使用することを要求されている標準アルゴリズムを定義した、<span>[<a href="#RFC2988-ja">RFC2988</a>]</span>のアルゴリズムと用語に精通しているべきです。この文書では、「再送タイマー」と「再送タイムアウト」という用語を、<span>[<a href="#RFC2988-ja">RFC2988</a>]</span>で定義されているとおりに使用します。再送タイマーは、受信者からのフィードバックがまったくない場合に、データの配送を保証します。このタイマーの継続時間を、再送タイムアウト（RTO）と呼びます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-2-3-en">As defined in <span>[<a href="#RFC0793-en">RFC0793</a>]</span>, the term "acceptable acknowledgment (ACK)"
+refers to a TCP segment that acknowledges previously unacknowledged
+data.  The TCP sender state variable "SND.UNA" and the current
+segment variable "SEG.SEQ" are used as defined in <span>[<a href="#RFC0793-en">RFC0793</a>]</span>.  SND.UNA
+holds the segment sequence number of the earliest segment that has
+not been acknowledged by the TCP receiver (the oldest outstanding
+segment).  SEG.SEQ is the segment sequence number of a given segment.</p></div>
+<div lang="ja" class="col"><p id="section-2-3-ja"><span>[<a href="#RFC0793-ja">RFC0793</a>]</span>で定義されているとおり、「許容可能な確認応答（ACK）」という用語は、それまで確認応答されていなかったデータを確認応答するTCPセグメントを指します。TCP送信者の状態変数「SND.UNA」と、現在のセグメントの変数「SEG.SEQ」は、<span>[<a href="#RFC0793-ja">RFC0793</a>]</span>で定義されているとおりに使用します。SND.UNAは、TCP受信者によって確認応答されていない最も早いセグメント（最も古い未確認応答のセグメント）のセグメントシーケンス番号を保持します。SEG.SEQは、特定のセグメントのセグメントシーケンス番号です。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-2-4-en">For the purposes of this specification, we define the term "timeout-based loss recovery", which refers to the state that a TCP sender
+enters upon the first timeout of the oldest outstanding segment
+(SND.UNA) and leaves upon the arrival of the *first* acceptable ACK.
+It is important to note that other documents use a different
+interpretation of the term "timeout-based loss recovery".  For
+example, the NewReno modification to TCP's Fast Recovery algorithm
+<span>[<a href="#RFC3782-en">RFC3782</a>]</span> extends the period that a TCP sender remains in timeout-based loss recovery compared to the one defined in this document.
+This is because <span>[<a href="#RFC3782-en">RFC3782</a>]</span> attempts to avoid unnecessary multiple Fast
+Retransmits that can occur after an RTO.</p></div>
+<div lang="ja" class="col"><p id="section-2-4-ja">この仕様の目的のために、「タイムアウトベースの損失回復」（timeout-based loss recovery）という用語を定義します。これは、最も古い未確認応答のセグメント（SND.UNA）の最初のタイムアウトでTCP送信者が入り、*最初の*許容可能なACKの到着で離れる状態を指します。他の文書では、「タイムアウトベースの損失回復」という用語について異なる解釈が使用されていることに注意することが重要です。たとえば、TCPの高速回復アルゴリズムに対するNewRenoの変更<span>[<a href="#RFC3782-ja">RFC3782</a>]</span>では、TCP送信者がタイムアウトベースの損失回復にとどまる期間が、この文書で定義する期間よりも長くなっています。これは、<span>[<a href="#RFC3782-ja">RFC3782</a>]</span>が、RTOの後に発生する可能性のある、不必要な複数回の高速再送を回避しようとするためです。</p></div>
+</div></section><section><span id="section-3"></span><span id="connectivity-disruption-indication-en"></span><span id="connectivity-disruption-indication-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-connectivity-disruption-indication-en" lang="en">
+<a id="section-3-en" href="#section-3-en" class="section-number selfRef">3.</a> <a href="#name-connectivity-disruption-indication-en" class="section-name selfRef">Connectivity Disruption Indication</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-connectivity-disruption-indication-ja" lang="ja">
+<a id="section-3-ja" href="#section-3-ja" class="section-number selfRef">3.</a> <a href="#name-connectivity-disruption-indication-ja" class="section-name selfRef">接続性の途絶の兆候</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3-1-en">If the queue of an intermediate router that is experiencing a link
+outage can buffer all incoming packets, a connectivity disruption
+will only cause a variation in delay, which is handled well by TCP
+implementations using either Eifel <span>[<a href="#RFC3522-en">RFC3522</a>]</span>, <span>[<a href="#RFC4015-en">RFC4015</a>]</span> or Forward
+RTO-Recovery (F-RTO) <span>[<a href="#RFC5682-en">RFC5682</a>]</span>.  However, if the link outage lasts
+for too long, the router experiencing the link outage is forced to
+drop packets, and finally may remove the corresponding next hop from
+its routing table.  Means to detect such link outages include
+reacting to failed address resolution protocol (ARP) <span>[<a href="#RFC0826-en">RFC0826</a>]</span>
+queries, sensing unsuccessful links, and the like.  However, this is
+solely the responsibility of the respective router.</p></div>
+<div lang="ja" class="col"><p id="section-3-1-ja">リンクの停止が発生している中間ルーターのキューが、到着するすべてのパケットをバッファーできる場合、接続性の途絶は遅延の変動を引き起こすだけであり、Eifel<span>[<a href="#RFC3522-ja">RFC3522</a>]</span><span>[<a href="#RFC4015-ja">RFC4015</a>]</span>または前方RTO回復（F-RTO）<span>[<a href="#RFC5682-ja">RFC5682</a>]</span>のいずれかを使用するTCPの実装によって適切に処理されます。しかし、リンクの停止が長く続きすぎると、リンクの停止が発生しているルーターは、パケットを破棄せざるを得なくなり、最終的には、対応するネクストホップをルーティングテーブルから削除することがあります。そのようなリンクの停止を検出する手段には、失敗したアドレス解決プロトコル（ARP）<span>[<a href="#RFC0826-ja">RFC0826</a>]</span>クエリーに反応すること、不成功のリンクを感知することなどがあります。ただし、これはそれぞれのルーターだけの責任です。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><ul class="empty" style="padding-left: 1.5em" id="section-3-2-en">
+<li id="section-3-2.1-en">Note: The focus of this memo is on introducing a method of how
+ICMP messages may be exploited to improve TCP's performance; how
+different physical and link-layer mechanisms below the network
+layer may trigger ICMP destination unreachable messages are out of
+scope of this memo.</li>
+      </ul></div>
+<div lang="ja" class="col"><ul class="empty" style="padding-left: 1.5em" id="section-3-2-ja">
+<li id="section-3-2.1-ja">注：このメモの焦点は、TCPの性能を向上させるためにICMPメッセージをどのように利用できるかについての方法を紹介することにあります。ネットワーク層より下のさまざまな物理層およびリンク層のメカニズムが、どのようにICMP宛先到達不能メッセージをトリガーするかは、このメモの範囲外です。</li>
+      </ul></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3-3-en">Provided that no other route to the specific destination exists, an
+Internet Protocol version 4 (IPv4) <span>[<a href="#RFC0791-en">RFC0791</a>]</span> router will notify the
+corresponding sending host about the dropped packets via ICMP
+destination unreachable messages of code 0 (net unreachable) or
+code 1 (host unreachable) <span>[<a href="#RFC1812-en">RFC1812</a>]</span>.  Therefore, the sending host can
+use the ICMP destination unreachable messages of these codes as an
+indication of a connectivity disruption, since the reception of these
+messages provides evidence that packets were dropped due to a link
+outage.</p></div>
+<div lang="ja" class="col"><p id="section-3-3-ja">特定の宛先への他の経路が存在しない場合、インターネットプロトコルバージョン4（IPv4）<span>[<a href="#RFC0791-ja">RFC0791</a>]</span>のルーターは、コード0（ネット到達不能）またはコード1（ホスト到達不能）のICMP宛先到達不能メッセージ<span>[<a href="#RFC1812-ja">RFC1812</a>]</span>によって、破棄したパケットについて、対応する送信元ホストに通知します。これらのメッセージの受信は、リンクの停止によってパケットが破棄されたことの証拠となるため、送信元ホストは、これらのコードのICMP宛先到達不能メッセージを、接続性の途絶の兆候として使用できます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3-4-en">For Internet Protocol version 6 (IPv6) <span>[<a href="#RFC2460-en">RFC2460</a>]</span>, the counterpart of
+the ICMP destination unreachable message of code 0 (net unreachable)
+and of code 1 (host unreachable) is the ICMPv6 destination
+unreachable message of code 0 (no route to destination) <span>[<a href="#RFC4443-en">RFC4443</a>]</span>.
+As with IPv4, a router should generate an ICMPv6 destination
+unreachable message of code 0 in response to a packet that cannot be
+delivered to its destination address because it lacks a matching
+entry in its routing table.</p></div>
+<div lang="ja" class="col"><p id="section-3-4-ja">インターネットプロトコルバージョン6（IPv6）<span>[<a href="#RFC2460-ja">RFC2460</a>]</span>では、コード0（ネット到達不能）およびコード1（ホスト到達不能）のICMP宛先到達不能メッセージに対応するものは、コード0（宛先への経路なし）のICMPv6宛先到達不能メッセージです<span>[<a href="#RFC4443-ja">RFC4443</a>]</span>。IPv4と同様に、ルーターは、ルーティングテーブルに一致するエントリーがないために宛先アドレスに配送できないパケットに応答して、コード0のICMPv6宛先到達不能メッセージを生成すべきです。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3-5-en">Note that there are also other ICMP and ICMPv6 destination
+unreachable messages with different codes.  Some of them are
+candidates for connectivity disruption indications, too, but need
+further investigation (for example, ICMP destination unreachable
+messages with code 5 (source route failed), code 11 (net unreachable
+for TOS (Type of Service)), or code 12 (host unreachable for TOS)
+<span>[<a href="#RFC1812-en">RFC1812</a>]</span>).  On the other hand, codes that flag hard errors are of no
+use for this scheme, since TCP should abort the connection when those
+are received <span>[<a href="#RFC1122-en">RFC1122</a>]</span>.</p></div>
+<div lang="ja" class="col"><p id="section-3-5-ja">異なるコードを持つ他のICMPおよびICMPv6の宛先到達不能メッセージもあることに注意してください。それらの中には、接続性の途絶の兆候の候補となるものもありますが、さらなる調査が必要です（たとえば、コード5（ソースルート失敗）、コード11（TOS（Type of Service）に対するネット到達不能）、またはコード12（TOSに対するホスト到達不能）のICMP宛先到達不能メッセージ<span>[<a href="#RFC1812-ja">RFC1812</a>]</span>）。一方、ハードエラーを示すコードは、それらを受信したときにTCPはコネクションを中断すべきであるため<span>[<a href="#RFC1122-ja">RFC1122</a>]</span>、この方式には役立ちません。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3-6-en">For the sake of simplicity, we will use, unless explicitly qualified
+with ICMPv4 or ICMPv6, the term "ICMP unreachable message" as a
+synonym for ICMP destination unreachable messages of code 0 or code 1
+and ICMPv6 destination unreachable messages of code 0.  This implies
+that all keywords from <span>[<a href="#RFC2119-en">RFC2119</a>]</span> that deal with the handling of
+received ICMP messages apply in the same way to ICMPv6 messages.</p></div>
+<div lang="ja" class="col"><p id="section-3-6-ja">簡潔にするため、ICMPv4またはICMPv6と明示的に限定しない限り、「ICMP到達不能メッセージ」という用語を、コード0またはコード1のICMP宛先到達不能メッセージと、コード0のICMPv6宛先到達不能メッセージの同義語として使用します。これは、受信したICMPメッセージの処理に関する、<span>[<a href="#RFC2119-ja">RFC2119</a>]</span>のすべてのキーワードが、ICMPv6メッセージにも同じように適用されることを意味します。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3-7-en">The accurate interpretation of ICMP unreachable messages as a
+connectivity disruption indication is complicated by the following
+two peculiarities of ICMP messages.  First, they do not necessarily
+operate on the same timescale as the packets, i.e., TCP segments that
+elicited them.  When a router drops a packet due to a missing route,
+it will not necessarily send an ICMP unreachable message immediately,
+but will rather queue it for later delivery.  Second, ICMP messages
+are subject to rate-limiting, e.g., when a router drops a whole
+window of data due to a link outage, it is unlikely to send as many
+ICMP unreachable messages as dropped TCP segments.  Depending on the
+load of the router, it may not even send any ICMP unreachable
+messages at all.  Both peculiarities originate from <span>[<a href="#RFC1812-en">RFC1812</a>]</span> for
+ICMPv4 and <span>[<a href="#RFC4443-en">RFC4443</a>]</span> for ICMPv6.</p></div>
+<div lang="ja" class="col"><p id="section-3-7-ja">接続性の途絶の兆候としてのICMP到達不能メッセージの正確な解釈は、ICMPメッセージの次の2つの特性によって複雑になります。第1に、ICMPメッセージは、それを引き起こしたパケット、つまりTCPセグメントと、必ずしも同じ時間スケールで動作するとは限りません。経路がないためにルーターがパケットを破棄する場合、ルーターは必ずしもICMP到達不能メッセージをただちに送信するとは限らず、むしろ後で配送するためにキューに入れます。第2に、ICMPメッセージはレート制限の対象となります。たとえば、リンクの停止によってルーターがデータのウィンドウ全体を破棄する場合、破棄したTCPセグメントと同じ数のICMP到達不能メッセージを送信する可能性は低くなります。ルーターの負荷によっては、ICMP到達不能メッセージをまったく送信しないことさえあります。どちらの特性も、ICMPv4については<span>[<a href="#RFC1812-ja">RFC1812</a>]</span>に、ICMPv6については<span>[<a href="#RFC4443-ja">RFC4443</a>]</span>に由来します。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3-8-en">Fortunately, according to <span>[<a href="#RFC0792-en">RFC0792</a>]</span>, ICMPv4 unreachable messages have
+to contain, in their body, the entire IPv4 header <span>[<a href="#RFC0791-en">RFC0791</a>]</span> of the
+datagram eliciting the ICMPv4 unreachable message, plus the first
+64 bits of the payload of that datagram.  This allows the sending
+host to match the ICMPv4 error message to the transport connection
+that elicited it.  RFC 1812 <span>[<a href="#RFC1812-en">RFC1812</a>]</span> augments these requirements and
+states that ICMPv4 messages should contain as much of the original
+datagram as possible without the length of the ICMPv4 datagram
+exceeding 576 bytes.  Therefore, in the case of TCP, at least the
+source port number, the destination port number, and the 32-bit TCP
+sequence number are included.  This allows the originating TCP to
+demultiplex the received ICMPv4 message and to identify the affected
+connection.  Moreover, it can identify which segment of the
+respective connection triggered the ICMPv4 unreachable message,
+unless there are several segments in flight with the same sequence
+number (see <a href="#section-5.1-en">Section 5.1</a>).</p></div>
+<div lang="ja" class="col"><p id="section-3-8-ja">幸い、<span>[<a href="#RFC0792-ja">RFC0792</a>]</span>によれば、ICMPv4到達不能メッセージは、その本体に、ICMPv4到達不能メッセージを引き起こしたデータグラムのIPv4ヘッダー<span>[<a href="#RFC0791-ja">RFC0791</a>]</span>全体と、そのデータグラムのペイロードの最初の64ビットを含めなければなりません。これにより、送信元ホストは、ICMPv4エラーメッセージを、それを引き起こしたトランスポートコネクションと照合できます。RFC 1812<span>[<a href="#RFC1812-ja">RFC1812</a>]</span>は、これらの要件を拡充し、ICMPv4データグラムの長さが576バイトを超えない範囲で、ICMPv4メッセージに元のデータグラムのできるだけ多くの部分を含めるべきであると述べています。したがって、TCPの場合、少なくとも送信元ポート番号、宛先ポート番号、32ビットのTCPシーケンス番号が含まれます。これにより、送信元のTCPは、受信したICMPv4メッセージを逆多重化し、影響を受けたコネクションを識別できます。さらに、同じシーケンス番号を持つ複数のセグメントが転送中でない限り、それぞれのコネクションのどのセグメントがICMPv4到達不能メッセージをトリガーしたかを識別できます（<a href="#section-5.1-ja">セクション5.1</a>を参照）。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3-9-en">For IPv6 <span>[<a href="#RFC2460-en">RFC2460</a>]</span>, the payload of an ICMPv6 error message has to
+include as many bytes as possible from the IPv6 datagram that
+elicited the ICMPv6 error message, without making the error message
+exceed the minimum IPv6 MTU (1280 bytes) <span>[<a href="#RFC4443-en">RFC4443</a>]</span>.  Thus, enough
+information is available to identify both the affected connection and
+the corresponding segment that triggered the ICMPv6 error message.</p></div>
+<div lang="ja" class="col"><p id="section-3-9-ja">IPv6<span>[<a href="#RFC2460-ja">RFC2460</a>]</span>の場合、ICMPv6エラーメッセージのペイロードには、エラーメッセージがIPv6の最小MTU（1280バイト）を超えない範囲で、ICMPv6エラーメッセージを引き起こしたIPv6データグラムのできるだけ多くのバイトを含めなければなりません<span>[<a href="#RFC4443-ja">RFC4443</a>]</span>。したがって、影響を受けたコネクションと、ICMPv6エラーメッセージをトリガーした対応するセグメントの両方を識別するのに十分な情報が利用できます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3-10-en">A connectivity disruption indication in the form of an ICMP
+unreachable message associated with a presumably lost TCP segment
+provides strong evidence that the segment was not dropped due to
+congestion, but was successfully delivered as far as the reporting
+router.  It therefore did not witness any congestion at least on that
+part of the path that was traversed by both the TCP segment eliciting
+the ICMP unreachable message and the ICMP unreachable message itself.</p></div>
+<div lang="ja" class="col"><p id="section-3-10-ja">失われたと推定されるTCPセグメントに関連付けられた、ICMP到達不能メッセージの形をとる接続性の途絶の兆候は、そのセグメントが輻輳によって破棄されたのではなく、報告しているルーターまでは正常に配送されたという強い証拠となります。したがって、少なくとも、ICMP到達不能メッセージを引き起こしたTCPセグメントと、ICMP到達不能メッセージ自体の両方が通過したパスの部分では、輻輳に遭遇しなかったことになります。</p></div>
+</div></section><section><span id="section-4"></span><span id="connectivity-disruption-reaction-en"></span><span id="connectivity-disruption-reaction-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-connectivity-disruption-reaction-en" lang="en">
+<a id="section-4-en" href="#section-4-en" class="section-number selfRef">4.</a> <a href="#name-connectivity-disruption-reaction-en" class="section-name selfRef">Connectivity Disruption Reaction</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-connectivity-disruption-reaction-ja" lang="ja">
+<a id="section-4-ja" href="#section-4-ja" class="section-number selfRef">4.</a> <a href="#name-connectivity-disruption-reaction-ja" class="section-name selfRef">接続性の途絶への反応</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4-1-en"><a href="#section-4.1-en">Section 4.1</a> introduces the basic idea of TCP-LCD.  The complete
+algorithm is specified in <a href="#section-4.2-en">Section 4.2</a>.</p></div>
+<div lang="ja" class="col"><p id="section-4-1-ja"><a href="#section-4.1-ja">セクション4.1</a>では、TCP-LCDの基本的な考え方を紹介します。完全なアルゴリズムは、<a href="#section-4.2-ja">セクション4.2</a>で規定します。</p></div>
+</div>
+<section><span id="section-4.1"></span><span id="basic-idea-en"></span><span id="basic-idea-ja"></span><div class="row">
+<div lang="en" class="col"><h3 id="name-basic-idea-en" lang="en">
+<a id="section-4.1-en" href="#section-4.1-en" class="section-number selfRef">4.1.</a> <a href="#name-basic-idea-en" class="section-name selfRef">Basic Idea</a>
+        </h3></div>
+<div lang="ja" class="col"><h3 id="name-basic-idea-ja" lang="ja">
+<a id="section-4.1-ja" href="#section-4.1-ja" class="section-number selfRef">4.1.</a> <a href="#name-basic-idea-ja" class="section-name selfRef">基本的な考え方</a>
+        </h3></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4.1-1-en">The goal of the algorithm is to promptly detect when connectivity to
+a previously disconnected peer node has been restored after a long
+connectivity disruption, while retaining appropriate behavior in case
+of congestion.  TCP-LCD exploits standard ICMP unreachable messages
+during timeout-based loss recovery.  This increases TCP's
+retransmission frequency by undoing one retransmission timer backoff
+whenever an ICMP unreachable message is received that contains a
+segment with a sequence number of a presumably lost retransmission.
+This approach has the advantage of appropriately reducing the probing
+rate in case of congestion.  If either the retransmission itself or
+the corresponding ICMP message is dropped, the previously performed
+retransmission timer backoff is not undone, which effectively halves
+the probing rate.</p></div>
+<div lang="ja" class="col"><p id="section-4.1-1-ja">このアルゴリズムの目標は、輻輳の場合に適切な振る舞いを維持しながら、長時間の接続性の途絶の後に、以前に切断されたピアノードへの接続性が復元されたことを迅速に検出することです。TCP-LCDは、タイムアウトベースの損失回復の間に、標準のICMP到達不能メッセージを利用します。失われたと推定される再送のシーケンス番号を持つセグメントを含むICMP到達不能メッセージを受信するたびに、再送タイマーのバックオフを1回取り消すことで、TCPの再送頻度を高めます。このアプローチには、輻輳の場合にプローブのレートを適切に低減するという利点があります。再送自体または対応するICMPメッセージのいずれかが破棄された場合、以前に実行した再送タイマーのバックオフは取り消されず、プローブのレートは実質的に半分になります。</p></div>
+</div></section><section><span id="section-4.2"></span><span id="algorithm-details-en"></span><span id="algorithm-details-ja"></span><div class="row">
+<div lang="en" class="col"><h3 id="name-algorithm-details-en" lang="en">
+<a id="section-4.2-en" href="#section-4.2-en" class="section-number selfRef">4.2.</a> <a href="#name-algorithm-details-en" class="section-name selfRef">Algorithm Details</a>
+        </h3></div>
+<div lang="ja" class="col"><h3 id="name-algorithm-details-ja" lang="ja">
+<a id="section-4.2-ja" href="#section-4.2-ja" class="section-number selfRef">4.2.</a> <a href="#name-algorithm-details-ja" class="section-name selfRef">アルゴリズムの詳細</a>
+        </h3></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4.2-1-en">A TCP sender that uses RFC 2988 <span>[<a href="#RFC2988-en">RFC2988</a>]</span> to compute TCP's
+retransmission timer <span class="bcp14">MAY</span> employ the following scheme to avoid over-conservative retransmission timer backoffs in case of long
+connectivity disruptions.  If a TCP sender does implement the
+following steps, the algorithm <span class="bcp14">MUST</span> be initiated upon the first
+timeout of the oldest outstanding segment (SND.UNA) and <span class="bcp14">MUST</span> be
+stopped upon the arrival of the first acceptable ACK.  The algorithm
+<span class="bcp14">MUST NOT</span> be re-initiated upon subsequent timeouts for the same
+segment.  The scheme <span class="bcp14">SHOULD NOT</span> be used in SYN-SENT or SYN-RECEIVED
+states <span>[<a href="#RFC0793-en">RFC0793</a>]</span> (see <a href="#section-5.5-en">Section 5.5</a>).</p></div>
+<div lang="ja" class="col"><p id="section-4.2-1-ja">RFC 2988<span>[<a href="#RFC2988-ja">RFC2988</a>]</span>を使用してTCPの再送タイマーを計算するTCP送信者は、長時間の接続性の途絶の場合に、過度に保守的な再送タイマーのバックオフを回避するために、次の方式を使用<span class="bcp14">してもよいです（MAY）</span>。TCP送信者が次のステップを実装する場合、アルゴリズムは、最も古い未確認応答のセグメント（SND.UNA）の最初のタイムアウトで開始<span class="bcp14">しなければなりません（MUST）</span>。また、最初の許容可能なACKの到着で停止<span class="bcp14">しなければなりません（MUST）</span>。同じセグメントの後続のタイムアウトで、アルゴリズムを再び開始<span class="bcp14">してはなりません（MUST NOT）</span>。この方式は、SYN-SENT状態またはSYN-RECEIVED状態<span>[<a href="#RFC0793-ja">RFC0793</a>]</span>で使用<span class="bcp14">すべきではありません（SHOULD NOT）</span>（<a href="#section-5.5-ja">セクション5.5</a>を参照）。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4.2-2-en">A TCP sender that does not employ RFC 2988 <span>[<a href="#RFC2988-en">RFC2988</a>]</span> to compute TCP's
+retransmission timer <span class="bcp14">MUST NOT</span> use TCP-LCD.  We envision that the
+scheme could be easily adapted to algorithms other than RFC 2988.
+However, we leave this as future work.</p></div>
+<div lang="ja" class="col"><p id="section-4.2-2-ja">TCPの再送タイマーの計算にRFC 2988<span>[<a href="#RFC2988-ja">RFC2988</a>]</span>を使用しないTCP送信者は、TCP-LCDを使用<span class="bcp14">してはなりません（MUST NOT）</span>。この方式は、RFC 2988以外のアルゴリズムにも容易に適応できると想定しています。ただし、これは今後の課題とします。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4.2-3-en">RFC 2988 <span>[<a href="#RFC2988-en">RFC2988</a>]</span> provides in rule (2.5) the option to place a
+maximum value on the RTO.  When a TCP implements this rule to provide
+an upper bound for the RTO, it <span class="bcp14">MUST</span> also be used in the following
+algorithm.  In particular, if the RTO is bounded by an upper limit
+(maximum RTO), the "MAX_RTO" variable used in this scheme <span class="bcp14">MUST</span> be
+initialized with this upper limit.  Otherwise, if the RTO is
+unbounded, the "MAX_RTO" variable <span class="bcp14">MUST</span> be set to infinity.</p></div>
+<div lang="ja" class="col"><p id="section-4.2-3-ja">RFC 2988<span>[<a href="#RFC2988-ja">RFC2988</a>]</span>は、規則（2.5）で、RTOに最大値を設ける選択肢を提供しています。TCPがRTOの上限を設けるためにこの規則を実装している場合、その最大値を次のアルゴリズムでも使用<span class="bcp14">しなければなりません（MUST）</span>。特に、RTOが上限（最大RTO）によって制限されている場合、この方式で使用する「MAX_RTO」変数は、この上限で初期化<span class="bcp14">しなければなりません（MUST）</span>。それ以外の場合、つまりRTOが制限されていない場合、「MAX_RTO」変数は無限大に設定<span class="bcp14">しなければなりません（MUST）</span>。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4.2-4-en">The scheme specified in this document uses the "BACKOFF_CNT"
+variable, whose initial value is zero.  The variable is used to count
+the number of performed retransmission timer backoffs during one
+timeout-based loss recovery.  Moreover, the "RTO_BASE" variable is
+used to recover the previous RTO if the retransmission timer backoff
+was unnecessary.  The variable is initialized with the RTO upon
+initiation of timeout-based loss recovery.</p></div>
+<div lang="ja" class="col"><p id="section-4.2-4-ja">この文書で規定する方式は、初期値がゼロである「BACKOFF_CNT」変数を使用します。この変数は、1回のタイムアウトベースの損失回復の間に実行された、再送タイマーのバックオフの回数を数えるために使用します。さらに、再送タイマーのバックオフが不必要であった場合に以前のRTOを回復するために、「RTO_BASE」変数を使用します。この変数は、タイムアウトベースの損失回復の開始時に、RTOで初期化します。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><dl id="section-4.2-5-en">
+<dt id="section-4.2-5.1-en">(1)</dt>
+          <dd style="margin-left: 1.5em" id="section-4.2-5.2-en">
+            <p id="section-4.2-5.2.1-en">Before TCP updates the variable "RTO" when it initiates timeout-based loss recovery, set the variables "BACKOFF_CNT" and
+"RTO_BASE" as follows:</p>
+<div lang="" id="section-4.2-5.2.2-en"><pre tabindex="0" role="region" aria-label="Figure">
+BACKOFF_CNT := 0;
+RTO_BASE := RTO.
+</pre></div>
+<p id="section-4.2-5.2.3-en">Proceed to step (R).</p>
+</dd>
+          <dt id="section-4.2-5.3-en">(R)</dt>
+          <dd style="margin-left: 1.5em" id="section-4.2-5.4-en">This is a placeholder for standard TCP's behavior in case the
+retransmission timer has expired.  In particular, if RFC 2988
+<span>[<a href="#RFC2988-en">RFC2988</a>]</span> is used, steps (5.4) to (5.6) of that algorithm go
+here.  Proceed to step (2).</dd>
+          <dt id="section-4.2-5.5-en">(2)</dt>
+          <dd style="margin-left: 1.5em" id="section-4.2-5.6-en">
+            <p id="section-4.2-5.6.1-en">To account for the expiration of the retransmission timer in the
+previous step (R), increment the "BACKOFF_CNT" variable by one:</p>
+<div lang="" id="section-4.2-5.6.2-en"><pre tabindex="0" role="region" aria-label="Figure">
+BACKOFF_CNT := BACKOFF_CNT + 1.
+</pre></div>
+</dd>
+          <dt id="section-4.2-5.7-en">(3)</dt>
+          <dd style="margin-left: 1.5em" id="section-4.2-5.8-en">
+            <p id="section-4.2-5.8.1-en">Wait either</p>
+<ol style="padding-left: 2em" id="section-4.2-5.8.2-en">
+<li style='list-style-type: "a) "' id="section-4.2-5.8.2.1-en">for the expiration of the retransmission timer.  When the
+retransmission timer expires, proceed to step (R); or</li>
+              <li style='list-style-type: "b) "' id="section-4.2-5.8.2.2-en">for the arrival of an acceptable ACK.  When an acceptable
+ACK arrives, proceed to step (A); or</li>
+              <li style='list-style-type: "c) "' id="section-4.2-5.8.2.3-en">for the arrival of an ICMP unreachable message.  When the
+ICMP unreachable message "ICMP_DU" arrives, proceed to
+step (4).</li>
+            </ol>
+</dd>
+          <dt id="section-4.2-5.9-en">(4)</dt>
+          <dd style="margin-left: 1.5em" id="section-4.2-5.10-en">
+            <p id="section-4.2-5.10.1-en">If "BACKOFF_CNT &gt; 0", i.e., if at least one retransmission timer
+backoff can be undone, then</p>
+<p id="section-4.2-5.10.2-en">proceed to step (5);</p>
+<p id="section-4.2-5.10.3-en">else</p>
+<p id="section-4.2-5.10.4-en">proceed to step (3).</p>
+</dd>
+          <dt id="section-4.2-5.11-en">(5)</dt>
+          <dd style="margin-left: 1.5em" id="section-4.2-5.12-en">
+            <p id="section-4.2-5.12.1-en">Extract the TCP segment header included in the ICMP unreachable
+message "ICMP_DU":</p>
+<div lang="" id="section-4.2-5.12.2-en"><pre tabindex="0" role="region" aria-label="Figure">
+SEG := Extract(ICMP_DU).
+</pre></div>
+</dd>
+          <dt id="section-4.2-5.13-en">(6)</dt>
+          <dd style="margin-left: 1.5em" id="section-4.2-5.14-en">
+            <p id="section-4.2-5.14.1-en">If "SEG.SEQ == SND.UNA", i.e., if the TCP segment "SEG"
+eliciting the ICMP unreachable message "ICMP_DU" contains the
+sequence number of a retransmission, then</p>
+<p id="section-4.2-5.14.2-en">proceed to step (7);</p>
+<p id="section-4.2-5.14.3-en">else</p>
+<p id="section-4.2-5.14.4-en">proceed to step (3).</p>
+</dd>
+          <dt id="section-4.2-5.15-en">(7)</dt>
+          <dd style="margin-left: 1.5em" id="section-4.2-5.16-en">
+            <p id="section-4.2-5.16.1-en">Undo the last retransmission timer backoff:</p>
+<div lang="" id="section-4.2-5.16.2-en"><pre tabindex="0" role="region" aria-label="Figure">
+BACKOFF_CNT := BACKOFF_CNT - 1;
+RTO := min(RTO_BASE * 2^(BACKOFF_CNT), MAX_RTO).
+</pre></div>
+</dd>
+          <dt id="section-4.2-5.17-en">(8)</dt>
+          <dd style="margin-left: 1.5em" id="section-4.2-5.18-en">
+            <p id="section-4.2-5.18.1-en">If the retransmission timer expires due to the undoing in the
+previous step (7), then</p>
+<p id="section-4.2-5.18.2-en">proceed to step (R);</p>
+<p id="section-4.2-5.18.3-en">else</p>
+<p id="section-4.2-5.18.4-en">proceed to step (3).</p>
+</dd>
+          <dt id="section-4.2-5.19-en">(A)</dt>
+          <dd style="margin-left: 1.5em" id="section-4.2-5.20-en">This is a placeholder for standard TCP's behavior in case an
+acceptable ACK has arrived.  No further processing.</dd>
+        </dl></div>
+<div lang="ja" class="col"><dl id="section-4.2-5-ja">
+<dt id="section-4.2-5.1-ja">(1)</dt>
+          <dd style="margin-left: 1.5em" id="section-4.2-5.2-ja">
+            <p id="section-4.2-5.2.1-ja">TCPがタイムアウトベースの損失回復を開始する際に、変数「RTO」を更新する前に、変数「BACKOFF_CNT」と「RTO_BASE」を次のように設定します。</p>
+<div lang="" id="section-4.2-5.2.2-ja"><pre tabindex="0" role="region" aria-label="図">
+BACKOFF_CNT := 0;
+RTO_BASE := RTO.
+</pre></div>
+<p id="section-4.2-5.2.3-ja">ステップ（R）に進みます。</p>
+</dd>
+          <dt id="section-4.2-5.3-ja">(R)</dt>
+          <dd style="margin-left: 1.5em" id="section-4.2-5.4-ja">これは、再送タイマーが期限切れになった場合の標準のTCPの振る舞いのためのプレースホルダーです。特に、RFC 2988<span>[<a href="#RFC2988-ja">RFC2988</a>]</span>を使用する場合、そのアルゴリズムのステップ（5.4）から（5.6）がここに入ります。ステップ（2）に進みます。</dd>
+          <dt id="section-4.2-5.5-ja">(2)</dt>
+          <dd style="margin-left: 1.5em" id="section-4.2-5.6-ja">
+            <p id="section-4.2-5.6.1-ja">前のステップ（R）での再送タイマーの期限切れを反映するために、「BACKOFF_CNT」変数を1増やします。</p>
+<div lang="" id="section-4.2-5.6.2-ja"><pre tabindex="0" role="region" aria-label="図">
+BACKOFF_CNT := BACKOFF_CNT + 1.
+</pre></div>
+</dd>
+          <dt id="section-4.2-5.7-ja">(3)</dt>
+          <dd style="margin-left: 1.5em" id="section-4.2-5.8-ja">
+            <p id="section-4.2-5.8.1-ja">次のいずれかを待ちます。</p>
+<ol style="padding-left: 2em" id="section-4.2-5.8.2-ja">
+<li style='list-style-type: "a) "' id="section-4.2-5.8.2.1-ja">再送タイマーの期限切れ。再送タイマーが期限切れになったら、ステップ（R）に進みます。または、</li>
+              <li style='list-style-type: "b) "' id="section-4.2-5.8.2.2-ja">許容可能なACKの到着。許容可能なACKが到着したら、ステップ（A）に進みます。または、</li>
+              <li style='list-style-type: "c) "' id="section-4.2-5.8.2.3-ja">ICMP到達不能メッセージの到着。ICMP到達不能メッセージ「ICMP_DU」が到着したら、ステップ（4）に進みます。</li>
+            </ol>
+</dd>
+          <dt id="section-4.2-5.9-ja">(4)</dt>
+          <dd style="margin-left: 1.5em" id="section-4.2-5.10-ja">
+            <p id="section-4.2-5.10.1-ja">「BACKOFF_CNT &gt; 0」である場合、つまり、少なくとも1回の再送タイマーのバックオフを取り消せる場合は、</p>
+<p id="section-4.2-5.10.2-ja">ステップ（5）に進みます。</p>
+<p id="section-4.2-5.10.3-ja">そうでない場合は、</p>
+<p id="section-4.2-5.10.4-ja">ステップ（3）に進みます。</p>
+</dd>
+          <dt id="section-4.2-5.11-ja">(5)</dt>
+          <dd style="margin-left: 1.5em" id="section-4.2-5.12-ja">
+            <p id="section-4.2-5.12.1-ja">ICMP到達不能メッセージ「ICMP_DU」に含まれているTCPセグメントヘッダーを抽出します。</p>
+<div lang="" id="section-4.2-5.12.2-ja"><pre tabindex="0" role="region" aria-label="図">
+SEG := Extract(ICMP_DU).
+</pre></div>
+</dd>
+          <dt id="section-4.2-5.13-ja">(6)</dt>
+          <dd style="margin-left: 1.5em" id="section-4.2-5.14-ja">
+            <p id="section-4.2-5.14.1-ja">「SEG.SEQ == SND.UNA」である場合、つまり、ICMP到達不能メッセージ「ICMP_DU」を引き起こしたTCPセグメント「SEG」に再送のシーケンス番号が含まれている場合は、</p>
+<p id="section-4.2-5.14.2-ja">ステップ（7）に進みます。</p>
+<p id="section-4.2-5.14.3-ja">そうでない場合は、</p>
+<p id="section-4.2-5.14.4-ja">ステップ（3）に進みます。</p>
+</dd>
+          <dt id="section-4.2-5.15-ja">(7)</dt>
+          <dd style="margin-left: 1.5em" id="section-4.2-5.16-ja">
+            <p id="section-4.2-5.16.1-ja">最後の再送タイマーのバックオフを取り消します。</p>
+<div lang="" id="section-4.2-5.16.2-ja"><pre tabindex="0" role="region" aria-label="図">
+BACKOFF_CNT := BACKOFF_CNT - 1;
+RTO := min(RTO_BASE * 2^(BACKOFF_CNT), MAX_RTO).
+</pre></div>
+</dd>
+          <dt id="section-4.2-5.17-ja">(8)</dt>
+          <dd style="margin-left: 1.5em" id="section-4.2-5.18-ja">
+            <p id="section-4.2-5.18.1-ja">前のステップ（7）での取り消しによって再送タイマーが期限切れになった場合は、</p>
+<p id="section-4.2-5.18.2-ja">ステップ（R）に進みます。</p>
+<p id="section-4.2-5.18.3-ja">そうでない場合は、</p>
+<p id="section-4.2-5.18.4-ja">ステップ（3）に進みます。</p>
+</dd>
+          <dt id="section-4.2-5.19-ja">(A)</dt>
+          <dd style="margin-left: 1.5em" id="section-4.2-5.20-ja">これは、許容可能なACKが到着した場合の標準のTCPの振る舞いのためのプレースホルダーです。それ以上の処理はありません。</dd>
+        </dl></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4.2-6-en">When a TCP in steady-state detects a segment loss using the
+retransmission timer, it enters the timeout-based loss recovery and
+initiates the algorithm (step (1)).  It adjusts the slow-start
+threshold (ssthresh), sets the congestion window (cwnd) to one
+segment, backs off the retransmission timer, and retransmits the
+first unacknowledged segment (step (R)) <span>[<a href="#RFC5681-en">RFC5681</a>]</span>, <span>[<a href="#RFC2988-en">RFC2988</a>]</span>.  To
+account for the expiration of the retransmission timer, the TCP
+sender increments the "BACKOFF_CNT" variable by one (step (2)).</p></div>
+<div lang="ja" class="col"><p id="section-4.2-6-ja">定常状態のTCPは、再送タイマーを使用してセグメント損失を検出すると、タイムアウトベースの損失回復に入り、アルゴリズムを開始します（ステップ（1））。スロースタートしきい値（ssthresh）を調整し、輻輳ウィンドウ（cwnd）を1セグメントに設定し、再送タイマーをバックオフし、確認応答されていない最初のセグメントを再送します（ステップ（R））<span>[<a href="#RFC5681-ja">RFC5681</a>]</span><span>[<a href="#RFC2988-ja">RFC2988</a>]</span>。再送タイマーの期限切れを反映するために、TCP送信者は「BACKOFF_CNT」変数を1増やします（ステップ（2））。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4.2-7-en">In case the retransmission timer expires again (step (3a)), a TCP
+will repeat the retransmission of the first unacknowledged segment
+and back off the retransmission timer once more (step (R)) <span>[<a href="#RFC2988-en">RFC2988</a>]</span>,
+as well as increment the "BACKOFF_CNT" variable by one (step (2)).
+Note that a TCP may implement RFC 2988's <span>[<a href="#RFC2988-en">RFC2988</a>]</span> option to place a
+maximum value on the RTO that may result in not performing the
+retransmission timer backoff.  However, step (2) <span class="bcp14">MUST</span> always and
+unconditionally be applied, no matter whether or not the
+retransmission timer is actually backed off.  In other words, each
+time the retransmission timer expires, the "BACKOFF_CNT" variable
+<span class="bcp14">MUST</span> be incremented by one.</p></div>
+<div lang="ja" class="col"><p id="section-4.2-7-ja">再送タイマーが再び期限切れになった場合（ステップ（3a））、TCPは、確認応答されていない最初のセグメントの再送を繰り返し、再送タイマーをもう一度バックオフし（ステップ（R））<span>[<a href="#RFC2988-ja">RFC2988</a>]</span>、「BACKOFF_CNT」変数を1増やします（ステップ（2））。TCPは、RTOに最大値を設けるRFC 2988<span>[<a href="#RFC2988-ja">RFC2988</a>]</span>の選択肢を実装することがあり、その結果、再送タイマーのバックオフが実行されない場合があることに注意してください。ただし、ステップ（2）は、再送タイマーが実際にバックオフされるかどうかに関係なく、常に無条件で適用<span class="bcp14">しなければなりません（MUST）</span>。言い換えると、再送タイマーが期限切れになるたびに、「BACKOFF_CNT」変数を1増やさ<span class="bcp14">なければなりません（MUST）</span>。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4.2-8-en">If the first received packet after the retransmission(s) is an
+acceptable ACK (step (3b)), a TCP will proceed as normal, i.e., slow-start the connection and terminate the algorithm (step (A)).  Later
+ICMP unreachable messages from the just terminated timeout-based loss
+recovery are ignored, since the ACK clock is already restarting due
+to the successful retransmission.</p></div>
+<div lang="ja" class="col"><p id="section-4.2-8-ja">再送の後に最初に受信したパケットが許容可能なACKである場合（ステップ（3b））、TCPは通常どおりに進みます。つまり、コネクションをスロースタートし、アルゴリズムを終了します（ステップ（A））。再送の成功によってACKクロックがすでに再開しているため、終了したばかりのタイムアウトベースの損失回復に由来する後続のICMP到達不能メッセージは無視されます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4.2-9-en">On the other hand, if the first received packet after the
+retransmission(s) is an ICMP unreachable message (step (3c)), and if
+step (4) permits it, TCP <span class="bcp14">SHOULD</span> undo one backoff for each ICMP
+unreachable message reporting an error on a retransmission.  To
+decide if an ICMP unreachable message was elicited by a
+retransmission, the sequence number it contains is inspected
+(step (5), step (6)).  The undo is performed by recalculating the RTO
+with the decremented "BACKOFF_CNT" variable (step (7)).  This
+calculation explicitly matches the (bounded) exponential backoff
+specified in rule (5.5) of <span>[<a href="#RFC2988-en">RFC2988</a>]</span>.</p></div>
+<div lang="ja" class="col"><p id="section-4.2-9-ja">一方、再送の後に最初に受信したパケットがICMP到達不能メッセージであり（ステップ（3c））、ステップ（4）で許可される場合、TCPは、再送に関するエラーを報告するICMP到達不能メッセージごとに、バックオフを1回取り消す<span class="bcp14">べきです（SHOULD）</span>。ICMP到達不能メッセージが再送によって引き起こされたかどうかを判断するために、メッセージに含まれるシーケンス番号を検査します（ステップ（5）、ステップ（6））。取り消しは、1減らした「BACKOFF_CNT」変数を使用してRTOを再計算することによって実行します（ステップ（7））。この計算は、<span>[<a href="#RFC2988-ja">RFC2988</a>]</span>の規則（5.5）で規定されている（制限付きの）指数バックオフと明示的に一致します。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4.2-10-en">Upon receipt of an ICMP unreachable message that legitimately undoes
+one backoff, there is the possibility that the shortened
+retransmission timer has already expired (step (8)).  Then, TCP
+<span class="bcp14">SHOULD</span> retransmit immediately.  In case the shortened retransmission
+timer has not yet expired, TCP <span class="bcp14">MUST</span> wait accordingly.</p></div>
+<div lang="ja" class="col"><p id="section-4.2-10-ja">バックオフを1回正当に取り消すICMP到達不能メッセージを受信した際に、短縮された再送タイマーがすでに期限切れになっている可能性があります（ステップ（8））。その場合、TCPはただちに再送<span class="bcp14">すべきです（SHOULD）</span>。短縮された再送タイマーがまだ期限切れになっていない場合、TCPはそれに応じて待機<span class="bcp14">しなければなりません（MUST）</span>。</p></div>
+</div></section></section><section><span id="section-5"></span><span id="discussion-of-tcp-lcd-en"></span><span id="discussion-of-tcp-lcd-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-discussion-of-tcp-lcd-en" lang="en">
+<a id="section-5-en" href="#section-5-en" class="section-number selfRef">5.</a> <a href="#name-discussion-of-tcp-lcd-en" class="section-name selfRef">Discussion of TCP-LCD</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-discussion-of-tcp-lcd-ja" lang="ja">
+<a id="section-5-ja" href="#section-5-ja" class="section-number selfRef">5.</a> <a href="#name-discussion-of-tcp-lcd-ja" class="section-name selfRef">TCP-LCDに関する議論</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5-1-en">TCP-LCD takes caution to only react to connectivity disruption
+indications in the form of ICMP unreachable messages during timeout-based loss recovery.  Therefore, TCP's behavior is not altered when
+either no ICMP unreachable messages are received or the
+retransmission timer of the TCP sender did not expire since the last
+received acceptable ACK.  Thus, by definition, the algorithm triggers
+only in the case of long connectivity disruptions.</p></div>
+<div lang="ja" class="col"><p id="section-5-1-ja">TCP-LCDは、タイムアウトベースの損失回復の間に、ICMP到達不能メッセージの形をとる接続性の途絶の兆候に対してのみ反応するように注意を払います。したがって、ICMP到達不能メッセージを受信しない場合や、最後に許容可能なACKを受信してからTCP送信者の再送タイマーが期限切れになっていない場合には、TCPの振る舞いは変わりません。このように、定義上、このアルゴリズムは長時間の接続性の途絶の場合にのみ発動します。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5-2-en">Only such ICMP unreachable messages that contain a TCP segment with
+the sequence number of a retransmission, i.e., that contain SND.UNA,
+are evaluated by TCP-LCD.  All other ICMP unreachable messages are
+ignored.  The arrival of those ICMP unreachable messages provides
+strong evidence that the retransmissions were not dropped due to
+congestion, but were successfully delivered to the reporting router.
+In other words, there is no evidence for any congestion at least on
+that very part of the path that was traversed by both the TCP segment
+eliciting the ICMP unreachable message and the ICMP unreachable
+message itself.</p></div>
+<div lang="ja" class="col"><p id="section-5-2-ja">TCP-LCDが評価するのは、再送のシーケンス番号を持つTCPセグメントを含む、つまりSND.UNAを含むICMP到達不能メッセージだけです。その他のICMP到達不能メッセージはすべて無視されます。そのようなICMP到達不能メッセージの到着は、再送が輻輳によって破棄されたのではなく、報告しているルーターまで正常に配送されたという強い証拠となります。言い換えると、少なくとも、ICMP到達不能メッセージを引き起こしたTCPセグメントと、ICMP到達不能メッセージ自体の両方が通過したパスのまさにその部分では、輻輳の証拠はありません。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5-3-en">However, there are some situations where TCP-LCD makes a false
+decision and incorrectly undoes a retransmission timer backoff.  This
+can happen, even when the received ICMP unreachable message contains
+the segment number of a retransmission (SND.UNA), because the TCP
+segment that elicited the ICMP unreachable message may either not be
+a retransmission (<a href="#section-5.1-en">Section 5.1</a>) or does not belong to the current
+timeout-based loss recovery (<a href="#section-5.2-en">Section 5.2</a>).  Finally, packet
+duplication (<a href="#section-5.3-en">Section 5.3</a>) can also spuriously trigger the algorithm.</p></div>
+<div lang="ja" class="col"><p id="section-5-3-ja">ただし、TCP-LCDが誤った判断を下し、再送タイマーのバックオフを誤って取り消す状況がいくつかあります。これは、受信したICMP到達不能メッセージに再送のセグメント番号（SND.UNA）が含まれている場合でも起こり得ます。ICMP到達不能メッセージを引き起こしたTCPセグメントが、再送ではない場合（<a href="#section-5.1-ja">セクション5.1</a>）や、現在のタイムアウトベースの損失回復に属していない場合（<a href="#section-5.2-ja">セクション5.2</a>）があるためです。最後に、パケットの重複（<a href="#section-5.3-ja">セクション5.3</a>）も、アルゴリズムを誤ってトリガーする可能性があります。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5-4-en"><a href="#section-5.4-en">Section 5.4</a> discusses possible probing frequencies, while <a href="#section-5.6-en">Section 5.6</a>
+describes the motivation for not reacting to ICMP unreachable
+messages while TCP is in steady-state.</p></div>
+<div lang="ja" class="col"><p id="section-5-4-ja"><a href="#section-5.4-ja">セクション5.4</a>では、可能なプローブの頻度について議論します。<a href="#section-5.6-ja">セクション5.6</a>では、TCPが定常状態にある間はICMP到達不能メッセージに反応しないことの動機を説明します。</p></div>
+</div>
+<section><span id="section-5.1"></span><span id="retransmission-ambiguity-en"></span><span id="retransmission-ambiguity-ja"></span><div class="row">
+<div lang="en" class="col"><h3 id="name-retransmission-ambiguity-en" lang="en">
+<a id="section-5.1-en" href="#section-5.1-en" class="section-number selfRef">5.1.</a> <a href="#name-retransmission-ambiguity-en" class="section-name selfRef">Retransmission Ambiguity</a>
+        </h3></div>
+<div lang="ja" class="col"><h3 id="name-retransmission-ambiguity-ja" lang="ja">
+<a id="section-5.1-ja" href="#section-5.1-ja" class="section-number selfRef">5.1.</a> <a href="#name-retransmission-ambiguity-ja" class="section-name selfRef">再送の曖昧さ</a>
+        </h3></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.1-1-en">Historically, the retransmission ambiguity problem <span>[<a href="#Zh86-en">Zh86</a>]</span>, <span>[<a href="#KP87-en">KP87</a>]</span> is
+the TCP sender's inability to distinguish whether the first
+acceptable ACK after a retransmission refers to the original
+transmission or to the retransmission.  This problem occurs after
+both a Fast Retransmit and a timeout-based retransmit.  However,
+modern TCP implementations can eliminate the retransmission ambiguity
+with either the help of Eifel <span>[<a href="#RFC3522-en">RFC3522</a>]</span>, <span>[<a href="#RFC4015-en">RFC4015</a>]</span> or Forward RTO-Recovery (F-RTO) <span>[<a href="#RFC5682-en">RFC5682</a>]</span>.</p></div>
+<div lang="ja" class="col"><p id="section-5.1-1-ja">歴史的に、再送の曖昧さの問題<span>[<a href="#Zh86-ja">Zh86</a>]</span><span>[<a href="#KP87-ja">KP87</a>]</span>とは、再送後の最初の許容可能なACKが元の送信を指すのか、再送を指すのかを、TCP送信者が区別できないことです。この問題は、高速再送の後にも、タイムアウトベースの再送の後にも発生します。ただし、最近のTCPの実装は、Eifel<span>[<a href="#RFC3522-ja">RFC3522</a>]</span><span>[<a href="#RFC4015-ja">RFC4015</a>]</span>または前方RTO回復（F-RTO）<span>[<a href="#RFC5682-ja">RFC5682</a>]</span>のいずれかの助けを借りて、再送の曖昧さを排除できます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.1-2-en">The reversion strategy of the given algorithm suffers from a form of
+retransmission ambiguity, too.  In contrast to the above case, TCP
+suffers from ambiguity regarding ICMP unreachable messages received
+during timeout-based loss recovery.  With the TCP segment number
+included in the ICMP unreachable message, a TCP sender is not able to
+determine if the ICMP unreachable message refers to the original
+transmission or to any of the timeout-based retransmissions.  That
+is, there is an ambiguity with regard to which TCP segment an ICMP
+unreachable message reports on.</p></div>
+<div lang="ja" class="col"><p id="section-5.1-2-ja">このアルゴリズムの復帰戦略も、一種の再送の曖昧さの影響を受けます。上記の場合とは対照的に、TCPは、タイムアウトベースの損失回復の間に受信したICMP到達不能メッセージに関する曖昧さの影響を受けます。TCP送信者は、ICMP到達不能メッセージに含まれるTCPセグメント番号からは、そのICMP到達不能メッセージが元の送信を指すのか、タイムアウトベースの再送のいずれかを指すのかを判断できません。つまり、ICMP到達不能メッセージがどのTCPセグメントについて報告しているのかに関して、曖昧さがあります。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.1-3-en">However, this ambiguity is not considered to be a problem for the
+algorithm.  The assumption that a received ICMP unreachable message
+provides evidence that a non-congestion loss caused by the
+connectivity disruption was wrongly considered a congestion loss
+still holds, regardless of to which TCP segment (transmission or
+retransmission) the message refers.</p></div>
+<div lang="ja" class="col"><p id="section-5.1-3-ja">しかし、この曖昧さは、このアルゴリズムにとって問題であるとは見なされません。受信したICMP到達不能メッセージは、接続性の途絶によって引き起こされた輻輳以外の損失が、誤って輻輳による損失と見なされたことの証拠となるという前提は、メッセージがどのTCPセグメント（送信または再送）を指しているかに関係なく、依然として成り立つためです。</p></div>
+</div></section><section><span id="section-5.2"></span><span id="wrapped-sequence-numbers-en"></span><span id="wrapped-sequence-numbers-ja"></span><div class="row">
+<div lang="en" class="col"><h3 id="name-wrapped-sequence-numbers-en" lang="en">
+<a id="section-5.2-en" href="#section-5.2-en" class="section-number selfRef">5.2.</a> <a href="#name-wrapped-sequence-numbers-en" class="section-name selfRef">Wrapped Sequence Numbers</a>
+        </h3></div>
+<div lang="ja" class="col"><h3 id="name-wrapped-sequence-numbers-ja" lang="ja">
+<a id="section-5.2-ja" href="#section-5.2-ja" class="section-number selfRef">5.2.</a> <a href="#name-wrapped-sequence-numbers-ja" class="section-name selfRef">シーケンス番号のラップ</a>
+        </h3></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.2-1-en">Besides the ambiguity whether a received ICMP unreachable message
+refers to the original transmission or to any of the retransmissions,
+there is another source of ambiguity related to the TCP sequence
+numbers contained in ICMP unreachable messages.  For high-bandwidth
+paths, the sequence space may wrap quickly.  This might cause delayed
+ICMP unreachable messages to coincidentally fit as valid input in the
+proposed scheme.  As a result, the scheme may incorrectly undo
+retransmission timer backoffs.  The chances of this happening are
+minuscule, since a particular ICMP unreachable message would need to
+contain the exact sequence number of the current oldest outstanding
+segment (SND.UNA), while at the same time TCP is in timeout-based
+loss recovery.  However, two "worst case" scenarios for the algorithm
+are possible.</p></div>
+<div lang="ja" class="col"><p id="section-5.2-1-ja">受信したICMP到達不能メッセージが元の送信を指すのか、再送のいずれかを指すのかという曖昧さのほかに、ICMP到達不能メッセージに含まれるTCPシーケンス番号に関連する、もう1つの曖昧さの原因があります。高帯域幅のパスでは、シーケンス空間が短時間でラップすることがあります。これにより、遅延したICMP到達不能メッセージが、提案する方式の有効な入力として偶然に適合する可能性があります。その結果、この方式は、再送タイマーのバックオフを誤って取り消すことがあります。このようなことが起こる可能性はごくわずかです。TCPがタイムアウトベースの損失回復にあると同時に、特定のICMP到達不能メッセージに、現在の最も古い未確認応答のセグメント（SND.UNA）の正確なシーケンス番号が含まれている必要があるためです。ただし、このアルゴリズムにとっての「最悪の場合」のシナリオとして、2つのものが考えられます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.2-2-en">For instance, consider a steady-state TCP connection, which will be
+disrupted at an intermediate router due to a link outage.  Upon the
+expiration of the RTO, the TCP sender enters the timeout-based loss
+recovery and starts to retransmit the earliest segment that has not
+been acknowledged (SND.UNA).  For some reason, the router delays all
+corresponding ICMP unreachable messages so that the TCP sender backs
+the retransmission timer off normally without any undoing.  At the
+end of the connectivity disruption, the TCP sender eventually detects
+the re-establishment, and it leaves the scheme and finally the
+timeout-based loss recovery, too.  A sequence number wrap-around
+later, the connectivity between the two peers is disrupted again, but
+this time due to congestion and exactly at the time at which the
+current SND.UNA matches the SND.UNA from the previous cycle.  If the
+router emits the delayed ICMP unreachable messages now, the TCP
+sender would incorrectly undo retransmission timer backoffs.  As the
+TCP sequence number contains 32 bits, the probability of this
+scenario is at most 1/2^32.  Given sufficiently many retransmissions
+in the first timeout-based loss recovery, the corresponding ICMP
+unreachable messages could reduce the RTO in the second recovery at
+most to "RTO_BASE".  However, once the ICMP unreachable messages are
+depleted, the standard exponential backoff will be performed.  Thus,
+the congestion response will only be delayed by some false
+retransmissions.</p></div>
+<div lang="ja" class="col"><p id="section-5.2-2-ja">たとえば、定常状態のTCPコネクションが、リンクの停止によって中間ルーターで途絶する場合を考えます。RTOが期限切れになると、TCP送信者はタイムアウトベースの損失回復に入り、確認応答されていない最も早いセグメント（SND.UNA）の再送を開始します。何らかの理由で、ルーターが対応するICMP到達不能メッセージをすべて遅延させ、その結果、TCP送信者は、取り消しをまったく行わずに、通常どおり再送タイマーをバックオフします。接続性の途絶が終わると、TCP送信者はやがて再確立を検出し、この方式を離れ、最終的にはタイムアウトベースの損失回復からも離れます。シーケンス番号が一巡した後、2つのピアの間の接続性が再び途絶しますが、今回は輻輳によるものであり、しかも、現在のSND.UNAが前の周期のSND.UNAとちょうど一致する時点で発生します。ルーターがここで遅延したICMP到達不能メッセージを送出すると、TCP送信者は再送タイマーのバックオフを誤って取り消すことになります。TCPシーケンス番号は32ビットであるため、このシナリオの確率は最大でも1/2^32です。最初のタイムアウトベースの損失回復での再送が十分に多い場合、対応するICMP到達不能メッセージは、2回目の回復でのRTOを、最大で「RTO_BASE」まで減らす可能性があります。ただし、ICMP到達不能メッセージが尽きると、標準の指数バックオフが実行されます。したがって、輻輳への対応は、いくつかの誤った再送の分だけ遅れるにすぎません。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.2-3-en">Similar to the above, consider the case where a steady-state TCP
+connection with n segments in flight will be disrupted at some point
+due to a link outage at an intermediate router.  For each segment in
+flight, the router may generate an ICMP unreachable message.
+However, for some reason, it delays them.  Once the link outage is
+over and the connection has been re-established, the TCP sender
+leaves the scheme and slow-starts the connection.  Following a
+sequence number wrap-around, a retransmission timeout occurs, just at
+the moment the TCP sender's current window of data reaches the
+previous range of the sequence number space again.  In case the
+router emits the delayed ICMP unreachable messages now, spurious
+undoing of the retransmission timer backoff is possible once, if the
+TCP segment number contained in the ICMP unreachable messages matches
+the current SND.UNA, and the timeout was a result of congestion.  In
+the case of another connectivity disruption, the additional undoing
+of the retransmission timer backoff has no impact.  The probability
+of this scenario is at most n/2^32.</p></div>
+<div lang="ja" class="col"><p id="section-5.2-3-ja">上記と同様に、n個のセグメントが転送中である定常状態のTCPコネクションが、中間ルーターでのリンクの停止によって、ある時点で途絶する場合を考えます。転送中のセグメントごとに、ルーターはICMP到達不能メッセージを生成することがあります。しかし、何らかの理由で、ルーターはそれらを遅延させます。リンクの停止が終わり、コネクションが再確立されると、TCP送信者はこの方式を離れ、コネクションをスロースタートします。シーケンス番号が一巡した後、TCP送信者の現在のデータのウィンドウが、シーケンス番号空間の以前の範囲に再び達したちょうどその瞬間に、再送タイムアウトが発生します。ルーターがここで遅延したICMP到達不能メッセージを送出した場合、ICMP到達不能メッセージに含まれるTCPセグメント番号が現在のSND.UNAと一致し、かつタイムアウトが輻輳の結果であったならば、再送タイマーのバックオフの誤った取り消しが1回起こり得ます。別の接続性の途絶の場合は、再送タイマーのバックオフの追加の取り消しによる影響はありません。このシナリオの確率は、最大でもn/2^32です。</p></div>
+</div></section><section><span id="section-5.3"></span><span id="packet-duplication-en"></span><span id="packet-duplication-ja"></span><div class="row">
+<div lang="en" class="col"><h3 id="name-packet-duplication-en" lang="en">
+<a id="section-5.3-en" href="#section-5.3-en" class="section-number selfRef">5.3.</a> <a href="#name-packet-duplication-en" class="section-name selfRef">Packet Duplication</a>
+        </h3></div>
+<div lang="ja" class="col"><h3 id="name-packet-duplication-ja" lang="ja">
+<a id="section-5.3-ja" href="#section-5.3-ja" class="section-number selfRef">5.3.</a> <a href="#name-packet-duplication-ja" class="section-name selfRef">パケットの重複</a>
+        </h3></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.3-1-en">In case an intermediate router duplicates packets, a TCP sender may
+receive more ICMP unreachable messages during timeout-based loss
+recovery than sent timeout-based retransmissions.  However, since
+TCP-LCD keeps track of the number of performed retransmission timer
+backoffs in the "BACKOFF_CNT" variable, it will not undo more
+retransmission timer backoffs than were actually performed.
+Nevertheless, if packet duplication and congestion coincide on the
+path between the two communicating hosts, duplicated ICMP unreachable
+messages could hide the congestion loss of some retransmissions or
+ICMP unreachable messages, and the algorithm may incorrectly undo
+retransmission timer backoffs.  Considering the overall impact of a
+router that duplicates packets, the additional load induced by some
+spurious timeout-based retransmits can probably be neglected.</p></div>
+<div lang="ja" class="col"><p id="section-5.3-1-ja">中間ルーターがパケットを重複させる場合、TCP送信者は、タイムアウトベースの損失回復の間に、送信したタイムアウトベースの再送よりも多くのICMP到達不能メッセージを受信することがあります。ただし、TCP-LCDは、実行した再送タイマーのバックオフの回数を「BACKOFF_CNT」変数で追跡しているため、実際に実行された回数よりも多くの再送タイマーのバックオフを取り消すことはありません。それでも、通信する2つのホスト間のパスで、パケットの重複と輻輳が同時に発生した場合、重複したICMP到達不能メッセージが、一部の再送またはICMP到達不能メッセージの輻輳による損失を隠す可能性があり、アルゴリズムは再送タイマーのバックオフを誤って取り消すことがあります。パケットを重複させるルーターの全体的な影響を考えると、いくつかの不要なタイムアウトベースの再送によって生じる追加の負荷は、おそらく無視できます。</p></div>
+</div></section><section><span id="section-5.4"></span><span id="probing-frequency-en"></span><span id="probing-frequency-ja"></span><div class="row">
+<div lang="en" class="col"><h3 id="name-probing-frequency-en" lang="en">
+<a id="section-5.4-en" href="#section-5.4-en" class="section-number selfRef">5.4.</a> <a href="#name-probing-frequency-en" class="section-name selfRef">Probing Frequency</a>
+        </h3></div>
+<div lang="ja" class="col"><h3 id="name-probing-frequency-ja" lang="ja">
+<a id="section-5.4-ja" href="#section-5.4-ja" class="section-number selfRef">5.4.</a> <a href="#name-probing-frequency-ja" class="section-name selfRef">プローブの頻度</a>
+        </h3></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.4-1-en">One might argue that if an ICMP unreachable message arrives for a
+timeout-based retransmission, the RTO shall be reset or recalculated,
+similar to what is done when an ACK arrives during timeout-based loss
+recovery (see Karn's algorithm <span>[<a href="#KP87-en">KP87</a>]</span>, <span>[<a href="#RFC2988-en">RFC2988</a>]</span>), and a new
+retransmission should be sent immediately.  Generally, this would
+result in a much higher probing frequency based on the round-trip
+time to the router where connectivity has been disrupted.  However,
+we believe the current scheme provides a good trade-off between
+conservative behavior and fast detection of connectivity
+re-establishment.  TCP-LCD focuses on long-connectivity disruptions,
+i.e., on disruptions that last for several RTOs.  Thus, a much higher
+probing frequency (less than once per RTO) would not significantly
+increase the available transmission time compared to the duration of
+the connectivity disruption.</p></div>
+<div lang="ja" class="col"><p id="section-5.4-1-ja">タイムアウトベースの再送に対してICMP到達不能メッセージが到着した場合、タイムアウトベースの損失回復の間にACKが到着したときに行われること（Karnのアルゴリズム<span>[<a href="#KP87-ja">KP87</a>]</span><span>[<a href="#RFC2988-ja">RFC2988</a>]</span>を参照）と同様に、RTOをリセットまたは再計算し、新しい再送をただちに送信すべきであると主張する人がいるかもしれません。一般に、これにより、接続性が途絶したルーターまでの往復時間に基づく、はるかに高いプローブの頻度になります。しかし、現在の方式は、保守的な振る舞いと、接続性の再確立の高速な検出との間の、よいトレードオフを提供すると考えています。TCP-LCDは、長時間の接続性の途絶、つまり、RTOの数倍にわたって続く途絶に焦点を当てています。したがって、はるかに高いプローブの頻度（RTOあたり1回未満）にしても、接続性の途絶の継続時間と比べて、利用可能な送信時間が大幅に増えることはありません。</p></div>
+</div></section><section><span id="section-5.5"></span><span id="reaction-during-connection-establishment-en"></span><span id="reaction-during-connection-establishment-ja"></span><div class="row">
+<div lang="en" class="col"><h3 id="name-reaction-during-connection-establishment-en" lang="en">
+<a id="section-5.5-en" href="#section-5.5-en" class="section-number selfRef">5.5.</a> <a href="#name-reaction-during-connection-establishment-en" class="section-name selfRef">Reaction during Connection Establishment</a>
+        </h3></div>
+<div lang="ja" class="col"><h3 id="name-reaction-during-connection-establishment-ja" lang="ja">
+<a id="section-5.5-ja" href="#section-5.5-ja" class="section-number selfRef">5.5.</a> <a href="#name-reaction-during-connection-establishment-ja" class="section-name selfRef">コネクション確立中の反応</a>
+        </h3></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.5-1-en">It is possible that a TCP sender enters timeout-based loss recovery
+while the connection is in SYN-SENT or SYN-RECEIVED states <span>[<a href="#RFC0793-en">RFC0793</a>]</span>.
+The algorithm described in this document could also be used for
+faster connection establishment in networks with connectivity
+disruptions.  However, because existing TCP implementations <span>[<a href="#RFC5461-en">RFC5461</a>]</span>
+already interpret ICMP unreachable messages during connection
+establishment and abort the corresponding connection, we refrain from
+suggesting this.</p></div>
+<div lang="ja" class="col"><p id="section-5.5-1-ja">コネクションがSYN-SENT状態またはSYN-RECEIVED状態<span>[<a href="#RFC0793-ja">RFC0793</a>]</span>にある間に、TCP送信者がタイムアウトベースの損失回復に入る可能性があります。この文書で説明するアルゴリズムは、接続性の途絶があるネットワークで、より高速なコネクションの確立のために使用することもできます。しかし、既存のTCPの実装<span>[<a href="#RFC5461-ja">RFC5461</a>]</span>は、コネクションの確立中にICMP到達不能メッセージをすでに解釈し、対応するコネクションを中断するため、これを提案することは控えます。</p></div>
+</div></section><section><span id="section-5.6"></span><span id="reaction-in-steady-state-en"></span><span id="reaction-in-steady-state-ja"></span><div class="row">
+<div lang="en" class="col"><h3 id="name-reaction-in-steady-state-en" lang="en">
+<a id="section-5.6-en" href="#section-5.6-en" class="section-number selfRef">5.6.</a> <a href="#name-reaction-in-steady-state-en" class="section-name selfRef">Reaction in Steady-State</a>
+        </h3></div>
+<div lang="ja" class="col"><h3 id="name-reaction-in-steady-state-ja" lang="ja">
+<a id="section-5.6-ja" href="#section-5.6-ja" class="section-number selfRef">5.6.</a> <a href="#name-reaction-in-steady-state-ja" class="section-name selfRef">定常状態での反応</a>
+        </h3></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.6-1-en">Another exploitation of ICMP unreachable messages in the context of
+TCP congestion control might seem appropriate, while TCP is in
+steady-state.  As the RTT up to the router that generated the ICMP
+unreachable message is likely to be substantially shorter than the
+overall RTT to the destination, the ICMP unreachable message may very
+well reach the originating TCP while it is transmitting the current
+window of data.  In case the remaining window is large, it might seem
+appropriate to refrain from transmitting the remaining window as
+there is timely evidence that it will only trigger further ICMP
+unreachable messages at that very router.  Although this promises
+improvement from a wastage perspective, it may be counterproductive
+from a security perspective.  An attacker could forge such ICMP
+messages, thereby forcing the originating TCP to stop sending data,
+very similar to the blind throughput-reduction attack mentioned in
+<span>[<a href="#RFC5927-en">RFC5927</a>]</span>.</p></div>
+<div lang="ja" class="col"><p id="section-5.6-1-ja">TCPの輻輳制御の文脈でICMP到達不能メッセージを利用する別の方法として、TCPが定常状態にある間の利用が適切に思えるかもしれません。ICMP到達不能メッセージを生成したルーターまでのRTTは、宛先までの全体のRTTよりも大幅に短い可能性が高いため、ICMP到達不能メッセージは、送信元のTCPが現在のデータのウィンドウを送信している間に、そのTCPに到達することが十分にあり得ます。残りのウィンドウが大きい場合、それを送信しても、まさにそのルーターでさらにICMP到達不能メッセージをトリガーするだけであるという適時の証拠があるため、残りのウィンドウの送信を控えることが適切に思えるかもしれません。これは無駄の観点からは改善が期待できますが、セキュリティーの観点からは逆効果になる可能性があります。攻撃者は、そのようなICMPメッセージを偽造し、それによって送信元のTCPにデータの送信を停止させることができます。これは、<span>[<a href="#RFC5927-ja">RFC5927</a>]</span>で言及されているブラインドスループット低減攻撃と非常によく似ています。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.6-2-en">An additional consideration is the following: in the presence of
+multi-path routing, even the receipt of a legitimate ICMP unreachable
+message cannot be exploited accurately, because there is the
+possibility that only one of the multiple paths to the destination is
+suffering from a connectivity disruption, which causes ICMP
+unreachable messages to be sent.  Then, however, there is the
+possibility that the path along which the connectivity disruption
+occurred contributed considerably to the overall bandwidth, such that
+a congestion response is very well reasonable.  However, this is not
+necessarily the case.  Therefore, a TCP has no means except for its
+inherent congestion control to decide on this matter.  All in all, it
+seems that for a connection in steady-state, i.e., not in timeout-based loss recovery, reacting to ICMP unreachable messages in regard
+to congestion control is not appropriate.  For the case of timeout-based retransmissions, however, there is a reasonable congestion
+response, which is skipping further retransmission timer backoffs
+because there is no congestion indication -- as described above.</p></div>
+<div lang="ja" class="col"><p id="section-5.6-2-ja">さらに考慮すべき点は、次のとおりです。マルチパスルーティングが存在する場合、正当なICMP到達不能メッセージを受信したとしても、それを正確に利用することはできません。宛先への複数のパスのうち1つだけに接続性の途絶が発生し、それによってICMP到達不能メッセージが送信されている可能性があるためです。しかしその場合、接続性の途絶が発生したパスが全体の帯域幅にかなり寄与していて、輻輳への対応が十分に合理的である可能性もあります。ただし、必ずしもそうであるとは限りません。したがって、TCPには、その固有の輻輳制御以外に、この問題について判断する手段がありません。全体として、定常状態にある、つまりタイムアウトベースの損失回復にないコネクションについては、輻輳制御に関してICMP到達不能メッセージに反応することは適切ではないと思われます。しかし、タイムアウトベースの再送の場合には、合理的な輻輳への対応があります。それは、前述のとおり、輻輳の兆候がないため、それ以上の再送タイマーのバックオフを省略することです。</p></div>
+</div></section></section><section><span id="section-6"></span><span id="dissolving-ambiguity-issues-using-the-tcp-timestamps-option-en"></span><span id="dissolving-ambiguity-issues-using-the-tcp-timestamps-option-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-dissolving-ambiguity-issues-using-the-tcp-timestamps-option-en" lang="en">
+<a id="section-6-en" href="#section-6-en" class="section-number selfRef">6.</a> <a href="#name-dissolving-ambiguity-issues-using-the-tcp-timestamps-option-en" class="section-name selfRef">Dissolving Ambiguity Issues Using the TCP Timestamps Option</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-dissolving-ambiguity-issues-using-the-tcp-timestamps-option-ja" lang="ja">
+<a id="section-6-ja" href="#section-6-ja" class="section-number selfRef">6.</a> <a href="#name-dissolving-ambiguity-issues-using-the-tcp-timestamps-option-ja" class="section-name selfRef">TCPタイムスタンプオプションを使用した曖昧さの問題の解消</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-6-1-en">If the TCP Timestamps option <span>[<a href="#RFC1323-en">RFC1323</a>]</span> is enabled for a connection, a
+TCP sender <span class="bcp14">SHOULD</span> use the following algorithm to dissolve the
+ambiguity issues mentioned in Sections 5.1, 5.2, and 5.3.  In
+particular, both the retransmission ambiguity and the packet
+duplication problems are prevented by the following TCP-LCD variant.
+On the other hand, the false positives caused by wrapped sequence
+numbers cannot be completely avoided, but the likelihood is further
+reduced by a factor of 1/2^32, since the Timestamp Value field
+(TSval) of the TCP Timestamps option contains 32 bits.</p></div>
+<div lang="ja" class="col"><p id="section-6-1-ja">コネクションでTCPタイムスタンプオプション<span>[<a href="#RFC1323-ja">RFC1323</a>]</span>が有効になっている場合、TCP送信者は、セクション5.1、5.2、5.3で述べた曖昧さの問題を解消するために、次のアルゴリズムを使用<span class="bcp14">すべきです（SHOULD）</span>。特に、再送の曖昧さの問題とパケットの重複の問題は、どちらも次のTCP-LCDの変種によって防止されます。一方、シーケンス番号のラップによって引き起こされる偽陽性は、完全には回避できませんが、TCPタイムスタンプオプションのタイムスタンプ値フィールド（TSval）が32ビットであるため、その可能性はさらに1/2^32倍に低減されます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-6-2-en">Hence, implementers may choose to employ the TCP-LCD with the
+following modifications.</p></div>
+<div lang="ja" class="col"><p id="section-6-2-ja">したがって、実装者は、次の変更を加えてTCP-LCDを使用することを選択できます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-6-3-en">Step (1) is replaced by step (1'):</p></div>
+<div lang="ja" class="col"><p id="section-6-3-ja">ステップ（1）は、ステップ（1'）に置き換えられます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><dl id="section-6-4-en">
+<dt id="section-6-4.1-en">(1')</dt>
+        <dd style="margin-left: 1.5em" id="section-6-4.2-en">
+          <p id="section-6-4.2.1-en">Before TCP updates the variable "RTO" when it initiates
+timeout-based loss recovery, set the variables "BACKOFF_CNT"
+and "RTO_BASE", and the data structure "RETRANS_TS", as
+follows:</p>
+<div lang="" id="section-6-4.2.2-en"><pre tabindex="0" role="region" aria-label="Figure">
+BACKOFF_CNT := 0;
+RTO_BASE := RTO;
+
+RETRANS_TS := [].
+</pre></div>
+<p id="section-6-4.2.3-en">Proceed to step (R).</p>
+</dd>
+      </dl></div>
+<div lang="ja" class="col"><dl id="section-6-4-ja">
+<dt id="section-6-4.1-ja">(1')</dt>
+        <dd style="margin-left: 1.5em" id="section-6-4.2-ja">
+          <p id="section-6-4.2.1-ja">TCPがタイムアウトベースの損失回復を開始する際に、変数「RTO」を更新する前に、変数「BACKOFF_CNT」と「RTO_BASE」、およびデータ構造「RETRANS_TS」を次のように設定します。</p>
+<div lang="" id="section-6-4.2.2-ja"><pre tabindex="0" role="region" aria-label="図">
+BACKOFF_CNT := 0;
+RTO_BASE := RTO;
+
+RETRANS_TS := [].
+</pre></div>
+<p id="section-6-4.2.3-ja">ステップ（R）に進みます。</p>
+</dd>
+      </dl></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-6-5-en">Step (2) is extended by step (2b):</p></div>
+<div lang="ja" class="col"><p id="section-6-5-ja">ステップ（2）は、ステップ（2b）によって拡張されます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><dl id="section-6-6-en">
+<dt id="section-6-6.1-en">(2b)</dt>
+        <dd style="margin-left: 1.5em" id="section-6-6.2-en">
+          <p id="section-6-6.2.1-en">Store the value of the Timestamp Value field (TSval) of the TCP
+Timestamps option included in the retransmission "RET" sent in
+step (R) into the "RETRANS_TS" data structure:</p>
+<div lang="" id="section-6-6.2.2-en"><pre tabindex="0" role="region" aria-label="Figure">
+RETRANS_TS.add(RET.TSval)
+</pre></div>
+</dd>
+      </dl></div>
+<div lang="ja" class="col"><dl id="section-6-6-ja">
+<dt id="section-6-6.1-ja">(2b)</dt>
+        <dd style="margin-left: 1.5em" id="section-6-6.2-ja">
+          <p id="section-6-6.2.1-ja">ステップ（R）で送信した再送「RET」に含まれるTCPタイムスタンプオプションの、タイムスタンプ値フィールド（TSval）の値を、「RETRANS_TS」データ構造に格納します。</p>
+<div lang="" id="section-6-6.2.2-ja"><pre tabindex="0" role="region" aria-label="図">
+RETRANS_TS.add(RET.TSval)
+</pre></div>
+</dd>
+      </dl></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-6-7-en">Step (6) is replaced by step (6'):</p></div>
+<div lang="ja" class="col"><p id="section-6-7-ja">ステップ（6）は、ステップ（6'）に置き換えられます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><dl id="section-6-8-en">
+<dt id="section-6-8.1-en">(6')</dt>
+        <dd style="margin-left: 1.5em" id="section-6-8.2-en">
+          <p id="section-6-8.2.1-en">If "SEG.SEQ == SND.UNA &amp;&amp; RETRANS_TS.exists(SEQ.TSval)", i.e.,
+if the TCP segment "SEG" eliciting the ICMP unreachable message
+"ICMP_DU" contains the sequence number of a retransmission, and
+the value in its Timestamp Value field (TSval) is valid, then</p>
+<p id="section-6-8.2.2-en">proceed to step (7');</p>
+<p id="section-6-8.2.3-en">else</p>
+<p id="section-6-8.2.4-en">proceed to step (3).</p>
+</dd>
+      </dl></div>
+<div lang="ja" class="col"><dl id="section-6-8-ja">
+<dt id="section-6-8.1-ja">(6')</dt>
+        <dd style="margin-left: 1.5em" id="section-6-8.2-ja">
+          <p id="section-6-8.2.1-ja">「SEG.SEQ == SND.UNA &amp;&amp; RETRANS_TS.exists(SEQ.TSval)」である場合、つまり、ICMP到達不能メッセージ「ICMP_DU」を引き起こしたTCPセグメント「SEG」に再送のシーケンス番号が含まれており、そのタイムスタンプ値フィールド（TSval）の値が有効である場合は、</p>
+<p id="section-6-8.2.2-ja">ステップ（7'）に進みます。</p>
+<p id="section-6-8.2.3-ja">そうでない場合は、</p>
+<p id="section-6-8.2.4-ja">ステップ（3）に進みます。</p>
+</dd>
+      </dl></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-6-9-en">Step (7) is replaced by step (7'):</p></div>
+<div lang="ja" class="col"><p id="section-6-9-ja">ステップ（7）は、ステップ（7'）に置き換えられます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><dl id="section-6-10-en">
+<dt id="section-6-10.1-en">(7')</dt>
+        <dd style="margin-left: 1.5em" id="section-6-10.2-en">
+          <p id="section-6-10.2.1-en">Undo the last retransmission timer backoff:</p>
+<div lang="" id="section-6-10.2.2-en"><pre tabindex="0" role="region" aria-label="Figure">
+RETRANS_TS.remove(SEQ.TSval);
+BACKOFF_CNT := BACKOFF_CNT - 1;
+RTO := min(RTO_BASE * 2^(BACKOFF_CNT), MAX_RTO).
+</pre></div>
+</dd>
+      </dl></div>
+<div lang="ja" class="col"><dl id="section-6-10-ja">
+<dt id="section-6-10.1-ja">(7')</dt>
+        <dd style="margin-left: 1.5em" id="section-6-10.2-ja">
+          <p id="section-6-10.2.1-ja">最後の再送タイマーのバックオフを取り消します。</p>
+<div lang="" id="section-6-10.2.2-ja"><pre tabindex="0" role="region" aria-label="図">
+RETRANS_TS.remove(SEQ.TSval);
+BACKOFF_CNT := BACKOFF_CNT - 1;
+RTO := min(RTO_BASE * 2^(BACKOFF_CNT), MAX_RTO).
+</pre></div>
+</dd>
+      </dl></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-6-11-en">The downside of this variant is twofold.  First, the modifications
+come at a cost: the TCP sender is required to store the timestamps of
+all retransmissions sent during one timeout-based loss recovery.
+Second, this variant can only undo a retransmission timer backoff if
+the intermediate router experiencing the link outage implements
+<span>[<a href="#RFC1812-en">RFC1812</a>]</span> and chooses to include, in addition to the first 64 bits of
+the payload of the triggering datagram, as many bits as are needed to
+include the TCP Timestamps option in the ICMP unreachable message.</p></div>
+<div lang="ja" class="col"><p id="section-6-11-ja">この変種の欠点は2つあります。第1に、この変更にはコストが伴います。TCP送信者は、1回のタイムアウトベースの損失回復の間に送信したすべての再送のタイムスタンプを格納する必要があります。第2に、この変種が再送タイマーのバックオフを取り消せるのは、リンクの停止が発生している中間ルーターが<span>[<a href="#RFC1812-ja">RFC1812</a>]</span>を実装しており、かつ、トリガーとなったデータグラムのペイロードの最初の64ビットに加えて、TCPタイムスタンプオプションを含めるために必要なだけのビットを、ICMP到達不能メッセージに含めることを選択している場合だけです。</p></div>
+</div></section><section><span id="section-7"></span><span id="interoperability-issues-en"></span><span id="interoperability-issues-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-interoperability-issues-en" lang="en">
+<a id="section-7-en" href="#section-7-en" class="section-number selfRef">7.</a> <a href="#name-interoperability-issues-en" class="section-name selfRef">Interoperability Issues</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-interoperability-issues-ja" lang="ja">
+<a id="section-7-ja" href="#section-7-ja" class="section-number selfRef">7.</a> <a href="#name-interoperability-issues-ja" class="section-name selfRef">相互運用性の問題</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-7-1-en">This section discusses interoperability issues related to introducing
+TCP-LCD.</p></div>
+<div lang="ja" class="col"><p id="section-7-1-ja">このセクションでは、TCP-LCDの導入に関連する相互運用性の問題について説明します。</p></div>
+</div>
+<section><span id="section-7.1"></span><span id="detection-of-tcp-connection-failures-en"></span><span id="detection-of-tcp-connection-failures-ja"></span><div class="row">
+<div lang="en" class="col"><h3 id="name-detection-of-tcp-connection-failures-en" lang="en">
+<a id="section-7.1-en" href="#section-7.1-en" class="section-number selfRef">7.1.</a> <a href="#name-detection-of-tcp-connection-failures-en" class="section-name selfRef">Detection of TCP Connection Failures</a>
+        </h3></div>
+<div lang="ja" class="col"><h3 id="name-detection-of-tcp-connection-failures-ja" lang="ja">
+<a id="section-7.1-ja" href="#section-7.1-ja" class="section-number selfRef">7.1.</a> <a href="#name-detection-of-tcp-connection-failures-ja" class="section-name selfRef">TCPコネクションの障害の検出</a>
+        </h3></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-7.1-1-en">TCP-LCD may produce side effects for TCP implementations that attempt
+to detect TCP connection failures by counting timeout-based
+retransmissions.  <span>[<a href="#RFC1122-en">RFC1122</a>]</span> states in Section 4.2.3.5 that a TCP host
+must handle excessive retransmissions of data segments with two
+thresholds, R1 and R2, that measure the number of retransmissions
+that have occurred for the same segment.  Both thresholds might be
+measured either in time units or as a count of retransmissions.</p></div>
+<div lang="ja" class="col"><p id="section-7.1-1-ja">TCP-LCDは、タイムアウトベースの再送を数えることによってTCPコネクションの障害を検出しようとするTCPの実装に、副作用をもたらす可能性があります。<span>[<a href="#RFC1122-ja">RFC1122</a>]</span>は、セクション4.2.3.5で、TCPホストは、同じセグメントについて発生した再送の回数を測定する2つのしきい値R1とR2を使用して、データセグメントの過剰な再送を処理しなければならないと述べています。両方のしきい値は、時間の単位または再送の回数のいずれかで測定されることがあります。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-7.1-2-en">Due to TCP-LCD's reversion strategy of the retransmission timer, the
+assumption that a certain number of retransmissions corresponds to a
+specific time interval no longer holds, as additional retransmissions
+may be performed during timeout-based-loss recovery to detect the end
+of the connectivity disruption.  Therefore, a TCP employing TCP-LCD
+either <span class="bcp14">MUST</span> measure the thresholds R1 and R2 in time units or, in
+case R1 and R2 are counters of retransmissions, <span class="bcp14">MUST</span> convert them
+into time intervals that correspond to the time an unmodified TCP
+would need to reach the specified number of retransmissions.</p></div>
+<div lang="ja" class="col"><p id="section-7.1-2-ja">TCP-LCDの再送タイマーの復帰戦略により、接続性の途絶の終わりを検出するために、タイムアウトベースの損失回復の間に追加の再送が実行されることがあります。そのため、一定の再送回数が特定の時間間隔に対応するという前提は、もはや成り立ちません。したがって、TCP-LCDを使用するTCPは、しきい値R1とR2を時間の単位で測定<span class="bcp14">しなければなりません（MUST）</span>。または、R1とR2が再送のカウンターである場合は、それらを、変更されていないTCPが指定された再送回数に達するために必要とする時間に対応する時間間隔に変換<span class="bcp14">しなければなりません（MUST）</span>。</p></div>
+</div></section><section><span id="section-7.2"></span><span id="explicit-congestion-notification-ecn-en"></span><span id="explicit-congestion-notification-ecn-ja"></span><div class="row">
+<div lang="en" class="col"><h3 id="name-explicit-congestion-notification-ecn-en" lang="en">
+<a id="section-7.2-en" href="#section-7.2-en" class="section-number selfRef">7.2.</a> <a href="#name-explicit-congestion-notification-ecn-en" class="section-name selfRef">Explicit Congestion Notification (ECN)</a>
+        </h3></div>
+<div lang="ja" class="col"><h3 id="name-explicit-congestion-notification-ecn-ja" lang="ja">
+<a id="section-7.2-ja" href="#section-7.2-ja" class="section-number selfRef">7.2.</a> <a href="#name-explicit-congestion-notification-ecn-ja" class="section-name selfRef">明示的輻輳通知（ECN）</a>
+        </h3></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-7.2-1-en">With Explicit Congestion Notification (ECN) <span>[<a href="#RFC3168-en">RFC3168</a>]</span>, ECN-capable
+routers are no longer limited to dropping packets to indicate
+congestion.  Instead, they can set the Congestion Experienced (CE)
+codepoint in the IP header to indicate congestion.  With TCP-LCD, it
+may happen that during a connectivity disruption, a received ICMP
+unreachable message has been elicited by a timeout-based
+retransmission that was marked with the CE codepoint before reaching
+the router experiencing the link outage.  In such a case, a TCP
+sender <span class="bcp14">MUST</span>, corresponding to <span><a href="https://www.rfc-editor.org/rfc/rfc3168#section-6.1.2">Section 6.1.2</a> of [<a href="#RFC3168-en">RFC3168</a>]</span>,
+additionally reset the retransmission timer in case the algorithm
+undoes a retransmission timer backoff.</p></div>
+<div lang="ja" class="col"><p id="section-7.2-1-ja">明示的輻輳通知（ECN）<span>[<a href="#RFC3168-ja">RFC3168</a>]</span>により、ECN対応ルーターが輻輳を示す方法は、もはやパケットの破棄に限られません。その代わりに、IPヘッダーに輻輳経験（Congestion Experienced、CE）コードポイントを設定して、輻輳を示すことができます。TCP-LCDでは、接続性の途絶の間に受信したICMP到達不能メッセージが、リンクの停止が発生しているルーターに到達する前にCEコードポイントでマークされた、タイムアウトベースの再送によって引き起こされたものである場合があります。このような場合、TCP送信者は、アルゴリズムが再送タイマーのバックオフを取り消すときに、<span>[<a href="#RFC3168-ja">RFC3168</a>]の<a href="https://www.rfc-editor.org/rfc/rfc3168#section-6.1.2">セクション6.1.2</a></span>に従って、さらに再送タイマーをリセット<span class="bcp14">しなければなりません（MUST）</span>。</p></div>
+</div></section><section><span id="section-7.3"></span><span id="tcp-lcd-and-ip-tunnels-en"></span><span id="tcp-lcd-and-ip-tunnels-ja"></span><div class="row">
+<div lang="en" class="col"><h3 id="name-tcp-lcd-and-ip-tunnels-en" lang="en">
+<a id="section-7.3-en" href="#section-7.3-en" class="section-number selfRef">7.3.</a> <a href="#name-tcp-lcd-and-ip-tunnels-en" class="section-name selfRef">TCP-LCD and IP Tunnels</a>
+        </h3></div>
+<div lang="ja" class="col"><h3 id="name-tcp-lcd-and-ip-tunnels-ja" lang="ja">
+<a id="section-7.3-ja" href="#section-7.3-ja" class="section-number selfRef">7.3.</a> <a href="#name-tcp-lcd-and-ip-tunnels-ja" class="section-name selfRef">TCP-LCDとIPトンネル</a>
+        </h3></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-7.3-1-en">It is worth noting that IP tunnels, including IPsec <span>[<a href="#RFC4301-en">RFC4301</a>]</span>, IP
+encapsulation within IP <span>[<a href="#RFC2003-en">RFC2003</a>]</span>, Generic Routing Encapsulation
+(GRE) <span>[<a href="#RFC2784-en">RFC2784</a>]</span>, and others, are compatible with TCP-LCD, as long as
+the received ICMP unreachable messages can be demultiplexed and
+extracted appropriately by the TCP sender during timeout-based loss
+recovery.</p></div>
+<div lang="ja" class="col"><p id="section-7.3-1-ja">IPsec<span>[<a href="#RFC4301-ja">RFC4301</a>]</span>、IP内IPカプセル化<span>[<a href="#RFC2003-ja">RFC2003</a>]</span>、汎用ルーティングカプセル化（GRE）<span>[<a href="#RFC2784-ja">RFC2784</a>]</span>などのIPトンネルは、受信したICMP到達不能メッセージを、タイムアウトベースの損失回復の間に、TCP送信者が適切に逆多重化し、抽出できる限り、TCP-LCDと互換性があることは注目に値します。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-7.3-2-en">If, for example, end-to-end tunnels like IPsec in transport mode
+<span>[<a href="#RFC4301-en">RFC4301</a>]</span> are employed, a TCP sender may receive ICMP unreachable
+messages where additional steps, e.g., also performing decryption in
+step (5) of the algorithm, are needed to extract the TCP header from
+these ICMP messages.  Provided that the received ICMP unreachable
+message contains enough information, i.e., SEG.SEQ is extractable,
+this information can still be used as a valid input for the proposed
+algorithm.</p></div>
+<div lang="ja" class="col"><p id="section-7.3-2-ja">たとえば、トランスポートモードのIPsec<span>[<a href="#RFC4301-ja">RFC4301</a>]</span>のようなエンドツーエンドのトンネルを使用する場合、TCP送信者は、TCPヘッダーを抽出するために追加のステップ（たとえば、アルゴリズムのステップ（5）で復号も実行すること）が必要なICMP到達不能メッセージを受信することがあります。受信したICMP到達不能メッセージに十分な情報が含まれている、つまりSEG.SEQを抽出可能であるならば、この情報は、提案するアルゴリズムの有効な入力として引き続き使用できます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-7.3-3-en">Likewise, if IP encapsulation like <span>[<a href="#RFC2003-en">RFC2003</a>]</span> is used in some part of
+the path between the communicating hosts, the tunnel ingress node may
+receive the ICMP unreachable messages from an intermediate router
+experiencing the link outage.  Nevertheless, the tunnel ingress node
+may replay the ICMP unreachable messages in order to inform the TCP
+sender.  If enough information is preserved to extract SEG.SEQ, the
+replayed ICMP unreachable messages can still be used in TCP-LCD.</p></div>
+<div lang="ja" class="col"><p id="section-7.3-3-ja">同様に、<span>[<a href="#RFC2003-ja">RFC2003</a>]</span>のようなIPカプセル化が、通信するホスト間のパスの一部で使用されている場合、トンネルの入口ノードが、リンクの停止が発生している中間ルーターからICMP到達不能メッセージを受信することがあります。それでも、トンネルの入口ノードは、TCP送信者に知らせるために、ICMP到達不能メッセージを再生することがあります。SEG.SEQを抽出するのに十分な情報が保持されていれば、再生されたICMP到達不能メッセージを、TCP-LCDで引き続き使用できます。</p></div>
+</div></section></section><section><span id="section-8"></span><span id="related-work-en"></span><span id="related-work-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-related-work-en" lang="en">
+<a id="section-8-en" href="#section-8-en" class="section-number selfRef">8.</a> <a href="#name-related-work-en" class="section-name selfRef">Related Work</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-related-work-ja" lang="ja">
+<a id="section-8-ja" href="#section-8-ja" class="section-number selfRef">8.</a> <a href="#name-related-work-ja" class="section-name selfRef">関連研究</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-8-1-en">Several methods that address TCP's problems in the presence of
+connectivity disruptions have been proposed in literature.  Some of
+them try to improve TCP's performance by modifying lower layers.  For
+example, <span>[<a href="#SM03-en">SM03</a>]</span> introduces a "smart link layer", which buffers one
+segment for each active connection and replays these segments upon
+connectivity re-establishment.  This approach has a serious drawback:
+previously stateless intermediate routers have to be modified in
+order to inspect TCP headers, to track the end-to-end connection, and
+to provide additional buffer space.  This leads to an additional need
+for memory and processing power.</p></div>
+<div lang="ja" class="col"><p id="section-8-1-ja">接続性の途絶が存在する場合のTCPの問題に対処するいくつかの方法が、文献で提案されています。その中には、下位層を変更することによってTCPの性能を向上させようとするものがあります。たとえば、<span>[<a href="#SM03-ja">SM03</a>]</span>は、アクティブなコネクションごとに1つのセグメントをバッファーし、接続性の再確立時にこれらのセグメントを再生する「スマートリンク層」を紹介しています。このアプローチには、重大な欠点があります。TCPヘッダーを検査し、エンドツーエンドのコネクションを追跡し、追加のバッファー領域を提供するために、以前はステートレスであった中間ルーターを変更しなければなりません。これにより、メモリーと処理能力がさらに必要になります。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-8-2-en">On the other hand, stateless link-layer schemes, as proposed in
+<span>[<a href="#RFC3819-en">RFC3819</a>]</span>, which unconditionally buffer some small number of packets,
+may have another problem: if a packet is buffered longer than the
+maximum segment lifetime (MSL) of 2 min. <span>[<a href="#RFC0793-en">RFC0793</a>]</span>, i.e., the
+disconnection lasts longer than the MSL, TCP's assumption that such
+segments will never be received will no longer be true, violating
+TCP's semantics <span>[<a href="#TCP-REXMIT-NOW-en">TCP-REXMIT-NOW</a>]</span>.</p></div>
+<div lang="ja" class="col"><p id="section-8-2-ja">一方、<span>[<a href="#RFC3819-ja">RFC3819</a>]</span>で提案されているような、少数のパケットを無条件にバッファーするステートレスなリンク層方式には、別の問題がある可能性があります。パケットが、2分の最大セグメント生存時間（MSL）<span>[<a href="#RFC0793-ja">RFC0793</a>]</span>より長くバッファーされた場合、つまり、切断がMSLより長く続いた場合、そのようなセグメントは決して受信されないというTCPの前提はもはや真ではなくなり、TCPのセマンティクスに違反します<span>[<a href="#TCP-REXMIT-NOW-ja">TCP-REXMIT-NOW</a>]</span>。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-8-3-en">Other approaches, like the TCP feedback-based scheme (TCP-F) <span>[<a href="#CRVP01-en">CRVP01</a>]</span>
+or the Explicit Link Failure Notification (ELFN) <span>[<a href="#HV02-en">HV02</a>]</span> inform a TCP
+sender about a disrupted path by special messages generated and sent
+from intermediate routers.  In the case of a link failure, the TCP
+sender stops sending segments and freezes its retransmission timers.
+TCP-F stays in this state and remains silent until either a "route
+establishment notification" is received or an internal timer expires.
+In contrast, ELFN periodically probes the network to detect
+connectivity re-establishment.  Both proposals rely on changes to
+intermediate routers, whereas the scheme proposed in this document is
+a sender-only modification.  Moreover, ELFN does not consider
+congestion and may impose serious additional load on the network,
+depending on the probe interval.</p></div>
+<div lang="ja" class="col"><p id="section-8-3-ja">TCPフィードバックベースの方式（TCP-F）<span>[<a href="#CRVP01-ja">CRVP01</a>]</span>や明示的リンク障害通知（ELFN）<span>[<a href="#HV02-ja">HV02</a>]</span>などの他のアプローチは、中間ルーターが生成して送信する特別なメッセージによって、途絶したパスについてTCP送信者に通知します。リンク障害の場合、TCP送信者はセグメントの送信を停止し、再送タイマーを凍結します。TCP-Fは、「経路確立通知」を受信するか、内部タイマーが期限切れになるまで、この状態にとどまり、沈黙を保ちます。対照的に、ELFNは、接続性の再確立を検出するために、ネットワークを定期的にプローブします。どちらの提案も中間ルーターの変更に依存していますが、この文書で提案する方式は、送信者だけの変更です。さらに、ELFNは輻輳を考慮しておらず、プローブの間隔によっては、ネットワークに深刻な追加の負荷をかける可能性があります。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-8-4-en">The authors of "ad hoc TCP" (ATCP) <span>[<a href="#LS01-en">LS01</a>]</span> propose enhancements to
+identify different types of packet loss by introducing a layer
+between TCP and IP.  They utilize ICMP destination unreachable
+messages to set TCP's receiver advertised window to zero, thus
+forcing the TCP sender to perform zero window probing with an
+exponential backoff.  ICMP destination unreachable messages that
+arrive during this probing period are ignored.  This approach is
+nearly orthogonal to this document, which exploits ICMP messages to
+undo a retransmission timer backoff when TCP is already probing.  In
+principle, both mechanisms could be combined.  However, due to
+security considerations, it does not seem appropriate to adopt ATCP's
+reaction, as discussed in <a href="#section-5.6-en">Section 5.6</a>.</p></div>
+<div lang="ja" class="col"><p id="section-8-4-ja">「アドホックTCP」（ATCP）<span>[<a href="#LS01-ja">LS01</a>]</span>の著者らは、TCPとIPの間に層を導入することによって、異なるタイプのパケット損失を識別するための機能強化を提案しています。この提案は、ICMP宛先到達不能メッセージを利用して、TCPの受信者広告ウィンドウをゼロに設定し、それによって、TCP送信者に、指数バックオフを伴うゼロウィンドウプローブを実行させます。このプローブの期間中に到着したICMP宛先到達不能メッセージは無視されます。このアプローチは、TCPがすでにプローブを行っているときに、ICMPメッセージを利用して再送タイマーのバックオフを取り消すこの文書のアプローチとは、ほぼ直交しています。原則として、両方のメカニズムを組み合わせることができます。ただし、<a href="#section-5.6-ja">セクション5.6</a>で議論しているように、セキュリティーに関する考慮事項のため、ATCPの反応を採用することは適切ではないと思われます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-8-5-en">Schuetz et al. <span>[<a href="#TCP-RLCI-en">TCP-RLCI</a>]</span> describe a set of TCP extensions that
+improve TCP's behavior when transmitting over paths whose
+characteristics can change rapidly.  Their proposed extensions modify
+the local behavior of TCP and introduce a new TCP option to signal
+locally received connectivity-change indications (CCIs) to remote
+peers.  Upon receipt of a CCI, they re-probe the path characteristics
+either by performing a speculative retransmission or by sending a
+single segment of new data, depending on whether the connection is
+currently stalled in exponential backoff or transmitting in steady-state, respectively.  The authors focus on specifying TCP response
+mechanisms; nevertheless, underlying layers would have to be modified
+to explicitly send CCIs to make these immediate responses possible.</p></div>
+<div lang="ja" class="col"><p id="section-8-5-ja">Schuetzら<span>[<a href="#TCP-RLCI-ja">TCP-RLCI</a>]</span>は、特性が急速に変化する可能性のあるパスを介して送信するときのTCPの振る舞いを改善する、一連のTCP拡張について説明しています。彼らが提案する拡張は、TCPのローカルな振る舞いを変更し、ローカルで受信した接続性変化通知（CCI）をリモートのピアにシグナリングするための新しいTCPオプションを導入します。CCIを受信すると、TCPは、投機的な再送を実行するか、新しいデータの1つのセグメントを送信することによって、パスの特性を再びプローブします。どちらを行うかは、コネクションが現在、指数バックオフで停止しているか、定常状態で送信しているかに、それぞれ応じて決まります。著者らは、TCPの応答メカニズムの規定に焦点を当てています。それでも、これらの即時の応答を可能にするためには、CCIを明示的に送信するように下位層を変更する必要があります。</p></div>
+</div></section><section><span id="section-9"></span><span id="security-considerations-en"></span><span id="security-considerations-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-security-considerations-en" lang="en">
+<a id="section-9-en" href="#section-9-en" class="section-number selfRef">9.</a> <a href="#name-security-considerations-en" class="section-name selfRef">Security Considerations</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-security-considerations-ja" lang="ja">
+<a id="section-9-ja" href="#section-9-ja" class="section-number selfRef">9.</a> <a href="#name-security-considerations-ja" class="section-name selfRef">セキュリティーに関する考慮事項</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-9-1-en">Generally, an attacker has only two attack alternatives: to generate
+ICMP unreachable messages to try to make a TCP modified with TCP-LCD
+flood the network, or to suppress legitimate ICMP unreachable
+messages to try to slow down the transmission rate of a TCP sender.</p></div>
+<div lang="ja" class="col"><p id="section-9-1-ja">一般に、攻撃者には2つの攻撃の選択肢しかありません。ICMP到達不能メッセージを生成して、TCP-LCDで変更されたTCPにネットワークをフラッディングさせようとするか、正当なICMP到達不能メッセージを抑制して、TCP送信者の送信レートを低下させようとするかです。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-9-2-en">In order to generate ICMP unreachable messages that fit as an input
+for TCP-LCD, an attacker would need to guess the correct four-tuple
+(i.e., Source IP Address, Source TCP port, Destination IP Address,
+and Destination TCP port) and the exact segment sequence number of
+the current timeout-based retransmission.  Yet, the correct sequence
+number is generally hard to guess, given the probability of 1/2^32.
+Even if an attacker has information about that sequence number (i.e.,
+the attacker can eavesdrop on the retransmissions) the impact on the
+network load from the attacker may be considered low, since the
+retransmission frequency is limited by the RTO that was computed
+before TCP had entered the timeout-based loss recovery.  Hence, the
+highest probing frequency is expected to be even lower than once per
+minimum RTO, i.e., 1 s as specified by <span>[<a href="#RFC2988-en">RFC2988</a>]</span>.  It is important to
+note that an attacker who can correctly guess the four-tuple and the
+segment sequence number can easily launch more serious attacks (i.e.,
+hijack the connection), whether or not TCP-LCD is used.</p></div>
+<div lang="ja" class="col"><p id="section-9-2-ja">TCP-LCDの入力として適合するICMP到達不能メッセージを生成するためには、攻撃者は、正しい4つ組（つまり、送信元IPアドレス、送信元TCPポート、宛先IPアドレス、宛先TCPポート）と、現在のタイムアウトベースの再送の正確なセグメントシーケンス番号を推測する必要があります。しかし、確率が1/2^32であることを考えると、正しいシーケンス番号を推測することは一般に困難です。攻撃者がそのシーケンス番号に関する情報を持っている（つまり、攻撃者が再送を盗聴できる）場合でも、再送の頻度は、TCPがタイムアウトベースの損失回復に入る前に計算されたRTOによって制限されるため、攻撃者によるネットワーク負荷への影響は小さいと考えられます。したがって、最も高いプローブの頻度は、最小RTO（<span>[<a href="#RFC2988-ja">RFC2988</a>]</span>で規定されているとおり1秒）あたり1回よりも、さらに低くなると予想されます。4つ組とセグメントシーケンス番号を正しく推測できる攻撃者は、TCP-LCDが使用されているかどうかに関係なく、より深刻な攻撃（つまり、コネクションの乗っ取り）を容易に開始できることに注意することが重要です。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-9-3-en">There may be means by which an attacker can cause the suppression of
+legitimate ICMP unreachable messages (e.g., by flooding the router
+experiencing the link outage to trigger ICMP rate-limiting).
+However, even if the attacker could suppress every legitimate ICMP
+unreachable message, the security impact of such an attack is
+negligible, since the TCP sender using TCP-LCD will behave like a
+regular TCP would.  Note that this kind of attack is
+indistinguishable from a router experiencing a link outage that is
+not sending ICMP unreachable messages at all (e.g., because of local
+policy).</p></div>
+<div lang="ja" class="col"><p id="section-9-3-ja">攻撃者が正当なICMP到達不能メッセージを抑制させる手段が存在する可能性があります（たとえば、リンクの停止が発生しているルーターをフラッディングして、ICMPのレート制限をトリガーすることによって）。ただし、攻撃者が正当なICMP到達不能メッセージをすべて抑制できたとしても、TCP-LCDを使用するTCP送信者は通常のTCPと同じように振る舞うため、そのような攻撃のセキュリティーへの影響はごくわずかです。この種の攻撃は、（たとえばローカルポリシーのために）ICMP到達不能メッセージをまったく送信していない、リンクの停止が発生しているルーターと区別できないことに注意してください。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-9-4-en">In summary, the algorithm proposed in this document is considered to
+be secure.</p></div>
+<div lang="ja" class="col"><p id="section-9-4-ja">要約すると、この文書で提案するアルゴリズムは安全であると考えられます。</p></div>
+</div></section><section><span id="section-10"></span><span id="acknowledgments-en"></span><span id="acknowledgments-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-acknowledgments-en" lang="en">
+<a id="section-10-en" href="#section-10-en" class="section-number selfRef">10.</a> <a href="#name-acknowledgments-en" class="section-name selfRef">Acknowledgments</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-acknowledgments-ja" lang="ja">
+<a id="section-10-ja" href="#section-10-ja" class="section-number selfRef">10.</a> <a href="#name-acknowledgments-ja" class="section-name selfRef">謝辞</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-10-1-en">We would like to thank Lars Eggert, Adrian Farrel, Mark Handley, Kai
+Jakobs, Ilpo Jarvinen, Enrico Marocco, Catherine Meadows, Juergen
+Quittek, Pasi Sarolahti, Tim Shepard, Joe Touch, and Carsten Wolff
+for feedback on earlier versions of this document.  We also thank
+Michael Faber, Daniel Schaffrath, and Damian Lukowski for
+implementing and testing the algorithm in Linux.  Special thanks go
+to Ilpo Jarvinen for giving valuable feedback regarding the Linux
+implementation.</p></div>
+<div lang="ja" class="col"><p id="section-10-1-ja">この文書の以前のバージョンに対するフィードバックについて、Lars Eggert、Adrian Farrel、Mark Handley、Kai Jakobs、Ilpo Jarvinen、Enrico Marocco、Catherine Meadows、Juergen Quittek、Pasi Sarolahti、Tim Shepard、Joe Touch、Carsten Wolffに感謝します。また、Linuxでこのアルゴリズムを実装し、テストしてくれたMichael Faber、Daniel Schaffrath、Damian Lukowskiに感謝します。Linux実装に関する貴重なフィードバックを提供してくれたIlpo Jarvinenに特に感謝します。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-10-2-en">This work has been supported by the German National Science
+Foundation (DFG) within the research excellence cluster Ultra High-Speed Mobile Information and Communication (UMIC), RWTH Aachen
+University.</p></div>
+<div lang="ja" class="col"><p id="section-10-2-ja">この作業は、アーヘン工科大学の研究エクセレンスクラスターUltra High-Speed Mobile Information and Communication（UMIC）の中で、ドイツ研究振興協会（German National Science Foundation、DFG）の支援を受けました。</p></div>
+</div></section><div class="row">
+<div lang="en" class="col"><section id="references-en"><h2 id="name-references-en" lang="en">
+<span id="section-11-en"></span><a href="#name-references-en" class="section-name selfRef">References</a>
+      </h2>
+<section id="normative-references-en"><h3 id="name-normative-references-en" lang="en">
+<span id="section-11.1-en"></span><a href="#name-normative-references-en" class="section-name selfRef">Normative References</a>
+        </h3>
+<dl class="references">
+<dt id="RFC0792-en">[RFC0792]</dt>
+<dd class="break">
+<span class="refAuthor">Postel, J.</span>, <span></span><span class="refTitle">"Internet Control Message Protocol"</span>, <span class="seriesInfo">STD 5</span>, <span class="seriesInfo">RFC 792</span>, <time datetime="1981-09" class="refDate">September 1981</time>
+</dd>
+<dt id="RFC0793-en">[RFC0793]</dt>
+<dd class="break">
+<span class="refAuthor">Postel, J.</span>, <span></span><span class="refTitle">"Transmission Control Protocol"</span>, <span class="seriesInfo">STD 7</span>, <span class="seriesInfo">RFC 793</span>, <time datetime="1981-09" class="refDate">September 1981</time>
+</dd>
+<dt id="RFC1323-en">[RFC1323]</dt>
+<dd class="break">
+<span class="refAuthor">Jacobson, V.</span>, <span class="refAuthor">Braden, B.</span>, and <span class="refAuthor">D. Borman</span>, <span></span><span class="refTitle">"TCP Extensions for High Performance"</span>, <span class="seriesInfo">RFC 1323</span>, <time datetime="1992-05" class="refDate">May 1992</time>
+</dd>
+<dt id="RFC1812-en">[RFC1812]</dt>
+<dd class="break">
+<span class="refAuthor">Baker, F.</span>, <span></span><span class="refTitle">"Requirements for IP Version 4 Routers"</span>, <span class="seriesInfo">RFC 1812</span>, <time datetime="1995-06" class="refDate">June 1995</time>
+</dd>
+<dt id="RFC2119-en">[RFC2119]</dt>
+<dd class="break">
+<span class="refAuthor">Bradner, S.</span>, <span></span><span class="refTitle">"Key words for use in RFCs to Indicate Requirement Levels"</span>, <span class="seriesInfo">BCP 14</span>, <span class="seriesInfo">RFC 2119</span>, <time datetime="1997-03" class="refDate">March 1997</time>
+</dd>
+<dt id="RFC2988-en">[RFC2988]</dt>
+<dd class="break">
+<span class="refAuthor">Paxson, V.</span> and <span class="refAuthor">M. Allman</span>, <span></span><span class="refTitle">"Computing TCP's Retransmission Timer"</span>, <span class="seriesInfo">RFC 2988</span>, <time datetime="2000-11" class="refDate">November 2000</time>
+</dd>
+<dt id="RFC4443-en">[RFC4443]</dt>
+<dd class="break">
+<span class="refAuthor">Conta, A.</span>, <span class="refAuthor">Deering, S.</span>, and <span class="refAuthor">M. Gupta</span>, <span></span><span class="refTitle">"Internet Control Message Protocol (ICMPv6) for the Internet Protocol Version 6 (IPv6) Specification"</span>, <span class="seriesInfo">RFC 4443</span>, <time datetime="2006-03" class="refDate">March 2006</time>
+</dd>
+<dt id="RFC5681-en">[RFC5681]</dt>
+<dd class="break">
+<span class="refAuthor">Allman, M.</span>, <span class="refAuthor">Paxson, V.</span>, and <span class="refAuthor">E. Blanton</span>, <span></span><span class="refTitle">"TCP Congestion Control"</span>, <span class="seriesInfo">RFC 5681</span>, <time datetime="2009-09" class="refDate">September 2009</time>
+</dd>
+</dl></section><section id="informative-references-en"><h3 id="name-informative-references-en" lang="en">
+<span id="section-11.2-en"></span><a href="#name-informative-references-en" class="section-name selfRef">Informative References</a>
+        </h3>
+<dl class="references">
+<dt id="CRVP01-en">[CRVP01]</dt>
+<dd class="break">
+<span class="refAuthor">Chandran, K.</span>, <span class="refAuthor">Raghunathan, S.</span>, <span class="refAuthor">Venkatesan, S.</span>, and <span class="refAuthor">R. Prakash</span>, <span></span><span class="refTitle">"A feedback-based scheme for improving TCP performance in ad hoc wireless networks"</span>, <span class="refContent">IEEE Personal Communications vol. 8, no. 1, pp. 34-39</span>, <time datetime="2001-02" class="refDate">February 2001</time>
+</dd>
+<dt id="HV02-en">[HV02]</dt>
+<dd class="break">
+<span class="refAuthor">Holland, G.</span> and <span class="refAuthor">N. Vaidya</span>, <span></span><span class="refTitle">"Analysis of TCP performance over mobile ad hoc networks"</span>, <span class="refContent">Wireless Networks vol. 8, no. 2-3, pp. 275-288</span>, <time datetime="2002-03" class="refDate">March 2002</time>
+</dd>
+<dt id="KP87-en">[KP87]</dt>
+<dd class="break">
+<span class="refAuthor">Karn, P.</span> and <span class="refAuthor">C. Partridge</span>, <span></span><span class="refTitle">"Improving Round-Trip Time Estimates in Reliable Transport Protocols"</span>, <span class="refContent">Proceedings of the Conference on Applications, Technologies, Architectures, and Protocols for Computer Communication (SIGCOMM'87) pp. 2-7</span>, <time datetime="1987-08" class="refDate">August 1987</time>
+</dd>
+<dt id="LS01-en">[LS01]</dt>
+<dd class="break">
+<span class="refAuthor">Liu, J.</span> and <span class="refAuthor">S. Singh</span>, <span></span><span class="refTitle">"ATCP: TCP for mobile ad hoc networks"</span>, <span class="refContent">IEEE Journal on Selected Areas in Communications vol. 19, no. 7, pp. 1300-1315</span>, <time datetime="2001-07" class="refDate">July 2001</time>
+</dd>
+<dt id="RFC0791-en">[RFC0791]</dt>
+<dd class="break">
+<span class="refAuthor">Postel, J.</span>, <span></span><span class="refTitle">"Internet Protocol"</span>, <span class="seriesInfo">STD 5</span>, <span class="seriesInfo">RFC 791</span>, <time datetime="1981-09" class="refDate">September 1981</time>
+</dd>
+<dt id="RFC0826-en">[RFC0826]</dt>
+<dd class="break">
+<span class="refAuthor">Plummer, D.</span>, <span></span><span class="refTitle">"Ethernet Address Resolution Protocol: Or converting network protocol addresses to 48.bit Ethernet address for transmission on Ethernet hardware"</span>, <span class="seriesInfo">STD 37</span>, <span class="seriesInfo">RFC 826</span>, <time datetime="1982-11" class="refDate">November 1982</time>
+</dd>
+<dt id="RFC1122-en">[RFC1122]</dt>
+<dd class="break">
+<span class="refAuthor">Braden, R.</span>, <span></span><span class="refTitle">"Requirements for Internet Hosts -Communication Layers"</span>, <span class="seriesInfo">STD 3</span>, <span class="seriesInfo">RFC 1122</span>, <time datetime="1989-10" class="refDate">October 1989</time>
+</dd>
+<dt id="RFC2003-en">[RFC2003]</dt>
+<dd class="break">
+<span class="refAuthor">Perkins, C.</span>, <span></span><span class="refTitle">"IP Encapsulation within IP"</span>, <span class="seriesInfo">RFC 2003</span>, <time datetime="1996-10" class="refDate">October 1996</time>
+</dd>
+<dt id="RFC2460-en">[RFC2460]</dt>
+<dd class="break">
+<span class="refAuthor">Deering, S.</span> and <span class="refAuthor">R. Hinden</span>, <span></span><span class="refTitle">"Internet Protocol, Version 6 (IPv6) Specification"</span>, <span class="seriesInfo">RFC 2460</span>, <time datetime="1998-12" class="refDate">December 1998</time>
+</dd>
+<dt id="RFC2784-en">[RFC2784]</dt>
+<dd class="break">
+<span class="refAuthor">Farinacci, D.</span>, <span class="refAuthor">Li, T.</span>, <span class="refAuthor">Hanks, S.</span>, <span class="refAuthor">Meyer, D.</span>, and <span class="refAuthor">P. Traina</span>, <span></span><span class="refTitle">"Generic Routing Encapsulation (GRE)"</span>, <span class="seriesInfo">RFC 2784</span>, <time datetime="2000-03" class="refDate">March 2000</time>
+</dd>
+<dt id="RFC3168-en">[RFC3168]</dt>
+<dd class="break">
+<span class="refAuthor">Ramakrishnan, K.</span>, <span class="refAuthor">Floyd, S.</span>, and <span class="refAuthor">D. Black</span>, <span></span><span class="refTitle">"The Addition of Explicit Congestion Notification (ECN) to IP"</span>, <span class="seriesInfo">RFC 3168</span>, <time datetime="2001-09" class="refDate">September 2001</time>
+</dd>
+<dt id="RFC3522-en">[RFC3522]</dt>
+<dd class="break">
+<span class="refAuthor">Ludwig, R.</span> and <span class="refAuthor">M. Meyer</span>, <span></span><span class="refTitle">"The Eifel Detection Algorithm for TCP"</span>, <span class="seriesInfo">RFC 3522</span>, <time datetime="2003-04" class="refDate">April 2003</time>
+</dd>
+<dt id="RFC3782-en">[RFC3782]</dt>
+<dd class="break">
+<span class="refAuthor">Floyd, S.</span>, <span class="refAuthor">Henderson, T.</span>, and <span class="refAuthor">A. Gurtov</span>, <span></span><span class="refTitle">"The NewReno Modification to TCP's Fast Recovery Algorithm"</span>, <span class="seriesInfo">RFC 3782</span>, <time datetime="2004-04" class="refDate">April 2004</time>
+</dd>
+<dt id="RFC3819-en">[RFC3819]</dt>
+<dd class="break">
+<span class="refAuthor">Karn, P.</span>, <span class="refAuthor">Bormann, C.</span>, <span class="refAuthor">Fairhurst, G.</span>, <span class="refAuthor">Grossman, D.</span>, <span class="refAuthor">Ludwig, R.</span>, <span class="refAuthor">Mahdavi, J.</span>, <span class="refAuthor">Montenegro, G.</span>, <span class="refAuthor">Touch, J.</span>, and <span class="refAuthor">L. Wood</span>, <span></span><span class="refTitle">"Advice for Internet Subnetwork Designers"</span>, <span class="seriesInfo">BCP 89</span>, <span class="seriesInfo">RFC 3819</span>, <time datetime="2004-07" class="refDate">July 2004</time>
+</dd>
+<dt id="RFC4015-en">[RFC4015]</dt>
+<dd class="break">
+<span class="refAuthor">Ludwig, R.</span> and <span class="refAuthor">A. Gurtov</span>, <span></span><span class="refTitle">"The Eifel Response Algorithm for TCP"</span>, <span class="seriesInfo">RFC 4015</span>, <time datetime="2005-02" class="refDate">February 2005</time>
+</dd>
+<dt id="RFC4301-en">[RFC4301]</dt>
+<dd class="break">
+<span class="refAuthor">Kent, S.</span> and <span class="refAuthor">K. Seo</span>, <span></span><span class="refTitle">"Security Architecture for the Internet Protocol"</span>, <span class="seriesInfo">RFC 4301</span>, <time datetime="2005-12" class="refDate">December 2005</time>
+</dd>
+<dt id="RFC5461-en">[RFC5461]</dt>
+<dd class="break">
+<span class="refAuthor">Gont, F.</span>, <span></span><span class="refTitle">"TCP's Reaction to Soft Errors"</span>, <span class="seriesInfo">RFC 5461</span>, <time datetime="2009-02" class="refDate">February 2009</time>
+</dd>
+<dt id="RFC5682-en">[RFC5682]</dt>
+<dd class="break">
+<span class="refAuthor">Sarolahti, P.</span>, <span class="refAuthor">Kojo, M.</span>, <span class="refAuthor">Yamamoto, K.</span>, and <span class="refAuthor">M. Hata</span>, <span></span><span class="refTitle">"Forward RTO-Recovery (F-RTO): An Algorithm for Detecting Spurious Retransmission Timeouts with TCP"</span>, <span class="seriesInfo">RFC 5682</span>, <time datetime="2009-09" class="refDate">September 2009</time>
+</dd>
+<dt id="RFC5927-en">[RFC5927]</dt>
+<dd class="break">
+<span class="refAuthor">Gont, F.</span>, <span></span><span class="refTitle">"ICMP Attacks against TCP"</span>, <span class="seriesInfo">RFC 5927</span>, <time datetime="2010-07" class="refDate">July 2010</time>
+</dd>
+<dt id="SESB05-en">[SESB05]</dt>
+<dd class="break">
+<span class="refAuthor">Schuetz, S.</span>, <span class="refAuthor">Eggert, L.</span>, <span class="refAuthor">Schmid, S.</span>, and <span class="refAuthor">M. Brunner</span>, <span></span><span class="refTitle">"Protocol enhancements for intermittently connected hosts"</span>, <span class="refContent">SIGCOMM Computer Communication Review vol. 35, no. 3, pp. 5-18</span>, <time datetime="2005-12" class="refDate">December 2005</time>
+</dd>
+<dt id="SM03-en">[SM03]</dt>
+<dd class="break">
+<span class="refAuthor">Scott, J.</span> and <span class="refAuthor">G. Mapp</span>, <span></span><span class="refTitle">"Link layer-based TCP optimisation for disconnecting networks"</span>, <span class="refContent">SIGCOMM Computer Communication Review vol. 33, no. 5, pp. 31-42</span>, <time datetime="2003-10" class="refDate">October 2003</time>
+</dd>
+<dt id="TCP-REXMIT-NOW-en">[TCP-REXMIT-NOW]</dt>
+<dd class="break">
+<span class="refAuthor">Eggert, L.</span>, <span class="refAuthor">Schuetz, S.</span>, and <span class="refAuthor">S. Schmid</span>, <span></span><span class="refTitle">"TCP Extensions for Immediate Retransmissions"</span>, <span class="refContent">Work in Progress</span>, <time datetime="2005-06" class="refDate">June 2005</time>
+</dd>
+<dt id="TCP-RLCI-en">[TCP-RLCI]</dt>
+<dd class="break">
+<span class="refAuthor">Schuetz, S.</span>, <span class="refAuthor">Koutsianas, N.</span>, <span class="refAuthor">Eggert, L.</span>, <span class="refAuthor">Eddy, W.</span>, <span class="refAuthor">Swami, Y.</span>, and <span class="refAuthor">K. Le</span>, <span></span><span class="refTitle">"TCP Response to Lower-Layer Connectivity-Change Indications"</span>, <span class="refContent">Work in Progress</span>, <time datetime="2008-02" class="refDate">February 2008</time>
+</dd>
+<dt id="Zh86-en">[Zh86]</dt>
+<dd class="break">
+<span class="refAuthor">Zhang, L.</span>, <span></span><span class="refTitle">"Why TCP Timers Don't Work Well"</span>, <span class="refContent">Proceedings of the Conference on Applications, Technologies, Architectures, and Protocols for Computer Communication (SIGCOMM'86) pp. 397-405</span>, <time datetime="1986-08" class="refDate">August 1986</time>
+</dd>
+<dt id="ZimHan09-en">[ZimHan09]</dt>
+<dd class="break">
+<span class="refAuthor">Zimmermann, A.</span>, <span></span><span class="refTitle">"Make TCP more Robust to Long Connectivity Disruptions"</span>, <span class="refContent">Proceedings of the 75th IETF Meeting slides</span>, <time datetime="2009-07" class="refDate">July 2009</time>, <span>&lt;<a href="http://www.ietf.org/proceedings/75/slides/tcpm-0.pdf">http://www.ietf.org/proceedings/75/slides/tcpm-0.pdf</a>&gt;</span>
+</dd>
+</dl></section></section></div>
+<div lang="ja" class="col"><section id="references-ja"><h2 id="name-references-ja" lang="ja">
+<span id="section-11-ja"></span><a href="#name-references-ja" class="section-name selfRef">参考文献</a>
+      </h2>
+<section id="normative-references-ja"><h3 id="name-normative-references-ja" lang="ja">
+<span id="section-11.1-ja"></span><a href="#name-normative-references-ja" class="section-name selfRef">引用規格</a>
+        </h3>
+<dl class="references">
+<dt id="RFC0792-ja">[RFC0792]</dt>
+<dd class="break">
+<span class="refAuthor">Postel, J.</span>, <span></span><span class="refTitle">"Internet Control Message Protocol"</span>, <span class="seriesInfo">STD 5</span>, <span class="seriesInfo">RFC 792</span>, <time datetime="1981-09" class="refDate">September 1981</time>
+</dd>
+<dt id="RFC0793-ja">[RFC0793]</dt>
+<dd class="break">
+<span class="refAuthor">Postel, J.</span>, <span></span><span class="refTitle">"Transmission Control Protocol"</span>, <span class="seriesInfo">STD 7</span>, <span class="seriesInfo">RFC 793</span>, <time datetime="1981-09" class="refDate">September 1981</time>
+</dd>
+<dt id="RFC1323-ja">[RFC1323]</dt>
+<dd class="break">
+<span class="refAuthor">Jacobson, V.</span>, <span class="refAuthor">Braden, B.</span>, and <span class="refAuthor">D. Borman</span>, <span></span><span class="refTitle">"TCP Extensions for High Performance"</span>, <span class="seriesInfo">RFC 1323</span>, <time datetime="1992-05" class="refDate">May 1992</time>
+</dd>
+<dt id="RFC1812-ja">[RFC1812]</dt>
+<dd class="break">
+<span class="refAuthor">Baker, F.</span>, <span></span><span class="refTitle">"Requirements for IP Version 4 Routers"</span>, <span class="seriesInfo">RFC 1812</span>, <time datetime="1995-06" class="refDate">June 1995</time>
+</dd>
+<dt id="RFC2119-ja">[RFC2119]</dt>
+<dd class="break">
+<span class="refAuthor">Bradner, S.</span>, <span></span><span class="refTitle">"Key words for use in RFCs to Indicate Requirement Levels"</span>, <span class="seriesInfo">BCP 14</span>, <span class="seriesInfo">RFC 2119</span>, <time datetime="1997-03" class="refDate">March 1997</time>
+</dd>
+<dt id="RFC2988-ja">[RFC2988]</dt>
+<dd class="break">
+<span class="refAuthor">Paxson, V.</span> and <span class="refAuthor">M. Allman</span>, <span></span><span class="refTitle">"Computing TCP's Retransmission Timer"</span>, <span class="seriesInfo">RFC 2988</span>, <time datetime="2000-11" class="refDate">November 2000</time>
+</dd>
+<dt id="RFC4443-ja">[RFC4443]</dt>
+<dd class="break">
+<span class="refAuthor">Conta, A.</span>, <span class="refAuthor">Deering, S.</span>, and <span class="refAuthor">M. Gupta</span>, <span></span><span class="refTitle">"Internet Control Message Protocol (ICMPv6) for the Internet Protocol Version 6 (IPv6) Specification"</span>, <span class="seriesInfo">RFC 4443</span>, <time datetime="2006-03" class="refDate">March 2006</time>
+</dd>
+<dt id="RFC5681-ja">[RFC5681]</dt>
+<dd class="break">
+<span class="refAuthor">Allman, M.</span>, <span class="refAuthor">Paxson, V.</span>, and <span class="refAuthor">E. Blanton</span>, <span></span><span class="refTitle">"TCP Congestion Control"</span>, <span class="seriesInfo">RFC 5681</span>, <time datetime="2009-09" class="refDate">September 2009</time>
+</dd>
+</dl></section><section id="informative-references-ja"><h3 id="name-informative-references-ja" lang="ja">
+<span id="section-11.2-ja"></span><a href="#name-informative-references-ja" class="section-name selfRef">参考文献</a>
+        </h3>
+<dl class="references">
+<dt id="CRVP01-ja">[CRVP01]</dt>
+<dd class="break">
+<span class="refAuthor">Chandran, K.</span>, <span class="refAuthor">Raghunathan, S.</span>, <span class="refAuthor">Venkatesan, S.</span>, and <span class="refAuthor">R. Prakash</span>, <span></span><span class="refTitle">"A feedback-based scheme for improving TCP performance in ad hoc wireless networks"</span>, <span class="refContent">IEEE Personal Communications vol. 8, no. 1, pp. 34-39</span>, <time datetime="2001-02" class="refDate">February 2001</time>
+</dd>
+<dt id="HV02-ja">[HV02]</dt>
+<dd class="break">
+<span class="refAuthor">Holland, G.</span> and <span class="refAuthor">N. Vaidya</span>, <span></span><span class="refTitle">"Analysis of TCP performance over mobile ad hoc networks"</span>, <span class="refContent">Wireless Networks vol. 8, no. 2-3, pp. 275-288</span>, <time datetime="2002-03" class="refDate">March 2002</time>
+</dd>
+<dt id="KP87-ja">[KP87]</dt>
+<dd class="break">
+<span class="refAuthor">Karn, P.</span> and <span class="refAuthor">C. Partridge</span>, <span></span><span class="refTitle">"Improving Round-Trip Time Estimates in Reliable Transport Protocols"</span>, <span class="refContent">Proceedings of the Conference on Applications, Technologies, Architectures, and Protocols for Computer Communication (SIGCOMM'87) pp. 2-7</span>, <time datetime="1987-08" class="refDate">August 1987</time>
+</dd>
+<dt id="LS01-ja">[LS01]</dt>
+<dd class="break">
+<span class="refAuthor">Liu, J.</span> and <span class="refAuthor">S. Singh</span>, <span></span><span class="refTitle">"ATCP: TCP for mobile ad hoc networks"</span>, <span class="refContent">IEEE Journal on Selected Areas in Communications vol. 19, no. 7, pp. 1300-1315</span>, <time datetime="2001-07" class="refDate">July 2001</time>
+</dd>
+<dt id="RFC0791-ja">[RFC0791]</dt>
+<dd class="break">
+<span class="refAuthor">Postel, J.</span>, <span></span><span class="refTitle">"Internet Protocol"</span>, <span class="seriesInfo">STD 5</span>, <span class="seriesInfo">RFC 791</span>, <time datetime="1981-09" class="refDate">September 1981</time>
+</dd>
+<dt id="RFC0826-ja">[RFC0826]</dt>
+<dd class="break">
+<span class="refAuthor">Plummer, D.</span>, <span></span><span class="refTitle">"Ethernet Address Resolution Protocol: Or converting network protocol addresses to 48.bit Ethernet address for transmission on Ethernet hardware"</span>, <span class="seriesInfo">STD 37</span>, <span class="seriesInfo">RFC 826</span>, <time datetime="1982-11" class="refDate">November 1982</time>
+</dd>
+<dt id="RFC1122-ja">[RFC1122]</dt>
+<dd class="break">
+<span class="refAuthor">Braden, R.</span>, <span></span><span class="refTitle">"Requirements for Internet Hosts -Communication Layers"</span>, <span class="seriesInfo">STD 3</span>, <span class="seriesInfo">RFC 1122</span>, <time datetime="1989-10" class="refDate">October 1989</time>
+</dd>
+<dt id="RFC2003-ja">[RFC2003]</dt>
+<dd class="break">
+<span class="refAuthor">Perkins, C.</span>, <span></span><span class="refTitle">"IP Encapsulation within IP"</span>, <span class="seriesInfo">RFC 2003</span>, <time datetime="1996-10" class="refDate">October 1996</time>
+</dd>
+<dt id="RFC2460-ja">[RFC2460]</dt>
+<dd class="break">
+<span class="refAuthor">Deering, S.</span> and <span class="refAuthor">R. Hinden</span>, <span></span><span class="refTitle">"Internet Protocol, Version 6 (IPv6) Specification"</span>, <span class="seriesInfo">RFC 2460</span>, <time datetime="1998-12" class="refDate">December 1998</time>
+</dd>
+<dt id="RFC2784-ja">[RFC2784]</dt>
+<dd class="break">
+<span class="refAuthor">Farinacci, D.</span>, <span class="refAuthor">Li, T.</span>, <span class="refAuthor">Hanks, S.</span>, <span class="refAuthor">Meyer, D.</span>, and <span class="refAuthor">P. Traina</span>, <span></span><span class="refTitle">"Generic Routing Encapsulation (GRE)"</span>, <span class="seriesInfo">RFC 2784</span>, <time datetime="2000-03" class="refDate">March 2000</time>
+</dd>
+<dt id="RFC3168-ja">[RFC3168]</dt>
+<dd class="break">
+<span class="refAuthor">Ramakrishnan, K.</span>, <span class="refAuthor">Floyd, S.</span>, and <span class="refAuthor">D. Black</span>, <span></span><span class="refTitle">"The Addition of Explicit Congestion Notification (ECN) to IP"</span>, <span class="seriesInfo">RFC 3168</span>, <time datetime="2001-09" class="refDate">September 2001</time>
+</dd>
+<dt id="RFC3522-ja">[RFC3522]</dt>
+<dd class="break">
+<span class="refAuthor">Ludwig, R.</span> and <span class="refAuthor">M. Meyer</span>, <span></span><span class="refTitle">"The Eifel Detection Algorithm for TCP"</span>, <span class="seriesInfo">RFC 3522</span>, <time datetime="2003-04" class="refDate">April 2003</time>
+</dd>
+<dt id="RFC3782-ja">[RFC3782]</dt>
+<dd class="break">
+<span class="refAuthor">Floyd, S.</span>, <span class="refAuthor">Henderson, T.</span>, and <span class="refAuthor">A. Gurtov</span>, <span></span><span class="refTitle">"The NewReno Modification to TCP's Fast Recovery Algorithm"</span>, <span class="seriesInfo">RFC 3782</span>, <time datetime="2004-04" class="refDate">April 2004</time>
+</dd>
+<dt id="RFC3819-ja">[RFC3819]</dt>
+<dd class="break">
+<span class="refAuthor">Karn, P.</span>, <span class="refAuthor">Bormann, C.</span>, <span class="refAuthor">Fairhurst, G.</span>, <span class="refAuthor">Grossman, D.</span>, <span class="refAuthor">Ludwig, R.</span>, <span class="refAuthor">Mahdavi, J.</span>, <span class="refAuthor">Montenegro, G.</span>, <span class="refAuthor">Touch, J.</span>, and <span class="refAuthor">L. Wood</span>, <span></span><span class="refTitle">"Advice for Internet Subnetwork Designers"</span>, <span class="seriesInfo">BCP 89</span>, <span class="seriesInfo">RFC 3819</span>, <time datetime="2004-07" class="refDate">July 2004</time>
+</dd>
+<dt id="RFC4015-ja">[RFC4015]</dt>
+<dd class="break">
+<span class="refAuthor">Ludwig, R.</span> and <span class="refAuthor">A. Gurtov</span>, <span></span><span class="refTitle">"The Eifel Response Algorithm for TCP"</span>, <span class="seriesInfo">RFC 4015</span>, <time datetime="2005-02" class="refDate">February 2005</time>
+</dd>
+<dt id="RFC4301-ja">[RFC4301]</dt>
+<dd class="break">
+<span class="refAuthor">Kent, S.</span> and <span class="refAuthor">K. Seo</span>, <span></span><span class="refTitle">"Security Architecture for the Internet Protocol"</span>, <span class="seriesInfo">RFC 4301</span>, <time datetime="2005-12" class="refDate">December 2005</time>
+</dd>
+<dt id="RFC5461-ja">[RFC5461]</dt>
+<dd class="break">
+<span class="refAuthor">Gont, F.</span>, <span></span><span class="refTitle">"TCP's Reaction to Soft Errors"</span>, <span class="seriesInfo">RFC 5461</span>, <time datetime="2009-02" class="refDate">February 2009</time>
+</dd>
+<dt id="RFC5682-ja">[RFC5682]</dt>
+<dd class="break">
+<span class="refAuthor">Sarolahti, P.</span>, <span class="refAuthor">Kojo, M.</span>, <span class="refAuthor">Yamamoto, K.</span>, and <span class="refAuthor">M. Hata</span>, <span></span><span class="refTitle">"Forward RTO-Recovery (F-RTO): An Algorithm for Detecting Spurious Retransmission Timeouts with TCP"</span>, <span class="seriesInfo">RFC 5682</span>, <time datetime="2009-09" class="refDate">September 2009</time>
+</dd>
+<dt id="RFC5927-ja">[RFC5927]</dt>
+<dd class="break">
+<span class="refAuthor">Gont, F.</span>, <span></span><span class="refTitle">"ICMP Attacks against TCP"</span>, <span class="seriesInfo">RFC 5927</span>, <time datetime="2010-07" class="refDate">July 2010</time>
+</dd>
+<dt id="SESB05-ja">[SESB05]</dt>
+<dd class="break">
+<span class="refAuthor">Schuetz, S.</span>, <span class="refAuthor">Eggert, L.</span>, <span class="refAuthor">Schmid, S.</span>, and <span class="refAuthor">M. Brunner</span>, <span></span><span class="refTitle">"Protocol enhancements for intermittently connected hosts"</span>, <span class="refContent">SIGCOMM Computer Communication Review vol. 35, no. 3, pp. 5-18</span>, <time datetime="2005-12" class="refDate">December 2005</time>
+</dd>
+<dt id="SM03-ja">[SM03]</dt>
+<dd class="break">
+<span class="refAuthor">Scott, J.</span> and <span class="refAuthor">G. Mapp</span>, <span></span><span class="refTitle">"Link layer-based TCP optimisation for disconnecting networks"</span>, <span class="refContent">SIGCOMM Computer Communication Review vol. 33, no. 5, pp. 31-42</span>, <time datetime="2003-10" class="refDate">October 2003</time>
+</dd>
+<dt id="TCP-REXMIT-NOW-ja">[TCP-REXMIT-NOW]</dt>
+<dd class="break">
+<span class="refAuthor">Eggert, L.</span>, <span class="refAuthor">Schuetz, S.</span>, and <span class="refAuthor">S. Schmid</span>, <span></span><span class="refTitle">"TCP Extensions for Immediate Retransmissions"</span>, <span class="refContent">Work in Progress</span>, <time datetime="2005-06" class="refDate">June 2005</time>
+</dd>
+<dt id="TCP-RLCI-ja">[TCP-RLCI]</dt>
+<dd class="break">
+<span class="refAuthor">Schuetz, S.</span>, <span class="refAuthor">Koutsianas, N.</span>, <span class="refAuthor">Eggert, L.</span>, <span class="refAuthor">Eddy, W.</span>, <span class="refAuthor">Swami, Y.</span>, and <span class="refAuthor">K. Le</span>, <span></span><span class="refTitle">"TCP Response to Lower-Layer Connectivity-Change Indications"</span>, <span class="refContent">Work in Progress</span>, <time datetime="2008-02" class="refDate">February 2008</time>
+</dd>
+<dt id="Zh86-ja">[Zh86]</dt>
+<dd class="break">
+<span class="refAuthor">Zhang, L.</span>, <span></span><span class="refTitle">"Why TCP Timers Don't Work Well"</span>, <span class="refContent">Proceedings of the Conference on Applications, Technologies, Architectures, and Protocols for Computer Communication (SIGCOMM'86) pp. 397-405</span>, <time datetime="1986-08" class="refDate">August 1986</time>
+</dd>
+<dt id="ZimHan09-ja">[ZimHan09]</dt>
+<dd class="break">
+<span class="refAuthor">Zimmermann, A.</span>, <span></span><span class="refTitle">"Make TCP more Robust to Long Connectivity Disruptions"</span>, <span class="refContent">Proceedings of the 75th IETF Meeting slides</span>, <time datetime="2009-07" class="refDate">July 2009</time>, <span>&lt;<a href="http://www.ietf.org/proceedings/75/slides/tcpm-0.pdf">http://www.ietf.org/proceedings/75/slides/tcpm-0.pdf</a>&gt;</span>
+</dd>
+</dl></section></section></div>
+</div>
+<section><span id="appendix-A"></span><span id="authors-addresses-en"></span><span id="authors-addresses-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-authors-addresses-en" lang="en">
+<span id="section-appendix.a-en"></span><a href="#name-authors-addresses-en" class="section-name selfRef">Authors' Addresses</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-authors-addresses-ja" lang="ja">
+<span id="section-appendix.a-ja"></span><a href="#name-authors-addresses-ja" class="section-name selfRef">著者の連絡先</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col">
+<address>
+<div class="author-name">Alexander Zimmermann</div>
+<div class="author-org">RWTH Aachen University</div>
+<div class="author-postal"><span class="extended-address">Ahornstrasse 55</span></div>
+<div class="author-postal"><span class="extended-address">Aachen,   52074</span></div>
+<div class="author-postal"><span class="extended-address">Germany</span></div>
+<div class="author-phone">
+<span>Phone:</span> <a href="tel:+492418021422">+49 241 80 21422</a>
+</div>
+<div class="author-email"><a href="mailto:zimmermann@cs.rwth-aachen.de">zimmermann@cs.rwth-aachen.de</a></div>
+</address>
+      </div>
+<div lang="ja" class="col">
+<address>
+<div class="author-name">Alexander Zimmermann</div>
+<div class="author-org">RWTH Aachen University</div>
+<div class="author-postal"><span class="extended-address">Ahornstrasse 55</span></div>
+<div class="author-postal"><span class="extended-address">Aachen,   52074</span></div>
+<div class="author-postal"><span class="extended-address">Germany</span></div>
+<div class="author-phone">
+<span>Phone:</span> <a href="tel:+492418021422">+49 241 80 21422</a>
+</div>
+<div class="author-email"><a href="mailto:zimmermann@cs.rwth-aachen.de">zimmermann@cs.rwth-aachen.de</a></div>
+</address>
+      </div>
+</div>
+<div class="row">
+<div lang="en" class="col">
+<address>
+<div class="author-name">Arnd Hannemann</div>
+<div class="author-org">RWTH Aachen University</div>
+<div class="author-postal"><span class="extended-address">Ahornstrasse 55</span></div>
+<div class="author-postal"><span class="extended-address">Aachen,   52074</span></div>
+<div class="author-postal"><span class="extended-address">Germany</span></div>
+<div class="author-phone">
+<span>Phone:</span> <a href="tel:+492418021423">+49 241 80 21423</a>
+</div>
+<div class="author-email"><a href="mailto:hannemann@nets.rwth-aachen.de">hannemann@nets.rwth-aachen.de</a></div>
+</address>
+    </div>
+<div lang="ja" class="col">
+<address>
+<div class="author-name">Arnd Hannemann</div>
+<div class="author-org">RWTH Aachen University</div>
+<div class="author-postal"><span class="extended-address">Ahornstrasse 55</span></div>
+<div class="author-postal"><span class="extended-address">Aachen,   52074</span></div>
+<div class="author-postal"><span class="extended-address">Germany</span></div>
+<div class="author-phone">
+<span>Phone:</span> <a href="tel:+492418021423">+49 241 80 21423</a>
+</div>
+<div class="author-email"><a href="mailto:hannemann@nets.rwth-aachen.de">hannemann@nets.rwth-aachen.de</a></div>
+</address>
+    </div>
+</div></section>
+</body>
+</html>

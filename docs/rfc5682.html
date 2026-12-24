@@ -1,0 +1,1430 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="initial-scale=1.0">
+<title>RFC 5682: 前方RTO回復（F-RTO）：TCPにおける不要な再送タイムアウトを検出するアルゴリズム（日本語訳）</title>
+<link rel="stylesheet" href="xml2rfc-ja.css">
+</head>
+<body>
+<nav id="site-nav"><a href="index.html">RFC日本語訳の一覧</a></nav><div id="external-metadata"><dl id="external-updates">
+<dt>ステータス:</dt>
+<dd>PROPOSED STANDARD</dd>
+<dt>発行日:</dt>
+<dd><time datetime="2009-09">2009年9月</time></dd>
+<dt>更新:</dt>
+<dd><span>RFC4138</span></dd>
+<dt>原文:</dt>
+<dd><a href="https://www.rfc-editor.org/rfc/rfc5682.html">RFC 5682</a></dd>
+<dt>その他の情報:</dt>
+<dd>
+<a href="https://datatracker.ietf.org/doc/rfc5682">Datatracker</a>|<a href="https://www.rfc-editor.org/info/rfc5682">Info page</a>
+</dd>
+</dl></div>
+<div class="row">
+<div lang="en" class="col">
+<span></span><h1 id="rfcnum-en">RFC 5682</h1>
+<h1 id="title-en">Forward RTO-Recovery (F-RTO): An Algorithm for Detecting Spurious Retransmission Timeouts with TCP</h1>
+</div>
+<div lang="ja" class="col">
+<span></span><h1 id="rfcnum-ja">RFC 5682</h1>
+<h1 id="title-ja">前方RTO回復（F-RTO）：TCPにおける不要な再送タイムアウトを検出するアルゴリズム</h1>
+</div>
+</div>
+<div class="row">
+<div lang="en" class="col"><h2>Abstract</h2></div>
+<div lang="ja" class="col"><h2>概要</h2></div>
+</div>
+<section><div class="row">
+<div lang="en" class="col"><p id="section-abstract-1-en">The purpose of this document is to move the F-RTO (Forward
+RTO-Recovery) functionality for TCP in RFC 4138 from
+Experimental to Standards Track status.  The F-RTO support for Stream
+Control Transmission Protocol (SCTP) in RFC 4138 remains with
+Experimental status.  See <a href="#section-appendix.b-en">Appendix B</a> for the differences between this
+document and RFC 4138.</p></div>
+<div lang="ja" class="col"><p id="section-abstract-1-ja">この文書の目的は、RFC 4138のTCP向けF-RTO（前方RTO回復、Forward RTO-Recovery）機能を、実験的から標準化過程のステータスに移すことです。RFC 4138のストリーム制御伝送プロトコル（SCTP）向けのF-RTOのサポートは、実験的のステータスのままです。この文書とRFC 4138の違いについては、<a href="#section-appendix.b-ja">付録B</a>を参照してください。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-abstract-2-en">Spurious retransmission timeouts cause suboptimal TCP performance
+because they often result in unnecessary retransmission of the last
+window of data.  This document describes the F-RTO detection
+algorithm for detecting spurious TCP retransmission timeouts.  F-RTO
+is a TCP sender-only algorithm that does not require any TCP options
+to operate.  After retransmitting the first unacknowledged segment
+triggered by a timeout, the F-RTO algorithm of the TCP sender
+monitors the incoming acknowledgments to determine whether the
+timeout was spurious.  It then decides whether to send new segments
+or retransmit unacknowledged segments.  The algorithm effectively
+helps to avoid additional unnecessary retransmissions and thereby
+improves TCP performance in the case of a spurious timeout.</p></div>
+<div lang="ja" class="col"><p id="section-abstract-2-ja">不要な再送タイムアウトは、最後のウィンドウ分のデータの不必要な再送を引き起こすことが多いため、TCPの性能を低下させます。この文書では、TCPの不要な再送タイムアウトを検出するためのF-RTO検出アルゴリズムについて説明します。F-RTOはTCP送信者だけで動作するアルゴリズムで、動作にTCPオプションを必要としません。タイムアウトを契機に最初の未確認セグメントを再送した後、TCP送信者のF-RTOアルゴリズムは到着する確認応答を監視し、そのタイムアウトが不要なものだったかどうかを判定します。続いて、新しいセグメントを送信するか、未確認セグメントを再送するかを決定します。このアルゴリズムは、さらなる不必要な再送を避けるのに効果的に役立ち、それによって不要なタイムアウトが発生した場合のTCPの性能を改善します。</p></div>
+</div></section><section><span id="section-boilerplate.1"></span><span id="status-of-memo-en"></span><span id="status-of-memo-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-status-of-this-memo-en" lang="en">
+<span id="section-boilerplate.1-en"></span><a href="#name-status-of-this-memo-en" class="section-name selfRef">Status of This Memo</a>
+        </h2></div>
+<div lang="ja" class="col"><h2 id="name-status-of-this-memo-ja" lang="ja">
+<span id="section-boilerplate.1-ja"></span><a href="#name-status-of-this-memo-ja" class="section-name selfRef">このメモのステータス</a>
+        </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-boilerplate.1.1-en">This document specifies an Internet standards track protocol for the
+Internet community, and requests discussion and suggestions for
+improvements.  Please refer to the current edition of the "Internet
+Official Protocol Standards" (STD 1) for the standardization state
+and status of this protocol.  Distribution of this memo is unlimited.</p></div>
+<div lang="ja" class="col"><p id="section-boilerplate.1.1-ja">この文書は、インターネットコミュニティーのためのインターネット標準化過程（Internet Standards Track）のプロトコルを規定し、改善のための議論と提案を求めるものです。
+このプロトコルの標準化の状態とステータスについては、「Internet Official Protocol Standards」（STD 1）の最新版を参照してください。
+このメモの配布は無制限です。</p></div>
+</div></section><section><span id="section-boilerplate.2"></span><span id="copyright-en"></span><span id="copyright-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-copyright-and-license-notice-en" lang="en">
+<span id="section-boilerplate.2-en"></span><a href="#name-copyright-and-license-notice-en" class="section-name selfRef">Copyright and License Notice</a>
+        </h2></div>
+<div lang="ja" class="col"><h2 id="name-copyright-and-license-notice-ja" lang="ja">
+<span id="section-boilerplate.2-ja"></span><a href="#name-copyright-and-license-notice-ja" class="section-name selfRef">著作権およびライセンスの表示</a>
+        </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-boilerplate.2-1-en">Copyright (c) 2009 IETF Trust and the persons identified as the
+document authors.  All rights reserved.</p></div>
+<div lang="ja" class="col"><p id="section-boilerplate.2-1-ja">Copyright (c) 2009 IETF Trust and the persons identified as the
+document authors.  All rights reserved.</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-boilerplate.2-2-en">This document is subject to BCP 78 and the IETF Trust's Legal
+Provisions Relating to IETF Documents
+(<span><a href="http://trustee.ietf.org/license-info" class="eref">http://trustee.ietf.org/license-info</a>) in effect on the date of
+publication of this document.  Please review these documents
+carefully, as they describe your rights and restrictions with respect
+to this document.  Code Components extracted from this document must
+include Simplified BSD License text as described in Section 4.e of
+the Trust Legal Provisions and are provided without warranty as
+described in the BSD License.</span></p></div>
+<div lang="ja" class="col"><p id="section-boilerplate.2-2-ja">この文書は、この文書の発行日に有効なBCP 78およびIETFトラストのIETF文書に関する法的規定（<span><a href="http://trustee.ietf.org/license-info" class="eref">http://trustee.ietf.org/license-info</a>）に従うものとします。これらの文書は、この文書に関するあなたの権利と制限を記述しているので、注意深く確認してください。この文書から抽出されたコードコンポーネントには、Trust Legal Provisionsのセクション4.eに記載されているように、Simplified BSD Licenseのテキストを含める必要があり、BSD Licenseに記載されているように保証なしで提供されます。</span></p></div>
+</div></section><section><span id="section-toc.1"></span><span id="toc-en"></span><span id="toc-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-table-of-contents-en" lang="en">
+<span id="section-toc.1-en"></span><a href="#name-table-of-contents-en" class="section-name selfRef">Table of Contents</a>
+        </h2></div>
+<div lang="ja" class="col"><h2 id="name-table-of-contents-ja" lang="ja">
+<span id="section-toc.1-ja"></span><a href="#name-table-of-contents-ja" class="section-name selfRef">目次</a>
+        </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><ul class="empty bare compact" style="padding-left: 1em" id="section-toc.1-1-en">
+<li id="section-toc.1-1.1-en">
+            <p id="section-toc.1-1.1.1-en"><a href="#section-1-en">1</a>.  <a href="#name-introduction-en">Introduction</a></p>
+<ul class="empty bare compact" style="padding-left: 1em" id="section-toc.1-1.1.2-en">
+<li>
+                <p id="section-toc.1-1.1.1.1-en"><a href="#section-1.1-en">1.1</a>.  <a href="#name-conventions-and-terminology-en">Conventions and Terminology</a></p>
+</li>
+            </ul>
+</li>
+          <li id="section-toc.1-1.2-en">
+            <p id="section-toc.1-1.2.1-en"><a href="#section-2-en">2</a>.  <a href="#name-basic-f-rto-algorithm-en">Basic F-RTO Algorithm</a></p>
+<ul class="empty bare compact" style="padding-left: 1em">
+<li>
+                <p id="section-toc.1-1.2.1.1-en"><a href="#section-2.1-en">2.1</a>.  <a href="#name-the-algorithm-en">The Algorithm</a></p>
+</li>
+              <li id="section-toc.1-1.2.2-en">
+                <p id="section-toc.1-1.2.2.1-en"><a href="#section-2.2-en">2.2</a>.  <a href="#name-discussion-en">Discussion</a></p>
+</li>
+            </ul>
+</li>
+          <li id="section-toc.1-1.3-en">
+            <p id="section-toc.1-1.3.1-en"><a href="#section-3-en">3</a>.  <a href="#name-sack-enhanced-version-of-the-f-rto-algorithm-en">SACK-Enhanced Version of the F-RTO Algorithm</a></p>
+<ul class="empty bare compact" style="padding-left: 1em">
+<li>
+                <p id="section-toc.1-1.3.1.1-en"><a href="#section-3.1-en">3.1</a>.  <a href="#name-the-algorithm-2-en">The Algorithm</a></p>
+</li>
+              <li id="section-toc.1-1.3.2-en">
+                <p id="section-toc.1-1.3.2.1-en"><a href="#section-3.2-en">3.2</a>.  <a href="#name-discussion-2-en">Discussion</a></p>
+</li>
+            </ul>
+</li>
+          <li id="section-toc.1-1.4-en">
+            <p id="section-toc.1-1.4.1-en"><a href="#section-4-en">4</a>.  <a href="#name-taking-actions-after-detecting-spurious-rto-en">Taking Actions after Detecting Spurious RTO</a></p>
+</li>
+          <li id="section-toc.1-1.5-en">
+            <p id="section-toc.1-1.5.1-en"><a href="#section-5-en">5</a>.  <a href="#name-evaluation-of-rfc-4138-en">Evaluation of RFC 4138</a></p>
+</li>
+          <li id="section-toc.1-1.6-en">
+            <p id="section-toc.1-1.6.1-en"><a href="#section-6-en">6</a>.  <a href="#name-security-considerations-en">Security Considerations</a></p>
+</li>
+          <li id="section-toc.1-1.7-en">
+            <p id="section-toc.1-1.7.1-en"><a href="#section-7-en">7</a>.  <a href="#name-acknowledgments-en">Acknowledgments</a></p>
+</li>
+          <li id="section-toc.1-1.A-en">
+            <p id="section-toc.1-1.A.1-en"><a href="#section-appendix.a-en">Appendix A</a>.  <a href="#name-discussion-of-window-limited-cases-en">Discussion of Window-Limited Cases</a></p>
+</li>
+          <li id="section-toc.1-1.B-en">
+            <p id="section-toc.1-1.B.1-en"><a href="#section-appendix.b-en">Appendix B</a>.  <a href="#name-changes-since-rfc-4138-en">Changes since RFC 4138</a></p>
+</li>
+          <li id="section-toc.1-1.8-en">
+            <p id="section-toc.1-1.8.1-en"><a href="#section-8-en">8</a>.  <a href="#name-references-en">References</a></p>
+</li>
+          <li id="section-toc.1-1.9-en">
+            <p id="section-toc.1-1.9.1-en"><a href="#section-9-en">9</a>.  <a href="#name-normative-references-en">Normative References</a></p>
+</li>
+          <li id="section-toc.1-1.10-en">
+            <p id="section-toc.1-1.10.1-en"><a href="#section-10-en">10</a>.  <a href="#name-informative-references-en">Informative References</a></p>
+</li>
+          <li id="section-toc.1-1.c-en">
+            <p id="section-toc.1-1.c.1-en"><a href="#name-authors-addresses-en">Authors' Addresses</a></p>
+</li>
+        </ul></div>
+<div lang="ja" class="col"><ul class="empty bare compact" style="padding-left: 1em" id="section-toc.1-1-ja">
+<li id="section-toc.1-1.1-ja">
+            <p id="section-toc.1-1.1.1-ja"><a href="#section-1-ja">1</a>.  <a href="#name-introduction-ja">はじめに</a></p>
+<ul class="empty bare compact" style="padding-left: 1em" id="section-toc.1-1.1.2-ja">
+<li>
+                <p id="section-toc.1-1.1.1.1-ja"><a href="#section-1.1-ja">1.1</a>.  <a href="#name-conventions-and-terminology-ja">表記規則と用語</a></p>
+</li>
+            </ul>
+</li>
+          <li id="section-toc.1-1.2-ja">
+            <p id="section-toc.1-1.2.1-ja"><a href="#section-2-ja">2</a>.  <a href="#name-basic-f-rto-algorithm-ja">基本的なF-RTOアルゴリズム</a></p>
+<ul class="empty bare compact" style="padding-left: 1em">
+<li>
+                <p id="section-toc.1-1.2.1.1-ja"><a href="#section-2.1-ja">2.1</a>.  <a href="#name-the-algorithm-ja">アルゴリズム</a></p>
+</li>
+              <li id="section-toc.1-1.2.2-ja">
+                <p id="section-toc.1-1.2.2.1-ja"><a href="#section-2.2-ja">2.2</a>.  <a href="#name-discussion-ja">議論</a></p>
+</li>
+            </ul>
+</li>
+          <li id="section-toc.1-1.3-ja">
+            <p id="section-toc.1-1.3.1-ja"><a href="#section-3-ja">3</a>.  <a href="#name-sack-enhanced-version-of-the-f-rto-algorithm-ja">SACK拡張版のF-RTOアルゴリズム</a></p>
+<ul class="empty bare compact" style="padding-left: 1em">
+<li>
+                <p id="section-toc.1-1.3.1.1-ja"><a href="#section-3.1-ja">3.1</a>.  <a href="#name-the-algorithm-2-ja">アルゴリズム</a></p>
+</li>
+              <li id="section-toc.1-1.3.2-ja">
+                <p id="section-toc.1-1.3.2.1-ja"><a href="#section-3.2-ja">3.2</a>.  <a href="#name-discussion-2-ja">議論</a></p>
+</li>
+            </ul>
+</li>
+          <li id="section-toc.1-1.4-ja">
+            <p id="section-toc.1-1.4.1-ja"><a href="#section-4-ja">4</a>.  <a href="#name-taking-actions-after-detecting-spurious-rto-ja">不要なRTOを検出した後の動作</a></p>
+</li>
+          <li id="section-toc.1-1.5-ja">
+            <p id="section-toc.1-1.5.1-ja"><a href="#section-5-ja">5</a>.  <a href="#name-evaluation-of-rfc-4138-ja">RFC 4138の評価</a></p>
+</li>
+          <li id="section-toc.1-1.6-ja">
+            <p id="section-toc.1-1.6.1-ja"><a href="#section-6-ja">6</a>.  <a href="#name-security-considerations-ja">セキュリティーに関する考慮事項</a></p>
+</li>
+          <li id="section-toc.1-1.7-ja">
+            <p id="section-toc.1-1.7.1-ja"><a href="#section-7-ja">7</a>.  <a href="#name-acknowledgments-ja">謝辞</a></p>
+</li>
+          <li id="section-toc.1-1.A-ja">
+            <p id="section-toc.1-1.A.1-ja"><a href="#section-appendix.a-ja">付録A</a>.  <a href="#name-discussion-of-window-limited-cases-ja">ウィンドウによって制限される場合に関する議論</a></p>
+</li>
+          <li id="section-toc.1-1.B-ja">
+            <p id="section-toc.1-1.B.1-ja"><a href="#section-appendix.b-ja">付録B</a>.  <a href="#name-changes-since-rfc-4138-ja">RFC 4138からの変更</a></p>
+</li>
+          <li id="section-toc.1-1.8-ja">
+            <p id="section-toc.1-1.8.1-ja"><a href="#section-8-ja">8</a>.  <a href="#name-references-ja">参考文献</a></p>
+</li>
+          <li id="section-toc.1-1.9-ja">
+            <p id="section-toc.1-1.9.1-ja"><a href="#section-9-ja">9</a>.  <a href="#name-normative-references-ja">引用規格</a></p>
+</li>
+          <li id="section-toc.1-1.10-ja">
+            <p id="section-toc.1-1.10.1-ja"><a href="#section-10-ja">10</a>.  <a href="#name-informative-references-ja">参考文献</a></p>
+</li>
+          <li id="section-toc.1-1.c-ja">
+            <p id="section-toc.1-1.c.1-ja"><a href="#name-authors-addresses-ja">著者の連絡先</a></p>
+</li>
+        </ul></div>
+</div></section><section><span id="section-1"></span><span id="introduction-en"></span><span id="introduction-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-introduction-en" lang="en">
+<a id="section-1-en" href="#section-1-en" class="section-number selfRef">1.</a> <a href="#name-introduction-en" class="section-name selfRef">Introduction</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-introduction-ja" lang="ja">
+<a id="section-1-ja" href="#section-1-ja" class="section-number selfRef">1.</a> <a href="#name-introduction-ja" class="section-name selfRef">はじめに</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-1-1-en">The Transmission Control Protocol (TCP) <span>[<a href="#Pos81-en">Pos81</a>]</span> has two methods for
+triggering retransmissions.  First, the TCP sender relies on incoming
+duplicate acknowledgments (ACKs), which indicate that the receiver is
+missing some of the data.  After a required number of successive
+duplicate ACKs have arrived at the sender, it retransmits the first
+unacknowledged segment <span>[<a href="#APB09-en">APB09</a>]</span> and continues with a loss recovery
+algorithm such as NewReno <span>[<a href="#FHG04-en">FHG04</a>]</span> or SACK-based (Selective
+Acknowledgment) loss recovery <span>[<a href="#BAFW03-en">BAFW03</a>]</span>.  Second, the TCP sender
+maintains a retransmission timer that triggers retransmission of
+segments, if they have not been acknowledged before the
+retransmission timeout (RTO) occurs.  When the retransmission timeout
+occurs, the TCP sender enters the RTO recovery where the congestion
+window is initialized to one segment and unacknowledged segments are
+retransmitted using the slow-start algorithm.  The retransmission
+timer is adjusted dynamically, based on the measured round-trip times
+<span>[<a href="#PA00-en">PA00</a>]</span>.</p></div>
+<div lang="ja" class="col"><p id="section-1-1-ja">伝送制御プロトコル（TCP）<span>[<a href="#Pos81-ja">Pos81</a>]</span>には、再送を引き起こす方法が2つあります。1つ目として、TCP送信者は到着する重複確認応答（重複ACK）を利用します。重複ACKは、受信者が一部のデータを受け取っていないことを示します。必要な数の重複ACKが連続して送信者に到着すると、送信者は最初の未確認セグメントを再送し<span>[<a href="#APB09-ja">APB09</a>]</span>、NewReno<span>[<a href="#FHG04-ja">FHG04</a>]</span>やSACK（選択確認応答、Selective Acknowledgment）ベースの損失回復<span>[<a href="#BAFW03-ja">BAFW03</a>]</span>などの損失回復アルゴリズムを続けます。2つ目として、TCP送信者は再送タイマーを維持しており、再送タイムアウト（RTO）が発生するまでにセグメントが確認応答されなければ、このタイマーがセグメントの再送を引き起こします。再送タイムアウトが発生すると、TCP送信者はRTO回復に入ります。RTO回復では、輻輳ウィンドウが1セグメントに初期化され、未確認セグメントがスロースタートアルゴリズムを使って再送されます。再送タイマーは、測定された往復時間に基づいて動的に調整されます<span>[<a href="#PA00-ja">PA00</a>]</span>。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-1-2-en">It has been pointed out that the retransmission timer can expire
+spuriously and cause unnecessary retransmissions when no segments
+have been lost [LK00, GL02, LM03].  After a spurious retransmission
+timeout, the late acknowledgments of the original segments arrive at
+the sender, usually triggering unnecessary retransmissions of a whole
+window of segments during the RTO recovery.  Furthermore, after a
+spurious retransmission timeout, a conventional TCP sender increases
+the congestion window on each late acknowledgment in slow start.
+This injects a large number of data segments into the network within
+one round-trip time, thus violating the packet conservation principle
+<span>[<a href="#Jac88-en">Jac88</a>]</span>.</p></div>
+<div lang="ja" class="col"><p id="section-1-2-ja">セグメントがまったく失われていないのに再送タイマーが不必要に満了し、不必要な再送を引き起こす可能性があることが指摘されています[LK00, GL02, LM03]。不要な再送タイムアウトの後、元のセグメントに対する遅れた確認応答が送信者に到着し、通常は、RTO回復中にウィンドウ全体のセグメントの不必要な再送を引き起こします。さらに、不要な再送タイムアウトの後、従来のTCP送信者は、スロースタートにおいて、遅れた確認応答のそれぞれに対して輻輳ウィンドウを増加させます。これにより、1往復時間内に多数のデータセグメントがネットワークに注入され、パケット保存の原則<span>[<a href="#Jac88-ja">Jac88</a>]</span>に違反します。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-1-3-en">There are a number of potential reasons for spurious retransmission
+timeouts.  First, some mobile networking technologies involve sudden
+delay spikes on transmission because of actions taken during a hand-off.  Second, a hand-off may take place from a low latency path to a
+high latency path, suddenly increasing the round-trip time beyond the
+current RTO value.  Third, on a low-bandwidth link the arrival of
+competing traffic (possibly with higher priority), or some other
+change in available bandwidth, can cause a sudden increase of the
+round-trip time.  This may trigger a spurious retransmission timeout.
+A persistently reliable link layer can also cause a sudden delay when
+a data frame and several retransmissions of it are lost for some
+reason.  This document does not distinguish between the different
+causes of such a delay spike.  Rather, it discusses the spurious
+retransmission timeouts caused by a delay spike in general.</p></div>
+<div lang="ja" class="col"><p id="section-1-3-ja">不要な再送タイムアウトには、考えられる原因がいくつもあります。第1に、一部のモバイルネットワーク技術では、ハンドオフ中に行われる動作のために、伝送時に突然の遅延スパイクが生じます。第2に、低遅延のパスから高遅延のパスへのハンドオフが行われ、往復時間が現在のRTO値を超えて突然増加することがあります。第3に、低帯域幅のリンクでは、競合するトラフィック（優先度がより高い可能性があります）の到着や、利用可能な帯域幅のその他の変化が、往復時間の突然の増加を引き起こすことがあります。これが不要な再送タイムアウトを引き起こす可能性があります。また、永続的に信頼性を確保しようとするリンク層も、何らかの理由でデータフレームとその数回の再送が失われた場合に、突然の遅延を引き起こすことがあります。この文書では、このような遅延スパイクのさまざまな原因を区別しません。むしろ、遅延スパイク全般によって引き起こされる不要な再送タイムアウトについて論じます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-1-4-en">This document describes the F-RTO detection algorithm for TCP.  It is
+based on the detection mechanism of the "Forward RTO-Recovery"
+(F-RTO) algorithm <span>[<a href="#SKR03-en">SKR03</a>]</span> that is used for detecting spurious
+retransmission timeouts and thus avoids unnecessary retransmissions
+following the retransmission timeout.  When the timeout is not
+spurious, the F-RTO algorithm reverts back to the conventional RTO
+recovery algorithm, and therefore has similar behavior and
+performance.  In contrast to alternative algorithms proposed for
+detecting unnecessary retransmissions (Eifel [LK00, LM03] and DSACK-based (Duplicate SACK) algorithms <span>[<a href="#BA04-en">BA04</a>]</span>), F-RTO does not require any
+TCP options for its operation, and it can be implemented by modifying
+only the TCP sender.  The Eifel algorithm uses TCP timestamps <span>[<a href="#BBJ92-en">BBJ92</a>]</span>
+for detecting a spurious timeout upon arrival of the first
+acknowledgment after the retransmission.  The DSACK-based algorithms
+require that the TCP Selective Acknowledgment Option <span>[<a href="#MMFR96-en">MMFR96</a>]</span>, with
+the DSACK extension <span>[<a href="#FMMP00-en">FMMP00</a>]</span>, is in use.  With DSACK, the TCP
+receiver can report if it has received a duplicate segment, enabling
+the sender to detect afterwards whether it has retransmitted segments
+unnecessarily.  The F-RTO algorithm only attempts to detect and avoid
+unnecessary retransmissions after an RTO.  Eifel and DSACK can also
+be used for detecting unnecessary retransmissions caused by other
+events, such as packet reordering.</p></div>
+<div lang="ja" class="col"><p id="section-1-4-ja">この文書では、TCP向けのF-RTO検出アルゴリズムについて説明します。これは、不要な再送タイムアウトの検出に使われる「Forward RTO-Recovery」（F-RTO）アルゴリズム<span>[<a href="#SKR03-ja">SKR03</a>]</span>の検出メカニズムに基づいており、それによって再送タイムアウトに続く不必要な再送を避けます。タイムアウトが不要なものでなかった場合、F-RTOアルゴリズムは従来のRTO回復アルゴリズムに戻るため、振る舞いと性能は従来と同様になります。不必要な再送を検出するために提案されている別のアルゴリズム（Eifel [LK00, LM03]およびDSACK（重複SACK、Duplicate SACK）ベースのアルゴリズム<span>[<a href="#BA04-ja">BA04</a>]</span>）とは対照的に、F-RTOは動作にTCPオプションを必要とせず、TCP送信者を変更するだけで実装できます。Eifelアルゴリズムは、TCPタイムスタンプ<span>[<a href="#BBJ92-ja">BBJ92</a>]</span>を使って、再送後の最初の確認応答が到着した時点で不要なタイムアウトを検出します。DSACKベースのアルゴリズムでは、DSACK拡張<span>[<a href="#FMMP00-ja">FMMP00</a>]</span>を伴うTCP選択確認応答オプション<span>[<a href="#MMFR96-ja">MMFR96</a>]</span>が使われている必要があります。DSACKでは、TCP受信者が重複したセグメントを受信したかどうかを報告できるため、送信者はセグメントを不必要に再送したかどうかを後から検出できます。F-RTOアルゴリズムは、RTO後の不必要な再送だけを検出して避けようとします。EifelとDSACKは、パケットの順序入れ替わりなど、ほかの事象によって引き起こされる不必要な再送の検出にも使えます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-1-5-en">When the retransmission timer expires, the F-RTO sender retransmits
+the first unacknowledged segment as usual <span>[<a href="#APB09-en">APB09</a>]</span>.  Deviating from
+the normal operation after a timeout, it then tries to transmit new,
+previously unsent data for the first acknowledgment that arrives
+after the timeout, given that the acknowledgment advances the window.
+If the second acknowledgment that arrives after the timeout advances
+the window (i.e., acknowledges data that was not retransmitted), the
+F-RTO sender declares the timeout spurious and exits the RTO
+recovery.  However, if either of these two acknowledgments is a
+duplicate ACK, there will not be sufficient evidence of a spurious
+timeout.  Therefore, the F-RTO sender retransmits the unacknowledged
+segments in slow start similar to the traditional algorithm.  With a
+SACK-enhanced version of the F-RTO algorithm, spurious timeouts may
+be detected even if duplicate ACKs arrive after an RTO
+retransmission.</p></div>
+<div lang="ja" class="col"><p id="section-1-5-ja">再送タイマーが満了すると、F-RTO送信者は、通常どおり最初の未確認セグメントを再送します<span>[<a href="#APB09-ja">APB09</a>]</span>。その後はタイムアウト後の通常の動作と異なり、タイムアウト後に到着した最初の確認応答がウィンドウを前進させる場合、それを受けて新しい未送信のデータを送信しようとします。タイムアウト後に到着した2番目の確認応答がウィンドウを前進させる（つまり、再送されていないデータを確認応答する）場合、F-RTO送信者はそのタイムアウトを不要なものと宣言し、RTO回復を終了します。しかし、この2つの確認応答のいずれかが重複ACKである場合、不要なタイムアウトの十分な証拠は得られません。したがって、F-RTO送信者は、従来のアルゴリズムと同様に、スロースタートで未確認セグメントを再送します。SACK拡張版のF-RTOアルゴリズムでは、RTO再送の後に重複ACKが到着しても、不要なタイムアウトを検出できる場合があります。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-1-6-en">This document specifies the F-RTO algorithm for TCP only, replacing
+the F-RTO functionality with TCP in RFC 4138 <span>[<a href="#SK05-en">SK05</a>]</span> and moving it
+from Experimental to Standards Track status.  The algorithm can also
+be applied to the Stream Control Transmission Protocol (SCTP) <span>[<a href="#Ste07-en">Ste07</a>]</span>
+that has acknowledgment and packet retransmission concepts similar to
+TCP.  The considerations on applying F-RTO to SCTP are discussed in
+RFC 4138, but the F-RTO support for SCTP remains with Experimental
+status.</p></div>
+<div lang="ja" class="col"><p id="section-1-6-ja">この文書は、TCP向けだけのF-RTOアルゴリズムを規定し、RFC 4138 <span>[<a href="#SK05-ja">SK05</a>]</span>のTCPのF-RTO機能を置き換えて、そのステータスを実験的から標準化過程に移します。このアルゴリズムは、TCPと同様の確認応答とパケット再送の概念を持つストリーム制御伝送プロトコル（SCTP）<span>[<a href="#Ste07-ja">Ste07</a>]</span>にも適用できます。F-RTOをSCTPに適用する際の考慮事項はRFC 4138で論じられていますが、SCTP向けのF-RTOのサポートは実験的のステータスのままです。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-1-7-en">This document is organized as follows.  <a href="#section-2-en">Section 2</a> describes the basic
+F-RTO algorithm, and the SACK-enhanced F-RTO algorithm is given in
+<a href="#section-3-en">Section 3</a>.  <a href="#section-4-en">Section 4</a> discusses the possible actions to be taken
+after detecting a spurious RTO.  <a href="#section-5-en">Section 5</a> summarizes the experience
+with F-RTO implementations and the experimental results, and <a href="#section-6-en">Section 6</a> discusses the security considerations.</p></div>
+<div lang="ja" class="col"><p id="section-1-7-ja">この文書の構成は次のとおりです。<a href="#section-2-ja">セクション2</a>では基本的なF-RTOアルゴリズムを説明し、SACK拡張版のF-RTOアルゴリズムは<a href="#section-3-ja">セクション3</a>に示します。<a href="#section-4-ja">セクション4</a>では、不要なRTOを検出した後に取りうる動作について論じます。<a href="#section-5-ja">セクション5</a>ではF-RTOの実装から得られた経験と実験結果をまとめ、<a href="#section-6-ja">セクション6</a>ではセキュリティーに関する考慮事項について論じます。</p></div>
+</div>
+<section><span id="section-1.1"></span><span id="conventions-and-terminology-en"></span><span id="conventions-and-terminology-ja"></span><div class="row">
+<div lang="en" class="col"><h3 id="name-conventions-and-terminology-en" lang="en">
+<a id="section-1.1-en" href="#section-1.1-en" class="section-number selfRef">1.1.</a> <a href="#name-conventions-and-terminology-en" class="section-name selfRef">Conventions and Terminology</a>
+        </h3></div>
+<div lang="ja" class="col"><h3 id="name-conventions-and-terminology-ja" lang="ja">
+<a id="section-1.1-ja" href="#section-1.1-ja" class="section-number selfRef">1.1.</a> <a href="#name-conventions-and-terminology-ja" class="section-name selfRef">表記規則と用語</a>
+        </h3></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-1.1-1-en">The key words "<span class="bcp14">MUST</span>", "<span class="bcp14">MUST NOT</span>", "<span class="bcp14">REQUIRED</span>", "<span class="bcp14">SHALL</span>", "<span class="bcp14">SHALL NOT</span>",
+"<span class="bcp14">SHOULD</span>", "<span class="bcp14">SHOULD NOT</span>", "<span class="bcp14">RECOMMENDED</span>", "<span class="bcp14">MAY</span>", and "<span class="bcp14">OPTIONAL</span>" in this
+document are to be interpreted as described in BCP 14, RFC 2119
+<span>[<a href="#RFC2119-en">RFC2119</a>]</span> and indicate requirement levels for protocols.</p></div>
+<div lang="ja" class="col"><p id="section-1.1-1-ja">この文書におけるキーワード「<span class="bcp14">しなければなりません（MUST）</span>」、「<span class="bcp14">してはなりません（MUST NOT）</span>」、「<span class="bcp14">要求されています（REQUIRED）</span>」、「<span class="bcp14">することになります（SHALL）</span>」、「<span class="bcp14">することはありません（SHALL NOT）</span>」、「<span class="bcp14">すべきです（SHOULD）</span>」、「<span class="bcp14">すべきではありません（SHOULD NOT）</span>」、「<span class="bcp14">推奨されます（RECOMMENDED）</span>」、「<span class="bcp14">してもよいです（MAY）</span>」、「<span class="bcp14">選択できます（OPTIONAL）</span>」は、BCP 14、RFC 2119 <span>[<a href="#RFC2119-ja">RFC2119</a>]</span>に記載されているとおりに解釈されるものとし、プロトコルの要件レベルを示します。</p></div>
+</div></section></section><section><span id="section-2"></span><span id="basic-f-rto-algorithm-en"></span><span id="basic-f-rto-algorithm-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-basic-f-rto-algorithm-en" lang="en">
+<a id="section-2-en" href="#section-2-en" class="section-number selfRef">2.</a> <a href="#name-basic-f-rto-algorithm-en" class="section-name selfRef">Basic F-RTO Algorithm</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-basic-f-rto-algorithm-ja" lang="ja">
+<a id="section-2-ja" href="#section-2-ja" class="section-number selfRef">2.</a> <a href="#name-basic-f-rto-algorithm-ja" class="section-name selfRef">基本的なF-RTOアルゴリズム</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-2-1-en">A timeout is considered spurious if it would have been avoided had
+the sender waited longer for an acknowledgment to arrive <span>[<a href="#LM03-en">LM03</a>]</span>.
+F-RTO affects the TCP sender behavior only after a retransmission
+timeout.  Otherwise, the TCP behavior remains the same.  When the
+retransmission timer expires, the F-RTO algorithm monitors incoming
+acknowledgments, and if the TCP sender gets an acknowledgment for a
+segment that was not retransmitted due to the timeout, the F-RTO
+algorithm declares a timeout spurious.  The actions taken in response
+to a spurious timeout are not specified in this document, but we
+discuss some alternatives in <a href="#section-4-en">Section 4</a>.  This section introduces the
+algorithm and then discusses the different steps of the algorithm in
+more detail.</p></div>
+<div lang="ja" class="col"><p id="section-2-1-ja">送信者が確認応答の到着をもっと長く待っていれば避けられたはずのタイムアウトは、不要なものとみなされます<span>[<a href="#LM03-ja">LM03</a>]</span>。F-RTOは、再送タイムアウトの後のTCP送信者の振る舞いにだけ影響します。それ以外の場合、TCPの振る舞いは変わりません。再送タイマーが満了すると、F-RTOアルゴリズムは到着する確認応答を監視し、タイムアウトを受けて再送されたのではないセグメントに対する確認応答をTCP送信者が受け取った場合、F-RTOアルゴリズムはタイムアウトを不要なものと宣言します。不要なタイムアウトに対応して取る動作は、この文書では規定しませんが、いくつかの選択肢を<a href="#section-4-ja">セクション4</a>で論じます。このセクションでは、アルゴリズムを紹介し、その後、アルゴリズムのさまざまなステップについてより詳しく論じます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-2-2-en">Following the practice used with the Eifel Detection algorithm
+<span>[<a href="#LM03-en">LM03</a>]</span>, we use the "SpuriousRecovery" variable to indicate whether
+the retransmission is declared spurious by the sender.  This variable
+can be used as an input for a corresponding response algorithm.  With
+F-RTO, the value of SpuriousRecovery can be either SPUR_TO
+(indicating a spurious retransmission timeout) or FALSE (indicating
+that the timeout is not declared spurious and the TCP sender should
+follow the conventional RTO recovery algorithm).  In addition, we use
+the "recover" variable specified in the NewReno algorithm <span>[<a href="#FHG04-en">FHG04</a>]</span>.</p></div>
+<div lang="ja" class="col"><p id="section-2-2-ja">Eifel検出アルゴリズム<span>[<a href="#LM03-ja">LM03</a>]</span>で使われている慣行に従い、送信者がその再送を不要なものと宣言したかどうかを示すために「SpuriousRecovery」変数を使います。この変数は、対応する応答アルゴリズムの入力として使えます。F-RTOでは、SpuriousRecoveryの値は、SPUR_TO（不要な再送タイムアウトを示します）またはFALSE（タイムアウトが不要なものと宣言されておらず、TCP送信者は従来のRTO回復アルゴリズムに従うべきであることを示します）のいずれかです。さらに、NewRenoアルゴリズム<span>[<a href="#FHG04-ja">FHG04</a>]</span>で規定されている「recover」変数を使います。</p></div>
+</div>
+<section><span id="section-2.1"></span><span id="the-algorithm-en"></span><span id="the-algorithm-ja"></span><div class="row">
+<div lang="en" class="col"><h3 id="name-the-algorithm-en" lang="en">
+<a id="section-2.1-en" href="#section-2.1-en" class="section-number selfRef">2.1.</a> <a href="#name-the-algorithm-en" class="section-name selfRef">The Algorithm</a>
+        </h3></div>
+<div lang="ja" class="col"><h3 id="name-the-algorithm-ja" lang="ja">
+<a id="section-2.1-ja" href="#section-2.1-ja" class="section-number selfRef">2.1.</a> <a href="#name-the-algorithm-ja" class="section-name selfRef">アルゴリズム</a>
+        </h3></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-2.1-1-en">A TCP sender implementing the basic F-RTO algorithm <span class="bcp14">MUST</span> take the
+following steps after the retransmission timer expires.  If the
+retransmission timer expires again during the execution of the F-RTO
+algorithm, the TCP sender <span class="bcp14">MUST</span> re-start the algorithm processing from
+step 1.  If the sender implements some loss recovery algorithm other
+than Reno or NewReno <span>[<a href="#FHG04-en">FHG04</a>]</span>, the F-RTO algorithm <span class="bcp14">SHOULD NOT</span> be
+entered when earlier fast recovery is underway.</p></div>
+<div lang="ja" class="col"><p id="section-2.1-1-ja">基本的なF-RTOアルゴリズムを実装するTCP送信者は、再送タイマーが満了した後、次のステップを実行<span class="bcp14">しなければなりません（MUST）</span>。F-RTOアルゴリズムの実行中に再送タイマーが再び満了した場合、TCP送信者は、アルゴリズムの処理をステップ1からやり直さ<span class="bcp14">なければなりません（MUST）</span>。送信者がRenoまたはNewReno<span>[<a href="#FHG04-ja">FHG04</a>]</span>以外の損失回復アルゴリズムを実装している場合、以前の高速回復が進行中のときは、F-RTOアルゴリズムに入る<span class="bcp14">べきではありません（SHOULD NOT）</span>。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-2.1-2-en">The F-RTO algorithm takes different actions based on whether an
+incoming acknowledgment advances the cumulative acknowledgment point
+for a received in-order segment, or whether it is a duplicate
+acknowledgment to indicate an out-of-order segment.  Duplicate
+acknowledgment is defined in <span>[<a href="#APB09-en">APB09</a>]</span>.  The F-RTO algorithm does not
+specify actions for receiving a segment that neither acknowledges new
+data nor is a duplicate acknowledgment.  The TCP sender <span class="bcp14">SHOULD</span> ignore
+such segments and wait for a segment that either acknowledges new
+data or is a duplicate acknowledgment.</p></div>
+<div lang="ja" class="col"><p id="section-2.1-2-ja">F-RTOアルゴリズムは、到着した確認応答が、順序どおりに受信されたセグメントに対して累積確認応答点を前進させるか、それとも順序外のセグメントを示す重複確認応答であるかに基づいて、異なる動作を取ります。重複確認応答は<span>[<a href="#APB09-ja">APB09</a>]</span>で定義されています。新しいデータを確認応答せず、重複確認応答でもないセグメントを受信した場合の動作については、F-RTOアルゴリズムは規定しません。TCP送信者は、このようなセグメントを無視し、新しいデータを確認応答するセグメントまたは重複確認応答であるセグメントを待つ<span class="bcp14">べきです（SHOULD）</span>。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><ol style="padding-left: 2em" id="section-2.1-3-en">
+<li style='list-style-type: "1) "' id="section-2.1-3.1-en">When the retransmission timer expires, retransmit the first
+unacknowledged segment and set SpuriousRecovery to FALSE.  If the
+TCP sender is already in RTO recovery AND "recover" is larger than
+or equal to SND.UNA (the oldest unacknowledged sequence number
+<span>[<a href="#Pos81-en">Pos81</a>]</span>), do not enter step 2 of this algorithm.  Instead, store
+the highest sequence number transmitted so far in variable
+"recover" and continue with slow-start retransmissions following
+the conventional RTO recovery algorithm.</li>
+          <li style='list-style-type: "2) "' id="section-2.1-3.2-en">
+            <p id="section-2.1-3.2.1-en">When the first acknowledgment after the RTO retransmission arrives
+at the TCP sender, store the highest sequence number transmitted
+so far in variable "recover".  The TCP sender chooses one of the
+following actions, depending on whether the ACK advances the
+window or whether it is a duplicate ACK.</p>
+<ol style="padding-left: 2em" id="section-2.1-3.2.2-en">
+<li style='list-style-type: "a) "' id="section-2.1-3.2.2.1-en">If the acknowledgment is a duplicate ACK, OR the Acknowledgment
+field covers "recover" but not more than "recover", OR the
+acknowledgment does not acknowledge all of the data that was
+retransmitted in step 1, revert to the conventional RTO
+recovery and continue by retransmitting unacknowledged data in
+slow start.  Do not enter step 3 of this algorithm.  The
+SpuriousRecovery variable remains as FALSE.</li>
+              <li style='list-style-type: "b) "' id="section-2.1-3.2.2.2-en">
+                <p id="section-2.1-3.2.2.2.1-en">Else, if the acknowledgment advances the window AND the
+Acknowledgment field does not cover "recover", transmit up to
+two new (previously unsent) segments and enter step 3 of this
+algorithm.  If the TCP sender does not have enough unsent data,
+it can send only one segment.  In addition, the TCP sender <span class="bcp14">MAY</span>
+override the Nagle algorithm <span>[<a href="#Nag84-en">Nag84</a>]</span> and immediately send a
+segment if needed.  Note that sending two segments in this step
+is allowed by TCP congestion control requirements <span>[<a href="#APB09-en">APB09</a>]</span>: an
+F-RTO TCP sender simply chooses different segments to transmit.</p>
+<p id="section-2.1-3.2.2.2.2-en">If the TCP sender does not have any new data to send, or the
+advertised window prohibits new transmissions, the recommended
+action is to skip step 3 of this algorithm and continue with
+slow-start retransmissions, following the conventional RTO
+recovery algorithm.  However, alternative ways of handling the
+window-limited cases that could result in better performance
+are discussed in <a href="#section-appendix.a-en">Appendix A</a>.</p>
+</li>
+            </ol>
+</li>
+          <li style='list-style-type: "3) "' id="section-2.1-3.3-en">
+            <p id="section-2.1-3.3.1-en">When the second acknowledgment after the RTO retransmission
+arrives at the TCP sender, the TCP sender either declares the
+timeout spurious, or starts retransmitting the unacknowledged
+segments.</p>
+<ol style="padding-left: 2em" id="section-2.1-3.3.2-en">
+<li style='list-style-type: "a) "' id="section-2.1-3.3.2.1-en">If the acknowledgment is a duplicate ACK, set the congestion
+window to no more than 3 * MSS (where MSS indicates Maximum
+Segment Size), and continue with the slow-start algorithm
+retransmitting unacknowledged segments.  The congestion window
+can be set to 3 * MSS, because two round-trip times have
+elapsed since the RTO, and a conventional TCP sender would have
+increased cwnd to 3 during the same time.  Leave
+SpuriousRecovery set to FALSE.</li>
+              <li style='list-style-type: "b) "' id="section-2.1-3.3.2.2-en">If the acknowledgment advances the window (i.e., if it
+acknowledges data that was not retransmitted after the
+timeout), declare the timeout spurious, set SpuriousRecovery to
+SPUR_TO, and set the value of the "recover" variable to SND.UNA
+(the oldest unacknowledged sequence number <span>[<a href="#Pos81-en">Pos81</a>]</span>).</li>
+            </ol>
+</li>
+        </ol></div>
+<div lang="ja" class="col"><ol style="padding-left: 2em" id="section-2.1-3-ja">
+<li style='list-style-type: "1) "' id="section-2.1-3.1-ja">再送タイマーが満了したら、最初の未確認セグメントを再送し、SpuriousRecoveryをFALSEに設定します。TCP送信者がすでにRTO回復中であり、かつ「recover」がSND.UNA（最も古い未確認のシーケンス番号<span>[<a href="#Pos81-ja">Pos81</a>]</span>）以上である場合は、このアルゴリズムのステップ2に入らないでください。代わりに、これまでに送信した最大のシーケンス番号を変数「recover」に格納し、従来のRTO回復アルゴリズムに従ってスロースタートによる再送を続けます。</li>
+          <li style='list-style-type: "2) "' id="section-2.1-3.2-ja">
+            <p id="section-2.1-3.2.1-ja">RTO再送後の最初の確認応答がTCP送信者に到着したら、これまでに送信した最大のシーケンス番号を変数「recover」に格納します。TCP送信者は、ACKがウィンドウを前進させるか、それとも重複ACKであるかに応じて、次の動作のいずれかを選びます。</p>
+<ol style="padding-left: 2em" id="section-2.1-3.2.2-ja">
+<li style='list-style-type: "a) "' id="section-2.1-3.2.2.1-ja">確認応答が重複ACKである場合、または確認応答フィールドが「recover」までをカバーするがそれを超えない場合、または確認応答がステップ1で再送されたデータの全部を確認応答していない場合は、従来のRTO回復に戻り、スロースタートで未確認データの再送を続けます。このアルゴリズムのステップ3に入らないでください。SpuriousRecovery変数はFALSEのままです。</li>
+              <li style='list-style-type: "b) "' id="section-2.1-3.2.2.2-ja">
+                <p id="section-2.1-3.2.2.2.1-ja">それ以外で、確認応答がウィンドウを前進させ、かつ確認応答フィールドが「recover」をカバーしていない場合は、最大2つの新しい（未送信の）セグメントを送信し、このアルゴリズムのステップ3に入ります。TCP送信者に十分な未送信データがない場合は、1つのセグメントだけを送信できます。さらに、TCP送信者は、必要であればNagleアルゴリズム<span>[<a href="#Nag84-ja">Nag84</a>]</span>を無効にして、ただちにセグメントを送信しても<span class="bcp14">よいです（MAY）</span>。このステップで2つのセグメントを送信することは、TCPの輻輳制御の要件<span>[<a href="#APB09-ja">APB09</a>]</span>で許容されていることに注意してください。F-RTOのTCP送信者は、単に送信するセグメントとして異なるものを選んでいるだけです。</p>
+<p id="section-2.1-3.2.2.2.2-ja">TCP送信者に送信すべき新しいデータがない場合、または広告されたウィンドウによって新しい送信が禁止されている場合に推奨される動作は、このアルゴリズムのステップ3を飛ばし、従来のRTO回復アルゴリズムに従ってスロースタートによる再送を続けることです。ただし、ウィンドウによって制限される場合を扱う別の方法で、よりよい性能が得られる可能性があるものを、<a href="#section-appendix.a-ja">付録A</a>で論じます。</p>
+</li>
+            </ol>
+</li>
+          <li style='list-style-type: "3) "' id="section-2.1-3.3-ja">
+            <p id="section-2.1-3.3.1-ja">RTO再送後の2番目の確認応答がTCP送信者に到着したら、TCP送信者は、タイムアウトを不要なものと宣言するか、未確認セグメントの再送を開始するかのいずれかを行います。</p>
+<ol style="padding-left: 2em" id="section-2.1-3.3.2-ja">
+<li style='list-style-type: "a) "' id="section-2.1-3.3.2.1-ja">確認応答が重複ACKである場合は、輻輳ウィンドウを3 * MSS（MSSは最大セグメントサイズを示します）以下に設定し、スロースタートアルゴリズムで未確認セグメントの再送を続けます。輻輳ウィンドウを3 * MSSに設定できるのは、RTOから2往復時間が経過しており、従来のTCP送信者であれば同じ時間にcwndを3まで増加させていたはずだからです。SpuriousRecoveryはFALSEのままにします。</li>
+              <li style='list-style-type: "b) "' id="section-2.1-3.3.2.2-ja">確認応答がウィンドウを前進させる場合（つまり、タイムアウト後に再送されていないデータを確認応答する場合）は、タイムアウトを不要なものと宣言し、SpuriousRecoveryをSPUR_TOに設定し、「recover」変数の値をSND.UNA（最も古い未確認のシーケンス番号<span>[<a href="#Pos81-ja">Pos81</a>]</span>）に設定します。</li>
+            </ol>
+</li>
+        </ol></div>
+</div></section><section><span id="section-2.2"></span><span id="discussion-en"></span><span id="discussion-ja"></span><div class="row">
+<div lang="en" class="col"><h3 id="name-discussion-en" lang="en">
+<a id="section-2.2-en" href="#section-2.2-en" class="section-number selfRef">2.2.</a> <a href="#name-discussion-en" class="section-name selfRef">Discussion</a>
+        </h3></div>
+<div lang="ja" class="col"><h3 id="name-discussion-ja" lang="ja">
+<a id="section-2.2-ja" href="#section-2.2-ja" class="section-number selfRef">2.2.</a> <a href="#name-discussion-ja" class="section-name selfRef">議論</a>
+        </h3></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-2.2-1-en">The F-RTO sender takes cautious actions when it receives duplicate
+acknowledgments after a retransmission timeout.  Because duplicate
+ACKs may indicate that segments have been lost, reliably detecting a
+spurious timeout is difficult due to the lack of additional
+information.  Therefore, it is prudent to follow the conventional TCP
+recovery in those cases.</p></div>
+<div lang="ja" class="col"><p id="section-2.2-1-ja">F-RTO送信者は、再送タイムアウトの後に重複確認応答を受信すると、慎重な動作を取ります。重複ACKはセグメントが失われたことを示している可能性があるため、追加の情報がない状態で不要なタイムアウトを確実に検出することは困難です。したがって、このような場合には、従来のTCPの回復に従うのが賢明です。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-2.2-2-en">The condition in step 1 prevents the execution of the F-RTO algorithm
+in case a previous RTO recovery is underway when the retransmission
+timer expires, except in case the retransmission timer expires
+multiple times for the same segment.  If the retransmission timer
+expires during an earlier RTO-based loss recovery, acknowledgments
+for retransmitted segments may falsely lead the TCP sender to declare
+the timeout spurious.</p></div>
+<div lang="ja" class="col"><p id="section-2.2-2-ja">ステップ1の条件は、再送タイマーが満了したときに以前のRTO回復が進行中である場合に、F-RTOアルゴリズムの実行を防ぎます。ただし、同じセグメントに対して再送タイマーが複数回満了した場合は除きます。以前のRTOベースの損失回復中に再送タイマーが満了した場合、再送されたセグメントに対する確認応答によって、TCP送信者が誤ってタイムアウトを不要なものと宣言するおそれがあります。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-2.2-3-en">If the first acknowledgment after the RTO retransmission covers the
+"recover" point at algorithm step (2a), there is not enough evidence
+that a non-retransmitted segment has arrived at the receiver after
+the timeout.  This is a common case when a fast retransmission is
+lost and has been retransmitted again after an RTO, while the rest of
+the unacknowledged segments were successfully delivered to the TCP
+receiver before the retransmission timeout.  Therefore, the timeout
+cannot be declared spurious in this case.</p></div>
+<div lang="ja" class="col"><p id="section-2.2-3-ja">アルゴリズムのステップ（2a）で、RTO再送後の最初の確認応答が「recover」の点をカバーしている場合、再送されていないセグメントがタイムアウト後に受信者に到着したという十分な証拠はありません。これは、高速再送が失われてRTO後に再び再送されたが、残りの未確認セグメントは再送タイムアウトの前にTCP受信者へ正常に配送されていた場合によく起こります。したがって、この場合、タイムアウトを不要なものと宣言することはできません。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-2.2-4-en">If the first acknowledgment after the RTO retransmission does not
+acknowledge all of the data that was retransmitted in step 1, the TCP
+sender reverts to the conventional RTO recovery.  Otherwise, a
+malicious receiver acknowledging partial segments could cause the
+sender to declare the timeout spurious in a case where data was lost.</p></div>
+<div lang="ja" class="col"><p id="section-2.2-4-ja">RTO再送後の最初の確認応答が、ステップ1で再送されたデータの全部を確認応答していない場合、TCP送信者は従来のRTO回復に戻ります。そうしなければ、悪意のある受信者がセグメントの一部だけを確認応答することで、データが失われた場合に、送信者にタイムアウトを不要なものと宣言させることができてしまいます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-2.2-5-en">The TCP sender is allowed to send two new segments in algorithm
+branch (2b) because the conventional TCP sender would transmit two
+segments when the first new ACK arrives after the RTO retransmission.
+If sending new data is not possible in algorithm branch (2b), or if
+the receiver window limits the transmission, the TCP sender has to
+send something in order to prevent the TCP transfer from stalling.
+If no segments were sent, the pipe between sender and receiver might
+run out of segments, and no further acknowledgments would arrive.
+Therefore, in the window-limited case, the recommendation is to
+revert to the conventional RTO recovery with slow-start
+retransmissions.  <a href="#section-appendix.a-en">Appendix A</a> discusses some alternative solutions for
+window-limited situations.</p></div>
+<div lang="ja" class="col"><p id="section-2.2-5-ja">アルゴリズムの分岐（2b）でTCP送信者が2つの新しいセグメントを送信することを許されているのは、従来のTCP送信者も、RTO再送後に最初の新しいACKが到着したときに2つのセグメントを送信するからです。アルゴリズムの分岐（2b）で新しいデータを送信できない場合、または受信者のウィンドウによって送信が制限される場合でも、TCP送信者は、TCP転送が停止しないように何かを送信しなければなりません。セグメントがまったく送信されなければ、送信者と受信者の間のパイプにセグメントがなくなり、それ以上の確認応答が到着しなくなる可能性があります。したがって、ウィンドウによって制限される場合に推奨されるのは、スロースタートによる再送を伴う従来のRTO回復に戻ることです。<a href="#section-appendix.a-ja">付録A</a>では、ウィンドウによって制限される状況に対する別の解決策について論じます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-2.2-6-en">If the retransmission timeout is declared spurious, the TCP sender
+sets the value of the "recover" variable to SND.UNA in order to allow
+fast retransmit <span>[<a href="#FHG04-en">FHG04</a>]</span>.  The "recover" variable was proposed for
+avoiding unnecessary, multiple fast retransmits when the
+retransmission timer expires during fast recovery with NewReno TCP.
+Because the F-RTO sender retransmits only the segment that triggered
+the timeout, the problem of unnecessary multiple fast retransmits
+<span>[<a href="#FHG04-en">FHG04</a>]</span> cannot occur.  Therefore, if three duplicate ACKs arrive at
+the sender after the timeout, they probably indicate a packet loss,
+and thus fast retransmit should be used to allow efficient recovery.
+If there are not enough duplicate ACKs arriving at the sender after a
+packet loss, the retransmission timer expires again and the sender
+enters step 1 of this algorithm.</p></div>
+<div lang="ja" class="col"><p id="section-2.2-6-ja">再送タイムアウトが不要なものと宣言された場合、TCP送信者は、高速再送<span>[<a href="#FHG04-ja">FHG04</a>]</span>を可能にするために、「recover」変数の値をSND.UNAに設定します。「recover」変数は、NewReno TCPによる高速回復中に再送タイマーが満了したときに、不必要な複数回の高速再送を避けるために提案されました。F-RTO送信者は、タイムアウトを引き起こしたセグメントだけを再送するため、不必要な複数回の高速再送の問題<span>[<a href="#FHG04-ja">FHG04</a>]</span>は発生しえません。したがって、タイムアウト後に3つの重複ACKが送信者に到着した場合、それらはおそらくパケット損失を示しているため、効率的に回復できるように高速再送を使うべきです。パケット損失の後に送信者に到着する重複ACKが十分にない場合は、再送タイマーが再び満了し、送信者はこのアルゴリズムのステップ1に入ります。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-2.2-7-en">When the timeout is declared spurious, the TCP sender cannot detect
+whether the unnecessary RTO retransmission was lost.  In principle,
+the loss of the RTO retransmission should be taken as a congestion
+signal.  Thus, there is a small possibility that the F-RTO sender
+will violate the congestion control rules, if it chooses to fully
+revert congestion control parameters after detecting a spurious
+timeout.  The Eifel Detection algorithm has a similar property, while
+the DSACK option can be used to detect whether the retransmitted
+segment was successfully delivered to the receiver.</p></div>
+<div lang="ja" class="col"><p id="section-2.2-7-ja">タイムアウトが不要なものと宣言された場合、TCP送信者は、不必要なRTO再送が失われたかどうかを検出できません。原則として、RTO再送の損失は輻輳のシグナルとして受け取るべきです。したがって、F-RTO送信者が、不要なタイムアウトを検出した後に輻輳制御パラメーターを完全に元に戻すことを選ぶと、輻輳制御の規則に違反する可能性がわずかにあります。Eifel検出アルゴリズムにも同様の性質がありますが、DSACKオプションは、再送されたセグメントが受信者に正常に配送されたかどうかを検出するために使えます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-2.2-8-en">The F-RTO algorithm has a side effect on the TCP round-trip time
+measurement.  Because the TCP sender can avoid most of the
+unnecessary retransmissions after detecting a spurious timeout, the
+sender is able to take round-trip time samples on the delayed
+segments.  If the regular RTO recovery was used without TCP
+timestamps, this would not be possible due to the retransmission
+ambiguity.  As a result, the RTO is likely to have more accurate and
+larger values with F-RTO than with the regular TCP after a spurious
+timeout that was triggered due to delayed segments.  We believe this
+is an advantage in networks that are prone to delay spikes.</p></div>
+<div lang="ja" class="col"><p id="section-2.2-8-ja">F-RTOアルゴリズムには、TCPの往復時間の測定に対する副作用があります。TCP送信者は、不要なタイムアウトを検出した後、不必要な再送の大部分を避けられるため、遅延したセグメントについて往復時間の標本を取得できます。TCPタイムスタンプを使わずに通常のRTO回復を使った場合、再送のあいまいさのために、これは不可能です。その結果、遅延したセグメントによって引き起こされた不要なタイムアウトの後では、RTOは、通常のTCPよりもF-RTOを使った場合のほうが、より正確で、より大きな値になる可能性が高くなります。これは、遅延スパイクが起こりやすいネットワークでは利点になると私たちは考えます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-2.2-9-en">There are some situations where the F-RTO algorithm may not avoid
+unnecessary retransmissions after a spurious timeout.  If packet
+reordering or packet duplication occurs on the segment that triggered
+the spurious timeout, the F-RTO algorithm may not detect the spurious
+timeout due to incoming duplicate ACKs.  Additionally, if a spurious
+timeout occurs during fast recovery, the F-RTO algorithm often cannot
+detect the spurious timeout because the segments that were
+transmitted before the fast recovery trigger duplicate ACKs.
+However, we consider these cases rare, and note that in cases where
+F-RTO fails to detect the spurious timeout, it retransmits the
+unacknowledged segments in slow start, and thus performs the same as
+the regular RTO recovery.</p></div>
+<div lang="ja" class="col"><p id="section-2.2-9-ja">F-RTOアルゴリズムが、不要なタイムアウトの後の不必要な再送を避けられない可能性のある状況がいくつかあります。不要なタイムアウトを引き起こしたセグメントでパケットの順序入れ替わりやパケットの重複が発生した場合、到着する重複ACKのために、F-RTOアルゴリズムが不要なタイムアウトを検出しない可能性があります。さらに、高速回復中に不要なタイムアウトが発生した場合、高速回復の前に送信されたセグメントが重複ACKを引き起こすため、F-RTOアルゴリズムは不要なタイムアウトを検出できないことが多いです。しかし、これらの場合はまれであると私たちは考えます。また、F-RTOが不要なタイムアウトの検出に失敗した場合は、スロースタートで未確認セグメントを再送するため、通常のRTO回復と同じ性能になります。</p></div>
+</div></section></section><section><span id="section-3"></span><span id="sack-enhanced-version-of-the-f-rto-algorithm-en"></span><span id="sack-enhanced-version-of-the-f-rto-algorithm-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-sack-enhanced-version-of-the-f-rto-algorithm-en" lang="en">
+<a id="section-3-en" href="#section-3-en" class="section-number selfRef">3.</a> <a href="#name-sack-enhanced-version-of-the-f-rto-algorithm-en" class="section-name selfRef">SACK-Enhanced Version of the F-RTO Algorithm</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-sack-enhanced-version-of-the-f-rto-algorithm-ja" lang="ja">
+<a id="section-3-ja" href="#section-3-ja" class="section-number selfRef">3.</a> <a href="#name-sack-enhanced-version-of-the-f-rto-algorithm-ja" class="section-name selfRef">SACK拡張版のF-RTOアルゴリズム</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3-1-en">This section describes an alternative version of the F-RTO algorithm
+that uses the TCP Selective Acknowledgment Option <span>[<a href="#MMFR96-en">MMFR96</a>]</span>.  By using
+the SACK option, the TCP sender detects spurious timeouts in most of
+the cases when packet reordering or packet duplication is present.
+If the SACK information acknowledges new data that was not
+transmitted after the RTO retransmission, the sender may declare the
+timeout spurious, even when duplicate ACKs follow the RTO.</p></div>
+<div lang="ja" class="col"><p id="section-3-1-ja">このセクションでは、TCP選択確認応答オプション<span>[<a href="#MMFR96-ja">MMFR96</a>]</span>を使う、F-RTOアルゴリズムの別のバージョンについて説明します。SACKオプションを使うことで、TCP送信者は、パケットの順序入れ替わりやパケットの重複が存在するほとんどの場合に、不要なタイムアウトを検出します。RTO再送の後に送信されたのではない新しいデータをSACK情報が確認応答している場合、RTOの後に重複ACKが続いていても、送信者はタイムアウトを不要なものと宣言できます。</p></div>
+</div>
+<section><span id="section-3.1"></span><span id="the-algorithm-2-en"></span><span id="the-algorithm-2-ja"></span><div class="row">
+<div lang="en" class="col"><h3 id="name-the-algorithm-2-en" lang="en">
+<a id="section-3.1-en" href="#section-3.1-en" class="section-number selfRef">3.1.</a> <a href="#name-the-algorithm-2-en" class="section-name selfRef">The Algorithm</a>
+        </h3></div>
+<div lang="ja" class="col"><h3 id="name-the-algorithm-2-ja" lang="ja">
+<a id="section-3.1-ja" href="#section-3.1-ja" class="section-number selfRef">3.1.</a> <a href="#name-the-algorithm-2-ja" class="section-name selfRef">アルゴリズム</a>
+        </h3></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3.1-1-en">Given that the TCP Selective Acknowledgment Option <span>[<a href="#MMFR96-en">MMFR96</a>]</span> is
+enabled for a TCP connection, a TCP sender <span class="bcp14">MAY</span> apply the SACK-enhanced F-RTO algorithm.  If the sender applies the SACK-enhanced
+F-RTO algorithm, it <span class="bcp14">MUST</span> follow the steps below.  This algorithm
+<span class="bcp14">SHOULD NOT</span> be applied if the TCP sender is already in loss recovery
+when a retransmission timeout occurs.</p></div>
+<div lang="ja" class="col"><p id="section-3.1-1-ja">TCPコネクションでTCP選択確認応答オプション<span>[<a href="#MMFR96-ja">MMFR96</a>]</span>が有効になっている場合、TCP送信者はSACK拡張版のF-RTOアルゴリズムを適用しても<span class="bcp14">よいです（MAY）</span>。送信者がSACK拡張版のF-RTOアルゴリズムを適用する場合は、以下のステップに従わ<span class="bcp14">なければなりません（MUST）</span>。再送タイムアウトが発生したときにTCP送信者がすでに損失回復中である場合、このアルゴリズムを適用す<span class="bcp14">べきではありません（SHOULD NOT）</span>。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3.1-2-en">The steps of the SACK-enhanced version of the F-RTO algorithm are as
+follows.  If the retransmission timer expires again during the
+execution of the SACK-enhanced F-RTO algorithm, the TCP sender <span class="bcp14">MUST</span>
+re-start the algorithm processing from step 1.</p></div>
+<div lang="ja" class="col"><p id="section-3.1-2-ja">SACK拡張版のF-RTOアルゴリズムのステップは、次のとおりです。SACK拡張版のF-RTOアルゴリズムの実行中に再送タイマーが再び満了した場合、TCP送信者は、アルゴリズムの処理をステップ1からやり直さ<span class="bcp14">なければなりません（MUST）</span>。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><ol style="padding-left: 2em" id="section-3.1-3-en">
+<li style='list-style-type: "1) "' id="section-3.1-3.1-en">When the retransmission timer expires, retransmit the first
+unacknowledged segment and set SpuriousRecovery to FALSE.
+Following the recommendation in the SACK specification <span>[<a href="#MMFR96-en">MMFR96</a>]</span>,
+reset the SACK scoreboard.  If "RecoveryPoint" is larger than or
+equal to SND.UNA, do not enter step 2 of this algorithm.  Instead,
+set variable "RecoveryPoint" to indicate the highest sequence
+number transmitted so far and continue with slow-start
+retransmissions following the conventional RTO recovery algorithm.</li>
+          <li style='list-style-type: "2) "' id="section-3.1-3.2-en">
+            <p id="section-3.1-3.2.1-en">Wait until the acknowledgment of the data retransmitted due to the
+timeout arrives at the sender.  If duplicate ACKs arrive before
+the cumulative acknowledgment for retransmitted data, adjust the
+scoreboard according to the incoming SACK information.  Stay in
+step 2 and wait for the next new acknowledgment.  If the
+retransmission timeout expires again, go to step 1 of the
+algorithm.  When a new acknowledgment arrives, set variable
+"RecoveryPoint" to indicate the highest sequence number
+transmitted so far.</p>
+<ol style="padding-left: 2em" id="section-3.1-3.2.2-en">
+<li style='list-style-type: "a) "' id="section-3.1-3.2.2.1-en">If the Cumulative Acknowledgment field covers "RecoveryPoint"
+but not more than "RecoveryPoint", revert to the conventional
+RTO recovery and set the congestion window to no more than 2 *
+MSS, like a regular TCP would do.  Do not enter step 3 of this
+algorithm.</li>
+              <li style='list-style-type: "b) "' id="section-3.1-3.2.2.2-en">
+                <p id="section-3.1-3.2.2.2.1-en">Else, if the Cumulative Acknowledgment field does not cover
+"RecoveryPoint" but is larger than SND.UNA, transmit up to two
+new (previously unsent) segments and proceed to step 3.  If the
+TCP sender is not able to transmit any previously unsent data
+-- either due to receiver window limitation or because it does
+not have any new data to send -- the recommended action is to
+refrain from entering step 3 of this algorithm.  Rather,
+continue with slow-start retransmissions following the
+conventional RTO recovery algorithm.</p>
+<p id="section-3.1-3.2.2.2.2-en">It is also possible to apply some of the alternatives for
+handling window-limited cases discussed in <a href="#section-appendix.a-en">Appendix A</a>.</p>
+</li>
+            </ol>
+</li>
+          <li style='list-style-type: "3) "' id="section-3.1-3.3-en">
+            <p id="section-3.1-3.3.1-en">The next acknowledgment arrives at the sender.  Either a duplicate
+ACK or a new cumulative ACK (advancing the window) applies in this
+step.  Other types of ACKs are ignored without any action.</p>
+<ol style="padding-left: 2em" id="section-3.1-3.3.2-en">
+<li style='list-style-type: "a) "' id="section-3.1-3.3.2.1-en">If the Cumulative Acknowledgment field or the SACK information
+covers more than "RecoveryPoint", set the congestion window to
+no more than 3 * MSS and proceed with the conventional RTO
+recovery, retransmitting unacknowledged segments.  Take this
+branch also when the acknowledgment is a duplicate ACK and it
+does not acknowledge any new, previously unacknowledged data
+below "RecoveryPoint" in the SACK information.  Leave
+SpuriousRecovery set to FALSE.</li>
+              <li style='list-style-type: "b) "' id="section-3.1-3.3.2.2-en">If the Cumulative Acknowledgment field or a SACK information in
+the ACK does not cover more than "RecoveryPoint" AND it
+acknowledges data that was not acknowledged earlier (either
+with cumulative acknowledgment or using SACK information),
+declare the timeout spurious and set SpuriousRecovery to
+SPUR_TO.  The retransmission timeout can be declared spurious,
+because the segment acknowledged with this ACK was transmitted
+before the timeout.</li>
+            </ol>
+</li>
+        </ol></div>
+<div lang="ja" class="col"><ol style="padding-left: 2em" id="section-3.1-3-ja">
+<li style='list-style-type: "1) "' id="section-3.1-3.1-ja">再送タイマーが満了したら、最初の未確認セグメントを再送し、SpuriousRecoveryをFALSEに設定します。SACK仕様<span>[<a href="#MMFR96-ja">MMFR96</a>]</span>の推奨事項に従い、SACKスコアボードをリセットします。「RecoveryPoint」がSND.UNA以上である場合は、このアルゴリズムのステップ2に入らないでください。代わりに、これまでに送信した最大のシーケンス番号を示すように変数「RecoveryPoint」を設定し、従来のRTO回復アルゴリズムに従ってスロースタートによる再送を続けます。</li>
+          <li style='list-style-type: "2) "' id="section-3.1-3.2-ja">
+            <p id="section-3.1-3.2.1-ja">タイムアウトのために再送されたデータに対する確認応答が送信者に到着するまで待ちます。再送されたデータに対する累積確認応答の前に重複ACKが到着した場合は、到着したSACK情報に従ってスコアボードを調整します。ステップ2にとどまり、次の新しい確認応答を待ちます。再送タイムアウトが再び満了した場合は、アルゴリズムのステップ1に進みます。新しい確認応答が到着したら、これまでに送信した最大のシーケンス番号を示すように変数「RecoveryPoint」を設定します。</p>
+<ol style="padding-left: 2em" id="section-3.1-3.2.2-ja">
+<li style='list-style-type: "a) "' id="section-3.1-3.2.2.1-ja">累積確認応答フィールドが「RecoveryPoint」までをカバーするがそれを超えない場合は、従来のRTO回復に戻り、通常のTCPと同じように、輻輳ウィンドウを2 * MSS以下に設定します。このアルゴリズムのステップ3に入らないでください。</li>
+              <li style='list-style-type: "b) "' id="section-3.1-3.2.2.2-ja">
+                <p id="section-3.1-3.2.2.2.1-ja">それ以外で、累積確認応答フィールドが「RecoveryPoint」をカバーしていないがSND.UNAより大きい場合は、最大2つの新しい（未送信の）セグメントを送信し、ステップ3に進みます。受信者のウィンドウの制限のため、または送信すべき新しいデータがないために、TCP送信者が未送信のデータをまったく送信できない場合に推奨される動作は、このアルゴリズムのステップ3に入るのを控えることです。むしろ、従来のRTO回復アルゴリズムに従ってスロースタートによる再送を続けます。</p>
+<p id="section-3.1-3.2.2.2.2-ja"><a href="#section-appendix.a-ja">付録A</a>で論じている、ウィンドウによって制限される場合を扱うための選択肢のいくつかを適用することもできます。</p>
+</li>
+            </ol>
+</li>
+          <li style='list-style-type: "3) "' id="section-3.1-3.3-ja">
+            <p id="section-3.1-3.3.1-ja">次の確認応答が送信者に到着します。このステップでは、重複ACKまたは新しい累積ACK（ウィンドウを前進させるもの）のいずれかが該当します。ほかの種類のACKは、何の動作も取らずに無視します。</p>
+<ol style="padding-left: 2em" id="section-3.1-3.3.2-ja">
+<li style='list-style-type: "a) "' id="section-3.1-3.3.2.1-ja">累積確認応答フィールドまたはSACK情報が「RecoveryPoint」を超える範囲をカバーしている場合は、輻輳ウィンドウを3 * MSS以下に設定し、従来のRTO回復に進んで、未確認セグメントを再送します。確認応答が重複ACKであり、かつSACK情報において「RecoveryPoint」より下の、それまで確認応答されていなかった新しいデータをまったく確認応答していない場合も、この分岐を取ります。SpuriousRecoveryはFALSEのままにします。</li>
+              <li style='list-style-type: "b) "' id="section-3.1-3.3.2.2-ja">累積確認応答フィールドまたはACK内のSACK情報が「RecoveryPoint」を超える範囲をカバーしておらず、かつ以前に（累積確認応答またはSACK情報のいずれによっても）確認応答されていなかったデータを確認応答している場合は、タイムアウトを不要なものと宣言し、SpuriousRecoveryをSPUR_TOに設定します。このACKで確認応答されたセグメントはタイムアウトの前に送信されたものなので、再送タイムアウトを不要なものと宣言できます。</li>
+            </ol>
+</li>
+        </ol></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3.1-4-en">If there are unacknowledged holes between the received SACK
+information, those segments are retransmitted similarly to the
+conventional SACK recovery algorithm <span>[<a href="#BAFW03-en">BAFW03</a>]</span>.  If the algorithm
+exits with SpuriousRecovery set to SPUR_TO, "RecoveryPoint" is set to
+SND.UNA, thus allowing fast recovery on incoming duplicate
+acknowledgments.</p></div>
+<div lang="ja" class="col"><p id="section-3.1-4-ja">受信したSACK情報の間に未確認の穴がある場合、それらのセグメントは、従来のSACK回復アルゴリズム<span>[<a href="#BAFW03-ja">BAFW03</a>]</span>と同様に再送されます。SpuriousRecoveryがSPUR_TOに設定された状態でアルゴリズムが終了した場合、「RecoveryPoint」はSND.UNAに設定されます。これにより、到着する重複確認応答による高速回復が可能になります。</p></div>
+</div></section><section><span id="section-3.2"></span><span id="discussion-2-en"></span><span id="discussion-2-ja"></span><div class="row">
+<div lang="en" class="col"><h3 id="name-discussion-2-en" lang="en">
+<a id="section-3.2-en" href="#section-3.2-en" class="section-number selfRef">3.2.</a> <a href="#name-discussion-2-en" class="section-name selfRef">Discussion</a>
+        </h3></div>
+<div lang="ja" class="col"><h3 id="name-discussion-2-ja" lang="ja">
+<a id="section-3.2-ja" href="#section-3.2-ja" class="section-number selfRef">3.2.</a> <a href="#name-discussion-2-ja" class="section-name selfRef">議論</a>
+        </h3></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3.2-1-en">The SACK-enhanced algorithm works on the same principle as the basic
+algorithm, but by utilizing the additional information from the SACK
+option.  When a genuine retransmission timeout occurs during a steady
+state of a connection, it can be assumed that there are no segments
+left in the pipe.  Otherwise, the acknowledgments triggered by these
+segments would have triggered the SACK loss recovery or transmission
+of new segments.  Therefore, if the F-RTO sender receives
+acknowledgments for segments transmitted before the retransmission
+timeout in response to the two new segments sent at the algorithm
+step 2, the normal operation of TCP has been just delayed, and the
+retransmission timeout is considered spurious.  Note that this
+reasoning works only when the TCP sender is not in loss recovery at
+the time the retransmission timeout occurs.  The condition in step 1
+checking that "RecoveryPoint" is larger than or equal to SND.UNA
+prevents the execution of the F-RTO algorithm in case a previous loss
+recovery, either RTO recovery or SACK loss recovery, is underway when
+the retransmission timer expires.  It, however, allows the execution
+of the F-RTO algorithm, if the retransmission timer expires multiple
+times for the same segment.</p></div>
+<div lang="ja" class="col"><p id="section-3.2-1-ja">SACK拡張版のアルゴリズムは、基本的なアルゴリズムと同じ原理で動作しますが、SACKオプションから得られる追加の情報を利用します。コネクションの定常状態で真の再送タイムアウトが発生した場合、パイプにはセグメントが残っていないと想定できます。残っていれば、それらのセグメントによって引き起こされた確認応答が、SACK損失回復または新しいセグメントの送信を引き起こしていたはずだからです。したがって、アルゴリズムのステップ2で送信された2つの新しいセグメントへの応答として、F-RTO送信者が、再送タイムアウトの前に送信されたセグメントに対する確認応答を受信した場合、TCPの通常の動作が単に遅延していただけであり、その再送タイムアウトは不要なものとみなされます。この論理が成り立つのは、再送タイムアウトが発生した時点でTCP送信者が損失回復中でない場合だけであることに注意してください。「RecoveryPoint」がSND.UNA以上であることを確認するステップ1の条件は、再送タイマーが満了したときに以前の損失回復（RTO回復またはSACK損失回復のいずれか）が進行中である場合に、F-RTOアルゴリズムの実行を防ぎます。ただし、同じセグメントに対して再送タイマーが複数回満了した場合には、F-RTOアルゴリズムの実行を許可します。</p></div>
+</div></section></section><section><span id="section-4"></span><span id="taking-actions-after-detecting-spurious-rto-en"></span><span id="taking-actions-after-detecting-spurious-rto-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-taking-actions-after-detecting-spurious-rto-en" lang="en">
+<a id="section-4-en" href="#section-4-en" class="section-number selfRef">4.</a> <a href="#name-taking-actions-after-detecting-spurious-rto-en" class="section-name selfRef">Taking Actions after Detecting Spurious RTO</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-taking-actions-after-detecting-spurious-rto-ja" lang="ja">
+<a id="section-4-ja" href="#section-4-ja" class="section-number selfRef">4.</a> <a href="#name-taking-actions-after-detecting-spurious-rto-ja" class="section-name selfRef">不要なRTOを検出した後の動作</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4-1-en">Upon a retransmission timeout, a conventional TCP sender assumes that
+outstanding segments are lost and starts retransmitting the
+unacknowledged segments.  When the retransmission timeout is detected
+to be spurious, the TCP sender should not continue retransmitting
+based on the timeout.  For example, if the sender was in congestion
+avoidance phase transmitting new, previously unsent segments, it
+should continue transmitting previously unsent segments in congestion
+avoidance.</p></div>
+<div lang="ja" class="col"><p id="section-4-1-ja">再送タイムアウトが発生すると、従来のTCP送信者は、未処理のセグメントが失われたと想定し、未確認セグメントの再送を開始します。再送タイムアウトが不要なものであると検出された場合、TCP送信者は、そのタイムアウトに基づく再送を続けるべきではありません。たとえば、送信者が輻輳回避フェーズにあり、新しい未送信のセグメントを送信していた場合は、輻輳回避で未送信のセグメントの送信を続けるべきです。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4-2-en">There are currently two alternatives specified for a spurious timeout
+response algorithm, the Eifel Response Algorithm <span>[<a href="#LG05-en">LG05</a>]</span>, and an
+algorithm for adapting the retransmission timeout after a spurious
+RTO <span>[<a href="#BBA06-en">BBA06</a>]</span>.  If no specific response algorithm is implemented, the
+TCP <span class="bcp14">SHOULD</span> respond to spurious timeout conservatively, applying the
+TCP congestion control specification <span>[<a href="#APB09-en">APB09</a>]</span>.  Different response
+algorithms for spurious retransmission timeouts have been analyzed in
+some research papers [GL03, Sar03] and IETF documents <span>[<a href="#SL03-en">SL03</a>]</span>.</p></div>
+<div lang="ja" class="col"><p id="section-4-2-ja">不要なタイムアウトに対する応答アルゴリズムとして、現在2つの選択肢が規定されています。Eifel応答アルゴリズム<span>[<a href="#LG05-ja">LG05</a>]</span>と、不要なRTOの後に再送タイムアウトを調整するアルゴリズム<span>[<a href="#BBA06-ja">BBA06</a>]</span>です。特定の応答アルゴリズムが実装されていない場合、TCPは、TCP輻輳制御の仕様<span>[<a href="#APB09-ja">APB09</a>]</span>を適用して、不要なタイムアウトに保守的に対応す<span class="bcp14">べきです（SHOULD）</span>。不要な再送タイムアウトに対するさまざまな応答アルゴリズムが、いくつかの研究論文[GL03, Sar03]とIETF文書<span>[<a href="#SL03-ja">SL03</a>]</span>で分析されています。</p></div>
+</div></section><section><span id="section-5"></span><span id="evaluation-of-rfc-4138-en"></span><span id="evaluation-of-rfc-4138-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-evaluation-of-rfc-4138-en" lang="en">
+<a id="section-5-en" href="#section-5-en" class="section-number selfRef">5.</a> <a href="#name-evaluation-of-rfc-4138-en" class="section-name selfRef">Evaluation of RFC 4138</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-evaluation-of-rfc-4138-ja" lang="ja">
+<a id="section-5-ja" href="#section-5-ja" class="section-number selfRef">5.</a> <a href="#name-evaluation-of-rfc-4138-ja" class="section-name selfRef">RFC 4138の評価</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5-1-en">F-RTO was first specified in an Experimental RFC (RFC 4138) that has
+been implemented in a number of operating systems since it was
+published.  Gained experience has been documented in a separate
+document <span>[<a href="#KYHS07-en">KYHS07</a>]</span>, and can be summarized as follows.</p></div>
+<div lang="ja" class="col"><p id="section-5-1-ja">F-RTOは、最初に実験的RFC（RFC 4138）で規定されました。このRFCは、公開されて以来、多くのオペレーティングシステムで実装されています。得られた経験は別の文書<span>[<a href="#KYHS07-ja">KYHS07</a>]</span>に記録されており、次のようにまとめることができます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5-2-en">If the TCP sender employs F-RTO, it is able to detect spurious RTOs
+and avoid the unnecessary retransmission of the whole window of data.
+Because F-RTO avoids the unnecessary retransmissions after a spurious
+RTO, it is able to adhere to the packet conservation principle,
+unlike a regular TCP that enters the slow-start recovery
+unnecessarily and inappropriately restarts the ACK clock while there
+are segments outstanding in the network.  When a spurious RTO has
+been detected, a sender can select an appropriate congestion control
+response instead of setting the congestion window to one segment.
+Because F-RTO avoids unnecessary retransmissions, it is able to take
+the round-trip time of the delayed segments into account when
+calculating the RTO estimate, which may help in avoiding further
+spurious retransmission timeouts.</p></div>
+<div lang="ja" class="col"><p id="section-5-2-ja">TCP送信者がF-RTOを採用している場合、不要なRTOを検出し、ウィンドウ全体のデータの不必要な再送を避けることができます。F-RTOは不要なRTOの後の不必要な再送を避けるため、パケット保存の原則を守ることができます。これに対して通常のTCPは、不必要にスロースタート回復に入り、ネットワーク内に未処理のセグメントがある間にACKクロックを不適切に再開します。不要なRTOが検出された場合、送信者は、輻輳ウィンドウを1セグメントに設定する代わりに、適切な輻輳制御の応答を選択できます。F-RTOは不必要な再送を避けるため、RTO推定値を計算するときに、遅延したセグメントの往復時間を考慮に入れることができます。これは、さらなる不要な再送タイムアウトを避けるのに役立つ可能性があります。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5-3-en">Experimental results with the basic F-RTO have been reported in an
+emulated network using a Linux implementation <span>[<a href="#SKR03-en">SKR03</a>]</span>.  Also,
+different congestion control responses along with the SACK-enhanced
+version of F-RTO were tested in a similar environment <span>[<a href="#Sar03-en">Sar03</a>]</span>.  There
+are publications analyzing F-RTO performance over commercial Wideband
+Code Division Multiple Access (W-CDMA) networks, and in an emulated
+High-Speed Downlink Packet Access (HSDPA) network [Yam05, Hok05].
+Also, Microsoft reported positive experiences with their
+implementation of F-RTO at the IETF-68 meeting.</p></div>
+<div lang="ja" class="col"><p id="section-5-3-ja">Linux実装を使ったエミュレートされたネットワークにおける、基本的なF-RTOの実験結果が報告されています<span>[<a href="#SKR03-ja">SKR03</a>]</span>。また、同様の環境で、SACK拡張版のF-RTOとともに、さまざまな輻輳制御の応答がテストされました<span>[<a href="#Sar03-ja">Sar03</a>]</span>。商用の広帯域符号分割多元接続（W-CDMA）ネットワークと、エミュレートされた高速下りリンクパケットアクセス（HSDPA）ネットワークにおけるF-RTOの性能を分析した論文もあります[Yam05, Hok05]。また、Microsoftは、IETF-68会合で、同社のF-RTOの実装に関する肯定的な経験を報告しました。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5-4-en">It is known that some spurious RTOs may remain undetected by F-RTO if
+duplicate acknowledgments arrive at the sender immediately after the
+spurious RTO, for example due to packet reordering or packet loss.
+There are rare corner cases where F-RTO could "hide" a packet loss
+and therefore lead to inappropriate behavior with non-conservative
+congestion control response: first, if a massive packet reordering
+occurred so that the acknowledgment of RTO retransmission arrived at
+the sender before the acknowledgments of original transmissions, the
+sender might not detect the loss of the segment that triggered the
+RTO.  Second, a malicious receiver could lead F-RTO to make a wrong
+conclusion after an RTO by acknowledging segments it has not
+received.  Such a receiver would, however, risk breaking the
+consistency of the TCP state between the sender and receiver, causing
+the connection to become unusable, which cannot be of any benefit to
+the receiver.  Therefore, we believe it is not likely that receivers
+would start employing such tricks on a significant scale.  Finally,
+loss of the unnecessary RTO retransmission cannot be detected without
+using some explicit acknowledgment scheme such as DSACK.  This is
+common to the other mechanisms for detecting spurious RTO, as well as
+to regular TCP that does not use DSACK.  We note that if the
+congestion control response to spurious RTO is conservative enough,
+the above corner cases do not cause problems due to increased
+congestion.</p></div>
+<div lang="ja" class="col"><p id="section-5-4-ja">たとえばパケットの順序入れ替わりやパケット損失のために、不要なRTOの直後に重複確認応答が送信者に到着すると、一部の不要なRTOがF-RTOで検出されないままになる可能性があることが知られています。F-RTOがパケット損失を「隠し」、その結果、保守的でない輻輳制御の応答を使った場合に不適切な振る舞いにつながる可能性のある、まれな特殊ケースがあります。第1に、大規模なパケットの順序入れ替わりが発生し、RTO再送に対する確認応答が元の送信に対する確認応答より前に送信者に到着した場合、送信者は、RTOを引き起こしたセグメントの損失を検出しない可能性があります。第2に、悪意のある受信者が、受信していないセグメントを確認応答することで、RTOの後にF-RTOに誤った結論を出させる可能性があります。しかし、そのような受信者は、送信者と受信者の間のTCP状態の一貫性を壊し、コネクションを使用不能にする危険を冒すことになります。これは受信者にとって何の利益にもなりません。したがって、受信者がこのような手口を相当な規模で使い始める可能性は低いと私たちは考えます。最後に、不必要なRTO再送の損失は、DSACKなどの何らかの明示的な確認応答方式を使わなければ検出できません。これは、不要なRTOを検出するほかのメカニズムにも、DSACKを使わない通常のTCPにも共通しています。不要なRTOに対する輻輳制御の応答が十分に保守的であれば、上記の特殊ケースは輻輳の増大による問題を引き起こさないことに注意してください。</p></div>
+</div></section><section><span id="section-6"></span><span id="security-considerations-en"></span><span id="security-considerations-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-security-considerations-en" lang="en">
+<a id="section-6-en" href="#section-6-en" class="section-number selfRef">6.</a> <a href="#name-security-considerations-en" class="section-name selfRef">Security Considerations</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-security-considerations-ja" lang="ja">
+<a id="section-6-ja" href="#section-6-ja" class="section-number selfRef">6.</a> <a href="#name-security-considerations-ja" class="section-name selfRef">セキュリティーに関する考慮事項</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-6-1-en">The main security threat regarding F-RTO is the possibility that a
+receiver could mislead the sender into setting too large a congestion
+window after an RTO.  There are two possible ways a malicious
+receiver could trigger a wrong output from the F-RTO algorithm.
+First, the receiver can acknowledge data that it has not received.
+Second, it can delay acknowledgment of a segment it has received
+earlier, and acknowledge the segment after the TCP sender has been
+deluded to enter algorithm step 3.</p></div>
+<div lang="ja" class="col"><p id="section-6-1-ja">F-RTOに関する主なセキュリティー上の脅威は、受信者が送信者を誤らせて、RTOの後に大きすぎる輻輳ウィンドウを設定させる可能性です。悪意のある受信者がF-RTOアルゴリズムから誤った出力を引き出せる方法は2つあります。第1に、受信者は、受信していないデータを確認応答できます。第2に、受信者は、以前に受信したセグメントの確認応答を遅らせ、TCP送信者がだまされてアルゴリズムのステップ3に入った後に、そのセグメントを確認応答できます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-6-2-en">If the receiver acknowledges a segment it has not really received,
+the sender can be led to declare spurious timeout in the F-RTO
+algorithm, step 3.  However, because the sender will have an
+incorrect state, it cannot retransmit the segment that has never
+reached the receiver.  Therefore, this attack is unlikely to be
+useful for the receiver to maliciously gain a larger congestion
+window.</p></div>
+<div lang="ja" class="col"><p id="section-6-2-ja">受信者が実際には受信していないセグメントを確認応答すると、送信者は、F-RTOアルゴリズムのステップ3で不要なタイムアウトを宣言するように誘導される可能性があります。しかし、送信者の状態は正しくないものになるため、受信者に一度も届いていないセグメントを再送することはできません。したがって、受信者が悪意を持ってより大きな輻輳ウィンドウを得るために、この攻撃が役立つ可能性は低いです。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-6-3-en">A common case for a retransmission timeout is that a fast
+retransmission of a segment is lost.  If all other segments have been
+received, the RTO retransmission causes the whole window to be
+acknowledged at once.  This case is recognized in F-RTO algorithm
+branch (2a).  However, if the receiver only acknowledges one segment
+after receiving the RTO retransmission, and then the rest of the
+segments, it could cause the timeout to be declared spurious when it
+is not.  Therefore, it is suggested that, when an RTO occurs during
+the fast recovery phase, the sender would not fully revert the
+congestion window even if the timeout was declared spurious.
+Instead, the sender would reduce the congestion window to 1.</p></div>
+<div lang="ja" class="col"><p id="section-6-3-ja">再送タイムアウトのよくある原因は、セグメントの高速再送が失われることです。ほかのすべてのセグメントが受信されていれば、RTO再送によって、ウィンドウ全体が一度に確認応答されます。この場合は、F-RTOアルゴリズムの分岐（2a）で認識されます。しかし、受信者がRTO再送を受信した後に1つのセグメントだけを確認応答し、その後に残りのセグメントを確認応答すると、不要なものではないタイムアウトが不要なものと宣言される可能性があります。したがって、高速回復フェーズ中にRTOが発生した場合、タイムアウトが不要なものと宣言されたとしても、送信者は輻輳ウィンドウを完全には元に戻さないことが提案されます。代わりに、送信者は輻輳ウィンドウを1に縮小します。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-6-4-en">If there is more than one segment missing at the time of a
+retransmission timeout, the receiver does not benefit from misleading
+the sender to declare a spurious timeout because the sender would
+have to go through another recovery period to retransmit the missing
+segments, usually after an RTO has elapsed.</p></div>
+<div lang="ja" class="col"><p id="section-6-4-ja">再送タイムアウトの時点で複数のセグメントが欠けている場合、受信者が送信者を誤らせて不要なタイムアウトを宣言させても、受信者に利益はありません。送信者は、欠けているセグメントを再送するために、通常はRTOが経過した後に、もう一度回復期間を経なければならないからです。</p></div>
+</div></section><section><span id="section-7"></span><span id="acknowledgments-en"></span><span id="acknowledgments-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-acknowledgments-en" lang="en">
+<a id="section-7-en" href="#section-7-en" class="section-number selfRef">7.</a> <a href="#name-acknowledgments-en" class="section-name selfRef">Acknowledgments</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-acknowledgments-ja" lang="ja">
+<a id="section-7-ja" href="#section-7-ja" class="section-number selfRef">7.</a> <a href="#name-acknowledgments-ja" class="section-name selfRef">謝辞</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-7-1-en">The authors would like to thank Alfred Hoenes, Ilpo Jarvinen, and
+Murari Sridharan for the comments on this document.</p></div>
+<div lang="ja" class="col"><p id="section-7-1-ja">著者らは、この文書にコメントを寄せてくれたAlfred Hoenes、Ilpo Jarvinen、Murari Sridharanに感謝します。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-7-2-en">We are also thankful to Reiner Ludwig, Andrei Gurtov, Josh Blanton,
+Mark Allman, Sally Floyd, Yogesh Swami, Mika Liljeberg, Ivan Arias
+Rodriguez, Sourabh Ladha, Martin Duke, Motoharu Miyake, Ted Faber,
+Samu Kontinen, and Kostas Pentikousis who gave valuable feedback
+during the preparation of RFC 4138, the precursor of this document.</p></div>
+<div lang="ja" class="col"><p id="section-7-2-ja">また、この文書の前身であるRFC 4138の準備中に貴重なフィードバックを寄せてくれた、Reiner Ludwig、Andrei Gurtov、Josh Blanton、Mark Allman、Sally Floyd、Yogesh Swami、Mika Liljeberg、Ivan Arias Rodriguez、Sourabh Ladha、Martin Duke、Motoharu Miyake、Ted Faber、Samu Kontinen、Kostas Pentikousisにも感謝します。</p></div>
+</div></section><section><span id="appendix-A"></span><span id="discussion-of-window-limited-cases-en"></span><span id="discussion-of-window-limited-cases-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-discussion-of-window-limited-cases-en" lang="en">
+<span id="section-appendix.a-en"></span><a id="appendix-A-en" href="#appendix-A-en" class="section-number selfRef">Appendix A.</a> <a href="#name-discussion-of-window-limited-cases-en" class="section-name selfRef">Discussion of Window-Limited Cases</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-discussion-of-window-limited-cases-ja" lang="ja">
+<span id="section-appendix.a-ja"></span><a id="appendix-A-ja" href="#appendix-A-ja" class="section-number selfRef">付録A.</a> <a href="#name-discussion-of-window-limited-cases-ja" class="section-name selfRef">ウィンドウによって制限される場合に関する議論</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-appendix.a-1-en">When the advertised window limits the transmission of two new
+previously unsent segments, or there are no new data to send, it is
+recommended in F-RTO algorithm step (2b) that the TCP sender continue
+with the conventional RTO recovery algorithm.  The disadvantage is
+that the sender may continue unnecessary retransmissions due to
+possible spurious timeout.  This section briefly discusses the
+options that can potentially improve performance when transmitting
+previously unsent data is not possible.</p></div>
+<div lang="ja" class="col"><p id="section-appendix.a-1-ja">広告されたウィンドウによって2つの新しい未送信のセグメントの送信が制限される場合、または送信すべき新しいデータがない場合、F-RTOアルゴリズムのステップ（2b）では、TCP送信者が従来のRTO回復アルゴリズムを続けることが推奨されています。欠点は、不要なタイムアウトの可能性があるために、送信者が不必要な再送を続けるおそれがあることです。このセクションでは、未送信のデータを送信できない場合に性能を改善できる可能性のある選択肢について簡単に論じます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><ul style="padding-left: 1.5em" id="section-appendix.a-2-en">
+<li id="section-appendix.a-2.1-en">The TCP sender could reserve an unused space of a size of one or
+two segments in the advertised window to ensure the use of
+algorithms such as F-RTO or Limited Transmit <span>[<a href="#ABF01-en">ABF01</a>]</span> in receiver
+window-limited situations.  On the other hand, while doing this,
+the TCP sender should ensure that the window of outstanding
+segments is large enough for proper utilization of the available
+pipe.</li>
+        <li id="section-appendix.a-2.2-en">Use additional information if available, e.g., TCP timestamps with
+the Eifel Detection algorithm, for detecting a spurious timeout.
+However, Eifel detection may yield different results from F-RTO
+when ACK losses and an RTO occur within the same round-trip time
+<span>[<a href="#SKR03-en">SKR03</a>]</span>.</li>
+        <li id="section-appendix.a-2.3-en">Retransmit data from the tail of the retransmission queue and
+continue with step 3 of the F-RTO algorithm.  It is possible that
+the retransmission will be made unnecessarily.  Furthermore, the
+operation of the SACK-based F-RTO algorithm would need to consider
+this case separately, to not use the retransmitted segment to
+indicate spurious timeout.  Given these considerations, this option
+is not recommended.</li>
+        <li id="section-appendix.a-2.4-en">Send a zero-sized segment below SND.UNA, similar to a TCP Keep-Alive probe, and continue with step 3 of the F-RTO algorithm.
+Because the receiver replies with a duplicate ACK, the sender is
+able to detect whether the timeout was spurious from the incoming
+acknowledgment.  This method does not send data unnecessarily, but
+it delays the recovery by one round-trip time in cases where the
+timeout was not spurious.  Therefore, this method is not
+encouraged.</li>
+        <li id="section-appendix.a-2.5-en">In receiver-limited cases, send one octet of new data, regardless
+of the advertised window limit, and continue with step 3 of the
+F-RTO algorithm.  It is possible that the receiver will have free
+buffer space to receive the data by the time the segment has
+propagated through the network, in which case no harm is done.  If
+the receiver is not capable of receiving the segment, it rejects
+the segment and sends a duplicate ACK.</li>
+      </ul></div>
+<div lang="ja" class="col"><ul style="padding-left: 1.5em" id="section-appendix.a-2-ja">
+<li id="section-appendix.a-2.1-ja">TCP送信者は、受信者のウィンドウによって制限される状況で、F-RTOやLimited Transmit<span>[<a href="#ABF01-ja">ABF01</a>]</span>などのアルゴリズムを確実に使えるように、広告されたウィンドウの中に1つまたは2つのセグメントのサイズの未使用領域を確保しておくことができます。一方で、これを行う間、TCP送信者は、利用可能なパイプを適切に利用できるだけの大きさが、未処理のセグメントのウィンドウにあることを確実にするべきです。</li>
+        <li id="section-appendix.a-2.2-ja">不要なタイムアウトの検出に、利用可能であれば追加の情報（たとえば、Eifel検出アルゴリズムを伴うTCPタイムスタンプ）を使います。ただし、同じ往復時間内にACKの損失とRTOが発生した場合、Eifel検出はF-RTOと異なる結果を出す可能性があります<span>[<a href="#SKR03-ja">SKR03</a>]</span>。</li>
+        <li id="section-appendix.a-2.3-ja">再送キューの末尾のデータを再送し、F-RTOアルゴリズムのステップ3を続けます。この再送が不必要に行われる可能性があります。さらに、SACKベースのF-RTOアルゴリズムの動作では、再送されたセグメントを不要なタイムアウトの判定に使わないように、この場合を別個に考慮する必要があります。これらの考慮事項を踏まえると、この選択肢は推奨されません。</li>
+        <li id="section-appendix.a-2.4-ja">TCPキープアライブプローブと同様に、SND.UNAより下のサイズ0のセグメントを送信し、F-RTOアルゴリズムのステップ3を続けます。受信者は重複ACKで応答するため、送信者は、到着した確認応答から、タイムアウトが不要なものだったかどうかを検出できます。この方法では不必要なデータは送信されませんが、タイムアウトが不要なものでなかった場合に、回復が1往復時間だけ遅れます。したがって、この方法は勧められません。</li>
+        <li id="section-appendix.a-2.5-ja">受信者によって制限される場合に、広告されたウィンドウの制限に関係なく1オクテットの新しいデータを送信し、F-RTOアルゴリズムのステップ3を続けます。セグメントがネットワークを伝搬し終えるまでに、受信者がデータを受信するための空きバッファー領域を持っている可能性があり、その場合は何の害もありません。受信者がセグメントを受信できない場合は、そのセグメントを拒否し、重複ACKを送信します。</li>
+      </ul></div>
+</div></section><section><span id="appendix-B"></span><span id="changes-since-rfc-4138-en"></span><span id="changes-since-rfc-4138-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-changes-since-rfc-4138-en" lang="en">
+<span id="section-appendix.b-en"></span><a id="appendix-B-en" href="#appendix-B-en" class="section-number selfRef">Appendix B.</a> <a href="#name-changes-since-rfc-4138-en" class="section-name selfRef">Changes since RFC 4138</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-changes-since-rfc-4138-ja" lang="ja">
+<span id="section-appendix.b-ja"></span><a id="appendix-B-ja" href="#appendix-B-ja" class="section-number selfRef">付録B.</a> <a href="#name-changes-since-rfc-4138-ja" class="section-name selfRef">RFC 4138からの変更</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-appendix.b-1-en">Changes from RFC 4138 are summarized below, apart from minor
+editing and language improvements.</p></div>
+<div lang="ja" class="col"><p id="section-appendix.b-1-ja">RFC 4138からの変更のうち、軽微な編集と言葉遣いの改善を除いたものを以下にまとめます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><ul style="padding-left: 1.5em" id="section-appendix.b-2-en">
+<li id="section-appendix.b-2.1-en">Modified the basic F-RTO algorithm and the SACK-enhanced F-RTO
+algorithm to prevent the TCP sender from applying the F-RTO
+algorithm if the retransmission timer expires when an earlier RTO
+recovery is underway, except when the retransmission timer expires
+multiple times for the same segment.</li>
+        <li id="section-appendix.b-2.2-en">Clarified behavior on multiple timeouts.</li>
+        <li id="section-appendix.b-2.3-en">Added a paragraph on acknowledgments that do not acknowledge new
+data but are not duplicate acknowledgments.</li>
+        <li id="section-appendix.b-2.4-en">Clarified the SACK-algorithm a bit, and added one paragraph of
+description of the basic idea of the algorithm.</li>
+        <li id="section-appendix.b-2.5-en">Removed SCTP considerations.</li>
+        <li id="section-appendix.b-2.6-en">Removed earlier Appendix sections, except Appendix C from RFC 4138,
+which is now <a href="#section-appendix.a-en">Appendix A</a>.</li>
+        <li id="section-appendix.b-2.7-en">Clarified text about the possible response algorithms.</li>
+        <li id="section-appendix.b-2.8-en">Added section that summarizes the evaluation of RFC 4138.</li>
+      </ul></div>
+<div lang="ja" class="col"><ul style="padding-left: 1.5em" id="section-appendix.b-2-ja">
+<li id="section-appendix.b-2.1-ja">以前のRTO回復が進行中のときに再送タイマーが満了した場合に、TCP送信者がF-RTOアルゴリズムを適用しないように、基本的なF-RTOアルゴリズムとSACK拡張版のF-RTOアルゴリズムを変更しました。ただし、同じセグメントに対して再送タイマーが複数回満了した場合は除きます。</li>
+        <li id="section-appendix.b-2.2-ja">複数回のタイムアウトに関する振る舞いを明確にしました。</li>
+        <li id="section-appendix.b-2.3-ja">新しいデータを確認応答しないが重複確認応答でもない確認応答に関する段落を追加しました。</li>
+        <li id="section-appendix.b-2.4-ja">SACKアルゴリズムを少し明確にし、アルゴリズムの基本的な考え方を説明する段落を1つ追加しました。</li>
+        <li id="section-appendix.b-2.5-ja">SCTPに関する考慮事項を削除しました。</li>
+        <li id="section-appendix.b-2.6-ja">RFC 4138の付録Cを除き、以前の付録のセクションを削除しました。その付録Cは、現在の<a href="#section-appendix.a-ja">付録A</a>です。</li>
+        <li id="section-appendix.b-2.7-ja">考えられる応答アルゴリズムに関する文章を明確にしました。</li>
+        <li id="section-appendix.b-2.8-ja">RFC 4138の評価をまとめたセクションを追加しました。</li>
+      </ul></div>
+</div></section><div class="row">
+<div lang="en" class="col"><section id="references-en"><h2 id="name-references-en" lang="en">
+<span id="section-8-en"></span><a href="#name-references-en" class="section-name selfRef">References</a>
+    </h2></section></div>
+<div lang="ja" class="col"><section id="references-ja"><h2 id="name-references-ja" lang="ja">
+<span id="section-8-ja"></span><a href="#name-references-ja" class="section-name selfRef">参考文献</a>
+    </h2></section></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><section id="normative-references-en"><h2 id="name-normative-references-en" lang="en">
+<span id="section-9-en"></span><a href="#name-normative-references-en" class="section-name selfRef">Normative References</a>
+      </h2>
+<dl class="references">
+<dt id="APB09-en">[APB09]</dt>
+<dd class="break">
+<span class="refAuthor">Allman, M.</span>, <span class="refAuthor">Paxson, V.</span>, and <span class="refAuthor">E. Blanton</span>, <span></span><span class="refTitle">"TCP Congestion Control"</span>, <span class="seriesInfo">RFC 5681</span>, <time datetime="2009-09" class="refDate">September 2009</time>
+</dd>
+<dt id="BAFW03-en">[BAFW03]</dt>
+<dd class="break">
+<span class="refAuthor">Blanton, E.</span>, <span class="refAuthor">Allman, M.</span>, <span class="refAuthor">Fall, K.</span>, and <span class="refAuthor">L. Wang</span>, <span></span><span class="refTitle">"A Conservative Selective Acknowledgment (SACK)-based Loss Recovery Algorithm for TCP"</span>, <span class="seriesInfo">RFC 3517</span>, <time datetime="2003-04" class="refDate">April 2003</time>
+</dd>
+<dt id="RFC2119-en">[RFC2119]</dt>
+<dd class="break">
+<span class="refAuthor">Bradner, S.</span>, <span></span><span class="refTitle">"Key words for use in RFCs to Indicate Requirement Levels"</span>, <span class="seriesInfo">BCP 14</span>, <span class="seriesInfo">RFC 2119</span>, <time datetime="1997-03" class="refDate">March 1997</time>
+</dd>
+<dt id="FHG04-en">[FHG04]</dt>
+<dd class="break">
+<span class="refAuthor">Floyd, S.</span>, <span class="refAuthor">Henderson, T.</span>, and <span class="refAuthor">A. Gurtov</span>, <span></span><span class="refTitle">"The NewReno Modification to TCP's Fast Recovery Algorithm"</span>, <span class="seriesInfo">RFC 3782</span>, <time datetime="2004-04" class="refDate">April 2004</time>
+</dd>
+<dt id="MMFR96-en">[MMFR96]</dt>
+<dd class="break">
+<span class="refAuthor">Mathis, M.</span>, <span class="refAuthor">Mahdavi, J.</span>, <span class="refAuthor">Floyd, S.</span>, and <span class="refAuthor">A. Romanow</span>, <span></span><span class="refTitle">"TCP Selective Acknowledgment Options"</span>, <span class="seriesInfo">RFC 2018</span>, <time datetime="1996-10" class="refDate">October 1996</time>
+</dd>
+<dt id="PA00-en">[PA00]</dt>
+<dd class="break">
+<span class="refAuthor">Paxson, V.</span> and <span class="refAuthor">M. Allman</span>, <span></span><span class="refTitle">"Computing TCP's Retransmission Timer"</span>, <span class="seriesInfo">RFC 2988</span>, <time datetime="2000-11" class="refDate">November 2000</time>
+</dd>
+<dt id="Pos81-en">[Pos81]</dt>
+<dd class="break">
+<span class="refAuthor">Postel, J.</span>, <span></span><span class="refTitle">"Transmission Control Protocol"</span>, <span class="seriesInfo">STD 7</span>, <span class="seriesInfo">RFC 793</span>, <time datetime="1981-09" class="refDate">September 1981</time>
+</dd>
+</dl></section></div>
+<div lang="ja" class="col"><section id="normative-references-ja"><h2 id="name-normative-references-ja" lang="ja">
+<span id="section-9-ja"></span><a href="#name-normative-references-ja" class="section-name selfRef">引用規格</a>
+      </h2>
+<dl class="references">
+<dt id="APB09-ja">[APB09]</dt>
+<dd class="break">
+<span class="refAuthor">Allman, M.</span>, <span class="refAuthor">Paxson, V.</span>, and <span class="refAuthor">E. Blanton</span>, <span></span><span class="refTitle">"TCP Congestion Control"</span>, <span class="seriesInfo">RFC 5681</span>, <time datetime="2009-09" class="refDate">September 2009</time>
+</dd>
+<dt id="BAFW03-ja">[BAFW03]</dt>
+<dd class="break">
+<span class="refAuthor">Blanton, E.</span>, <span class="refAuthor">Allman, M.</span>, <span class="refAuthor">Fall, K.</span>, and <span class="refAuthor">L. Wang</span>, <span></span><span class="refTitle">"A Conservative Selective Acknowledgment (SACK)-based Loss Recovery Algorithm for TCP"</span>, <span class="seriesInfo">RFC 3517</span>, <time datetime="2003-04" class="refDate">April 2003</time>
+</dd>
+<dt id="RFC2119-ja">[RFC2119]</dt>
+<dd class="break">
+<span class="refAuthor">Bradner, S.</span>, <span></span><span class="refTitle">"Key words for use in RFCs to Indicate Requirement Levels"</span>, <span class="seriesInfo">BCP 14</span>, <span class="seriesInfo">RFC 2119</span>, <time datetime="1997-03" class="refDate">March 1997</time>
+</dd>
+<dt id="FHG04-ja">[FHG04]</dt>
+<dd class="break">
+<span class="refAuthor">Floyd, S.</span>, <span class="refAuthor">Henderson, T.</span>, and <span class="refAuthor">A. Gurtov</span>, <span></span><span class="refTitle">"The NewReno Modification to TCP's Fast Recovery Algorithm"</span>, <span class="seriesInfo">RFC 3782</span>, <time datetime="2004-04" class="refDate">April 2004</time>
+</dd>
+<dt id="MMFR96-ja">[MMFR96]</dt>
+<dd class="break">
+<span class="refAuthor">Mathis, M.</span>, <span class="refAuthor">Mahdavi, J.</span>, <span class="refAuthor">Floyd, S.</span>, and <span class="refAuthor">A. Romanow</span>, <span></span><span class="refTitle">"TCP Selective Acknowledgment Options"</span>, <span class="seriesInfo">RFC 2018</span>, <time datetime="1996-10" class="refDate">October 1996</time>
+</dd>
+<dt id="PA00-ja">[PA00]</dt>
+<dd class="break">
+<span class="refAuthor">Paxson, V.</span> and <span class="refAuthor">M. Allman</span>, <span></span><span class="refTitle">"Computing TCP's Retransmission Timer"</span>, <span class="seriesInfo">RFC 2988</span>, <time datetime="2000-11" class="refDate">November 2000</time>
+</dd>
+<dt id="Pos81-ja">[Pos81]</dt>
+<dd class="break">
+<span class="refAuthor">Postel, J.</span>, <span></span><span class="refTitle">"Transmission Control Protocol"</span>, <span class="seriesInfo">STD 7</span>, <span class="seriesInfo">RFC 793</span>, <time datetime="1981-09" class="refDate">September 1981</time>
+</dd>
+</dl></section></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><section id="informative-references-en"><h2 id="name-informative-references-en" lang="en">
+<span id="section-10-en"></span><a href="#name-informative-references-en" class="section-name selfRef">Informative References</a>
+      </h2>
+<dl class="references">
+<dt id="ABF01-en">[ABF01]</dt>
+<dd class="break">
+<span class="refAuthor">Allman, M.</span>, <span class="refAuthor">Balakrishnan, H.</span>, and <span class="refAuthor">S. Floyd</span>, <span></span><span class="refTitle">"Enhancing TCP's Loss Recovery Using Limited Transmit"</span>, <span class="seriesInfo">RFC 3042</span>, <time datetime="2001-01" class="refDate">January 2001</time>
+</dd>
+<dt id="BA04-en">[BA04]</dt>
+<dd class="break">
+<span class="refAuthor">Blanton, E.</span> and <span class="refAuthor">M. Allman</span>, <span></span><span class="refTitle">"Using TCP Duplicate Selective Acknowledgement (DSACKs) and Stream Control Transmission Protocol (SCTP) Duplicate Transmission Sequence Numbers (TSNs) to Detect Spurious Retransmissions"</span>, <span class="seriesInfo">RFC 3708</span>, <time datetime="2004-02" class="refDate">February 2004</time>
+</dd>
+<dt id="BBA06-en">[BBA06]</dt>
+<dd class="break">
+<span class="refAuthor">Blanton, J.</span>, <span class="refAuthor">Blanton, E.</span>, and <span class="refAuthor">M. Allman</span>, <span></span><span class="refTitle">"Using Spurious Retransmissions to Adapt the Retransmission Timeout"</span>, <span class="refContent">Work in Progress</span>, <time datetime="2006-12" class="refDate">December 2006</time>
+</dd>
+<dt id="BBJ92-en">[BBJ92]</dt>
+<dd class="break">
+<span class="refAuthor">Jacobson, V.</span>, <span class="refAuthor">Braden, R.</span>, and <span class="refAuthor">D. Borman</span>, <span></span><span class="refTitle">"TCP Extensions for High Performance"</span>, <span class="seriesInfo">RFC 1323</span>, <time datetime="1992-05" class="refDate">May 1992</time>
+</dd>
+<dt id="FMMP00-en">[FMMP00]</dt>
+<dd class="break">
+<span class="refAuthor">Floyd, S.</span>, <span class="refAuthor">Mahdavi, J.</span>, <span class="refAuthor">Mathis, M.</span>, and <span class="refAuthor">M. Podolsky</span>, <span></span><span class="refTitle">"An Extension to the Selective Acknowledgement (SACK) Option for TCP"</span>, <span class="seriesInfo">RFC 2883</span>, <time datetime="2000-07" class="refDate">July 2000</time>
+</dd>
+<dt id="GL02-en">[GL02]</dt>
+<dd class="break">
+<span class="refAuthor">Gurtov, A.</span> and <span class="refAuthor">R. Ludwig</span>, <span></span><span class="refTitle">"Evaluating the Eifel Algorithm for TCP in a GPRS Network"</span>, <span class="refContent">In Proc. European Wireless, Florence, Italy</span>, <time datetime="2002-02" class="refDate">February 2002</time>
+</dd>
+<dt id="GL03-en">[GL03]</dt>
+<dd class="break">
+<span class="refAuthor">Gurtov, A.</span> and <span class="refAuthor">R. Ludwig</span>, <span></span><span class="refTitle">"Responding to Spurious Timeouts in TCP"</span>, <span class="refContent">In Proc. IEEE INFOCOM 03, San Francisco, CA, USA</span>, <time datetime="2003-03" class="refDate">March 2003</time>
+</dd>
+<dt id="Jac88-en">[Jac88]</dt>
+<dd class="break">
+<span class="refAuthor">Jacobson, V.</span>, <span></span><span class="refTitle">"Congestion Avoidance and Control"</span>, <span class="refContent">In Proc. ACM SIGCOMM 88</span>
+</dd>
+<dt id="Hok05-en">[Hok05]</dt>
+<dd class="break">
+<span class="refAuthor">Hokamura, A., et al.</span>, <span></span><span class="refTitle">"Performance Evaluation of F-RTO and Eifel Response Algorithms over W-CDMA packet network"</span>, <span class="refContent">In Proc. Wireless Personal Multimedia Communications (WPMC'05), Sept</span>, <time datetime="2005" class="refDate">2005</time>
+</dd>
+<dt id="KYHS07-en">[KYHS07]</dt>
+<dd class="break">
+<span class="refAuthor">Kojo, M.</span>, <span class="refAuthor">Yamamoto, K.</span>, <span class="refAuthor">Hata, M.</span>, and <span class="refAuthor">P. Sarolahti</span>, <span></span><span class="refTitle">"Evaluation of RFC 4138"</span>, <span class="refContent">Work in Progress</span>, <time datetime="2007-11" class="refDate">November 2007</time>
+</dd>
+<dt id="LG05-en">[LG05]</dt>
+<dd class="break">
+<span class="refAuthor">Ludwig, R.</span> and <span class="refAuthor">A. Gurtov</span>, <span></span><span class="refTitle">"The Eifel Response Algorithm for TCP"</span>, <span class="seriesInfo">RFC 4015</span>, <time datetime="2005-02" class="refDate">February 2005</time>
+</dd>
+<dt id="LK00-en">[LK00]</dt>
+<dd class="break">
+<span class="refAuthor">Ludwig, R.</span> and <span class="refAuthor">R.H. Katz</span>, <span></span><span class="refTitle">"The Eifel Algorithm: Making TCP Robust Against Spurious Retransmissions"</span>, <span class="refContent">ACM SIGCOMM Computer Communication Review, 30(1)</span>, <time datetime="2000-01" class="refDate">January 2000</time>
+</dd>
+<dt id="LM03-en">[LM03]</dt>
+<dd class="break">
+<span class="refAuthor">Ludwig, R.</span> and <span class="refAuthor">M. Meyer</span>, <span></span><span class="refTitle">"The Eifel Detection Algorithm for TCP"</span>, <span class="seriesInfo">RFC 3522</span>, <time datetime="2003-04" class="refDate">April 2003</time>
+</dd>
+<dt id="Nag84-en">[Nag84]</dt>
+<dd class="break">
+<span class="refAuthor">Nagle, J.</span>, <span></span><span class="refTitle">"Congestion control in IP/TCP internetworks"</span>, <span class="seriesInfo">RFC 896</span>, <time datetime="1984-01" class="refDate">January 1984</time>
+</dd>
+<dt id="SK05-en">[SK05]</dt>
+<dd class="break">
+<span class="refAuthor">Sarolahti, P.</span> and <span class="refAuthor">M. Kojo</span>, <span></span><span class="refTitle">"Forward RTO-Recovery (F-RTO): An Algorithm for Detecting Spurious Retransmission Timeouts with TCP and the Stream Control Transmission Protocol (SCTP)"</span>, <span class="seriesInfo">RFC 4138</span>, <time datetime="2005-08" class="refDate">August 2005</time>
+</dd>
+<dt id="SKR03-en">[SKR03]</dt>
+<dd class="break">
+<span class="refAuthor">Sarolahti, P.</span>, <span class="refAuthor">Kojo, M.</span>, and <span class="refAuthor">K. Raatikainen</span>, <span></span><span class="refTitle">"F-RTO: An Enhanced Recovery Algorithm for TCP Retransmission Timeouts"</span>, <span class="refContent">ACM SIGCOMM Computer Communication Review, 33(2)</span>, <time datetime="2003-04" class="refDate">April 2003</time>
+</dd>
+<dt id="Sar03-en">[Sar03]</dt>
+<dd class="break">
+<span class="refAuthor">Sarolahti, P.</span>, <span></span><span class="refTitle">"Congestion Control on Spurious TCP Retransmission Timeouts"</span>, <span class="refContent">In Proc. of IEEE Globecom 2003, San Francisco, CA, USA</span>, <time datetime="2003-12" class="refDate">December 2003</time>
+</dd>
+<dt id="SL03-en">[SL03]</dt>
+<dd class="break">
+<span class="refAuthor">Swami, Y.</span> and <span class="refAuthor">K. Le</span>, <span></span><span class="refTitle">"DCLOR: De-correlated Loss Recovery using SACK Option for spurious timeouts"</span>, <span class="refContent">Work in Progress</span>, <time datetime="2003-09" class="refDate">September 2003</time>
+</dd>
+<dt id="Ste07-en">[Ste07]</dt>
+<dd class="break">
+<span class="refAuthor">Stewart, R., Ed.</span>, <span></span><span class="refTitle">"Stream Control Transmission Protocol"</span>, <span class="seriesInfo">RFC 4960</span>, <time datetime="2007-09" class="refDate">September 2007</time>
+</dd>
+<dt id="Yam05-en">[Yam05]</dt>
+<dd class="break">
+<span class="refAuthor">Yamamoto, K., et al.</span>, <span></span><span class="refTitle">"Effects of F-RTO and Eifel Response Algorithms for W-CDMA and HSDPA networks"</span>, <span class="refContent">In Proc. Wireless Personal Multimedia Communications (WPMC'05)</span>, <time datetime="2005-09" class="refDate">September 2005</time>
+</dd>
+</dl></section></div>
+<div lang="ja" class="col"><section id="informative-references-ja"><h2 id="name-informative-references-ja" lang="ja">
+<span id="section-10-ja"></span><a href="#name-informative-references-ja" class="section-name selfRef">参考文献</a>
+      </h2>
+<dl class="references">
+<dt id="ABF01-ja">[ABF01]</dt>
+<dd class="break">
+<span class="refAuthor">Allman, M.</span>, <span class="refAuthor">Balakrishnan, H.</span>, and <span class="refAuthor">S. Floyd</span>, <span></span><span class="refTitle">"Enhancing TCP's Loss Recovery Using Limited Transmit"</span>, <span class="seriesInfo">RFC 3042</span>, <time datetime="2001-01" class="refDate">January 2001</time>
+</dd>
+<dt id="BA04-ja">[BA04]</dt>
+<dd class="break">
+<span class="refAuthor">Blanton, E.</span> and <span class="refAuthor">M. Allman</span>, <span></span><span class="refTitle">"Using TCP Duplicate Selective Acknowledgement (DSACKs) and Stream Control Transmission Protocol (SCTP) Duplicate Transmission Sequence Numbers (TSNs) to Detect Spurious Retransmissions"</span>, <span class="seriesInfo">RFC 3708</span>, <time datetime="2004-02" class="refDate">February 2004</time>
+</dd>
+<dt id="BBA06-ja">[BBA06]</dt>
+<dd class="break">
+<span class="refAuthor">Blanton, J.</span>, <span class="refAuthor">Blanton, E.</span>, and <span class="refAuthor">M. Allman</span>, <span></span><span class="refTitle">"Using Spurious Retransmissions to Adapt the Retransmission Timeout"</span>, <span class="refContent">Work in Progress</span>, <time datetime="2006-12" class="refDate">December 2006</time>
+</dd>
+<dt id="BBJ92-ja">[BBJ92]</dt>
+<dd class="break">
+<span class="refAuthor">Jacobson, V.</span>, <span class="refAuthor">Braden, R.</span>, and <span class="refAuthor">D. Borman</span>, <span></span><span class="refTitle">"TCP Extensions for High Performance"</span>, <span class="seriesInfo">RFC 1323</span>, <time datetime="1992-05" class="refDate">May 1992</time>
+</dd>
+<dt id="FMMP00-ja">[FMMP00]</dt>
+<dd class="break">
+<span class="refAuthor">Floyd, S.</span>, <span class="refAuthor">Mahdavi, J.</span>, <span class="refAuthor">Mathis, M.</span>, and <span class="refAuthor">M. Podolsky</span>, <span></span><span class="refTitle">"An Extension to the Selective Acknowledgement (SACK) Option for TCP"</span>, <span class="seriesInfo">RFC 2883</span>, <time datetime="2000-07" class="refDate">July 2000</time>
+</dd>
+<dt id="GL02-ja">[GL02]</dt>
+<dd class="break">
+<span class="refAuthor">Gurtov, A.</span> and <span class="refAuthor">R. Ludwig</span>, <span></span><span class="refTitle">"Evaluating the Eifel Algorithm for TCP in a GPRS Network"</span>, <span class="refContent">In Proc. European Wireless, Florence, Italy</span>, <time datetime="2002-02" class="refDate">February 2002</time>
+</dd>
+<dt id="GL03-ja">[GL03]</dt>
+<dd class="break">
+<span class="refAuthor">Gurtov, A.</span> and <span class="refAuthor">R. Ludwig</span>, <span></span><span class="refTitle">"Responding to Spurious Timeouts in TCP"</span>, <span class="refContent">In Proc. IEEE INFOCOM 03, San Francisco, CA, USA</span>, <time datetime="2003-03" class="refDate">March 2003</time>
+</dd>
+<dt id="Jac88-ja">[Jac88]</dt>
+<dd class="break">
+<span class="refAuthor">Jacobson, V.</span>, <span></span><span class="refTitle">"Congestion Avoidance and Control"</span>, <span class="refContent">In Proc. ACM SIGCOMM 88</span>
+</dd>
+<dt id="Hok05-ja">[Hok05]</dt>
+<dd class="break">
+<span class="refAuthor">Hokamura, A., et al.</span>, <span></span><span class="refTitle">"Performance Evaluation of F-RTO and Eifel Response Algorithms over W-CDMA packet network"</span>, <span class="refContent">In Proc. Wireless Personal Multimedia Communications (WPMC'05), Sept</span>, <time datetime="2005" class="refDate">2005</time>
+</dd>
+<dt id="KYHS07-ja">[KYHS07]</dt>
+<dd class="break">
+<span class="refAuthor">Kojo, M.</span>, <span class="refAuthor">Yamamoto, K.</span>, <span class="refAuthor">Hata, M.</span>, and <span class="refAuthor">P. Sarolahti</span>, <span></span><span class="refTitle">"Evaluation of RFC 4138"</span>, <span class="refContent">Work in Progress</span>, <time datetime="2007-11" class="refDate">November 2007</time>
+</dd>
+<dt id="LG05-ja">[LG05]</dt>
+<dd class="break">
+<span class="refAuthor">Ludwig, R.</span> and <span class="refAuthor">A. Gurtov</span>, <span></span><span class="refTitle">"The Eifel Response Algorithm for TCP"</span>, <span class="seriesInfo">RFC 4015</span>, <time datetime="2005-02" class="refDate">February 2005</time>
+</dd>
+<dt id="LK00-ja">[LK00]</dt>
+<dd class="break">
+<span class="refAuthor">Ludwig, R.</span> and <span class="refAuthor">R.H. Katz</span>, <span></span><span class="refTitle">"The Eifel Algorithm: Making TCP Robust Against Spurious Retransmissions"</span>, <span class="refContent">ACM SIGCOMM Computer Communication Review, 30(1)</span>, <time datetime="2000-01" class="refDate">January 2000</time>
+</dd>
+<dt id="LM03-ja">[LM03]</dt>
+<dd class="break">
+<span class="refAuthor">Ludwig, R.</span> and <span class="refAuthor">M. Meyer</span>, <span></span><span class="refTitle">"The Eifel Detection Algorithm for TCP"</span>, <span class="seriesInfo">RFC 3522</span>, <time datetime="2003-04" class="refDate">April 2003</time>
+</dd>
+<dt id="Nag84-ja">[Nag84]</dt>
+<dd class="break">
+<span class="refAuthor">Nagle, J.</span>, <span></span><span class="refTitle">"Congestion control in IP/TCP internetworks"</span>, <span class="seriesInfo">RFC 896</span>, <time datetime="1984-01" class="refDate">January 1984</time>
+</dd>
+<dt id="SK05-ja">[SK05]</dt>
+<dd class="break">
+<span class="refAuthor">Sarolahti, P.</span> and <span class="refAuthor">M. Kojo</span>, <span></span><span class="refTitle">"Forward RTO-Recovery (F-RTO): An Algorithm for Detecting Spurious Retransmission Timeouts with TCP and the Stream Control Transmission Protocol (SCTP)"</span>, <span class="seriesInfo">RFC 4138</span>, <time datetime="2005-08" class="refDate">August 2005</time>
+</dd>
+<dt id="SKR03-ja">[SKR03]</dt>
+<dd class="break">
+<span class="refAuthor">Sarolahti, P.</span>, <span class="refAuthor">Kojo, M.</span>, and <span class="refAuthor">K. Raatikainen</span>, <span></span><span class="refTitle">"F-RTO: An Enhanced Recovery Algorithm for TCP Retransmission Timeouts"</span>, <span class="refContent">ACM SIGCOMM Computer Communication Review, 33(2)</span>, <time datetime="2003-04" class="refDate">April 2003</time>
+</dd>
+<dt id="Sar03-ja">[Sar03]</dt>
+<dd class="break">
+<span class="refAuthor">Sarolahti, P.</span>, <span></span><span class="refTitle">"Congestion Control on Spurious TCP Retransmission Timeouts"</span>, <span class="refContent">In Proc. of IEEE Globecom 2003, San Francisco, CA, USA</span>, <time datetime="2003-12" class="refDate">December 2003</time>
+</dd>
+<dt id="SL03-ja">[SL03]</dt>
+<dd class="break">
+<span class="refAuthor">Swami, Y.</span> and <span class="refAuthor">K. Le</span>, <span></span><span class="refTitle">"DCLOR: De-correlated Loss Recovery using SACK Option for spurious timeouts"</span>, <span class="refContent">Work in Progress</span>, <time datetime="2003-09" class="refDate">September 2003</time>
+</dd>
+<dt id="Ste07-ja">[Ste07]</dt>
+<dd class="break">
+<span class="refAuthor">Stewart, R., Ed.</span>, <span></span><span class="refTitle">"Stream Control Transmission Protocol"</span>, <span class="seriesInfo">RFC 4960</span>, <time datetime="2007-09" class="refDate">September 2007</time>
+</dd>
+<dt id="Yam05-ja">[Yam05]</dt>
+<dd class="break">
+<span class="refAuthor">Yamamoto, K., et al.</span>, <span></span><span class="refTitle">"Effects of F-RTO and Eifel Response Algorithms for W-CDMA and HSDPA networks"</span>, <span class="refContent">In Proc. Wireless Personal Multimedia Communications (WPMC'05)</span>, <time datetime="2005-09" class="refDate">September 2005</time>
+</dd>
+</dl></section></div>
+</div>
+<section><span id="appendix-C"></span><span id="authors-addresses-en"></span><span id="authors-addresses-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-authors-addresses-en" lang="en">
+<span id="section-appendix.c-en"></span><a href="#name-authors-addresses-en" class="section-name selfRef">Authors' Addresses</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-authors-addresses-ja" lang="ja">
+<span id="section-appendix.c-ja"></span><a href="#name-authors-addresses-ja" class="section-name selfRef">著者の連絡先</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col">
+<address>
+<div class="author-name">Pasi Sarolahti</div>
+<div class="author-org">Nokia Research Center</div>
+<div class="author-postal"><span class="extended-address">P.O. Box 407</span></div>
+<div class="author-postal"><span class="extended-address">FI-00045 NOKIA GROUP</span></div>
+<div class="author-postal"><span class="extended-address">Finland</span></div>
+<div class="author-phone">
+<span>Phone:</span> <a href="tel:+358504876607">+358 50 4876607</a>
+</div>
+<div class="author-email"><a href="mailto:pasi.sarolahti@iki.fi">pasi.sarolahti@iki.fi</a></div>
+</address>
+      </div>
+<div lang="ja" class="col">
+<address>
+<div class="author-name">Pasi Sarolahti</div>
+<div class="author-org">Nokia Research Center</div>
+<div class="author-postal"><span class="extended-address">P.O. Box 407</span></div>
+<div class="author-postal"><span class="extended-address">FI-00045 NOKIA GROUP</span></div>
+<div class="author-postal"><span class="extended-address">Finland</span></div>
+<div class="author-phone">
+<span>Phone:</span> <a href="tel:+358504876607">+358 50 4876607</a>
+</div>
+<div class="author-email"><a href="mailto:pasi.sarolahti@iki.fi">pasi.sarolahti@iki.fi</a></div>
+</address>
+      </div>
+</div>
+<div class="row">
+<div lang="en" class="col">
+<address>
+<div class="author-name">Markku Kojo</div>
+<div class="author-org">University of Helsinki</div>
+<div class="author-postal"><span class="extended-address">P.O. Box 68</span></div>
+<div class="author-postal"><span class="extended-address">FI-00014 UNIVERSITY OF HELSINKI</span></div>
+<div class="author-postal"><span class="extended-address">Finland</span></div>
+<div class="author-phone">
+<span>Phone:</span> <a href="tel:+358919151305">+358 9 19151305</a>
+</div>
+<div class="author-email"><a href="mailto:kojo@cs.helsinki.fi">kojo@cs.helsinki.fi</a></div>
+</address>
+      </div>
+<div lang="ja" class="col">
+<address>
+<div class="author-name">Markku Kojo</div>
+<div class="author-org">University of Helsinki</div>
+<div class="author-postal"><span class="extended-address">P.O. Box 68</span></div>
+<div class="author-postal"><span class="extended-address">FI-00014 UNIVERSITY OF HELSINKI</span></div>
+<div class="author-postal"><span class="extended-address">Finland</span></div>
+<div class="author-phone">
+<span>Phone:</span> <a href="tel:+358919151305">+358 9 19151305</a>
+</div>
+<div class="author-email"><a href="mailto:kojo@cs.helsinki.fi">kojo@cs.helsinki.fi</a></div>
+</address>
+      </div>
+</div>
+<div class="row">
+<div lang="en" class="col">
+<address>
+<div class="author-name">Kazunori Yamamoto</div>
+<div class="author-org">NTT Docomo, Inc.</div>
+<div class="author-postal"><span class="extended-address">3-5 Hikarinooka, Yokosuka, Kanagawa, 239-8536, Japan</span></div>
+<div class="author-phone">
+<span>Phone:</span> <a href="tel:+81468403812">+81-46-840-3812</a>
+</div>
+<div class="author-email"><a href="mailto:yamamotokaz@nttdocomo.co.jp">yamamotokaz@nttdocomo.co.jp</a></div>
+</address>
+      </div>
+<div lang="ja" class="col">
+<address>
+<div class="author-name">Kazunori Yamamoto</div>
+<div class="author-org">NTT Docomo, Inc.</div>
+<div class="author-postal"><span class="extended-address">3-5 Hikarinooka, Yokosuka, Kanagawa, 239-8536, Japan</span></div>
+<div class="author-phone">
+<span>Phone:</span> <a href="tel:+81468403812">+81-46-840-3812</a>
+</div>
+<div class="author-email"><a href="mailto:yamamotokaz@nttdocomo.co.jp">yamamotokaz@nttdocomo.co.jp</a></div>
+</address>
+      </div>
+</div>
+<div class="row">
+<div lang="en" class="col">
+<address>
+<div class="author-name">Max Hata</div>
+<div class="author-org">NTT Docomo, Inc.</div>
+<div class="author-postal"><span class="extended-address">3-5 Hikarinooka, Yokosuka, Kanagawa, 239-8536, Japan</span></div>
+<div class="author-phone">
+<span>Phone:</span> <a href="tel:+81468403812">+81-46-840-3812</a>
+</div>
+<div class="author-email"><a href="mailto:hatama@s1.nttdocomo.co.jp">hatama@s1.nttdocomo.co.jp</a></div>
+</address>
+    </div>
+<div lang="ja" class="col">
+<address>
+<div class="author-name">Max Hata</div>
+<div class="author-org">NTT Docomo, Inc.</div>
+<div class="author-postal"><span class="extended-address">3-5 Hikarinooka, Yokosuka, Kanagawa, 239-8536, Japan</span></div>
+<div class="author-phone">
+<span>Phone:</span> <a href="tel:+81468403812">+81-46-840-3812</a>
+</div>
+<div class="author-email"><a href="mailto:hatama@s1.nttdocomo.co.jp">hatama@s1.nttdocomo.co.jp</a></div>
+</address>
+    </div>
+</div></section>
+</body>
+</html>

@@ -1,0 +1,982 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" category="std" docName="draft-ietf-tcpm-tcpsecure-13" indexInclude="true" number="5961" symRefs="true" tocDepth="3" tocInclude="true" xml:lang="en">
+  <link href="https://datatracker.ietf.org/doc/draft-ietf-tcpm-tcpsecure-13" rel="prev"/>
+  <link href="https://dx.doi.org/10.17487/rfc5961" rel="alternate"/>
+  <front>
+    <title abbrev="TCP Security">Improving TCP's Robustness to Blind In-Window Attacks</title>
+    <seriesInfo name="RFC" value="5961" stream="IETF"/>
+    <author fullname="A. Ramaiah" initials="A." surname="Ramaiah">
+      <organization showOnFrontPage="true">Cisco</organization>
+      <address/>
+    </author>
+    <author fullname="R. Stewart" initials="R." surname="Stewart">
+      <organization showOnFrontPage="true">Huawei</organization>
+      <address/>
+    </author>
+    <author fullname="M. Dalal" initials="M." surname="Dalal">
+      <organization showOnFrontPage="true">Cisco</organization>
+      <address/>
+    </author>
+    <date year="2010" month="August"/>
+    <abstract pn="section-abstract">
+      <t indent="0" pn="section-abstract-1">TCP has historically been considered to be protected against spoofed
+off-path packet injection attacks by relying on the fact that it is
+difficult to guess the 4-tuple (the source and destination IP
+addresses and the source and destination ports) in combination with
+the 32-bit sequence number(s).  A combination of increasing window
+sizes and applications using longer-term connections (e.g., H-323 or
+Border Gateway Protocol (BGP) <xref target="RFC4271" format="default" sectionFormat="of" derivedContent="RFC4271"/>) have left modern TCP
+implementations more vulnerable to these types of spoofed packet
+injection attacks.</t>
+      <t indent="0" pn="section-abstract-2">Many of these long-term TCP applications tend to have predictable IP
+addresses and ports that makes it far easier for the 4-tuple (4-tuple
+is the same as the socket pair mentioned in RFC 793) to be guessed.
+Having guessed the 4-tuple correctly, an attacker can inject a TCP
+segment with the RST bit set, the SYN bit set or data into a TCP
+connection by systematically guessing the sequence number of the
+spoofed segment to be in the current receive window.  This can cause
+the connection to abort or cause data corruption.  This document
+specifies small modifications to the way TCP handles inbound segments
+that can reduce the chances of a successful attack.</t>
+    </abstract>
+    <boilerplate>
+      <section anchor="status-of-memo" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.1">
+        <name slugifiedName="name-status-of-this-memo">Status of This Memo</name>
+        <t indent="0" pn="section-boilerplate.1.1">This is an Internet Standards Track document.</t>
+        <t indent="0" pn="section-boilerplate.1.2">This document is a product of the Internet Engineering Task Force
+(IETF).  It represents the consensus of the IETF community.  It has
+received public review and has been approved for publication by the
+Internet Engineering Steering Group (IESG).  Further information on
+Internet Standards is available in Section 2 of RFC 5741.</t>
+        <t indent="0" pn="section-boilerplate.1.3">Information about the current status of this document, any errata,
+and how to provide feedback on it may be obtained at
+<eref target="http://www.rfc-editor.org/info/rfc5961" brackets="none"/>.</t>
+      </section>
+      <section anchor="copyright" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.2">
+        <name slugifiedName="name-copyright-notice">Copyright Notice</name>
+        <t indent="0" pn="section-boilerplate.2-1">Copyright (c) 2010 IETF Trust and the persons identified as the
+document authors.  All rights reserved.</t>
+        <t indent="0" pn="section-boilerplate.2-2">This document is subject to BCP 78 and the IETF Trust's Legal
+Provisions Relating to IETF Documents
+(<eref target="http://trustee.ietf.org/license-info" brackets="none"/>) in effect on the date of
+publication of this document.  Please review these documents
+carefully, as they describe your rights and restrictions with respect
+to this document.  Code Components extracted from this document must
+include Simplified BSD License text as described in Section 4.e of
+the Trust Legal Provisions and are provided without warranty as
+described in the Simplified BSD License.</t>
+      </section>
+    </boilerplate>
+    <toc>
+      <section anchor="toc" numbered="false" removeInRFC="false" toc="exclude" pn="section-toc.1">
+        <name slugifiedName="name-table-of-contents">Table of Contents</name>
+        <ul bare="true" empty="true" indent="2" spacing="compact" pn="section-toc.1-1">
+          <li pn="section-toc.1-1.1">
+            <t indent="0" keepWithNext="true" pn="section-toc.1-1.1.1"><xref derivedContent="1" format="counter" sectionFormat="of" target="section-1"/>.  <xref derivedContent="" format="title" sectionFormat="of" target="name-introduction">Introduction</xref></t>
+            <ul bare="true" empty="true" indent="2" spacing="compact" pn="section-toc.1-1.1.2">
+              <li pn="section-toc.1-1.1.1">
+                <t indent="0" keepWithNext="true" pn="section-toc.1-1.1.1.1"><xref derivedContent="1.1" format="counter" sectionFormat="of" target="section-1.1"/>.  <xref derivedContent="" format="title" sectionFormat="of" target="name-applicability-statement">Applicability Statement</xref></t>
+              </li>
+              <li pn="section-toc.1-1.1.2">
+                <t indent="0" keepWithNext="true" pn="section-toc.1-1.1.2.1"><xref derivedContent="1.2" format="counter" sectionFormat="of" target="section-1.2"/>.  <xref derivedContent="" format="title" sectionFormat="of" target="name-basic-attack-methodology">Basic Attack Methodology</xref></t>
+              </li>
+              <li pn="section-toc.1-1.1.3">
+                <t indent="0" keepWithNext="true" pn="section-toc.1-1.1.3.1"><xref derivedContent="1.3" format="counter" sectionFormat="of" target="section-1.3"/>.  <xref derivedContent="" format="title" sectionFormat="of" target="name-attack-probabilities">Attack probabilities</xref></t>
+              </li>
+            </ul>
+          </li>
+          <li pn="section-toc.1-1.2">
+            <t indent="0" keepWithNext="true" pn="section-toc.1-1.2.1"><xref derivedContent="2" format="counter" sectionFormat="of" target="section-2"/>.  <xref derivedContent="" format="title" sectionFormat="of" target="name-terminology">Terminology</xref></t>
+          </li>
+          <li pn="section-toc.1-1.3">
+            <t indent="0" keepWithNext="true" pn="section-toc.1-1.3.1"><xref derivedContent="3" format="counter" sectionFormat="of" target="section-3"/>.  <xref derivedContent="" format="title" sectionFormat="of" target="name-blind-reset-attack-using-the-rst-bit">Blind Reset Attack Using the RST Bit</xref></t>
+            <ul bare="true" empty="true" indent="2" spacing="compact" pn="section-toc.1-1.3.2">
+              <li pn="section-toc.1-1.3.1">
+                <t indent="0" keepWithNext="true" pn="section-toc.1-1.3.1.1"><xref derivedContent="3.1" format="counter" sectionFormat="of" target="section-3.1"/>.  <xref derivedContent="" format="title" sectionFormat="of" target="name-description-of-the-attack">Description of the Attack</xref></t>
+              </li>
+              <li pn="section-toc.1-1.3.2">
+                <t indent="0" keepWithNext="true" pn="section-toc.1-1.3.2.1"><xref derivedContent="3.2" format="counter" sectionFormat="of" target="section-3.2"/>.  <xref derivedContent="" format="title" sectionFormat="of" target="name-mitigation">Mitigation</xref></t>
+              </li>
+            </ul>
+          </li>
+          <li pn="section-toc.1-1.4">
+            <t indent="0" keepWithNext="true" pn="section-toc.1-1.4.1"><xref derivedContent="4" format="counter" sectionFormat="of" target="section-4"/>.  <xref derivedContent="" format="title" sectionFormat="of" target="name-blind-reset-attack-using-the-syn-bit">Blind Reset Attack Using the SYN Bit</xref></t>
+            <ul bare="true" empty="true" indent="2" spacing="compact" pn="section-toc.1-1.4.2">
+              <li pn="section-toc.1-1.4.1">
+                <t indent="0" keepWithNext="true" pn="section-toc.1-1.4.1.1"><xref derivedContent="4.1" format="counter" sectionFormat="of" target="section-4.1"/>.  <xref derivedContent="" format="title" sectionFormat="of" target="name-description-of-the-attack-2">Description of the Attack</xref></t>
+              </li>
+              <li pn="section-toc.1-1.4.2">
+                <t indent="0" keepWithNext="true" pn="section-toc.1-1.4.2.1"><xref derivedContent="4.2" format="counter" sectionFormat="of" target="section-4.2"/>.  <xref derivedContent="" format="title" sectionFormat="of" target="name-mitigation-2">Mitigation</xref></t>
+              </li>
+            </ul>
+          </li>
+          <li pn="section-toc.1-1.5">
+            <t indent="0" keepWithNext="true" pn="section-toc.1-1.5.1"><xref derivedContent="5" format="counter" sectionFormat="of" target="section-5"/>.  <xref derivedContent="" format="title" sectionFormat="of" target="name-blind-data-injection-attack">Blind Data Injection Attack</xref></t>
+            <ul bare="true" empty="true" indent="2" spacing="compact" pn="section-toc.1-1.5.2">
+              <li pn="section-toc.1-1.5.1">
+                <t indent="0" keepWithNext="true" pn="section-toc.1-1.5.1.1"><xref derivedContent="5.1" format="counter" sectionFormat="of" target="section-5.1"/>.  <xref derivedContent="" format="title" sectionFormat="of" target="name-description-of-the-attack-3">Description of the Attack</xref></t>
+              </li>
+              <li pn="section-toc.1-1.5.2">
+                <t indent="0" keepWithNext="true" pn="section-toc.1-1.5.2.1"><xref derivedContent="5.2" format="counter" sectionFormat="of" target="section-5.2"/>.  <xref derivedContent="" format="title" sectionFormat="of" target="name-mitigation-3">Mitigation</xref></t>
+              </li>
+            </ul>
+          </li>
+          <li pn="section-toc.1-1.6">
+            <t indent="0" keepWithNext="true" pn="section-toc.1-1.6.1"><xref derivedContent="6" format="counter" sectionFormat="of" target="section-6"/>.  <xref derivedContent="" format="title" sectionFormat="of" target="name-suggested-mitigation-strengths">Suggested Mitigation Strengths</xref></t>
+          </li>
+          <li pn="section-toc.1-1.7">
+            <t indent="0" keepWithNext="true" pn="section-toc.1-1.7.1"><xref derivedContent="7" format="counter" sectionFormat="of" target="section-7"/>.  <xref derivedContent="" format="title" sectionFormat="of" target="name-ack-throttling">ACK Throttling</xref></t>
+          </li>
+          <li pn="section-toc.1-1.8">
+            <t indent="0" keepWithNext="true" pn="section-toc.1-1.8.1"><xref derivedContent="8" format="counter" sectionFormat="of" target="section-8"/>.  <xref derivedContent="" format="title" sectionFormat="of" target="name-backward-compatibility-and-other-considerations">Backward Compatibility and Other Considerations</xref></t>
+          </li>
+          <li pn="section-toc.1-1.9">
+            <t indent="0" keepWithNext="true" pn="section-toc.1-1.9.1"><xref derivedContent="9" format="counter" sectionFormat="of" target="section-9"/>.  <xref derivedContent="" format="title" sectionFormat="of" target="name-middlebox-considerations">Middlebox Considerations</xref></t>
+            <ul bare="true" empty="true" indent="2" spacing="compact" pn="section-toc.1-1.9.2">
+              <li pn="section-toc.1-1.9.1">
+                <t indent="0" keepWithNext="true" pn="section-toc.1-1.9.1.1"><xref derivedContent="9.1" format="counter" sectionFormat="of" target="section-9.1"/>.  <xref derivedContent="" format="title" sectionFormat="of" target="name-middlebox-that-resend-rsts">Middlebox That Resend RSTs</xref></t>
+              </li>
+              <li pn="section-toc.1-1.9.2">
+                <t indent="0" keepWithNext="true" pn="section-toc.1-1.9.2.1"><xref derivedContent="9.2" format="counter" sectionFormat="of" target="section-9.2"/>.  <xref derivedContent="" format="title" sectionFormat="of" target="name-middleboxes-that-advance-sequence-numbers">Middleboxes That Advance Sequence Numbers</xref></t>
+              </li>
+              <li pn="section-toc.1-1.9.3">
+                <t indent="0" keepWithNext="true" pn="section-toc.1-1.9.3.1"><xref derivedContent="9.3" format="counter" sectionFormat="of" target="section-9.3"/>.  <xref derivedContent="" format="title" sectionFormat="of" target="name-middleboxes-that-drop-the-challenge-ack">Middleboxes That Drop the Challenge ACK</xref></t>
+              </li>
+            </ul>
+          </li>
+          <li pn="section-toc.1-1.10">
+            <t indent="0" keepWithNext="true" pn="section-toc.1-1.10.1"><xref derivedContent="10" format="counter" sectionFormat="of" target="section-10"/>.  <xref derivedContent="" format="title" sectionFormat="of" target="name-security-considerations">Security Considerations</xref></t>
+          </li>
+          <li pn="section-toc.1-1.11">
+            <t indent="0" keepWithNext="true" pn="section-toc.1-1.11.1"><xref derivedContent="11" format="counter" sectionFormat="of" target="section-11"/>.  <xref derivedContent="" format="title" sectionFormat="of" target="name-contributors">Contributors</xref></t>
+          </li>
+          <li pn="section-toc.1-1.12">
+            <t indent="0" keepWithNext="true" pn="section-toc.1-1.12.1"><xref derivedContent="12" format="counter" sectionFormat="of" target="section-12"/>.  <xref derivedContent="" format="title" sectionFormat="of" target="name-acknowledgments">Acknowledgments</xref></t>
+          </li>
+          <li pn="section-toc.1-1.13">
+            <t indent="0" keepWithNext="true" pn="section-toc.1-1.13.1"><xref derivedContent="13" format="counter" sectionFormat="of" target="section-13"/>.  <xref derivedContent="" format="title" sectionFormat="of" target="name-references">References</xref></t>
+            <ul bare="true" empty="true" indent="2" spacing="compact" pn="section-toc.1-1.13.2">
+              <li pn="section-toc.1-1.13.1">
+                <t indent="0" keepWithNext="true" pn="section-toc.1-1.13.1.1"><xref derivedContent="13.1" format="counter" sectionFormat="of" target="section-13.1"/>.  <xref derivedContent="" format="title" sectionFormat="of" target="name-normative-references">Normative References</xref></t>
+              </li>
+              <li pn="section-toc.1-1.13.2">
+                <t indent="0" keepWithNext="true" pn="section-toc.1-1.13.2.1"><xref derivedContent="13.2" format="counter" sectionFormat="of" target="section-13.2"/>.  <xref derivedContent="" format="title" sectionFormat="of" target="name-informative-references">Informative References</xref></t>
+              </li>
+            </ul>
+          </li>
+          <li pn="section-toc.1-1.a">
+            <t indent="0" pn="section-toc.1-1.a.1"><xref derivedContent="" format="none" sectionFormat="of" target="section-appendix.a"/><xref derivedContent="" format="title" sectionFormat="of" target="name-authors-addresses">Authors' Addresses</xref></t>
+          </li>
+        </ul>
+      </section>
+    </toc>
+  </front>
+  <middle>
+    <section anchor="introduction" numbered="true" removeInRFC="false" toc="include" pn="section-1">
+      <name slugifiedName="name-introduction">Introduction</name>
+      <t indent="0" pn="section-1-1">TCP <xref target="RFC0793" format="default" sectionFormat="of" derivedContent="RFC0793"/> is widely deployed and the most common reliable end-to-end transport protocol used for data communication in today's
+Internet.  Yet, when it was standardized over 20 years ago, the
+Internet was a different place, lacking many of the threats that are
+now common.  The off-path TCP spoofing attacks, which are seen in the
+Internet today, fall into this category.</t>
+      <t indent="0" pn="section-1-2">In a TCP spoofing attack, an off-path attacker crafts TCP packets by
+forging the IP source and destination addresses as well as the source
+and destination ports (referred to as a 4-tuple value in this
+document).  The targeted TCP endpoint will then associate such a
+packet with an existing TCP connection.  It needs to be noted that,
+guessing this 4-tuple value is not always easy for an attacker.  But
+there are some applications (e.g., BGP <xref target="RFC4271" format="default" sectionFormat="of" derivedContent="RFC4271"/>) that have a
+tendency to use the same set(s) of ports on either endpoint, making
+the odds of correctly guessing the 4-tuple value much easier.  When
+an attacker is successful in guessing the 4-tuple value, one of three
+types of injection attacks may be waged against a long-lived
+connection.</t>
+      <dl indent="3" newline="false" spacing="normal" pn="section-1-3">
+        <dt pn="section-1-3.1">RST -</dt>
+        <dd pn="section-1-3.2">Where an attacker injects a RST segment hoping to cause the
+connection to be torn down.  "RST segment" here refers to a TCP
+segment with the RST bit set.</dd>
+        <dt pn="section-1-3.3">SYN -</dt>
+        <dd pn="section-1-3.4">Where an attacker injects a SYN hoping to cause the receiver
+to believe the peer has restarted and therefore tear down the
+connection state.  "SYN segment" here refers to a TCP segment with
+SYN bit set.</dd>
+        <dt pn="section-1-3.5">DATA -</dt>
+        <dd pn="section-1-3.6">Where an attacker tries to inject a DATA segment to corrupt
+the contents of the transmission.  "DATA segment" here refers to
+any TCP segment containing data.</dd>
+      </dl>
+      <section anchor="applicability-statement" numbered="true" removeInRFC="false" toc="include" pn="section-1.1">
+        <name slugifiedName="name-applicability-statement">Applicability Statement</name>
+        <t indent="0" pn="section-1.1-1">This document talks about some known in-window attacks and suitable
+defenses against these.  The mitigations suggested in this document
+<bcp14>SHOULD</bcp14> be implemented in devices that regularly need to maintain TCP
+connections of the kind most vulnerable to the attacks described in
+this document.  Examples of such TCP connections are the ones that
+tend to be long-lived and where the connection endpoints can be
+determined, in cases where no auxiliary anti-spoofing protection
+mechanisms like TCP MD5 <xref target="RFC2385" format="default" sectionFormat="of" derivedContent="RFC2385"/> can be deployed.  These mitigations
+<bcp14>MAY</bcp14> be implemented in other cases.</t>
+      </section>
+      <section anchor="basic-attack-methodology" numbered="true" removeInRFC="false" toc="include" pn="section-1.2">
+        <name slugifiedName="name-basic-attack-methodology">Basic Attack Methodology</name>
+        <t indent="0" pn="section-1.2-1">Focusing upon the RST attack, we examine this attack in more detail
+to get an overview as to how it works and how this document addresses
+the issue.  For this attack, the goal is for the attacker to cause
+one of the two endpoints of the connection to incorrectly tear down
+the connection state, effectively aborting the connection.  One of
+the important things to note is that for the attack to succeed the
+RST needs to be in the valid receive window.  It also needs to be
+emphasized that the receive window is independent of the current
+congestion window of the TCP connection.  The attacker would try to
+forge many RST segments to try to cover the space of possible windows
+by putting out a packet in each potential window.  To do this, the
+attacker needs to have or guess several pieces of information namely:</t>
+        <ol spacing="normal" indent="adaptive" start="1" type="%d)" pn="section-1.2-2">
+          <li pn="section-1.2-2.1" derivedCounter="1)">The 4-tuple value containing the IP address and TCP port number of
+both ends of the connection.  For one side (usually the server),
+guessing the port number is a trivial exercise.  The client side
+may or may not be easy for an attacker to guess depending on a
+number of factors, most notably the operating system and
+application involved.</li>
+          <li pn="section-1.2-2.2" derivedCounter="2)">A sequence number that will be used in the RST.  This sequence
+number will be a starting point for a series of guesses to attempt
+to present a RST segment to a connection endpoint that would be
+acceptable to it.  Any random value may be used to guess the
+starting sequence number.</li>
+          <li pn="section-1.2-2.3" derivedCounter="3)">The window size that the two endpoints are using.  This value does
+NOT have to be the exact window size since a smaller value used in
+lieu of the correct one will just cause the attacker to generate
+more segments before succeeding in his mischief.  Most modern
+operating systems have a default window size that usually is
+applied to most connections.  Some applications however may change
+the window size to better suit the needs of the application.  So
+often times the attacker, with a fair degree of certainty (knowing
+the application that is under attack), can come up with a very
+close approximation as to the actual window size in use on the
+connection.</li>
+        </ol>
+        <t indent="0" pn="section-1.2-3">After assembling the above set of information, the attacker begins
+sending spoofed TCP segments with the RST bit set and a guessed TCP
+sequence number.  Each time a new RST segment is sent, the sequence
+number guess is incremented by the window size.  The feasibility of
+this methodology (without mitigations) was first shown in <xref target="SITW" format="default" sectionFormat="of" derivedContent="SITW"/>.
+This is because <xref target="RFC0793" format="default" sectionFormat="of" derivedContent="RFC0793"/> specifies that any RST within the current
+window is acceptable.  Also, <xref target="RFC4953" format="default" sectionFormat="of" derivedContent="RFC4953"/> talks about the probability of
+a successful attack with varying window sizes and bandwidth.</t>
+        <t indent="0" pn="section-1.2-4">A slight enhancement to TCP's segment processing rules can be made,
+which makes such an attack much more difficult to accomplish.  If the
+receiver examines the incoming RST segment and validates that the
+sequence number exactly matches the sequence number that is next
+expected, then such an attack becomes much more difficult than
+outlined in <xref target="SITW" format="default" sectionFormat="of" derivedContent="SITW"/> (i.e., the attacker would have to generate 1/2 the
+entire sequence space, on average).  This document will discuss the
+exact details of what needs to be changed within TCP's segment
+processing rules to mitigate all three types of attacks (RST, SYN,
+and DATA).</t>
+      </section>
+      <section anchor="attack-probabilities" numbered="true" removeInRFC="false" toc="include" pn="section-1.3">
+        <name slugifiedName="name-attack-probabilities">Attack probabilities</name>
+        <t indent="0" pn="section-1.3-1">Every application has control of a number of factors that drastically
+affect the probability of a successful spoofing attack.  These
+factors include such things as:</t>
+        <dl indent="3" newline="false" spacing="normal" pn="section-1.3-2">
+          <dt pn="section-1.3-2.1">Window Size -</dt>
+          <dd pn="section-1.3-2.2">Normally settable by the application but often times
+defaulting to 32,768 or 65,535 depending upon the operating system
+(see Figure 6 of <xref target="Medina05" format="default" sectionFormat="of" derivedContent="Medina05"/>).</dd>
+          <dt pn="section-1.3-2.3">Server Port number -</dt>
+          <dd pn="section-1.3-2.4">This value is normally a fixed value so that a
+client will know where to connect to the peer.  Thus, this value
+normally provides no additional protection.</dd>
+          <dt pn="section-1.3-2.5">Client Port number -</dt>
+          <dd pn="section-1.3-2.6">This value may be a random ephemeral value, if
+so, this makes a spoofing attack more difficult.  There are some
+clients, however, that for whatever reason either pick a fixed
+client port or have a very guessable one (due to the range of
+ephemeral ports available with their operating system or other
+application considerations) for such applications a spoofing
+attack becomes less difficult.</dd>
+        </dl>
+        <t indent="0" pn="section-1.3-3">For the purposes of the rest of this discussion we will assume that
+the attacker knows the 4-tuple values.  This assumption will help us
+focus on the effects of the window size versus the number of TCP
+packets an attacker must generate.  This assumption will rarely be
+true in the real Internet since at least the client port number will
+provide us with some amount of randomness (depending on the operating
+system).</t>
+        <t indent="0" pn="section-1.3-4">To successfully inject a spoofed packet (RST, SYN, or DATA), in the
+past, the entire sequence space (i.e., 2^32) was often considered
+available to make such an attack unlikely.  <xref target="SITW" format="default" sectionFormat="of" derivedContent="SITW"/> demonstrated that
+this assumption was incorrect and that instead of (1/2 * 2^32)
+packets (assuming a random distribution), (1/2 * (2^32/window))
+packets are required.  In other words, the mean number of tries
+needed to inject a RST segment is (2^31/window) rather than the 2^31
+assumed before.</t>
+        <t indent="0" pn="section-1.3-5">Substituting numbers into this formula, we see that for a window size
+of 32,768, an average of 65,536 packets would need to be transmitted
+in order to "spoof" a TCP segment that would be acceptable to a TCP
+receiver.  A window size of 65,535 reduces this even further to
+32,768 packets.  At today's access bandwidths, an attack of that size
+is feasible.</t>
+        <t indent="0" pn="section-1.3-6">With rises in bandwidth to both the home and office, it can only be
+expected that the values for default window sizes will continue to
+rise in order to better take advantage of the newly available
+bandwidth.  It also needs to be noted that this attack can be
+performed in a distributed fashion in order potentially gain access
+to more bandwidth.</t>
+        <t indent="0" pn="section-1.3-7">As we can see from the above discussion this weakness lowers the bar
+quite considerably for likely attacks.  But there is one additional
+dependency that is the duration of the TCP connection.  A TCP
+connection that lasts only a few brief packets, as often is the case
+for web traffic, would not be subject to such an attack since the
+connection may not be established long enough for an attacker to
+generate enough traffic.  However, there is a set of applications,
+such as BGP <xref target="RFC4271" format="default" sectionFormat="of" derivedContent="RFC4271"/>, that is judged to be potentially most affected
+by this vulnerability.  BGP relies on a persistent TCP session
+between BGP peers.  Resetting the connection can result in term-medium unavailability due to the need to rebuild routing tables and
+route flapping; see <xref target="NISCC" format="default" sectionFormat="of" derivedContent="NISCC"/> for further details.</t>
+        <t indent="0" pn="section-1.3-8">For applications that can use the TCP MD5 option <xref target="RFC2385" format="default" sectionFormat="of" derivedContent="RFC2385"/>, such as
+BGP, that option makes the attacks described in this specification
+effectively impossible.  However, some applications or
+implementations may find that option expensive to implement.</t>
+        <t indent="0" pn="section-1.3-9">There are alternative protections against the threats that this
+document addresses.  For further details regarding the attacks and
+the existing techniques, please refer to <xref target="RFC4953" format="default" sectionFormat="of" derivedContent="RFC4953"/>.  It also needs to
+be emphasized that, as suggested in <xref target="TSVWG-PORT" format="default" sectionFormat="of" derivedContent="TSVWG-PORT"/> and <xref target="RFC1948" format="default" sectionFormat="of" derivedContent="RFC1948"/>, port
+randomization and initial sequence number (ISN) randomization would
+help improve the robustness of the TCP connection against off-path
+attacks.</t>
+      </section>
+    </section>
+    <section anchor="terminology" numbered="true" removeInRFC="false" toc="include" pn="section-2">
+      <name slugifiedName="name-terminology">Terminology</name>
+      <t indent="0" pn="section-2-1">The key words "<bcp14>MUST</bcp14>", "<bcp14>MUST NOT</bcp14>", "<bcp14>REQUIRED</bcp14>", "<bcp14>SHALL</bcp14>", "<bcp14>SHALL NOT</bcp14>",
+"<bcp14>SHOULD</bcp14>", "<bcp14>SHOULD NOT</bcp14>", "<bcp14>RECOMMENDED</bcp14>", "<bcp14>MAY</bcp14>", and "<bcp14>OPTIONAL</bcp14>" in this
+document are to be interpreted as described in <xref target="RFC2119" format="default" sectionFormat="of" derivedContent="RFC2119"/>.  TCP
+terminology should be interpreted as described in <xref target="RFC0793" format="default" sectionFormat="of" derivedContent="RFC0793"/>.</t>
+    </section>
+    <section anchor="blind-reset-attack-using-the-rst-bit" numbered="true" removeInRFC="false" toc="include" pn="section-3">
+      <name slugifiedName="name-blind-reset-attack-using-the-rst-bit">Blind Reset Attack Using the RST Bit</name>
+      <section anchor="description-of-the-attack" numbered="true" removeInRFC="false" toc="include" pn="section-3.1">
+        <name slugifiedName="name-description-of-the-attack">Description of the Attack</name>
+        <t indent="0" pn="section-3.1-1">As described in the introduction, it is possible for an attacker to
+generate a RST segment that would be acceptable to a TCP receiver by
+guessing in-window sequence numbers.  In particular <xref target="RFC0793" format="default" sectionFormat="of" derivedContent="RFC0793"/>, page
+37, states the following:</t>
+        <ul bare="false" empty="true" indent="3" spacing="normal" pn="section-3.1-2">
+          <li pn="section-3.1-2.1">In all states except SYN-SENT, all reset (RST) segments are
+validated by checking their SEQ-fields [sequence numbers].  A
+reset is valid if its sequence number is in the window.  In the
+SYN-SENT state (a RST received in response to an initial SYN), the
+RST is acceptable if the ACK field acknowledges the SYN.</li>
+        </ul>
+      </section>
+      <section anchor="mitigation" numbered="true" removeInRFC="false" toc="include" pn="section-3.2">
+        <name slugifiedName="name-mitigation">Mitigation</name>
+        <t indent="0" pn="section-3.2-1"><xref target="RFC0793" format="default" sectionFormat="of" derivedContent="RFC0793"/> currently requires handling of a segment with the RST bit
+when in a synchronized state to be processed as follows:</t>
+        <ol spacing="normal" indent="adaptive" start="1" type="%d)" pn="section-3.2-2">
+          <li pn="section-3.2-2.1" derivedCounter="1)">If the RST bit is set and the sequence number is outside the
+current receive window (SEG.SEQ &lt;= RCV.NXT || SEG.SEQ &gt; RCV.NXT+
+RCV.WND), silently drop the segment.</li>
+          <li pn="section-3.2-2.2" derivedCounter="2)">If the RST bit is set and the sequence number is acceptable, i.e.,
+(RCV.NXT &lt;= SEG.SEQ &lt; RCV.NXT+RCV.WND), then reset the connection.</li>
+        </ol>
+        <t indent="0" pn="section-3.2-3">Instead, implementations <bcp14>SHOULD</bcp14> implement the following steps in
+place of those specified in <xref target="RFC0793" format="default" sectionFormat="of" derivedContent="RFC0793"/> (as listed above).</t>
+        <ol spacing="normal" indent="adaptive" start="1" type="%d)" pn="section-3.2-4">
+          <li pn="section-3.2-4.1" derivedCounter="1)">If the RST bit is set and the sequence number is outside the
+current receive window, silently drop the segment.</li>
+          <li pn="section-3.2-4.2" derivedCounter="2)">If the RST bit is set and the sequence number exactly matches the
+next expected sequence number (RCV.NXT), then TCP <bcp14>MUST</bcp14> reset the
+connection.</li>
+          <li pn="section-3.2-4.3" derivedCounter="3)">
+            <t indent="0" pn="section-3.2-4.3.1">If the RST bit is set and the sequence number does not exactly
+match the next expected sequence value, yet is within the current
+receive window (RCV.NXT &lt; SEG.SEQ &lt; RCV.NXT+RCV.WND), TCP <bcp14>MUST</bcp14>
+send an acknowledgment (challenge ACK):</t>
+            <artwork name="" type="" align="left" alt="" pn="section-3.2-4.3.2">
+&lt;SEQ=SND.NXT&gt;&lt;ACK=RCV.NXT&gt;&lt;CTL=ACK&gt;
+</artwork>
+            <t indent="0" pn="section-3.2-4.3.3">After sending the challenge ACK, TCP <bcp14>MUST</bcp14> drop the unacceptable
+segment and stop processing the incoming packet further.  Further
+segments destined to this connection will be processed as normal.</t>
+          </li>
+        </ol>
+        <t indent="0" pn="section-3.2-5">The modified RST segment processing would thus become:</t>
+        <t indent="0" pn="section-3.2-6">In all states except SYN-SENT, all reset (RST) segments are validated
+by checking their SEQ-fields [sequence numbers].  A reset is valid if
+its sequence number exactly matches the next expected sequence
+number.  If the RST arrives and its sequence number field does NOT
+match the next expected sequence number but is within the window,
+then the receiver should generate an ACK.  In all other cases, where
+the SEQ-field does not match and is outside the window, the receiver
+<bcp14>MUST</bcp14> silently discard the segment.</t>
+        <t indent="0" pn="section-3.2-7">In the SYN-SENT state (a RST received in response to an initial SYN),
+the RST is acceptable if the ACK field acknowledges the SYN.  In all
+other cases the receiver <bcp14>MUST</bcp14> silently discard the segment.</t>
+        <t indent="0" pn="section-3.2-8">With the above slight change to the TCP state machine, it becomes
+much harder for an attacker to generate an acceptable reset segment.</t>
+        <t indent="0" pn="section-3.2-9">In cases where the remote peer did generate a RST, but it fails to
+meet the above criteria (the RST sequence number was within the
+window but NOT the exact expected sequence number), when the
+challenge ACK is sent back, it will no longer have the transmission
+control block (TCB) related to this connection and hence as per
+<xref target="RFC0793" format="default" sectionFormat="of" derivedContent="RFC0793"/>, the remote peer will send a second RST back.  The sequence
+number of the second RST is derived from the acknowledgment number of
+the incoming ACK.  This second RST, if it reaches the sender, will
+cause the connection to be aborted since the sequence number would
+now be an exact match.</t>
+        <t indent="0" pn="section-3.2-10">A valid RST received out of order would still generate a challenge
+ACK in response.  If this RST happens to be a genuine one, the other
+end would send an RST with an exact sequence number match that would
+cause the connection to be dropped.</t>
+        <t indent="0" pn="section-3.2-11">Note that the above mitigation may cause a non-amplification ACK
+exchange.  This concern is discussed in <xref target="section-10" format="default" sectionFormat="of" derivedContent="Section 10"/>.</t>
+      </section>
+    </section>
+    <section anchor="blind-reset-attack-using-the-syn-bit" numbered="true" removeInRFC="false" toc="include" pn="section-4">
+      <name slugifiedName="name-blind-reset-attack-using-the-syn-bit">Blind Reset Attack Using the SYN Bit</name>
+      <section anchor="description-of-the-attack-2" numbered="true" removeInRFC="false" toc="include" pn="section-4.1">
+        <name slugifiedName="name-description-of-the-attack-2">Description of the Attack</name>
+        <t indent="0" pn="section-4.1-1">The analysis of the reset attack using the RST bit highlights another
+possible avenue for a blind attacker using a similar set of sequence
+number guessing.  Instead of using the RST bit, an attacker can use
+the SYN bit with the exact same semantics to tear down a connection.</t>
+      </section>
+      <section anchor="mitigation-2" numbered="true" removeInRFC="false" toc="include" pn="section-4.2">
+        <name slugifiedName="name-mitigation-2">Mitigation</name>
+        <t indent="0" pn="section-4.2-1"><xref target="RFC0793" format="default" sectionFormat="of" derivedContent="RFC0793"/> currently requires handling of a segment with the SYN bit
+set in the synchronized state to be as follows:</t>
+        <ol spacing="normal" indent="adaptive" start="1" type="%d)" pn="section-4.2-2">
+          <li pn="section-4.2-2.1" derivedCounter="1)">If the SYN bit is set and the sequence number is outside the
+expected window, send an ACK back to the sender.</li>
+          <li pn="section-4.2-2.2" derivedCounter="2)">If the SYN bit is set and the sequence number is acceptable, i.e.,
+(RCV.NXT &lt;= SEG.SEQ &lt; RCV.NXT+RCV.WND), then send a RST segment to
+the sender.</li>
+        </ol>
+        <t indent="0" pn="section-4.2-3">Instead, the handling of the SYN in the synchronized state <bcp14>SHOULD</bcp14> be
+performed as follows:</t>
+        <ol spacing="normal" indent="adaptive" start="1" type="%d)" pn="section-4.2-4">
+          <li pn="section-4.2-4.1" derivedCounter="1)">
+            <t indent="0" pn="section-4.2-4.1.1">If the SYN bit is set, irrespective of the sequence number, TCP
+<bcp14>MUST</bcp14> send an ACK (also referred to as challenge ACK) to the remote
+peer:</t>
+            <artwork name="" type="" align="left" alt="" pn="section-4.2-4.1.2">
+&lt;SEQ=SND.NXT&gt;&lt;ACK=RCV.NXT&gt;&lt;CTL=ACK&gt;
+</artwork>
+            <t indent="0" pn="section-4.2-4.1.3">After sending the acknowledgment, TCP <bcp14>MUST</bcp14> drop the unacceptable
+segment and stop processing further.</t>
+          </li>
+        </ol>
+        <t indent="0" pn="section-4.2-5">By sending an ACK, the remote peer is challenged to confirm the loss
+of the previous connection and the request to start a new connection.
+A legitimate peer, after restart, would not have a TCB in the
+synchronized state.  Thus, when the ACK arrives, the peer should send
+a RST segment back with the sequence number derived from the ACK
+field that caused the RST.</t>
+        <t indent="0" pn="section-4.2-6">This RST will confirm that the remote peer has indeed closed the
+previous connection.  Upon receipt of a valid RST, the local TCP
+endpoint <bcp14>MUST</bcp14> terminate its connection.  The local TCP endpoint
+should then rely on SYN retransmission from the remote end to
+re-establish the connection.</t>
+        <t indent="0" pn="section-4.2-7">A spoofed SYN, on the other hand, will then have generated an
+additional ACK that the peer will discard as a duplicate ACK and will
+not affect the established connection.</t>
+        <t indent="0" pn="section-4.2-8">Note that this mitigation does leave one corner case un-handled,
+which will prevent the reset of a connection when it should be reset
+(i.e., it is a non-spoofed SYN wherein a peer really did restart).
+This problem occurs when the restarting host chooses the exact same
+IP address and port number that it was using prior to its restart.
+By chance, the restarted host must also choose an initial sequence
+number of exactly (RCV.NXT - 1) of the remote peer that is still in
+the established state.  Such a case would cause the receiver to
+generate a "challenge" ACK as described above.  But since the ACK
+would be within the outgoing connections window, the inbound ACK
+would be acceptable, and the sender of the SYN will do nothing with
+the response ACK.  This sequence will continue as the SYN sender
+continually times out and retransmits the SYN until such time as the
+connection attempt fails.</t>
+        <t indent="0" pn="section-4.2-9">This corner case is a result of the <xref target="RFC0793" format="default" sectionFormat="of" derivedContent="RFC0793"/> specification and is
+not introduced by these new requirements.</t>
+        <t indent="0" pn="section-4.2-10">Note that the above mitigation may cause a non-amplification ACK
+exchange.  This concern is discussed in <xref target="section-10" format="default" sectionFormat="of" derivedContent="Section 10"/>.</t>
+      </section>
+    </section>
+    <section anchor="blind-data-injection-attack" numbered="true" removeInRFC="false" toc="include" pn="section-5">
+      <name slugifiedName="name-blind-data-injection-attack">Blind Data Injection Attack</name>
+      <section anchor="description-of-the-attack-3" numbered="true" removeInRFC="false" toc="include" pn="section-5.1">
+        <name slugifiedName="name-description-of-the-attack-3">Description of the Attack</name>
+        <t indent="0" pn="section-5.1-1">A third type of attack is also highlighted by both the RST and SYN
+attacks.  It is also possible to inject data into a TCP connection by
+simply guessing a sequence number within the current receive window
+of the victim.  The ACK value of any data segment is considered valid
+as long as it does not acknowledge data ahead of the next segment to
+send.  In other words, an ACK value is acceptable if it is
+((SND.UNA-(2^31-1)) &lt;= SEG.ACK &lt;= SND.NXT).  The (2^31 - 1) in the
+above inequality takes into account the fact that comparisons on TCP
+sequence and acknowledgment numbers is done using the modulo 32-bit
+arithmetic to accommodate the number wraparound.  This means that an
+attacker has to guess two ACK values with every guessed sequence
+number so that the chances of successfully injecting data into a
+connection are 1 in ( 1/2 (2^32 / RCV.WND) * 2).  Thus, the mean
+number of tries needed to inject data successfully is
+1/2 (2*2^32/RWND) = 2^32/RCV.WND.</t>
+        <t indent="0" pn="section-5.1-2">When an attacker successfully injects data into a connection, the
+data will sit in the receiver's re-assembly queue until the peer
+sends enough data to bridge the gap between the RCV.NXT value and the
+injected data.  At that point, one of two things will occur:</t>
+        <ol spacing="normal" indent="adaptive" start="1" type="%d)" pn="section-5.1-3">
+          <li pn="section-5.1-3.1" derivedCounter="1)">A packet war will ensue with the receiver indicating that it has
+received data up until RCV.NXT (which includes the attacker's
+data) and the sender sending an ACK with an acknowledgment number
+less than RCV.NXT.</li>
+          <li pn="section-5.1-3.2" derivedCounter="2)">The sender will send enough data to the peer that will move
+RCV.NXT even further along past the injected data.</li>
+        </ol>
+        <t indent="0" pn="section-5.1-4">Depending upon the TCP implementation in question and the TCP traffic
+characteristics at that time, data corruption may result.  In case
+(a), the connection will eventually be reset by one of the sides
+unless the sender produces more data that will transform the ACK war
+into case (b).  The reset will usually occur via User Time Out (UTO)
+(see <xref target="RFC1122" section="4.2.3.5" format="default" sectionFormat="of" derivedLink="https://www.rfc-editor.org/rfc/rfc1122#section-4.2.3.5" derivedContent="RFC1122"/>).</t>
+        <t indent="0" pn="section-5.1-5">Note that the protections illustrated in this section neither cause
+an ACK war nor prevent one from occurring if data is actually
+injected into a connection.  The ACK war is a product of the attack
+itself and cannot be prevented (other than by preventing the data
+from being injected).</t>
+      </section>
+      <section anchor="mitigation-3" numbered="true" removeInRFC="false" toc="include" pn="section-5.2">
+        <name slugifiedName="name-mitigation-3">Mitigation</name>
+        <t indent="0" pn="section-5.2-1">All TCP stacks <bcp14>MAY</bcp14> implement the following mitigation.  TCP stacks
+that implement this mitigation <bcp14>MUST</bcp14> add an additional input check to
+any incoming segment.  The ACK value is considered acceptable only if
+it is in the range of ((SND.UNA - MAX.SND.WND) &lt;= SEG.ACK &lt;=
+SND.NXT).  All incoming segments whose ACK value doesn't satisfy the
+above condition <bcp14>MUST</bcp14> be discarded and an ACK sent back.  It needs to
+be noted that RFC 793 on page 72 (fifth check) says: "If the ACK is a
+duplicate (SEG.ACK &lt; SND.UNA), it can be ignored.  If the ACK
+acknowledges something not yet sent (SEG.ACK &gt; SND.NXT) then send an
+ACK, drop the segment, and return".  The "ignored" above implies that
+the processing of the incoming data segment continues, which means
+the ACK value is treated as acceptable.  This mitigation makes the
+ACK check more stringent since any ACK &lt; SND.UNA wouldn't be
+accepted, instead only ACKs that are in the range ((SND.UNA -
+MAX.SND.WND) &lt;= SEG.ACK &lt;= SND.NXT) get through.</t>
+        <t indent="0" pn="section-5.2-2">A new state variable MAX.SND.WND is defined as the largest window
+that the local sender has ever received from its peer.  This window
+may be scaled to a value larger than 65,535 bytes (<xref target="RFC1323" format="default" sectionFormat="of" derivedContent="RFC1323"/>).  This
+small check will reduce the vulnerability to an attacker guessing a
+valid sequence number, since, not only one must guess the in-window
+sequence number, but also guess a proper ACK value within a scoped
+range.  This mitigation reduces, but does not eliminate, the ability
+to generate false segments.  It does however reduce the probability
+that invalid data will be injected.</t>
+        <t indent="0" pn="section-5.2-3">Implementations can also chose to hard code the MAX.SND.WND value to
+the maximum permissible window size, i.e., 65535 in the absence of
+window scaling.  In the presence of the window scaling option, the
+value becomes (MAX.SND.WND &lt;&lt; Snd.Wind.Scale).</t>
+        <t indent="0" pn="section-5.2-4">This mitigation also helps in improving robustness on accepting
+spoofed FIN segments (FIN attacks).  Among other things, this
+mitigation requires that the attacker also needs to get the
+acknowledgment number to fall in the range mentioned above in order
+to successfully spoof a FIN segment leading to the closure of the
+connection.  Thus, this mitigation greatly improves the robustness to
+spoofed FIN segments.</t>
+        <t indent="0" pn="section-5.2-5">Note that the above mitigation may cause a non-amplification ACK
+exchange.  This concern is discussed in <xref target="section-10" format="default" sectionFormat="of" derivedContent="Section 10"/>.</t>
+      </section>
+    </section>
+    <section anchor="suggested-mitigation-strengths" numbered="true" removeInRFC="false" toc="include" pn="section-6">
+      <name slugifiedName="name-suggested-mitigation-strengths">Suggested Mitigation Strengths</name>
+      <t indent="0" pn="section-6-1">As described in the above sections, recommendation levels for RST,
+SYN, and DATA are tagged as <bcp14>SHOULD</bcp14>, <bcp14>SHOULD</bcp14>, and <bcp14>MAY</bcp14>, respectively.
+The reason that DATA mitigation is tagged as <bcp14>MAY</bcp14>, even though it
+increased the TCP robustness in general is because, the DATA
+injection is perceived to be more difficult (twice as unlikely) when
+compared to RST and SYN counterparts.  However, it needs to be noted
+that all the suggested mitigations improve TCP's robustness in
+general and hence the choice of implementing some or all mitigations
+recommended in the document is purely left to the implementer.</t>
+    </section>
+    <section anchor="ack-throttling" numbered="true" removeInRFC="false" toc="include" pn="section-7">
+      <name slugifiedName="name-ack-throttling">ACK Throttling</name>
+      <t indent="0" pn="section-7-1">In order to alleviate multiple RSTs/SYNs from triggering multiple
+challenge ACKs, an ACK throttling mechanism is suggested as follows:</t>
+      <ol spacing="normal" indent="adaptive" start="1" type="%d)" pn="section-7-2">
+        <li pn="section-7-2.1" derivedCounter="1)">The system administrator can configure the number of challenge
+ACKs that can be sent out in a given interval.  For example, in
+any 5 second window, no more than 10 challenge ACKs should be
+sent.</li>
+        <li pn="section-7-2.2" derivedCounter="2)">The values for both the time and number of ACKs <bcp14>SHOULD</bcp14> be tunable
+by the system administrator to accommodate different perceived
+levels of threat and/or system resources.</li>
+      </ol>
+      <t indent="0" pn="section-7-3">It should be noted that these numbers are empirical in nature and
+have been obtained from the RST throttling mechanisms existing in
+some implementations.  Also, note that no timer is needed to
+implement the above mechanism, instead a timestamp and a counter can
+be used.</t>
+      <t indent="0" pn="section-7-4">An implementation <bcp14>SHOULD</bcp14> include an ACK throttling mechanism to be
+conservative.  While we have not encountered a case where the lack of
+ACK throttling can be exploited, as a fail-safe mechanism we
+recommend its use.  An implementation may take an excessive number of
+invocations of the throttling mechanism as an indication that network
+conditions are unusual or hostile.</t>
+      <t indent="0" pn="section-7-5">An administrator who is more concerned about protecting his bandwidth
+and CPU utilization may set smaller ACK throttling values whereas an
+administrator who is more interested in faster cleanup of stale
+connections (i.e., concerned about excess TCP state) may decide to
+set a higher value thus allowing more RST's to be processed in any
+given time period.</t>
+      <t indent="0" pn="section-7-6">The time limit <bcp14>SHOULD</bcp14> be tunable to help timeout brute force attacks
+faster than a potential legitimate flood of RSTs.</t>
+    </section>
+    <section anchor="backward-compatibility-and-other-considerations" numbered="true" removeInRFC="false" toc="include" pn="section-8">
+      <name slugifiedName="name-backward-compatibility-and-other-considerations">Backward Compatibility and Other Considerations</name>
+      <t indent="0" pn="section-8-1">All of the new required mitigation techniques in this document are
+totally compatible with existing (<xref target="RFC0793" format="default" sectionFormat="of" derivedContent="RFC0793"/>) compliant TCP
+implementations as this document introduces no new assumptions or
+conditions.</t>
+      <t indent="0" pn="section-8-2">There is a corner scenario in the above mitigations that will require
+more than one round-trip time to successfully abort the connection as
+per the figure below.  This scenario is similar to the one in which
+the original RST was lost in the network.</t>
+      <artwork name="" type="" align="left" alt="" pn="section-8-3">
+       TCP A                                                 TCP B
+1.a. ESTAB        &lt;-- &lt;SEQ=300&gt;&lt;ACK=101&gt;&lt;CTL=ACK&gt;&lt;DATA&gt; &lt;--  ESTAB
+  b. (delayed)    ... &lt;SEQ=400&gt;&lt;ACK=101&gt;&lt;CTL=ACK&gt;&lt;DATA&gt; &lt;--  ESTAB
+  c. (in flight)  ... &lt;SEQ=500&gt;&lt;ACK=101&gt;&lt;CTL=RST&gt;       &lt;--  CLOSED
+2.   ESTAB        --&gt; &lt;SEQ=101&gt;&lt;ACK=400&gt;&lt;CTL=ACK&gt;       --&gt;  CLOSED
+    (ACK for 1.a)
+                  ... &lt;SEQ=400&gt;&lt;ACK=0&gt;&lt;CTL=RST&gt;         &lt;--  CLOSED
+3.   CHALLENGE    --&gt; &lt;SEQ=101&gt;&lt;ACK=400&gt;&lt;CTL=ACK&gt;       --&gt;  CLOSED
+     (for 1.c)
+                  ... &lt;SEQ=400&gt;&lt;ACK=0&gt;&lt;CTL=RST&gt;         &lt;--  RESPONSE
+4.a. ESTAB        &lt;-- &lt;SEQ=400&gt;&lt;ACK=101&gt;&lt;CTL=ACK&gt;&lt;DATA&gt; 1.b reaches A
+  b. ESTAB        --&gt; &lt;SEQ=101&gt;&lt;ACK=500&gt;&lt;CTL=ACK&gt;
+  c. (in flight)  ... &lt;SEQ=500&gt;&lt;ACK=0&gt;&lt;CTL=RST&gt;         &lt;--  CLOSED
+5.   RESPONSE arrives at A, but dropped since its outside of window.
+6.   ESTAB        &lt;-- &lt;SEQ=500&gt;&lt;ACK=0&gt;&lt;CTL=RST&gt;         4.c reaches A
+7.   CLOSED                                                   CLOSED
+</artwork>
+      <t indent="0" pn="section-8-4">For the mitigation to be maximally effective against the
+vulnerabilities discussed in this document, both ends of the TCP
+connection need to have the fix.  Although, having the mitigations at
+one end might prevent that end from being exposed to the attack, the
+connection is still vulnerable at the other end.</t>
+    </section>
+    <section anchor="middlebox-considerations" numbered="true" removeInRFC="false" toc="include" pn="section-9">
+      <name slugifiedName="name-middlebox-considerations">Middlebox Considerations</name>
+      <section anchor="middlebox-that-resend-rsts" numbered="true" removeInRFC="false" toc="include" pn="section-9.1">
+        <name slugifiedName="name-middlebox-that-resend-rsts">Middlebox That Resend RSTs</name>
+        <t indent="0" pn="section-9.1-1">Consider a middlebox M-B tracking connections between two TCP end
+hosts E-A and E-C.  If E-C sends a RST with a sequence number that is
+within the window but not an exact match to reset the connection and
+M-B does not have the fix recommended in this document, it may clear
+the connection and forward the RST to E-A saving an incorrect
+sequence number.  If E-A does not have the fix, the connection would
+get cleared as required.  However, if E-A does have the required fix,
+it will send a challenge ACK to E-C.  M-B, being a middlebox, may
+intercept this ACK and resend the RST on behalf of E-C with the old
+sequence number.  This RST will, again, not be acceptable and may
+trigger a challenge ACK.</t>
+        <t indent="0" pn="section-9.1-2">The above situation may result in a RST/ACK war.  However, we believe
+that if such a case exists in the Internet, the middlebox is
+generating packets a conformant TCP endpoint would not generate.
+<xref target="RFC0793" format="default" sectionFormat="of" derivedContent="RFC0793"/> dictates that the sequence number of a RST has to be
+derived from the acknowledgment number of the incoming ACK segment.
+It is outside the scope of this document to suggest mitigations to
+the ill-behaved middleboxes.</t>
+        <t indent="0" pn="section-9.1-3">Consider a similar scenario where the RST from M-B to E-A gets lost,
+E-A will continue to hold the connection and E-A might send an ACK an
+arbitrary time later after the connection state was destroyed at M-B.
+For this case, M-B will have to cache the RST for an arbitrary amount
+of time until it is confirmed that the connection has been cleared at
+E-A.</t>
+      </section>
+      <section anchor="middleboxes-that-advance-sequence-numbers" numbered="true" removeInRFC="false" toc="include" pn="section-9.2">
+        <name slugifiedName="name-middleboxes-that-advance-sequence-numbers">Middleboxes That Advance Sequence Numbers</name>
+        <t indent="0" pn="section-9.2-1">Some middleboxes may compute RST sequence numbers at the higher end
+of the acceptable window.  The scenario is the same as the earlier
+case, but in this case instead of sending the cached RST, the
+middlebox (M-B) sends a RST that computes its sequence number as the
+sum of the acknowledgment field in the ACK and the window advertised
+by the ACK that was sent by E-A to challenge the RST as depicted
+below.  The difference in the sequence numbers between step 1 and 2
+below is due to data lost in the network.</t>
+        <artwork name="" type="" align="left" alt="" pn="section-9.2-2">
+   TCP A                                                   Middlebox
+
+1. ESTABLISHED  &lt;-- &lt;SEQ=500&gt;&lt;ACK=100&gt;&lt;CTL=RST&gt;          &lt;--  CLOSED
+
+2. ESTABLISHED  --&gt; &lt;SEQ=100&gt;&lt;ACK=300&gt;&lt;WND=500&gt;&lt;CTL=ACK&gt; --&gt;  CLOSED
+
+3. ESTABLISHED  &lt;-- &lt;SEQ=800&gt;&lt;ACK=100&gt;&lt;CTL=RST&gt;          &lt;--  CLOSED
+
+4. ESTABLISHED  --&gt; &lt;SEQ=100&gt;&lt;ACK=300&gt;&lt;WND=500&gt;&lt;CTL=ACK&gt; --&gt;  CLOSED
+
+5. ESTABLISHED  &lt;-- &lt;SEQ=800&gt;&lt;ACK=100&gt;&lt;CTL=RST&gt;          &lt;--  CLOSED
+</artwork>
+        <t indent="0" pn="section-9.2-3">Although the authors are not aware of an implementation that does the
+above, it could be mitigated by implementing the ACK throttling
+mechanism described earlier.</t>
+      </section>
+      <section anchor="middleboxes-that-drop-the-challenge-ack" numbered="true" removeInRFC="false" toc="include" pn="section-9.3">
+        <name slugifiedName="name-middleboxes-that-drop-the-challenge-ack">Middleboxes That Drop the Challenge ACK</name>
+        <t indent="0" pn="section-9.3-1">It also needs to be noted that, some middleboxes (Firewalls/NATs)
+that don't have the fix recommended in the document, may drop the
+challenge ACK.  This can happen because, the original RST segment
+that was in window had already cleared the flow state pertaining to
+the TCP connection in the middlebox.  In such cases, the end hosts
+that have implemented the RST mitigation described in this document,
+will have the TCP connection left open.  This is a corner case and
+can go away if the middlebox is conformant with the changes proposed
+in this document.</t>
+      </section>
+    </section>
+    <section anchor="security-considerations" numbered="true" removeInRFC="false" toc="include" pn="section-10">
+      <name slugifiedName="name-security-considerations">Security Considerations</name>
+      <t indent="0" pn="section-10-1">These changes to the TCP state machine do NOT protect an
+implementation from on-path attacks.  It also needs to be emphasized
+that while mitigations within this document make it harder for off-path attackers to inject segments, it does NOT make it impossible.
+The only way to fully protect a TCP connection from both on- and off-path attacks is by using either IPsec Authentication Header (AH)
+<xref target="RFC4302" format="default" sectionFormat="of" derivedContent="RFC4302"/> or IPsec Encapsulating Security Payload (ESP) <xref target="RFC4303" format="default" sectionFormat="of" derivedContent="RFC4303"/>.</t>
+      <t indent="0" pn="section-10-2">Implementers also should be aware that the attacks detailed in this
+specification are not the only attacks available to an off-path
+attacker and that the counter measures described herein are not a
+comprehensive defense against such attacks.</t>
+      <t indent="0" pn="section-10-3">In particular, administrators should be aware that forged ICMP
+messages provide off-path attackers the opportunity to disrupt
+connections or degrade service.  Such attacks may be subject to even
+less scrutiny than the TCP attacks addressed here, especially in
+stacks not tuned for hostile environments.  It is important to note
+that some ICMP messages, validated or not, are key to the proper
+function of TCP.  Those ICMP messages used to properly set the path
+maximum transmission unit are the most obvious example.  There are a
+variety of ways to choose which, if any, ICMP messages to trust in
+the presence of off-path attackers and choosing between them depends
+on the assumptions and guarantees developers and administrators can
+make about their network.  This specification does not attempt to do
+more than note this and related issues.  Unless implementers address
+spoofed ICMP messages <xref target="RFC5927" format="default" sectionFormat="of" derivedContent="RFC5927"/>, the mitigations specified in this
+document may not provide the desired protection level.</t>
+      <t indent="0" pn="section-10-4">In any case, this RFC details only part of a complete strategy to
+prevent off-path attackers from disrupting services that use TCP.
+Administrators and implementers should consider the other attack
+vectors and determine appropriate mitigations in securing their
+systems.</t>
+      <t indent="0" pn="section-10-5">Another notable consideration is that a reflector attack is possible
+with the required RST/SYN mitigation techniques.  In this attack, an
+off-path attacker can cause a victim to send an ACK segment for each
+spoofed RST/SYN segment that lies within the current receive window
+of the victim.  It should be noted, however, that this does not cause
+any amplification since the attacker must generate a segment for each
+one that the victim will generate.</t>
+    </section>
+    <section anchor="contributors" numbered="true" removeInRFC="false" toc="include" pn="section-11">
+      <name slugifiedName="name-contributors">Contributors</name>
+      <t indent="0" pn="section-11-1">Mitesh Dalal and Amol Khare of Cisco Systems came up with the
+solution for the RST/SYN attacks.  Anantha Ramaiah and Randall
+Stewart of Cisco Systems discovered the data injection vulnerability
+and together with Patrick Mahan and Peter Lei of Cisco Systems found
+solutions for the same.  Paul Goyette, Mark Baushke, Frank
+Kastenholz, Art Stine, and David Wang of Juniper Networks provided
+the insight that apart from RSTs, SYNs could also result in
+formidable attacks.  Shrirang Bage of Cisco Systems, Qing Li and
+Preety Puri of Wind River Systems, and Xiaodan Tang of QNX Software
+along with the folks above helped in ratifying and testing the
+interoperability of the suggested solutions.</t>
+    </section>
+    <section anchor="acknowledgments" numbered="true" removeInRFC="false" toc="include" pn="section-12">
+      <name slugifiedName="name-acknowledgments">Acknowledgments</name>
+      <t indent="0" pn="section-12-1">Special thanks to Mark Allman, Ted Faber, Steve Bellovin, Vern
+Paxson, Allison Mankin, Sharad Ahlawat, Damir Rajnovic, John Wong,
+Joe Touch, Alfred Hoenes, Andre Oppermann, Fernando Gont, Sandra
+Murphy, Brian Carpenter, Cullen Jennings, and other members of the
+tcpm WG for suggestions and comments.  ACK throttling was introduced
+to this document by combining the suggestions from the tcpm working
+group.</t>
+    </section>
+  </middle>
+  <back>
+    <references anchor="references" pn="section-13">
+      <name slugifiedName="name-references">References</name>
+      <references anchor="normative-references" pn="section-13.1">
+        <name slugifiedName="name-normative-references">Normative References</name>
+        <reference anchor="RFC0793" quoteTitle="true" derivedAnchor="RFC0793">
+          <front>
+            <title>Transmission Control Protocol</title>
+            <author fullname="J. Postel" initials="J." surname="Postel"/>
+            <date year="1981" month="September"/>
+          </front>
+          <seriesInfo name="STD" value="7"/>
+          <seriesInfo name="RFC" value="793"/>
+        </reference>
+        <reference anchor="RFC2119" quoteTitle="true" derivedAnchor="RFC2119">
+          <front>
+            <title>Key words for use in RFCs to Indicate Requirement Levels</title>
+            <author fullname="S. Bradner" initials="S." surname="Bradner"/>
+            <date year="1997" month="March"/>
+          </front>
+          <seriesInfo name="BCP" value="14"/>
+          <seriesInfo name="RFC" value="2119"/>
+        </reference>
+      </references>
+      <references anchor="informative-references" pn="section-13.2">
+        <name slugifiedName="name-informative-references">Informative References</name>
+        <reference anchor="Medina05" target="http://www.icir.org/mallman/papers/tcp-evo-ccr05.ps" quoteTitle="true" derivedAnchor="Medina05">
+          <front>
+            <title>Measuring the Evolution of Transport Protocols in the Internet</title>
+            <author fullname="A. Medina" initials="A." surname="Medina"/>
+            <author fullname="M. Allman" initials="M." surname="Allman"/>
+            <author fullname="S. Floyd" initials="S." surname="Floyd"/>
+            <date year="2005" month="April"/>
+          </front>
+          <refcontent>ACM Computer Communication Review, 35(2)</refcontent>
+        </reference>
+        <reference anchor="NISCC" quoteTitle="true" derivedAnchor="NISCC">
+          <front>
+            <title>NISCC Vulnerability Advisory 236929 -Vulnerability Issues in TCP</title>
+            <author>
+              <organization showOnFrontPage="true">NISCC</organization>
+            </author>
+          </front>
+        </reference>
+        <reference anchor="RFC1122" quoteTitle="true" derivedAnchor="RFC1122">
+          <front>
+            <title>Requirements for Internet Hosts -Communication Layers</title>
+            <author fullname="R. Braden" initials="R." surname="Braden"/>
+            <date year="1989" month="October"/>
+          </front>
+          <seriesInfo name="STD" value="3"/>
+          <seriesInfo name="RFC" value="1122"/>
+        </reference>
+        <reference anchor="RFC1323" quoteTitle="true" derivedAnchor="RFC1323">
+          <front>
+            <title>TCP Extensions for High Performance</title>
+            <author fullname="V. Jacobson" initials="V." surname="Jacobson"/>
+            <author fullname="B. Braden" initials="B." surname="Braden"/>
+            <author fullname="D. Borman" initials="D." surname="Borman"/>
+            <date year="1992" month="May"/>
+          </front>
+          <seriesInfo name="RFC" value="1323"/>
+        </reference>
+        <reference anchor="RFC1948" quoteTitle="true" derivedAnchor="RFC1948">
+          <front>
+            <title>Defending Against Sequence Number Attacks</title>
+            <author fullname="S. Bellovin" initials="S." surname="Bellovin"/>
+            <date year="1996" month="May"/>
+          </front>
+          <seriesInfo name="RFC" value="1948"/>
+        </reference>
+        <reference anchor="RFC2385" quoteTitle="true" derivedAnchor="RFC2385">
+          <front>
+            <title>Protection of BGP Sessions via the TCP MD5 Signature Option</title>
+            <author fullname="A. Heffernan" initials="A." surname="Heffernan"/>
+            <date year="1998" month="August"/>
+          </front>
+          <seriesInfo name="RFC" value="2385"/>
+        </reference>
+        <reference anchor="RFC4271" quoteTitle="true" derivedAnchor="RFC4271">
+          <front>
+            <title>A Border Gateway Protocol 4 (BGP-4)</title>
+            <author fullname="Y. Rekhter" initials="Y." surname="Rekhter"/>
+            <author fullname="T. Li" initials="T." surname="Li"/>
+            <author fullname="S. Hares" initials="S." surname="Hares"/>
+            <date year="2006" month="January"/>
+          </front>
+          <seriesInfo name="RFC" value="4271"/>
+        </reference>
+        <reference anchor="RFC4302" quoteTitle="true" derivedAnchor="RFC4302">
+          <front>
+            <title>IP Authentication Header</title>
+            <author fullname="S. Kent" initials="S." surname="Kent"/>
+            <date year="2005" month="December"/>
+          </front>
+          <seriesInfo name="RFC" value="4302"/>
+        </reference>
+        <reference anchor="RFC4303" quoteTitle="true" derivedAnchor="RFC4303">
+          <front>
+            <title>IP Encapsulating Security Payload (ESP)</title>
+            <author fullname="S. Kent" initials="S." surname="Kent"/>
+            <date year="2005" month="December"/>
+          </front>
+          <seriesInfo name="RFC" value="4303"/>
+        </reference>
+        <reference anchor="RFC4953" quoteTitle="true" derivedAnchor="RFC4953">
+          <front>
+            <title>Defending TCP Against Spoofing Attacks</title>
+            <author fullname="J. Touch" initials="J." surname="Touch"/>
+            <date year="2007" month="July"/>
+          </front>
+          <seriesInfo name="RFC" value="4953"/>
+        </reference>
+        <reference anchor="RFC5927" quoteTitle="true" derivedAnchor="RFC5927">
+          <front>
+            <title>ICMP Attacks against TCP</title>
+            <author fullname="F. Gont" initials="F." surname="Gont"/>
+            <date year="2010" month="July"/>
+          </front>
+          <seriesInfo name="RFC" value="5927"/>
+        </reference>
+        <reference anchor="SITW" target="http://cansecwest.com/csw04archive.html" quoteTitle="true" derivedAnchor="SITW">
+          <front>
+            <title>Slipping in the Window: TCP Reset attacks</title>
+            <author fullname="P. Watson" initials="P." surname="Watson"/>
+          </front>
+          <refcontent>Presentation at 2004 CanSecWest</refcontent>
+        </reference>
+        <reference anchor="TSVWG-PORT" quoteTitle="true" derivedAnchor="TSVWG-PORT">
+          <front>
+            <title>Transport Protocol Port Randomization Recommendations</title>
+            <author fullname="M. Larsen" initials="M." surname="Larsen"/>
+            <author fullname="F. Gont" initials="F." surname="Gont"/>
+            <date year="2010" month="August"/>
+          </front>
+          <refcontent>Work in Progress</refcontent>
+        </reference>
+      </references>
+    </references>
+    <section anchor="authors-addresses" numbered="false" removeInRFC="false" toc="include" pn="section-appendix.a">
+      <name slugifiedName="name-authors-addresses">Authors' Addresses</name>
+      <author fullname="Anantha Ramaiah" initials="A." surname="Ramaiah">
+        <organization showOnFrontPage="true">Cisco Systems</organization>
+        <address>
+          <postal>
+            <postalLine>170 Tasman Drive</postalLine>
+            <postalLine>San Jose, CA  95134</postalLine>
+            <postalLine>USA</postalLine>
+          </postal>
+          <phone>+1 (408) 525-6486</phone>
+          <email>ananth@cisco.com</email>
+        </address>
+      </author>
+      <author fullname="Randall R. Stewart" initials="R." surname="Stewart">
+        <organization showOnFrontPage="true">Huawei</organization>
+        <address>
+          <postal>
+            <postalLine>148 Crystal Cove Ct</postalLine>
+            <postalLine>Chapin, SC  29036</postalLine>
+            <postalLine>USA</postalLine>
+          </postal>
+          <phone>+1 (803) 345-0369</phone>
+          <email>rstewart@huawei.com</email>
+        </address>
+      </author>
+      <author fullname="Mitesh Dalal" initials="M." surname="Dalal">
+        <organization showOnFrontPage="true">Cisco Systems</organization>
+        <address>
+          <postal>
+            <postalLine>170 Tasman Drive</postalLine>
+            <postalLine>San Jose, CA  95134</postalLine>
+            <postalLine>USA</postalLine>
+          </postal>
+          <phone>+1 (408) 853-5257</phone>
+          <email>mdalal@cisco.com</email>
+        </address>
+      </author>
+    </section>
+  </back>
+</rfc>

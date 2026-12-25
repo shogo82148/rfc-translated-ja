@@ -5,6 +5,12 @@ use utf8;
 use strict;
 use FindBin;
 
+# 原文の目次と本文の見出しが異なるため、目次を見出しで上書きしない項目
+my %KEEP_TOC = (
+    # 目次は「NTP Remote Operations Service Specification」、見出しは「ROS "Header" Format」
+    'rfc1165.xml' => ['name-ros-header-format'],
+);
+
 sub main() {
     my $dir = "$FindBin::Bin/../src/ja";
     while (my $file = glob "$dir/*.xml") {
@@ -28,6 +34,9 @@ sub update($file) {
         $name =~ s(</?bcp14\b[^>]*>)()g;
         $slugs{$slug} = $name;
     }
+
+    my ($basename) = $file =~ m(([^/]+)\z);
+    delete $slugs{$_} for ($KEEP_TOC{$basename} // [])->@*;
 
     for my $slug(keys %slugs) {
         my $name = $slugs{$slug};

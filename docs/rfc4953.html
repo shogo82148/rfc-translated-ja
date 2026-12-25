@@ -1,0 +1,2161 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="initial-scale=1.0">
+<title>RFC 4953: なりすまし攻撃からのTCPの防御（日本語訳）</title>
+<link rel="stylesheet" href="xml2rfc-ja.css">
+</head>
+<body>
+<nav id="site-nav"><a href="index.html">RFC日本語訳の一覧</a></nav><div id="external-metadata"><dl id="external-updates">
+<dt>ステータス:</dt>
+<dd>INFORMATIONAL</dd>
+<dt>発行日:</dt>
+<dd><time datetime="2007-07">2007年7月</time></dd>
+<dt>原文:</dt>
+<dd><a href="https://www.rfc-editor.org/rfc/rfc4953.html">RFC 4953</a></dd>
+<dt>その他の情報:</dt>
+<dd>
+<a href="https://datatracker.ietf.org/doc/rfc4953">Datatracker</a>|<a href="https://www.rfc-editor.org/info/rfc4953">Info page</a>
+</dd>
+</dl></div>
+<div class="row">
+<div lang="en" class="col">
+<span></span><h1 id="rfcnum-en">RFC 4953</h1>
+<h1 id="title-en">Defending TCP Against Spoofing Attacks</h1>
+</div>
+<div lang="ja" class="col">
+<span></span><h1 id="rfcnum-ja">RFC 4953</h1>
+<h1 id="title-ja">なりすまし攻撃からのTCPの防御</h1>
+</div>
+</div>
+<div class="row">
+<div lang="en" class="col"><h2>Abstract</h2></div>
+<div lang="ja" class="col"><h2>概要</h2></div>
+</div>
+<section><div class="row">
+<div lang="en" class="col"><p id="section-abstract-1-en">Recent analysis of potential attacks on core Internet infrastructure
+indicates an increased vulnerability of TCP connections to spurious
+resets (RSTs), sent with forged IP source addresses (spoofing).  TCP
+has always been susceptible to such RST spoofing attacks, which were
+indirectly protected by checking that the RST sequence number was
+inside the current receive window, as well as via the obfuscation of
+TCP endpoint and port numbers.  For pairs of well-known endpoints
+often over predictable port pairs, such as BGP or between web servers
+and well-known large-scale caches, increases in the path bandwidth-delay product of a connection have sufficiently increased the receive
+window space that off-path third parties can brute-force generate a
+viable RST sequence number.  The susceptibility to attack increases
+with the square of the bandwidth, and thus presents a significant
+vulnerability for recent high-speed networks.  This document
+addresses this vulnerability, discussing proposed solutions at the
+transport level and their inherent challenges, as well as existing
+network level solutions and the feasibility of their deployment.
+This document focuses on vulnerabilities due to spoofed TCP segments,
+and includes a discussion of related ICMP spoofing attacks on TCP
+connections.</p></div>
+<div lang="ja" class="col"><p id="section-abstract-1-ja">インターネットの中核インフラストラクチャーに対する潜在的な攻撃についての最近の分析は、偽造された送信元IPアドレスで送信される（なりすました）偽のリセット（RST）に対するTCPコネクションの脆弱性が高まっていることを示しています。TCPは、このようなRSTなりすまし攻撃の影響を常に受ける可能性がありました。こうした攻撃に対しては、RSTのシーケンス番号が現在の受信ウィンドウ内にあることのチェックと、TCPのエンドポイントとポート番号の難読化によって、間接的に保護されていました。BGPや、Webサーバーとよく知られた大規模キャッシュとの間のように、よく知られたエンドポイントの組が、多くの場合予測可能なポートの組を使用する場合、コネクションのパスの帯域幅遅延積の増加により、受信ウィンドウの空間が十分に大きくなり、経路外の第三者が有効なRSTのシーケンス番号を総当たりで生成できるようになっています。攻撃の受けやすさは帯域幅の2乗で増加するため、最近の高速ネットワークにとって重大な脆弱性となります。この文書は、この脆弱性を取り上げ、トランスポートレベルで提案されている解決策とそれに固有の課題、および既存のネットワークレベルの解決策とその展開の実現可能性について論じます。この文書は、なりすましたTCPセグメントによる脆弱性に焦点を当てており、TCPコネクションに対する関連するICMPなりすまし攻撃についての議論も含みます。</p></div>
+</div></section><section><span id="section-boilerplate.1"></span><span id="status-of-memo-en"></span><span id="status-of-memo-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-status-of-this-memo-en" lang="en">
+<span id="section-boilerplate.1-en"></span><a href="#name-status-of-this-memo-en" class="section-name selfRef">Status of This Memo</a>
+        </h2></div>
+<div lang="ja" class="col"><h2 id="name-status-of-this-memo-ja" lang="ja">
+<span id="section-boilerplate.1-ja"></span><a href="#name-status-of-this-memo-ja" class="section-name selfRef">このメモのステータス</a>
+        </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-boilerplate.1.1-en">This memo provides information for the Internet community.  It does
+not specify an Internet standard of any kind.  Distribution of this
+memo is unlimited.</p></div>
+<div lang="ja" class="col"><p id="section-boilerplate.1.1-ja">このメモは、インターネットコミュニティーに情報を提供するものです。
+いかなる種類のインターネット標準も規定するものではありません。
+このメモの配布は無制限です。</p></div>
+</div></section><section><span id="section-boilerplate.2"></span><span id="copyright-en"></span><span id="copyright-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-copyright-notice-en" lang="en">
+<span id="section-boilerplate.2-en"></span><a href="#name-copyright-notice-en" class="section-name selfRef">Copyright Notice</a>
+        </h2></div>
+<div lang="ja" class="col"><h2 id="name-copyright-notice-ja" lang="ja">
+<span id="section-boilerplate.2-ja"></span><a href="#name-copyright-notice-ja" class="section-name selfRef">著作権表示</a>
+        </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-boilerplate.2-1-en">Copyright (C) The IETF Trust (2007).</p></div>
+<div lang="ja" class="col"><p id="section-boilerplate.2-1-ja">Copyright (C) The IETF Trust (2007).</p></div>
+</div></section><section><span id="section-toc.1"></span><span id="toc-en"></span><span id="toc-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-table-of-contents-en" lang="en">
+<span id="section-toc.1-en"></span><a href="#name-table-of-contents-en" class="section-name selfRef">Table of Contents</a>
+        </h2></div>
+<div lang="ja" class="col"><h2 id="name-table-of-contents-ja" lang="ja">
+<span id="section-toc.1-ja"></span><a href="#name-table-of-contents-ja" class="section-name selfRef">目次</a>
+        </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><ul class="empty bare compact" style="padding-left: 1em" id="section-toc.1-1-en">
+<li id="section-toc.1-1.1-en">
+            <p id="section-toc.1-1.1.1-en"><a href="#section-1-en">1</a>.  <a href="#name-introduction-en">Introduction</a></p>
+</li>
+          <li id="section-toc.1-1.2-en">
+            <p id="section-toc.1-1.2.1-en"><a href="#section-2-en">2</a>.  <a href="#name-background-en">Background</a></p>
+<ul class="empty bare compact" style="padding-left: 1em">
+<li>
+                <p id="section-toc.1-1.2.1.1-en"><a href="#section-2.1-en">2.1</a>.  <a href="#name-review-of-tcp-windows-en">Review of TCP Windows</a></p>
+</li>
+              <li id="section-toc.1-1.2.2-en">
+                <p id="section-toc.1-1.2.2.1-en"><a href="#section-2.2-en">2.2</a>.  <a href="#name-recent-bgp-attacks-using-tcp-rsts-en">Recent BGP Attacks Using TCP RSTs</a></p>
+</li>
+              <li id="section-toc.1-1.2.3-en">
+                <p id="section-toc.1-1.2.3.1-en"><a href="#section-2.3-en">2.3</a>.  <a href="#name-tcp-rst-vulnerability-en">TCP RST Vulnerability</a></p>
+</li>
+              <li id="section-toc.1-1.2.4-en">
+                <p id="section-toc.1-1.2.4.1-en"><a href="#section-2.4-en">2.4</a>.  <a href="#name-what-changed-the-ever-opening-advertised-receive-window-en">What Changed - the Ever-Opening Advertised Receive Window</a></p>
+</li>
+            </ul>
+</li>
+          <li id="section-toc.1-1.3-en">
+            <p id="section-toc.1-1.3.1-en"><a href="#section-3-en">3</a>.  <a href="#name-proposed-solutions-and-mitigations-en">Proposed Solutions and Mitigations</a></p>
+<ul class="empty bare compact" style="padding-left: 1em">
+<li>
+                <p id="section-toc.1-1.3.1.1-en"><a href="#section-3.1-en">3.1</a>.  <a href="#name-transport-layer-solutions-en">Transport Layer Solutions</a></p>
+<ul class="empty bare compact" style="padding-left: 1em">
+<li>
+                    <p id="section-toc.1-1.3.1.1.1-en"><a href="#section-3.1.1-en">3.1.1</a>.  <a href="#name-tcp-md5-authentication-en">TCP MD5 Authentication</a></p>
+</li>
+                  <li id="section-toc.1-1.3.1.2-en">
+                    <p id="section-toc.1-1.3.1.2.1-en"><a href="#section-3.1.2-en">3.1.2</a>.  <a href="#name-tcp-rst-window-attenuation-en">TCP RST Window Attenuation</a></p>
+</li>
+                  <li id="section-toc.1-1.3.1.3-en">
+                    <p id="section-toc.1-1.3.1.3.1-en"><a href="#section-3.1.3-en">3.1.3</a>.  <a href="#name-tcp-timestamp-authentication-en">TCP Timestamp Authentication</a></p>
+</li>
+                  <li id="section-toc.1-1.3.1.4-en">
+                    <p id="section-toc.1-1.3.1.4.1-en"><a href="#section-3.1.4-en">3.1.4</a>.  <a href="#name-other-tcp-cookies-en">Other TCP Cookies</a></p>
+</li>
+                  <li id="section-toc.1-1.3.1.5-en">
+                    <p id="section-toc.1-1.3.1.5.1-en"><a href="#section-3.1.5-en">3.1.5</a>.  <a href="#name-other-tcp-considerations-en">Other TCP Considerations</a></p>
+</li>
+                  <li id="section-toc.1-1.3.1.6-en">
+                    <p id="section-toc.1-1.3.1.6.1-en"><a href="#section-3.1.6-en">3.1.6</a>.  <a href="#name-other-transport-protocol-solutions-en">Other Transport Protocol Solutions</a></p>
+</li>
+                </ul>
+</li>
+              <li id="section-toc.1-1.3.2-en">
+                <p id="section-toc.1-1.3.2.1-en"><a href="#section-3.2-en">3.2</a>.  <a href="#name-network-layer-ip-solutions-en">Network Layer (IP) Solutions</a></p>
+<ul class="empty bare compact" style="padding-left: 1em">
+<li>
+                    <p id="section-toc.1-1.3.2.1.1-en"><a href="#section-3.2.1-en">3.2.1</a>.  <a href="#name-address-filtering-en">Address Filtering</a></p>
+</li>
+                  <li id="section-toc.1-1.3.2.2-en">
+                    <p id="section-toc.1-1.3.2.2.1-en"><a href="#section-3.2.2-en">3.2.2</a>.  <a href="#name-ipsec-en">IPsec</a></p>
+</li>
+                </ul>
+</li>
+            </ul>
+</li>
+          <li id="section-toc.1-1.4-en">
+            <p id="section-toc.1-1.4.1-en"><a href="#section-4-en">4</a>.  <a href="#name-icmp-en">ICMP</a></p>
+</li>
+          <li id="section-toc.1-1.5-en">
+            <p id="section-toc.1-1.5.1-en"><a href="#section-5-en">5</a>.  <a href="#name-issues-en">Issues</a></p>
+<ul class="empty bare compact" style="padding-left: 1em">
+<li>
+                <p id="section-toc.1-1.5.1.1-en"><a href="#section-5.1-en">5.1</a>.  <a href="#name-transport-layer-e-g-tcp-en">Transport Layer (e.g., TCP)</a></p>
+</li>
+              <li id="section-toc.1-1.5.2-en">
+                <p id="section-toc.1-1.5.2.1-en"><a href="#section-5.2-en">5.2</a>.  <a href="#name-network-layer-ip-en">Network Layer (IP)</a></p>
+</li>
+              <li id="section-toc.1-1.5.3-en">
+                <p id="section-toc.1-1.5.3.1-en"><a href="#section-5.3-en">5.3</a>.  <a href="#name-application-layer-en">Application Layer</a></p>
+</li>
+              <li id="section-toc.1-1.5.4-en">
+                <p id="section-toc.1-1.5.4.1-en"><a href="#section-5.4-en">5.4</a>.  <a href="#name-link-layer-en">Link Layer</a></p>
+</li>
+              <li id="section-toc.1-1.5.5-en">
+                <p id="section-toc.1-1.5.5.1-en"><a href="#section-5.5-en">5.5</a>.  <a href="#name-issues-discussion-en">Issues Discussion</a></p>
+</li>
+            </ul>
+</li>
+          <li id="section-toc.1-1.6-en">
+            <p id="section-toc.1-1.6.1-en"><a href="#section-6-en">6</a>.  <a href="#name-security-considerations-en">Security Considerations</a></p>
+</li>
+          <li id="section-toc.1-1.7-en">
+            <p id="section-toc.1-1.7.1-en"><a href="#section-7-en">7</a>.  <a href="#name-conclusions-en">Conclusions</a></p>
+</li>
+          <li id="section-toc.1-1.8-en">
+            <p id="section-toc.1-1.8.1-en"><a href="#section-8-en">8</a>.  <a href="#name-acknowledgments-en">Acknowledgments</a></p>
+</li>
+          <li id="section-toc.1-1.9-en">
+            <p id="section-toc.1-1.9.1-en"><a href="#section-9-en">9</a>.  <a href="#name-informative-references-en">Informative References</a></p>
+</li>
+          <li id="section-toc.1-1.a-en">
+            <p id="section-toc.1-1.a.1-en"><a href="#name-author-s-addresses-en">Author's Addresses</a></p>
+</li>
+          <li id="section-toc.1-1.b-en">
+            <p id="section-toc.1-1.b.1-en"><a href="#name-full-copyright-statement-en">Full Copyright Statement</a></p>
+</li>
+          <li id="section-toc.1-1.c-en">
+            <p id="section-toc.1-1.c.1-en"><a href="#name-intellectual-property-en">Intellectual Property</a></p>
+</li>
+        </ul></div>
+<div lang="ja" class="col"><ul class="empty bare compact" style="padding-left: 1em" id="section-toc.1-1-ja">
+<li id="section-toc.1-1.1-ja">
+            <p id="section-toc.1-1.1.1-ja"><a href="#section-1-ja">1</a>.  <a href="#name-introduction-ja">はじめに</a></p>
+</li>
+          <li id="section-toc.1-1.2-ja">
+            <p id="section-toc.1-1.2.1-ja"><a href="#section-2-ja">2</a>.  <a href="#name-background-ja">背景</a></p>
+<ul class="empty bare compact" style="padding-left: 1em">
+<li>
+                <p id="section-toc.1-1.2.1.1-ja"><a href="#section-2.1-ja">2.1</a>.  <a href="#name-review-of-tcp-windows-ja">TCPウィンドウの復習</a></p>
+</li>
+              <li id="section-toc.1-1.2.2-ja">
+                <p id="section-toc.1-1.2.2.1-ja"><a href="#section-2.2-ja">2.2</a>.  <a href="#name-recent-bgp-attacks-using-tcp-rsts-ja">TCP RSTを使用した最近のBGP攻撃</a></p>
+</li>
+              <li id="section-toc.1-1.2.3-ja">
+                <p id="section-toc.1-1.2.3.1-ja"><a href="#section-2.3-ja">2.3</a>.  <a href="#name-tcp-rst-vulnerability-ja">TCP RSTの脆弱性</a></p>
+</li>
+              <li id="section-toc.1-1.2.4-ja">
+                <p id="section-toc.1-1.2.4.1-ja"><a href="#section-2.4-ja">2.4</a>.  <a href="#name-what-changed-the-ever-opening-advertised-receive-window-ja">何が変わったのか - 広がり続ける広告受信ウィンドウ</a></p>
+</li>
+            </ul>
+</li>
+          <li id="section-toc.1-1.3-ja">
+            <p id="section-toc.1-1.3.1-ja"><a href="#section-3-ja">3</a>.  <a href="#name-proposed-solutions-and-mitigations-ja">提案されている解決策と緩和策</a></p>
+<ul class="empty bare compact" style="padding-left: 1em">
+<li>
+                <p id="section-toc.1-1.3.1.1-ja"><a href="#section-3.1-ja">3.1</a>.  <a href="#name-transport-layer-solutions-ja">トランスポート層の解決策</a></p>
+<ul class="empty bare compact" style="padding-left: 1em">
+<li>
+                    <p id="section-toc.1-1.3.1.1.1-ja"><a href="#section-3.1.1-ja">3.1.1</a>.  <a href="#name-tcp-md5-authentication-ja">TCP MD5認証</a></p>
+</li>
+                  <li id="section-toc.1-1.3.1.2-ja">
+                    <p id="section-toc.1-1.3.1.2.1-ja"><a href="#section-3.1.2-ja">3.1.2</a>.  <a href="#name-tcp-rst-window-attenuation-ja">TCP RSTウィンドウの縮小</a></p>
+</li>
+                  <li id="section-toc.1-1.3.1.3-ja">
+                    <p id="section-toc.1-1.3.1.3.1-ja"><a href="#section-3.1.3-ja">3.1.3</a>.  <a href="#name-tcp-timestamp-authentication-ja">TCPタイムスタンプ認証</a></p>
+</li>
+                  <li id="section-toc.1-1.3.1.4-ja">
+                    <p id="section-toc.1-1.3.1.4.1-ja"><a href="#section-3.1.4-ja">3.1.4</a>.  <a href="#name-other-tcp-cookies-ja">その他のTCPクッキー</a></p>
+</li>
+                  <li id="section-toc.1-1.3.1.5-ja">
+                    <p id="section-toc.1-1.3.1.5.1-ja"><a href="#section-3.1.5-ja">3.1.5</a>.  <a href="#name-other-tcp-considerations-ja">その他のTCPに関する考慮事項</a></p>
+</li>
+                  <li id="section-toc.1-1.3.1.6-ja">
+                    <p id="section-toc.1-1.3.1.6.1-ja"><a href="#section-3.1.6-ja">3.1.6</a>.  <a href="#name-other-transport-protocol-solutions-ja">その他のトランスポートプロトコルの解決策</a></p>
+</li>
+                </ul>
+</li>
+              <li id="section-toc.1-1.3.2-ja">
+                <p id="section-toc.1-1.3.2.1-ja"><a href="#section-3.2-ja">3.2</a>.  <a href="#name-network-layer-ip-solutions-ja">ネットワーク層（IP）の解決策</a></p>
+<ul class="empty bare compact" style="padding-left: 1em">
+<li>
+                    <p id="section-toc.1-1.3.2.1.1-ja"><a href="#section-3.2.1-ja">3.2.1</a>.  <a href="#name-address-filtering-ja">アドレスフィルタリング</a></p>
+</li>
+                  <li id="section-toc.1-1.3.2.2-ja">
+                    <p id="section-toc.1-1.3.2.2.1-ja"><a href="#section-3.2.2-ja">3.2.2</a>.  <a href="#name-ipsec-ja">IPsec</a></p>
+</li>
+                </ul>
+</li>
+            </ul>
+</li>
+          <li id="section-toc.1-1.4-ja">
+            <p id="section-toc.1-1.4.1-ja"><a href="#section-4-ja">4</a>.  <a href="#name-icmp-ja">ICMP</a></p>
+</li>
+          <li id="section-toc.1-1.5-ja">
+            <p id="section-toc.1-1.5.1-ja"><a href="#section-5-ja">5</a>.  <a href="#name-issues-ja">問題</a></p>
+<ul class="empty bare compact" style="padding-left: 1em">
+<li>
+                <p id="section-toc.1-1.5.1.1-ja"><a href="#section-5.1-ja">5.1</a>.  <a href="#name-transport-layer-e-g-tcp-ja">トランスポート層（TCPなど）</a></p>
+</li>
+              <li id="section-toc.1-1.5.2-ja">
+                <p id="section-toc.1-1.5.2.1-ja"><a href="#section-5.2-ja">5.2</a>.  <a href="#name-network-layer-ip-ja">ネットワーク層（IP）</a></p>
+</li>
+              <li id="section-toc.1-1.5.3-ja">
+                <p id="section-toc.1-1.5.3.1-ja"><a href="#section-5.3-ja">5.3</a>.  <a href="#name-application-layer-ja">アプリケーション層</a></p>
+</li>
+              <li id="section-toc.1-1.5.4-ja">
+                <p id="section-toc.1-1.5.4.1-ja"><a href="#section-5.4-ja">5.4</a>.  <a href="#name-link-layer-ja">リンク層</a></p>
+</li>
+              <li id="section-toc.1-1.5.5-ja">
+                <p id="section-toc.1-1.5.5.1-ja"><a href="#section-5.5-ja">5.5</a>.  <a href="#name-issues-discussion-ja">問題についての議論</a></p>
+</li>
+            </ul>
+</li>
+          <li id="section-toc.1-1.6-ja">
+            <p id="section-toc.1-1.6.1-ja"><a href="#section-6-ja">6</a>.  <a href="#name-security-considerations-ja">セキュリティーに関する考慮事項</a></p>
+</li>
+          <li id="section-toc.1-1.7-ja">
+            <p id="section-toc.1-1.7.1-ja"><a href="#section-7-ja">7</a>.  <a href="#name-conclusions-ja">結論</a></p>
+</li>
+          <li id="section-toc.1-1.8-ja">
+            <p id="section-toc.1-1.8.1-ja"><a href="#section-8-ja">8</a>.  <a href="#name-acknowledgments-ja">謝辞</a></p>
+</li>
+          <li id="section-toc.1-1.9-ja">
+            <p id="section-toc.1-1.9.1-ja"><a href="#section-9-ja">9</a>.  <a href="#name-informative-references-ja">参考文献</a></p>
+</li>
+          <li id="section-toc.1-1.a-ja">
+            <p id="section-toc.1-1.a.1-ja"><a href="#name-author-s-addresses-ja">著者の連絡先</a></p>
+</li>
+          <li id="section-toc.1-1.b-ja">
+            <p id="section-toc.1-1.b.1-ja"><a href="#name-full-copyright-statement-ja">著作権表示全文</a></p>
+</li>
+          <li id="section-toc.1-1.c-ja">
+            <p id="section-toc.1-1.c.1-ja"><a href="#name-intellectual-property-ja">知的財産</a></p>
+</li>
+        </ul></div>
+</div></section><section><span id="section-1"></span><span id="introduction-en"></span><span id="introduction-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-introduction-en" lang="en">
+<a id="section-1-en" href="#section-1-en" class="section-number selfRef">1.</a> <a href="#name-introduction-en" class="section-name selfRef">Introduction</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-introduction-ja" lang="ja">
+<a id="section-1-ja" href="#section-1-ja" class="section-number selfRef">1.</a> <a href="#name-introduction-ja" class="section-name selfRef">はじめに</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-1-1-en">Analysis of the Internet infrastructure has recently demonstrated a
+new version of a vulnerability in BGP connections between core
+routers using an attack based on RST spoofing from off-path attackers
+<span>[<a href="#9-en">9</a>]</span><span>[<a href="#10-en">10</a>]</span><span>[<a href="#48-en">48</a>]</span>.  The attack itself is not new, having been documented
+nearly six years earlier <span>[<a href="#20-en">20</a>]</span>.  Such connections, typically using
+TCP, can be susceptible to off-path third-party reset (RST) segments
+with forged source addresses (spoofed), which terminate the TCP
+connection.  BGP routers react to a terminated TCP connection in
+various ways, which can amplify the impact of an attack, ranging from
+restarting the connection to deciding that the other router is
+unreachable and thus flushing the BGP routes <span>[<a href="#37-en">37</a>]</span>.  This sort of
+attack affects other protocols besides BGP, involving any long-lived
+connection between well-known endpoints.  The impact on the Internet
+infrastructure can be substantial (especially for the BGP case), and
+warrants immediate attention.</p></div>
+<div lang="ja" class="col"><p id="section-1-1-ja">インターネットインフラストラクチャーの分析により、コアルーター間のBGPコネクションにおける脆弱性の新しい形が最近実証されました。これは、経路外の攻撃者からのRSTのなりすましに基づく攻撃を使用するものです<span>[<a href="#9-ja">9</a>]</span><span>[<a href="#10-ja">10</a>]</span><span>[<a href="#48-ja">48</a>]</span>。攻撃自体は新しいものではなく、6年近く前に文書化されています<span>[<a href="#20-ja">20</a>]</span>。このようなコネクションは、通常TCPを使用しており、偽造された（なりすました）送信元アドレスを持つ、経路外の第三者によるリセット（RST）セグメントの影響を受ける可能性があります。このセグメントはTCPコネクションを終了させます。BGPルーターは、終了したTCPコネクションに対してさまざまな方法で反応し、攻撃の影響を増幅する可能性があります。その反応は、コネクションの再開から、相手のルーターが到達不能であると判断してBGP経路を消去することまで、多岐にわたります<span>[<a href="#37-ja">37</a>]</span>。この種の攻撃は、BGP以外のプロトコルにも影響し、よく知られたエンドポイント間の長寿命のコネクションすべてに関係します。インターネットインフラストラクチャーへの影響は（特にBGPの場合）相当なものになる可能性があり、早急な注意が必要です。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-1-2-en">TCP, like many other protocols, can be susceptible to these off-path
+third-party spoofing attacks.  Such attacks rely on the increase of
+commodity platforms supporting public access to previously privileged
+resources, such as system-level (i.e., root) access.  Given such
+access, it is trivial for anyone to generate a packet with any header
+desired.</p></div>
+<div lang="ja" class="col"><p id="section-1-2-ja">TCPは、他の多くのプロトコルと同様に、このような経路外の第三者によるなりすまし攻撃の影響を受ける可能性があります。このような攻撃は、システムレベル（すなわちroot）のアクセスなど、以前は特権が必要だったリソースへの一般のアクセスをサポートする汎用プラットフォームの増加に依存しています。このようなアクセスがあれば、誰でも簡単に、任意のヘッダーを持つパケットを生成できます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-1-3-en">This, coupled with the lack of sufficient address filtering to drop
+such spoofed traffic, can increase the potential for off-path third-party spoofing attacks <span>[<a href="#9-en">9</a>]</span><span>[<a href="#10-en">10</a>]</span><span>[<a href="#48-en">48</a>]</span>.  Proposed solutions include the
+deployment of existing Internet network and transport security as
+well as modifications to transport protocols that reduce its
+vulnerability to generated attacks <span>[<a href="#13-en">13</a>]</span><span>[<a href="#15-en">15</a>]</span><span>[<a href="#20-en">20</a>]</span><span>[<a href="#36-en">36</a>]</span><span>[<a href="#46-en">46</a>]</span>.</p></div>
+<div lang="ja" class="col"><p id="section-1-3-ja">このことが、なりすましたトラフィックを破棄するための十分なアドレスフィルタリングの欠如と相まって、経路外の第三者によるなりすまし攻撃の可能性を高めることがあります<span>[<a href="#9-ja">9</a>]</span><span>[<a href="#10-ja">10</a>]</span><span>[<a href="#48-ja">48</a>]</span>。提案されている解決策には、既存のインターネットのネットワークセキュリティーとトランスポートセキュリティーの展開や、生成された攻撃に対する脆弱性を低減するトランスポートプロトコルの変更があります<span>[<a href="#13-ja">13</a>]</span><span>[<a href="#15-ja">15</a>]</span><span>[<a href="#20-ja">20</a>]</span><span>[<a href="#36-ja">36</a>]</span><span>[<a href="#46-ja">46</a>]</span>。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-1-4-en">One way to defeat spoofing is to validate the segments of a
+connection, either at the transport level or the network level.  TCP
+with MD5 extensions provides this authentication at the transport
+level, and IPsec provides authentication at the network level
+<span>[<a href="#20-en">20</a>]</span><span>[<a href="#24-en">24</a>]</span><span>[<a href="#27-en">27</a>]</span>.  In both cases, their deployment overhead may be
+prohibitive, e.g., it may not be feasible for public services, such
+as web servers, to be configured with the appropriate certificate
+authorities of large numbers of peers (for IPsec using the Internet
+Key Exchange Protocol (IKE)), or shared secrets (for IPsec in
+shared-secret mode, or TCP/MD5), because many clients may need to be
+configured rapidly without external assistance.  Services located on
+public web servers connecting to large-scale caches or BGP with
+larger numbers of peers can fall into this category.</p></div>
+<div lang="ja" class="col"><p id="section-1-4-ja">なりすましを防ぐ方法の1つは、トランスポートレベルまたはネットワークレベルのいずれかで、コネクションのセグメントを検証することです。MD5拡張を備えたTCPは、この認証をトランスポートレベルで提供し、IPsecはネットワークレベルで認証を提供します<span>[<a href="#20-ja">20</a>]</span><span>[<a href="#24-ja">24</a>]</span><span>[<a href="#27-ja">27</a>]</span>。どちらの場合も、展開のオーバーヘッドが許容できないほど大きくなる可能性があります。たとえば、Webサーバーなどの公開サービスでは、（インターネット鍵交換プロトコル（IKE）を使用するIPsecの場合は）多数のピアに対応する適切な認証局を、（共有秘密モードのIPsecやTCP/MD5の場合は）共有秘密を設定することが実現できない可能性があります。多くのクライアントを、外部の支援なしに迅速に設定する必要が生じ得るためです。大規模なキャッシュに接続する公開Webサーバー上のサービスや、多数のピアを持つBGPは、この分類に該当する可能性があります。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-1-5-en">The remainder of this document outlines the recent attack scenario in
+detail and describes and compares a variety of solutions, including
+existing solutions based on TCP/MD5 and IPsec, as well as recently
+proposed solutions, including modifications to TCP's RST processing
+<span>[<a href="#36-en">36</a>]</span>, modifications to TCP's timestamp processing <span>[<a href="#34-en">34</a>]</span>, and
+modifications to IPsec and TCP/MD5 keying <span>[<a href="#45-en">45</a>]</span>.  This document
+focuses on spoofing of TCP segments, although a discussion of related
+spoofing of ICMP packets based on spoofed TCP contents is also
+discussed.</p></div>
+<div lang="ja" class="col"><p id="section-1-5-ja">この文書の残りの部分では、最近の攻撃シナリオの概要を詳しく示し、さまざまな解決策を説明して比較します。これには、TCP/MD5とIPsecに基づく既存の解決策と、最近提案された解決策が含まれます。後者には、TCPのRST処理の変更<span>[<a href="#36-ja">36</a>]</span>、TCPのタイムスタンプ処理の変更<span>[<a href="#34-ja">34</a>]</span>、およびIPsecとTCP/MD5の鍵設定の変更<span>[<a href="#45-ja">45</a>]</span>があります。この文書は、TCPセグメントのなりすましに焦点を当てていますが、なりすましたTCPの内容に基づく、関連するICMPパケットのなりすましについても論じます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-1-6-en">Note that the description of these attacks is not new; attacks using
+RSTs on BGP have been known since 1998, and were the reason for the
+development of TCP/MD5 <span>[<a href="#20-en">20</a>]</span>.  The recent attack scenario was first
+documented by Convery at a NANOG (North American Network Operators'
+Group) meeting in 2003, but that analysis assumed the entire sequence
+space (2^32 packets) needed to be covered for an attack to succeed
+<span>[<a href="#10-en">10</a>]</span>.  Watson's more detailed analysis discovered that a single
+packet anywhere in the current window could succeed at an attack
+<span>[<a href="#48-en">48</a>]</span>.  This document adds the observation that susceptibility to
+attack is directly proportional to the square of bandwidth, due to
+the coupling between the linear increase in receive window size and
+linear increase in rate of a potential attack, as well as comparing
+the variety of more recent proposals, including modifications to TCP,
+use of IPsec, and use of TCP/MD5 to resist such attacks.</p></div>
+<div lang="ja" class="col"><p id="section-1-6-ja">これらの攻撃についての記述は新しいものではないことに注意してください。BGPに対するRSTを使用した攻撃は1998年から知られており、TCP/MD5が開発された理由でもありました<span>[<a href="#20-ja">20</a>]</span>。最近の攻撃シナリオは、2003年のNANOG（North American Network Operators' Group）の会合でConveryによって最初に文書化されました。しかし、その分析では、攻撃が成功するためにはシーケンス空間全体（2^32パケット）を網羅する必要があると想定していました<span>[<a href="#10-ja">10</a>]</span>。Watsonのより詳細な分析は、現在のウィンドウ内のどこかに入る単一のパケットで攻撃が成功し得ることを発見しました<span>[<a href="#48-ja">48</a>]</span>。この文書は、受信ウィンドウサイズの線形の増加と、潜在的な攻撃の速度の線形の増加とが結び付いているために、攻撃の受けやすさが帯域幅の2乗に正比例するという観察を加えます。また、TCPの変更、IPsecの使用、このような攻撃に対抗するためのTCP/MD5の使用など、より最近のさまざまな提案を比較します。</p></div>
+</div></section><section><span id="section-2"></span><span id="background-en"></span><span id="background-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-background-en" lang="en">
+<a id="section-2-en" href="#section-2-en" class="section-number selfRef">2.</a> <a href="#name-background-en" class="section-name selfRef">Background</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-background-ja" lang="ja">
+<a id="section-2-ja" href="#section-2-ja" class="section-number selfRef">2.</a> <a href="#name-background-ja" class="section-name selfRef">背景</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-2-1-en">The recent analysis of potential attacks on BGP has again raised the
+issue of TCP's vulnerability to off-path third-party spoofing attacks
+<span>[<a href="#9-en">9</a>]</span><span>[<a href="#10-en">10</a>]</span><span>[<a href="#48-en">48</a>]</span>.  A variety of such attacks have been known for several
+years, including sending RSTs, SYNs, and even ACKs in an attempt to
+affect an existing connection or to load down servers.  These attacks
+often combine external knowledge (e.g., to indicate the IP addresses
+to attack, the destination port number, and sometimes the Initial
+Sequence Number (ISN)) with brute-force capabilities enabled by
+modern computers and network bandwidths (e.g., to scan all source
+ports or an entire window space).  Overall, such attacks are
+countered by the use of some form of authentication at the network
+(e.g., IPsec), transport (e.g., SYN cookies, TCP/MD5), or other
+layers.  TCP already includes a weak form of such authentication in
+its check of segment sequence numbers against the current receiver
+window.  Increases in the bandwidth-delay product for certain long
+connections have sufficiently weakened this type of weak
+authentication to make reliance on it inadvisable.</p></div>
+<div lang="ja" class="col"><p id="section-2-1-ja">BGPに対する潜在的な攻撃についての最近の分析により、経路外の第三者によるなりすまし攻撃に対するTCPの脆弱性の問題が再び提起されました<span>[<a href="#9-ja">9</a>]</span><span>[<a href="#10-ja">10</a>]</span><span>[<a href="#48-ja">48</a>]</span>。このような攻撃は数年前からさまざまなものが知られており、既存のコネクションに影響を与えたり、サーバーに負荷をかけたりすることを狙って、RST、SYN、さらにはACKを送信するものがあります。これらの攻撃は、多くの場合、（たとえば、攻撃対象のIPアドレス、宛先ポート番号、ときには初期シーケンス番号（ISN）を示す）外部の知識と、現代のコンピューターとネットワーク帯域幅によって可能になった（たとえば、すべての送信元ポートやウィンドウ空間全体を走査する）総当たりの能力とを組み合わせます。全体として、このような攻撃には、ネットワーク層（IPsecなど）、トランスポート層（SYNクッキー、TCP/MD5など）、または他の層で、何らかの形の認証を使用することで対抗します。TCPには、セグメントのシーケンス番号を現在の受信者のウィンドウと照合するという形で、このような認証の弱い形式がすでに含まれています。特定の長いコネクションにおける帯域幅遅延積の増加は、この種の弱い認証を十分に弱めており、これに依存することは勧められなくなっています。</p></div>
+</div>
+<section><span id="section-2.1"></span><span id="review-of-tcp-windows-en"></span><span id="review-of-tcp-windows-ja"></span><div class="row">
+<div lang="en" class="col"><h3 id="name-review-of-tcp-windows-en" lang="en">
+<a id="section-2.1-en" href="#section-2.1-en" class="section-number selfRef">2.1.</a> <a href="#name-review-of-tcp-windows-en" class="section-name selfRef">Review of TCP Windows</a>
+        </h3></div>
+<div lang="ja" class="col"><h3 id="name-review-of-tcp-windows-ja" lang="ja">
+<a id="section-2.1-ja" href="#section-2.1-ja" class="section-number selfRef">2.1.</a> <a href="#name-review-of-tcp-windows-ja" class="section-name selfRef">TCPウィンドウの復習</a>
+        </h3></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-2.1-1-en">Before proceeding, it is useful to review the terminology and
+components of TCP's windowing algorithm.  TCP connections have three
+kinds of windows <span>[<a href="#1-en">1</a>]</span><span>[<a href="#35-en">35</a>]</span>:</p></div>
+<div lang="ja" class="col"><p id="section-2.1-1-ja">先に進む前に、TCPのウィンドウアルゴリズムの用語と構成要素を確認しておくと役に立ちます。TCPコネクションには3種類のウィンドウがあります<span>[<a href="#1-ja">1</a>]</span><span>[<a href="#35-ja">35</a>]</span>。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><ul style="padding-left: 1.5em" id="section-2.1-2-en">
+<li id="section-2.1-2.1-en">Send window (SND.WND): the latest send window size.</li>
+          <li id="section-2.1-2.2-en">Receive window (RCV.WND): the latest advertised receive window
+size.</li>
+          <li id="section-2.1-2.3-en">Congestion window (CWND): the window determined by congestion
+feedback that limits how much of RCV.WND can be in-flight in a
+round-trip time.</li>
+        </ul></div>
+<div lang="ja" class="col"><ul style="padding-left: 1.5em" id="section-2.1-2-ja">
+<li id="section-2.1-2.1-ja">送信ウィンドウ（SND.WND）：最新の送信ウィンドウサイズ。</li>
+          <li id="section-2.1-2.2-ja">受信ウィンドウ（RCV.WND）：最後に広告された受信ウィンドウサイズ。</li>
+          <li id="section-2.1-2.3-ja">輻輳ウィンドウ（CWND）：輻輳のフィードバックによって決定されるウィンドウ。RCV.WNDのうち、往復時間内に転送中にできる量を制限します。</li>
+        </ul></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-2.1-3-en">For TCP connections in most modern implementations, SND.WND and
+RCV.WND are the size of the corresponding send and receive socket
+buffers, and are configurable using socket buffer resizing commands.</p></div>
+<div lang="ja" class="col"><p id="section-2.1-3-ja">ほとんどの現代の実装のTCPコネクションでは、SND.WNDとRCV.WNDは、対応する送信ソケットバッファーと受信ソケットバッファーのサイズであり、ソケットバッファーのサイズ変更コマンドを使用して設定できます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-2.1-4-en">CWND determines how much data can be in transit in a round-trip time,
+SND.WND determines how much data the sender is willing to store on
+its side for possible retransmission due to loss, and RCV.WND
+determines the ability of the receiver to accommodate that loss and
+reorder received packets.  CWND never grows beyond RCV.WND.</p></div>
+<div lang="ja" class="col"><p id="section-2.1-4-ja">CWNDは、往復時間内にどれだけのデータを転送中にできるかを決定します。SND.WNDは、損失による再送の可能性に備えて、送信者が自身の側にどれだけのデータを保存する意思があるかを決定します。RCV.WNDは、その損失に対応し、受信したパケットを並べ替える受信者の能力を決定します。CWNDがRCV.WNDを超えて増加することはありません。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-2.1-5-en">High bandwidth-delay product networks need CWND to be sufficiently
+large to accommodate as much data as can be in transit in a round
+trip time; otherwise, their performance will suffer.  As a result, it
+is recommended that users and various automatic programs increase
+RCV.WND to at least the size of bandwidth*delay (the bandwidth-delay
+product) <span>[<a href="#23-en">23</a>]</span><span>[<a href="#38-en">38</a>]</span>.</p></div>
+<div lang="ja" class="col"><p id="section-2.1-5-ja">帯域幅遅延積の大きいネットワークでは、往復時間内に転送中にできるだけのデータを収容できるように、CWNDが十分に大きい必要があります。そうでなければ、性能が低下します。その結果、ユーザーやさまざまな自動プログラムは、RCV.WNDを少なくとも帯域幅×遅延（帯域幅遅延積）のサイズまで増やすことが推奨されています<span>[<a href="#23-ja">23</a>]</span><span>[<a href="#38-ja">38</a>]</span>。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-2.1-6-en">As the bandwidth-delay product of the network increases, however,
+such increases in the advertised receive window can cause increased
+susceptibility to spoofing attacks, as the remainder of this document
+shows.  This assumes, however, that the receive window size (e.g.,
+via increased receive socket buffer configuration) is increased with
+the increased bandwidth-delay product; if not, then connection
+performance will degrade, but susceptibility to spoofing attacks will
+increase only linearly (with the rate at which the attacker can send
+spoofed packets), not as the square of the bandwidth.  Note that
+either increase depends on the receive window itself, and is
+independent of the congestion state or amount of data transmitted.</p></div>
+<div lang="ja" class="col"><p id="section-2.1-6-ja">しかし、この文書の残りの部分で示すように、ネットワークの帯域幅遅延積が増加するにつれて、広告される受信ウィンドウをこのように増やすと、なりすまし攻撃を受けやすくなる可能性があります。ただし、これは、受信ウィンドウサイズが（たとえば、受信ソケットバッファーの設定を増やすことによって）帯域幅遅延積の増加に合わせて増やされることを前提としています。そうでない場合、コネクションの性能は低下しますが、なりすまし攻撃の受けやすさは、帯域幅の2乗ではなく、（攻撃者がなりすましたパケットを送信できる速度に応じて）線形にしか増加しません。どちらの増加も受信ウィンドウ自体に依存し、輻輳状態や送信されたデータの量には依存しないことに注意してください。</p></div>
+</div></section><section><span id="section-2.2"></span><span id="recent-bgp-attacks-using-tcp-rsts-en"></span><span id="recent-bgp-attacks-using-tcp-rsts-ja"></span><div class="row">
+<div lang="en" class="col"><h3 id="name-recent-bgp-attacks-using-tcp-rsts-en" lang="en">
+<a id="section-2.2-en" href="#section-2.2-en" class="section-number selfRef">2.2.</a> <a href="#name-recent-bgp-attacks-using-tcp-rsts-en" class="section-name selfRef">Recent BGP Attacks Using TCP RSTs</a>
+        </h3></div>
+<div lang="ja" class="col"><h3 id="name-recent-bgp-attacks-using-tcp-rsts-ja" lang="ja">
+<a id="section-2.2-ja" href="#section-2.2-ja" class="section-number selfRef">2.2.</a> <a href="#name-recent-bgp-attacks-using-tcp-rsts-ja" class="section-name selfRef">TCP RSTを使用した最近のBGP攻撃</a>
+        </h3></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-2.2-1-en">BGP represents a particular vulnerability to spoofing attacks because
+it uses TCP connectivity to infer routability, so losing a TCP
+connection with a BGP peer can result in the flushing of routes to
+that peer <span>[<a href="#37-en">37</a>]</span>.</p></div>
+<div lang="ja" class="col"><p id="section-2.2-1-ja">BGPは、経路の利用可能性を推測するためにTCPの接続性を使用するため、なりすまし攻撃に対して特に脆弱です。BGPピアとのTCPコネクションを失うと、そのピアへの経路が消去される可能性があります<span>[<a href="#37-ja">37</a>]</span>。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-2.2-2-en">Until six years ago, such connections were assumed difficult to
+attack because they were described by a few comparatively obscure
+parameters <span>[<a href="#20-en">20</a>]</span>.  Most TCP connections are protected by multiple
+levels of obfuscation except at the endpoints of the connection:</p></div>
+<div lang="ja" class="col"><p id="section-2.2-2-ja">6年前まで、このようなコネクションは、比較的知られていないいくつかのパラメーターによって記述されるため、攻撃するのは難しいと想定されていました<span>[<a href="#20-ja">20</a>]</span>。ほとんどのTCPコネクションは、コネクションのエンドポイントを除いて、複数のレベルの難読化によって保護されています。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><ul style="padding-left: 1.5em" id="section-2.2-3-en">
+<li id="section-2.2-3.1-en">Both endpoint addresses are usually not well-known; although
+server addresses are advertised, clients are somewhat anonymous.</li>
+          <li id="section-2.2-3.2-en">Both port numbers are usually not well-known; the server's is
+usually advertised (representing the service), but the client's is
+typically sufficiently unpredictable to an off-path third-party.</li>
+          <li id="section-2.2-3.3-en">Valid sequence number space is not well-known.</li>
+          <li id="section-2.2-3.4-en">Connections are relatively short-lived and valid sequence space
+changes, so any attempt to guess (e.g., by external knowledge or
+brute force) the above information is unlikely to be useful.</li>
+        </ul></div>
+<div lang="ja" class="col"><ul style="padding-left: 1.5em" id="section-2.2-3-ja">
+<li id="section-2.2-3.1-ja">通常、両方のエンドポイントのアドレスはよく知られているわけではありません。サーバーのアドレスは広告されますが、クライアントはある程度匿名です。</li>
+          <li id="section-2.2-3.2-ja">通常、両方のポート番号はよく知られているわけではありません。サーバーのポート番号は（サービスを表すものとして）通常は広告されますが、クライアントのポート番号は、一般に、経路外の第三者にとって十分に予測不可能です。</li>
+          <li id="section-2.2-3.3-ja">有効なシーケンス番号空間はよく知られていません。</li>
+          <li id="section-2.2-3.4-ja">コネクションは比較的短命で、有効なシーケンス空間は変化するため、上記の情報を（たとえば、外部の知識や総当たりによって）推測しようとしても、役に立つ可能性は低くなります。</li>
+        </ul></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-2.2-4-en">BGP represents an exception to the above criteria (though not the
+only case).  Both endpoints can be well-known, or guessed using hints
+from part of an AS path.  The destination port is typically fixed to
+indicate the BGP service.  The source port used by a BGP router is
+sometimes fixed and advertised to enable firewall configuration; even
+when not fixed, there are only approximately 65,000 valid source
+ports, which thus may be exhaustively attacked.  Connections are
+long- lived, and, as noted before, some BGP implementations interpret
+successive TCP connection failures as routing failures, discarding
+the corresponding routing information.  In addition, the valid
+sequence number space once thought to provide some protection has
+been significantly weakened by increasing advertised receive window
+sizes.</p></div>
+<div lang="ja" class="col"><p id="section-2.2-4-ja">BGPは、上記の基準の例外です（ただし、唯一の例ではありません）。両方のエンドポイントは、よく知られているか、ASパスの一部から得たヒントを使用して推測できます。宛先ポートは、BGPサービスを示すために通常は固定されています。BGPルーターが使用する送信元ポートは、ファイアウォールの設定を可能にするために、固定され、広告されることがあります。固定されていない場合でも、有効な送信元ポートは約65,000個しかないため、網羅的に攻撃される可能性があります。コネクションは長寿命であり、前述のとおり、一部のBGP実装は、連続するTCPコネクションの失敗をルーティングの障害と解釈し、対応するルーティング情報を破棄します。さらに、かつてはある程度の保護を提供すると考えられていた有効なシーケンス番号空間は、広告される受信ウィンドウサイズの増加によって大幅に弱められています。</p></div>
+</div></section><section><span id="section-2.3"></span><span id="tcp-rst-vulnerability-en"></span><span id="tcp-rst-vulnerability-ja"></span><div class="row">
+<div lang="en" class="col"><h3 id="name-tcp-rst-vulnerability-en" lang="en">
+<a id="section-2.3-en" href="#section-2.3-en" class="section-number selfRef">2.3.</a> <a href="#name-tcp-rst-vulnerability-en" class="section-name selfRef">TCP RST Vulnerability</a>
+        </h3></div>
+<div lang="ja" class="col"><h3 id="name-tcp-rst-vulnerability-ja" lang="ja">
+<a id="section-2.3-ja" href="#section-2.3-ja" class="section-number selfRef">2.3.</a> <a href="#name-tcp-rst-vulnerability-ja" class="section-name selfRef">TCP RSTの脆弱性</a>
+        </h3></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-2.3-1-en">TCP has a known vulnerability to third-party spoofed segments.  SYN
+flooding consumes server resources in half-open connections,
+affecting the server's ability to open new connections <span>[<a href="#4-en">4</a>]</span><span>[<a href="#11-en">11</a>]</span>.  ACK
+spoofing can cause connections to transmit too much data too quickly,
+creating network congestion and segment loss, causing connections to
+slow to a crawl.  In the most recent attacks on BGP, RSTs cause
+connections to be dropped.  As noted earlier, some BGP
+implementations interpret TCP connection termination, or a series of
+such failures, as a network failure <span>[<a href="#37-en">37</a>]</span>.  This causes routers to
+drop the BGP routing information already exchanged, in addition to
+inhibiting their ongoing exchanges, thus amplifying the impact of the
+attack.  The result can affect routing paths throughout the Internet.</p></div>
+<div lang="ja" class="col"><p id="section-2.3-1-ja">TCPには、第三者によるなりすましたセグメントに対する既知の脆弱性があります。SYNフラッディングは、ハーフオープンコネクションでサーバーのリソースを消費し、サーバーが新しいコネクションを開く能力に影響を与えます<span>[<a href="#4-ja">4</a>]</span><span>[<a href="#11-ja">11</a>]</span>。ACKのなりすましは、コネクションにあまりに多くのデータをあまりに速く送信させ、ネットワークの輻輳とセグメントの損失を引き起こして、コネクションを極端に遅くする可能性があります。BGPに対するごく最近の攻撃では、RSTによってコネクションが切断されます。前述のとおり、一部のBGP実装は、TCPコネクションの終了、またはそのような一連の失敗を、ネットワークの障害と解釈します<span>[<a href="#37-ja">37</a>]</span>。これにより、ルーターは、進行中の交換が妨げられるだけでなく、すでに交換したBGPルーティング情報を破棄することになり、攻撃の影響が増幅されます。その結果は、インターネット全体のルーティングパスに影響を与える可能性があります。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-2.3-2-en">The dangerous effects of RSTs on TCP have been known for many years,
+even when used by the legitimate endpoints of a connection.  TCP RSTs
+cause the receiver to drop all connection state; because the source
+is not required to maintain a TIME_WAIT state, such a RST can cause
+premature reuse of address/port pairs, potentially allowing segments
+from a previous connection to contaminate the data of a new
+connection, known as TIME_WAIT assassination <span>[<a href="#8-en">8</a>]</span>.  In this case,
+assassination occurs inadvertently as the result of duplicate
+segments from a legitimate source, and can be avoided by blocking RST
+processing while in TIME_WAIT.  However, assassination can be useful
+to deliberately reduce the state held at servers; this requires that
+the source of the RSTs go into TIME_WAIT state to avoid such hazards,
+and that RSTs are not blocked in the TIME_WAIT state <span>[<a href="#12-en">12</a>]</span>.</p></div>
+<div lang="ja" class="col"><p id="section-2.3-2-ja">TCPに対するRSTの危険な影響は、コネクションの正当なエンドポイントによって使用される場合でさえ、長年にわたって知られています。TCP RSTは、受信者にすべてのコネクション状態を破棄させます。送信元はTIME_WAIT状態を維持することを要求されないため、このようなRSTは、アドレスとポートの組の早すぎる再利用を引き起こし、以前のコネクションのセグメントが新しいコネクションのデータを汚染することを許す可能性があります。これはTIME_WAITアサシネーション（TIME_WAIT assassination）として知られています<span>[<a href="#8-ja">8</a>]</span>。この場合、アサシネーションは、正当な送信元からの重複したセグメントの結果として意図せず発生し、TIME_WAITの間はRST処理をブロックすることで回避できます。しかし、アサシネーションは、サーバーで保持される状態を意図的に減らすために役立つことがあります。これには、このような危険を避けるためにRSTの送信元がTIME_WAIT状態に入ることと、TIME_WAIT状態でRSTがブロックされないことが必要です<span>[<a href="#12-ja">12</a>]</span>。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-2.3-3-en">Firewalls and load balancers, so-called 'middleboxes', sometimes emit
+RSTs on behalf of transited connections to optimize server
+performance, as noted in RFC 3360 <span>[<a href="#14-en">14</a>]</span>.  This is effectively an on-path RST attack in which the RSTs are sent for benign or beneficial
+intent.  There are numerous hazards with such use of RSTs, outlined
+in that RFC.</p></div>
+<div lang="ja" class="col"><p id="section-2.3-3-ja">いわゆる「ミドルボックス」であるファイアウォールやロードバランサーは、RFC 3360 <span>[<a href="#14-ja">14</a>]</span>で述べられているように、サーバーの性能を最適化するために、通過するコネクションに代わってRSTを発行することがあります。これは事実上、RSTが無害または有益な意図で送信される、経路上のRST攻撃です。このようなRSTの使用には、そのRFCで概説されている多数の危険があります。</p></div>
+</div></section><section><span id="section-2.4"></span><span id="what-changed-the-ever-opening-advertised-receive-window-en"></span><span id="what-changed-the-ever-opening-advertised-receive-window-ja"></span><div class="row">
+<div lang="en" class="col"><h3 id="name-what-changed-the-ever-opening-advertised-receive-window-en" lang="en">
+<a id="section-2.4-en" href="#section-2.4-en" class="section-number selfRef">2.4.</a> <a href="#name-what-changed-the-ever-opening-advertised-receive-window-en" class="section-name selfRef">What Changed - the Ever-Opening Advertised Receive Window</a>
+        </h3></div>
+<div lang="ja" class="col"><h3 id="name-what-changed-the-ever-opening-advertised-receive-window-ja" lang="ja">
+<a id="section-2.4-ja" href="#section-2.4-ja" class="section-number selfRef">2.4.</a> <a href="#name-what-changed-the-ever-opening-advertised-receive-window-ja" class="section-name selfRef">何が変わったのか - 広がり続ける広告受信ウィンドウ</a>
+        </h3></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-2.4-1-en">RSTs represent a hazard to TCP, especially when completely
+unvalidated.  Fortunately, there are a number of obfuscation
+mechanisms that make it difficult for off-path third parties to forge
+(spoof) valid RSTs, as noted earlier.  We have already shown it is
+easy to learn both endpoint addresses and ports for some protocols,
+notably BGP.  The final obfuscation is the segment sequence number.</p></div>
+<div lang="ja" class="col"><p id="section-2.4-1-ja">RSTは、特にまったく検証されない場合、TCPにとって危険です。幸いなことに、前述のとおり、経路外の第三者が有効なRSTを偽造する（なりすます）ことを難しくする難読化メカニズムがいくつかあります。一部のプロトコル、特にBGPでは、両方のエンドポイントのアドレスとポートを知ることが容易であることをすでに示しました。最後の難読化は、セグメントのシーケンス番号です。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-2.4-2-en">TCP segments include a sequence number, which enables out-of-order
+receiver processing as well as duplicate detection.  The sequence
+number space is also used to manage congestion, and indicates the
+index of the next byte to be transmitted or received.  For RSTs, this
+is relevant because legitimate RSTs use the next sequence number in
+the transmitter window, and the receiver checks that incoming RSTs
+have a sequence number in the expected receive window.  Such
+processing is intended to eliminate duplicate segments (somewhat moot
+for RSTs, though), and to drop RSTs that were part of previous
+connections.</p></div>
+<div lang="ja" class="col"><p id="section-2.4-2-ja">TCPセグメントにはシーケンス番号が含まれており、これにより、受信者での順序外の処理と重複の検出が可能になります。シーケンス番号空間は、輻輳の管理にも使用され、次に送信または受信されるバイトのインデックスを示します。RSTの場合、これが関係するのは、正当なRSTが送信者のウィンドウ内の次のシーケンス番号を使用し、受信者は、着信したRSTが期待される受信ウィンドウ内のシーケンス番号を持つことをチェックするためです。このような処理は、重複したセグメントを排除すること（ただし、RSTではあまり意味がありません）と、以前のコネクションの一部であったRSTを破棄することを意図しています。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-2.4-3-en">TCP uses two window mechanisms, a primary mechanism for reordering
+and congestion control (which uses a space of 32 bits), and a
+secondary mechanism that scales this window <span>[<a href="#23-en">23</a>]</span><span>[<a href="#35-en">35</a>]</span>.  The valid
+advertised receive window is a fraction, not to exceed approximately
+half, of this space, or ~2 billion (2 * 10^9, i.e., 2E9 or 2 U.S.
+billion).  Under typical configurations, the majority of TCP
+connections open to a very small fraction of this space, e.g.,
+10,000-60,000(approximately 5-100 segments).  This is because the
+advertised receive window typically matches the receive socket buffer
+size.  It is recommended that this buffer be tuned to match the needs
+of the connection, either manually or by automatic external means
+<span>[<a href="#38-en">38</a>]</span>.</p></div>
+<div lang="ja" class="col"><p id="section-2.4-3-ja">TCPは2つのウィンドウメカニズムを使用します。並べ替えと輻輳制御のための主要なメカニズム（32ビットの空間を使用します）と、このウィンドウをスケールする副次的なメカニズムです<span>[<a href="#23-ja">23</a>]</span><span>[<a href="#35-ja">35</a>]</span>。有効な広告受信ウィンドウは、この空間の一部であり、約半分、すなわち約20億（2 * 10^9、すなわち2E9、米国式の2 billion）を超えません。典型的な設定では、TCPコネクションの大多数は、この空間のごく一部、たとえば10,000〜60,000（約5〜100セグメント）までしか開きません。これは、広告受信ウィンドウが通常は受信ソケットバッファーのサイズと一致するためです。このバッファーは、手動または自動の外部手段のいずれかによって、コネクションの必要性に合わせて調整することが推奨されています<span>[<a href="#38-ja">38</a>]</span>。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-2.4-4-en">On a low-loss path, the advertised receive window should be
+configured to match the path bandwidth-delay product, including
+buffering delays (assume 1 packet/hop) <span>[<a href="#38-en">38</a>]</span>.  Many paths in the
+Internet have end-to-end bandwidths of under 1 Mbps, latencies under
+100 ms, and are under 15 hops, resulting in fairly small advertised
+receive windows as above (under 35,000 bytes).  Under these
+conditions, and further assuming that the initial sequence number is
+suitably (pseudo-randomly) chosen, a valid guessed sequence number
+would have odds of 1 in 57,000 of falling within the advertised
+receive window.  Put differently, a blind (i.e., off-path) attacker
+would need to send 57,000 RSTs with suitably spaced sequence number
+guesses within one round-trip time to successfully reset a
+connection.  At 1 Mbps, 57,000 (40 byte) RSTs would take only 20
+seconds to transmit, but this presumes that both IP addresses and
+both ports are known.  Absent knowledge of the source port, an off-path spoofer would need to try at least the entire range of 49152-65535, or 16,384 different ports, resulting in an attack that would
+take over 91 hours.  Because most TCP connections are comparatively
+short-lived, even this moderate variation in the source port is
+sufficient for such environments, although further port randomization
+may be recommended <span>[<a href="#29-en">29</a>]</span>.</p></div>
+<div lang="ja" class="col"><p id="section-2.4-4-ja">損失の少ないパスでは、広告受信ウィンドウは、バッファリング遅延（1ホップあたり1パケットと想定）を含む、パスの帯域幅遅延積に一致するように設定されるべきです<span>[<a href="#38-ja">38</a>]</span>。インターネットの多くのパスは、エンドツーエンドの帯域幅が1 Mbps未満、遅延が100 ms未満、ホップ数が15未満であり、その結果、広告受信ウィンドウは上記のようにかなり小さく（35,000バイト未満に）なります。これらの条件の下で、さらに初期シーケンス番号が適切に（疑似ランダムに）選択されていると想定すると、推測された有効なシーケンス番号が広告受信ウィンドウ内に入る確率は57,000分の1です。言い換えると、ブラインドの（すなわち経路外の）攻撃者がコネクションを正常にリセットするためには、適切な間隔で推測したシーケンス番号を持つ57,000個のRSTを1往復時間内に送信する必要があります。1 Mbpsでは、57,000個の（40バイトの）RSTの送信には20秒しかかかりませんが、これは両方のIPアドレスと両方のポートが既知であることを前提としています。送信元ポートを知らない場合、経路外のなりすまし者は、少なくとも49152〜65535の範囲全体、すなわち16,384個の異なるポートを試す必要があり、その結果、攻撃には91時間以上かかります。ほとんどのTCPコネクションは比較的短命であるため、このような環境では、送信元ポートのこの程度の変化でも十分です。ただし、さらなるポートのランダム化が推奨される場合があります<span>[<a href="#29-ja">29</a>]</span>。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-2.4-5-en">Recent use of high bandwidth paths of 10 Gbps and higher results in
+bandwidth-delay products over 125 MB -- approximately 1/10 of TCP's
+overall maximum advertised receive window size (i.e., assuming the
+receive socket buffers are increased as much as possible) excluding
+scale, assuming the receiver allocates sufficient buffering (as
+discussed in <a href="#section-2-en">Section 2</a>).  Even under networks that are ten times
+slower (1 Gbps), the active advertised receive window covers 1/100th
+of the overall window size.  At these speeds, it takes only 10-100
+packets, or less than 32 microseconds, to correctly guess a valid
+sequence number and kill a connection.  A table of corresponding
+exposure to various amounts of RSTs is shown below, for various line
+rates, assuming the more conventional 100-ms latencies (though even
+100 ms is large for BGP cases):</p></div>
+<div lang="ja" class="col"><p id="section-2.4-5-ja">最近使用されている10 Gbps以上の高帯域幅のパスでは、帯域幅遅延積は125 MBを超えます。これは、受信者が（<a href="#section-2-ja">セクション2</a>で論じたように）十分なバッファーを割り当てると想定した場合、スケールを除いたTCPの全体の最大広告受信ウィンドウサイズの約1/10です（すなわち、受信ソケットバッファーが可能な限り増やされていると想定しています）。その10分の1の速度（1 Gbps）のネットワークでも、アクティブな広告受信ウィンドウは全体のウィンドウサイズの1/100を占めます。これらの速度では、有効なシーケンス番号を正しく推測してコネクションを強制終了するのに、わずか10〜100個のパケット、すなわち32マイクロ秒未満しかかかりません。さまざまな回線速度について、対応するさまざまな量のRSTへの露出を示す表を以下に示します。ここでは、より一般的な100 msの遅延を想定しています（ただし、BGPの場合は100 msでも大きい値です）。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><figure id="figure-1-en"><span id="time-needed-to-kill-a-connection-en"></span><div lang="" id="section-2.4-6.1-en"><pre tabindex="0" role="region" aria-label="Figure 1: Time needed to kill a connection">
+    BW       BW*delay     RSTs needed     Time needed
+------------------------------------------------------------
+ 10 Gbps   125       MB          35     1 us (microsecond)
+  1 Gbps    12.5     MB         344   110 us
+100 Mbps     1.25    MB       3,436    10 ms (millisecond)
+ 10 Mbps     0.125   MB      34,360     1 second
+  1 Mbps     0.0125  MB     343,598     2 minutes
+100 Kbps     0.00125 MB   3,435,974     3 hours
+</pre></div>
+<figcaption><span>Figure 1</span>:
+<span>Time needed to kill a connection</span>
+          </figcaption></figure></div>
+<div lang="ja" class="col"><figure id="figure-1-ja"><span id="time-needed-to-kill-a-connection-ja"></span><div lang="" id="section-2.4-6.1-ja"><pre tabindex="0" role="region" aria-label="図1: コネクションの強制終了に必要な時間">
+    BW       BW*delay     RSTs needed     Time needed
+------------------------------------------------------------
+ 10 Gbps   125       MB          35     1 us (microsecond)
+  1 Gbps    12.5     MB         344   110 us
+100 Mbps     1.25    MB       3,436    10 ms (millisecond)
+ 10 Mbps     0.125   MB      34,360     1 second
+  1 Mbps     0.0125  MB     343,598     2 minutes
+100 Kbps     0.00125 MB   3,435,974     3 hours
+</pre></div>
+<figcaption><span>図1</span>:
+<span>コネクションの強制終了に必要な時間</span>
+          </figcaption></figure></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-2.4-7-en">This table demonstrates that the effect of bandwidth on the
+vulnerability is squared; for every increase in bandwidth, there is a
+linear decrease in the number of sequence number guesses needed, as
+well as a linear decrease in the time needed to send a set of
+guesses.  Notably, as inter-router link bandwidths approach 1 Mbps,
+an 'exhaustive' attack becomes practical.  Checking that the RST
+sequence number is somewhere in the advertised receive window, out of
+the overall maximum receive window (2^32), is an insufficient
+obfuscation.</p></div>
+<div lang="ja" class="col"><p id="section-2.4-7-ja">この表は、脆弱性に対する帯域幅の影響が2乗であることを示しています。帯域幅が増加するたびに、必要なシーケンス番号の推測回数が線形に減少し、一連の推測を送信するのに必要な時間も線形に減少します。特に、ルーター間リンクの帯域幅が1 Mbpsに近づくと、「網羅的な」攻撃が現実的になります。RSTのシーケンス番号が、全体の最大受信ウィンドウ（2^32）のうち、広告受信ウィンドウ内のどこかにあることをチェックするだけでは、難読化として不十分です。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-2.4-8-en">Note that this table makes a number of assumptions:</p></div>
+<div lang="ja" class="col"><p id="section-2.4-8-ja">この表は、いくつかの前提を置いていることに注意してください。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><ol style="padding-left: 2em" id="section-2.4-9-en">
+<li id="section-2.4-9.1-en">The overall bandwidth-delay product is relatively fixed.</li>
+          <li id="section-2.4-9.2-en">Traffic losses are negligible (insufficient to affect the
+congestion window over the duration of most of the connection).</li>
+          <li id="section-2.4-9.3-en">The advertised receive window is a large fraction of the overall
+maximum receive window size, e.g., because the receive socket
+buffers are set to match a large bandwidth-delay product.</li>
+          <li id="section-2.4-9.4-en">The attack bandwidth is similar to the end-to-end path bandwidth.</li>
+        </ol></div>
+<div lang="ja" class="col"><ol style="padding-left: 2em" id="section-2.4-9-ja">
+<li id="section-2.4-9.1-ja">全体の帯域幅遅延積は比較的固定されています。</li>
+          <li id="section-2.4-9.2-ja">トラフィックの損失は無視できます（コネクションの大部分の期間にわたって、輻輳ウィンドウに影響を与えるほどではありません）。</li>
+          <li id="section-2.4-9.3-ja">広告受信ウィンドウは、たとえば受信ソケットバッファーが大きな帯域幅遅延積に一致するように設定されているために、全体の最大受信ウィンドウサイズの大きな割合を占めます。</li>
+          <li id="section-2.4-9.4-ja">攻撃の帯域幅は、エンドツーエンドのパスの帯域幅と同程度です。</li>
+        </ol></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-2.4-10-en">Of these assumptions, the last two are more notable.  The issue of
+receive socket buffers was discussed in <a href="#section-2-en">Section 2</a>.  <a href="#figure-1-en">Figure 1</a>
+summarized the time to a successful attack based on large advertised
+receive windows, but many current commercial routers have limits of
+128 KB for large devices, 32 KB for medium, and as little as 4 KB for
+modest ones.  <a href="#figure-2-en">Figure 2</a> shows the time and bandwidths needed to
+accomplish an attack on BGP sessions in the time shown for 100-ms
+latencies; for even short-range network latencies (10 ms), these
+sessions can be still be attacked over short timescales (minutes to
+hours).</p></div>
+<div lang="ja" class="col"><p id="section-2.4-10-ja">これらの前提のうち、最後の2つがより注目に値します。受信ソケットバッファーの問題は<a href="#section-2-ja">セクション2</a>で論じました。<a href="#figure-1-ja">図1</a>は、大きな広告受信ウィンドウに基づいて、攻撃が成功するまでの時間をまとめたものです。しかし、現在の多くの商用ルーターでは、大型の装置で128 KB、中型で32 KB、控えめなものではわずか4 KBという制限があります。<a href="#figure-2-ja">図2</a>は、100 msの遅延において、BGPセッションに対する攻撃を示された時間で達成するために必要な時間と帯域幅を示しています。短距離のネットワーク遅延（10 ms）でも、これらのセッションは短い時間スケール（数分から数時間）で攻撃される可能性があります。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><figure id="figure-2-en"><span id="time-needed-to-kill-a-connection-with-limited-buffers-en"></span><div lang="" id="section-2.4-11.1-en"><pre tabindex="0" role="region" aria-label="Figure 2: Time needed to kill a connection with limited buffers">
+             Receive
+    BW     Buffer Size  RSTs needed     Time needed
+------------------------------------------------------------
+ 10 Mbps     0.128 MB        33,555     1 second
+  3 Mbps     0.032 MB       134,218    40 seconds
+300 Kbps     0.004 MB     1,073,742     1 hour
+</pre></div>
+<figcaption><span>Figure 2</span>:
+<span>Time needed to kill a connection with limited buffers</span>
+          </figcaption></figure></div>
+<div lang="ja" class="col"><figure id="figure-2-ja"><span id="time-needed-to-kill-a-connection-with-limited-buffers-ja"></span><div lang="" id="section-2.4-11.1-ja"><pre tabindex="0" role="region" aria-label="図2: 限られたバッファーでのコネクションの強制終了に必要な時間">
+             Receive
+    BW     Buffer Size  RSTs needed     Time needed
+------------------------------------------------------------
+ 10 Mbps     0.128 MB        33,555     1 second
+  3 Mbps     0.032 MB       134,218    40 seconds
+300 Kbps     0.004 MB     1,073,742     1 hour
+</pre></div>
+<figcaption><span>図2</span>:
+<span>限られたバッファーでのコネクションの強制終了に必要な時間</span>
+          </figcaption></figure></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-2.4-12-en">The issue of the attack bandwidth is considered reasonable as
+follows:</p></div>
+<div lang="ja" class="col"><p id="section-2.4-12-ja">攻撃の帯域幅の問題は、次の理由で妥当であると考えられます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><ol style="padding-left: 2em" id="section-2.4-13-en">
+<li id="section-2.4-13.1-en">RSTs are substantially easier to send than data; they can be
+precomputed and they are smaller than data packets (40 bytes).</li>
+          <li id="section-2.4-13.2-en">Although susceptible connections use somewhat less ubiquitous
+high-bandwidth paths, the attack may be distributed, at which
+point only the ingress link of the attack is the primary
+limitation.</li>
+          <li id="section-2.4-13.3-en">For the purposes of the above table, we assume that the ingress at
+the attack has the same bandwidth as the path, as an
+approximation.</li>
+        </ol></div>
+<div lang="ja" class="col"><ol style="padding-left: 2em" id="section-2.4-13-ja">
+<li id="section-2.4-13.1-ja">RSTは、データよりもはるかに容易に送信できます。RSTは事前に計算でき、データパケットよりも小さい（40バイト）ためです。</li>
+          <li id="section-2.4-13.2-ja">影響を受けやすいコネクションは、それほど普及していない高帯域幅のパスを使用しますが、攻撃は分散される可能性があり、その場合、攻撃の入口のリンクだけが主な制限となります。</li>
+          <li id="section-2.4-13.3-ja">上記の表の目的のために、近似として、攻撃の入口はパスと同じ帯域幅を持つと想定しています。</li>
+        </ol></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-2.4-14-en">The previous sections discussed the nature of the recent attacks on
+BGP due to the vulnerability of TCP to RST spoofing attacks, due
+largely to recent increases in the fraction of the TCP advertised
+receive window space in use for a single, long-lived connection.</p></div>
+<div lang="ja" class="col"><p id="section-2.4-14-ja">これまでのセクションでは、RSTなりすまし攻撃に対するTCPの脆弱性に起因する、BGPに対する最近の攻撃の性質について論じました。この脆弱性は主に、単一の長寿命のコネクションで使用されている、TCPの広告受信ウィンドウ空間の割合が最近増加したことによるものです。</p></div>
+</div></section></section><section><span id="section-3"></span><span id="proposed-solutions-and-mitigations-en"></span><span id="proposed-solutions-and-mitigations-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-proposed-solutions-and-mitigations-en" lang="en">
+<a id="section-3-en" href="#section-3-en" class="section-number selfRef">3.</a> <a href="#name-proposed-solutions-and-mitigations-en" class="section-name selfRef">Proposed Solutions and Mitigations</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-proposed-solutions-and-mitigations-ja" lang="ja">
+<a id="section-3-ja" href="#section-3-ja" class="section-number selfRef">3.</a> <a href="#name-proposed-solutions-and-mitigations-ja" class="section-name selfRef">提案されている解決策と緩和策</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3-1-en">TCP currently authenticates received RSTs using the address and port
+pair numbers, and checks that the sequence number is inside the valid
+receiver window.  The previous section demonstrated how TCP has
+become more vulnerable to RST spoofing attacks due to the increases
+in the receive window size.  There are a number of current and
+proposed solutions to this vulnerability, all attempting to provide
+evidence that a received RST is legitimate.</p></div>
+<div lang="ja" class="col"><p id="section-3-1-ja">TCPは現在、アドレスとポート番号の組を使用して受信したRSTを認証し、シーケンス番号が有効な受信者のウィンドウ内にあることをチェックします。前のセクションでは、受信ウィンドウサイズの増加により、TCPがRSTなりすまし攻撃に対してどのように脆弱になってきたかを示しました。この脆弱性に対しては、現在の解決策と提案されている解決策がいくつかあり、いずれも、受信したRSTが正当であるという証拠を提供しようとするものです。</p></div>
+</div>
+<section><span id="section-3.1"></span><span id="transport-layer-solutions-en"></span><span id="transport-layer-solutions-ja"></span><div class="row">
+<div lang="en" class="col"><h3 id="name-transport-layer-solutions-en" lang="en">
+<a id="section-3.1-en" href="#section-3.1-en" class="section-number selfRef">3.1.</a> <a href="#name-transport-layer-solutions-en" class="section-name selfRef">Transport Layer Solutions</a>
+        </h3></div>
+<div lang="ja" class="col"><h3 id="name-transport-layer-solutions-ja" lang="ja">
+<a id="section-3.1-ja" href="#section-3.1-ja" class="section-number selfRef">3.1.</a> <a href="#name-transport-layer-solutions-ja" class="section-name selfRef">トランスポート層の解決策</a>
+        </h3></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3.1-1-en">The transport layer represents the last place that segments can be
+authenticated before they affect connection management.  TCP has a
+variety of current and proposed mechanisms to increase the
+authentication of segments, protecting against both off-path and on-path third-party spoofing attacks.  Other transport protocols, such
+as SCTP and DCCP, also have limited antispoofing mechanisms.</p></div>
+<div lang="ja" class="col"><p id="section-3.1-1-ja">トランスポート層は、セグメントがコネクション管理に影響を与える前に、それらを認証できる最後の場所です。TCPには、セグメントの認証を強化するための、現在のメカニズムと提案されているメカニズムがさまざまあり、経路外と経路上の両方の第三者によるなりすまし攻撃から保護します。SCTPやDCCPなどの他のトランスポートプロトコルにも、限定的ななりすまし対策メカニズムがあります。</p></div>
+</div>
+<section><span id="section-3.1.1"></span><span id="tcp-md5-authentication-en"></span><span id="tcp-md5-authentication-ja"></span><div class="row">
+<div lang="en" class="col"><h4 id="name-tcp-md5-authentication-en" lang="en">
+<a id="section-3.1.1-en" href="#section-3.1.1-en" class="section-number selfRef">3.1.1.</a> <a href="#name-tcp-md5-authentication-en" class="section-name selfRef">TCP MD5 Authentication</a>
+          </h4></div>
+<div lang="ja" class="col"><h4 id="name-tcp-md5-authentication-ja" lang="ja">
+<a id="section-3.1.1-ja" href="#section-3.1.1-ja" class="section-number selfRef">3.1.1.</a> <a href="#name-tcp-md5-authentication-ja" class="section-name selfRef">TCP MD5認証</a>
+          </h4></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3.1.1-1-en">An extension to TCP supporting MD5 authentication was developed in
+1998 specifically to authenticate BGP connections (although it can be
+used for any TCP connection) <span>[<a href="#20-en">20</a>]</span>.  The extension relies on a pre-shared secret key to authenticate the entire TCP segment, including
+the data, TCP header, and TCP pseudo-header (certain fields of the IP
+header).  All segments are protected, including RSTs, to be accepted
+only when their signature matches.  This option, although widely
+deployed in Internet routers, is considered undeployable for
+widespread use because the need for pre-shared keys <span>[<a href="#3-en">3</a>]</span><span>[<a href="#30-en">30</a>]</span>.  It
+further is considered computationally expensive for either hosts or
+routers due to the overhead of MD5 <span>[<a href="#43-en">43</a>]</span><span>[<a href="#44-en">44</a>]</span>.</p></div>
+<div lang="ja" class="col"><p id="section-3.1.1-1-ja">MD5認証をサポートするTCPの拡張は、特にBGPコネクションを認証するために1998年に開発されました（ただし、任意のTCPコネクションに使用できます）<span>[<a href="#20-ja">20</a>]</span>。この拡張は、事前共有された秘密鍵に依存して、データ、TCPヘッダー、TCP疑似ヘッダー（IPヘッダーの特定のフィールド）を含むTCPセグメント全体を認証します。RSTを含むすべてのセグメントが保護され、署名が一致する場合にのみ受け入れられます。このオプションは、インターネットのルーターで広く展開されていますが、事前共有鍵が必要であるため、広範な使用のためには展開不可能であると考えられています<span>[<a href="#3-ja">3</a>]</span><span>[<a href="#30-ja">30</a>]</span>。さらに、MD5のオーバーヘッドのために、ホストにとってもルーターにとっても計算コストが高いと考えられています<span>[<a href="#43-ja">43</a>]</span><span>[<a href="#44-ja">44</a>]</span>。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3.1.1-2-en">There are also concerns about the use of MD5 due to recent collision-based attacks <span>[<a href="#22-en">22</a>]</span>.  Similar concerns exist for SHA-1, and the IETF
+is currently evaluating how these attacks impact the recommendation
+for using these hashes, both in TCP/MD5 and in the IPsec suite.  For
+the purposes of this discussion, the particular algorithm used in
+either protocol suite is not the focus, and there is ongoing work to
+allow TCP/MD5 to evolve to a more general TCP security option
+<span>[<a href="#6-en">6</a>]</span><span>[<a href="#47-en">47</a>]</span>.</p></div>
+<div lang="ja" class="col"><p id="section-3.1.1-2-ja">最近の衝突に基づく攻撃のために、MD5の使用についての懸念もあります<span>[<a href="#22-ja">22</a>]</span>。SHA-1にも同様の懸念が存在し、IETFは現在、TCP/MD5とIPsecスイートの両方において、これらの攻撃がこれらのハッシュの使用の推奨にどのように影響するかを評価しています。この議論の目的においては、どちらのプロトコルスイートで使用される特定のアルゴリズムも焦点ではありません。また、TCP/MD5をより汎用的なTCPセキュリティーオプションへと発展させるための作業が進行中です<span>[<a href="#6-ja">6</a>]</span><span>[<a href="#47-ja">47</a>]</span>。</p></div>
+</div></section><section><span id="section-3.1.2"></span><span id="tcp-rst-window-attenuation-en"></span><span id="tcp-rst-window-attenuation-ja"></span><div class="row">
+<div lang="en" class="col"><h4 id="name-tcp-rst-window-attenuation-en" lang="en">
+<a id="section-3.1.2-en" href="#section-3.1.2-en" class="section-number selfRef">3.1.2.</a> <a href="#name-tcp-rst-window-attenuation-en" class="section-name selfRef">TCP RST Window Attenuation</a>
+          </h4></div>
+<div lang="ja" class="col"><h4 id="name-tcp-rst-window-attenuation-ja" lang="ja">
+<a id="section-3.1.2-ja" href="#section-3.1.2-ja" class="section-number selfRef">3.1.2.</a> <a href="#name-tcp-rst-window-attenuation-ja" class="section-name selfRef">TCP RSTウィンドウの縮小</a>
+          </h4></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3.1.2-1-en">A recent proposal extends TCP to further constrain received RST to
+match the expected next sequence number <span>[<a href="#36-en">36</a>]</span>.  This restores TCP's
+resistance to spurious RSTs, effectively limiting the receive window
+for RSTs to a single number.  As a result, an attacker would need to
+send 2^32 different packets to brute-force guess the sequence number
+(worst case, the average would be half that); this makes TCP's
+vulnerability to attack independent of the size of the receive window
+(RCV.WND).  The extension further modifies the RST receiver to react
+to incorrectly-numbered RSTs, by sending a zero-length ACK.  If the
+RST source is legitimate, upon receipt of an ACK, the closed source
+would presumably emit a RST with the sequence number matching the
+ACK, correctly resetting the intended recipient.  This modification
+changes TCP's control processing, adding to its complexity and thus
+potentially affecting its correctness (in contrast to adding MD5
+signatures, which is orthogonal to TCP control processing
+altogether).  For example, there may be complications between RSTs of
+different connections between the same pair of endpoints because RSTs
+flush the TIME-WAIT (as mentioned earlier).  Further, this proposal
+modifies TCP so that, under some circumstances, a RST causes a reply
+(an ACK), in violation of generally accepted practice, if not gentle
+recommendation -- although this can be omitted, allowing timeouts to
+suffice.  The advantage to this proposal is that it can be deployed
+incrementally and has benefit to the endpoint on which it is
+deployed.  The other advantage to this proposal is that the window
+attenuation described here makes the vulnerability to spoofed RST
+packets independent of the size of the receive window.</p></div>
+<div lang="ja" class="col"><p id="section-3.1.2-1-ja">最近の提案は、受信したRSTが次に期待されるシーケンス番号と一致するように、さらに制約するようTCPを拡張します<span>[<a href="#36-ja">36</a>]</span>。これにより、偽のRSTに対するTCPの耐性が回復し、RSTの受信ウィンドウは事実上、単一の番号に制限されます。その結果、攻撃者がシーケンス番号を総当たりで推測するには、2^32個の異なるパケットを送信する必要があります（最悪の場合です。平均はその半分になります）。これにより、攻撃に対するTCPの脆弱性は、受信ウィンドウ（RCV.WND）のサイズに依存しなくなります。この拡張はさらに、番号が正しくないRSTに対して、長さ0のACKを送信することで反応するようにRSTの受信者を変更します。RSTの送信元が正当であれば、ACKを受信すると、閉じた送信元はおそらく、そのACKに一致するシーケンス番号を持つRSTを発行し、意図した受信者を正しくリセットします。この変更は、TCPの制御処理を変更するため、その複雑さを増し、したがってその正しさに影響を与える可能性があります（これは、TCPの制御処理とはまったく独立しているMD5署名の追加とは対照的です）。たとえば、（前述のとおり）RSTはTIME-WAITを消去するため、同じエンドポイントの組の間の異なるコネクションのRSTの間で、複雑な問題が生じる可能性があります。さらに、この提案は、状況によってはRSTが応答（ACK）を引き起こすようにTCPを変更します。これは、緩やかな推奨事項とまでは言わなくても、一般に受け入れられている慣行に違反します。ただし、これは省略でき、タイムアウトで十分とすることもできます。この提案の利点は、段階的に展開でき、展開されたエンドポイントに利益をもたらすことです。この提案のもう1つの利点は、ここで説明したウィンドウの縮小により、なりすましたRSTパケットに対する脆弱性が、受信ウィンドウのサイズに依存しなくなることです。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3.1.2-2-en">A variant of this proposal uses a different value to attenuate the
+window of viable RSTs.  It requires RSTs to carry the initial
+sequence number rather than the next expected sequence number, i.e.,
+the value negotiated on connection establishment <span>[<a href="#42-en">42</a>]</span><span>[<a href="#49-en">49</a>]</span>.  This
+proposal has the advantage of using an explicitly negotiated value,
+but at the cost of changing the behavior of an unmodified endpoint to
+a currently valid RST.  It would thus be more difficult, without
+additional mechanism, to deploy incrementally.</p></div>
+<div lang="ja" class="col"><p id="section-3.1.2-2-ja">この提案の変形の1つは、有効なRSTのウィンドウを縮小するために、異なる値を使用します。この変形では、RSTが、次に期待されるシーケンス番号ではなく、初期シーケンス番号、すなわちコネクションの確立時にネゴシエートされた値を運ぶことを要求します<span>[<a href="#42-ja">42</a>]</span><span>[<a href="#49-ja">49</a>]</span>。この提案には、明示的にネゴシエートされた値を使用するという利点がありますが、現在は有効なRSTに対する、変更されていないエンドポイントの振る舞いを変えるという代償を伴います。したがって、追加のメカニズムがなければ、段階的に展開することはより困難になります。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3.1.2-3-en">Another variant of this proposal involves increasing TCP's window
+space, rather than decreasing the valid range for RSTs, i.e.,
+increasing the sequence space from 32 bits to 64 bits.  This has the
+equivalent effect -- the ratio of the valid sequence numbers for any
+segment to the overall sequence number space is significantly
+reduced.  The use of the larger space, as with current schemes to
+establish weak authentication using initial sequence numbers (ISNs),
+is contingent on using suitably random values for the ISN.  Such
+randomness adds additional complexity to TCP both in specification
+and implementation, and provides only very weak authentication.  Such
+a modification is not obviously backward compatible, and would be
+thus difficult to deploy.</p></div>
+<div lang="ja" class="col"><p id="section-3.1.2-3-ja">この提案の別の変形は、RSTの有効範囲を狭めるのではなく、TCPのウィンドウ空間を増やす、すなわち、シーケンス空間を32ビットから64ビットに増やすものです。これは同等の効果を持ちます。任意のセグメントについて、シーケンス番号空間全体に対する有効なシーケンス番号の割合が大幅に減少します。より大きな空間の使用は、初期シーケンス番号（ISN）を使用して弱い認証を確立する現在の方式と同様に、ISNに適切にランダムな値を使用することが条件となります。このようなランダム性は、仕様と実装の両方においてTCPにさらなる複雑さを加え、非常に弱い認証しか提供しません。このような変更は、明らかに後方互換であるとは言えないため、展開は困難です。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3.1.2-4-en">A converse variant of increasing TCP's window space is to decrease
+the receive window (RCV.WND) explicitly, which would further reduce
+the effectiveness of spoofed RSTs with random sequence numbers.  This
+alternative may reduce the throughput of the connection, if the
+advertised receive window is smaller than the bandwidth-delay product
+of the connection.</p></div>
+<div lang="ja" class="col"><p id="section-3.1.2-4-ja">TCPのウィンドウ空間を増やすこととは逆の変形は、受信ウィンドウ（RCV.WND）を明示的に減らすことです。これにより、ランダムなシーケンス番号を持つなりすましたRSTの有効性がさらに低下します。この代替案は、広告受信ウィンドウがコネクションの帯域幅遅延積よりも小さい場合、コネクションのスループットを低下させる可能性があります。</p></div>
+</div></section><section><span id="section-3.1.3"></span><span id="tcp-timestamp-authentication-en"></span><span id="tcp-timestamp-authentication-ja"></span><div class="row">
+<div lang="en" class="col"><h4 id="name-tcp-timestamp-authentication-en" lang="en">
+<a id="section-3.1.3-en" href="#section-3.1.3-en" class="section-number selfRef">3.1.3.</a> <a href="#name-tcp-timestamp-authentication-en" class="section-name selfRef">TCP Timestamp Authentication</a>
+          </h4></div>
+<div lang="ja" class="col"><h4 id="name-tcp-timestamp-authentication-ja" lang="ja">
+<a id="section-3.1.3-ja" href="#section-3.1.3-ja" class="section-number selfRef">3.1.3.</a> <a href="#name-tcp-timestamp-authentication-ja" class="section-name selfRef">TCPタイムスタンプ認証</a>
+          </h4></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3.1.3-1-en">Another way to authenticate TCP segments is via its timestamp option,
+using the value as a sort of authentication <span>[<a href="#34-en">34</a>]</span>.  This requires that
+the receiver TCP discard segments whose timestamp is outside the
+accepted window, which is derived from the timestamps of other
+packets from the same connection.  This technique uses an existing
+TCP option, but also requires modified TCP control processing (with
+the same caveats) and may be difficult to deploy incrementally
+without further modifications.  Additionally, the timestamp value may
+be easier to guess because it can be derived predictably, either
+assuming it represents actual time at the host, or by probing the
+host using unrelated benign traffic.</p></div>
+<div lang="ja" class="col"><p id="section-3.1.3-1-ja">TCPセグメントを認証する別の方法は、タイムスタンプオプションを介して、その値を一種の認証として使用することです<span>[<a href="#34-ja">34</a>]</span>。これには、受信側のTCPが、受け入れられるウィンドウの外にあるタイムスタンプを持つセグメントを破棄することが必要です。このウィンドウは、同じコネクションの他のパケットのタイムスタンプから導出されます。この手法は、既存のTCPオプションを使用しますが、（同じ注意点を伴う）TCPの制御処理の変更も必要であり、さらなる変更なしに段階的に展開することは困難な場合があります。さらに、タイムスタンプの値は、ホストの実際の時刻を表していると想定するか、無関係で無害なトラフィックを使用してホストを探査することで、予測可能な形で導出できるため、より推測しやすい可能性があります。</p></div>
+</div></section><section><span id="section-3.1.4"></span><span id="other-tcp-cookies-en"></span><span id="other-tcp-cookies-ja"></span><div class="row">
+<div lang="en" class="col"><h4 id="name-other-tcp-cookies-en" lang="en">
+<a id="section-3.1.4-en" href="#section-3.1.4-en" class="section-number selfRef">3.1.4.</a> <a href="#name-other-tcp-cookies-en" class="section-name selfRef">Other TCP Cookies</a>
+          </h4></div>
+<div lang="ja" class="col"><h4 id="name-other-tcp-cookies-ja" lang="ja">
+<a id="section-3.1.4-ja" href="#section-3.1.4-ja" class="section-number selfRef">3.1.4.</a> <a href="#name-other-tcp-cookies-ja" class="section-name selfRef">その他のTCPクッキー</a>
+          </h4></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3.1.4-1-en">All of the above techniques are variants of cookies, otherwise
+meaningless data whose value is used to validate the packet.  In the
+case of MD5 checksums, the cookie is computed based on a shared
+secret.  Note that even a signature can be guessed, and presents a 1
+in 2^(signature length) probability of attack.  The primary
+difference is that MD5 signatures are effectively one-time cookies,
+not predictable based on on-path snooping, because they are dependent
+on packet data and thus do not repeat.  Window attenuation sequence
+numbers can be guessed by snooping the sequence number of current
+packets of an existing connection, and timestamps can be guessed even
+less directly, either by separate benign connections or by assuming
+they roughly correlate to local time.  These variants of cookies are
+similar in spirit to TCP SYN cookies, again patching a vulnerability
+to off-path third-party spoofing attacks based on a (fairly weak,
+excepting MD5) form of authentication.  Another form of cookie is the
+source port itself, which can be randomized but provides only 16 bits
+of protection (65,000 combinations), which may be exhaustively
+attacked.  This can be combined with destination port randomization
+as well, but that would require a separate coordination mechanism (so
+both parties know which ports to use), which is equivalent to (and as
+infeasible for large-scale deployments as) exchanging a shared secret
+<span>[<a href="#39-en">39</a>]</span>.</p></div>
+<div lang="ja" class="col"><p id="section-3.1.4-1-ja">上記のすべての手法は、クッキーの変形です。クッキーとは、パケットを検証するために値が使用される、それ以外には意味のないデータです。MD5チェックサムの場合、クッキーは共有秘密に基づいて計算されます。署名であっても推測される可能性があり、攻撃の確率は2^（署名の長さ）分の1であることに注意してください。主な違いは、MD5署名は事実上使い捨てのクッキーであり、パケットのデータに依存するため繰り返されることがなく、経路上での盗聴に基づいて予測できないことです。ウィンドウの縮小で使用するシーケンス番号は、既存のコネクションの現在のパケットのシーケンス番号を盗聴することで推測できます。タイムスタンプは、別の無害なコネクションによるか、ローカル時刻とおおよそ相関していると想定することで、さらに間接的にでも推測できます。これらのクッキーの変形は、TCP SYNクッキーと考え方が似ており、（MD5を除いて、かなり弱い）認証の形式に基づいて、経路外の第三者によるなりすまし攻撃に対する脆弱性をやはり補修するものです。クッキーのもう1つの形式は、送信元ポート自体です。これはランダム化できますが、16ビットの保護（65,000通りの組み合わせ）しか提供せず、網羅的に攻撃される可能性があります。これは宛先ポートのランダム化とも組み合わせることができますが、そのためには（どのポートを使用するかを両者が知るための）別の調整メカニズムが必要になります。これは、共有秘密を交換することと同等です（そして、大規模な展開では同じように実現不可能です）<span>[<a href="#39-ja">39</a>]</span>。</p></div>
+</div></section><section><span id="section-3.1.5"></span><span id="other-tcp-considerations-en"></span><span id="other-tcp-considerations-ja"></span><div class="row">
+<div lang="en" class="col"><h4 id="name-other-tcp-considerations-en" lang="en">
+<a id="section-3.1.5-en" href="#section-3.1.5-en" class="section-number selfRef">3.1.5.</a> <a href="#name-other-tcp-considerations-en" class="section-name selfRef">Other TCP Considerations</a>
+          </h4></div>
+<div lang="ja" class="col"><h4 id="name-other-tcp-considerations-ja" lang="ja">
+<a id="section-3.1.5-ja" href="#section-3.1.5-ja" class="section-number selfRef">3.1.5.</a> <a href="#name-other-tcp-considerations-ja" class="section-name selfRef">その他のTCPに関する考慮事項</a>
+          </h4></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3.1.5-1-en">The analysis of the potential for RST spoofing above assumes that the
+advertised receive window is opened to the maximum extent suggested
+by the bandwidth-delay product of the end-to-end path, and that the
+window is opened to an appreciable fraction of the overall sequence
+number space.  As noted earlier, for most common cases, connections
+are too brief or over bandwidths too low for such a large window to
+be useful.  Expanding TCP's sequence number space is a direct way to
+further avoid such vulnerability, even for long connections over
+emerging bandwidths.  If either manual tuning or automatic tuning of
+the advertised receive window (via receive buffer tuning) is not
+provided, this is not an issue (although connection performance will
+suffer) <span>[<a href="#38-en">38</a>]</span>.</p></div>
+<div lang="ja" class="col"><p id="section-3.1.5-1-ja">上記のRSTなりすましの可能性の分析は、広告受信ウィンドウが、エンドツーエンドのパスの帯域幅遅延積が示す最大の範囲まで開かれており、ウィンドウがシーケンス番号空間全体のかなりの割合まで開かれていることを前提としています。前述のとおり、ほとんどの一般的なケースでは、コネクションが短すぎるか、帯域幅が低すぎるため、このような大きなウィンドウは役に立ちません。TCPのシーケンス番号空間を拡張することは、新たに登場する帯域幅での長いコネクションであっても、このような脆弱性をさらに回避する直接的な方法です。（受信バッファーの調整を介した）広告受信ウィンドウの手動調整も自動調整も提供されない場合、これは問題になりません（ただし、コネクションの性能は低下します）<span>[<a href="#38-ja">38</a>]</span>。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3.1.5-2-en">It may be sufficient for the endpoint to limit the advertised receive
+window by deliberately leaving it small.  If the receive socket
+buffer is limited, e.g., to the ubiquitous default of 64 KB, the
+advertised receive window will not be as vulnerable even for very
+long connections over very high bandwidths.  The vulnerability will
+grow linearly with the increased network speed, but not as the
+square.  The consequence is lower sustained throughput, where only
+one window's worth of data per round-trip time (RTT) is exchanged.
+This will keep the connection open longer; for long-lived connections
+with continuous sourced data, this may continue to present an attack
+opportunity, albeit a sparse and slow-moving target.  For the most
+recent case where BGP data is being exchanged between Internet
+routers, the data is bursty and the aggregate traffic may be small
+(i.e., unlikely to cover a substantial portion of the sequence space,
+even if long-lived), so smaller advertised receive windows (via small
+receiver buffers) may, in some cases, sufficiently address the
+immediate problem.  This assumes that the routing tables can be
+exchanged quickly enough with bandwidth reduced due to the smaller
+buffers, or perhaps that the advertised receive window is opened only
+during a large burst exchange (e.g., via some other signal between
+the two routers, or a time-based signal, though either would be
+nonstandard).</p></div>
+<div lang="ja" class="col"><p id="section-3.1.5-2-ja">エンドポイントが、広告受信ウィンドウを意図的に小さいままにして制限するだけで十分な場合があります。受信ソケットバッファーが、たとえば広く使われているデフォルトの64 KBに制限されている場合、非常に高い帯域幅での非常に長いコネクションであっても、広告受信ウィンドウはそれほど脆弱になりません。脆弱性は、ネットワーク速度の増加に応じて線形に増加しますが、2乗では増加しません。その代償として、持続的なスループットは低くなり、往復時間（RTT）ごとに1ウィンドウ分のデータしか交換されません。これにより、コネクションはより長く開いたままになります。継続的にデータが送出される長寿命のコネクションでは、まばらで動きの遅い標的ではあるものの、攻撃の機会を与え続ける可能性があります。BGPデータがインターネットルーター間で交換されるごく最近のケースでは、データはバースト的で、合計のトラフィックは小さい可能性があります（すなわち、長寿命であっても、シーケンス空間のかなりの部分を占める可能性は低いです）。そのため、場合によっては、（小さな受信者バッファーによる）より小さな広告受信ウィンドウで、当面の問題に十分に対処できる可能性があります。これは、バッファーが小さいために帯域幅が減少しても、ルーティングテーブルを十分に速く交換できること、あるいは、広告受信ウィンドウが大きなバースト交換の間だけ開かれること（たとえば、2つのルーター間の他の何らかの信号や、時間に基づく信号を介して。ただし、どちらも非標準です）を前提としています。</p></div>
+</div></section><section><span id="section-3.1.6"></span><span id="other-transport-protocol-solutions-en"></span><span id="other-transport-protocol-solutions-ja"></span><div class="row">
+<div lang="en" class="col"><h4 id="name-other-transport-protocol-solutions-en" lang="en">
+<a id="section-3.1.6-en" href="#section-3.1.6-en" class="section-number selfRef">3.1.6.</a> <a href="#name-other-transport-protocol-solutions-en" class="section-name selfRef">Other Transport Protocol Solutions</a>
+          </h4></div>
+<div lang="ja" class="col"><h4 id="name-other-transport-protocol-solutions-ja" lang="ja">
+<a id="section-3.1.6-ja" href="#section-3.1.6-ja" class="section-number selfRef">3.1.6.</a> <a href="#name-other-transport-protocol-solutions-ja" class="section-name selfRef">その他のトランスポートプロトコルの解決策</a>
+          </h4></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3.1.6-1-en">Segment authentication has been addressed at the transport layer in
+other protocols.  Both SCTP and DCCP include cookies for connection
+establishment and use them to authenticate a variety of other control
+messages <span>[<a href="#28-en">28</a>]</span><span>[<a href="#41-en">41</a>]</span>.  The inclusion of such mechanism at the transport
+protocol, although emerging as standard practice, complicates the
+design and implementation of new protocols <span>[<a href="#32-en">32</a>]</span>.  As new attacks are
+discovered (SYN floods, RSTs, etc.), each protocol must be modified
+individually to compensate.  A network solution may be more
+appropriate and efficient.</p></div>
+<div lang="ja" class="col"><p id="section-3.1.6-1-ja">セグメントの認証は、他のプロトコルではトランスポート層で対処されています。SCTPとDCCPはどちらも、コネクションの確立のためのクッキーを含み、それらを使用して他のさまざまな制御メッセージを認証します<span>[<a href="#28-ja">28</a>]</span><span>[<a href="#41-ja">41</a>]</span>。トランスポートプロトコルにこのようなメカニズムを含めることは、標準的な慣行になりつつありますが、新しいプロトコルの設計と実装を複雑にします<span>[<a href="#32-ja">32</a>]</span>。新しい攻撃（SYNフラッド、RSTなど）が発見されるたびに、それを補うために各プロトコルを個別に変更しなければなりません。ネットワークでの解決策のほうが、より適切で効率的である可能性があります。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3.1.6-2-en">It should be noted that RST attacks, which rely on brute-force, are
+relatively easy for intrusion detection software to detect at the TCP
+layer.  Any connection that receives a large number of invalid --
+outside-window -- RSTs might have subsequent RSTs blocked, to defeat
+such attacks.  This would have the side-effect of blocking legitimate
+RSTs to that connection, which might then interfere with cleaning up
+the transport state between the endpoint peers.  This side-effect,
+coupled with the increased monitoring load, might render such
+solutions undesirable in the general case, but they might usefully be
+applied to special cases, e.g., for BGP for routers.</p></div>
+<div lang="ja" class="col"><p id="section-3.1.6-2-ja">総当たりに依存するRST攻撃は、侵入検知ソフトウェアがTCP層で検知するのは比較的容易であることに留意すべきです。このような攻撃を防ぐために、無効な（ウィンドウ外の）RSTを多数受信したコネクションでは、以降のRSTをブロックすることが考えられます。これには、そのコネクションへの正当なRSTもブロックするという副作用があり、エンドポイントのピア間でのトランスポート状態の後始末を妨げる可能性があります。この副作用は、監視の負荷の増加と相まって、一般的な場合にはこのような解決策を望ましくないものにする可能性がありますが、特別な場合、たとえばルーターのBGPには、有効に適用できる可能性があります。</p></div>
+</div></section></section><section><span id="section-3.2"></span><span id="network-layer-ip-solutions-en"></span><span id="network-layer-ip-solutions-ja"></span><div class="row">
+<div lang="en" class="col"><h3 id="name-network-layer-ip-solutions-en" lang="en">
+<a id="section-3.2-en" href="#section-3.2-en" class="section-number selfRef">3.2.</a> <a href="#name-network-layer-ip-solutions-en" class="section-name selfRef">Network Layer (IP) Solutions</a>
+        </h3></div>
+<div lang="ja" class="col"><h3 id="name-network-layer-ip-solutions-ja" lang="ja">
+<a id="section-3.2-ja" href="#section-3.2-ja" class="section-number selfRef">3.2.</a> <a href="#name-network-layer-ip-solutions-ja" class="section-name selfRef">ネットワーク層（IP）の解決策</a>
+        </h3></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3.2-1-en">There are two primary variants of network layer solutions to
+spoofing: address filtering and IPsec.  Address filtering is an
+indirect system that relies on other parties to filter packets sent
+upstream of an attack, but does not necessarily require participation
+of the packet source.  IPsec requires cooperation between the
+endpoints wanting to avoid attack on their connection, which
+currently involves preexisting shared knowledge of either a shared
+key or shared certificate authority.</p></div>
+<div lang="ja" class="col"><p id="section-3.2-1-ja">なりすましに対するネットワーク層の解決策には、主に2つの種類があります。アドレスフィルタリングとIPsecです。アドレスフィルタリングは、攻撃の上流で送信されたパケットを他の当事者がフィルタリングすることに依存する間接的なシステムですが、必ずしもパケットの送信元の参加を必要としません。IPsecは、コネクションに対する攻撃を避けたいエンドポイント間の協力を必要とし、現在のところ、これには、共有鍵または共有の認証局についての、事前に存在する共有知識が必要です。</p></div>
+</div>
+<section><span id="section-3.2.1"></span><span id="address-filtering-en"></span><span id="address-filtering-ja"></span><div class="row">
+<div lang="en" class="col"><h4 id="name-address-filtering-en" lang="en">
+<a id="section-3.2.1-en" href="#section-3.2.1-en" class="section-number selfRef">3.2.1.</a> <a href="#name-address-filtering-en" class="section-name selfRef">Address Filtering</a>
+          </h4></div>
+<div lang="ja" class="col"><h4 id="name-address-filtering-ja" lang="ja">
+<a id="section-3.2.1-ja" href="#section-3.2.1-ja" class="section-number selfRef">3.2.1.</a> <a href="#name-address-filtering-ja" class="section-name selfRef">アドレスフィルタリング</a>
+          </h4></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3.2.1-1-en">Address filtering is often proposed as an alternative to protocol
+mechanisms to defeat IP source address spoofing <span>[<a href="#2-en">2</a>]</span><span>[<a href="#13-en">13</a>]</span>.  Address
+filtering restricts traffic from downstream sources across transit
+networks based on the IP source address.  A kind of filtering already
+occurs at the endpoints of a connection, because attack messages must
+match the socket pair to succeed; again, note that such attacks
+require knowing the entire socket pair, and are unlikely except in
+particular cases.  This section discusses filtering based on address
+only, typically done at the borders of an AS.</p></div>
+<div lang="ja" class="col"><p id="section-3.2.1-1-ja">アドレスフィルタリングは、送信元IPアドレスのなりすましを防ぐためのプロトコルメカニズムの代替として、しばしば提案されます<span>[<a href="#2-ja">2</a>]</span><span>[<a href="#13-ja">13</a>]</span>。アドレスフィルタリングは、送信元IPアドレスに基づいて、下流の送信元からのトラフィックがトランジットネットワークを通過することを制限します。攻撃メッセージが成功するためにはソケットの組と一致しなければならないため、コネクションのエンドポイントではすでに一種のフィルタリングが行われています。ここでも、このような攻撃にはソケットの組全体を知る必要があり、特定の場合を除いて起こりにくいことに注意してください。このセクションでは、アドレスのみに基づくフィルタリングについて論じます。これは通常、ASの境界で行われます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3.2.1-2-en">It can also restrict core-to-edge paths to reject traffic that should
+have originated further toward the edge.  It cannot restrict traffic
+from edges lacking filtering through the core to a particular edge.
+As a result, each border router must perform the appropriate
+filtering for overall protection to result; failure of any border
+router to filter defeats the protection of all participants inside
+the border, and potentially those outside as well.  Address filtering
+at the border can protect those inside the border from some kinds of
+spoofing, i.e., connections among those inside a border, because only
+interior addresses should originate inside the border.  It cannot,
+however, protect connections including endpoints outside the border
+(i.e., those that traverse the AS boundary) except to restrict where
+the traffic enters from, e.g., if it expected from one AS and not
+another.</p></div>
+<div lang="ja" class="col"><p id="section-3.2.1-2-ja">アドレスフィルタリングは、コアからエッジへのパスを制限して、よりエッジに近いところで発信されたはずのトラフィックを拒否することもできます。フィルタリングを行わないエッジから、コアを通って特定のエッジに向かうトラフィックを制限することはできません。その結果、全体的な保護が得られるためには、各境界ルーターが適切なフィルタリングを実行しなければなりません。いずれかの境界ルーターがフィルタリングに失敗すると、境界の内側のすべての参加者の保護が無効になり、外側の参加者の保護も無効になる可能性があります。境界でのアドレスフィルタリングは、ある種のなりすましから境界の内側を保護できます。すなわち、境界の内側どうしのコネクションを保護できます。境界の内側では、内部アドレスだけが発信元となるはずだからです。しかし、境界の外側のエンドポイントを含むコネクション（すなわち、ASの境界を越えるコネクション）を保護することはできません。例外は、トラフィックがどこから入ってくるかを制限すること、たとえば、あるASからのトラフィックは期待されるが別のASからは期待されない場合に制限することです。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3.2.1-3-en">As a result, address filtering is not a local solution that can be
+deployed to protect communicating pairs, but rather relies on a
+distributed infrastructure of trusted gateways filtering forged
+traffic where it enters the network.  It is not feasible for local,
+incremental deployment, but may be applicable to connections among
+those inside the protected border in some scenarios.  Applying
+filtering can also be useful to reduce the network load of spoofed
+traffic <span>[<a href="#31-en">31</a>]</span>.</p></div>
+<div lang="ja" class="col"><p id="section-3.2.1-3-ja">その結果、アドレスフィルタリングは、通信する組を保護するために展開できるローカルな解決策ではなく、偽造されたトラフィックをネットワークの入口でフィルタリングする、信頼できるゲートウェイの分散インフラストラクチャーに依存します。ローカルで段階的な展開は実現可能ではありませんが、シナリオによっては、保護された境界の内側どうしのコネクションに適用できる可能性があります。フィルタリングの適用は、なりすましたトラフィックによるネットワーク負荷を減らすためにも役立つことがあります<span>[<a href="#31-ja">31</a>]</span>。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3.2.1-4-en">A more recent variant of address filtering checks the IP TTL (Time to
+Live) field, relying on the TTL set by the other end of the
+connection <span>[<a href="#15-en">15</a>]</span>.  This technique has been used to provide filtering
+for BGP.  It assumes the connection source TTL is set to 255; packets
+at the receiver are checked for TTL=255, and others are dropped.
+This restricts traffic to one hop upstream of the receiver (i.e., a
+BGP router), but those hops could include other user programs at
+those nodes (e.g., the BGP router's peer) or any traffic those nodes
+accept via tunnels -- because tunnels need not decrement TTLs,
+notably for "bump in the wire" (BITW) or BITW-equivalent scenarios
+<span>[<a href="#33-en">33</a>]</span> (see also <span><a href="https://www.rfc-editor.org/rfc/rfc3682#section-5.1">Section 5.1</a> of [<a href="#15-en">15</a>]</span> and <span>[<a href="#16-en">16</a>]</span>).  TTL filtering works
+only where all traffic from the other end of the tunnel is trusted,
+i.e., where it does not originate or transit spoofed traffic.  The
+use of TTL rather than link or network security also assumes an
+untampered point-to-point link, where no other traffic can be spoofed
+onto a link.</p></div>
+<div lang="ja" class="col"><p id="section-3.2.1-4-ja">アドレスフィルタリングのより最近の変形は、コネクションの相手側が設定したTTLに依存して、IP TTL（Time to Live）フィールドをチェックします<span>[<a href="#15-ja">15</a>]</span>。この手法は、BGPのフィルタリングを提供するために使用されてきました。この手法は、コネクションの送信元のTTLが255に設定されていると想定します。受信者ではパケットがTTL=255であるかがチェックされ、それ以外は破棄されます。これにより、トラフィックは受信者（すなわちBGPルーター）の1ホップ上流に制限されますが、それらのホップには、そのノード（たとえば、BGPルーターのピア）の他のユーザープログラムや、それらのノードがトンネルを介して受け入れる任意のトラフィックが含まれる可能性があります。トンネルではTTLを減らす必要がないためです。これは特に「bump in the wire」（BITW）またはBITW相当のシナリオに当てはまります<span>[<a href="#33-ja">33</a>]</span>（<span>[<a href="#15-ja">15</a>]の<a href="https://www.rfc-editor.org/rfc/rfc3682#section-5.1">セクション5.1</a></span>と<span>[<a href="#16-ja">16</a>]</span>も参照）。TTLフィルタリングが機能するのは、トンネルの相手側からのすべてのトラフィックが信頼できる場合、すなわち、なりすましたトラフィックを発信も転送もしない場合だけです。リンクやネットワークのセキュリティーの代わりにTTLを使用することは、他のトラフィックがなりすましてリンクに入り込むことのない、改ざんされていないポイントツーポイントリンクも前提としています。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3.2.1-5-en">This method of filtering works best where traffic originates one hop
+away, so that the address filtering is based on the trust of only
+directly-connected (tunneled or otherwise) nodes.  Like conventional
+address filtering, this reduces spoofing traffic in general, but is
+not considered a reliable security mechanism because it relies on
+distributed filtering (e.g., the fact that upstream nodes do not
+terminate tunnels arbitrarily).</p></div>
+<div lang="ja" class="col"><p id="section-3.2.1-5-ja">このフィルタリング方法は、トラフィックが1ホップ離れたところから発信される場合に最もよく機能します。その場合、アドレスフィルタリングは、（トンネルなどによって）直接接続されたノードだけへの信頼に基づくことになります。従来のアドレスフィルタリングと同様に、これはなりすましのトラフィックを全般的に減らしますが、分散したフィルタリング（たとえば、上流のノードが任意にトンネルを終端しないという事実）に依存するため、信頼性の高いセキュリティーメカニズムとはみなされません。</p></div>
+</div></section><section><span id="section-3.2.2"></span><span id="ipsec-en"></span><span id="ipsec-ja"></span><div class="row">
+<div lang="en" class="col"><h4 id="name-ipsec-en" lang="en">
+<a id="section-3.2.2-en" href="#section-3.2.2-en" class="section-number selfRef">3.2.2.</a> <a href="#name-ipsec-en" class="section-name selfRef">IPsec</a>
+          </h4></div>
+<div lang="ja" class="col"><h4 id="name-ipsec-ja" lang="ja">
+<a id="section-3.2.2-ja" href="#section-3.2.2-ja" class="section-number selfRef">3.2.2.</a> <a href="#name-ipsec-ja" class="section-name selfRef">IPsec</a>
+          </h4></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3.2.2-1-en">TCP is susceptible to RSTs, but also to other off-path and on-path
+spoofing attacks, including SYN attacks.  Other transport protocols,
+such as UDP and RTP are equally susceptible.  Although emerging
+transport protocols attempt to defeat such attacks at the transport
+layer, such attacks take advantage of network layer identity
+spoofing.  The packet is coming from an endpoint that is spoofing
+another endpoint, either upstream or somewhere else in the Internet.
+IPsec was designed specifically to establish and enforce
+authentication of a packet's source and contents in order to most
+directly and explicitly address this security vulnerability.</p></div>
+<div lang="ja" class="col"><p id="section-3.2.2-1-ja">TCPはRSTの影響を受けやすいだけでなく、SYN攻撃など、経路外と経路上の他のなりすまし攻撃の影響も受けやすくなっています。UDPやRTPなどの他のトランスポートプロトコルも、同様に影響を受けやすいものです。新たに登場しているトランスポートプロトコルは、トランスポート層でこのような攻撃を防ごうとしますが、このような攻撃はネットワーク層のアイデンティティーのなりすましを利用しています。パケットは、別のエンドポイントになりすましているエンドポイントから来ており、それは上流であることも、インターネットの他のどこかであることもあります。IPsecは、このセキュリティーの脆弱性に最も直接的かつ明示的に対処するために、パケットの送信元と内容の認証を確立して強制することを特に目的として設計されました。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3.2.2-2-en">The larger problem with IPsec is that of key distribution and use.
+IPsec is often cumbersome, and has only recently been supported in
+many end-system operating systems.  More importantly, it relies on
+preshared keys, signed X.509 certificates, or a trusted third-party
+(e.g., Kerberos) key infrastructure to establish and exchange keying
+information (e.g., via IKE).  Each of these issues presents
+challenges when using IPsec to secure traffic to a well-known server,
+whose clients may not support IPsec or may not have registered with a
+previously-known certificate authority (CA).</p></div>
+<div lang="ja" class="col"><p id="section-3.2.2-2-ja">IPsecのより大きな問題は、鍵の配布と使用の問題です。IPsecは多くの場合扱いにくく、多くのエンドシステムのオペレーティングシステムでサポートされるようになったのは最近のことです。さらに重要なことに、IPsecは、（たとえばIKEを介して）鍵情報を確立して交換するために、事前共有鍵、署名されたX.509証明書、または信頼できる第三者（Kerberosなど）の鍵基盤に依存しています。よく知られたサーバーへのトラフィックを保護するためにIPsecを使用する場合、これらの問題のそれぞれが課題となります。そのクライアントは、IPsecをサポートしていないか、事前に知られた認証局（CA）に登録していない可能性があるためです。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3.2.2-3-en">These keying challenges are being addressed in the IETF in ways that
+will enable servers secure associations with other parties without
+advance coordination <span>[<a href="#45-en">45</a>]</span><span>[<a href="#46-en">46</a>]</span>.  This can be especially useful for
+publicly-available servers, or for protecting connections to servers
+that -- for whatever reason -- have not or will not deploy
+conventional IPsec certificates (i.e., core Internet BGP routers).</p></div>
+<div lang="ja" class="col"><p id="section-3.2.2-3-ja">これらの鍵設定の課題については、サーバーが事前の調整なしに他の当事者とのアソシエーションを保護できるようにする方法で、IETFにおいて対処が進められています<span>[<a href="#45-ja">45</a>]</span><span>[<a href="#46-ja">46</a>]</span>。これは、一般に公開されているサーバーや、何らかの理由で従来のIPsec証明書を展開していない、または展開しないサーバー（すなわち、インターネットのコアBGPルーター）へのコネクションを保護するために、特に役立つ可能性があります。</p></div>
+</div></section></section></section><section><span id="section-4"></span><span id="icmp-en"></span><span id="icmp-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-icmp-en" lang="en">
+<a id="section-4-en" href="#section-4-en" class="section-number selfRef">4.</a> <a href="#name-icmp-en" class="section-name selfRef">ICMP</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-icmp-ja" lang="ja">
+<a id="section-4-ja" href="#section-4-ja" class="section-number selfRef">4.</a> <a href="#name-icmp-ja" class="section-name selfRef">ICMP</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4-1-en">Just as spoofed TCP packets can terminate a connection, so too can
+spoofed ICMP packets.  ICMP can be used to launch a variety of
+attacks on TCP including connection resets, path-MTU attacks, and can
+also be used to attack the host with non-TCP 'ping of death' and
+'smurf attacks', etc. <span>[<a href="#40-en">40</a>]</span>.  ICMP thus represents a substantial
+threat to TCP, but this is not the focus of this document, although a
+number of protections are discussed below because some are comparable
+to TCP anti-spoofing techniques.  Note also that ICMP attacks on TCP
+assume that the socket pair is known by the attacker, which is
+unlikely except for a subset of services between pairs of widely-known endpoints.</p></div>
+<div lang="ja" class="col"><p id="section-4-1-ja">なりすましたTCPパケットがコネクションを終了させることができるのと同様に、なりすましたICMPパケットもコネクションを終了させることができます。ICMPは、コネクションのリセットやパスMTU攻撃を含む、TCPに対するさまざまな攻撃を仕掛けるために使用でき、TCP以外の「ping of death」や「smurf攻撃」などでホストを攻撃するためにも使用できます<span>[<a href="#40-ja">40</a>]</span>。したがって、ICMPはTCPにとって重大な脅威ですが、これはこの文書の焦点ではありません。ただし、一部はTCPのなりすまし対策の手法に相当するため、いくつかの保護について以下で論じます。また、TCPに対するICMP攻撃は、ソケットの組が攻撃者に知られていることを前提としており、広く知られたエンドポイントの組の間の一部のサービスを除いて、その可能性は低いことに注意してください。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4-2-en">TCP headers can be included inside certain ICMP messages <span>[<a href="#7-en">7</a>]</span>.  There
+have been recent suggestions to validate the sequence number of TCP
+headers when they occur inside ICMP messages <span>[<a href="#18-en">18</a>]</span>.  This sequence
+checking is similar to checks that would occur for conventional data
+packets in TCP, but is being proposed in the spirit of the RST window
+attenuation described in <a href="#section-3.1.2-en">Section 3.1.2</a>.</p></div>
+<div lang="ja" class="col"><p id="section-4-2-ja">TCPヘッダーは、特定のICMPメッセージの中に含まれることがあります<span>[<a href="#7-ja">7</a>]</span>。TCPヘッダーがICMPメッセージの中に現れる場合に、そのシーケンス番号を検証するという提案が最近なされています<span>[<a href="#18-ja">18</a>]</span>。このシーケンスのチェックは、TCPで従来のデータパケットに対して行われるチェックと似ていますが、<a href="#section-3.1.2-ja">セクション3.1.2</a>で説明したRSTウィンドウの縮小の考え方に沿って提案されています。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4-3-en">Some such checks may be reasonable, especially where they parallel
+the validations already performed by TCP processing, notably where
+they emulate the semantics of such processing.  For example, the TCP
+checksum should be validated (if the entire TCP segment is contained
+in the ICMP message) before any fields of the TCP header are
+examined, to avoid reacting to corrupted packets.  Similarly, if the
+TCP MD5 option is present, its signature should probably be validated
+before considering the contents of the message.  Such validation can
+ensure that the packet was not corrupted prior to the ICMP generation
+(checksum), that the packet was one sent by the source (IPsec or
+TCP/MD5 authenticated), or that the packet was not in the network for
+an excess of 2*MSL (valid sequence number).</p></div>
+<div lang="ja" class="col"><p id="section-4-3-ja">このようなチェックの一部は、特に、TCP処理によってすでに実行されている検証と並行するものであり、とりわけその処理のセマンティクスを模倣する場合には、妥当である可能性があります。たとえば、破損したパケットに反応することを避けるために、TCPヘッダーのフィールドを調べる前に、（TCPセグメント全体がICMPメッセージに含まれている場合は）TCPチェックサムを検証すべきです。同様に、TCP MD5オプションが存在する場合、メッセージの内容を考慮する前に、おそらくその署名を検証すべきです。このような検証により、ICMPの生成前にパケットが破損していなかったこと（チェックサム）、パケットが送信元によって送信されたものであること（IPsecまたはTCP/MD5による認証）、またはパケットが2*MSLを超えてネットワーク内に存在していなかったこと（有効なシーケンス番号）を確認できます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4-4-en">ICMP presents a particular challenge because some messages can reset
+a connection more easily -- with less validation -- than even some
+spoofed TCP segments.  One other proposed alternative is to change
+TCP's reaction to ICMPs after a connection is established; that may
+leave TCP susceptible during connection establishment and modifies
+TCP's reaction to certain valid network events <span>[<a href="#19-en">19</a>]</span>.  This considers
+the context-sensitivity of ICMP messages, as does IPsec in some
+tunneled configurations, but the recommendations are ambiguous
+regarding such filtering <span>[<a href="#27-en">27</a>]</span>.</p></div>
+<div lang="ja" class="col"><p id="section-4-4-ja">ICMPには特有の課題があります。一部のメッセージは、一部のなりすましたTCPセグメントよりもさらに容易に、より少ない検証でコネクションをリセットできるためです。提案されているもう1つの代替案は、コネクションが確立された後のICMPに対するTCPの反応を変更することです。これは、コネクションの確立中にTCPが影響を受けやすいままにする可能性があり、特定の有効なネットワークイベントに対するTCPの反応を変更します<span>[<a href="#19-ja">19</a>]</span>。これは、一部のトンネル化された設定においてIPsecが行うのと同様に、ICMPメッセージの文脈依存性を考慮していますが、このようなフィルタリングに関する推奨事項は曖昧です<span>[<a href="#27-ja">27</a>]</span>。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4-5-en">Ultimately, requiring TCP ICMP messages to be 'in window' may be
+insufficient protection, as this document shows for spoofed data.
+ICMP packets can be authenticated when originating at known, trusted
+endpoints, such as endpoints of connections or routers in known
+domains with preexisting IPsec associations.  Unfortunately, they
+also can originate at other places in the network.  In addition, some
+networks filter all ICMP packets because validation may not be
+possible, especially because they can be injected from anywhere in a
+network, and so cannot be easily and locally address filtered <span>[<a href="#27-en">27</a>]</span>.
+As a result, they are not addressed separately in the issues or
+security considerations of this document further.</p></div>
+<div lang="ja" class="col"><p id="section-4-5-ja">結局のところ、この文書がなりすましたデータについて示しているように、TCPのICMPメッセージが「ウィンドウ内」にあることを要求するだけでは、保護として不十分である可能性があります。ICMPパケットは、コネクションのエンドポイントや、事前に存在するIPsecアソシエーションを持つ既知のドメイン内のルーターなど、既知の信頼できるエンドポイントから発信される場合には認証できます。残念ながら、ICMPパケットは、ネットワーク内の他の場所からも発信される可能性があります。さらに、一部のネットワークは、検証できない場合があるために、すべてのICMPパケットをフィルタリングします。特に、ICMPパケットはネットワーク内のどこからでも注入できるため、ローカルで簡単にアドレスフィルタリングすることができません<span>[<a href="#27-ja">27</a>]</span>。その結果、この文書の問題やセキュリティーに関する考慮事項では、ICMPパケットをこれ以上個別に取り上げません。</p></div>
+</div></section><section><span id="section-5"></span><span id="issues-en"></span><span id="issues-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-issues-en" lang="en">
+<a id="section-5-en" href="#section-5-en" class="section-number selfRef">5.</a> <a href="#name-issues-en" class="section-name selfRef">Issues</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-issues-ja" lang="ja">
+<a id="section-5-ja" href="#section-5-ja" class="section-number selfRef">5.</a> <a href="#name-issues-ja" class="section-name selfRef">問題</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5-1-en">There are a number of existing and proposed solutions addressing the
+vulnerability of transport protocols in general (and TCP in specific)
+to off-path third-party spoofing attacks.  As shown, these operate at
+the transport or network layer.  Transport solutions require separate
+modification of each transport protocol, addressing network identity
+spoofing separately in the context of each transport association.
+Network solutions require distributed coordination (filtering) or can
+be computationally intensive and require pervasive registration of
+certificate authorities with every possible endpoint
+(authentication).  This section explains these observations further.</p></div>
+<div lang="ja" class="col"><p id="section-5-1-ja">経路外の第三者によるなりすまし攻撃に対する、トランスポートプロトコル全般（および特にTCP）の脆弱性に対処する、既存の解決策と提案されている解決策がいくつかあります。示したとおり、これらはトランスポート層またはネットワーク層で動作します。トランスポートの解決策は、各トランスポートプロトコルの個別の変更を必要とし、ネットワークアイデンティティーのなりすましに、各トランスポートアソシエーションの文脈で個別に対処します。ネットワークの解決策は、分散した調整を必要とする（フィルタリング）か、計算負荷が高くなる可能性があり、考えられるすべてのエンドポイントについて認証局への広範な登録を必要とします（認証）。このセクションでは、これらの観察についてさらに説明します。</p></div>
+</div>
+<section><span id="section-5.1"></span><span id="transport-layer-e-g-tcp-en"></span><span id="transport-layer-e-g-tcp-ja"></span><div class="row">
+<div lang="en" class="col"><h3 id="name-transport-layer-e-g-tcp-en" lang="en">
+<a id="section-5.1-en" href="#section-5.1-en" class="section-number selfRef">5.1.</a> <a href="#name-transport-layer-e-g-tcp-en" class="section-name selfRef">Transport Layer (e.g., TCP)</a>
+        </h3></div>
+<div lang="ja" class="col"><h3 id="name-transport-layer-e-g-tcp-ja" lang="ja">
+<a id="section-5.1-ja" href="#section-5.1-ja" class="section-number selfRef">5.1.</a> <a href="#name-transport-layer-e-g-tcp-ja" class="section-name selfRef">トランスポート層（TCPなど）</a>
+        </h3></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.1-1-en">Transport solutions rely on shared cookies to authenticate segments,
+including data, transport header, and even pseudo-header (e.g., fixed
+portions of the outer IP header in TCP).  Because the Internet relies
+on stateless network protocols, it makes sense to rely on state
+establishment and maintenance available in some transport layers not
+only for the connection but for authentication state.  Three-way
+handshakes and heartbeats can be used to negotiate authentication
+state in conjunction with connection parameters, which can be stored
+with connection state easily.</p></div>
+<div lang="ja" class="col"><p id="section-5.1-1-ja">トランスポートの解決策は、データ、トランスポートヘッダー、さらには疑似ヘッダー（たとえば、TCPにおける外側のIPヘッダーの固定部分）を含むセグメントを認証するために、共有クッキーに依存します。インターネットはステートレスなネットワークプロトコルに依存しているため、一部のトランスポート層で利用できる状態の確立と維持に、コネクションのためだけでなく認証状態のためにも依存することは理にかなっています。3ウェイハンドシェイクとハートビートは、コネクションのパラメーターと合わせて認証状態をネゴシエートするために使用でき、認証状態はコネクション状態と一緒に簡単に保存できます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.1-2-en">As noted earlier, transport layer solutions require separate
+modification of all transport protocols to include authentication.
+Not all transport protocols support negotiated endpoint state (e.g.,
+UDP), and legacy protocols have been notoriously difficult to safely
+augment.  Not all authentication solutions are created equal, either,
+and relying on a variety of transport solutions exposes end-systems
+to increased potential for incorrectly specified or implemented
+solutions.  Transport authentication has often been developed piece-wise, in response to specific attacks, e.g., SYN cookies and RST
+window attenuation <span>[<a href="#4-en">4</a>]</span><span>[<a href="#36-en">36</a>]</span>.</p></div>
+<div lang="ja" class="col"><p id="section-5.1-2-ja">前述のとおり、トランスポート層の解決策では、認証を含めるために、すべてのトランスポートプロトコルを個別に変更する必要があります。すべてのトランスポートプロトコルがネゴシエートされたエンドポイントの状態をサポートするわけではなく（UDPなど）、レガシープロトコルは安全に拡張することが難しいことで知られています。また、すべての認証の解決策が同等というわけでもなく、さまざまなトランスポートの解決策に依存することは、誤って規定または実装された解決策の可能性の増加にエンドシステムをさらします。トランスポートの認証は、SYNクッキーやRSTウィンドウの縮小など、特定の攻撃に対応して断片的に開発されることが多くありました<span>[<a href="#4-ja">4</a>]</span><span>[<a href="#36-ja">36</a>]</span>。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.1-3-en">Transport layer solutions are not only per-protocol, but often per-connection.  This has both advantages and drawbacks.  One advantage
+to transport layer solutions is that they can protect the transport
+protocol when lower layers have failed, e.g., due to bugs in
+implementation.  TCP already includes a variety of packet validation
+mechanisms to protect in these cases, e.g., checking that RSTs are
+in-window.  More strict checks can increase the protections provided,
+e.g., to protect against misaddressed RSTs that end up in-window (via
+TCPsecure) or to protect against connection interruption due to RSTs,
+SYNs, or data injection from misaddressed packets (TCP/MD5) <span>[<a href="#36-en">36</a>]</span>.</p></div>
+<div lang="ja" class="col"><p id="section-5.1-3-ja">トランスポート層の解決策は、プロトコルごとであるだけでなく、多くの場合コネクションごとでもあります。これには利点と欠点の両方があります。トランスポート層の解決策の利点の1つは、たとえば実装のバグにより下位層が失敗した場合に、トランスポートプロトコルを保護できることです。TCPには、これらの場合に保護するためのさまざまなパケット検証メカニズム、たとえばRSTがウィンドウ内にあることのチェックがすでに含まれています。より厳格なチェックは、提供される保護を強化できます。たとえば、誤った宛先に送られ、結果的にウィンドウ内に入ったRSTから保護したり（TCPsecureによる）、誤った宛先に送られたパケットによるRST、SYN、またはデータの注入に起因するコネクションの中断から保護したり（TCP/MD5）できます<span>[<a href="#36-ja">36</a>]</span>。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.1-4-en">Another advantage is that transport layer protections can be more
+specifically limited to a particular connection.  Because each
+connection negotiates its state separately, that state can be more
+specifically tied to that connection.  This is both an advantage and
+a drawback.  It can make it easier to tie security to an individual
+connection, although in practice a shared secret or certificate will
+generally be shared across multiple connections.</p></div>
+<div lang="ja" class="col"><p id="section-5.1-4-ja">もう1つの利点は、トランスポート層の保護を、特定のコネクションに、より限定できることです。各コネクションは自身の状態を個別にネゴシエートするため、その状態をそのコネクションに、より明確に結び付けることができます。これは利点でもあり欠点でもあります。これにより、セキュリティーを個々のコネクションに結び付けることが容易になる可能性がありますが、実際には、共有秘密や証明書は一般に複数のコネクションで共有されます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.1-5-en">As a drawback, each transport connection needs to negotiate and
+maintain authentication state separately.  Some overhead is not
+amortized over multiple connections, e.g., overheads in packet
+exchanges, whereas other overheads are not amortized over different
+transport protocols, e.g., design and implementation complexity --
+both as would be the case in a network layer solution.  Because the
+authentication happens later in packet processing than is required,
+additional endpoint resources may be needlessly consumed, e.g., in
+demultiplexing received packets, indexing connection identifiers, and
+continuing to buffer spoofed packets, etc., only to be dropped later
+at the transport layer.</p></div>
+<div lang="ja" class="col"><p id="section-5.1-5-ja">欠点として、各トランスポートコネクションは、認証状態を個別にネゴシエートして維持する必要があります。パケット交換のオーバーヘッドなど、一部のオーバーヘッドは複数のコネクションにわたって償却されません。一方、設計と実装の複雑さなど、他のオーバーヘッドは異なるトランスポートプロトコルにわたって償却されません。ネットワーク層の解決策であれば、どちらも償却されます。認証がパケット処理の必要以上に遅い段階で行われるため、後でトランスポート層で破棄されるだけであるにもかかわらず、たとえば、受信したパケットの多重化解除、コネクション識別子の索引付け、なりすましたパケットのバッファリングの継続などで、エンドポイントの追加のリソースが不必要に消費される可能性があります。</p></div>
+</div></section><section><span id="section-5.2"></span><span id="network-layer-ip-en"></span><span id="network-layer-ip-ja"></span><div class="row">
+<div lang="en" class="col"><h3 id="name-network-layer-ip-en" lang="en">
+<a id="section-5.2-en" href="#section-5.2-en" class="section-number selfRef">5.2.</a> <a href="#name-network-layer-ip-en" class="section-name selfRef">Network Layer (IP)</a>
+        </h3></div>
+<div lang="ja" class="col"><h3 id="name-network-layer-ip-ja" lang="ja">
+<a id="section-5.2-ja" href="#section-5.2-ja" class="section-number selfRef">5.2.</a> <a href="#name-network-layer-ip-ja" class="section-name selfRef">ネットワーク層（IP）</a>
+        </h3></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.2-1-en">A network layer solution avoids the hazards of multiple transport
+variants, using a single shared endpoint authentication mechanism
+early in receiver packet processing to discard unauthenticated
+packets at the network layer instead.  This defeats spoofing entirely
+because spoofing involves masquerading as another endpoint, and
+network layer security validates the endpoint as the source of the
+packets it emits.  Such a network level solution protects all
+transport protocols as a result, including both legacy and emerging
+protocols, and reduces the complexity of these protocols as well.  A
+shared solution also reduces protocol overhead, and decouples the
+management (and refreshing) of authentication state from that of
+individual transport connections.  Finally, a network layer solution
+protects not only the transport layer but the network layer as well,
+e.g., from IGMP, and some kinds of ICMP (<a href="#section-4-en">Section 4</a>), spoofing
+attacks.</p></div>
+<div lang="ja" class="col"><p id="section-5.2-1-ja">ネットワーク層の解決策は、受信者のパケット処理の早い段階で、単一の共有されたエンドポイント認証メカニズムを使用し、認証されていないパケットを代わりにネットワーク層で破棄することで、複数のトランスポートの変形が持つ危険を回避します。なりすましは別のエンドポイントを装うことを伴い、ネットワーク層のセキュリティーは、エンドポイントが、それが発行するパケットの送信元であることを検証するため、これによりなりすましは完全に防がれます。その結果、このようなネットワークレベルの解決策は、レガシープロトコルと新たに登場するプロトコルの両方を含む、すべてのトランスポートプロトコルを保護し、これらのプロトコルの複雑さも軽減します。共有された解決策は、プロトコルのオーバーヘッドも減らし、認証状態の管理（および更新）を個々のトランスポートコネクションの管理から切り離します。最後に、ネットワーク層の解決策は、トランスポート層だけでなくネットワーク層も、たとえばIGMPや一部の種類のICMP（<a href="#section-4-ja">セクション4</a>）のなりすまし攻撃から保護します。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.2-2-en">The IETF Proposed Standard protocol for network layer authentication
+is IPsec <span>[<a href="#27-en">27</a>]</span>.  IPsec specifies the overall architecture, including
+header authentication (AH) <span>[<a href="#25-en">25</a>]</span> and encapsulation (ESP) modes <span>[<a href="#26-en">26</a>]</span>.
+AH authenticates both the IP header and IP data, whereas ESP
+authenticates only the IP data (e.g., transport header and payload).
+AH is being phased out since ESP is more efficient and the Security
+Parameters Index (SPI) includes sufficient information to verify the
+IP header anyway <span>[<a href="#27-en">27</a>]</span>.  These two modes describe the security applied
+to individual packets within the IPsec system; key exchange and
+management is performed either out-of-band (via pre-shared keys) or
+by an automated key exchange protocol, e.g., IKE <span>[<a href="#24-en">24</a>]</span>.</p></div>
+<div lang="ja" class="col"><p id="section-5.2-2-ja">ネットワーク層の認証のためのIETFの提案標準プロトコルはIPsecです<span>[<a href="#27-ja">27</a>]</span>。IPsecは、ヘッダー認証（AH）モード<span>[<a href="#25-ja">25</a>]</span>とカプセル化（ESP）モード<span>[<a href="#26-ja">26</a>]</span>を含む、全体的なアーキテクチャーを規定しています。AHは、IPヘッダーとIPデータの両方を認証しますが、ESPはIPデータ（たとえば、トランスポートヘッダーとペイロード）のみを認証します。ESPのほうが効率的であり、いずれにせよセキュリティーパラメーターインデックス（SPI）にはIPヘッダーを検証するために十分な情報が含まれているため、AHは段階的に廃止されつつあります<span>[<a href="#27-ja">27</a>]</span>。これら2つのモードは、IPsecシステム内の個々のパケットに適用されるセキュリティーを記述するものです。鍵の交換と管理は、（事前共有鍵を介して）帯域外で実行されるか、IKEなどの自動化された鍵交換プロトコルによって実行されます<span>[<a href="#24-ja">24</a>]</span>。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.2-3-en">IPsec already provides authentication of an IP header and its data
+contents sufficient to defeat both on-path and off-path third-party
+spoofing attacks.  IKE can configure authentication between two
+endpoints on a per-endpoint, per-protocol, or per-connection basis,
+as desired.  IKE also can perform automatic periodic re-keying,
+further defeating crypto-analysis based on snooping (clandestine data
+collection).  The use of IPsec is already commonly strongly
+recommended for protected infrastructure.</p></div>
+<div lang="ja" class="col"><p id="section-5.2-3-ja">IPsecは、経路上と経路外の両方の第三者によるなりすまし攻撃を防ぐのに十分な、IPヘッダーとそのデータの内容の認証をすでに提供しています。IKEは、必要に応じて、エンドポイントごと、プロトコルごと、またはコネクションごとに、2つのエンドポイント間の認証を設定できます。IKEは、自動的な定期的鍵更新も実行でき、盗聴（密かなデータ収集）に基づく暗号解析をさらに防ぎます。保護されたインフラストラクチャーでは、IPsecの使用がすでに一般的に強く推奨されています。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.2-4-en">Existing IPsec is not appropriate for many deployments.  It is
+computationally intensive both in key management and individual
+packet authentication <span>[<a href="#43-en">43</a>]</span>.  This computational overhead can be
+prohibitive, and so often requires additional hardware, especially in
+commercial routers.  As importantly, IKE is not anonymous; keys can
+be exchanged between parties only if they trust each other's X.509
+certificates, trust some other third-party to help with key
+generation (e.g., Kerberos), or pre-share a key.  These certificates
+provide identification (the other party knows who you are) only where
+the certificates themselves are signed by certificate authorities
+(CAs) that both parties already trust.  To a large extent, the CAs
+themselves are the pre-shared keys that help IKE establish security
+association keys, which are then used in the authentication
+algorithms.</p></div>
+<div lang="ja" class="col"><p id="section-5.2-4-ja">既存のIPsecは、多くの展開には適していません。鍵管理と個々のパケットの認証の両方において、計算負荷が高くなります<span>[<a href="#43-ja">43</a>]</span>。この計算のオーバーヘッドは許容できないほど大きくなる可能性があり、特に商用ルーターでは、多くの場合追加のハードウェアが必要になります。同様に重要なこととして、IKEは匿名ではありません。当事者間で鍵を交換できるのは、互いのX.509証明書を信頼する場合、鍵の生成を助ける他の第三者（Kerberosなど）を信頼する場合、または鍵を事前に共有する場合だけです。これらの証明書は、両方の当事者がすでに信頼している認証局（CA）によって証明書自体が署名されている場合にのみ、身元確認（相手があなたが誰であるかを知っていること）を提供します。大部分において、CA自体が、IKEがセキュリティーアソシエーションの鍵を確立するのを助ける事前共有鍵となっており、その確立された鍵が認証アルゴリズムで使用されます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.2-5-en">Alternative mechanisms are under development to address this
+limitation, to allow publicly-accessible servers to secure
+connections to clients not known in advance, or to allow unilateral
+relaxation of identity validation so that the remaining protections
+of IPsec can be made available <span>[<a href="#45-en">45</a>]</span><span>[<a href="#46-en">46</a>]</span>.  In particular, these
+mechanisms can prevent a client (but without knowing who that client
+is) from being affected by spoofing from other clients, even when the
+attackers are on the same communications path.</p></div>
+<div lang="ja" class="col"><p id="section-5.2-5-ja">この制限に対処するための代替メカニズムが開発中です。これは、公開アクセス可能なサーバーが、事前には知られていないクライアントへのコネクションを保護できるようにするもの、または、アイデンティティーの検証を一方的に緩和して、IPsecの残りの保護を利用できるようにするものです<span>[<a href="#45-ja">45</a>]</span><span>[<a href="#46-ja">46</a>]</span>。特に、これらのメカニズムは、攻撃者が同じ通信パス上にいる場合でも、あるクライアントが（そのクライアントが誰であるかは知らないまま）他のクライアントからのなりすましの影響を受けることを防ぐことができます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.2-6-en">IPsec, although widely available both in commercial routers and
+commodity end-systems, is not often used except between parties that
+already have a preexisting relationship (employee/employer, between
+two ISPs, etc.).  Servers to anonymous clients (e.g., customer/business) or more open services (e.g., BGP, where routers may have
+large numbers of peers) are unmanageable, due to the breadth and flux
+of CAs.  New endpoints cannot establish IPsec associations with such
+servers unless their own certificate is signed by a CA already
+trusted by the server.  Different servers -- even within the same
+overall system (e.g., BGP) -- often cannot or will not trust
+overlapping subsets of CAs in general.</p></div>
+<div lang="ja" class="col"><p id="section-5.2-6-ja">IPsecは、商用ルーターと汎用のエンドシステムの両方で広く利用可能ですが、すでに関係がある当事者間（従業員と雇用者、2つのISPの間など）を除いて、あまり使用されていません。匿名のクライアント向けのサーバー（たとえば、顧客と企業）や、より開かれたサービス（たとえば、ルーターが多数のピアを持つ可能性があるBGP）は、CAの幅広さと流動性のために管理できません。新しいエンドポイントは、自身の証明書が、サーバーがすでに信頼しているCAによって署名されていない限り、このようなサーバーとIPsecアソシエーションを確立できません。異なるサーバーは、同じ全体システム（BGPなど）の中であっても、一般に、CAの重複する部分集合を信頼できないか、信頼しようとしないことがよくあります。</p></div>
+</div></section><section><span id="section-5.3"></span><span id="application-layer-en"></span><span id="application-layer-ja"></span><div class="row">
+<div lang="en" class="col"><h3 id="name-application-layer-en" lang="en">
+<a id="section-5.3-en" href="#section-5.3-en" class="section-number selfRef">5.3.</a> <a href="#name-application-layer-en" class="section-name selfRef">Application Layer</a>
+        </h3></div>
+<div lang="ja" class="col"><h3 id="name-application-layer-ja" lang="ja">
+<a id="section-5.3-ja" href="#section-5.3-ja" class="section-number selfRef">5.3.</a> <a href="#name-application-layer-ja" class="section-name selfRef">アプリケーション層</a>
+        </h3></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.3-1-en">There are a number of application layer authentication mechanisms,
+often implicit within end-to-end encryption.  Application layer
+security (e.g., TLS, SSH, or MD5 checksums within a BGP stream)
+provides the ultimate protection of application data from all
+intermediaries, including network routers as well as exposure at
+other layers in the end-systems.  This is the only way to ultimately
+protect the application data.</p></div>
+<div lang="ja" class="col"><p id="section-5.3-1-ja">アプリケーション層の認証メカニズムは数多くあり、多くの場合、エンドツーエンドの暗号化の中に暗黙的に含まれています。アプリケーション層のセキュリティー（たとえば、TLS、SSH、またはBGPストリーム内のMD5チェックサム）は、ネットワークルーターを含むすべての仲介者からも、エンドシステムの他の層での露出からも、アプリケーションデータを保護する究極の手段を提供します。これは、アプリケーションデータを最終的に保護する唯一の方法です。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.3-2-en">Application authentication cannot protect either the network or
+transport protocols from spoofing attacks, however.  Spoofed packets
+interfere with network processing or reset transport connections
+before the application checks the data.  Authentication needs to
+winnow these packets and drop them before they interfere at these
+lower layers.</p></div>
+<div lang="ja" class="col"><p id="section-5.3-2-ja">しかし、アプリケーションの認証は、ネットワークプロトコルもトランスポートプロトコルも、なりすまし攻撃から保護できません。なりすましたパケットは、アプリケーションがデータをチェックする前に、ネットワーク処理を妨害したり、トランスポートコネクションをリセットしたりします。認証は、これらのパケットを選別し、下位層で妨害する前に破棄する必要があります。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.3-3-en">An alternate application layer solution would involve resilience to
+reset connections.  If the application can recover from such
+connection interruptions, then such attacks have less impact.
+Unfortunately, attackers still affect the application, e.g., in the
+cost of restarting connections, delays until connections are
+restarted, or increased connection establishment messages on the
+network.  Some applications -- notably BGP -- even interpret TCP
+connection reliability as an indicator of route path stability, which
+is why attacks on BGP have such substantial consequences.</p></div>
+<div lang="ja" class="col"><p id="section-5.3-3-ja">アプリケーション層のもう1つの解決策は、コネクションのリセットに対する回復力を持たせることです。アプリケーションがこのようなコネクションの中断から回復できる場合、このような攻撃の影響は小さくなります。残念ながら、攻撃者はそれでも、たとえば、コネクションを再開するコスト、コネクションが再開されるまでの遅延、ネットワーク上のコネクション確立メッセージの増加といった形で、アプリケーションに影響を与えます。一部のアプリケーション、特にBGPは、TCPコネクションの信頼性を経路のパスの安定性の指標と解釈することさえあります。これが、BGPに対する攻撃がこれほど重大な結果をもたらす理由です。</p></div>
+</div></section><section><span id="section-5.4"></span><span id="link-layer-en"></span><span id="link-layer-ja"></span><div class="row">
+<div lang="en" class="col"><h3 id="name-link-layer-en" lang="en">
+<a id="section-5.4-en" href="#section-5.4-en" class="section-number selfRef">5.4.</a> <a href="#name-link-layer-en" class="section-name selfRef">Link Layer</a>
+        </h3></div>
+<div lang="ja" class="col"><h3 id="name-link-layer-ja" lang="ja">
+<a id="section-5.4-ja" href="#section-5.4-ja" class="section-number selfRef">5.4.</a> <a href="#name-link-layer-ja" class="section-name selfRef">リンク層</a>
+        </h3></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.4-1-en">Link layer security operates separately on each hop of an Internet.
+Such security can be critical in protecting link resources, such as
+bandwidth and link management protocols.  Protection at this layer
+cannot suffice for network or transport layers, because it cannot
+authenticate the endpoint source of a packet.  Link authentication
+ensures only the source of the current link hop where it is examined.</p></div>
+<div lang="ja" class="col"><p id="section-5.4-1-ja">リンク層のセキュリティーは、インターネットの各ホップで個別に動作します。このようなセキュリティーは、帯域幅やリンク管理プロトコルなど、リンクのリソースを保護する上で不可欠な場合があります。この層での保護は、パケットのエンドポイントの送信元を認証できないため、ネットワーク層やトランスポート層には十分ではありません。リンクの認証は、それが調べられる現在のリンクホップの送信元だけを保証します。</p></div>
+</div></section><section><span id="section-5.5"></span><span id="issues-discussion-en"></span><span id="issues-discussion-ja"></span><div class="row">
+<div lang="en" class="col"><h3 id="name-issues-discussion-en" lang="en">
+<a id="section-5.5-en" href="#section-5.5-en" class="section-number selfRef">5.5.</a> <a href="#name-issues-discussion-en" class="section-name selfRef">Issues Discussion</a>
+        </h3></div>
+<div lang="ja" class="col"><h3 id="name-issues-discussion-ja" lang="ja">
+<a id="section-5.5-ja" href="#section-5.5-ja" class="section-number selfRef">5.5.</a> <a href="#name-issues-discussion-ja" class="section-name selfRef">問題についての議論</a>
+        </h3></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.5-1-en">The issues raised in this section suggest that there are challenges
+with all solutions to transport protection from spoofing attacks.
+This raises the potential need for alternate security levels.  While
+it is already widely recognized that security needs to occur
+simultaneously at many protocol layers, there also may be utility in
+supporting a variety of strengths at a single layer.  For example,
+IPsec already supports a variety of algorithms (MD5, SHA1, etc., for
+authentication), but always assumes that:</p></div>
+<div lang="ja" class="col"><p id="section-5.5-1-ja">このセクションで提起した問題は、なりすまし攻撃からトランスポートを保護するためのすべての解決策に課題があることを示唆しています。これにより、代替のセキュリティーレベルが必要となる可能性が生じます。セキュリティーが多くのプロトコル層で同時に行われる必要があることはすでに広く認識されていますが、単一の層でさまざまな強度をサポートすることにも有用性がある可能性があります。たとえば、IPsecはすでにさまざまなアルゴリズム（認証のためのMD5、SHA1など）をサポートしていますが、常に次のことを前提としています。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><ol style="padding-left: 2em" id="section-5.5-2-en">
+<li id="section-5.5-2.1-en">The entire body of the packet is secured.</li>
+          <li id="section-5.5-2.2-en">Security associations are established only where identity is
+authenticated by a known certificate authority or other pre-shared
+key.</li>
+          <li id="section-5.5-2.3-en">Both on-path and off-path third-party spoofing attacks must be
+defeated.</li>
+        </ol></div>
+<div lang="ja" class="col"><ol style="padding-left: 2em" id="section-5.5-2-ja">
+<li id="section-5.5-2.1-ja">パケットの本体全体が保護されること。</li>
+          <li id="section-5.5-2.2-ja">セキュリティーアソシエーションは、既知の認証局または他の事前共有鍵によってアイデンティティーが認証される場合にのみ確立されること。</li>
+          <li id="section-5.5-2.3-ja">経路上と経路外の両方の第三者によるなりすまし攻撃を防がなければならないこと。</li>
+        </ol></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5.5-3-en">These assumptions are prohibitive, especially in many cases of
+spoofing attacks.  For spoofing, the primary issue is whether packets
+are coming from the same party the server can reach.  Only the IP
+header is fundamentally in question, so securing the entire packet
+(1) is computational overkill.  It is sufficient to authenticate the
+other party as "a party you have exchanged packets with", rather than
+establishing their trusted identity ("Bill" vs. "Bob") as in (2).
+Finally, many cookie systems use clear-text (unencrypted), fixed
+cookie values, providing reasonable (1 in 2^{cookie-size}) protection
+against off-path third-party spoof attacks, but not addressing on-path attacks at all.  Such potential solutions are discussed in the
+Better Than Nothing Security (BTNS) documents <span>[<a href="#5-en">5</a>]</span><span>[<a href="#45-en">45</a>]</span><span>[<a href="#46-en">46</a>]</span>.  Note also
+that NULL Encryption in IPsec applies a variant of this cookie, where
+the SPI is the cookie, and no further encryption is applied <span>[<a href="#17-en">17</a>]</span>.</p></div>
+<div lang="ja" class="col"><p id="section-5.5-3-ja">これらの前提は、特になりすまし攻撃の多くの場合において、許容できないほど厳しいものです。なりすましの場合、主な問題は、サーバーが到達できるのと同じ当事者からパケットが来ているかどうかです。根本的に疑わしいのはIPヘッダーだけであるため、パケット全体を保護すること（1）は、計算上過剰です。（2）のように相手の信頼できるアイデンティティー（「Bill」か「Bob」か）を確立するのではなく、「パケットを交換したことのある当事者」として相手を認証すれば十分です。最後に、多くのクッキーシステムは、平文の（暗号化されていない）固定のクッキー値を使用し、経路外の第三者によるなりすまし攻撃に対して妥当な（2^{クッキーのサイズ}分の1の）保護を提供しますが、経路上の攻撃にはまったく対処しません。このような潜在的な解決策は、Better Than Nothing Security（BTNS）の文書<span>[<a href="#5-ja">5</a>]</span><span>[<a href="#45-ja">45</a>]</span><span>[<a href="#46-ja">46</a>]</span>で論じられています。また、IPsecのNULL暗号化は、このクッキーの変形を適用しており、SPIがクッキーであって、それ以上の暗号化は適用されないことに注意してください<span>[<a href="#17-ja">17</a>]</span>。</p></div>
+</div></section></section><section><span id="section-6"></span><span id="security-considerations-en"></span><span id="security-considerations-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-security-considerations-en" lang="en">
+<a id="section-6-en" href="#section-6-en" class="section-number selfRef">6.</a> <a href="#name-security-considerations-en" class="section-name selfRef">Security Considerations</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-security-considerations-ja" lang="ja">
+<a id="section-6-ja" href="#section-6-ja" class="section-number selfRef">6.</a> <a href="#name-security-considerations-ja" class="section-name selfRef">セキュリティーに関する考慮事項</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-6-1-en">This entire document focuses on increasing the security of transport
+protocols and their resistance to spoofing attacks.  Security is
+addressed throughout.</p></div>
+<div lang="ja" class="col"><p id="section-6-1-ja">この文書全体は、トランスポートプロトコルのセキュリティーと、なりすまし攻撃に対する耐性を高めることに焦点を当てています。セキュリティーは全体を通じて扱われています。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-6-2-en">This document describes a number of techniques for defeating spoofing
+attacks.  Those relying on clear-text cookies, either explicit or
+implicit (e.g., window sequence attenuation) do not protect from on-path spoofing attacks, since valid values can be learned from prior
+traffic.  Those relying on true authentication algorithms are
+stronger, protecting even from on-path attacks, because the
+authentication hash in a single packet approaches the behavior of
+"one-time" cookies.</p></div>
+<div lang="ja" class="col"><p id="section-6-2-ja">この文書は、なりすまし攻撃を防ぐためのいくつかの手法を説明しています。明示的か暗黙的か（たとえば、ウィンドウのシーケンスの縮小）にかかわらず、平文のクッキーに依存する手法は、以前のトラフィックから有効な値を知ることができるため、経路上のなりすまし攻撃からは保護しません。真の認証アルゴリズムに依存する手法はより強力で、単一のパケット内の認証ハッシュが「使い捨て」のクッキーの振る舞いに近づくため、経路上の攻撃からも保護します。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-6-3-en">The security of various levels of the protocol stack is addressed.
+Spoofing attacks are fundamentally identity masquerading, so we
+believe the most appropriate solutions defeat these at the network
+layer, where end-to-end identity lies.  Some transport protocols
+subsume endpoint identity information from the network layer (e.g.,
+TCP pseudo-headers), whereas others establish per-connection identity
+based on exchanged nonces (e.g., SCTP).  It is reasonable, if not
+recommended, to address security at all layers of the protocol stack.</p></div>
+<div lang="ja" class="col"><p id="section-6-3-ja">プロトコルスタックのさまざまなレベルのセキュリティーが取り上げられています。なりすまし攻撃は根本的にアイデンティティーの詐称であるため、最も適切な解決策は、エンドツーエンドのアイデンティティーが存在するネットワーク層でこれらを防ぐものであると、私たちは考えています。一部のトランスポートプロトコルは、ネットワーク層からのエンドポイントのアイデンティティー情報を取り込んでいます（たとえば、TCP疑似ヘッダー）が、他のものは、交換されたノンスに基づいてコネクションごとのアイデンティティーを確立します（たとえば、SCTP）。推奨されるとまでは言わなくても、プロトコルスタックのすべての層でセキュリティーに対処することは妥当です。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-6-4-en">Note that Network Address Translators (NATs) and other middleboxes
+complicate the design and deployment of techniques to defeat spoofing
+attacks.  Devices such as these, that modify IP and/or TCP headers
+in-transit, generate traffic equivalent to a spoofing attack, and
+thus should be inhibited by antispoofing mechanisms.  Details of
+these middlebox-related problems are out of scope for this document,
+but issues thereof are addressed in RFCs and emerging documents that
+discuss the interactions between such devices and the Internet
+architecture, e.g., <span>[<a href="#21-en">21</a>]</span>.  Fortunately, many of the most critical
+TCP-based connections -- in particular, those supporting routing
+protocols like BGP -- do not traverse such middleboxes, and are not
+affected by this limitation.</p></div>
+<div lang="ja" class="col"><p id="section-6-4-ja">ネットワークアドレス変換器（NAT）と他のミドルボックスは、なりすまし攻撃を防ぐための手法の設計と展開を複雑にすることに注意してください。このような、転送中のIPヘッダーやTCPヘッダーを変更する装置は、なりすまし攻撃と同等のトラフィックを生成するため、なりすまし対策メカニズムによって抑止されるはずです。これらのミドルボックス関連の問題の詳細は、この文書の範囲外ですが、その問題は、このような装置とインターネットアーキテクチャーとの相互作用について論じているRFCや新たな文書、たとえば<span>[<a href="#21-ja">21</a>]</span>で取り上げられています。幸いなことに、最も重要なTCPベースのコネクションの多く、特にBGPのようなルーティングプロトコルをサポートするコネクションは、このようなミドルボックスを通過せず、この制限の影響を受けません。</p></div>
+</div></section><section><span id="section-7"></span><span id="conclusions-en"></span><span id="conclusions-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-conclusions-en" lang="en">
+<a id="section-7-en" href="#section-7-en" class="section-number selfRef">7.</a> <a href="#name-conclusions-en" class="section-name selfRef">Conclusions</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-conclusions-ja" lang="ja">
+<a id="section-7-ja" href="#section-7-ja" class="section-number selfRef">7.</a> <a href="#name-conclusions-ja" class="section-name selfRef">結論</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-7-1-en">This document describes the details of the recent BGP spoofing
+attacks involving spurious RSTs, which could be used to shutdown TCP
+connections.  It summarizes and discusses a variety of current and
+proposed solutions at various protocol layers.</p></div>
+<div lang="ja" class="col"><p id="section-7-1-ja">この文書は、TCPコネクションを切断するために使用される可能性のある、偽のRSTを伴う最近のBGPなりすまし攻撃の詳細を説明しています。また、さまざまなプロトコル層での、現在のさまざまな解決策と提案されている解決策を要約し、論じています。</p></div>
+</div></section><section><span id="section-8"></span><span id="acknowledgments-en"></span><span id="acknowledgments-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-acknowledgments-en" lang="en">
+<a id="section-8-en" href="#section-8-en" class="section-number selfRef">8.</a> <a href="#name-acknowledgments-en" class="section-name selfRef">Acknowledgments</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-acknowledgments-ja" lang="ja">
+<a id="section-8-ja" href="#section-8-ja" class="section-number selfRef">8.</a> <a href="#name-acknowledgments-ja" class="section-name selfRef">謝辞</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-8-1-en">This document was inspired by discussions in the TCPM WG
+<span>&lt;<a href="http://www.ietf.org/html.charters/tcpm-charter.html" class="eref">http://www.ietf.org/html.charters/tcpm-charter.html</a></span>&gt; about the
+recent spoofed RST attacks on BGP routers, including R. Stewart's
+document (whose author list has since evolved) <span>[<a href="#36-en">36</a>]</span><span>[<a href="#42-en">42</a>]</span>.  The
+analysis of the attack issues, alternate solutions, and the anonymous
+security proposed solutions were the result of discussions on that
+list as well as with USC/ISI's T. Faber, A. Falk, G. Finn, and Y.
+Wang.  R. Atkinson suggested the UDP variant of TCP/MD5, P. Goyette
+suggested using the ISN to seed TCP/MD5, and L. Wood suggested using
+the ISN to validate RSTs.  Other improvements are due to the input of
+various members of the IETF's TCPM WG, notably detailed feedback from
+F. Gont, P. Savola, and A. Hoenes.</p></div>
+<div lang="ja" class="col"><p id="section-8-1-ja">この文書は、BGPルーターに対する最近のなりすましRST攻撃についてのTCPM WG <span>&lt;<a href="http://www.ietf.org/html.charters/tcpm-charter.html" class="eref">http://www.ietf.org/html.charters/tcpm-charter.html</a></span>&gt;での議論に触発されました。これには、（その後著者の一覧が変わった）R. Stewartの文書<span>[<a href="#36-ja">36</a>]</span><span>[<a href="#42-ja">42</a>]</span>も含まれます。攻撃の問題の分析、代替の解決策、および匿名セキュリティーの提案された解決策は、そのメーリングリストでの議論と、USC/ISIのT. Faber、A. Falk、G. Finn、Y. Wangとの議論の結果です。R. AtkinsonはTCP/MD5のUDP版を提案し、P. GoyetteはTCP/MD5のシードとしてISNを使用することを提案し、L. WoodはRSTを検証するためにISNを使用することを提案しました。その他の改善は、IETFのTCPM WGのさまざまなメンバーからの意見、特にF. Gont、P. Savola、A. Hoenesからの詳細なフィードバックによるものです。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-8-2-en">This document was prepared using 2-Word-v2.0.template.dot.</p></div>
+<div lang="ja" class="col"><p id="section-8-2-ja">この文書は、2-Word-v2.0.template.dotを使用して作成されました。</p></div>
+</div></section><div class="row">
+<div lang="en" class="col"><section id="informative-references-en"><h2 id="name-informative-references-en" lang="en">
+<span id="section-9-en"></span><a href="#name-informative-references-en" class="section-name selfRef">Informative References</a>
+      </h2>
+<dl class="references">
+<dt id="1-en">[1]</dt>
+<dd class="break">
+<span class="refAuthor">Allman, M.</span>, <span class="refAuthor">Paxson, V.</span>, and <span class="refAuthor">W. Stevens</span>, <span></span><span class="refTitle">"TCP Congestion Control"</span>, <span class="seriesInfo">RFC 2581</span>, <time datetime="1999-04" class="refDate">April 1999</time>
+</dd>
+<dt id="2-en">[2]</dt>
+<dd class="break">
+<span class="refAuthor">Baker, F.</span> and <span class="refAuthor">P. Savola</span>, <span></span><span class="refTitle">"Ingress Filtering for Multihomed Networks"</span>, <span class="seriesInfo">BCP 84</span>, <span class="seriesInfo">RFC 3704</span>, <time datetime="2004-03" class="refDate">March 2004</time>
+</dd>
+<dt id="3-en">[3]</dt>
+<dd class="break">
+<span class="refAuthor">Bellovin, S.</span> and <span class="refAuthor">A. Zinin</span>, <span></span><span class="refTitle">"Standards Maturity Variance Regarding the TCP MD5 Signature Option (RFC 2385) and the BGP-4 Specification"</span>, <span class="seriesInfo">RFC 4278</span>, <time datetime="2006-01" class="refDate">January 2006</time>
+</dd>
+<dt id="4-en">[4]</dt>
+<dd class="break">
+<span class="refAuthor">Bernstein, D.</span>, <span></span><span class="refTitle">"SYN cookies"</span>, <time datetime="1997" class="refDate">1997</time>, <span>&lt;<a href="http://cr.yp.to/syncookies.html">http://cr.yp.to/syncookies.html</a>&gt;</span>
+</dd>
+<dt id="5-en">[5]</dt>
+<dd class="break">
+<span></span><span class="refTitle">"Better Than Nothing Security [BTNS] WG web pages"</span>, <span>&lt;<a href="http://www.postel.org/anonsec">http://www.postel.org/anonsec</a>&gt;</span>
+</dd>
+<dt id="6-en">[6]</dt>
+<dd class="break">
+<span class="refAuthor">Bonica, R.</span>, <span class="refAuthor">Weis, B.</span>, <span class="refAuthor">Viswanathan, S.</span>, <span class="refAuthor">Lange, A.</span>, and <span class="refAuthor">O. Wheeler</span>, <span></span><span class="refTitle">"Authentication for TCP-based Routing and Management Protocols"</span>, <span class="refContent">Work in Progress</span>, <time datetime="2007-02" class="refDate">February 2007</time>
+</dd>
+<dt id="7-en">[7]</dt>
+<dd class="break">
+<span class="refAuthor">Braden, R.</span>, <span></span><span class="refTitle">"Requirements for Internet Hosts - Communication Layers"</span>, <span class="seriesInfo">STD 3</span>, <span class="seriesInfo">RFC 1122</span>, <time datetime="1989-10" class="refDate">October 1989</time>
+</dd>
+<dt id="8-en">[8]</dt>
+<dd class="break">
+<span class="refAuthor">Braden, R.</span>, <span></span><span class="refTitle">"TIME-WAIT Assassination Hazards in TCP"</span>, <span class="seriesInfo">RFC 1337</span>, <time datetime="1992-05" class="refDate">May 1992</time>
+</dd>
+<dt id="9-en">[9]</dt>
+<dd class="break">
+<span class="refAuthor">CERT alert:</span>, <span></span><span class="refTitle">"Technical Cyber Security Alert TA04-111A: Vulnerabilities in TCP"</span>, <time datetime="2004-04-20" class="refDate">April 20, 2004</time>, <span>&lt;<a href="http://www.us-cert.gov/cas/techalerts/TA04-111A.html">http://www.us-cert.gov/cas/techalerts/TA04-111A.html</a>&gt;</span>
+</dd>
+<dt id="10-en">[10]</dt>
+<dd class="break">
+<span class="refAuthor">Convery, S.</span> and <span class="refAuthor">M. Franz</span>, <span></span><span class="refTitle">"BGP Vulnerability Testing: Separating Fact from FUD"</span>, <time datetime="2003" class="refDate">2003</time>, <span>&lt;<a href="http://www.nanog.org/mtg-0306/pdf/franz.pdf">http://www.nanog.org/mtg-0306/pdf/franz.pdf</a>&gt;</span>
+</dd>
+<dt id="11-en">[11]</dt>
+<dd class="break">
+<span class="refAuthor">Eddy, W.</span>, <span></span><span class="refTitle">"TCP SYN Flooding Attacks and Common Mitigations"</span>, <span class="refContent">Work in Progress</span>, <time datetime="2007-05" class="refDate">May 2007</time>
+</dd>
+<dt id="12-en">[12]</dt>
+<dd class="break">
+<span class="refAuthor">Faber, T.</span>, <span class="refAuthor">Touch, J.</span>, and <span class="refAuthor">W. Yue</span>, <span></span><span class="refTitle">"The TIME-WAIT state in TCP and Its Effect on Busy Servers"</span>, <span class="refContent">Proc. Infocom 1999, pp. 1573-1583, Mar</span>, <time datetime="1999" class="refDate">1999</time>
+</dd>
+<dt id="13-en">[13]</dt>
+<dd class="break">
+<span class="refAuthor">Ferguson, P.</span> and <span class="refAuthor">D. Senie</span>, <span></span><span class="refTitle">"Network Ingress Filtering: Defeating Denial of Service Attacks which employ IP Source Address Spoofing"</span>, <span class="seriesInfo">BCP 38</span>, <span class="seriesInfo">RFC 2827</span>, <time datetime="2000-05" class="refDate">May 2000</time>
+</dd>
+<dt id="14-en">[14]</dt>
+<dd class="break">
+<span class="refAuthor">Floyd, S.</span>, <span></span><span class="refTitle">"Inappropriate TCP Resets Considered Harmful"</span>, <span class="seriesInfo">BCP 60</span>, <span class="seriesInfo">RFC 3360</span>, <time datetime="2002-08" class="refDate">August 2002</time>
+</dd>
+<dt id="15-en">[15]</dt>
+<dd class="break">
+<span class="refAuthor">Gill, V.</span>, <span class="refAuthor">Heasley, J.</span>, and <span class="refAuthor">D. Meyer</span>, <span></span><span class="refTitle">"The Generalized TTL Security Mechanism (GTSM)"</span>, <span class="seriesInfo">RFC 3682</span>, <time datetime="2004-02" class="refDate">February 2004</time>
+</dd>
+<dt id="16-en">[16]</dt>
+<dd class="break">
+<span class="refAuthor">Gill, V.</span>, <span class="refAuthor">Heasley, J.</span>, <span class="refAuthor">Meyer, D.</span>, <span class="refAuthor">Savola, P., Ed.</span>, and <span class="refAuthor">C. Pignataro</span>, <span></span><span class="refTitle">"The Generalized TTL Security Mechanism (GTSM)"</span>, <span class="refContent">Work in Progress</span>, <time datetime="2007-06" class="refDate">June 2007</time>
+</dd>
+<dt id="17-en">[17]</dt>
+<dd class="break">
+<span class="refAuthor">Glenn, R.</span> and <span class="refAuthor">S. Kent</span>, <span></span><span class="refTitle">"The NULL Encryption Algorithm and Its Use With IPsec"</span>, <span class="seriesInfo">RFC 2410</span>, <time datetime="1998-11" class="refDate">November 1998</time>
+</dd>
+<dt id="18-en">[18]</dt>
+<dd class="break">
+<span class="refAuthor">Gont, F.</span>, <span></span><span class="refTitle">"ICMP attacks against TCP"</span>, <span class="refContent">Work in Progress</span>, <time datetime="2007-05" class="refDate">May 2007</time>
+</dd>
+<dt id="19-en">[19]</dt>
+<dd class="break">
+<span class="refAuthor">Gont, F.</span>, <span></span><span class="refTitle">"TCP's Reaction to Soft Errors"</span>, <span class="refContent">Work in Progress</span>, <time datetime="2007-06" class="refDate">June 2007</time>
+</dd>
+<dt id="20-en">[20]</dt>
+<dd class="break">
+<span class="refAuthor">Heffernan, A.</span>, <span></span><span class="refTitle">"Protection of BGP Sessions via the TCP MD5 Signature Option"</span>, <span class="seriesInfo">RFC 2385</span>, <time datetime="1998-08" class="refDate">August 1998</time>
+</dd>
+<dt id="21-en">[21]</dt>
+<dd class="break">
+<span class="refAuthor">Holdrege, M.</span> and <span class="refAuthor">P. Srisuresh</span>, <span></span><span class="refTitle">"Protocol Complications with the IP Network Address Translator"</span>, <span class="seriesInfo">RFC 3027</span>, <time datetime="2001-01" class="refDate">January 2001</time>
+</dd>
+<dt id="22-en">[22]</dt>
+<dd class="break">
+<span></span><span class="refTitle">"Housley, R., Post to IETF Discussion mailing list regarding his IETF 64 Security Area presentation, ID=7.0.0.10.2.20051124135914.00f50558@vigilsec.com, Nov. 24, 2005"</span>, <span>&lt;<a href="http://www1.ietf.org/mail-archive/ietf/Current/maillist.html">http://www1.ietf.org/mail-archive/ietf/Current/maillist.html</a>&gt;</span>
+</dd>
+<dt id="23-en">[23]</dt>
+<dd class="break">
+<span class="refAuthor">Jacobson, V.</span>, <span class="refAuthor">Braden, R.</span>, and <span class="refAuthor">D. Borman</span>, <span></span><span class="refTitle">"TCP Extensions for High Performance"</span>, <span class="seriesInfo">RFC 1323</span>, <time datetime="1992-05" class="refDate">May 1992</time>
+</dd>
+<dt id="24-en">[24]</dt>
+<dd class="break">
+<span class="refAuthor">Kaufman, C., Ed.</span>, <span></span><span class="refTitle">"Internet Key Exchange (IKEv2) Protocol"</span>, <span class="seriesInfo">RFC 4306</span>, <time datetime="2005-12" class="refDate">December 2005</time>
+</dd>
+<dt id="25-en">[25]</dt>
+<dd class="break">
+<span class="refAuthor">Kent, S.</span>, <span></span><span class="refTitle">"IP Authentication Header"</span>, <span class="seriesInfo">RFC 4302</span>, <time datetime="2005-12" class="refDate">December 2005</time>
+</dd>
+<dt id="26-en">[26]</dt>
+<dd class="break">
+<span class="refAuthor">Kent, S.</span>, <span></span><span class="refTitle">"IP Encapsulating Security Payload (ESP)"</span>, <span class="seriesInfo">RFC 4303</span>, <time datetime="2005-12" class="refDate">December 2005</time>
+</dd>
+<dt id="27-en">[27]</dt>
+<dd class="break">
+<span class="refAuthor">Kent, S.</span> and <span class="refAuthor">K. Seo</span>, <span></span><span class="refTitle">"Security Architecture for the Internet Protocol"</span>, <span class="seriesInfo">RFC 4301</span>, <time datetime="2005-12" class="refDate">December 2005</time>
+</dd>
+<dt id="28-en">[28]</dt>
+<dd class="break">
+<span class="refAuthor">Kohler, E.</span>, <span class="refAuthor">Handley, M.</span>, and <span class="refAuthor">S. Floyd</span>, <span></span><span class="refTitle">"Datagram Congestion Control Protocol (DCCP)"</span>, <span class="seriesInfo">RFC 4340</span>, <time datetime="2006-03" class="refDate">March 2006</time>
+</dd>
+<dt id="29-en">[29]</dt>
+<dd class="break">
+<span class="refAuthor">Larsen, M.</span> and <span class="refAuthor">F. Gont</span>, <span></span><span class="refTitle">"Port Randomization"</span>, <span class="refContent">Work in Progress</span>, <time datetime="2007-02" class="refDate">February 2007</time>
+</dd>
+<dt id="30-en">[30]</dt>
+<dd class="break">
+<span class="refAuthor">Leech, M.</span>, <span></span><span class="refTitle">"Key Management Considerations for the TCP MD5 Signature Option"</span>, <span class="seriesInfo">RFC 3562</span>, <time datetime="2003-07" class="refDate">July 2003</time>
+</dd>
+<dt id="31-en">[31]</dt>
+<dd class="break">
+<span class="refAuthor">Moore, D.</span>, <span class="refAuthor">Voelker, G.</span>, and <span class="refAuthor">S. Savage</span>, <span></span><span class="refTitle">"Inferring Internet Denial-of-Service Activity"</span>, <span class="refContent">Proc. Usenix Security Symposium, Aug</span>, <time datetime="2001" class="refDate">2001</time>
+</dd>
+<dt id="32-en">[32]</dt>
+<dd class="break">
+<span class="refAuthor">O'Malley, S.</span> and <span class="refAuthor">L. Peterson</span>, <span></span><span class="refTitle">"TCP Extensions Considered Harmful"</span>, <span class="seriesInfo">RFC 1263</span>, <time datetime="1991-10" class="refDate">October 1991</time>
+</dd>
+<dt id="33-en">[33]</dt>
+<dd class="break">
+<span class="refAuthor">Perkins, C.</span>, <span></span><span class="refTitle">"IP Encapsulation within IP"</span>, <span class="seriesInfo">RFC 2003</span>, <time datetime="1996-10" class="refDate">October 1996</time>
+</dd>
+<dt id="34-en">[34]</dt>
+<dd class="break">
+<span class="refAuthor">Poon, K.</span>, <span></span><span class="refTitle">"Use of TCP timestamp option to defend against blind spoofing attack"</span>, <span class="refContent">Work in Progress</span>, <time datetime="2004-10" class="refDate">October 2004</time>
+</dd>
+<dt id="35-en">[35]</dt>
+<dd class="break">
+<span class="refAuthor">Postel, J.</span>, <span></span><span class="refTitle">"Transmission Control Protocol"</span>, <span class="seriesInfo">STD 7</span>, <span class="seriesInfo">RFC 793</span>, <time datetime="1981-09" class="refDate">September 1981</time>
+</dd>
+<dt id="36-en">[36]</dt>
+<dd class="break">
+<span class="refAuthor">Ramaiah, A.</span>, <span class="refAuthor">Stewart, R.</span>, and <span class="refAuthor">M. Dalal</span>, <span></span><span class="refTitle">"Improving TCP's Robustness to Blind In-Window Attacks"</span>, <span class="refContent">Work in Progress</span>, <time datetime="2007-07" class="refDate">July 2007</time>
+</dd>
+<dt id="37-en">[37]</dt>
+<dd class="break">
+<span class="refAuthor">Rekhter, Y., Ed.</span>, <span class="refAuthor">Li, T., Ed.</span>, and <span class="refAuthor">S. Hares, Ed.</span>, <span></span><span class="refTitle">"A Border Gateway Protocol 4 (BGP-4)"</span>, <span class="seriesInfo">RFC 4271</span>, <time datetime="2006-01" class="refDate">January 2006</time>
+</dd>
+<dt id="38-en">[38]</dt>
+<dd class="break">
+<span class="refAuthor">Semke, J.</span>, <span class="refAuthor">Mahdavi, J.</span>, and <span class="refAuthor">M. Mathis</span>, <span></span><span class="refTitle">"Automatic TCP Buffer Tuning"</span>, <span class="refContent">ACM SIGCOMM '98/ Computer Communication Review, volume 28, number 4, Oct</span>, <time datetime="1998" class="refDate">1998</time>
+</dd>
+<dt id="39-en">[39]</dt>
+<dd class="break">
+<span class="refAuthor">Shepard, T.</span>, <span></span><span class="refTitle">"Reassign Port Number option for TCP"</span>, <span class="refContent">Work in Progress</span>, <time datetime="2004-07" class="refDate">July 2004</time>
+</dd>
+<dt id="40-en">[40]</dt>
+<dd class="break">
+<span class="refAuthor">Shirey, R.</span>, <span></span><span class="refTitle">"Internet Security Glossary, Version 2"</span>, <span class="refContent">Work in Progress</span>, <time datetime="2006-11" class="refDate">November 2006</time>
+</dd>
+<dt id="41-en">[41]</dt>
+<dd class="break">
+<span class="refAuthor">Stewart, R.</span>, <span class="refAuthor">Xie, Q.</span>, <span class="refAuthor">Morneault, K.</span>, <span class="refAuthor">Sharp, C.</span>, <span class="refAuthor">Schwarzbauer, H.</span>, <span class="refAuthor">Taylor, T.</span>, <span class="refAuthor">Rytina, I.</span>, <span class="refAuthor">Kalla, M.</span>, <span class="refAuthor">Zhang, L.</span>, and <span class="refAuthor">V. Paxson</span>, <span></span><span class="refTitle">"Stream Control Transmission Protocol"</span>, <span class="seriesInfo">RFC 2960</span>, <time datetime="2000-10" class="refDate">October 2000</time>
+</dd>
+<dt id="42-en">[42]</dt>
+<dd class="break">
+<span></span><span class="refTitle">"TCPM: IETF TCPM Working Group and mailing list"</span>, <span>&lt;<a href="http://www.ietf.org/html.charters/tcpm-charter.html">http://www.ietf.org/html.charters/tcpm-charter.html</a>&gt;</span>
+</dd>
+<dt id="43-en">[43]</dt>
+<dd class="break">
+<span class="refAuthor">Touch, J.</span>, <span></span><span class="refTitle">"Report on MD5 Performance"</span>, <span class="seriesInfo">RFC 1810</span>, <time datetime="1995-06" class="refDate">June 1995</time>
+</dd>
+<dt id="44-en">[44]</dt>
+<dd class="break">
+<span class="refAuthor">Touch, J.</span>, <span></span><span class="refTitle">"Performance Analysis of MD5"</span>, <span class="refContent">Proc. Sigcomm 1995, pp. 77-86, Mar</span>, <time datetime="1999" class="refDate">1999</time>
+</dd>
+<dt id="45-en">[45]</dt>
+<dd class="break">
+<span class="refAuthor">Touch, J.</span>, <span></span><span class="refTitle">"ANONsec: Anonymous Security to Defend Against Spoofing Attacks"</span>, <span class="refContent">Work in Progress</span>, <time datetime="2004-05" class="refDate">May 2004</time>
+</dd>
+<dt id="46-en">[46]</dt>
+<dd class="break">
+<span class="refAuthor">Touch, J.</span>, <span class="refAuthor">Black, D.</span>, and <span class="refAuthor">Y. Wang</span>, <span></span><span class="refTitle">"Problem and Applicability Statement for Better Than Nothing Security (BTNS)"</span>, <span class="refContent">Work in Progress</span>, <time datetime="2007-02" class="refDate">February 2007</time>
+</dd>
+<dt id="47-en">[47]</dt>
+<dd class="break">
+<span class="refAuthor">Touch, J.</span> and <span class="refAuthor">A. Mankin</span>, <span></span><span class="refTitle">"The TCP Simple Authentication Option"</span>, <span class="refContent">Work in Progress</span>, <time datetime="2007-07" class="refDate">July 2007</time>
+</dd>
+<dt id="48-en">[48]</dt>
+<dd class="break">
+<span class="refAuthor">Watson, P.</span>, <span></span><span class="refTitle">"Slipping in the Window: TCP Reset attacks"</span>, <span class="refContent">Presentation at 2004 CanSecWest</span>, <span>&lt;<a href="http://cansecwest.com/csw04archive.html">http://cansecwest.com/csw04archive.html</a>&gt;</span>
+</dd>
+<dt id="49-en">[49]</dt>
+<dd class="break">
+<span></span><span class="refTitle">"Wood, L., Post to TCPM mailing list regarding use of ISN in RSTs, ID=Pine.GSO.4.50.0404232249570.5889-100000@argos.ee.surrey.ac.uk, Apr. 23, 2004"</span>, <span>&lt;<a href="http://www1.ietf.org/mail-archive/web/tcpm/current/msg00213.html">http://www1.ietf.org/mail-archive/web/tcpm/current/msg00213.html</a>&gt;</span>
+</dd>
+</dl></section></div>
+<div lang="ja" class="col"><section id="informative-references-ja"><h2 id="name-informative-references-ja" lang="ja">
+<span id="section-9-ja"></span><a href="#name-informative-references-ja" class="section-name selfRef">参考文献</a>
+      </h2>
+<dl class="references">
+<dt id="1-ja">[1]</dt>
+<dd class="break">
+<span class="refAuthor">Allman, M.</span>, <span class="refAuthor">Paxson, V.</span>, and <span class="refAuthor">W. Stevens</span>, <span></span><span class="refTitle">"TCP Congestion Control"</span>, <span class="seriesInfo">RFC 2581</span>, <time datetime="1999-04" class="refDate">April 1999</time>
+</dd>
+<dt id="2-ja">[2]</dt>
+<dd class="break">
+<span class="refAuthor">Baker, F.</span> and <span class="refAuthor">P. Savola</span>, <span></span><span class="refTitle">"Ingress Filtering for Multihomed Networks"</span>, <span class="seriesInfo">BCP 84</span>, <span class="seriesInfo">RFC 3704</span>, <time datetime="2004-03" class="refDate">March 2004</time>
+</dd>
+<dt id="3-ja">[3]</dt>
+<dd class="break">
+<span class="refAuthor">Bellovin, S.</span> and <span class="refAuthor">A. Zinin</span>, <span></span><span class="refTitle">"Standards Maturity Variance Regarding the TCP MD5 Signature Option (RFC 2385) and the BGP-4 Specification"</span>, <span class="seriesInfo">RFC 4278</span>, <time datetime="2006-01" class="refDate">January 2006</time>
+</dd>
+<dt id="4-ja">[4]</dt>
+<dd class="break">
+<span class="refAuthor">Bernstein, D.</span>, <span></span><span class="refTitle">"SYN cookies"</span>, <time datetime="1997" class="refDate">1997</time>, <span>&lt;<a href="http://cr.yp.to/syncookies.html">http://cr.yp.to/syncookies.html</a>&gt;</span>
+</dd>
+<dt id="5-ja">[5]</dt>
+<dd class="break">
+<span></span><span class="refTitle">"Better Than Nothing Security [BTNS] WG web pages"</span>, <span>&lt;<a href="http://www.postel.org/anonsec">http://www.postel.org/anonsec</a>&gt;</span>
+</dd>
+<dt id="6-ja">[6]</dt>
+<dd class="break">
+<span class="refAuthor">Bonica, R.</span>, <span class="refAuthor">Weis, B.</span>, <span class="refAuthor">Viswanathan, S.</span>, <span class="refAuthor">Lange, A.</span>, and <span class="refAuthor">O. Wheeler</span>, <span></span><span class="refTitle">"Authentication for TCP-based Routing and Management Protocols"</span>, <span class="refContent">Work in Progress</span>, <time datetime="2007-02" class="refDate">February 2007</time>
+</dd>
+<dt id="7-ja">[7]</dt>
+<dd class="break">
+<span class="refAuthor">Braden, R.</span>, <span></span><span class="refTitle">"Requirements for Internet Hosts - Communication Layers"</span>, <span class="seriesInfo">STD 3</span>, <span class="seriesInfo">RFC 1122</span>, <time datetime="1989-10" class="refDate">October 1989</time>
+</dd>
+<dt id="8-ja">[8]</dt>
+<dd class="break">
+<span class="refAuthor">Braden, R.</span>, <span></span><span class="refTitle">"TIME-WAIT Assassination Hazards in TCP"</span>, <span class="seriesInfo">RFC 1337</span>, <time datetime="1992-05" class="refDate">May 1992</time>
+</dd>
+<dt id="9-ja">[9]</dt>
+<dd class="break">
+<span class="refAuthor">CERT alert:</span>, <span></span><span class="refTitle">"Technical Cyber Security Alert TA04-111A: Vulnerabilities in TCP"</span>, <time datetime="2004-04-20" class="refDate">April 20, 2004</time>, <span>&lt;<a href="http://www.us-cert.gov/cas/techalerts/TA04-111A.html">http://www.us-cert.gov/cas/techalerts/TA04-111A.html</a>&gt;</span>
+</dd>
+<dt id="10-ja">[10]</dt>
+<dd class="break">
+<span class="refAuthor">Convery, S.</span> and <span class="refAuthor">M. Franz</span>, <span></span><span class="refTitle">"BGP Vulnerability Testing: Separating Fact from FUD"</span>, <time datetime="2003" class="refDate">2003</time>, <span>&lt;<a href="http://www.nanog.org/mtg-0306/pdf/franz.pdf">http://www.nanog.org/mtg-0306/pdf/franz.pdf</a>&gt;</span>
+</dd>
+<dt id="11-ja">[11]</dt>
+<dd class="break">
+<span class="refAuthor">Eddy, W.</span>, <span></span><span class="refTitle">"TCP SYN Flooding Attacks and Common Mitigations"</span>, <span class="refContent">Work in Progress</span>, <time datetime="2007-05" class="refDate">May 2007</time>
+</dd>
+<dt id="12-ja">[12]</dt>
+<dd class="break">
+<span class="refAuthor">Faber, T.</span>, <span class="refAuthor">Touch, J.</span>, and <span class="refAuthor">W. Yue</span>, <span></span><span class="refTitle">"The TIME-WAIT state in TCP and Its Effect on Busy Servers"</span>, <span class="refContent">Proc. Infocom 1999, pp. 1573-1583, Mar</span>, <time datetime="1999" class="refDate">1999</time>
+</dd>
+<dt id="13-ja">[13]</dt>
+<dd class="break">
+<span class="refAuthor">Ferguson, P.</span> and <span class="refAuthor">D. Senie</span>, <span></span><span class="refTitle">"Network Ingress Filtering: Defeating Denial of Service Attacks which employ IP Source Address Spoofing"</span>, <span class="seriesInfo">BCP 38</span>, <span class="seriesInfo">RFC 2827</span>, <time datetime="2000-05" class="refDate">May 2000</time>
+</dd>
+<dt id="14-ja">[14]</dt>
+<dd class="break">
+<span class="refAuthor">Floyd, S.</span>, <span></span><span class="refTitle">"Inappropriate TCP Resets Considered Harmful"</span>, <span class="seriesInfo">BCP 60</span>, <span class="seriesInfo">RFC 3360</span>, <time datetime="2002-08" class="refDate">August 2002</time>
+</dd>
+<dt id="15-ja">[15]</dt>
+<dd class="break">
+<span class="refAuthor">Gill, V.</span>, <span class="refAuthor">Heasley, J.</span>, and <span class="refAuthor">D. Meyer</span>, <span></span><span class="refTitle">"The Generalized TTL Security Mechanism (GTSM)"</span>, <span class="seriesInfo">RFC 3682</span>, <time datetime="2004-02" class="refDate">February 2004</time>
+</dd>
+<dt id="16-ja">[16]</dt>
+<dd class="break">
+<span class="refAuthor">Gill, V.</span>, <span class="refAuthor">Heasley, J.</span>, <span class="refAuthor">Meyer, D.</span>, <span class="refAuthor">Savola, P., Ed.</span>, and <span class="refAuthor">C. Pignataro</span>, <span></span><span class="refTitle">"The Generalized TTL Security Mechanism (GTSM)"</span>, <span class="refContent">Work in Progress</span>, <time datetime="2007-06" class="refDate">June 2007</time>
+</dd>
+<dt id="17-ja">[17]</dt>
+<dd class="break">
+<span class="refAuthor">Glenn, R.</span> and <span class="refAuthor">S. Kent</span>, <span></span><span class="refTitle">"The NULL Encryption Algorithm and Its Use With IPsec"</span>, <span class="seriesInfo">RFC 2410</span>, <time datetime="1998-11" class="refDate">November 1998</time>
+</dd>
+<dt id="18-ja">[18]</dt>
+<dd class="break">
+<span class="refAuthor">Gont, F.</span>, <span></span><span class="refTitle">"ICMP attacks against TCP"</span>, <span class="refContent">Work in Progress</span>, <time datetime="2007-05" class="refDate">May 2007</time>
+</dd>
+<dt id="19-ja">[19]</dt>
+<dd class="break">
+<span class="refAuthor">Gont, F.</span>, <span></span><span class="refTitle">"TCP's Reaction to Soft Errors"</span>, <span class="refContent">Work in Progress</span>, <time datetime="2007-06" class="refDate">June 2007</time>
+</dd>
+<dt id="20-ja">[20]</dt>
+<dd class="break">
+<span class="refAuthor">Heffernan, A.</span>, <span></span><span class="refTitle">"Protection of BGP Sessions via the TCP MD5 Signature Option"</span>, <span class="seriesInfo">RFC 2385</span>, <time datetime="1998-08" class="refDate">August 1998</time>
+</dd>
+<dt id="21-ja">[21]</dt>
+<dd class="break">
+<span class="refAuthor">Holdrege, M.</span> and <span class="refAuthor">P. Srisuresh</span>, <span></span><span class="refTitle">"Protocol Complications with the IP Network Address Translator"</span>, <span class="seriesInfo">RFC 3027</span>, <time datetime="2001-01" class="refDate">January 2001</time>
+</dd>
+<dt id="22-ja">[22]</dt>
+<dd class="break">
+<span></span><span class="refTitle">"Housley, R., Post to IETF Discussion mailing list regarding his IETF 64 Security Area presentation, ID=7.0.0.10.2.20051124135914.00f50558@vigilsec.com, Nov. 24, 2005"</span>, <span>&lt;<a href="http://www1.ietf.org/mail-archive/ietf/Current/maillist.html">http://www1.ietf.org/mail-archive/ietf/Current/maillist.html</a>&gt;</span>
+</dd>
+<dt id="23-ja">[23]</dt>
+<dd class="break">
+<span class="refAuthor">Jacobson, V.</span>, <span class="refAuthor">Braden, R.</span>, and <span class="refAuthor">D. Borman</span>, <span></span><span class="refTitle">"TCP Extensions for High Performance"</span>, <span class="seriesInfo">RFC 1323</span>, <time datetime="1992-05" class="refDate">May 1992</time>
+</dd>
+<dt id="24-ja">[24]</dt>
+<dd class="break">
+<span class="refAuthor">Kaufman, C., Ed.</span>, <span></span><span class="refTitle">"Internet Key Exchange (IKEv2) Protocol"</span>, <span class="seriesInfo">RFC 4306</span>, <time datetime="2005-12" class="refDate">December 2005</time>
+</dd>
+<dt id="25-ja">[25]</dt>
+<dd class="break">
+<span class="refAuthor">Kent, S.</span>, <span></span><span class="refTitle">"IP Authentication Header"</span>, <span class="seriesInfo">RFC 4302</span>, <time datetime="2005-12" class="refDate">December 2005</time>
+</dd>
+<dt id="26-ja">[26]</dt>
+<dd class="break">
+<span class="refAuthor">Kent, S.</span>, <span></span><span class="refTitle">"IP Encapsulating Security Payload (ESP)"</span>, <span class="seriesInfo">RFC 4303</span>, <time datetime="2005-12" class="refDate">December 2005</time>
+</dd>
+<dt id="27-ja">[27]</dt>
+<dd class="break">
+<span class="refAuthor">Kent, S.</span> and <span class="refAuthor">K. Seo</span>, <span></span><span class="refTitle">"Security Architecture for the Internet Protocol"</span>, <span class="seriesInfo">RFC 4301</span>, <time datetime="2005-12" class="refDate">December 2005</time>
+</dd>
+<dt id="28-ja">[28]</dt>
+<dd class="break">
+<span class="refAuthor">Kohler, E.</span>, <span class="refAuthor">Handley, M.</span>, and <span class="refAuthor">S. Floyd</span>, <span></span><span class="refTitle">"Datagram Congestion Control Protocol (DCCP)"</span>, <span class="seriesInfo">RFC 4340</span>, <time datetime="2006-03" class="refDate">March 2006</time>
+</dd>
+<dt id="29-ja">[29]</dt>
+<dd class="break">
+<span class="refAuthor">Larsen, M.</span> and <span class="refAuthor">F. Gont</span>, <span></span><span class="refTitle">"Port Randomization"</span>, <span class="refContent">Work in Progress</span>, <time datetime="2007-02" class="refDate">February 2007</time>
+</dd>
+<dt id="30-ja">[30]</dt>
+<dd class="break">
+<span class="refAuthor">Leech, M.</span>, <span></span><span class="refTitle">"Key Management Considerations for the TCP MD5 Signature Option"</span>, <span class="seriesInfo">RFC 3562</span>, <time datetime="2003-07" class="refDate">July 2003</time>
+</dd>
+<dt id="31-ja">[31]</dt>
+<dd class="break">
+<span class="refAuthor">Moore, D.</span>, <span class="refAuthor">Voelker, G.</span>, and <span class="refAuthor">S. Savage</span>, <span></span><span class="refTitle">"Inferring Internet Denial-of-Service Activity"</span>, <span class="refContent">Proc. Usenix Security Symposium, Aug</span>, <time datetime="2001" class="refDate">2001</time>
+</dd>
+<dt id="32-ja">[32]</dt>
+<dd class="break">
+<span class="refAuthor">O'Malley, S.</span> and <span class="refAuthor">L. Peterson</span>, <span></span><span class="refTitle">"TCP Extensions Considered Harmful"</span>, <span class="seriesInfo">RFC 1263</span>, <time datetime="1991-10" class="refDate">October 1991</time>
+</dd>
+<dt id="33-ja">[33]</dt>
+<dd class="break">
+<span class="refAuthor">Perkins, C.</span>, <span></span><span class="refTitle">"IP Encapsulation within IP"</span>, <span class="seriesInfo">RFC 2003</span>, <time datetime="1996-10" class="refDate">October 1996</time>
+</dd>
+<dt id="34-ja">[34]</dt>
+<dd class="break">
+<span class="refAuthor">Poon, K.</span>, <span></span><span class="refTitle">"Use of TCP timestamp option to defend against blind spoofing attack"</span>, <span class="refContent">Work in Progress</span>, <time datetime="2004-10" class="refDate">October 2004</time>
+</dd>
+<dt id="35-ja">[35]</dt>
+<dd class="break">
+<span class="refAuthor">Postel, J.</span>, <span></span><span class="refTitle">"Transmission Control Protocol"</span>, <span class="seriesInfo">STD 7</span>, <span class="seriesInfo">RFC 793</span>, <time datetime="1981-09" class="refDate">September 1981</time>
+</dd>
+<dt id="36-ja">[36]</dt>
+<dd class="break">
+<span class="refAuthor">Ramaiah, A.</span>, <span class="refAuthor">Stewart, R.</span>, and <span class="refAuthor">M. Dalal</span>, <span></span><span class="refTitle">"Improving TCP's Robustness to Blind In-Window Attacks"</span>, <span class="refContent">Work in Progress</span>, <time datetime="2007-07" class="refDate">July 2007</time>
+</dd>
+<dt id="37-ja">[37]</dt>
+<dd class="break">
+<span class="refAuthor">Rekhter, Y., Ed.</span>, <span class="refAuthor">Li, T., Ed.</span>, and <span class="refAuthor">S. Hares, Ed.</span>, <span></span><span class="refTitle">"A Border Gateway Protocol 4 (BGP-4)"</span>, <span class="seriesInfo">RFC 4271</span>, <time datetime="2006-01" class="refDate">January 2006</time>
+</dd>
+<dt id="38-ja">[38]</dt>
+<dd class="break">
+<span class="refAuthor">Semke, J.</span>, <span class="refAuthor">Mahdavi, J.</span>, and <span class="refAuthor">M. Mathis</span>, <span></span><span class="refTitle">"Automatic TCP Buffer Tuning"</span>, <span class="refContent">ACM SIGCOMM '98/ Computer Communication Review, volume 28, number 4, Oct</span>, <time datetime="1998" class="refDate">1998</time>
+</dd>
+<dt id="39-ja">[39]</dt>
+<dd class="break">
+<span class="refAuthor">Shepard, T.</span>, <span></span><span class="refTitle">"Reassign Port Number option for TCP"</span>, <span class="refContent">Work in Progress</span>, <time datetime="2004-07" class="refDate">July 2004</time>
+</dd>
+<dt id="40-ja">[40]</dt>
+<dd class="break">
+<span class="refAuthor">Shirey, R.</span>, <span></span><span class="refTitle">"Internet Security Glossary, Version 2"</span>, <span class="refContent">Work in Progress</span>, <time datetime="2006-11" class="refDate">November 2006</time>
+</dd>
+<dt id="41-ja">[41]</dt>
+<dd class="break">
+<span class="refAuthor">Stewart, R.</span>, <span class="refAuthor">Xie, Q.</span>, <span class="refAuthor">Morneault, K.</span>, <span class="refAuthor">Sharp, C.</span>, <span class="refAuthor">Schwarzbauer, H.</span>, <span class="refAuthor">Taylor, T.</span>, <span class="refAuthor">Rytina, I.</span>, <span class="refAuthor">Kalla, M.</span>, <span class="refAuthor">Zhang, L.</span>, and <span class="refAuthor">V. Paxson</span>, <span></span><span class="refTitle">"Stream Control Transmission Protocol"</span>, <span class="seriesInfo">RFC 2960</span>, <time datetime="2000-10" class="refDate">October 2000</time>
+</dd>
+<dt id="42-ja">[42]</dt>
+<dd class="break">
+<span></span><span class="refTitle">"TCPM: IETF TCPM Working Group and mailing list"</span>, <span>&lt;<a href="http://www.ietf.org/html.charters/tcpm-charter.html">http://www.ietf.org/html.charters/tcpm-charter.html</a>&gt;</span>
+</dd>
+<dt id="43-ja">[43]</dt>
+<dd class="break">
+<span class="refAuthor">Touch, J.</span>, <span></span><span class="refTitle">"Report on MD5 Performance"</span>, <span class="seriesInfo">RFC 1810</span>, <time datetime="1995-06" class="refDate">June 1995</time>
+</dd>
+<dt id="44-ja">[44]</dt>
+<dd class="break">
+<span class="refAuthor">Touch, J.</span>, <span></span><span class="refTitle">"Performance Analysis of MD5"</span>, <span class="refContent">Proc. Sigcomm 1995, pp. 77-86, Mar</span>, <time datetime="1999" class="refDate">1999</time>
+</dd>
+<dt id="45-ja">[45]</dt>
+<dd class="break">
+<span class="refAuthor">Touch, J.</span>, <span></span><span class="refTitle">"ANONsec: Anonymous Security to Defend Against Spoofing Attacks"</span>, <span class="refContent">Work in Progress</span>, <time datetime="2004-05" class="refDate">May 2004</time>
+</dd>
+<dt id="46-ja">[46]</dt>
+<dd class="break">
+<span class="refAuthor">Touch, J.</span>, <span class="refAuthor">Black, D.</span>, and <span class="refAuthor">Y. Wang</span>, <span></span><span class="refTitle">"Problem and Applicability Statement for Better Than Nothing Security (BTNS)"</span>, <span class="refContent">Work in Progress</span>, <time datetime="2007-02" class="refDate">February 2007</time>
+</dd>
+<dt id="47-ja">[47]</dt>
+<dd class="break">
+<span class="refAuthor">Touch, J.</span> and <span class="refAuthor">A. Mankin</span>, <span></span><span class="refTitle">"The TCP Simple Authentication Option"</span>, <span class="refContent">Work in Progress</span>, <time datetime="2007-07" class="refDate">July 2007</time>
+</dd>
+<dt id="48-ja">[48]</dt>
+<dd class="break">
+<span class="refAuthor">Watson, P.</span>, <span></span><span class="refTitle">"Slipping in the Window: TCP Reset attacks"</span>, <span class="refContent">Presentation at 2004 CanSecWest</span>, <span>&lt;<a href="http://cansecwest.com/csw04archive.html">http://cansecwest.com/csw04archive.html</a>&gt;</span>
+</dd>
+<dt id="49-ja">[49]</dt>
+<dd class="break">
+<span></span><span class="refTitle">"Wood, L., Post to TCPM mailing list regarding use of ISN in RSTs, ID=Pine.GSO.4.50.0404232249570.5889-100000@argos.ee.surrey.ac.uk, Apr. 23, 2004"</span>, <span>&lt;<a href="http://www1.ietf.org/mail-archive/web/tcpm/current/msg00213.html">http://www1.ietf.org/mail-archive/web/tcpm/current/msg00213.html</a>&gt;</span>
+</dd>
+</dl></section></div>
+</div>
+<section><span id="appendix-A"></span><span id="author-s-addresses-en"></span><span id="author-s-addresses-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-author-s-addresses-en" lang="en">
+<span id="section-appendix.a-en"></span><a href="#name-author-s-addresses-en" class="section-name selfRef">Author's Addresses</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-author-s-addresses-ja" lang="ja">
+<span id="section-appendix.a-ja"></span><a href="#name-author-s-addresses-ja" class="section-name selfRef">著者の連絡先</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col">
+<address>
+<div class="author-name">Joe Touch</div>
+<div class="author-org">USC/ISI</div>
+<div class="author-postal"><span class="extended-address">4676 Admiralty Way</span></div>
+<div class="author-postal"><span class="extended-address">Marina del Rey, CA 90292-6695</span></div>
+<div class="author-postal"><span class="extended-address">U.S.A.</span></div>
+<div class="author-phone">
+<span>Phone:</span> <a href="tel:+13104489151">+1 (310) 448-9151</a>
+</div>
+<div class="author-fax">
+<span>Fax:</span> <a href="fax:+13104489300">+1 (310) 448-9300</a>
+</div>
+<div class="author-email"><a href="mailto:touch@isi.edu">touch@isi.edu</a></div>
+<div class="author-uri"><a href="http://www.isi.edu/touch">http://www.isi.edu/touch</a></div>
+</address>
+    </div>
+<div lang="ja" class="col">
+<address>
+<div class="author-name">Joe Touch</div>
+<div class="author-org">USC/ISI</div>
+<div class="author-postal"><span class="extended-address">4676 Admiralty Way</span></div>
+<div class="author-postal"><span class="extended-address">Marina del Rey, CA 90292-6695</span></div>
+<div class="author-postal"><span class="extended-address">U.S.A.</span></div>
+<div class="author-phone">
+<span>Phone:</span> <a href="tel:+13104489151">+1 (310) 448-9151</a>
+</div>
+<div class="author-fax">
+<span>Fax:</span> <a href="fax:+13104489300">+1 (310) 448-9300</a>
+</div>
+<div class="author-email"><a href="mailto:touch@isi.edu">touch@isi.edu</a></div>
+<div class="author-uri"><a href="http://www.isi.edu/touch">http://www.isi.edu/touch</a></div>
+</address>
+    </div>
+</div></section><section><span id="appendix-B"></span><span id="full-copyright-statement-en"></span><span id="full-copyright-statement-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-full-copyright-statement-en" lang="en">
+<span id="section-appendix.b-en"></span><a href="#name-full-copyright-statement-en" class="section-name selfRef">Full Copyright Statement</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-full-copyright-statement-ja" lang="ja">
+<span id="section-appendix.b-ja"></span><a href="#name-full-copyright-statement-ja" class="section-name selfRef">著作権表示全文</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-appendix.b-1-en">Copyright (C) The IETF Trust (2007).</p></div>
+<div lang="ja" class="col"><p id="section-appendix.b-1-ja">Copyright (C) The IETF Trust (2007).</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-appendix.b-2-en">This document is subject to the rights, licenses and restrictions
+contained in BCP 78, and except as set forth therein, the authors
+retain all their rights.</p></div>
+<div lang="ja" class="col"><p id="section-appendix.b-2-ja">この文書は、BCP 78に含まれる権利、ライセンス、および制限にしたがうものとし、そこに定める場合を除き、著者はすべての権利を保持します。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-appendix.b-3-en">This document and the information contained herein are provided on an
+"AS IS" basis and THE CONTRIBUTOR, THE ORGANIZATION HE/SHE REPRESENTS
+OR IS SPONSORED BY (IF ANY), THE INTERNET SOCIETY, THE IETF TRUST AND
+THE INTERNET ENGINEERING TASK FORCE DISCLAIM ALL WARRANTIES, EXPRESS
+OR IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTY THAT THE USE OF
+THE INFORMATION HEREIN WILL NOT INFRINGE ANY RIGHTS OR ANY IMPLIED
+WARRANTIES OF MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE.</p></div>
+<div lang="ja" class="col"><p id="section-appendix.b-3-ja">この文書およびここに含まれる情報は「現状のまま（AS IS）」で提供され、寄稿者、寄稿者が代表する組織または寄稿者を後援する組織（もしあれば）、インターネットソサエティー、IETFトラスト、およびインターネット技術タスクフォースは、ここに含まれる情報の使用がいかなる権利も侵害しないという保証、または商品性もしくは特定目的への適合性に関する黙示の保証を含め、明示的か黙示的かを問わず、一切の保証を否認します。</p></div>
+</div></section><section><span id="appendix-C"></span><span id="intellectual-property-en"></span><span id="intellectual-property-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-intellectual-property-en" lang="en">
+<span id="section-appendix.c-en"></span><a href="#name-intellectual-property-en" class="section-name selfRef">Intellectual Property</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-intellectual-property-ja" lang="ja">
+<span id="section-appendix.c-ja"></span><a href="#name-intellectual-property-ja" class="section-name selfRef">知的財産</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-appendix.c-1-en">The IETF takes no position regarding the validity or scope of any
+Intellectual Property Rights or other rights that might be claimed to
+pertain to the implementation or use of the technology described in
+this document or the extent to which any license under such rights
+might or might not be available; nor does it represent that it has
+made any independent effort to identify any such rights.  Information
+on the procedures with respect to rights in RFC documents can be
+found in BCP 78 and BCP 79.</p></div>
+<div lang="ja" class="col"><p id="section-appendix.c-1-ja">IETFは、この文書に記載されている技術の実装または使用に関連すると主張される可能性のある知的財産権またはその他の権利の有効性や範囲、あるいはそのような権利に基づくライセンスが利用できるかどうかについて、いかなる立場も取りません。また、そのような権利を特定するための独自の取り組みを行ったことを表明するものでもありません。RFC文書における権利に関する手続きの情報は、BCP 78およびBCP 79に記載されています。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-appendix.c-2-en">Copies of IPR disclosures made to the IETF Secretariat and any
+assurances of licenses to be made available, or the result of an
+attempt made to obtain a general license or permission for the use of
+such proprietary rights by implementers or users of this
+specification can be obtained from the IETF on-line IPR repository at
+<span><a href="http://www.ietf.org/ipr" class="eref">http://www.ietf.org/ipr</a>.</span></p></div>
+<div lang="ja" class="col"><p id="section-appendix.c-2-ja">IETF事務局に対して行われたIPR開示のコピー、および利用可能となるライセンスの保証、または実装者やこの仕様のユーザーがそのような専有権を使用するための一般的なライセンスや許可を得ようとした試みの結果は、IETFのオンラインIPRリポジトリー<span><a href="http://www.ietf.org/ipr" class="eref">http://www.ietf.org/ipr</a>から入手できます。</span></p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-appendix.c-3-en">The IETF invites any interested party to bring to its attention any
+copyrights, patents or patent applications, or other proprietary
+rights that may cover technology that may be required to implement
+this standard.  Please address the information to the IETF at
+ietf-ipr@ietf.org.</p></div>
+<div lang="ja" class="col"><p id="section-appendix.c-3-ja">IETFは、この標準を実装するために必要となる可能性のある技術を対象とする著作権、特許、特許出願、またはその他の専有権について、関係者が注意を喚起することを歓迎します。情報はIETF（ietf-ipr@ietf.org）宛てにお送りください。</p></div>
+</div></section><section><span id="appendix-D"></span><span id="acknowledgement-en"></span><span id="acknowledgement-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-acknowledgement-en" lang="en">
+<span id="section-appendix.d-en"></span><a href="#name-acknowledgement-en" class="section-name selfRef">Acknowledgement</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-acknowledgement-ja" lang="ja">
+<span id="section-appendix.d-ja"></span><a href="#name-acknowledgement-ja" class="section-name selfRef">謝辞</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-appendix.d-1-en">Funding for the RFC Editor function is currently provided by the
+Internet Society.</p></div>
+<div lang="ja" class="col"><p id="section-appendix.d-1-ja">RFCエディター機能の資金は、現在、インターネットソサエティーによって提供されています。</p></div>
+</div></section>
+</body>
+</html>

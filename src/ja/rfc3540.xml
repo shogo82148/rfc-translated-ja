@@ -1,0 +1,335 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" number="3540" symRefs="true" tocDepth="3" tocInclude="false" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc3540" rel="alternate"/>
+  <front>
+    <title>ノンスを使用した堅牢な明示的輻輳通知（ECN）シグナリング</title>
+    <seriesInfo name="RFC" value="3540" stream="IETF"/>
+    <author fullname="N. Spring" initials="N." surname="Spring">
+      <organization showOnFrontPage="true">University of Washington</organization>
+      <address/>
+    </author>
+    <author fullname="D. Wetherall" initials="D." surname="Wetherall">
+      <organization showOnFrontPage="true">University of Washington</organization>
+      <address/>
+    </author>
+    <author fullname="D. Ely" initials="D." surname="Ely">
+      <organization showOnFrontPage="true">University of Washington</organization>
+      <address/>
+    </author>
+    <date year="2003" month="June"/>
+    <abstract pn="section-abstract">
+      <t indent="0" pn="section-abstract-1">この覚書では、明示的輻輳通知（ECN）ノンスについて説明します。これは、マークされたパケットがTCP送信者から偶発的または悪意をもって隠蔽されることを防ぐ、ECNへの任意選択の追加機能です。受信者がECNを悪用してネットワーク帯域幅の不公平な割り当てを得ることを防ぐことにより、輻輳制御の堅牢性を向上させます。ECNノンスは、IPヘッダーのECNフィールドにある2つのECN対応トランスポート（ECN-Capable Transport、ECT）コードポイントを使用し、TCPヘッダーのフラグを1つ必要とします。ルーターとホストの両方にとって計算効率の高いものです。</t>
+    </abstract>
+    <boilerplate>
+      <section anchor="status-of-memo" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.1">
+        <name slugifiedName="name-status-of-this-memo">このメモのステータス</name>
+        <t indent="0" pn="section-boilerplate.1-1">このメモは、インターネットコミュニティーのための実験的なプロトコルを定義します。いかなる種類のインターネット標準も規定するものではありません。改善のための議論と提案を求めます。このメモの配布は無制限です。</t>
+      </section>
+      <section anchor="copyright-notice-bp" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.2">
+        <name slugifiedName="name-copyright-notice-bp">著作権表示</name>
+        <t indent="0" pn="section-boilerplate.2-1">Copyright (C) The Internet Society (2003).  All Rights Reserved.</t>
+      </section>
+    </boilerplate>
+  </front>
+  <middle>
+    <section anchor="introduction" numbered="true" removeInRFC="false" toc="include" pn="section-1">
+      <name slugifiedName="name-introduction">はじめに</name>
+      <dl newline="true" spacing="normal" indent="3" pn="section-1-1">
+        <dt pn="section-1-1.1">意図の表明</dt>
+        <dd pn="section-1-1.2">この仕様では、悪意のある、または偶発的な、マークされたパケットの隠蔽に対する堅牢性を向上させる、明示的輻輳通知<xref target="ref-rfc3168" format="default" sectionFormat="of" derivedContent="RFC3168"/>への任意選択の追加機能について説明します。これは広く展開されてはいません。実験的RFCとして公開する目標の1つは、慎重を期し、標準化過程で公開する前に使用と展開を促すことです。もう1つの考慮事項は、ファイアウォールの開発者に、ノンスが示すパターンを認識して受け入れるための時間を与えることです。より多くの経験が得られた後、将来、この仕様をIETFの提案標準（Proposed Standard）として再提出することが、Transport Areaワーキンググループの意図です。</dd>
+      </dl>
+      <t indent="0" pn="section-1-2">ECNの正しい動作には、輻輳経験（Congestion Experienced）信号を送信者に返すという受信者の協力が必要ですが、このプロトコルには、この協力を強制するメカニズムがありません。このため、不誠実な受信者や実装が不十分な受信者が、常にECN-Echoをクリアし、単に輻輳信号を送信者に返さない可能性が生じます。これにより、その受信者は、適切に振る舞う競合するコネクションを犠牲にして、性能上の優位を得ることになります。より一般的には、パス上の任意のデバイス（NAT装置、ファイアウォール、QOS帯域幅シェーパーなど）が、何の報いも受けずに輻輳マークを取り除ける可能性があります。</t>
+      <t indent="0" pn="section-1-3">上記の振る舞いは、インターネットにおける輻輳制御の動作に対する脅威となるかもしれませんし、ならないかもしれません。しかし、輻輳制御の中心的な役割を考えると、できるだけ多くの脅威に対して堅牢になるようにECNシグナリングループを設計することが賢明です。このようにして、ECNは、悪用の潜在的な誘因を伴うことなく、従来の最新技術からの改善に対する明確な誘因を提供できます。ECNノンスは、ECNの潜在的な悪用を排除する、単純で効率的なメカニズムです。</t>
+      <t indent="0" pn="section-1-4">ECNノンスにより、送信者は、ECN受信者の正しい振る舞いと、シグナリングパスでマークされた（または破棄された）パケットを隠蔽する他の干渉がないことを検証できます。ECNノンスは、実装の誤りと意図的な悪用の両方から保護します。ECNノンスには、次の特徴があります。</t>
+      <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-1-5">
+        <li pn="section-1-5.1">不正な動作をする受信者を高い確率で捕捉し、潔白な受信者に嫌疑をかけることは決してありません。</li>
+        <li pn="section-1-5.2">ECNの他の側面を変更せず、適切に振る舞う受信者にとってのECNの利点を減らすこともありません。</li>
+        <li pn="section-1-5.3">パケットごとのオーバーヘッド（TCPヘッダーのフラグ1つ）と処理要件の両方の点で、低コストです。</li>
+        <li pn="section-1-5.4">単純であり、私たちの知る限り、他の攻撃を受けやすくありません。</li>
+      </ul>
+      <t indent="0" pn="section-1-6">また、ドロップテールのルーターのみが使用されている場合でも、ECNノンスの使用には2つの追加の利点があることを述べておきます。第1に、パケットの破棄を送信者から隠蔽できません。第2に、TCPセグメントが受信される前に確認応答される、楽観的な確認応答<xref target="ref-savage" format="default" sectionFormat="of" derivedContent="Savage"/>を防ぎます。これらの利点は、攻撃に対する輻輳制御の堅牢性を高めることにも役立ちます。この文書では、これらの利点について詳しくは述べません。</t>
+      <t indent="0" pn="section-1-7">この文書の残りの部分では、ECNノンスについて説明します。概観を示した後、送信者と受信者における詳細な振る舞いを示します。</t>
+      <t indent="0" pn="section-1-8">この文書に現れるキーワード「<bcp14>しなければなりません（MUST）</bcp14>」、「<bcp14>してはなりません（MUST NOT）</bcp14>」、「<bcp14>要求されています（REQUIRED）</bcp14>」、「<bcp14>することになります（SHALL）</bcp14>」、「<bcp14>することはありません（SHALL NOT）</bcp14>」、「<bcp14>すべきです（SHOULD）</bcp14>」、「<bcp14>すべきではありません（SHOULD NOT）</bcp14>」、「<bcp14>推奨されます（RECOMMENDED）</bcp14>」、「<bcp14>してもよいです（MAY）</bcp14>」、「<bcp14>選択できます（OPTIONAL）</bcp14>」は、[RFC2119]で説明されているとおりに解釈されます。</t>
+    </section>
+    <section anchor="overview" numbered="true" removeInRFC="false" toc="include" pn="section-2">
+      <name slugifiedName="name-overview">概観</name>
+      <t indent="0" pn="section-2-1">ECNノンスは、既存のECN-Echoと輻輳ウィンドウ縮小（Congestion Window Reduced、CWR）のシグナリングメカニズムを基盤としています。ECN<xref target="ref-ecn" format="default" sectionFormat="of" derivedContent="ECN"/>に精通していることを前提とします。ECNノンスは両方向で並行して実行されますが、簡単にするため、一方向についてのみ説明します。</t>
+      <t indent="0" pn="section-2-2">TCP用のECNプロトコルは、TCPヘッダーにおける新しいフィールドの定義を除いて、変更されません。<xref target="ref-rfc3168" format="default" sectionFormat="of" derivedContent="RFC3168"/>と同様に、送出パケットのIPヘッダーのECNフィールドには、ECT(0)またはECT(1)（ECN-Capable Transport）が設定されます。輻輳しているルーターは、このフィールドをCE（Congestion Experienced、輻輳経験）に変更します。TCP受信者がCEに気付くと、CWRフラグを受信するまで、その後の確認応答でECE（ECN-Echo）フラグが設定されます。CWRフラグは、送信者が輻輳に反応するたびに、新しいデータで送信されます。</t>
+      <t indent="0" pn="section-2-3">ECNノンスは、このプロトコルに追加されるもので、受信者が、確認応答するセグメントがマークされずに受信されたことを送信者に示せるようにします。ランダムな1ビットの値（ノンス）が、2つのECTコードポイントに符号化されます。これらのノンスの1ビットの合計は、TCPヘッダーのフラグであるノンス合計（nonce sum、NS）ビットで返されます。CEはIPヘッダーのECNの両方のビットを上書きするため、パケットをマークすると、ECTコードポイント内のノンス値が消去されます。合計を計算するには各ノンスが必要であるため、正しいノンス合計は、マークされていないパケットのみを受信したことを意味します。受信者がマークされたパケットを隠蔽できなくなるだけでなく、ネットワークパス上のミドルボックスも、元のノンスの値を首尾よく推測しない限り、パケットのマークを取り除くことができません。</t>
+      <t indent="0" pn="section-2-4">送信者は、受信者が返したノンス合計を検証して、マークされた（または破棄された）パケットという形での輻輳の兆候が隠蔽されていないことを確認できます。ノンス合計は1ビットの長さしかないため、送信者は、確認応答がマークを隠蔽するたびに、五分五分の確率で、嘘をつく受信者を捕捉できます。各確認応答は独立した試行であるため、輻輳信号が繰り返される場合、不正を行う者はすぐに捕捉されます。</t>
+      <t indent="0" pn="section-2-5">以下の段落では、ECNノンスプロトコルの各側面についてさらに詳しく説明します。</t>
+      <t indent="0" pn="section-2-6">各確認応答は、ノンス合計を運びます。これは、確認応答が表すバイト範囲にわたるノンスの1ビットの合計（排他的論理和、すなわちパリティー）です。合計を使用するのは、すべてのパケットが個別に確認応答されるわけではなく、パケットが確実に確認応答されるわけでもないためです。合計を使用しなければ、マークされていないパケットのノンスをエコーして、個々のパケットがマークされずに到着したことを送信者に証明できるでしょう。しかし、これらのACKは確実に配信されるわけではないため、送信者は、失われたACKと、マークされたパケットを隠蔽するために送信されなかったACKとを区別できません。ノンス合計は、受信者が、個々のマークされたパケットに確認応答しないことによってそれらを隠蔽することを防ぎます。ノンスとノンス合計はどちらも1ビットの量であるため、合計の推測は、個々のノンスの推測と比べて少しも容易ではありません。ノンス合計の計算を、以下の図1に示します。</t>
+      <figure anchor="figure-1" align="left" suppress-title="false" pn="figure-1">
+        <name slugifiedName="name-figure-1">受信者におけるノンス合計の計算</name>
+        <artwork name="" type="" align="left" alt="" pn="figure-1.1"><![CDATA[
+    Sender             Receiver
+                         initial sum = 1
+      -- 1:4 ECT(0)  --> NS = 1 + 0(1:4) = 1(:4)
+      <- ACK 4, NS=1 ---
+      -- 4:8 ECT(1)  --> NS = 1(:4) + 1(4:8) = 0(:8)
+      <- ACK 8, NS=0 ---
+      -- 8:12 ECT(1)  -> NS = 0(:8) + 1(8:12) = 1(:12)
+      <- ACK 12, NS=1 --
+      -- 12:16 ECT(1) -> NS = 1(:12) + 1(12:16) = 0(:16)
+      <- ACK 16, NS=0 --
+]]></artwork>
+      </figure>
+      <t indent="0" pn="section-2-8">輻輳が発生し、パケットがマークされたか失われた後は、送信者と受信者のノンス合計の再同期が必要です。パケットがマークされると、ノンスは消去され、受信者におけるノンスの合計は、送信者における合計と一致しなくなります。ノンスが失われると、送信者と受信者のノンス合計の差は、さらなる損失があるまで一定です。これは、送信者が自身のノンス合計を受信者のノンス合計に設定することで、輻輳の後に送信者と受信者を再同期できることを意味します。輻輳の兆候は、往復ごとに1回より頻繁に伝える必要はないため、送信者は、CWR信号が配信されている間は確認を中断し、新しいデータが確認応答されたときに、自身のノンス合計を受信者のノンス合計にリセットします。これには、受信者が再同期のプロセスに明示的に関与しないという利点があります。再同期のプロセスを、以下の図2に示します。ACK 12で返されるノンス合計（NS=0）は、前の例のもの（NS=1）と異なり、ACK 16でも引き続き異なることに注意してください。</t>
+      <figure anchor="figure-2" align="left" suppress-title="false" pn="figure-2">
+        <name slugifiedName="name-figure-2">パケット（4:8）がマークされた場合の受信者におけるノンス合計の計算。パケットがマークされた後に元のノンスの情報が失われると、受信者が誤ったノンス合計を計算することがあります。</name>
+        <artwork name="" type="" align="left" alt="" pn="figure-2.1"><![CDATA[
+    Sender              Receiver
+                            initial sum = 1
+      -- 1:4 ECT(0)       -> NS = 1 + 0(1:4) = 1(:4)
+      <- ACK 4, NS=1      --
+      -- 4:8 ECT(1) -> CE -> NS = 1(:4) + ?(4:8) = 1(:8)
+      <- ACK 8, ECE NS=1  --
+      -- 8:12 ECT(1), CWR -> NS = 1(:8) + 1(8:12) = 0(:12)
+      <- ACK 12, NS=0     --
+      -- 12:16 ECT(1)     -> NS = 0(:12) + 1(12:16) = 1(:16)
+      <- ACK 16, NS=1     --
+]]></artwork>
+      </figure>
+      <t indent="0" pn="section-2-10">第3に、ノンスはパケットとともに送信されるものの、確認応答はバイト範囲を対象とするということに折り合いをつける必要があります。確認応答されたバイトの境界は、送信された境界と一致する必要はなく、情報は、異なるバイト境界を持つパケットで再送されることがあります。1つ目の問題、すなわち、セグメントの一部に確認応答するときに受信者がノンスをどのように設定するかについては、<xref target="section-6.1" format="default" sectionFormat="of" derivedContent="Section 6.1"/>で論じます。2つ目の疑問、すなわち、小さなセグメントを大きなセグメントとして再送するときにどのノンスを送信するかについては、答えは単純です。再送ではECNが無効になるため、ノンスを運ぶことはできません。再送は輻輳イベントに関連するため、ノンスの確認は、CWRが確認応答されて輻輳イベントが終わるまで中断されます。</t>
+      <t indent="0" pn="section-2-11">次からのセクションでは、送信者、ルーター、受信者の詳細な振る舞いを、送信者の送信時の振る舞いから始めて、ECNシグナリングループに沿って説明し、最後に送信者の確認応答処理について説明します。</t>
+    </section>
+    <section anchor="sender-behavior-transmit" numbered="true" removeInRFC="false" toc="include" pn="section-3">
+      <name slugifiedName="name-sender-behavior-transmit">送信者の振る舞い（送信）</name>
+      <t indent="0" pn="section-3-1">送信者は、これまでどおりCWRとECN-Echoを管理します。さらに、パケットを送信するときにノンスを付け、確認応答を受信したときにその中のノンス合計の有効性を確認しなければなりません。このセクションでは、送信のプロセスについて説明します。</t>
+      <t indent="0" pn="section-3-2">すべてのECN対応IPパケットに1ビットのノンス値を付けるために、送信者は2つのECTコードポイントを使用します。ECT(0)は0のノンスを表し、ECT(1)は1のノンスを表します。ECNと同様に、再送はECN対応ではないため、ノンスを運びません。</t>
+      <t indent="0" pn="section-3-3">送信者は、各パケットの終了シーケンス番号から、そのシーケンス番号を持つ確認応答で期待されるノンス合計（元の送信に付けられたノンスではありません）への対応付けを維持します。</t>
+    </section>
+    <section anchor="router-behavior" numbered="true" removeInRFC="false" toc="include" pn="section-4">
+      <name slugifiedName="name-router-behavior">ルーターの振る舞い</name>
+      <t indent="0" pn="section-4-1">ルーターは、<xref target="ref-rfc3168" format="default" sectionFormat="of" derivedContent="RFC3168"/>で規定されているとおりに振る舞います。輻輳を通知するためにパケットをマークすると、ECT(0)またはECT(1)にあるノンスの元の値が取り除かれます。受信者も他のいかなる当事者も、元のノンスの値を首尾よく推測しない限り、パケットのマークを取り除くことはできません。</t>
+    </section>
+    <section anchor="receiver-behavior-receive-and-transmit" numbered="true" removeInRFC="false" toc="include" pn="section-5">
+      <name slugifiedName="name-receiver-behavior-receive-and-transmit">受信者の振る舞い（受信および送信）</name>
+      <t indent="0" pn="section-5-1">ECNノンス受信者は、順序どおりのパケットが到着するたびにノンス合計を維持し、各確認応答で現在のノンス合計を返します。それ以外の受信者の振る舞いは、<xref target="ref-rfc3168" format="default" sectionFormat="of" derivedContent="RFC3168"/>から変更されていません。ノンス合計を返すことは任意選択ですが、推奨されます。送信者は、ECNノンスをサポートしない受信者へのECN対応パケットの送信を中止することが許されているためです。</t>
+      <t indent="0" pn="section-5-2">確認応答するために、順序外のパケットのキューからパケットが取り除かれるとき、IPヘッダーからノンスが復元されます。直近のパケットについて確認応答のシーケンス番号が進められるときに、ノンスが現在のノンス合計に加算されます。</t>
+      <t indent="0" pn="section-5-3">マークされたパケットの場合、1つ以上のノンス値が受信者にとって不明なことがあります。この場合、欠落しているノンス値は、合計を計算する際に無視され（または、同等のこととして、ゼロの値が仮定され）、送信者に輻輳を通知するためにECN-Echoが設定されます。</t>
+      <t indent="0" pn="section-5-4">特定の確認応答に対応するノンス合計を返すことは簡単です。ノンス合計は、TCPヘッダーの単一の「NS」（Nonce Sum）ビットで運ばれます。このビットは、以下に示すように、CWRビットとECN-Echoビットに隣接しており、TCPヘッダーのバイト13のビット7として設定されます。</t>
+      <figure anchor="figure-3" align="left" suppress-title="false" pn="figure-3">
+        <name slugifiedName="name-figure-3">TCPヘッダーのバイト13と14の新しい定義</name>
+        <artwork name="" type="" align="left" alt="" pn="figure-3.1"><![CDATA[
+     0   1   2   3   4   5   6   7   8   9  10  11  12  13  14  15
+   +---+---+---+---+---+---+---+---+---+---+---+---+---+---+---+---+
+   |               |           | N | C | E | U | A | P | R | S | F |
+   | Header Length | Reserved  | S | W | C | R | C | S | S | Y | I |
+   |               |           |   | R | E | G | K | H | T | N | N |
+   +---+---+---+---+---+---+---+---+---+---+---+---+---+---+---+---+
+]]></artwork>
+      </figure>
+      <t indent="0" pn="section-5-6">初期のノンス合計は1であり、TCPの3ウェイハンドシェイクのSYN/ACKとACKに含まれます。これにより、もう一方のエンドポイントはノンスのサポートを推測できますが、SYN/ACKの受信者は、その後のACKでNSを設定するかどうかを決めるためにNSが設定されているかどうかを確認する必要がないという点で、これはネゴシエーションではありません。</t>
+    </section>
+    <section anchor="sender-behavior-receive" numbered="true" removeInRFC="false" toc="include" pn="section-6">
+      <name slugifiedName="name-sender-behavior-receive">送信者の振る舞い（受信）</name>
+      <t indent="0" pn="section-6-1">このセクションでは、送信者がノンス合計の有効性を確認する方法を説明することで、送信者の振る舞いの説明を完結させます。</t>
+      <t indent="0" pn="section-6-2">ノンス合計は、新しいデータの確認応答を受信したときに確認されます。ただし、追加のECN-Echo信号が無視される輻輳回復中は除きます。確認は、バッファーに保存された正しいノンス合計を、確認応答で運ばれたものと比較することで構成され、次のサブセクションで説明する補正を伴います。</t>
+      <t indent="0" pn="section-6-3">ECN-Echoが設定されていない場合、受信者は、マークされたパケットを受信していないと主張していることになり、したがって正しいノンス合計を計算して返すことができます。マークを隠蔽するには、少なくとも1つのパケットがマークされ、対応するノンスが消去されているため、受信者は、受信しなかったノンスの合計を首尾よく推測しなければなりません。個々のノンスが0と1のどちらになる可能性も等しいとすれば、それらの合計も0と1のどちらになる可能性も等しくなります。言い換えれば、どの推測も、当たる可能性と外れる可能性が等しく、五分五分の確率で送信者に捕捉されます。新しい確認応答はそれぞれ独立した試行であるため、不正を行う受信者は、少数回の嘘の後に捕捉される可能性が高くなります。</t>
+      <t indent="0" pn="section-6-4">ECN-Echoが設定されている場合、受信者は輻輳信号を送信しているため、ノンス合計を確認する必要はありません。<xref target="ref-rfc3168" format="default" sectionFormat="of" derivedContent="RFC3168"/>と同様に、輻輳ウィンドウは半減され、新しいデータを送信する次のパケットでCWRが設定され、CWR信号が受信されるとECN-Echoはクリアされます。この回復プロセスの間は、1つ以上のノンスが受信されなかったために、合計が正しくないことがあります。その期間中の損失が1つであるか複数であるかにかかわらず、TCPが輻輳メカニズムを起動するのはRTTごとに最大1回であるため、回復中はこれは問題になりません。</t>
+      <section anchor="resynchronization-after-loss-or-mark" numbered="true" removeInRFC="false" toc="include" pn="section-6.1">
+        <name slugifiedName="name-resynchronization-after-loss-or-mark">損失またはマークの後の再同期</name>
+        <t indent="0" pn="section-6.1-1">回復の後は、以後の確認応答を確認できるように、送信者と受信者のノンス合計を再同期する必要があります。受信者の合計が正しくない場合、さらなる損失があるまで、正しくないままになります。</t>
+        <t indent="0" pn="section-6.1-2">このことから、送信者は、輻輳ウィンドウが縮小された後に送信された新しいデータに対する確認応答を受信したときに、自身のノンス合計を受信者のノンス合計にリセットするという、単純な再同期メカニズムが導かれます。明示的な輻輳信号に応答する場合、これは、ECN-Echoフラグが設定されていない最初の確認応答、すなわちCWRフラグを含むパケットの確認応答になります。</t>
+        <figure anchor="figure-4" align="left" suppress-title="false" pn="figure-4">
+          <name slugifiedName="name-figure-4">パケットが失われた場合の受信者におけるノンス合計の計算と、損失後の再同期。ノンス合計は、累積確認応答が進められるまで変更されません。</name>
+          <artwork name="" type="" align="left" alt="" pn="figure-4.1"><![CDATA[
+    Sender              Receiver
+                             initial sum = 1
+      -- 1:4 ECT(0)       -> NS = 1 + 0(1:4) = 1(:4)
+      <- ACK 4, NS=1      --
+      -- 4:8 ECT(1) -> LOST
+      -- 8:12 ECT(1)      -> nonce sum calculation deferred
+                               until in-order data received
+      <- ACK 4, NS=0      --
+      -- 12:16 ECT(1)     -> nonce sum calculation deferred
+      <- ACK 4, NS=0      --
+      -- 4:8 retransmit   -> NS = 1(:4) + ?(4:8) +
+                                  1(8:12) + 1(12:16) = 1(:16)
+      <- ACK 16, NS=1     --
+      -- 16:20 ECT(1) CWR ->
+      <- ACK 20, NS=0     -- NS = 1(:16) + 1(16:20) = 0(:20)
+]]></artwork>
+        </figure>
+        <t indent="0" pn="section-6.1-4">実際には、送信者が保存している期待されるノンス合計と、CWRの確認応答で受信したノンス合計が異なる場合に1、それ以外の場合に0の値を持つビットを保存することで、再同期を実現できます。その後、この同期オフセットビットを、期待されるノンス合計と受信したノンス合計の比較に使用できます。</t>
+        <t indent="0" pn="section-6.1-5">送信者は、ECN-echoフラグを持つ確認応答で返されたノンス合計を無視すべきです。</t>
+        <t indent="0" pn="section-6.1-6">ミドルボックスがIPパケットを断片化する代わりにTCP層で再セグメント化する場合など、確認応答がセグメントの一部のみを対象とする場合、送信者は、次のセグメント境界で期待されるノンス合計を受け入れるべきです。言い換えれば、元のセグメントの一部を対象とする確認応答には、セグメント全体が確認応答されたときに期待されるノンス合計が含まれます。</t>
+        <t indent="0" pn="section-6.1-7">最後に、ECNでは、送信者は、いかなる理由であれ、一部のパケットでECNの能力を示さないことを選択できます。ECNノンス送信者は、そのようなECN非対応パケットを送信した後、ECN非対応パケットの後の最初の新しいデータでCWRが送信されたかのように、再同期しなければなりません。送信者は、再同期が行われるまで、確認応答されていないパケットに対する保護を失います。</t>
+      </section>
+      <section anchor="sender-behavior-incorrect-nonce-received" numbered="true" removeInRFC="false" toc="include" pn="section-6.2">
+        <name slugifiedName="name-sender-behavior-incorrect-nonce-received">送信者の振る舞い - 正しくないノンスの受信</name>
+        <t indent="0" pn="section-6.2-1">正しくないノンスに対する送信者の応答は、ポリシーの問題です。これは確認のメカニズムとは別のものであり、すべての送信者が一律に処理する必要はありません。さらに、受信したノンス合計を確認すること自体が任意選択であり、無効にしてもかまいません。</t>
+        <t indent="0" pn="section-6.2-2">受信者がゼロ以外のノンス合計を一度も送信したことがない場合、送信者は、受信者がノンスを理解していないと推測し、コネクションのレートを制限するか、コネクションを優先度の低いキューに入れるか、または送出セグメントでのECTの設定をやめることができます。</t>
+        <t indent="0" pn="section-6.2-3">受信したノンス合計が以前の確認応答で設定されたことがある場合、送信者は、ネットワークデバイスが、ECNノンスをサポートするエンドポイント間の正しいECNシグナリングを妨害したと推測するかもしれません。正しくないノンスに対する最小限の応答は、受信したECEに対する応答と同じです。しかし、隠された輻輳信号を補うために、送信者は、輻輳ウィンドウを1セグメントに縮小し、送出セグメントでのECTの設定をやめるかもしれません。正しくないノンス合計は、ECNノンスをサポートするエンドポイント間の不正な動作または誤りの兆候です。</t>
+        <section anchor="using-the-ecn-nonce-to-protect-against-other-misbehaviors" numbered="true" removeInRFC="false" toc="include" pn="section-6.2.1">
+          <name slugifiedName="name-using-the-ecn-nonce-to-protect-against-other-misbehaviors">他の不正な動作から保護するためのECNノンスの使用</name>
+          <t indent="0" pn="section-6.2.1-1">ECNノンスは、マークされたパケットが送信者に通知されることの確認にとどまらない堅牢性を提供できます。また、（破棄されたパケットのノンスは失われているため）破棄されたパケットを送信者から隠蔽できないことも保証します。破棄は、欠陥のあるTCP実装、特定の攻撃、さらには仮想的なTCPアクセラレーターによって隠蔽される可能性があります。そのようなアクセラレーターは、あらかじめ設定された帯域幅まで素早く「高速開始（fast start）」することに成功するか、別のコネクションで再試行するか、またはアプリケーションレベルで信頼性を提供するかのいずれかができると賭けるかもしれません。これらの欠陥に対する堅牢性も望まれる場合は、ECNノンスを無効にすべきではありません。代わりに、輻輳ウィンドウを1に縮小するか、優先度の低いキューを使用すれば、確認を継続しながら、欠陥のある動作に不利益を与えることになります。</t>
+          <t indent="0" pn="section-6.2.1-2">ECNノンスは、TCPの性能を向上させるために再送の曖昧さを取り除く、最近提案されたメカニズムであるEifel<xref target="ref-eifel" format="default" sectionFormat="of" derivedContent="Eifel"/>における不正な動作も検出できます。不正な動作をする受信者は、輻輳に対する動作を取り消すよう送信者に信じ込ませるために、元の送信のみを受信したと主張するかもしれません。再送はECTなしで、したがってノンスなしで送信されるため、正しいノンス合計を返すことで、元の送信のみが受信されたことが確認されます。</t>
+        </section>
+      </section>
+    </section>
+    <section anchor="interactions" numbered="true" removeInRFC="false" toc="include" pn="section-7">
+      <name slugifiedName="name-interactions">相互作用</name>
+      <section anchor="path-mtu-discovery" numbered="true" removeInRFC="false" toc="include" pn="section-7.1">
+        <name slugifiedName="name-path-mtu-discovery">パスMTU探索</name>
+        <t indent="0" pn="section-7.1-1">RFC3168で説明されているように、ECNではDon't Fragmentビットの使用が推奨されます。マークされていないフラグメントを受信した受信者は、元のノンスを復元して、マークされたフラグメントを隠蔽できます。ECNノンスは、マークされたフラグメントを隠蔽する不正な動作をする受信者から保護できないため、パスMTU探索が無効になっている状況では、保護の一部が失われます。</t>
+        <t indent="0" pn="section-7.1-2">小さいパスMTUに対応する場合、送信者は、大きなフレームの代わりに小さなフレームを再送します。これらの小さなパケットは再送であるため、ECN非対応となり、ノンスを持ちません。送信者は、新たに送信される最初のパケットで再同期すべきです。</t>
+      </section>
+      <section anchor="sack" numbered="true" removeInRFC="false" toc="include" pn="section-7.2">
+        <name slugifiedName="name-sack">SACK</name>
+        <t indent="0" pn="section-7.2-1">選択的確認応答により、受信者は、最適化として、順序外のセグメントに確認応答できます。受信者は輻輳信号を隠すためにSACKを使用することができないため、範囲ごとのノンス合計に合わせて選択的確認応答オプションを変更する必要はありません。ノンス合計は、累積確認応答によって確認応答されたデータにのみ対応します。</t>
+      </section>
+      <section anchor="ipv6" numbered="true" removeInRFC="false" toc="include" pn="section-7.3">
+        <name slugifiedName="name-ipv6">IPv6</name>
+        <t indent="0" pn="section-7.3-1">IPv4ヘッダーはチェックサムによって保護されていますが、IPv6ではそうではないため、IPv6ヘッダーでは検出されないビット誤りが発生する可能性が高くなります。輻輳通知フィールドの完全性を損なうビット誤りにより、正しくないノンスが受信され、正しくないノンス合計が返されることがあります。</t>
+      </section>
+    </section>
+    <section anchor="security-considerations" numbered="true" removeInRFC="false" toc="include" pn="section-8">
+      <name slugifiedName="name-security-considerations">セキュリティーに関する考慮事項</name>
+      <t indent="0" pn="section-8-1">ランダムな1ビットのノンスは、暗号品質の疑似乱数生成器から得られたものである必要はありません。強力な乱数生成器は、性能を損なうでしょう。したがって、ランダムなノンスの列を他の目的に使用すべきではありません。</t>
+      <t indent="0" pn="section-8-2">逆に、線形帰還シフトレジスター<xref target="ref-schneier" format="default" sectionFormat="of" derivedContent="Schneier"/>や、以前のいくつかのビットを見た攻撃者が生成関数を推測し、それによって将来の出力を推測できるような同様の方式によって、疑似乱数ビット列を生成すべきではありません。</t>
+      <t indent="0" pn="section-8-3">ECNノンスは、輻輳信号の隠蔽と楽観的な確認応答から保護しますが、コネクションの完全性に対する追加の保護は提供しません。</t>
+    </section>
+    <section anchor="iana-considerations" numbered="true" removeInRFC="false" toc="include" pn="section-9">
+      <name slugifiedName="name-iana-considerations">IANAに関する考慮事項</name>
+      <t indent="0" pn="section-9-1">ノンス合計（Nonce Sum、NS）は、割り当てる必要がある予約済みのTCPヘッダービットで運ばれます。この文書では、ECNが使用する他のヘッダービットに隣接するビット7の使用について説明します。</t>
+      <t indent="0" pn="section-9-2">TCPヘッダーのNSフラグのコードポイントは、RFC 2780で要求されているとおり、このRFCのStandards Actionによって規定されます。IANAは、「TCP Header Flags」のレジストリーに以下を追加しました。</t>
+      <t indent="0" pn="section-9-3">RFC 3540は、次のように、Reservedフィールドのビット7をNonce Sumに使用するものとして定義します。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-9-4"><![CDATA[
+     0   1   2   3   4   5   6   7   8   9  10  11  12  13  14  15
+   +---+---+---+---+---+---+---+---+---+---+---+---+---+---+---+---+
+   |               |           | N | C | E | U | A | P | R | S | F |
+   | Header Length | Reserved  | S | W | C | R | C | S | S | Y | I |
+   |               |           |   | R | E | G | K | H | T | N | N |
+   +---+---+---+---+---+---+---+---+---+---+---+---+---+---+---+---+
+]]></artwork>
+      <t indent="0" pn="section-9-5">TCPヘッダーフラグ</t>
+      <table align="center" pn="section-9-6">
+        <thead>
+          <tr>
+            <th align="left" colspan="1" rowspan="1">ビット</th>
+            <th align="left" colspan="1" rowspan="1">名前</th>
+            <th align="left" colspan="1" rowspan="1">参照</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td align="left" colspan="1" rowspan="1">7</td>
+            <td align="left" colspan="1" rowspan="1">NS (Nonce Sum)</td>
+            <td align="left" colspan="1" rowspan="1">[RFC 3540]</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+    <section anchor="conclusion" numbered="true" removeInRFC="false" toc="include" pn="section-10">
+      <name slugifiedName="name-conclusion">結論</name>
+      <t indent="0" pn="section-10-1">ECNノンスは、受信者がマークされた（または破棄された）パケットを隠蔽することを防ぐことによってECNの堅牢性を向上させる、ECNシグナリングメカニズムの単純な変更です。この作業の意図は、インターネットにおける輻輳制御の堅牢性の向上に役立つことです。この変更は、既存のECNシグナリングの特徴と単純さを保っています。また、インターネットでの展開にも実用的です。ECT(0)とECT(1)のコードポイントおよび1つのTCPヘッダーフラグ（ならびにCWRとECN-Echo）を使用し、処理規則は単純です。</t>
+    </section>
+  </middle>
+  <back>
+    <references anchor="references" pn="section-11">
+      <name slugifiedName="name-references">参考文献</name>
+      <reference anchor="ref-ecn" target="http://www.icir.org/floyd/ecn.html" quoteTitle="true" derivedAnchor="ECN">
+        <front>
+          <title>The ECN Web Page</title>
+          <author/>
+        </front>
+      </reference>
+      <reference anchor="ref-rfc3168" quoteTitle="true" derivedAnchor="RFC3168">
+        <front>
+          <title>The addition of explicit congestion notification (ECN) to IP</title>
+          <author fullname="K. Ramakrishnan" initials="K." surname="Ramakrishnan"/>
+          <author fullname="S. Floyd" initials="S." surname="Floyd"/>
+          <author fullname="D. Black" initials="D." surname="Black"/>
+          <date year="2001" month="September"/>
+        </front>
+        <seriesInfo name="RFC" value="3168"/>
+      </reference>
+      <reference anchor="ref-eifel" quoteTitle="true" derivedAnchor="Eifel">
+        <front>
+          <title>The Eifel Algorithm: Making TCP Robust Against Spurious Retransmissions</title>
+          <author fullname="R. Ludwig" initials="R." surname="Ludwig"/>
+          <author fullname="R. Katz" initials="R." surname="Katz"/>
+          <date year="2000" month="January"/>
+        </front>
+        <refcontent>Computer Communications Review</refcontent>
+      </reference>
+      <reference anchor="ref-b97" quoteTitle="true" derivedAnchor="B97">
+        <front>
+          <title>Key words for use in RFCs to Indicate Requirement Levels</title>
+          <author fullname="S. Bradner" initials="S." surname="Bradner"/>
+          <date year="1997" month="March"/>
+        </front>
+        <seriesInfo name="RFC" value="2119"/>
+        <refcontent>BCP 14</refcontent>
+      </reference>
+      <reference anchor="ref-savage" quoteTitle="true" derivedAnchor="Savage">
+        <front>
+          <title>TCP congestion control with a misbehaving receiver</title>
+          <author fullname="S. Savage" initials="S." surname="Savage"/>
+          <author fullname="N. Cardwell" initials="N." surname="Cardwell"/>
+          <author fullname="D. Wetherall" initials="D." surname="Wetherall"/>
+          <author fullname="T. Anderson" initials="T." surname="Anderson"/>
+          <date year="1999" month="October"/>
+        </front>
+        <refcontent>SIGCOMM CCR</refcontent>
+      </reference>
+      <reference anchor="ref-schneier" quoteTitle="true" derivedAnchor="Schneier">
+        <front>
+          <title>Applied Cryptography, 2nd ed.</title>
+          <author initials="" surname="Bruce Schneier"/>
+          <date year="1996"/>
+        </front>
+      </reference>
+    </references>
+    <section anchor="acknowledgements" numbered="true" removeInRFC="false" toc="include" pn="section-12">
+      <name slugifiedName="name-acknowledgements">謝辞</name>
+      <t indent="0" pn="section-12-1">この覚書は、Stefan Savage、David Ely、David Wetherall、Tom Anderson、Neil Springが行った研究から生まれました。Sally Floydからのフィードバックと支援に深く感謝します。</t>
+    </section>
+    <section anchor="authors-addresses" numbered="true" removeInRFC="false" toc="include" pn="section-13">
+      <name slugifiedName="name-authors-addresses">著者の連絡先</name>
+      <author fullname="Neil Spring" initials="N." surname="Spring">
+        <organization showOnFrontPage="true"></organization>
+        <address>
+                    <email>nspring@cs.washington.edu</email>
+        </address>
+      </author>
+      <author fullname="David Wetherall" initials="D." surname="Wetherall">
+        <organization showOnFrontPage="true">Department of Computer Science and Engineering, Box 352350</organization>
+        <address>
+          <postal>
+            <street>University of Washington</street>
+            <city>Seattle</city>
+            <region>WA</region>
+            <code>98195-2350</code>
+          </postal>
+                    <email>djw@cs.washington.edu</email>
+        </address>
+      </author>
+      <author fullname="David Ely" initials="D." surname="Ely">
+        <organization showOnFrontPage="true">Computer Science and Engineering, 352350</organization>
+        <address>
+          <postal>
+            <street>University of Washington</street>
+            <city>Seattle</city>
+            <region>WA</region>
+            <code>98195-2350</code>
+          </postal>
+                    <email>ely@cs.washington.edu</email>
+        </address>
+      </author>
+    </section>
+    <section anchor="full-copyright-statement" numbered="true" removeInRFC="false" toc="include" pn="section-14">
+      <name slugifiedName="name-full-copyright-statement">著作権表示全文</name>
+      <t indent="0" pn="section-14-1">Copyright (C) The Internet Society (2003).  All Rights Reserved.</t>
+      <t indent="0" pn="section-14-2">この文書およびその翻訳は、複製して他者に提供できます。また、この文書を論評もしくは説明する派生物、またはその実装を支援する派生物は、上記の著作権表示とこの段落をそのようなすべての複製物および派生物に含めることを条件として、いかなる制限もなく、その全部または一部を作成、複製、公開、配布できます。ただし、この文書自体は、著作権表示やインターネットソサエティー（Internet Society）その他のインターネット関連組織への言及を削除するなど、いかなる方法でも変更できません。例外は、インターネット標準を策定する目的で必要な場合（この場合は、インターネット標準化プロセスで定められた著作権の手続きに従う必要があります）と、英語以外の言語に翻訳するために必要な場合です。</t>
+      <t indent="0" pn="section-14-3">上記で付与された限定的な許諾は永続的なものであり、インターネットソサエティーまたはその承継人もしくは譲受人によって取り消されることはありません。</t>
+      <t indent="0" pn="section-14-4">この文書およびここに含まれる情報は「現状のまま（AS IS）」で提供されます。インターネットソサエティーおよびインターネット技術タスクフォース（IETF）は、ここに含まれる情報の使用がいかなる権利も侵害しないことの保証、および商品性または特定目的への適合性に関する黙示の保証を含め、ただしこれらに限らず、明示または黙示を問わず一切の保証を否認します。</t>
+    </section>
+    <section anchor="acknowledgement" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-1">
+      <name slugifiedName="name-acknowledgement">謝辞</name>
+      <t indent="0" pn="section-unnumbered-1-1">RFCエディター機能の資金は、現在インターネットソサエティー（Internet Society）が提供しています。</t>
+    </section>
+  </back>
+</rfc>

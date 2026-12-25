@@ -1,0 +1,276 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" number="3509" symRefs="true" tocDepth="3" tocInclude="false" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc3509" rel="alternate"/>
+  <front>
+    <title>OSPFエリア境界ルーターの代替実装</title>
+    <seriesInfo name="RFC" value="3509" stream="IETF"/>
+    <author fullname="A. Zinin" initials="A." surname="Zinin">
+      <organization showOnFrontPage="true">Alcatel</organization>
+      <address/>
+    </author>
+    <author fullname="A. Lindem" initials="A." surname="Lindem">
+      <organization showOnFrontPage="true">Redback Networks</organization>
+      <address/>
+    </author>
+    <author fullname="D. Yeung" initials="D." surname="Yeung">
+      <organization showOnFrontPage="true">Procket Networks</organization>
+      <address/>
+    </author>
+    <date year="2003" month="April"/>
+    <abstract pn="section-abstract">
+      <t indent="0" pn="section-abstract-1">Open Shortest Path First（OSPF）は、IPネットワークでのルーティングに使用される、リンクステート型のドメイン内ルーティングプロトコルです。OSPF仕様におけるエリア境界ルーター（ABR）の定義は、複数のエリアに接続されたルーターがバックボーン接続を持つことを要求していませんが、エリア間および外部の宛先への正常なルーティングを提供するためには、実際にはそれが必要です。この要件が満たされない場合、そのようなABRに接続されていないエリア宛て、またはOSPFドメイン外宛てのすべてのトラフィックは破棄されます。この文書は、CiscoとIBMのルーターに実装されている代替のABRの振る舞いについて説明します。</t>
+    </abstract>
+    <boilerplate>
+      <section anchor="status-of-memo" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.1">
+        <name slugifiedName="name-status-of-this-memo">このメモのステータス</name>
+        <t indent="0" pn="section-boilerplate.1-1">このメモは、インターネットコミュニティーに情報を提供するものです。いかなる種類のインターネット標準も規定するものではありません。このメモの配布は無制限です。</t>
+      </section>
+      <section anchor="copyright-notice-bp" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.2">
+        <name slugifiedName="name-copyright-notice-bp">著作権表示</name>
+        <t indent="0" pn="section-boilerplate.2-1">Copyright (C) The Internet Society (2003).  All Rights Reserved.</t>
+      </section>
+    </boilerplate>
+  </front>
+  <middle>
+    <section anchor="overview" numbered="true" removeInRFC="false" toc="include" pn="section-1">
+      <name slugifiedName="name-overview">概観</name>
+      <section anchor="introduction" numbered="true" removeInRFC="false" toc="include" pn="section-1.1">
+        <name slugifiedName="name-introduction">はじめに</name>
+        <t indent="0" pn="section-1.1-1">OSPFルーティングドメインは、エリアと呼ばれるいくつかのサブドメインに分割できます。エリアは、LSAのフラッディングのスコープを制限します。<xref target="ref-ref1" format="default" sectionFormat="of" derivedContent="Ref1"/>によると、複数のエリアへの接続を持つルーターは「エリア境界ルーター」（ABR）と呼ばれます。ABRの主な機能は、接続されたエリアに、他のエリアの経路およびAS境界ルーター（ASBR）を記述するために使用されるタイプ3およびタイプ4のLSAを提供することと、実際のエリア間ルーティングを実行することです。</t>
+      </section>
+      <section anchor="motivation" numbered="true" removeInRFC="false" toc="include" pn="section-1.2">
+        <name slugifiedName="name-motivation">動機</name>
+        <t indent="0" pn="section-1.2-1">OSPFドメインでは、バックボーンエリア（エリア0）が存在しなければならず、他のすべてのエリアがバックボーンへの物理接続または仮想接続のいずれかを持たなければならないように、エリアのトポロジーが制限されています。このスター状のトポロジーの理由は、OSPFのエリア間ルーティングが距離ベクトルのアプローチを使用しており、厳密なエリア階層によって「無限カウント」問題を回避できることです。OSPFは、スプリットホライズンのメカニズムを実装することでエリア間のルーティングループを防止します。このメカニズムでは、ABRがバックボーンに注入できるのはエリア内経路から導出されたsummary-LSAだけであり、ABRのSPF計算で考慮するのはバックボーンエリアのリンクステートデータベースにあるsummary-LSAだけに制限されます。</t>
+        <t indent="0" pn="section-1.2-2">最後の制限は、ABRがバックボーン接続を持たない場合に問題を引き起こします（OSPFでは、ABRがバックボーンに接続されている必要はありません）。図1に示すOSPFドメインの例を考えてみます。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-1.2-3"><![CDATA[
+                          .                .
+                           .    Area 0    .
+                            +--+      +--+
+                          ..|R1|..  ..|R2|..
+                         .  +--+  ..  +--+  .
+                         .        ..        .
+                         .       +--+       .
+                         . Area1 |R3| Area2 .
+                         .       +--+  +--+ .
+                         .        ..   |R4| .
+                         .       .  .  +--+ .
+                          .......    .......
+
+                  Figure 1. ABR dropping transit traffic
+]]></artwork>
+        <t indent="0" pn="section-1.2-4">この例では、R1、R2、R3がABRです。R1とR2はバックボーン接続を持っていますが、R3は持っていません。</t>
+        <t indent="0" pn="section-1.2-5"><xref target="ref-ref1" format="default" sectionFormat="of" derivedContent="Ref1"/>のセクション12.4.1に従い、R3は、自身のrouter-LSAでビットBをセットすることで、自身をABRとして識別します。R3はABRであるため、ルーティングテーブルを構築する際には（<xref target="ref-ref1" format="default" sectionFormat="of" derivedContent="Ref1"/>のセクション16.2に従って）バックボーンからのsummary-LSAだけを考慮できます。したがって、R3のルーティングテーブルにはエリア間経路は存在せず、エリア1とエリア2の両方のエリア内経路だけが存在することになります。その結果、<xref target="ref-ref1" format="default" sectionFormat="of" derivedContent="Ref1"/>のセクション12.4.3に従い、R3は、直接接続されたエリア内の宛先を対象とするsummary-LSAだけをエリア1と2に生成します。つまり、エリア2にはエリア1のsummary-LSAを、エリア1にはエリア2のsummary-LSAを生成します。</t>
+        <t indent="0" pn="section-1.2-6">同時に、ルーターR2は、バックボーンに接続されたABRとして、エリア0（バックボーン）、エリア1、およびバックボーンを通して到達可能な他のエリアの宛先を記述するsummary-LSAをエリア2に注入します。</t>
+        <t indent="0" pn="section-1.2-7">その結果、内部ルーターR4は、バックボーンおよびエリア1以外のエリアの宛先への経路を、R2経由で計算することになります。エリア2自体のトポロジーは、R4からR2への最良のパスがR3経由となるようなものである可能性があり、その場合、バックボーンおよびバックボーンに接続されたエリア宛てのすべてのトラフィックはR3を通ります。一方、エリア1と2のエリア内経路しか持たないルーターR3は、自身に直接接続されたエリア宛てではないすべてのトラフィックを破棄します。バックボーンに接続されたABRがバックボーン内のすべての隣接関係を失った場合にも、同じ問題が発生する可能性があります。接続されたエリアに正常に機能している他のABRが存在していても、バックボーンに向かう（バックボーン宛てまたは他のエリア宛ての）すべてのトラフィックは破棄されます。</t>
+        <t indent="0" pn="section-1.2-8">標準のOSPFの実装では、仮想リンクを使用することでこの状況を改善できます（詳細については<xref target="ref-ref1" format="default" sectionFormat="of" derivedContent="Ref1"/>のセクション15を参照）。この場合、ルーターR3は仮想的なバックボーン接続を持ち、それを介して隣接関係を形成し、バックボーンに接続されたルーター（この例ではR1またはR2、あるいはその両方）からすべてのLSAを直接受信し、エリア内またはエリア間の経路を登録します。</t>
+        <t indent="0" pn="section-1.2-9">仮想リンクの使用は、分割されたバックボーンエリアを修復するためには避けられない手法ですが、上記の状況では、余分な設定の悩みの種とシステムトラフィックのオーバーヘッドを増やします。</t>
+        <t indent="0" pn="section-1.2-10">標準のABRの振る舞いでは許容できる結果が得られないもう1つの状況は、複数の異なるOSPFエリアを経由するASBRへの冗長な接続性を提供する必要がある場合です。これにより、プロバイダーは、図2に示すように、単一のアクセスポイントを通して接続するすべての顧客を1つのエリアに集約しながら、別のエリアにある別のアクセスポイントを通した冗長な接続を提供できるようになります。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-1.2-11"><![CDATA[
+                            .                .
+                             .    Area 0    .
+                              +--+      +--+
+                            ..|R1|..  ..|R2|..
+                           .  +--+  ..  +--+  .
+                           .        ..        .
+                           .        ..        .
+                           . Area1  .. Area2  .
+                           .        ..        .
+                           .        ..        .
+                           .       +--+       .
+                            .......|R3|.......
+                               ASBR+--+
+                                   /..\
+                                --+-  -+--
+                                CN1    CNx
+
+                 Customer Networks (CN1--CNx) Advertised
+                 as AS External or NSSA External Routes
+
+                  Figure 2. Dual Homed Customer Router
+]]></artwork>
+        <t indent="0" pn="section-1.2-12">この手法は、ある大手プロバイダーのネットワークを含むいくつかのネットワークで、すでに使用されています。</t>
+        <t indent="0" pn="section-1.2-13">次のセクションでは、CiscoとIBMのルーターに実装されている代替のABRの振る舞いについて説明します。変更は、ABRの定義とエリア間経路の計算にあります。標準のOSPFのその他の部分は変更されていません。</t>
+        <t indent="0" pn="section-1.2-14">これらの解決策は、ABRがバックボーン接続を持たない場合の状況を対象としています。これらは、バックボーン接続なしで複数のエリアに接続されたルーターはABRではなく、接続されたすべてのエリアの内部ルーターとして機能すべきであることを意味します。この解決策は、エリアごとに別々のOSPFプロセスを実行し、それらがルーティングテーブルに経路を供給する状況を模倣します。これは、トランジットトラフィックを破棄しないことによって、上記の例で説明した状況を改善します。これに従うルーターは実際の境界ルーターとしては機能せず、summary-LSAを生成しないことに注意してください。それでも、このような振る舞いは特定の状況では望ましい場合があります。</t>
+        <t indent="0" pn="section-1.2-15">提案する解決策は、エリアがバックボーンへの物理接続をまったく持たない場合の仮想リンクの設定の必要性をなくすものではないことに注意してください。ここで説明する方法は、バックボーンに接続された2つ以上のエリアを接続するルーターの振る舞いを改善します。</t>
+      </section>
+    </section>
+    <section anchor="changes-to-abr-behavior" numbered="true" removeInRFC="false" toc="include" pn="section-2">
+      <name slugifiedName="name-changes-to-abr-behavior">ABRの振る舞いの変更</name>
+      <section anchor="definitions" numbered="true" removeInRFC="false" toc="include" pn="section-2.1">
+        <name slugifiedName="name-definitions">定義</name>
+        <t indent="0" pn="section-2.1-1">この文書では、新しいABRの振る舞いを説明するために、次の定義を使用します。</t>
+        <dl newline="true" spacing="normal" indent="3" pn="section-2.1-2">
+          <dt pn="section-2.1-2.1">設定済みのエリア（Configured area）：</dt>
+          <dd pn="section-2.1-2.2">ルーターが、そのエリアに割り当てられた、任意の状態のインターフェイスを少なくとも1つ持つ場合、そのエリアは設定済みと見なされます。</dd>
+          <dt pn="section-2.1-2.3">アクティブに接続されたエリア（Actively Attached area）：</dt>
+          <dd pn="section-2.1-2.4">ルーターが、Down以外の状態にあるインターフェイスをそのエリアに少なくとも1つ持つ場合、そのエリアはアクティブに接続されていると見なされます。</dd>
+          <dt pn="section-2.1-2.5">アクティブなバックボーン接続（Active Backbone Connection）：</dt>
+          <dd pn="section-2.1-2.6">バックボーンエリアがアクティブに接続されており、その中に完全に隣接したネイバーが少なくとも1つ存在する場合、ルーターはアクティブなバックボーン接続を持つと見なされます。</dd>
+          <dt pn="section-2.1-2.7">エリア境界ルーター（ABR）：</dt>
+          <dd pn="section-2.1-2.8">
+            <dl newline="true" spacing="normal" indent="3" pn="section-2.1-2.8.1">
+              <dt pn="section-2.1-2.8.1.1">Cisco Systemsの解釈：</dt>
+              <dd pn="section-2.1-2.8.1.2">ルーターが、アクティブに接続されたエリアを2つ以上持ち、そのうちの1つがバックボーンエリアである場合、そのルーターはABRと見なされます。</dd>
+              <dt pn="section-2.1-2.8.1.3">IBMの解釈：</dt>
+              <dd pn="section-2.1-2.8.1.4">ルーターが、アクティブに接続されたエリアを2つ以上持ち、かつバックボーンエリアが設定済みである場合、そのルーターはABRと見なされます。</dd>
+            </dl>
+          </dd>
+        </dl>
+      </section>
+      <section anchor="implementation-details" numbered="true" removeInRFC="false" toc="include" pn="section-2.2">
+        <name slugifiedName="name-implementation-details">実装の詳細</name>
+        <t indent="0" pn="section-2.2-1"><xref target="ref-ref1" format="default" sectionFormat="of" derivedContent="Ref1"/>で説明されている基本のOSPFに、次の変更を加えます。</t>
+        <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-2.2-2">
+          <li pn="section-2.2-2.1" derivedCounter="1.">タイプ1のLSA（router-LSA）の生成のアルゴリズムを変更し、複数のエリアに接続されたルーターが、<xref target="section-2.1" format="default" sectionFormat="of" derivedContent="Section 2.1"/>で示した定義に従って自身をABRと見なすまでは、（<xref target="ref-ref1" format="default" sectionFormat="of" derivedContent="Ref1"/>のセクション12.4.1で説明されているように）ビットBによって自身をABRとして識別しないようにします。</li>
+          <li pn="section-2.2-2.2" derivedCounter="2.">
+            <t indent="0" pn="section-2.2-2.2.1">ルーティングテーブルの計算のアルゴリズムを変更し、ルーターがABRではないものの2つ以上のエリアに接続されている場合、またはルーターがアクティブなバックボーン接続を持たない場合に、接続されたすべてのエリアのsummary-LSAを考慮できるようにします。この段落で使用する用語の定義は、<xref target="section-2.1" format="default" sectionFormat="of" derivedContent="Section 2.1"/>に示しています。</t>
+            <t indent="0" pn="section-2.2-2.2.2">したがって、<xref target="ref-ref1" format="default" sectionFormat="of" derivedContent="Ref1"/>のセクション16.2の段落1は、次のように解釈すべきです。</t>
+            <t indent="0" pn="section-2.2-2.2.3">「エリア間の経路は、summary-LSAを調べることで計算されます。ルーターがABRであり、アクティブなバックボーン接続を持つ場合は、バックボーンのsummary-LSAだけが調べられます。それ以外の場合（ルーターがABRではないか、アクティブなバックボーン接続を持たない場合）、ルーターは、アクティブに接続されたすべてのエリアのsummary-LSAを考慮すべきです...」</t>
+          </li>
+          <li pn="section-2.2-2.3" derivedCounter="3.">
+            <t indent="0" pn="section-2.2-2.3.1">CiscoのABRのアプローチでは、ルーターが自身をABRと見なしているものの、アクティブなバックボーン接続を持たない（その結果、接続されたすべてのエリアのサマリーを調べる）状況で、summary-LSAのループを防ぐために、summary-LSAの生成のアルゴリズムを変更します。このアルゴリズムは、そのような状況ではABRがエリア内経路だけを通知できるように変更されます。</t>
+            <t indent="0" pn="section-2.2-2.3.2">したがって、<xref target="ref-ref1" format="default" sectionFormat="of" derivedContent="Ref1"/>のサブセクション12.4.3の段落2は、次のように解釈すべきです。</t>
+            <t indent="0" pn="section-2.2-2.3.3">「summary-LSAは、エリア境界ルーターによって生成されます。エリアに広告する正確なサマリー経路は、以下で説明するアルゴリズムに従って、ルーティングテーブルの構造（セクション11を参照）を調べることで決定されます。バックボーンにはエリア内経路だけが広告されますが、ルーターがアクティブなバックボーン接続を持つ場合、他のエリアにはエリア内とエリア間の両方の経路が広告されることに注意してください。それ以外の場合、ルーターはバックボーン以外のエリアにエリア内経路だけを広告します。」</t>
+            <t indent="0" pn="section-2.2-2.3.4">このポリシーを適用するために、サマリー生成アルゴリズムのステップ6と7を次のように変更します。</t>
+            <t indent="0" pn="section-2.2-2.3.5">ステップ6：</t>
+            <t indent="3" pn="section-2.2-2.3.6">「そうでなく、この経路の宛先がAS境界ルーターである場合、ルーティングテーブルのエントリーがAS境界ルーターへの優先パスを記述している場合、かつその場合に限り、summary-LSAを生成すべきです（セクション16.4のステップ3を参照）。その場合、Link State IDをAS境界ルーターのルーターIDに等しく、メトリックをルーティングテーブルのエントリーのコストに等しくしたタイプ4のsummary-LSAをその宛先について生成します。このアルゴリズムを実行するABRがアクティブなバックボーン接続を持たない場合、ASBRへの経路の種類がエリア内である場合に限り、タイプ4のsummary-LSAを生成できます。注：エリアAがスタブエリアとして設定されている場合、タイプ4のsummary-LSAは生成すべきではありません。」</t>
+            <t indent="0" pn="section-2.2-2.3.7">ステップ7：</t>
+            <t indent="3" pn="section-2.2-2.3.8">「そうでない場合、宛先の種類はネットワークです。これがエリア間の経路であり、このアルゴリズムを実行するABRがアクティブなバックボーン接続を持つ場合は、Link State IDをネットワークのアドレスに等しく（必要であれば、Link State IDにネットワークのホストビットの1つ以上を設定することもできます。詳細については付録Eを参照してください）、メトリックをルーティングテーブルのコストに等しくしたタイプ3のsummary-LSAをその宛先について生成します。」</t>
+          </li>
+        </ol>
+        <t indent="0" pn="section-2.2-3">このセクションで説明したABRの振る舞いの変更により、複数のエリアに接続されたルーターは、バックボーンおよび他のエリア宛てのトラフィックを正常にルーティングできます。バックボーンエリアが設定済みでないルーターは、自身をABRと見なさず、summary-LSAを生成しないため、エリア間トラフィックを積極的に引き寄せることはないことに注意してください。それでも、<xref target="section-1.2" format="default" sectionFormat="of" derivedContent="Section 1.2"/>で説明したように、対応するエリアの他のルーターがそのルーターを経由する最良のエリア間パスを持つ場合には、接続されたあるエリアから別のエリアへ、エリア内経路に沿ってトラフィックを転送できます。</t>
+        <t indent="0" pn="section-2.2-4">バックボーンがアクティブでないときにすべてのサマリーを処理することで、最後のバックボーン隣接関係を失ったばかりのABRが、そのABRを通って別のABRに向かい、バックボーンまたはそのABRに直接接続されていない他のエリアを宛先とするパケットを破棄することを防ぎます。</t>
+      </section>
+    </section>
+    <section anchor="virtual-link-treatment" numbered="true" removeInRFC="false" toc="include" pn="section-3">
+      <name slugifiedName="name-virtual-link-treatment">仮想リンクの取り扱い</name>
+      <t indent="0" pn="section-3-1">この文書で説明するCiscoのABRのアプローチでは、ABRがバックボーンエリアにアクティブなインターフェイスを少なくとも1つ持つことを必要とします。この要件は、図3に示すように、バックボーンエリアが純粋に仮想的であり、かつ仮想リンク（VL）の状態が<xref target="ref-ref1" format="default" sectionFormat="of" derivedContent="Ref1"/>のとおりに決定されるようなまれな状況で、仮想リンクに問題を引き起こす可能性があります。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-3-2"><![CDATA[
+                     .......    ...........    ......
+                            .  .           .  .
+                            +--+    VL     +--+
+                            |R1|***********|R2|
+                            +--+           +--+
+                     Area 1 .  .  Area 2   .  . Area 3
+                     .......    ...........    ......
+
+                        Figure 3. Purely Virtual Backbone
+]]></artwork>
+      <t indent="0" pn="section-3-3">R1とR2が<xref target="ref-ref1" format="default" sectionFormat="of" derivedContent="Ref1"/>のとおりに仮想リンクを扱う場合、それらの仮想リンクは決してアップしません。それらのrouter-LSAにBビットが含まれないためであり、それはさらに、これらのルーターがバックボーンにアクティブなインターフェイス（仮想リンク）を持たず、自身をABRと見なさないためです。</t>
+      <t indent="0" pn="section-3-4">実際のネットワークでは通常そうであるように、ルーターの1つがバックボーンに実際のインターフェイスを持つ場合、この問題は現れないことに注意してください。</t>
+      <t indent="0" pn="section-3-5">説明した状況はかなりまれであると考えられますが、CiscoのABRの振る舞いをサポートする実装は、対応するルーターIDを持つルーターがダイクストラによって見つかったときに、そのルーターのrouter-LSAがABRであることを示しているかどうかにかかわらず、仮想リンクがアップしたと報告される（InterfaceUpイベントが生成される）ように、VL固有のコードを変更することを検討してもかまいません。これは、設定された仮想リンクの確認を、ルーターのルーティングエントリーが追加される<xref target="ref-ref1" format="default" sectionFormat="of" derivedContent="Ref1"/>の16.1のアルゴリズムのステップ4ではなく、同じアルゴリズムのステップ3で頂点がSPTに追加されるたびに行うべきであることを意味します。</t>
+    </section>
+    <section anchor="compatibility" numbered="true" removeInRFC="false" toc="include" pn="section-4">
+      <name slugifiedName="name-compatibility">互換性</name>
+      <t indent="0" pn="section-4-1">OSPFのABRの動作の変更は、ルーター間の連携のいかなる側面にも影響を与えず、ルーティングループも作り出さないため、標準のOSPFと完全に互換性があります。互換性の証明は、この文書の範囲外です。</t>
+    </section>
+    <section anchor="deployment-considerations" numbered="true" removeInRFC="false" toc="include" pn="section-5">
+      <name slugifiedName="name-deployment-considerations">展開に関する考慮事項</name>
+      <t indent="0" pn="section-5-1">このセクションでは、この文書で説明するABRの振る舞いの展開の詳細について議論します。このアプローチは標準のABRの振る舞いと完全に互換性があるため、<xref target="ref-ref1" format="default" sectionFormat="of" derivedContent="Ref1"/>で説明されているように動作するABRと、この文書で説明するように動作するABRは、1つのOSPFドメイン内で共存でき、問題なく機能することに注意してください。</t>
+      <t indent="0" pn="section-5-2">代替の方法を使用するABRを展開すると、バックボーンへの接続なしで複数のエリアに接続されたルーターの振る舞いは改善されますが、以下で説明するように、予期しないルーティングの非対称性が生じる可能性があります。</t>
+      <t indent="0" pn="section-5-3">図4に示すOSPFドメインを考えてみます。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-5-4"><![CDATA[
+                      .        Backbone         .
+                     .                           .
+                     .   ---------------------   .
+                      .   |1               1|   .
+                       ..+--+.............+--+..
+                       ..|R1|.....    ....|R4|..
+                      .  +--+     .  .    +--+  .
+                      .   1|      .  .     /4   .
+                      .    |    8 +--+ 4  /     .
+                      .    |    +-|R3|---+      .
+                      .   1|   /  +--+\4        .
+                      .  +--+ /   .  . \ 4 +--+ .
+                      .  |R2|/8   .  .  +--|R5| .
+                      .  +--+     .  .     +--+ .
+                      .   |       .  .       |  .
+                      . --------- .  . -------- .
+                      .   net N   .  .  net M   .
+                      .           .  .          .
+                      .  Area 1   .  .  Area 2  .
+                       ...........    ..........
+
+                  Figure 4. Inter-area routing asymmetry
+]]></artwork>
+      <t indent="0" pn="section-5-5">R3が、この文書で説明するアプローチを使用すると仮定します。この場合、R2は、ABR R1経由でのみネットワークMへのエリア間経路を持ちます。一方、R5はR4経由でネットワークNへのエリア間経路を持ちますが、R4はR3経由でしか到達できないため、ネットワークN宛てのすべてのトラフィックはR3を通過します。R3は、R2経由でネットワークNへのエリア内経路を持ち、当然ながら、トラフィックをネットワークNに直接ルーティングします（エリア内経路はエリア間経路より常に優先されるためです）。ネットワークNからネットワークMに戻るトラフィックは、R2を通過し、R2がR3経由のエリア間経路を持たないため、R1にルーティングされます。したがって、NからMへのトラフィックは常にバックボーンを通りますが、MからNへのトラフィックはR3経由でエリアを直接横断し、この例では、バックボーンを通る、より最適なパスは使用しません。</t>
+      <t indent="0" pn="section-5-6">この問題は、R3が代替のアプローチを使用していることが原因ではないことに注意してください。これに注意を向ける理由は、この新しい振る舞いが使用される場合、R3は実際にはABRとして機能しない、つまり、接続されたエリアにsummary-LSAを注入しないものの、エリア間トラフィックは依然としてR3を通ることがあるためです。</t>
+    </section>
+    <section anchor="security-considerations" numbered="true" removeInRFC="false" toc="include" pn="section-6">
+      <name slugifiedName="name-security-considerations">セキュリティーに関する考慮事項</name>
+      <t indent="0" pn="section-6-1">この文書で規定する代替のABRの振る舞いは、<xref target="ref-ref1" format="default" sectionFormat="of" derivedContent="Ref1"/>ですでに扱われていないセキュリティーの問題を生じさせることはありません。</t>
+    </section>
+    <section anchor="acknowledgements" numbered="true" removeInRFC="false" toc="include" pn="section-7">
+      <name slugifiedName="name-acknowledgements">謝辞</name>
+      <t indent="0" pn="section-7-1">著者は、この文書をレビューしてくれたAlvaro Retana、Russ White、Liem Nguyenに感謝します。</t>
+    </section>
+    <section anchor="disclaimer" numbered="true" removeInRFC="false" toc="include" pn="section-8">
+      <name slugifiedName="name-disclaimer">免責事項</name>
+      <t indent="0" pn="section-8-1">この文書は、それぞれのベンダーのOSPFのABRの実装を、情報提供のみを目的として「現状のまま（as is）」、いかなる保証もサポートもなしに記述するものです。これらの実装は、将来変更される可能性があります。展開をより容易にするために、説明した振る舞いが組み込まれたソフトウェアのバージョンに関する情報を以下に示します。</t>
+      <t indent="0" pn="section-8-2">最初のCiscoのABRの実装（このメモで説明するものとはわずかに異なり、ABRの定義において、バックボーン以外のエリアが設定されていることを必要とし、必ずしもアクティブに接続されていることは必要としないもの）は、Cisco IOS (tm)バージョン11.1(6)で導入されました。この文書で説明するCiscoのABRの振る舞いは、Cisco IOS (tm)のバージョン12.1(3)Tに組み込まれました。</t>
+      <t indent="0" pn="section-8-3">IBMのABRのアプローチとして説明したABRの振る舞いは、IBMによってIBM Nways Multiprotocol Routing Services（MRS）3.3に実装されました。</t>
+      <t indent="0" pn="section-8-4">著者は、この文書を実際の実装と同期させ続けるつもりはないことに注意してください。</t>
+    </section>
+  </middle>
+  <back>
+    <references anchor="references" pn="section-10">
+      <name slugifiedName="name-references">参考文献</name>
+      <reference anchor="ref-ref1" quoteTitle="true" derivedAnchor="Ref1">
+        <front>
+          <title>OSPF version 2</title>
+          <author fullname="J. Moy" initials="J." surname="Moy"/>
+          <date year="1998" month="April"/>
+        </front>
+        <seriesInfo name="RFC" value="2328"/>
+        <refcontent>STD 54</refcontent>
+      </reference>
+    </references>
+    <section anchor="authors-addresses" numbered="true" removeInRFC="false" toc="include" pn="section-11">
+      <name slugifiedName="name-authors-addresses">著者の連絡先</name>
+      <author fullname="Alex Zinin" initials="A." surname="Zinin">
+        <organization showOnFrontPage="true">Alcatel</organization>
+        <address>
+                    <email>zinin@psg.com</email>
+        </address>
+      </author>
+      <author fullname="Derek M. Yeung" initials="D." surname="Yeung">
+        <organization showOnFrontPage="true">Procket Networks</organization>
+        <address>
+          <postal>
+            <street>1100 Cadillac Ct</street>
+            <city>Milpitas</city>
+            <region>CA</region>
+            <code>95035</code>
+          </postal>
+          <phone>408-635-7911</phone>
+                    <email>myeung@procket.com</email>
+        </address>
+      </author>
+      <author fullname="Acee Lindem" initials="A." surname="Lindem">
+        <organization showOnFrontPage="true">Redback Networks</organization>
+        <address>
+          <postal>
+            <street>102 Carric Bend Court</street>
+            <city>Cary</city>
+            <region>NC</region>
+            <code>27519</code>
+            <country>USA</country>
+          </postal>
+          <phone>919-387-6971</phone>
+                    <email>acee@redback.com</email>
+        </address>
+      </author>
+    </section>
+    <section anchor="full-copyright-statement" numbered="true" removeInRFC="false" toc="include" pn="section-12">
+      <name slugifiedName="name-full-copyright-statement">著作権表示全文</name>
+      <t indent="0" pn="section-12-1">Copyright (C) The Internet Society (2003).  All Rights Reserved.</t>
+      <t indent="0" pn="section-12-2">この文書およびその翻訳は、複製して他者に提供できます。また、この文書を論評もしくは説明する派生物、またはその実装を支援する派生物は、上記の著作権表示とこの段落をそのようなすべての複製物および派生物に含めることを条件として、いかなる制限もなく、その全部または一部を作成、複製、公開、配布できます。ただし、この文書自体は、著作権表示やインターネットソサエティー（Internet Society）その他のインターネット関連組織への言及を削除するなど、いかなる方法でも変更できません。例外は、インターネット標準を策定する目的で必要な場合（この場合は、インターネット標準化プロセスで定められた著作権の手続きに従う必要があります）と、英語以外の言語に翻訳するために必要な場合です。</t>
+      <t indent="0" pn="section-12-3">上記で付与された限定的な許諾は永続的なものであり、インターネットソサエティーまたはその承継人もしくは譲受人によって取り消されることはありません。</t>
+      <t indent="0" pn="section-12-4">この文書およびここに含まれる情報は「現状のまま（AS IS）」で提供されます。インターネットソサエティーおよびインターネット技術タスクフォース（IETF）は、ここに含まれる情報の使用がいかなる権利も侵害しないことの保証、および商品性または特定目的への適合性に関する黙示の保証を含め、ただしこれらに限らず、明示または黙示を問わず一切の保証を否認します。</t>
+    </section>
+    <section anchor="acknowledgement" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-1">
+      <name slugifiedName="name-acknowledgement">謝辞</name>
+      <t indent="0" pn="section-unnumbered-1-1">RFCエディター機能の資金は、現在インターネットソサエティー（Internet Society）が提供しています。</t>
+    </section>
+  </back>
+</rfc>

@@ -1,0 +1,422 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" number="3118" symRefs="true" tocDepth="3" tocInclude="false" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc3118" rel="alternate"/>
+  <front>
+    <title>Authentication for DHCP Messages</title>
+    <seriesInfo name="RFC" value="3118" stream="IETF"/>
+    <author fullname="R. Droms" initials="R." surname="Droms" role="editor">
+      <organization showOnFrontPage="true">Cisco Systems</organization>
+      <address/>
+    </author>
+    <author fullname="W. Arbaugh" initials="W." surname="Arbaugh" role="editor">
+      <organization showOnFrontPage="true">University of Maryland</organization>
+      <address/>
+    </author>
+    <date year="2001" month="June"/>
+    <abstract pn="section-abstract">
+      <t indent="0" pn="section-abstract-1">This document defines a new Dynamic Host Configuration Protocol (DHCP) option through which authorization tickets can be easily generated and newly attached hosts with proper authorization can be automatically configured from an authenticated DHCP server. DHCP provides a framework for passing configuration information to hosts on a TCP/IP network. In some situations, network administrators may wish to constrain the allocation of addresses to authorized hosts. Additionally, some network administrators may wish to provide for authentication of the source and contents of DHCP messages.</t>
+    </abstract>
+    <boilerplate>
+      <section anchor="status-of-memo" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.1">
+        <name slugifiedName="name-status-of-this-memo">Status of this Memo</name>
+        <t indent="0" pn="section-boilerplate.1-1">This document specifies an Internet standards track protocol for the Internet community, and requests discussion and suggestions for improvements. Please refer to the current edition of the "Internet Official Protocol Standards" (STD 1) for the standardization state and status of this protocol. Distribution of this memo is unlimited.</t>
+      </section>
+      <section anchor="copyright-notice-bp" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.2">
+        <name slugifiedName="name-copyright-notice-bp">Copyright Notice</name>
+        <t indent="0" pn="section-boilerplate.2-1">Copyright (C) The Internet Society (2001). All Rights Reserved.</t>
+      </section>
+    </boilerplate>
+  </front>
+  <middle>
+    <section anchor="introduction" numbered="true" removeInRFC="false" toc="include" pn="section-1">
+      <name slugifiedName="name-introduction">Introduction</name>
+      <t indent="0" pn="section-1-1">DHCP <xref target="ref-1" format="default" sectionFormat="of" derivedContent="1"/> transports protocol stack configuration parameters from centrally administered servers to TCP/IP hosts. Among those parameters are an IP address. DHCP servers can be configured to dynamically allocate addresses from a pool of addresses, eliminating a manual step in configuration of TCP/IP hosts.</t>
+      <t indent="0" pn="section-1-2">Some network administrators may wish to provide authentication of the source and contents of DHCP messages. For example, clients may be subject to denial of service attacks through the use of bogus DHCP servers, or may simply be misconfigured due to unintentionally instantiated DHCP servers. Network administrators may wish to constrain the allocation of addresses to authorized hosts to avoid denial of service attacks in "hostile" environments where the network medium is not physically secured, such as wireless networks or college residence halls.</t>
+      <t indent="0" pn="section-1-3">This document defines a technique that can provide both entity authentication and message authentication. The current protocol combines the original Schiller-Huitema-Droms authentication mechanism defined in a previous work in progress with the "delayed authentication" proposal developed by Bill Arbaugh.</t>
+      <section anchor="dhcp-threat-model" numbered="true" removeInRFC="false" toc="include" pn="section-1.1">
+        <name slugifiedName="name-dhcp-threat-model">DHCP threat model</name>
+        <t indent="0" pn="section-1.1-1">The threat to DHCP is inherently an insider threat (assuming a properly configured network where BOOTP ports are blocked on the enterprise's perimeter gateways.) Regardless of the gateway configuration, however, the potential attacks by insiders and outsiders are the same.</t>
+        <t indent="0" pn="section-1.1-2">The attack specific to a DHCP client is the possibility of the establishment of a "rogue" server with the intent of providing incorrect configuration information to the client. The motivation for doing so may be to establish a "man in the middle" attack or it may be for a "denial of service" attack.</t>
+        <t indent="0" pn="section-1.1-3">There is another threat to DHCP clients from mistakenly or accidentally configured DHCP servers that answer DHCP client requests with unintentionally incorrect configuration parameters.</t>
+        <t indent="0" pn="section-1.1-4">The threat specific to a DHCP server is an invalid client masquerading as a valid client. The motivation for this may be for "theft of service", or to circumvent auditing for any number of nefarious purposes.</t>
+        <t indent="0" pn="section-1.1-5">The threat common to both the client and the server is the resource "denial of service" (DoS) attack. These attacks typically involve the exhaustion of valid addresses, or the exhaustion of CPU or network bandwidth, and are present anytime there is a shared resource. In current practice, redundancy mitigates DoS attacks the best.</t>
+      </section>
+      <section anchor="design-goals" numbered="true" removeInRFC="false" toc="include" pn="section-1.2">
+        <name slugifiedName="name-design-goals">Design goals</name>
+        <t indent="0" pn="section-1.2-1">These are the goals that were used in the development of the authentication protocol, listed in order of importance:</t>
+        <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-1.2-2">
+          <li pn="section-1.2-2.1" derivedCounter="1.">Address the threats presented in <xref target="section-1.1" format="default" sectionFormat="of" derivedContent="Section 1.1"/>.</li>
+          <li pn="section-1.2-2.2" derivedCounter="2.">Avoid changing the current protocol.</li>
+          <li pn="section-1.2-2.3" derivedCounter="3.">Limit state required by the server.</li>
+          <li pn="section-1.2-2.4" derivedCounter="4.">Limit complexity (complexity breeds design and implementation errors).</li>
+        </ol>
+      </section>
+      <section anchor="requirements-terminology" numbered="true" removeInRFC="false" toc="include" pn="section-1.3">
+        <name slugifiedName="name-requirements-terminology">Requirements Terminology</name>
+        <t indent="0" pn="section-1.3-1">The key words "<bcp14>MUST</bcp14>", "<bcp14>MUST NOT</bcp14>", "<bcp14>REQUIRED</bcp14>", "<bcp14>SHALL</bcp14>", "<bcp14>SHALL NOT</bcp14>", "<bcp14>SHOULD</bcp14>", "<bcp14>SHOULD NOT</bcp14>", "<bcp14>RECOMMENDED</bcp14>", "<bcp14>MAY</bcp14>" and "<bcp14>OPTIONAL</bcp14>" in this document are to be interpreted as described in RFC 2119 <xref target="ref-5" format="default" sectionFormat="of" derivedContent="5"/>.</t>
+      </section>
+      <section anchor="dhcp-terminology" numbered="true" removeInRFC="false" toc="include" pn="section-1.4">
+        <name slugifiedName="name-dhcp-terminology">DHCP Terminology</name>
+        <t indent="0" pn="section-1.4-1">This document uses the following terms:</t>
+        <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-1.4-2">
+          <li pn="section-1.4-2.1">
+            <t indent="0" pn="section-1.4-2.1.1">"DHCP client"</t>
+            <t indent="0" pn="section-1.4-2.1.2">A DHCP client or "client" is an Internet host using DHCP to obtain configuration parameters such as a network address.</t>
+          </li>
+          <li pn="section-1.4-2.2">
+            <t indent="0" pn="section-1.4-2.2.1">"DHCP server"</t>
+            <t indent="0" pn="section-1.4-2.2.2">A DHCP server or "server" is an Internet host that returns configuration parameters to DHCP clients.</t>
+          </li>
+        </ul>
+      </section>
+    </section>
+    <section anchor="format-of-the-authentication-option" numbered="true" removeInRFC="false" toc="include" pn="section-2">
+      <name slugifiedName="name-format-of-the-authentication-option">Format of the authentication option</name>
+      <t indent="0" pn="section-2-1">The following diagram defines the format of the DHCP authentication option:</t>
+      <artwork name="" type="" align="left" alt="" pn="section-2-2"><![CDATA[
+   0                   1                   2                   3
+   0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1
+   +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+   |     Code      |    Length     |  Protocol     |   Algorithm   |
+   +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+   |     RDM       | Replay Detection (64 bits)                    |
+   +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+   |  Replay cont.                                                 |
+   +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+   |  Replay cont. |                                               |
+   +-+-+-+-+-+-+-+-+                                               |
+   |                                                               |
+   |           Authentication Information                          |
+   |                                                               |
+   +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+]]></artwork>
+      <t indent="0" pn="section-2-3">The code for the authentication option is 90, and the length field contains the length of the protocol, RDM, algorithm, Replay Detection fields and authentication information fields in octets.</t>
+      <t indent="0" pn="section-2-4">The protocol field defines the particular technique for authentication used in the option. New protocols are defined as described in <xref target="section-6" format="default" sectionFormat="of" derivedContent="Section 6"/>.</t>
+      <t indent="0" pn="section-2-5">The algorithm field defines the specific algorithm within the technique identified by the protocol field.</t>
+      <t indent="0" pn="section-2-6">The Replay Detection field is per the RDM, and the authentication information field is per the protocol in use.</t>
+      <t indent="0" pn="section-2-7">The Replay Detection Method (RDM) field determines the type of replay detection used in the Replay Detection field.</t>
+      <t indent="0" pn="section-2-8">If the RDM field contains 0x00, the replay detection field <bcp14>MUST</bcp14> be set to the value of a monotonically increasing counter. Using a counter value such as the current time of day (e.g., an NTP-format timestamp <xref target="ref-4" format="default" sectionFormat="of" derivedContent="4"/>) can reduce the danger of replay attacks. This method <bcp14>MUST</bcp14> be supported by all protocols.</t>
+    </section>
+    <section anchor="interaction-with-relay-agents" numbered="true" removeInRFC="false" toc="include" pn="section-3">
+      <name slugifiedName="name-interaction-with-relay-agents">Interaction with Relay Agents</name>
+      <t indent="0" pn="section-3-1">Because a DHCP relay agent may alter the values of the 'giaddr' and 'hops' fields in the DHCP message, the contents of those two fields <bcp14>MUST</bcp14> be set to zero for the computation of any hash function over the message header. Additionally, a relay agent may append the DHCP relay agent information option 82 <xref target="ref-7" format="default" sectionFormat="of" derivedContent="7"/> as the last option in a message to servers. If a server finds option 82 included in a received message, the server <bcp14>MUST</bcp14> compute any hash function as if the option were NOT included in the message without changing the order of options. Whenever the server sends back option 82 to a relay agent, the server <bcp14>MUST</bcp14> not include the option in the computation of any hash function over the message.</t>
+    </section>
+    <section anchor="configuration-token" numbered="true" removeInRFC="false" toc="include" pn="section-4">
+      <name slugifiedName="name-configuration-token">Configuration token</name>
+      <t indent="0" pn="section-4-1">If the protocol field is 0, the authentication information field holds a simple configuration token:</t>
+      <artwork name="" type="" align="left" alt="" pn="section-4-2"><![CDATA[
+   0                   1                   2                   3
+   0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1
+   +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+   |     Code      |    Length     |0 0 0 0 0 0 0 0|0 0 0 0 0 0 0 0|
+   +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+   |0 0 0 0 0 0 0 0| Replay Detection (64 bits)                    |
+   +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+   |  Replay cont.                                                 |
+   +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+   |  Replay cont. |                                               |
+   |-+-+-+-+-+-+-+-+                                               |
+   |                                                               |
+   |           Authentication Information                          |
+   |                                                               |
+   +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+]]></artwork>
+      <t indent="0" pn="section-4-3">The configuration token is an opaque, unencoded value known to both the sender and receiver. The sender inserts the configuration token in the DHCP message and the receiver matches the token from the message to the shared token. If the configuration option is present and the token from the message does not match the shared token, the receiver <bcp14>MUST</bcp14> discard the message.</t>
+      <t indent="0" pn="section-4-4">Configuration token may be used to pass a plain-text configuration token and provides only weak entity authentication and no message authentication. This protocol is only useful for rudimentary protection against inadvertently instantiated DHCP servers.</t>
+      <t indent="0" pn="section-4-5">DISCUSSION:</t>
+      <t indent="3" pn="section-4-6">The intent here is to pass a constant, non-computed token such as a plain-text password. Other types of entity authentication using computed tokens such as Kerberos tickets or one-time passwords will be defined as separate protocols.</t>
+    </section>
+    <section anchor="delayed-authentication" numbered="true" removeInRFC="false" toc="include" pn="section-5">
+      <name slugifiedName="name-delayed-authentication">Delayed authentication</name>
+      <t indent="0" pn="section-5-1">If the protocol field is 1, the message is using the "delayed authentication" mechanism. In delayed authentication, the client requests authentication in its DHCPDISCOVER message and the server replies with a DHCPOFFER message that includes authentication information. This authentication information contains a nonce value generated by the source as a message authentication code (MAC) to provide message authentication and entity authentication.</t>
+      <t indent="0" pn="section-5-2">This document defines the use of a particular technique based on the HMAC protocol <xref target="ref-3" format="default" sectionFormat="of" derivedContent="3"/> using the MD5 hash <xref target="ref-2" format="default" sectionFormat="of" derivedContent="2"/>.</t>
+      <section anchor="management-issues" numbered="true" removeInRFC="false" toc="include" pn="section-5.1">
+        <name slugifiedName="name-management-issues">Management Issues</name>
+        <t indent="0" pn="section-5.1-1">The "delayed authentication" protocol does not attempt to address situations where a client may roam from one administrative domain to another, i.e., interdomain roaming. This protocol is focused on solving the intradomain problem where the out-of-band exchange of a shared secret is feasible.</t>
+      </section>
+      <section anchor="format" numbered="true" removeInRFC="false" toc="include" pn="section-5.2">
+        <name slugifiedName="name-format">Format</name>
+        <t indent="0" pn="section-5.2-1">The format of the authentication request in a DHCPDISCOVER or a DHCPINFORM message for delayed authentication is:</t>
+        <artwork name="" type="" align="left" alt="" pn="section-5.2-2"><![CDATA[
+   0                   1                   2                   3
+   0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1
+   +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+   |     Code      |    Length     |0 0 0 0 0 0 0 1|   Algorithm   |
+   +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+   |     RDM       | Replay Detection (64 bits)                    |
+   +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+   |  Replay cont.                                                 |
+   +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+   |  Replay cont. |
+   +-+-+-+-+-+-+-+-+
+]]></artwork>
+        <t indent="0" pn="section-5.2-3">The format of the authentication information in a DHCPOFFER, DHCPREQUEST or DHCPACK message for delayed authentication is:</t>
+        <artwork name="" type="" align="left" alt="" pn="section-5.2-4"><![CDATA[
+   0                   1                   2                   3
+   0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1
+   +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+   |     Code      |    Length     |0 0 0 0 0 0 0 1|   Algorithm   |
+   +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+   |     RDM       | Replay Detection (64 bits)                    |
+   +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+   |  Replay cont.                                                 |
+   +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+   |  Replay cont. | Secret ID (32 bits)                           |
+   +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+   | secret id cont| HMAC-MD5 (128 bits) ....
+   +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+]]></artwork>
+        <t indent="0" pn="section-5.2-5">The following definitions will be used in the description of the authentication information for delayed authentication, algorithm 1:</t>
+        <dl newline="false" spacing="normal" indent="3" pn="section-5.2-6">
+          <dt pn="section-5.2-6.1">Replay Detection</dt>
+          <dd pn="section-5.2-6.2">as defined by the RDM field</dd>
+          <dt pn="section-5.2-6.3">K</dt>
+          <dd pn="section-5.2-6.4">a secret value shared between the source and destination of the message; each secret has a unique identifier (secret ID)</dd>
+          <dt pn="section-5.2-6.5">secret ID</dt>
+          <dd pn="section-5.2-6.6">the unique identifier for the secret value used to generate the MAC for this message</dd>
+          <dt pn="section-5.2-6.7">HMAC-MD5</dt>
+          <dd pn="section-5.2-6.8">the MAC generating function <xref target="ref-3" format="default" sectionFormat="of" derivedContent="3"/>, <xref target="ref-2" format="default" sectionFormat="of" derivedContent="2"/>.</dd>
+        </dl>
+        <t indent="0" pn="section-5.2-7">The sender computes the MAC using the HMAC generation algorithm <xref target="ref-3" format="default" sectionFormat="of" derivedContent="3"/> and the MD5 hash function <xref target="ref-2" format="default" sectionFormat="of" derivedContent="2"/>. The entire DHCP message (except as noted below), including the DHCP message header and the options field, is used as input to the HMAC-MD5 computation function. The 'secret ID' field <bcp14>MUST</bcp14> be set to the identifier of the secret used to generate the MAC.</t>
+        <t indent="0" pn="section-5.2-8">DISCUSSION:</t>
+        <t indent="3" pn="section-5.2-9">Algorithm 1 specifies the use of HMAC-MD5. Use of a different technique, such as HMAC-SHA, will be specified as a separate protocol.</t>
+        <t indent="3" pn="section-5.2-10">Delayed authentication requires a shared secret key for each client on each DHCP server with which that client may wish to use the DHCP protocol. Each secret key has a unique identifier that can be used by a receiver to determine which secret was used to generate the MAC in the DHCP message. Therefore, delayed authentication may not scale well in an architecture in which a DHCP client connects to multiple administrative domains.</t>
+      </section>
+      <section anchor="message-validation" numbered="true" removeInRFC="false" toc="include" pn="section-5.3">
+        <name slugifiedName="name-message-validation">Message validation</name>
+        <t indent="0" pn="section-5.3-1">To validate an incoming message, the receiver first checks that the value in the replay detection field is acceptable according to the replay detection method specified by the RDM field. Next, the receiver computes the MAC as described in <xref target="ref-3" format="default" sectionFormat="of" derivedContent="3"/>. The receiver <bcp14>MUST</bcp14> set the 'MAC' field of the authentication option to all 0s for computation of the MAC, and because a DHCP relay agent may alter the values of the 'giaddr' and 'hops' fields in the DHCP message, the contents of those two fields <bcp14>MUST</bcp14> also be set to zero for the computation of the MAC. If the MAC computed by the receiver does not match the MAC contained in the authentication option, the receiver <bcp14>MUST</bcp14> discard the DHCP message.</t>
+        <t indent="0" pn="section-5.3-2"><xref target="section-3" format="default" sectionFormat="of" derivedContent="Section 3"/> provides additional information on handling messages that include option 82 (Relay Agents).</t>
+      </section>
+      <section anchor="key-utilization" numbered="true" removeInRFC="false" toc="include" pn="section-5.4">
+        <name slugifiedName="name-key-utilization">Key utilization</name>
+        <t indent="0" pn="section-5.4-1">Each DHCP client has a key, K. The client uses its key to encode any messages it sends to the server and to authenticate and verify any messages it receives from the server. The client's key <bcp14>SHOULD</bcp14> be initially distributed to the client through some out-of-band mechanism, and <bcp14>SHOULD</bcp14> be stored locally on the client for use in all authenticated DHCP messages. Once the client has been given its key, it <bcp14>SHOULD</bcp14> use that key for all transactions even if the client's configuration changes; e.g., if the client is assigned a new network address.</t>
+        <t indent="0" pn="section-5.4-2">Each DHCP server <bcp14>MUST</bcp14> know, or be able to obtain in a secure manner, the keys for all authorized clients. If all clients use the same key, clients can perform both entity and message authentication for all messages received from servers. However, the sharing of keys is strongly discouraged as it allows for unauthorized clients to masquerade as authorized clients by obtaining a copy of the shared key. To authenticate the identity of individual clients, each client <bcp14>MUST</bcp14> be configured with a unique key. <xref target="section-appendix.a" format="default" sectionFormat="of" derivedContent="Appendix A"/> describes a technique for key management.</t>
+      </section>
+      <section anchor="client-considerations" numbered="true" removeInRFC="false" toc="include" pn="section-5.5">
+        <name slugifiedName="name-client-considerations">Client considerations</name>
+        <t indent="0" pn="section-5.5-1">This section describes the behavior of a DHCP client using delayed authentication.</t>
+        <section anchor="init-state" numbered="true" removeInRFC="false" toc="include" pn="section-5.5.1">
+          <name slugifiedName="name-init-state">INIT state</name>
+          <t indent="0" pn="section-5.5.1-1">When in INIT state, the client uses delayed authentication as follows:</t>
+          <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-5.5.1-2">
+            <li pn="section-5.5.1-2.1" derivedCounter="1.">The client <bcp14>MUST</bcp14> include the authentication request option in its DHCPDISCOVER message along with a client identifier option <xref target="ref-6" format="default" sectionFormat="of" derivedContent="6"/> to identify itself uniquely to the server.</li>
+            <li pn="section-5.5.1-2.2" derivedCounter="2.">
+              <t indent="0" pn="section-5.5.1-2.2.1">The client <bcp14>MUST</bcp14> perform the validation test described in <xref target="section-5.3" format="default" sectionFormat="of" derivedContent="Section 5.3"/> on any DHCPOFFER messages that include authentication information. If one or more DHCPOFFER messages pass the validation test, the client chooses one of the offered configurations.</t>
+              <t indent="0" pn="section-5.5.1-2.2.2">Client behavior if no DHCPOFFER messages include authentication information or pass the validation test is controlled by local policy in the client. According to client policy, the client <bcp14>MAY</bcp14> choose to respond to a DHCPOFFER message that has not been authenticated.</t>
+              <t indent="0" pn="section-5.5.1-2.2.3">The decision to set local policy to accept unauthenticated messages should be made with care. Accepting an unauthenticated DHCPOFFER message can make the client vulnerable to spoofing and other attacks. If local users are not explicitly informed that the client has accepted an unauthenticated DHCPOFFER message, the users may incorrectly assume that the client has received an authenticated address and is not subject to DHCP attacks through unauthenticated messages.</t>
+              <t indent="0" pn="section-5.5.1-2.2.4">A client <bcp14>MUST</bcp14> be configurable to decline unauthenticated messages, and <bcp14>SHOULD</bcp14> be configured by default to decline unauthenticated messages. A client <bcp14>MAY</bcp14> choose to differentiate between DHCPOFFER messages with no authentication information and DHCPOFFER messages that do not pass the validation test; for example, a client might accept the former and discard the latter. If a client does accept an unauthenticated message, the client <bcp14>SHOULD</bcp14> inform any local users and <bcp14>SHOULD</bcp14> log the event.</t>
+            </li>
+            <li pn="section-5.5.1-2.3" derivedCounter="3.">The client replies with a DHCPREQUEST message that <bcp14>MUST</bcp14> include authentication information encoded with the same secret used by the server in the selected DHCPOFFER message.</li>
+            <li pn="section-5.5.1-2.4" derivedCounter="4.">
+              <t indent="0" pn="section-5.5.1-2.4.1">If the client authenticated the DHCPOFFER it accepted, the client <bcp14>MUST</bcp14> validate the DHCPACK message from the server. The client <bcp14>MUST</bcp14> discard the DHCPACK if the message fails to pass validation and <bcp14>MAY</bcp14> log the validation failure. If the DHCPACK fails to pass validation, the client <bcp14>MUST</bcp14> revert to INIT state and returns to step 1. The client <bcp14>MAY</bcp14> choose to remember which server replied with a DHCPACK message that failed to pass validation and discard subsequent messages from that server.</t>
+              <t indent="0" pn="section-5.5.1-2.4.2">If the client accepted a DHCPOFFER message that did not include authentication information or did not pass the validation test, the client <bcp14>MAY</bcp14> accept an unauthenticated DHCPACK message from the server.</t>
+            </li>
+          </ol>
+        </section>
+        <section anchor="init-reboot-state" numbered="true" removeInRFC="false" toc="include" pn="section-5.5.2">
+          <name slugifiedName="name-init-reboot-state">INIT-REBOOT state</name>
+          <t indent="0" pn="section-5.5.2-1">When in INIT-REBOOT state, the client <bcp14>MUST</bcp14> use the secret it used in its DHCPREQUEST message to obtain its current configuration to generate authentication information for the DHCPREQUEST message. The client <bcp14>MAY</bcp14> choose to accept unauthenticated DHCPACK/DHCPNAK messages if no authenticated messages were received. The client <bcp14>MUST</bcp14> treat the receipt (or lack thereof) of any DHCPACK/DHCPNAK messages as specified in section 3.2 of <xref target="ref-1" format="default" sectionFormat="of" derivedContent="1"/>.</t>
+        </section>
+        <section anchor="renewing-state" numbered="true" removeInRFC="false" toc="include" pn="section-5.5.3">
+          <name slugifiedName="name-renewing-state">RENEWING state</name>
+          <t indent="0" pn="section-5.5.3-1">When in RENEWING state, the client uses the secret it used in its initial DHCPREQUEST message to obtain its current configuration to generate authentication information for the DHCPREQUEST message. If client receives no DHCPACK messages or none of the DHCPACK messages pass validation, the client behaves as if it had not received a DHCPACK message in section 4.4.5 of the DHCP specification <xref target="ref-1" format="default" sectionFormat="of" derivedContent="1"/>.</t>
+        </section>
+        <section anchor="rebinding-state" numbered="true" removeInRFC="false" toc="include" pn="section-5.5.4">
+          <name slugifiedName="name-rebinding-state">REBINDING state</name>
+          <t indent="0" pn="section-5.5.4-1">When in REBINDING state, the client uses the secret it used in its initial DHCPREQUEST message to obtain its current configuration to generate authentication information for the DHCPREQUEST message. If client receives no DHCPACK messages or none of the DHCPACK messages pass validation, the client behaves as if it had not received a DHCPACK message in section 4.4.5 of the DHCP specification <xref target="ref-1" format="default" sectionFormat="of" derivedContent="1"/>.</t>
+        </section>
+        <section anchor="dhcpinform-message" numbered="true" removeInRFC="false" toc="include" pn="section-5.5.5">
+          <name slugifiedName="name-dhcpinform-message">DHCPINFORM message</name>
+          <t indent="0" pn="section-5.5.5-1">Since the client already has some configuration information, the client may also have established a shared secret value, K, with a server. Therefore, the client <bcp14>SHOULD</bcp14> use the authentication request as in a DHCPDISCOVER message when a shared secret value exists. The client <bcp14>MUST</bcp14> treat any received DHCPACK messages as it does DHCPOFFER messages, see <xref target="section-5.5.1" format="default" sectionFormat="of" derivedContent="Section 5.5.1"/>.</t>
+        </section>
+        <section anchor="dhcprelease-message" numbered="true" removeInRFC="false" toc="include" pn="section-5.5.6">
+          <name slugifiedName="name-dhcprelease-message">DHCPRELEASE message</name>
+          <t indent="0" pn="section-5.5.6-1">Since the client is already in the BOUND state, the client will have a security association already established with the server. Therefore, the client <bcp14>MUST</bcp14> include authentication information with the DHCPRELEASE message.</t>
+        </section>
+      </section>
+      <section anchor="server-considerations" numbered="true" removeInRFC="false" toc="include" pn="section-5.6">
+        <name slugifiedName="name-server-considerations">Server considerations</name>
+        <t indent="0" pn="section-5.6-1">This section describes the behavior of a server in response to client messages using delayed authentication.</t>
+        <section anchor="general-considerations" numbered="true" removeInRFC="false" toc="include" pn="section-5.6.1">
+          <name slugifiedName="name-general-considerations">General considerations</name>
+          <t indent="0" pn="section-5.6.1-1">Each server maintains a list of secrets and identifiers for those secrets that it shares with clients and potential clients. This information must be maintained in such a way that the server can:</t>
+          <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-5.6.1-2">
+            <li pn="section-5.6.1-2.1">Identify an appropriate secret and the identifier for that secret for use with a client that the server may not have previously communicated with</li>
+            <li pn="section-5.6.1-2.2">Retrieve the secret and identifier used by a client to which the server has provided previous configuration information</li>
+          </ul>
+          <t indent="0" pn="section-5.6.1-3">Each server <bcp14>MUST</bcp14> save the counter from the previous authenticated message. A server <bcp14>MUST</bcp14> discard any incoming message which fails the replay detection check as defined by the RDM avoid replay attacks.</t>
+          <t indent="0" pn="section-5.6.1-4">DISCUSSION:</t>
+          <t indent="3" pn="section-5.6.1-5">The authenticated DHCPREQUEST message from a client in INIT-REBOOT state can only be validated by servers that used the same secret in their DHCPOFFER messages. Other servers will discard the DHCPREQUEST messages. Thus, only servers that used the secret selected by the client will be able to determine that their offered configuration information was not selected and the offered network address can be returned to the server's pool of available addresses. The servers that cannot validate the DHCPREQUEST message will eventually return their offered network addresses to their pool of available addresses as described in section 3.1 of the DHCP specification <xref target="ref-1" format="default" sectionFormat="of" derivedContent="1"/>.</t>
+        </section>
+        <section anchor="after-receiving-a-dhcpdiscover-message" numbered="true" removeInRFC="false" toc="include" pn="section-5.6.2">
+          <name slugifiedName="name-after-receiving-a-dhcpdiscover-message">After receiving a DHCPDISCOVER message</name>
+          <t indent="0" pn="section-5.6.2-1">The server selects a secret for the client and includes authentication information in the DHCPOFFER message as specified in <xref target="section-5" format="default" sectionFormat="of" derivedContent="Section 5"/>, above. The server <bcp14>MUST</bcp14> record the identifier of the secret selected for the client and use that same secret for validating subsequent messages with the client.</t>
+        </section>
+        <section anchor="after-receiving-a-dhcprequest-message" numbered="true" removeInRFC="false" toc="include" pn="section-5.6.3">
+          <name slugifiedName="name-after-receiving-a-dhcprequest-message">After receiving a DHCPREQUEST message</name>
+          <t indent="0" pn="section-5.6.3-1">The server uses the secret identified in the message and validates the message as specified in <xref target="section-5.3" format="default" sectionFormat="of" derivedContent="Section 5.3"/>. If the message fails to pass validation or the server does not know the secret identified by the 'secret ID' field, the server <bcp14>MUST</bcp14> discard the message and <bcp14>MAY</bcp14> choose to log the validation failure.</t>
+          <t indent="0" pn="section-5.6.3-2">If the message passes the validation procedure, the server responds as described in the DHCP specification. The server <bcp14>MUST</bcp14> include authentication information generated as specified in <xref target="section-5.2" format="default" sectionFormat="of" derivedContent="Section 5.2"/>.</t>
+        </section>
+        <section anchor="after-receiving-a-dhcpinform-message" numbered="true" removeInRFC="false" toc="include" pn="section-5.6.4">
+          <name slugifiedName="name-after-receiving-a-dhcpinform-message">After receiving a DHCPINFORM message</name>
+          <t indent="0" pn="section-5.6.4-1">The server <bcp14>MAY</bcp14> choose to accept unauthenticated DHCPINFORM messages, or only accept authenticated DHCPINFORM messages based on a site policy.</t>
+          <t indent="0" pn="section-5.6.4-2">When a client includes the authentication request in a DHCPINFORM message, the server <bcp14>MUST</bcp14> respond with an authenticated DHCPACK message. If the server does not have a shared secret value established with the sender of the DHCPINFORM message, then the server <bcp14>MAY</bcp14> respond with an unauthenticated DHCPACK message, or a DHCPNAK if the server does not accept unauthenticated clients based on the site policy, or the server <bcp14>MAY</bcp14> choose not to respond to the DHCPINFORM message.</t>
+        </section>
+      </section>
+    </section>
+    <section anchor="iana-considerations" numbered="true" removeInRFC="false" toc="include" pn="section-6">
+      <name slugifiedName="name-iana-considerations">IANA Considerations</name>
+      <t indent="0" pn="section-6-1"><xref target="section-2" format="default" sectionFormat="of" derivedContent="Section 2"/> defines a new DHCP option called the Authentication Option, whose option code is 90.</t>
+      <t indent="0" pn="section-6-2">This document specifies three new name spaces associated with the Authentication Option, which are to be created and maintained by IANA: Protocol, Algorithm and RDM.</t>
+      <t indent="0" pn="section-6-3">Initial values assigned from the Protocol name space are 0 (for the configuration token Protocol in <xref target="section-4" format="default" sectionFormat="of" derivedContent="Section 4"/>) and 1 (for the delayed authentication Protocol in <xref target="section-5" format="default" sectionFormat="of" derivedContent="Section 5"/>). Additional values from the Protocol name space will be assigned through IETF Consensus, as defined in RFC 2434 <xref target="ref-8" format="default" sectionFormat="of" derivedContent="8"/>.</t>
+      <t indent="0" pn="section-6-4">The Algorithm name space is specific to individual Protocols. That is, each Protocol has its own Algorithm name space. The guidelines for assigning Algorithm name space values for a particular protocol should be specified along with the definition of a new Protocol.</t>
+      <t indent="0" pn="section-6-5">For the configuration token Protocol, the Algorithm field <bcp14>MUST</bcp14> be 0. For the delayed authentication Protocol, the Algorithm value 1 is assigned to the HMAC-MD5 generating function as defined in <xref target="section-5" format="default" sectionFormat="of" derivedContent="Section 5"/>. Additional values from the Algorithm name space for Algorithm 1 will be assigned through IETF Consensus, as defined in RFC 2434.</t>
+      <t indent="0" pn="section-6-6">The initial value of 0 from the RDM name space is assigned to the use of a monotonically increasing value as defined in <xref target="section-2" format="default" sectionFormat="of" derivedContent="Section 2"/>. Additional values from the RDM name space will be assigned through IETF Consensus, as defined in RFC 2434.</t>
+    </section>
+  </middle>
+  <back>
+    <references anchor="references" pn="section-7">
+      <name slugifiedName="name-references">References</name>
+      <reference anchor="ref-1" quoteTitle="true" derivedAnchor="1">
+        <front>
+          <title>Dynamic Host Configuration Protocol</title>
+          <author fullname="R. Droms" initials="R." surname="Droms"/>
+          <date year="1997" month="March"/>
+        </front>
+        <seriesInfo name="RFC" value="2131"/>
+      </reference>
+      <reference anchor="ref-2" quoteTitle="true" derivedAnchor="2">
+        <front>
+          <title>The MD5 Message-Digest Algorithm</title>
+          <author fullname="R. Rivest" initials="R." surname="Rivest"/>
+          <date year="1992" month="April"/>
+        </front>
+        <seriesInfo name="RFC" value="1321"/>
+      </reference>
+      <reference anchor="ref-3" quoteTitle="true" derivedAnchor="3">
+        <front>
+          <title>HMAC: Keyed-Hashing for Message Authentication</title>
+          <author initials="" surname="Krawczyk H."/>
+          <author fullname="M. Bellare" initials="M." surname="Bellare"/>
+          <author fullname="R. Canetti" initials="R." surname="Canetti"/>
+          <date year="1997" month="February"/>
+        </front>
+        <seriesInfo name="RFC" value="2104"/>
+      </reference>
+      <reference anchor="ref-4" quoteTitle="true" derivedAnchor="4">
+        <front>
+          <title>Network Time Protocol (Version 3)</title>
+          <author fullname="D. Mills" initials="D." surname="Mills"/>
+          <date year="1992" month="March"/>
+        </front>
+        <seriesInfo name="RFC" value="1305"/>
+      </reference>
+      <reference anchor="ref-5" quoteTitle="true" derivedAnchor="5">
+        <front>
+          <title>Key words for use in RFCs to Indicate Requirement Levels</title>
+          <author fullname="S. Bradner" initials="S." surname="Bradner"/>
+          <date year="1997" month="March"/>
+        </front>
+        <seriesInfo name="RFC" value="2219"/>
+      </reference>
+      <reference anchor="ref-6" quoteTitle="true" derivedAnchor="6">
+        <front>
+          <title>DHCP Options and BOOTP Vendor Extensions</title>
+          <author fullname="S. Alexander" initials="S." surname="Alexander"/>
+          <author fullname="R. Droms" initials="R." surname="Droms"/>
+          <date year="1997" month="March"/>
+        </front>
+        <seriesInfo name="RFC" value="2132"/>
+      </reference>
+      <reference anchor="ref-7" quoteTitle="true" derivedAnchor="7">
+        <front>
+          <title>DHCP Relay Agent Information Option</title>
+          <author fullname="M. Patrick" initials="M." surname="Patrick"/>
+          <date year="2001" month="January"/>
+        </front>
+        <seriesInfo name="RFC" value="3046"/>
+      </reference>
+      <reference anchor="ref-8" quoteTitle="true" derivedAnchor="8">
+        <front>
+          <title>Guidelines for Writing and IANA Considerations Section in RFCs</title>
+          <author fullname="T. Narten" initials="T." surname="Narten"/>
+          <author fullname="H. Alvestrand" initials="H." surname="Alvestrand"/>
+          <date year="1998" month="October"/>
+        </front>
+        <seriesInfo name="RFC" value="2434"/>
+        <refcontent>BCP 26</refcontent>
+      </reference>
+    </references>
+    <section anchor="acknowledgments" numbered="true" removeInRFC="false" toc="include" pn="section-8">
+      <name slugifiedName="name-acknowledgments">Acknowledgments</name>
+      <t indent="0" pn="section-8-1">Jeff Schiller and Christian Huitema developed the original version of this authentication protocol in a terminal room BOF at the Dallas IETF meeting, December 1995. One of the editors (Droms) transcribed the notes from that discussion, which form the basis for this document. The editors appreciate Jeff's and Christian's patience in reviewing this document and its earlier drafts.</t>
+      <t indent="0" pn="section-8-2">The "delayed authentication" mechanism used in <xref target="section-5" format="default" sectionFormat="of" derivedContent="Section 5"/> is due to Bill Arbaugh. The threat model and requirements in sections <xref target="section-1.1" format="counter" sectionFormat="of" derivedContent="1.1"/> and <xref target="section-1.2" format="counter" sectionFormat="of" derivedContent="1.2"/> come from Bill's negotiation protocol proposal. The attendees of an interim meeting of the DHC WG held in June, 1998, including Peter Ford, Kim Kinnear, Glenn Waters, Rob Stevens, Bill Arbaugh, Baiju Patel, Carl Smith, Thomas Narten, Stewart Kwan, Munil Shah, Olafur Gudmundsson, Robert Watson, Ralph Droms, Mike Dooley, Greg Rabil and Arun Kapur, developed the threat model and reviewed several alternative proposals.</t>
+      <t indent="0" pn="section-8-3">The replay detection method field is due to Vipul Gupta.</t>
+      <t indent="0" pn="section-8-4">Other input from Bill Sommerfield is gratefully acknowledged.</t>
+      <t indent="0" pn="section-8-5">Thanks also to John Wilkins, Ran Atkinson, Shawn Mamros and Thomas Narten for reviewing earlier drafts of this document.</t>
+    </section>
+    <section anchor="security-considerations" numbered="true" removeInRFC="false" toc="include" pn="section-9">
+      <name slugifiedName="name-security-considerations">Security Considerations</name>
+      <t indent="0" pn="section-9-1">This document describes authentication and verification mechanisms for DHCP.</t>
+      <section anchor="protocol-vulnerabilities" numbered="true" removeInRFC="false" toc="include" pn="section-9.1">
+        <name slugifiedName="name-protocol-vulnerabilities">Protocol vulnerabilities</name>
+        <t indent="0" pn="section-9.1-1">The configuration token authentication mechanism is vulnerable to interception and provides only the most rudimentary protection against inadvertently instantiated DHCP servers.</t>
+        <t indent="0" pn="section-9.1-2">The delayed authentication mechanism described in this document is vulnerable to a denial of service attack through flooding with DHCPDISCOVER messages, which are not authenticated by this protocol. Such an attack may overwhelm the computer on which the DHCP server is running and may exhaust the addresses available for assignment by the DHCP server.</t>
+        <t indent="0" pn="section-9.1-3">Delayed authentication may also be vulnerable to a denial of service attack through flooding with authenticated messages, which may overwhelm the computer on which the DHCP server is running as the authentication keys for the incoming messages are computed.</t>
+      </section>
+      <section anchor="protocol-limitations" numbered="true" removeInRFC="false" toc="include" pn="section-9.2">
+        <name slugifiedName="name-protocol-limitations">Protocol limitations</name>
+        <t indent="0" pn="section-9.2-1">Delayed authentication does not support interdomain authentication.</t>
+        <t indent="0" pn="section-9.2-2">A real digital signature mechanism such as RSA, while currently computationally infeasible, would provide better security.</t>
+      </section>
+    </section>
+    <section anchor="editors-addresses" numbered="true" removeInRFC="false" toc="include" pn="section-10">
+      <name slugifiedName="name-editors-addresses">Editors' Addresses</name>
+      <author fullname="Ralph Droms" initials="R." surname="Droms">
+        <organization showOnFrontPage="true">Cisco Systems</organization>
+        <address>
+          <postal>
+            <street>300 Apollo Drive</street>
+            <city>Chelmsford</city>
+            <region>MA</region>
+            <code>01824</code>
+          </postal>
+          <phone>(978) 244-4733</phone>
+                    <email>rdroms@cisco.com</email>
+        </address>
+      </author>
+      <author fullname="Bill Arbaugh" initials="B." surname="Arbaugh">
+        <organization showOnFrontPage="true">Department of Computer Science</organization>
+        <address>
+          <postal>
+            <street>University of Maryland</street>
+            <street>A.V. Williams Building</street>
+            <city>College Park</city>
+            <region>MD</region>
+            <code>20742</code>
+          </postal>
+          <phone>(301) 405-2774</phone>
+                    <email>waa@cs.umd.edu</email>
+        </address>
+      </author>
+    </section>
+    <section anchor="key-management-technique" numbered="true" removeInRFC="false" toc="include" pn="section-appendix.a">
+      <name slugifiedName="name-key-management-technique">Key Management Technique</name>
+      <t indent="0" pn="section-appendix.a-1">To avoid centralized management of a list of random keys, suppose K for each client is generated from the pair (client identifier <xref target="ref-6" format="default" sectionFormat="of" derivedContent="6"/>, subnet address, e.g., 192.168.1.0), which must be unique to that client. That is, K = MAC(MK, unique-id), where MK is a secret master key and MAC is a keyed one-way function such as HMAC-MD5.</t>
+      <t indent="0" pn="section-appendix.a-2">Without knowledge of the master key MK, an unauthorized client cannot generate its own key K. The server can quickly validate an incoming message from a new client by regenerating K from the client-id. For known clients, the server can choose to recover the client's K dynamically from the client-id in the DHCP message, or can choose to precompute and cache all of the Ks a priori.</t>
+      <t indent="0" pn="section-appendix.a-3">By deriving all keys from a single master key, the DHCP server does not need access to clear text passwords, and can compute and verify the keyed MACs without requiring help from a centralized authentication server.</t>
+      <t indent="0" pn="section-appendix.a-4">To avoid compromise of this key management system, the master key, MK, <bcp14>MUST NOT</bcp14> be stored by any clients. The client <bcp14>SHOULD</bcp14> only be given its key, K. If MK is compromised, a new MK <bcp14>SHOULD</bcp14> be chosen and all clients given new individual keys.</t>
+    </section>
+    <section anchor="full-copyright-statement" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-1">
+      <name slugifiedName="name-full-copyright-statement">Full Copyright Statement</name>
+      <t indent="0" pn="section-unnumbered-1-1">Copyright (C) The Internet Society (2001). All Rights Reserved.</t>
+      <t indent="0" pn="section-unnumbered-1-2">This document and translations of it may be copied and furnished to others, and derivative works that comment on or otherwise explain it or assist in its implementation may be prepared, copied, published and distributed, in whole or in part, without restriction of any kind, provided that the above copyright notice and this paragraph are included on all such copies and derivative works. However, this document itself may not be modified in any way, such as by removing the copyright notice or references to the Internet Society or other Internet organizations, except as needed for the purpose of developing Internet standards in which case the procedures for copyrights defined in the Internet Standards process must be followed, or as required to translate it into languages other than English.</t>
+      <t indent="0" pn="section-unnumbered-1-3">The limited permissions granted above are perpetual and will not be revoked by the Internet Society or its successors or assigns.</t>
+      <t indent="0" pn="section-unnumbered-1-4">This document and the information contained herein is provided on an "AS IS" basis and THE INTERNET SOCIETY AND THE INTERNET ENGINEERING TASK FORCE DISCLAIMS ALL WARRANTIES, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTY THAT THE USE OF THE INFORMATION HEREIN WILL NOT INFRINGE ANY RIGHTS OR ANY IMPLIED WARRANTIES OF MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE.</t>
+    </section>
+    <section anchor="acknowledgement" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-2">
+      <name slugifiedName="name-acknowledgement">Acknowledgement</name>
+      <t indent="0" pn="section-unnumbered-2-1">Funding for the RFC Editor function is currently provided by the Internet Society.</t>
+    </section>
+  </back>
+</rfc>

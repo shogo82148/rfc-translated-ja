@@ -1,0 +1,236 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" number="3465" symRefs="true" tocDepth="3" tocInclude="false" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc3465" rel="alternate"/>
+  <front>
+    <title>TCP Congestion Control with Appropriate Byte Counting (ABC)</title>
+    <seriesInfo name="RFC" value="3465" stream="IETF"/>
+    <author fullname="M. Allman" initials="M." surname="Allman">
+      <organization showOnFrontPage="true">BBN/NASA GRC</organization>
+      <address/>
+    </author>
+    <date year="2003" month="February"/>
+    <abstract pn="section-abstract">
+      <t indent="0" pn="section-abstract-1">This document proposes a small modification to the way TCP increases its congestion window. Rather than the traditional method of increasing the congestion window by a constant amount for each arriving acknowledgment, the document suggests basing the increase on the number of previously unacknowledged bytes each ACK covers. This change improves the performance of TCP, as well as closes a security hole TCP receivers can use to induce the sender into increasing the sending rate too rapidly.</t>
+    </abstract>
+    <boilerplate>
+      <section anchor="status-of-memo" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.1">
+        <name slugifiedName="name-status-of-this-memo">Status of this Memo</name>
+        <t indent="0" pn="section-boilerplate.1-1">This memo defines an Experimental Protocol for the Internet community. It does not specify an Internet standard of any kind. Discussion and suggestions for improvement are requested. Distribution of this memo is unlimited.</t>
+      </section>
+      <section anchor="copyright-notice-bp" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.2">
+        <name slugifiedName="name-copyright-notice-bp">Copyright Notice</name>
+        <t indent="0" pn="section-boilerplate.2-1">Copyright (C) The Internet Society (2003). All Rights Reserved.</t>
+      </section>
+    </boilerplate>
+  </front>
+  <middle>
+    <section anchor="terminology" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-1">
+      <name slugifiedName="name-terminology">Terminology</name>
+      <t indent="0" pn="section-unnumbered-1-1">Much of the language in this document is taken from <xref target="ref-rfc2581" format="default" sectionFormat="of" derivedContent="RFC2581"/>.</t>
+      <t indent="0" pn="section-unnumbered-1-2">The key words "<bcp14>MUST</bcp14>", "<bcp14>MUST NOT</bcp14>", "<bcp14>REQUIRED</bcp14>", "<bcp14>SHALL</bcp14>", "<bcp14>SHALL NOT</bcp14>", "<bcp14>SHOULD</bcp14>", "<bcp14>SHOULD NOT</bcp14>", "<bcp14>RECOMMENDED</bcp14>", "<bcp14>MAY</bcp14>", and "<bcp14>OPTIONAL</bcp14>" in this document are to be interpreted as described in <xref target="ref-rfc2119" format="default" sectionFormat="of" derivedContent="RFC2119"/>.</t>
+    </section>
+    <section anchor="introduction" numbered="true" removeInRFC="false" toc="include" pn="section-1">
+      <name slugifiedName="name-introduction">Introduction</name>
+      <t indent="0" pn="section-1-1">This document proposes a modification to the algorithm for increasing TCP's congestion window (cwnd) that improves both performance and security. Rather than increasing a TCP's congestion window based on the number of acknowledgments (ACKs) that arrive at the data sender (per the current specification <xref target="ref-rfc2581" format="default" sectionFormat="of" derivedContent="RFC2581"/>), the congestion window is increased based on the number of bytes acknowledged by the arriving ACKs. The algorithm improves performance by mitigating the impact of delayed ACKs on the growth of cwnd. At the same time, the algorithm provides cwnd growth in direct relation to the probed capacity of a network path, therefore providing a more measured response to ACKs that cover only small amounts of data (less than a full segment size) than ACK counting. This more appropriate cwnd growth can improve both performance and can prevent inappropriate cwnd growth in response to a misbehaving receiver. On the other hand, in some cases the modified cwnd growth algorithm causes larger bursts of segments to be sent into the network. In some cases this can lead to a non-negligible increase in the drop rate and reduced performance (see <xref target="section-4" format="default" sectionFormat="of" derivedContent="Section 4"/> for a larger discussion of the issues).</t>
+      <t indent="0" pn="section-1-2">This document is organized as follows. <xref target="section-2" format="default" sectionFormat="of" derivedContent="Section 2"/> outlines the modified algorithm for increasing TCP's congestion window. <xref target="section-3" format="default" sectionFormat="of" derivedContent="Section 3"/> discusses the advantages of using the modified algorithm. <xref target="section-4" format="default" sectionFormat="of" derivedContent="Section 4"/> discusses the disadvantages of the approach outlined in this document. <xref target="section-5" format="default" sectionFormat="of" derivedContent="Section 5"/> outlines some of the fairness issues that must be considered for the modified algorithm. <xref target="section-6" format="default" sectionFormat="of" derivedContent="Section 6"/> discusses security considerations.</t>
+      <t indent="0" pn="section-1-3">Statement of Intent</t>
+      <t indent="3" pn="section-1-4">This specification contains an algorithm improving the performance of TCP which is understood to be effective and safe, but which has not been widely deployed. One goal of publication as an Experimental RFC is to be prudent, and encourage use and deployment prior to publication in the standards track. It is the intent of the Transport Area to re-submit this specification as an IETF Proposed Standard in the future, after more experience has been gained.</t>
+    </section>
+    <section anchor="a-modified-algorithm-for-increasing-the-congestion-window" numbered="true" removeInRFC="false" toc="include" pn="section-2">
+      <name slugifiedName="name-a-modified-algorithm-for-increasing-the-congestion-window">A Modified Algorithm for Increasing the Congestion Window</name>
+      <t indent="0" pn="section-2-1">As originally outlined in <xref target="ref-jac88" format="default" sectionFormat="of" derivedContent="Jac88"/> and specified in <xref target="ref-rfc2581" format="default" sectionFormat="of" derivedContent="RFC2581"/>, TCP uses two algorithms for increasing the congestion window. During steady-state, TCP uses the Congestion Avoidance algorithm to linearly increase the value of cwnd. At the beginning of a transfer, after a retransmission timeout or after a long idle period (in some implementations), TCP uses the Slow Start algorithm to increase cwnd exponentially. According to RFC 2581, slow start bases the cwnd increase on the number of incoming acknowledgments. During congestion avoidance RFC 2581 allows more latitude in increasing cwnd, but traditionally implementations have based the increase on the number of arriving ACKs. In the following two subsections, we detail modifications to these algorithms to increase cwnd based on the number of bytes being acknowledged by each arriving ACK, rather than by the number of ACKs that arrive. We call these changes "Appropriate Byte Counting" (ABC) <xref target="ref-all99" format="default" sectionFormat="of" derivedContent="All99"/>.</t>
+      <section anchor="congestion-avoidance" numbered="true" removeInRFC="false" toc="include" pn="section-2.1">
+        <name slugifiedName="name-congestion-avoidance">Congestion Avoidance</name>
+        <t indent="0" pn="section-2.1-1">RFC 2581 specifies that cwnd should be increased by 1 segment per round-trip time (RTT) during the congestion avoidance phase of a transfer. Traditionally, TCPs have approximated this increase by increasing cwnd by 1/cwnd for each arriving ACK. This algorithm opens cwnd by roughly 1 segment per RTT if the receiver ACKs each incoming segment and no ACK loss occurs. However, if the receiver implements delayed ACKs [Bra89], the receiver returns roughly half as many ACKs, which causes the sender to open cwnd more conservatively (by approximately 1 segment every second RTT). The approach that this document suggests is to store the number of bytes that have been ACKed in a "bytes_acked" variable in the TCP control block. When bytes_acked becomes greater than or equal to the value of the congestion window, bytes_acked is reduced by the value of cwnd. Next, cwnd is incremented by a full-sized segment (SMSS). The algorithm suggested above is specifically allowed by RFC 2581 during congestion avoidance because it opens the window by at most 1 segment per RTT.</t>
+      </section>
+      <section anchor="slow-start" numbered="true" removeInRFC="false" toc="include" pn="section-2.2">
+        <name slugifiedName="name-slow-start">Slow Start</name>
+        <t indent="0" pn="section-2.2-1">RFC 2581 states that the sender increments the congestion window by at most, 1*SMSS bytes for each arriving acknowledgment during slow start. This document proposes that a TCP sender <bcp14>SHOULD</bcp14> increase cwnd by the number of previously unacknowledged bytes ACKed by each incoming acknowledgment, provided the increase is not more than L bytes. Choosing the limit on the increase, L, is discussed in the next subsection. When the number of previously unacknowledged bytes ACKed is less than or equal to 1*SMSS bytes, or L is less than or equal to 1*SMSS bytes, this proposal is no more aggressive (and possibly less aggressive) than allowed by RFC 2581. However, increasing cwnd by more than 1*SMSS bytes in response to a single ACK is more aggressive than allowed by RFC 2581. The more aggressive version of the slow start algorithm still falls within the spirit of the principles outlined in <xref target="ref-jac88" format="default" sectionFormat="of" derivedContent="Jac88"/> (i.e., of no more than doubling the cwnd per RTT), and this document proposes ABC for experimentation in shared networks, provided an appropriate limit is applied (see next section).</t>
+      </section>
+      <section anchor="choosing-the-limit" numbered="true" removeInRFC="false" toc="include" pn="section-2.3">
+        <name slugifiedName="name-choosing-the-limit">Choosing the Limit</name>
+        <t indent="0" pn="section-2.3-1">The limit, L, chosen for the cwnd increase during slow start, controls the aggressiveness of the algorithm. Choosing L=1*SMSS bytes provides behavior that is no more aggressive than allowed by RFC 2581. However, ABC with L=1*SMSS bytes is more conservative in a number of key ways (as discussed in the next section) and therefore, this document suggests that even though with L=1*SMSS bytes TCP stacks will see little performance change, ABC <bcp14>SHOULD</bcp14> be used.</t>
+        <t indent="0" pn="section-2.3-2">A very large L could potentially lead to large line-rate bursts of traffic in the face of a large amount of ACK loss or in the case when the receiver sends "stretch ACKs" (ACKs for more than the two full-sized segments allowed by the delayed ACK algorithm) <xref target="ref-pax97" format="default" sectionFormat="of" derivedContent="Pax97"/>.</t>
+        <t indent="0" pn="section-2.3-3">This document specifies that TCP implementations <bcp14>MAY</bcp14> use L=2*SMSS bytes and <bcp14>MUST NOT</bcp14> use L &gt; 2*SMSS bytes. This choice balances between being conservative (L=1*SMSS bytes) and being potentially very aggressive. In addition, L=2*SMSS bytes exactly balances the negative impact of the delayed ACK algorithm (as discussed in more detail in <xref target="section-3.2" format="default" sectionFormat="of" derivedContent="Section 3.2"/>). Note that when L=2*SMSS bytes cwnd growth is roughly the same as the case when the standard algorithms are used in conjunction with a receiver that transmits an ACK for each incoming segment <xref target="ref-all98" format="default" sectionFormat="of" derivedContent="All98"/> (assuming no or small amounts of ACK loss in both cases).</t>
+        <t indent="0" pn="section-2.3-4">The exception to the above suggestion is during a slow start phase that follows a retransmission timeout (RTO). In this situation, a TCP <bcp14>MUST</bcp14> use L=1*SMSS as specified in RFC 2581 since ACKs for large amounts of previously unacknowledged data are common during this phase of a transfer. These ACKs do not necessarily indicate how much data has left the network in the last RTT, and therefore ABC cannot accurately determine how much to increase cwnd. As an example, say segment N is dropped by the network, and segments N+1 and N+2 arrive successfully at the receiver. The sender will receive only two duplicate ACKs and therefore must rely on the retransmission timer (RTO) to detect the loss. When the RTO expires, segment N is retransmitted. The ACK sent in response to the retransmission will be for segment N+2. However, this ACK does not indicate that three segments have left the network in the last RTT, but rather only a single segment left the network. Therefore, the appropriate cwnd increment is at most 1*SMSS bytes.</t>
+      </section>
+      <section anchor="rto-implications" numbered="true" removeInRFC="false" toc="include" pn="section-2.4">
+        <name slugifiedName="name-rto-implications">RTO Implications</name>
+        <t indent="0" pn="section-2.4-1"><xref target="ref-jac88" format="default" sectionFormat="of" derivedContent="Jac88"/> shows that increases in cwnd of more than a factor of two in succeeding RTTs can cause spurious retransmissions on slow links where the bandwidth dominates the RTT, assuming the RTO estimator given in <xref target="ref-jac88" format="default" sectionFormat="of" derivedContent="Jac88"/> and [RFC2988]. ABC stays within this limit of no more than doubling cwnd in successive RTTs by capping the increase (no matter what L is employed) by the number of previously unacknowledged bytes covered by each incoming ACK.</t>
+      </section>
+    </section>
+    <section anchor="advantages" numbered="true" removeInRFC="false" toc="include" pn="section-3">
+      <name slugifiedName="name-advantages">Advantages</name>
+      <t indent="0" pn="section-3-1">This section outlines several advantages of using the ABC algorithm to increase cwnd, rather than the standard ACK counting algorithm given in <xref target="ref-rfc2581" format="default" sectionFormat="of" derivedContent="RFC2581"/>.</t>
+      <section anchor="more-appropriate-congestion-window-increase" numbered="true" removeInRFC="false" toc="include" pn="section-3.1">
+        <name slugifiedName="name-more-appropriate-congestion-window-increase">More Appropriate Congestion Window Increase</name>
+        <t indent="0" pn="section-3.1-1">The ABC algorithm outlined in <xref target="section-2" format="default" sectionFormat="of" derivedContent="Section 2"/> increases TCP's cwnd in proportion to the amount of data actually sent into the network. ACK counting, on the other hand, increments cwnd by a constant upon the arrival of each ACK. For instance, consider an interactive telnet connection (e.g., ssh or telnet) in which ACKs generally cover only a few bytes of data, but cwnd is increased by 1*SMSS bytes for each ACK received. When a large amount of data needs to be transmitted (e.g., displaying a large file) the data is sent in one large burst because the cwnd grows by 1*SMSS bytes per ACK rather than based on the actual amount of capacity used. Such a line-rate burst of data can potentially cause a large amount of segment loss.</t>
+        <t indent="0" pn="section-3.1-2">Congestion Window Validation (CWV) <xref target="ref-rfc2861" format="default" sectionFormat="of" derivedContent="RFC2861"/> addresses the above problem as well. CWV limits the amount of unused cwnd a TCP connection can accumulate. ABC can be used in conjunction with CWV to obtain an accurate measure of the network path.</t>
+      </section>
+      <section anchor="mitigate-the-impact-of-delayed-acks-and-lost-acks" numbered="true" removeInRFC="false" toc="include" pn="section-3.2">
+        <name slugifiedName="name-mitigate-the-impact-of-delayed-acks-and-lost-acks">Mitigate the Impact of Delayed ACKs and Lost ACKs</name>
+        <t indent="0" pn="section-3.2-1">Delayed ACKs <xref target="ref-rfc1122" format="default" sectionFormat="of" derivedContent="RFC1122"/>, <xref target="ref-rfc2581" format="default" sectionFormat="of" derivedContent="RFC2581"/> allow a TCP receiver to refrain from sending an ACK for each incoming segment. However, a receiver <bcp14>SHOULD</bcp14> send an ACK for every second full-sized segment that arrives. Furthermore, a receiver <bcp14>MUST NOT</bcp14> withhold an ACK for more than 500 ms. By reducing the number of ACKs sent to the data originator the receiver is slowing the growth of the congestion window under an ACK counting system. Using ABC with L=2*SMSS bytes can roughly negate the negative impact imposed by delayed ACKs by allowing cwnd to be increased for ACKs that are withheld by the receiver. This allows the congestion window to grow in a manner similar to the case when the receiver ACKs each incoming segment, but without adding extra traffic to the network. Simulation studies have shown increased throughput when a TCP sender uses ABC when compared to the standard ACK counting algorithm <xref target="ref-all99" format="default" sectionFormat="of" derivedContent="All99"/>, especially for short transfers that never leave the initial slow start period.</t>
+        <t indent="0" pn="section-3.2-2">Note that delayed ACKs should not be an issue during slow start-based loss recovery, as RFC 2581 recommends that receivers should not delay ACKs that cover out-of-order segments. Therefore, as discussed above, ABC with L &gt; 1*SMSS bytes is inappropriate for such slow start based loss recovery and <bcp14>MUST NOT</bcp14> be used.</t>
+        <t indent="0" pn="section-3.2-3">Note: In the case when an entire window of data is lost, a TCP receiver will likely generate delayed ACKs and an L &gt; 1*SMSS bytes would be safe. However, detecting this scenario is difficult. Therefore to keep ABC conservative, this document mandates that L <bcp14>MUST NOT</bcp14> be &gt; 1*SMSS bytes in any slow start-based loss recovery.</t>
+        <t indent="0" pn="section-3.2-4">ACK loss can also retard the growth of a congestion window that increases based on the number of ACKs that arrive. When counting ACKs, dropped ACKs represent forever-missed opportunities to increase cwnd. Using ABC with L &gt; 1*SMSS bytes allows the sender to mitigate the effect of lost ACKs.</t>
+      </section>
+      <section anchor="prevents-attacks-from-misbehaving-receivers" numbered="true" removeInRFC="false" toc="include" pn="section-3.3">
+        <name slugifiedName="name-prevents-attacks-from-misbehaving-receivers">Prevents Attacks from Misbehaving Receivers</name>
+        <t indent="0" pn="section-3.3-1"><xref target="ref-scwa99" format="default" sectionFormat="of" derivedContent="SCWA99"/> outlines several methods for a receiver to induce a TCP sender into violating congestion control and transmitting data at a potentially inappropriate rate. One of the outlined attacks is "ACK Division". This scheme involves the receiver sending multiple ACKs for each incoming data segment, each ACKing only a small portion of the original TCP data segment. Since TCP senders have traditionally used ACK counting to increase cwnd, ACK division causes inappropriately rapid cwnd growth and, in turn, a potentially inappropriate sending rate. A TCP sender that uses ABC can prevent this attack from being used to undermine standard congestion control because the cwnd increase is based on the number of bytes ACKed, rather than the number of ACKs received.</t>
+        <t indent="0" pn="section-3.3-2">To prevent misbehaving receivers from inducing inappropriate sender behavior, this document suggests TCP implementations use ABC, even if L=1*SMSS bytes (i.e., not allowing ABC to provide more aggressive cwnd growth than allowed by RFC 2581).</t>
+      </section>
+    </section>
+    <section anchor="disadvantages" numbered="true" removeInRFC="false" toc="include" pn="section-4">
+      <name slugifiedName="name-disadvantages">Disadvantages</name>
+      <t indent="0" pn="section-4-1">The main disadvantages of using ABC with L=2*SMSS bytes are an increase in the burstiness of TCP and a small increase in the overall loss rate. <xref target="ref-all98" format="default" sectionFormat="of" derivedContent="All98"/> discusses the two ways that ABC increases the burstiness of the TCP sender. First, the "micro burstiness" of the connection is increased. In other words, the number of segments sent in response to each incoming ACK is increased by at most 1 segment when using ABC with L=2*SMSS bytes in conjunction with a receiver that is sending delayed ACKs. During slow start this translates into an increase from sending 2 back-to-back segments to sending 3 back-to-back packets in response to an ACK for a single packet. Or, an increase from 3 packets to 4 packets when receiving a delayed ACK for two outstanding packets. Note that ACK loss can cause larger bursts. However, ABC only increases the burst size by at most 1*SMSS bytes per ACK received when compared to the standard behavior. This slight increase in the burstiness should only cause problems for devices that have very small buffers. In addition, ABC increases the "macro burstiness" of the TCP sender in response to delayed ACKs in slow start. Rather than increasing cwnd by roughly 1.5 times per RTT, ABC roughly doubles the congestion window every RTT. However, doubling cwnd every RTT fits within the spirit of slow start, as originally outlined <xref target="ref-jac88" format="default" sectionFormat="of" derivedContent="Jac88"/>.</t>
+      <t indent="0" pn="section-4-2">With the increased burstiness comes a modest increase in the loss rate for a TCP connection employing ABC (see the next section for a short discussion on the fairness of ABC to non-ABC flows). The additional loss can be directly attributable to the increased aggressiveness of ABC. During slow start cwnd is increased more rapidly. Therefore when loss occurs cwnd is larger and more drops are likely. Similarly, a congestion avoidance cycle takes roughly half, as long when using ABC and delayed ACKs when compared to an ACK counting implementation. In other words, a TCP sender reaches the capacity of the network path, drops a packet and reduces the congestion window by half roughly twice as often when using ABC. However, as discussed above, in spite of the additional loss an ABC TCP sender generally obtains better overall performance than a non-ABC TCP <xref target="ref-all99" format="default" sectionFormat="of" derivedContent="All99"/>.</t>
+      <t indent="0" pn="section-4-3">Due to the increase in the packet drop rate we suggest ABC be implemented in conjunction with selective acknowledgments <xref target="ref-rfc2018" format="default" sectionFormat="of" derivedContent="RFC2018"/>.</t>
+    </section>
+    <section anchor="fairness-considerations" numbered="true" removeInRFC="false" toc="include" pn="section-5">
+      <name slugifiedName="name-fairness-considerations">Fairness Considerations</name>
+      <t indent="0" pn="section-5-1"><xref target="ref-all99" format="default" sectionFormat="of" derivedContent="All99"/> presents several simple simulations conducted to measure the impact of ABC on competing traffic (both ABC and non-ABC). The experiments show that while ABC increases the drop rate for the connection using ABC, competing traffic is not greatly effected. The experiments show that standard TCP and ABC both obtain roughly the same throughput, regardless of the variant of the competing traffic. The simulations also reaffirm that ABC outperforms non-ABC TCP in an environment with varying types of TCP connections. On the other hand, the simulations presented in <xref target="ref-all99" format="default" sectionFormat="of" derivedContent="All99"/> are not necessarily realistic. Therefore we are encouraging more experimentation in the Internet.</t>
+    </section>
+    <section anchor="security-considerations" numbered="true" removeInRFC="false" toc="include" pn="section-6">
+      <name slugifiedName="name-security-considerations">Security Considerations</name>
+      <t indent="0" pn="section-6-1">As discussed in <xref target="section-3.3" format="default" sectionFormat="of" derivedContent="Section 3.3"/>, ABC protects a TCP sender from a misbehaving receiver that induces the sender into transmitting at an inappropriate rate with an "ACK division" attack. This, in turn, protects the network from an overly aggressive sender.</t>
+    </section>
+    <section anchor="conclusions" numbered="true" removeInRFC="false" toc="include" pn="section-7">
+      <name slugifiedName="name-conclusions">Conclusions</name>
+      <t indent="0" pn="section-7-1">This document RECOMMENDS that all TCP stacks be modified to use ABC with L=1*SMSS bytes. This change does not increase the aggressiveness of TCP. Furthermore, simulations of ABC with L=2*SMSS bytes show a promising performance improvement that we encourage researchers to experiment with in the Internet.</t>
+    </section>
+    <section anchor="acknowledgments" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-2">
+      <name slugifiedName="name-acknowledgments">Acknowledgments</name>
+      <t indent="0" pn="section-unnumbered-2-1">This document has benefited from discussions with and encouragement from Sally Floyd. Van Jacobson and Reiner Ludwig provided valuable input on the implications of byte counting on the RTO. Reiner Ludwig and Kostas Pentikousis provided valuable feedback on a draft of this document.</t>
+    </section>
+  </middle>
+  <back>
+    <references anchor="normative-references" pn="section-unnumbered-3">
+      <name slugifiedName="name-normative-references">Normative References</name>
+      <reference anchor="ref-rfc1122" quoteTitle="true" derivedAnchor="RFC1122">
+        <front>
+          <title>Requirements for Internet Hosts -- Communication Layers</title>
+          <author fullname="R. Braden" initials="R." surname="Braden"/>
+          <date year="1989" month="October"/>
+        </front>
+        <seriesInfo name="RFC" value="1122"/>
+        <refcontent>STD 3</refcontent>
+      </reference>
+      <reference anchor="ref-rfc2119" quoteTitle="true" derivedAnchor="RFC2119">
+        <front>
+          <title>Key words for use in RFCs to Indicate Requirement Levels</title>
+          <author fullname="S. Bradner" initials="S." surname="Bradner"/>
+          <date year="1997" month="March"/>
+        </front>
+        <seriesInfo name="RFC" value="2119"/>
+        <refcontent>BCP 14</refcontent>
+      </reference>
+      <reference anchor="ref-rfc2581" quoteTitle="true" derivedAnchor="RFC2581">
+        <front>
+          <title>TCP Congestion Control</title>
+          <author fullname="M. Allman" initials="M." surname="Allman"/>
+          <author fullname="V. Paxson" initials="V." surname="Paxson"/>
+          <author fullname="W. Stevens" initials="W." surname="Stevens"/>
+          <date year="1999" month="April"/>
+        </front>
+        <seriesInfo name="RFC" value="2581"/>
+      </reference>
+    </references>
+    <references anchor="informative-references" pn="section-unnumbered-4">
+      <name slugifiedName="name-informative-references">Informative References</name>
+      <reference anchor="ref-all98" quoteTitle="true" derivedAnchor="All98">
+        <front>
+          <title>On the Generation and Use of TCP Acknowledgments</title>
+          <author fullname="M. Allman" initials="M." surname="Allman"/>
+          <date year="1998" month="July"/>
+        </front>
+        <refcontent>ACM Computer Communication Review, 29(3)</refcontent>
+      </reference>
+      <reference anchor="ref-all99" quoteTitle="true" derivedAnchor="All99">
+        <front>
+          <title>TCP Byte Counting Refinements</title>
+          <author fullname="M. Allman" initials="M." surname="Allman"/>
+          <date year="1999" month="July"/>
+        </front>
+        <refcontent>ACM Computer Communication Review, 29(3)</refcontent>
+      </reference>
+      <reference anchor="ref-jac88" quoteTitle="true" derivedAnchor="Jac88">
+        <front>
+          <title>Congestion Avoidance and Control</title>
+          <author fullname="V. Jacobson" initials="V." surname="Jacobson"/>
+          <date year="1988"/>
+        </front>
+        <refcontent>ACM SIGCOMM</refcontent>
+      </reference>
+      <reference anchor="ref-pax97" quoteTitle="true" derivedAnchor="Pax97">
+        <front>
+          <title>Automated Packet Trace Analysis of TCP Implementations</title>
+          <author fullname="V. Paxson" initials="V." surname="Paxson"/>
+          <date year="1997" month="September"/>
+        </front>
+        <refcontent>ACM SIGCOMM</refcontent>
+      </reference>
+      <reference anchor="ref-rfc2018" quoteTitle="true" derivedAnchor="RFC2018">
+        <front>
+          <title>TCP Selective Acknowledgment Options</title>
+          <author fullname="M. Mathis" initials="M." surname="Mathis"/>
+          <author fullname="J. Mahdavi" initials="J." surname="Mahdavi"/>
+          <author fullname="S. Floyd" initials="S." surname="Floyd"/>
+          <author fullname="A. Romanow" initials="A." surname="Romanow"/>
+          <date year="1996" month="October"/>
+        </front>
+        <seriesInfo name="RFC" value="2018"/>
+      </reference>
+      <reference anchor="ref-rfc2861" quoteTitle="true" derivedAnchor="RFC2861">
+        <front>
+          <title>TCP Congestion Window Validation</title>
+          <author fullname="M. Handley" initials="M." surname="Handley"/>
+          <author fullname="J. Padhye" initials="J." surname="Padhye"/>
+          <author fullname="S. Floyd" initials="S." surname="Floyd"/>
+          <date year="2000" month="June"/>
+        </front>
+        <seriesInfo name="RFC" value="2861"/>
+      </reference>
+      <reference anchor="ref-scwa99" quoteTitle="true" derivedAnchor="SCWA99">
+        <front>
+          <title>TCP Congestion Control with a Misbehaving Receiver</title>
+          <author fullname="S. Savage" initials="S." surname="Savage"/>
+          <author fullname="N. Cardwell" initials="N." surname="Cardwell"/>
+          <author fullname="D. Wetherall" initials="D." surname="Wetherall"/>
+          <author fullname="T. Anderson" initials="T." surname="Anderson"/>
+          <date year="1999" month="October"/>
+        </front>
+        <refcontent>ACM Computer Communication Review, 29(5)</refcontent>
+      </reference>
+    </references>
+    <section anchor="authors-address" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-5">
+      <name slugifiedName="name-authors-address">Author's Address</name>
+      <author fullname="Mark Allman" initials="M." surname="Allman">
+        <organization showOnFrontPage="true">BBN Technologies/NASA Glenn Research Center</organization>
+        <address>
+          <postal>
+            <street>Lewis Field</street>
+            <street>21000 Brookpark Rd.  MS 54-5</street>
+            <city>Cleveland</city>
+            <region>OH</region>
+            <code>44135</code>
+          </postal>
+          <phone>216-433-6586</phone>
+          <facsimile>216-433-8705</facsimile>
+                    <email>mallman@bbn.com</email>
+          <uri>http://roland.grc.nasa.gov/~mallman</uri>
+        </address>
+      </author>
+    </section>
+    <section anchor="full-copyright-statement" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-6">
+      <name slugifiedName="name-full-copyright-statement">Full Copyright Statement</name>
+      <t indent="0" pn="section-unnumbered-6-1">Copyright (C) The Internet Society (2003). All Rights Reserved.</t>
+      <t indent="0" pn="section-unnumbered-6-2">This document and translations of it may be copied and furnished to others, and derivative works that comment on or otherwise explain it or assist in its implementation may be prepared, copied, published and distributed, in whole or in part, without restriction of any kind, provided that the above copyright notice and this paragraph are included on all such copies and derivative works. However, this document itself may not be modified in any way, such as by removing the copyright notice or references to the Internet Society or other Internet organizations, except as needed for the purpose of developing Internet standards in which case the procedures for copyrights defined in the Internet Standards process must be followed, or as required to translate it into languages other than English.</t>
+      <t indent="0" pn="section-unnumbered-6-3">The limited permissions granted above are perpetual and will not be revoked by the Internet Society or its successors or assigns.</t>
+      <t indent="0" pn="section-unnumbered-6-4">This document and the information contained herein is provided on an "AS IS" basis and THE INTERNET SOCIETY AND THE INTERNET ENGINEERING TASK FORCE DISCLAIMS ALL WARRANTIES, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTY THAT THE USE OF THE INFORMATION HEREIN WILL NOT INFRINGE ANY RIGHTS OR ANY IMPLIED WARRANTIES OF MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE.</t>
+    </section>
+    <section anchor="acknowledgement" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-7">
+      <name slugifiedName="name-acknowledgement">Acknowledgement</name>
+      <t indent="0" pn="section-unnumbered-7-1">Funding for the RFC Editor function is currently provided by the Internet Society.</t>
+    </section>
+  </back>
+</rfc>

@@ -1,0 +1,239 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" number="3502" symRefs="true" tocDepth="3" tocInclude="false" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc3502" rel="alternate"/>
+  <front>
+    <title>Internet Message Access Protocol (IMAP) - MULTIAPPEND Extension</title>
+    <seriesInfo name="RFC" value="3502" stream="IETF"/>
+    <author fullname="M. Crispin" initials="M." surname="Crispin">
+      <organization showOnFrontPage="true">University of Washington</organization>
+      <address/>
+    </author>
+    <date year="2003" month="March"/>
+    <abstract pn="section-abstract">
+      <t indent="0" pn="section-abstract-1">This document describes the multiappending extension to the Internet Message Access Protocol (IMAP) (RFC 3501). This extension provides substantial performance improvements for IMAP clients which upload multiple messages at a time to a mailbox on the server.</t>
+      <t indent="0" pn="section-abstract-2">A server which supports this extension indicates this with a capability name of "MULTIAPPEND".</t>
+    </abstract>
+    <boilerplate>
+      <section anchor="status-of-memo" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.1">
+        <name slugifiedName="name-status-of-this-memo">Status of this Memo</name>
+        <t indent="0" pn="section-boilerplate.1-1">This document specifies an Internet standards track protocol for the Internet community, and requests discussion and suggestions for improvements. Please refer to the current edition of the "Internet Official Protocol Standards" (STD 1) for the standardization state and status of this protocol. Distribution of this memo is unlimited.</t>
+      </section>
+      <section anchor="copyright-notice-bp" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.2">
+        <name slugifiedName="name-copyright-notice-bp">Copyright Notice</name>
+        <t indent="0" pn="section-boilerplate.2-1">Copyright (C) The Internet Society (2003). All Rights Reserved.</t>
+      </section>
+    </boilerplate>
+  </front>
+  <middle>
+    <section anchor="terminology" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-1">
+      <name slugifiedName="name-terminology">Terminology</name>
+      <t indent="0" pn="section-unnumbered-1-1">The key words "<bcp14>MUST</bcp14>", "<bcp14>MUST NOT</bcp14>", "<bcp14>REQUIRED</bcp14>", "<bcp14>SHALL</bcp14>", "<bcp14>SHALL NOT</bcp14>", "<bcp14>SHOULD</bcp14>", "<bcp14>SHOULD NOT</bcp14>", "<bcp14>MAY</bcp14>", and "<bcp14>OPTIONAL</bcp14>" in this document are to be interpreted as described in <xref target="ref-keywords" format="default" sectionFormat="of" derivedContent="KEYWORDS"/>.</t>
+    </section>
+    <section anchor="introduction" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-2">
+      <name slugifiedName="name-introduction">Introduction</name>
+      <t indent="0" pn="section-unnumbered-2-1">The MULTIAPPEND extension permits uploading of multiple messages with a single command. When used in conjunction with the <xref target="ref-literal" format="default" sectionFormat="of" derivedContent="LITERAL+"/> extension, the entire upload is accomplished in a single command/response round trip.</t>
+      <t indent="0" pn="section-unnumbered-2-2">A MULTIAPPEND APPEND operation is atomic; either all messages are successfully appended, or no messages are appended.</t>
+      <t indent="0" pn="section-unnumbered-2-3">In the base IMAP specification, each message must be appended in a separate command, and there is no mechanism to "unappend" messages if an error occurs while appending. Also, some mail stores may require an expensive "open/lock + sync/unlock/close" operation as part of appending; this can be quite expensive if it must be done on a per-message basis.</t>
+      <t indent="0" pn="section-unnumbered-2-4">If the server supports both LITERAL+ and pipelining but not MULTIAPPEND, it may be possible to get some of the performance advantages of MULTIAPPEND by doing a pipelined "batch" append. However, it will not work as well as MULTIAPPEND for the following reasons:</t>
+      <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-unnumbered-2-5">
+        <li pn="section-unnumbered-2-5.1" derivedCounter="1)">Multiple APPEND commands, even as part of a pipelined batch, are non-atomic by definition. There is no way to revert the mailbox to the state before the batch append in the event of an error.</li>
+        <li pn="section-unnumbered-2-5.2" derivedCounter="2)">It may not be feasible for the server to coalesce pipelined APPEND operations so as to avoid the "open/lock + sync/unlock/close" overhead described above. In any case, such coalescing would be timing dependent and thus potentially unreliable. In particular, with traditional UNIX mailbox files, it is assumed that a lock is held only for a single atomic operation, and many applications disregard any lock that is older than 5 minutes.</li>
+        <li pn="section-unnumbered-2-5.3" derivedCounter="3)">If an error occurs, depending upon the nature of the error, it is possible for additional messages to be appended after the error. For example, the user wants to append 5 messages, but a disk quota error occurs with the third message because of its size. However, the fourth and fifth messages have already been sent in the pipeline, so the mailbox ends up with the first, second, fourth, and fifth messages of the batch appended.</li>
+      </ol>
+        <section anchor="append-command" numbered="true" removeInRFC="false" toc="include" pn="section-6.3.11">
+          <name slugifiedName="name-append-command">APPEND Command</name>
+          <dl newline="false" spacing="normal" indent="3" pn="section-6.3.11-1">
+            <dt pn="section-6.3.11-1.1">Arguments:</dt>
+            <dd pn="section-6.3.11-1.2">
+              <t indent="0" pn="section-6.3.11-1.2.1">mailbox name</t>
+              <t indent="0" pn="section-6.3.11-1.2.2">one or more messages to upload, specified as:</t>
+              <t indent="3" pn="section-6.3.11-1.2.3"><bcp14>OPTIONAL</bcp14> flag parenthesized list</t>
+              <t indent="3" pn="section-6.3.11-1.2.4"><bcp14>OPTIONAL</bcp14> date/time string</t>
+              <t indent="3" pn="section-6.3.11-1.2.5">message literal</t>
+            </dd>
+            <dt pn="section-6.3.11-1.3">Data:</dt>
+            <dd pn="section-6.3.11-1.4">no specific responses for this command</dd>
+            <dt pn="section-6.3.11-1.5">Result:</dt>
+            <dd pn="section-6.3.11-1.6">
+              <dl newline="false" spacing="normal" indent="3" pn="section-6.3.11-1.6.1">
+                <dt pn="section-6.3.11-1.6.1.1">OK</dt>
+                <dd pn="section-6.3.11-1.6.1.2">append completed</dd>
+                <dt pn="section-6.3.11-1.6.1.3">NO</dt>
+                <dd pn="section-6.3.11-1.6.1.4">append error: can't append to that mailbox, error in flags or date/time or message text, append cancelled</dd>
+                <dt pn="section-6.3.11-1.6.1.5">BAD</dt>
+                <dd pn="section-6.3.11-1.6.1.6">command unknown or arguments invalid</dd>
+              </dl>
+            </dd>
+          </dl>
+          <t indent="3" pn="section-6.3.11-2">The APPEND command appends the literal arguments as new messages to the end of the specified destination mailbox. This argument <bcp14>SHOULD</bcp14> be in the format of an <xref target="ref-rfc-2822" format="default" sectionFormat="of" derivedContent="RFC-2822"/> message. 8-bit characters are permitted in the message. A server implementation that is unable to preserve 8-bit data properly <bcp14>MUST</bcp14> be able to reversibly convert 8-bit APPEND data to 7-bit using a <xref target="ref-mime-imb" format="default" sectionFormat="of" derivedContent="MIME-IMB"/> content transfer encoding.</t>
+          <t indent="9" pn="section-6.3.11-3">Note: There <bcp14>MAY</bcp14> be exceptions, e.g., draft messages, in which required <xref target="ref-rfc-2822" format="default" sectionFormat="of" derivedContent="RFC-2822"/> header lines are omitted in the message literal argument to APPEND. The full implications of doing so <bcp14>MUST</bcp14> be understood and carefully weighed.</t>
+          <t indent="3" pn="section-6.3.11-4">If a flag parenthesized list is specified, the flags <bcp14>SHOULD</bcp14> be set in the resulting message; otherwise, the flag list of the resulting message is set empty by default.</t>
+          <t indent="3" pn="section-6.3.11-5">If a date-time is specified, the internal date <bcp14>SHOULD</bcp14> be set in the resulting message; otherwise, the internal date of the resulting message is set to the current date and time by default.</t>
+          <t indent="3" pn="section-6.3.11-6">A zero-length message literal argument is an error, and <bcp14>MUST</bcp14> return a NO. This can be used to cancel the append.</t>
+          <t indent="3" pn="section-6.3.11-7">If the append is unsuccessful for any reason (including being cancelled), the mailbox <bcp14>MUST</bcp14> be restored to its state before the APPEND attempt; no partial appending is permitted. The server <bcp14>MAY</bcp14> return an error before processing all the message arguments.</t>
+          <t indent="3" pn="section-6.3.11-8">If the destination mailbox does not exist, a server <bcp14>MUST</bcp14> return an error, and <bcp14>MUST NOT</bcp14> automatically create the mailbox. Unless it is certain that the destination mailbox can not be created, the server <bcp14>MUST</bcp14> send the response code "[TRYCREATE]" as the prefix of the text of the tagged NO response. This gives a hint to the client that it can attempt a CREATE command and retry the APPEND if the CREATE is successful.</t>
+          <t indent="3" pn="section-6.3.11-9">If the mailbox is currently selected, the normal new message actions <bcp14>SHOULD</bcp14> occur. Specifically, the server <bcp14>SHOULD</bcp14> notify the client immediately via an untagged EXISTS response. If the server does not do so, the client <bcp14>MAY</bcp14> issue a NOOP command (or failing that, a CHECK command) after one or more APPEND commands.</t>
+          <artwork name="" type="" align="left" alt="" pn="section-6.3.11-10"><![CDATA[
+   Example: C: A003 APPEND saved-messages (\Seen) {329}
+            S: + Ready for literal data
+            C: Date: Mon, 7 Feb 1994 21:52:25 -0800 (PST)
+            C: From: Fred Foobar <foobar@Blurdybloop.example.COM>
+            C: Subject: afternoon meeting
+            C: To: mooch@owatagu.example.net
+            C: Message-Id: <B27397-0100000@Blurdybloop.example.COM>
+            C: MIME-Version: 1.0
+            C: Content-Type: TEXT/PLAIN; CHARSET=US-ASCII
+            C:
+            C: Hello Joe, do you think we can meet at 3:30 tomorrow?
+            C:  (\Seen) " 7-Feb-1994 22:43:04 -0800" {295}
+            S: + Ready for literal data
+            C: Date: Mon, 7 Feb 1994 22:43:04 -0800 (PST)
+            C: From: Joe Mooch <mooch@OWaTaGu.example.net>
+            C: Subject: Re: afternoon meeting
+            C: To: foobar@blurdybloop.example.com
+            C: Message-Id: <a0434793874930@OWaTaGu.example.net>
+            C: MIME-Version: 1.0
+            C: Content-Type: TEXT/PLAIN; CHARSET=US-ASCII
+            C:
+            C: 3:30 is fine with me.
+            C:
+            S: A003 OK APPEND completed
+            C: A004 APPEND bogusname (\Flagged) {1023}
+            S: A004 NO [TRYCREATE] No such mailbox as bogusname
+            C: A005 APPEND test (\Flagged) {99}
+            S: + Ready for literal data
+            C: Date: Mon, 7 Feb 2000 22:43:04 -0800 (PST)
+            C: From: Fred Foobar <fred@example.com>
+            C: Subject: hmm...
+            C:  {35403}
+            S: A005 NO APPEND failed: Disk quota exceeded
+]]></artwork>
+          <t indent="5" pn="section-6.3.11-11">Note: The APPEND command is not used for message delivery, because it does not provide a mechanism to transfer <xref target="ref-smtp" format="default" sectionFormat="of" derivedContent="SMTP"/> envelope information.</t>
+        </section>
+    </section>
+    <section anchor="modification-to-imap4rev1-base-protocol-formal-syntax" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-3">
+      <name slugifiedName="name-modification-to-imap4rev1-base-protocol-formal-syntax">Modification to IMAP4rev1 Base Protocol Formal Syntax</name>
+      <t indent="0" pn="section-unnumbered-3-1">The following syntax specification uses the Augmented Backus-Naur Form (ABNF) notation as specified in <xref target="ref-abnf" format="default" sectionFormat="of" derivedContent="ABNF"/>.</t>
+      <sourcecode type="abnf" markers="false" pn="section-unnumbered-3-2"><![CDATA[
+   append          = "APPEND" SP mailbox 1*append-message
+
+   append-message  = [SP flag-list] [SP date-time] SP literal
+]]></sourcecode>
+    </section>
+    <section anchor="multiappend-interaction-with-uidplus-extension" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-4">
+      <name slugifiedName="name-multiappend-interaction-with-uidplus-extension">MULTIAPPEND Interaction with UIDPLUS Extension</name>
+      <t indent="0" pn="section-unnumbered-4-1">Servers which support both MULTIAPPEND and <xref target="ref-uidplus" format="default" sectionFormat="of" derivedContent="UIDPLUS"/> will have the "resp-code-apnd" rule modified as follows:</t>
+      <sourcecode type="abnf" markers="false" pn="section-unnumbered-4-2"><![CDATA[
+   resp-code-apnd  = "APPENDUID" SP nz-number SP set
+]]></sourcecode>
+      <t indent="0" pn="section-unnumbered-4-3">That is, the APPENDUID response code returns as many UIDs as there were messages appended in the multiple append. The UIDs returned should be in the order the articles where appended. The message set may not contain extraneous UIDs or the symbol "*".</t>
+    </section>
+    <section anchor="security-considerations" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-5">
+      <name slugifiedName="name-security-considerations">Security Considerations</name>
+      <t indent="0" pn="section-unnumbered-5-1">The MULTIAPPEND extension does not raise any security considerations that are not present in the base <xref target="ref-imap" format="default" sectionFormat="of" derivedContent="IMAP"/> protocol, and these issues are discussed in <xref target="ref-imap" format="default" sectionFormat="of" derivedContent="IMAP"/>. Nevertheless, it is important to remember that IMAP4rev1 protocol transactions, including electronic mail data, are sent in the clear over the network unless protection from snooping is negotiated, either by the use of STARTTLS, privacy protection is negotiated in the AUTHENTICATE command, or some other protection mechanism is in effect.</t>
+    </section>
+  </middle>
+  <back>
+    <references anchor="normative-references" pn="section-unnumbered-6">
+      <name slugifiedName="name-normative-references">Normative References</name>
+      <reference anchor="ref-abnf" quoteTitle="true" derivedAnchor="ABNF">
+        <front>
+          <title>Augmented BNF for Syntax Specifications: ABNF</title>
+          <author fullname="D. Crocker" initials="D." surname="Crocker"/>
+          <author fullname="P. Overell" initials="P." surname="Overell"/>
+          <date year="1997" month="November"/>
+        </front>
+        <seriesInfo name="RFC" value="2234"/>
+      </reference>
+      <reference anchor="ref-imap" quoteTitle="true" derivedAnchor="IMAP">
+        <front>
+          <title>Internet Message Access Protocol - Version 4rev1</title>
+          <author fullname="M. Crispin" initials="M." surname="Crispin"/>
+          <date year="2003" month="March"/>
+        </front>
+        <seriesInfo name="RFC" value="3501"/>
+      </reference>
+      <reference anchor="ref-keywords" quoteTitle="true" derivedAnchor="KEYWORDS">
+        <front>
+          <title>Key words for use in RFCs to Indicate Requirement Levels</title>
+          <author fullname="S. Bradner" initials="S." surname="Bradner"/>
+          <date year="1997" month="March"/>
+        </front>
+        <seriesInfo name="RFC" value="2119"/>
+        <refcontent>BCP 14</refcontent>
+      </reference>
+      <reference anchor="ref-mime-imb" quoteTitle="true" derivedAnchor="MIME-IMB">
+        <front>
+          <title>MIME (Multipurpose Internet Mail Extensions) Part One: Format of Internet Message Bodies</title>
+          <author fullname="N. Freed" initials="N." surname="Freed"/>
+          <author fullname="N. Borenstein" initials="N." surname="Borenstein"/>
+          <date year="1996" month="November"/>
+        </front>
+        <seriesInfo name="RFC" value="2045"/>
+      </reference>
+      <reference anchor="ref-rfc-2822" quoteTitle="true" derivedAnchor="RFC-2822">
+        <front>
+          <title>Internet Message Format</title>
+          <author fullname="P. Resnick" initials="P." surname="Resnick"/>
+          <date year="2001" month="April"/>
+        </front>
+        <seriesInfo name="RFC" value="2822"/>
+      </reference>
+    </references>
+    <references anchor="informative-references" pn="section-unnumbered-7">
+      <name slugifiedName="name-informative-references">Informative References</name>
+      <reference anchor="ref-literal" quoteTitle="true" derivedAnchor="LITERAL+">
+        <front>
+          <title>IMAP4 non-synchronizing literals</title>
+          <author fullname="J. Myers" initials="J." surname="Myers"/>
+          <date year="1997" month="January"/>
+        </front>
+        <seriesInfo name="RFC" value="2088"/>
+      </reference>
+      <reference anchor="ref-uidplus" quoteTitle="true" derivedAnchor="UIDPLUS">
+        <front>
+          <title>IMAP4 UIDPLUS extension</title>
+          <author fullname="J. Myers" initials="J." surname="Myers"/>
+          <date year="1988" month="June"/>
+        </front>
+        <seriesInfo name="RFC" value="2359"/>
+      </reference>
+      <reference anchor="ref-smtp" quoteTitle="true" derivedAnchor="SMTP">
+        <front>
+          <title>Simple Mail Transfer Protocol</title>
+          <author fullname="J. Klensin" initials="J." surname="Klensin"/>
+          <date year="2001" month="April"/>
+        </front>
+        <seriesInfo name="RFC" value="2821"/>
+      </reference>
+    </references>
+    <section anchor="authors-address" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-8">
+      <name slugifiedName="name-authors-address">Author's Address</name>
+      <author fullname="Mark R. Crispin" initials="M." surname="Crispin">
+        <organization showOnFrontPage="true">Networks and Distributed Computing</organization>
+        <address>
+          <postal>
+            <street>University of Washington</street>
+            <street>4545 15th Avenue NE</street>
+            <city>Seattle</city>
+            <region>WA</region>
+            <code>98105-4527</code>
+          </postal>
+          <phone>(206) 543-5762</phone>
+                    <email>MRC@CAC.Washington.EDU</email>
+        </address>
+      </author>
+    </section>
+    <section anchor="full-copyright-statement" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-9">
+      <name slugifiedName="name-full-copyright-statement">Full Copyright Statement</name>
+      <t indent="0" pn="section-unnumbered-9-1">Copyright (C) The Internet Society (2003). All Rights Reserved.</t>
+      <t indent="0" pn="section-unnumbered-9-2">This document and translations of it may be copied and furnished to others, and derivative works that comment on or otherwise explain it or assist in its implementation may be prepared, copied, published and distributed, in whole or in part, without restriction of any kind, provided that the above copyright notice and this paragraph are included on all such copies and derivative works. However, this document itself may not be modified in any way, such as by removing the copyright notice or references to the Internet Society or other Internet organizations, except as needed for the purpose of developing Internet standards in which case the procedures for copyrights defined in the Internet Standards process must be followed, or as required to translate it into languages other than English.</t>
+      <t indent="0" pn="section-unnumbered-9-3">The limited permissions granted above are perpetual and will not be revoked by the Internet Society or its successors or assigns.</t>
+      <t indent="0" pn="section-unnumbered-9-4">This document and the information contained herein is provided on an "AS IS" basis and THE INTERNET SOCIETY AND THE INTERNET ENGINEERING TASK FORCE DISCLAIMS ALL WARRANTIES, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTY THAT THE USE OF THE INFORMATION HEREIN WILL NOT INFRINGE ANY RIGHTS OR ANY IMPLIED WARRANTIES OF MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE.</t>
+    </section>
+    <section anchor="acknowledgement" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-10">
+      <name slugifiedName="name-acknowledgement">Acknowledgement</name>
+      <t indent="0" pn="section-unnumbered-10-1">Funding for the RFC Editor function is currently provided by the Internet Society.</t>
+    </section>
+  </back>
+</rfc>

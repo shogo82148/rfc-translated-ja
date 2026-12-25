@@ -1,0 +1,543 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" updates="2015" number="3156" symRefs="true" tocDepth="3" tocInclude="false" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc3156" rel="alternate"/>
+  <front>
+    <title>OpenPGPによるMIMEのセキュリティー</title>
+    <seriesInfo name="RFC" value="3156" stream="IETF"/>
+    <author fullname="M. Elkins" initials="M." surname="Elkins">
+      <organization showOnFrontPage="true">Network Associates, Inc.</organization>
+      <address/>
+    </author>
+    <author fullname="D. Del Torto" initials="D." surname="Del Torto">
+      <organization showOnFrontPage="true">CryptoRights Foundation</organization>
+      <address/>
+    </author>
+    <author fullname="R. Levien" initials="R." surname="Levien">
+      <organization showOnFrontPage="true">University of California at Berkeley</organization>
+      <address/>
+    </author>
+    <author fullname="T. Roessler" initials="T." surname="Roessler">
+      <organization showOnFrontPage="true"></organization>
+      <address/>
+    </author>
+    <date year="2001" month="August"/>
+    <abstract pn="section-abstract">
+      <t indent="0" pn="section-abstract-1">この文書は、RFC 1847で説明されているMultipurpose Internet Mail Extensions（MIME）のセキュリティーコンテンツタイプを使用して、プライバシーと認証を提供するために、OpenPGPのメッセージ形式をどのように使用できるかを説明します。</t>
+    </abstract>
+    <boilerplate>
+      <section anchor="status-of-memo" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.1">
+        <name slugifiedName="name-status-of-this-memo">このメモのステータス</name>
+        <t indent="0" pn="section-boilerplate.1-1">この文書は、インターネットコミュニティーのためのインターネット標準化過程（Internet Standards Track）のプロトコルを規定し、改善のための議論と提案を求めるものです。このプロトコルの標準化の状態とステータスについては、「Internet Official Protocol Standards」（STD 1）の最新版を参照してください。このメモの配布は無制限です。</t>
+      </section>
+      <section anchor="copyright-notice-bp" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.2">
+        <name slugifiedName="name-copyright-notice-bp">著作権表示</name>
+        <t indent="0" pn="section-boilerplate.2-1">Copyright (C) The Internet Society (2001).  All Rights Reserved.</t>
+      </section>
+    </boilerplate>
+  </front>
+  <middle>
+    <section anchor="introduction" numbered="true" removeInRFC="false" toc="include" pn="section-1">
+      <name slugifiedName="name-introduction">はじめに</name>
+      <t indent="0" pn="section-1-1">RFC 2015より前の、PGP（Pretty Good Privacy）をMIME <xref target="ref-3" format="default" sectionFormat="of" derivedContent="3"/>と統合する取り組み（その後取り下げられた「application/pgp」コンテンツタイプを含む）には、いくつかの問題がありました。その中で最も重大なのは、PGPに固有のデータ構造を解析しなければ、署名付きメッセージの本文を復元できないことです。RFC 2015は、MIMEのセキュリティーマルチパート形式を定義するRFC 1847で提案された、洗練された解決策を利用します。セキュリティーマルチパートは、署名付きメッセージの本文を署名から明確に分離し、その他にもいくつかの望ましい特性を備えています。この文書は、PGPとMIMEの統合を、OpenPGP仕様の作業中に明らかになった必要性に適合させるために、RFC 2015を改訂するものです。</t>
+      <t indent="0" pn="section-1-2">この文書は、OpenPGPを使ってセキュリティーとプライバシーを実装するための、3つのコンテンツタイプ、「application/pgp-encrypted」、「application/pgp-signature」、および「application/pgp-keys」を定義します。</t>
+      <t indent="0" pn="section-1-3">この文書におけるキーワード「<bcp14>しなければなりません（MUST）</bcp14>」、「<bcp14>してはなりません（MUST NOT）</bcp14>」、「<bcp14>要求されています（REQUIRED）</bcp14>」、「<bcp14>することになります（SHALL）</bcp14>」、「<bcp14>することはありません（SHALL NOT）</bcp14>」、「<bcp14>すべきです（SHOULD）</bcp14>」、「<bcp14>すべきではありません（SHOULD NOT）</bcp14>」、「<bcp14>推奨されます（RECOMMENDED）</bcp14>」、「<bcp14>してもよいです（MAY）</bcp14>」、「<bcp14>選択できます（OPTIONAL）</bcp14>」は、RFC 2119で説明されているとおりに解釈されます。</t>
+    </section>
+    <section anchor="openpgp-data-formats" numbered="true" removeInRFC="false" toc="include" pn="section-2">
+      <name slugifiedName="name-openpgp-data-formats">OpenPGPのデータ形式</name>
+      <t indent="0" pn="section-2-1">OpenPGPの実装は、データの暗号化、デジタル署名の生成、または公開鍵データの抽出の際に、ASCIIアーマー（<xref target="ref-1" format="default" sectionFormat="of" derivedContent="1"/>で説明）または8ビットのバイナリー出力のいずれかを生成できます。データ転送の方法としては、ASCIIアーマー出力が<bcp14>要求されています（REQUIRED）</bcp14>。これにより、この文書で説明する形式を解釈する手段を持たないユーザーも、メッセージ内のOpenPGP情報を抽出して使用できます。</t>
+      <t indent="0" pn="section-2-2">送信するデータの量により、データを多くの部分に分けて送信する必要がある場合は、マルチパートのASCIIアーマーOpenPGP形式ではなく、MIMEのmessage/partialメカニズムを使用<bcp14>すべきです（SHOULD）</bcp14>。</t>
+    </section>
+    <section anchor="content-transfer-encoding-restrictions" numbered="true" removeInRFC="false" toc="include" pn="section-3">
+      <name slugifiedName="name-content-transfer-encoding-restrictions">Content-Transfer-Encodingの制限</name>
+      <t indent="0" pn="section-3-1">multipart/signedとmultipart/encryptedは、エージェントによって不透明なものとして扱われるべきものです。これは、データをいかなる方法でも変更してはならないことを意味します<xref target="ref-2" format="default" sectionFormat="of" derivedContent="2"/>、<xref target="ref-7" format="default" sectionFormat="of" derivedContent="7"/>。しかし、既存のメールゲートウェイの多くは、ネクストホップがMIMEまたは8ビットデータをサポートしていないことを検出すると、Quoted-PrintableまたはBase64のいずれかへの変換を行います。これは、特に、そのような操作が行われると署名が無効になるmultipart/signedに、重大な問題をもたらします。このため、このプロトコルに従って署名するすべてのデータは、7ビットに制限<bcp14>しなければなりません（MUST）</bcp14>（8ビットデータは、Quoted-PrintableまたはBase64のいずれかを使用してエンコード<bcp14>しなければなりません（MUST）</bcp14>）。これには、署名付きオブジェクトを暗号化もする場合（<xref target="section-6" format="default" sectionFormat="of" derivedContent="Section 6"/>を参照）も含まれることに注意してください。この制限により、受信時に署名が有効である可能性が高まります。</t>
+      <t indent="0" pn="section-3-2">さらに、実装は、MIMEエンコーディングを適用した後に末尾の空白が存在しないことを確実に<bcp14>しなければなりません（MUST）</bcp14>。</t>
+      <t indent="3" pn="section-3-3">注：ほとんどの場合、末尾の空白は、取り除くことも、適切なコンテンツ転送エンコーディングを適用して保護することもできます。ただし、（MIMEエンティティーのヘッダーか、埋め込まれたRFC 822ヘッダーのいずれかに）空白だけで構成されるヘッダー行が存在する場合は、特別な注意を払わなければなりません。そのような行は完全に取り除かなければなりません。空行に置き換えると、それがヘッダーの区切りになり、メッセージのセマンティクスが変わってしまうためです。空白に関する制限は、計算されるハッシュを、OpenPGP <xref target="ref-1" format="default" sectionFormat="of" derivedContent="1"/>が提供するテキストモードとバイナリーモードの署名メカニズムのもとで不変にするために必要です。また、この制限は、OpenPGP仕様よりも前のPGP実装との互換性の問題を避けるのにも役立ちます。</t>
+      <t indent="3" pn="section-3-4">注：いずれかの行が文字列「From 」で始まる場合は、Quoted-PrintableまたはBase64のいずれかのMIMEエンコーディングを適用することが強く推奨されます。Quoted-Printableを使用する場合は、その文字列の少なくとも1つの文字を、16進数の符号化規則を使用してエンコードすべきです。これは、多くのメール転送エージェントやメール配送エージェントが、「From 」（単語「from」の直後に空白文字が続くもの）を新しいメッセージの開始として扱い、そのため、この場合を区別するために「From 」で始まる行の前に右山括弧（&gt;）を挿入し、署名を無効にしてしまうからです。</t>
+      <t indent="0" pn="section-3-5">暗号化のみを行うデータは、8ビット文字と末尾の空白を含むことが許可されるため、7ビット形式への変換と空白の除去を行う必要はありません。</t>
+      <t indent="3" pn="section-3-6">実装者への注：この標準を使用するアプリケーションが、「生成するものについては保守的に、受け入れるものについては寛容に」というMIMEの提案に従うことは、いくら強調してもしすぎることはありません。この特定の場合では、実装は、どのようなコンテンツ転送エンコーディングのメッセージも受け入れる一方で、生成はこのメモが要求する7ビット形式に制限するのが賢明であることを意味します。これにより、インターネットのSMTPフレームワークが8ビットに対応するようになった場合に、将来の互換性が得られます。</t>
+    </section>
+    <section anchor="openpgp-encrypted-data" numbered="true" removeInRFC="false" toc="include" pn="section-4">
+      <name slugifiedName="name-openpgp-encrypted-data">OpenPGPで暗号化されたデータ</name>
+      <t indent="0" pn="section-4-1">OpenPGPで暗号化する前に、データをMIMEの正規形（本文とヘッダー）で書き出します。</t>
+      <t indent="0" pn="section-4-2">OpenPGPで暗号化されたデータは、<xref target="ref-2" format="default" sectionFormat="of" derivedContent="2"/>で説明されている「multipart/encrypted」コンテンツタイプで示され、「protocol」パラメーターの値は「application/pgp-encrypted」である<bcp14>必要があります（MUST）</bcp14>。パラメーターの値は引用符で囲ま<bcp14>なければなりません（MUST）</bcp14>ので、注意してください。</t>
+      <t indent="0" pn="section-4-3">multipart/encryptedのMIME本文は、ちょうど2つのボディーパートで構成される<bcp14>必要があります（MUST）</bcp14>。1番目のボディーパートのコンテンツタイプは「application/pgp-encrypted」です。この本文には、制御情報が含まれます。この標準に準拠するメッセージは、この本文に「Version: 1」フィールドを含ま<bcp14>なければなりません（MUST）</bcp14>。OpenPGPパケット形式には、復号に必要なその他の情報がすべて含まれているため、ここでは他の情報は必要ありません。</t>
+      <t indent="0" pn="section-4-4">2番目のMIMEボディーパートは、実際の暗号化されたデータを含ま<bcp14>なければなりません（MUST）</bcp14>。これには、「application/octet-stream」のコンテンツタイプのラベルを付け<bcp14>なければなりません（MUST）</bcp14>。</t>
+      <t indent="0" pn="section-4-5">メッセージの例：</t>
+      <artwork name="" type="" align="left" alt="" pn="section-4-6"><![CDATA[
+From: Michael Elkins <elkins@aero.org>
+To: Michael Elkins <elkins@aero.org>
+Mime-Version: 1.0
+Content-Type: multipart/encrypted; boundary=foo;
+   protocol="application/pgp-encrypted"
+
+--foo
+Content-Type: application/pgp-encrypted
+
+Version: 1
+
+--foo
+Content-Type: application/octet-stream
+
+-----BEGIN PGP MESSAGE-----
+Version: 2.6.2
+
+hIwDY32hYGCE8MkBA/wOu7d45aUxF4Q0RKJprD3v5Z9K1YcRJ2fve87lMlDlx4Oj
+eW4GDdBfLbJE7VUpp13N19GL8e/AqbyyjHH4aS0YoTk10QQ9nnRvjY8nZL3MPXSZ
+g9VGQxFeGqzykzmykU6A26MSMexR4ApeeON6xzZWfo+0yOqAq6lb46wsvldZ96YA
+AABH78hyX7YX4uT1tNCWEIIBoqqvCeIMpp7UQ2IzBrXg6GtukS8NxbukLeamqVW3
+1yt21DYOjuLzcMNe/JNsD9vDVCvOOG3OCi8=
+=zzaA
+-----END PGP MESSAGE-----
+
+--foo--
+]]></artwork>
+    </section>
+    <section anchor="openpgp-signed-data" numbered="true" removeInRFC="false" toc="include" pn="section-5">
+      <name slugifiedName="name-openpgp-signed-data">OpenPGPで署名されたデータ</name>
+      <t indent="0" pn="section-5-1">OpenPGPで署名されたメッセージは、<xref target="ref-2" format="default" sectionFormat="of" derivedContent="2"/>で説明されている「multipart/signed」コンテンツタイプで示され、その「protocol」パラメーターの値は「application/pgp-signature」である<bcp14>必要があります（MUST）</bcp14>（引用符で囲ま<bcp14>なければなりません（MUST）</bcp14>）。</t>
+      <t indent="0" pn="section-5-2">「application/pgp-signature」プロトコルの「micalg」パラメーターは、「pgp-&lt;hash-identifier&gt;」という形式のハッシュシンボルをちょうど1つ含ま<bcp14>なければなりません（MUST）</bcp14>。ここで、&lt;hash-identifier&gt;は、署名の生成に使用されたメッセージ完全性チェック（MIC）アルゴリズムを識別します。ハッシュシンボルは、<xref target="ref-1" format="default" sectionFormat="of" derivedContent="1"/>に登録されているテキスト名から、またはその文書で定義されているメカニズムに従って、テキスト名を小文字に変換し、その前に「pgp-」の4文字を付けることによって構成されます。</t>
+      <t indent="0" pn="section-5-3">現在定義されている値は、「pgp-md5」、「pgp-sha1」、「pgp-ripemd160」、「pgp-md2」、「pgp-tiger192」、および「pgp-haval-5-160」です。</t>
+      <t indent="0" pn="section-5-4">multipart/signedの本文は、ちょうど2つのパートで構成される<bcp14>必要があります（MUST）</bcp14>。1番目のパートには、データを記述する適切な一連のコンテンツヘッダーを含む、MIMEの正規形の署名付きデータが含まれます。</t>
+      <t indent="0" pn="section-5-5">2番目の本文は、OpenPGPデジタル署名を含ま<bcp14>なければなりません（MUST）</bcp14>。これには、「application/pgp-signature」のコンテンツタイプのラベルを付け<bcp14>なければなりません（MUST）</bcp14>。</t>
+      <t indent="3" pn="section-5-6">注：実装は、<xref target="ref-1" format="default" sectionFormat="of" derivedContent="1"/>で定義されている「正規テキスト文書の署名」または「バイナリー文書の署名」のいずれかを生成できます。<xref target="section-3" format="default" sectionFormat="of" derivedContent="Section 3"/>とこのセクションで示す、署名対象の素材に関する制限により、<xref target="ref-1" format="default" sectionFormat="of" derivedContent="1"/>と<xref target="ref-5" format="default" sectionFormat="of" derivedContent="5"/>で規定されているさまざまなMICアルゴリズムの変種が、すべて同じ結果を生成することが確実になります。</t>
+      <t indent="0" pn="section-5-7">OpenPGPデジタル署名を生成するときは、次のとおりです。</t>
+      <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-5-8">
+        <li pn="section-5-8.1" derivedCounter="(1)">署名するデータは、まず、そのコンテンツタイプに固有の正規形に変換<bcp14>しなければなりません（MUST）</bcp14>。text/plainの場合、これは、適切な文字セットへの変換と、行末の正規の&lt;CR&gt;&lt;LF&gt;シーケンスへの変換を意味します。</li>
+        <li pn="section-5-8.2" derivedCounter="(2)">次に、適切なContent-Transfer-Encodingを適用します。<xref target="section-3" format="default" sectionFormat="of" derivedContent="Section 3"/>を参照してください。特に、エンコードされたデータの行末は、該当する箇所では正規の&lt;CR&gt;&lt;LF&gt;シーケンスを使用<bcp14>しなければなりません（MUST）</bcp14>（正規の行末は、エンコードされたデータの最後の行に存在することも存在しないこともあり、存在しない場合は署名に含めては<bcp14>なりません（MUST NOT）</bcp14>ので、注意してください）。</li>
+        <li pn="section-5-8.3" derivedCounter="(3)">次に、MIMEコンテンツヘッダーを本文に追加します。それぞれのヘッダーは、正規の&lt;CR&gt;&lt;LF&gt;シーケンスで終わります。</li>
+        <li pn="section-5-8.4" derivedCounter="(4)">この文書の<xref target="section-3" format="default" sectionFormat="of" derivedContent="Section 3"/>で説明しているように、次に、末尾の空白をすべて、署名対象の素材から取り除か<bcp14>なければなりません（MUST）</bcp14>。</li>
+        <li pn="section-5-8.5" derivedCounter="(5)"><xref target="ref-2" format="default" sectionFormat="of" derivedContent="2"/>で説明されているように、デジタル署名は、署名するデータと、その一連のコンテンツヘッダーの両方に対して計算<bcp14>しなければなりません（MUST）</bcp14>。</li>
+        <li pn="section-5-8.6" derivedCounter="(6)">署名は、その処理が署名付きデータをいかなる方法でも変更しないように、署名付きデータから分離して生成<bcp14>しなければなりません（MUST）</bcp14>。</li>
+      </ol>
+      <t indent="3" pn="section-5-9">注：受け入れられているOpenPGPの規約では、署名付きデータは&lt;CR&gt;&lt;LF&gt;シーケンスで終わります。MIMEの境界の区切り行の直前にある&lt;CR&gt;&lt;LF&gt;シーケンスは、<xref target="ref-3" format="default" sectionFormat="of" derivedContent="3"/>の5.1では、区切りの一部とみなされることに注意してください。したがって、それは区切り行の前にある署名付きデータの一部ではありません。OpenPGPの規約に従うことを選択する実装は、署名して送信するデータの最後の行に、&lt;CR&gt;&lt;LF&gt;の組を確実に挿入しなければなりません（署名されたメッセージと送信されるメッセージは同一である<bcp14>必要があります（MUST）</bcp14>）。</t>
+      <t indent="0" pn="section-5-10">メッセージの例：</t>
+      <artwork name="" type="" align="left" alt="" pn="section-5-11"><![CDATA[
+   From: Michael Elkins <elkins@aero.org>
+   To: Michael Elkins <elkins@aero.org>
+   Mime-Version: 1.0
+   Content-Type: multipart/signed; boundary=bar; micalg=pgp-md5;
+     protocol="application/pgp-signature"
+
+   --bar
+& Content-Type: text/plain; charset=iso-8859-1
+& Content-Transfer-Encoding: quoted-printable
+&
+& =A1Hola!
+&
+& Did you know that talking to yourself is a sign of senility?
+&
+& It's generally a good idea to encode lines that begin with
+& From=20because some mail transport agents will insert a greater-
+& than (>) sign, thus invalidating the signature.
+&
+& Also, in some cases it might be desirable to encode any   =20
+& trailing whitespace that occurs on lines in order to ensure  =20
+& that the message signature is not invalidated when passing =20
+& a gateway that modifies such whitespace (like BITNET). =20
+&
+& me
+
+--bar
+
+Content-Type: application/pgp-signature
+
+-----BEGIN PGP MESSAGE-----
+Version: 2.6.2
+
+iQCVAwUBMJrRF2N9oWBghPDJAQE9UQQAtl7LuRVndBjrk4EqYBIb3h5QXIX/LC//
+jJV5bNvkZIGPIcEmI5iFd9boEgvpirHtIREEqLQRkYNoBActFBZmh9GC3C041WGq
+uMbrbxc+nIs1TIKlA08rVi9ig/2Yh7LFrK5Ein57U/W72vgSxLhe/zhdfolT9Brn
+HOxEa44b+EI=
+=ndaj
+-----END PGP MESSAGE-----
+
+--bar--
+]]></artwork>
+      <t indent="0" pn="section-5-12">前の例の「&amp;」は、署名の計算対象となったデータの部分を示します。</t>
+      <t indent="0" pn="section-5-13">署名付きメッセージを受信したとき、アプリケーションは次のことを<bcp14>しなければなりません（MUST）</bcp14>。</t>
+      <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-5-14">
+        <li pn="section-5-14.1" derivedCounter="(1)">署名を検証する前に、行末を正規の&lt;CR&gt;&lt;LF&gt;シーケンスに変換すること。ローカルのMTAがローカルの行末の規約に変換している可能性があるため、これが必要です。</li>
+        <li pn="section-5-14.2" derivedCounter="(2)">署名付きデータとそれに関連付けられたコンテンツヘッダーの両方を、OpenPGP署名とともに、署名検証サービスに渡すこと。</li>
+      </ol>
+    </section>
+    <section anchor="encrypted-and-signed-data" numbered="true" removeInRFC="false" toc="include" pn="section-6">
+      <name slugifiedName="name-encrypted-and-signed-data">暗号化され署名されたデータ</name>
+      <t indent="0" pn="section-6-1">送信するメッセージに、デジタル署名を行ってから暗号化することの両方が望ましい場合があります。このプロトコルでは、この作業を達成するための2つの方法を使用できます。</t>
+      <section anchor="rfc-1847-encapsulation" numbered="true" removeInRFC="false" toc="include" pn="section-6.1">
+        <name slugifiedName="name-rfc-1847-encapsulation">RFC 1847のカプセル化</name>
+        <t indent="0" pn="section-6.1-1"><xref target="ref-2" format="default" sectionFormat="of" derivedContent="2"/>では、データは、まずmultipart/signature本文として署名され、次に暗号化されて最終的なmultipart/encrypted本文を形成すると述べられています。これは、標準的なMIMEに準拠したメッセージ転送に最も有用です。</t>
+        <t indent="0" pn="section-6.1-2">例：</t>
+        <artwork name="" type="" align="left" alt="" pn="section-6.1-3"><![CDATA[
+   Content-Type: multipart/encrypted;
+      protocol="application/pgp-encrypted"; boundary=foo
+
+   --foo
+   Content-Type: application/pgp-encrypted
+
+   Version: 1
+
+   --foo
+   Content-Type: application/octet-stream
+
+   -----BEGIN PGP MESSAGE-----
+& Content-Type: multipart/signed; micalg=pgp-md5
+&     protocol="application/pgp-signature"; boundary=bar
+&
+& --bar
+& Content-Type: text/plain; charset=us-ascii
+&
+& This message was first signed, and then encrypted.
+&
+& --bar
+& Content-Type: application/pgp-signature
+&
+& -----BEGIN PGP MESSAGE-----
+& Version: 2.6.2
+&
+& iQCVAwUBMJrRF2N9oWBghPDJAQE9UQQAtl7LuRVndBjrk4EqYBIb3h5QXIX/LC//
+& jJV5bNvkZIGPIcEmI5iFd9boEgvpirHtIREEqLQRkYNoBActFBZmh9GC3C041WGq
+& uMbrbxc+nIs1TIKlA08rVi9ig/2Yh7LFrK5Ein57U/W72vgSxLhe/zhdfolT9Brn
+& HOxEa44b+EI=
+& =ndaj
+& -----END PGP MESSAGE-----
+&
+& --bar--
+  -----END PGP MESSAGE-----
+
+  --foo--
+]]></artwork>
+        <t indent="0" pn="section-6.1-4">（「&amp;」が前に付いたテキストは、実際には暗号化されていますが、分かりやすくするためにテキストとして示していることを表します。）</t>
+      </section>
+      <section anchor="combined-method" numbered="true" removeInRFC="false" toc="include" pn="section-6.2">
+        <name slugifiedName="name-combined-method">組み合わせた方法</name>
+        <t indent="0" pn="section-6.2-1">OpenPGPパケット形式<xref target="ref-1" format="default" sectionFormat="of" derivedContent="1"/>は、1つのOpenPGPメッセージの中でデータの署名と暗号化を行う方法を説明しています。この方法は、処理のオーバーヘッドを減らし、MIMEに対応していないOpenPGP実装との互換性を高めるために許可されています。結果のデータは、<xref target="section-4" format="default" sectionFormat="of" derivedContent="Section 4"/>で説明しているように、「multipart/encrypted」オブジェクトとして書式化されます。</t>
+        <t indent="0" pn="section-6.2-2">この組み合わせた方法で暗号化され署名されたメッセージは、multipart/signedオブジェクトと同じ正規化規則に従うことが<bcp14>要求されています（REQUIRED）</bcp14>。</t>
+        <t indent="0" pn="section-6.2-3">エージェントが、組み合わされたメッセージを復号し、暗号化された版に埋め込まれた署名データを使用してmultipart/signedオブジェクトとして書き直すことは、明示的に許可されています。</t>
+      </section>
+    </section>
+    <section anchor="distribution-of-openpgp-public-keys" numbered="true" removeInRFC="false" toc="include" pn="section-7">
+      <name slugifiedName="name-distribution-of-openpgp-public-keys">OpenPGP公開鍵の配布</name>
+      <dl newline="true" spacing="normal" indent="3" pn="section-7-1">
+        <dt pn="section-7-1.1">Content-Type:</dt>
+        <dd pn="section-7-1.2">application/pgp-keys</dd>
+        <dt pn="section-7-1.3">必須パラメーター：</dt>
+        <dd pn="section-7-1.4">なし</dd>
+        <dt pn="section-7-1.5">任意パラメーター：</dt>
+        <dd pn="section-7-1.6">なし</dd>
+      </dl>
+      <t indent="0" pn="section-7-2">コンテンツタイプ「application/pgp-keys」のMIMEボディーパートには、<xref target="ref-1" format="default" sectionFormat="of" derivedContent="1"/>のセクション10.1で定義されている、ASCIIアーマー化された転送可能な公開鍵パケットが含まれます。</t>
+    </section>
+    <section anchor="security-considerations" numbered="true" removeInRFC="false" toc="include" pn="section-8">
+      <name slugifiedName="name-security-considerations">セキュリティーに関する考慮事項</name>
+      <t indent="0" pn="section-8-1"><xref target="ref-1" format="default" sectionFormat="of" derivedContent="1"/>で定義されている正規テキスト文書の署名は、署名対象の素材の末尾の空白を無視します。正規テキスト文書の署名を使用することを選択した実装は、転送中の空白の追加を検出できません。</t>
+      <t indent="0" pn="section-8-2">基礎となるプロトコルに関するセキュリティーの考慮事項の詳細については、<xref target="ref-3" format="default" sectionFormat="of" derivedContent="3"/>、<xref target="ref-4" format="default" sectionFormat="of" derivedContent="4"/>を参照してください。</t>
+    </section>
+    <section anchor="iana-considerations" numbered="true" removeInRFC="false" toc="include" pn="section-9">
+      <name slugifiedName="name-iana-considerations">IANAに関する考慮事項</name>
+      <t indent="0" pn="section-9-1">この文書は、3つのメディアタイプ、「application/pgp-encrypted」、「application/pgp-signature」、および「application/pgp-keys」を定義します。以下のセクションで、これらのタイプのIANA登録を規定します。</t>
+      <section anchor="registration-of-the-application-pgp-encrypted-media-type" numbered="true" removeInRFC="false" toc="include" pn="section-9.1">
+        <name slugifiedName="name-registration-of-the-application-pgp-encrypted-media-type">application/pgp-encryptedメディアタイプの登録</name>
+        <dl newline="true" spacing="normal" indent="3" pn="section-9.1-1">
+          <dt pn="section-9.1-1.1">MIMEメディアタイプ名：</dt>
+          <dd pn="section-9.1-1.2">application</dd>
+          <dt pn="section-9.1-1.3">MIMEサブタイプ名：</dt>
+          <dd pn="section-9.1-1.4">pgp-encrypted</dd>
+          <dt pn="section-9.1-1.5">必須パラメーター：</dt>
+          <dd pn="section-9.1-1.6">なし</dd>
+          <dt pn="section-9.1-1.7">任意パラメーター：</dt>
+          <dd pn="section-9.1-1.8">なし</dd>
+          <dt pn="section-9.1-1.9">エンコーディングに関する考慮事項：</dt>
+          <dd pn="section-9.1-1.10">現在、このメディアタイプは、常に1つの7ビットのテキスト文字列で構成されます。</dd>
+          <dt pn="section-9.1-1.11">セキュリティーに関する考慮事項：</dt>
+          <dd pn="section-9.1-1.12"><xref target="section-8" format="default" sectionFormat="of" derivedContent="Section 8"/>とRFC 2440のセクション13を参照してください。</dd>
+          <dt pn="section-9.1-1.13">相互運用性に関する考慮事項：</dt>
+          <dd pn="section-9.1-1.14">なし</dd>
+          <dt pn="section-9.1-1.15">公開された仕様：</dt>
+          <dd pn="section-9.1-1.16">この文書。</dd>
+          <dt pn="section-9.1-1.17">追加情報：</dt>
+          <dd pn="section-9.1-1.18">
+            <dl newline="true" spacing="normal" indent="3" pn="section-9.1-1.18.1">
+              <dt pn="section-9.1-1.18.1.1">マジックナンバー：</dt>
+              <dd pn="section-9.1-1.18.1.2">なし</dd>
+              <dt pn="section-9.1-1.18.1.3">ファイル拡張子：</dt>
+              <dd pn="section-9.1-1.18.1.4">なし</dd>
+              <dt pn="section-9.1-1.18.1.5">Macintoshファイルタイプコード：</dt>
+              <dd pn="section-9.1-1.18.1.6">なし</dd>
+            </dl>
+          </dd>
+          <dt pn="section-9.1-1.19">詳細情報の連絡先となる人物とメールアドレス：</dt>
+          <dd pn="section-9.1-1.20">
+            <t indent="0" pn="section-9.1-1.20.1">Michael Elkins</t>
+            <t indent="0" pn="section-9.1-1.20.2">Email: me@cs.hmc.edu</t>
+          </dd>
+          <dt pn="section-9.1-1.21">意図された用途：</dt>
+          <dd pn="section-9.1-1.22">一般（common）</dd>
+          <dt pn="section-9.1-1.23">著者/変更管理者：</dt>
+          <dd pn="section-9.1-1.24">
+            <t indent="0" pn="section-9.1-1.24.1">Michael Elkins</t>
+            <t indent="0" pn="section-9.1-1.24.2">Email: me@cs.hmc.edu</t>
+          </dd>
+        </dl>
+      </section>
+      <section anchor="registration-of-the-application-pgp-signature-media-type" numbered="true" removeInRFC="false" toc="include" pn="section-9.2">
+        <name slugifiedName="name-registration-of-the-application-pgp-signature-media-type">application/pgp-signatureメディアタイプの登録</name>
+        <dl newline="true" spacing="normal" indent="3" pn="section-9.2-1">
+          <dt pn="section-9.2-1.1">MIMEメディアタイプ名：</dt>
+          <dd pn="section-9.2-1.2">application</dd>
+          <dt pn="section-9.2-1.3">MIMEサブタイプ名：</dt>
+          <dd pn="section-9.2-1.4">pgp-signature</dd>
+          <dt pn="section-9.2-1.5">必須パラメーター：</dt>
+          <dd pn="section-9.2-1.6">なし</dd>
+          <dt pn="section-9.2-1.7">任意パラメーター：</dt>
+          <dd pn="section-9.2-1.8">なし</dd>
+          <dt pn="section-9.2-1.9">エンコーディングに関する考慮事項：</dt>
+          <dd pn="section-9.2-1.10">このメディアタイプの内容は、常に7ビットのテキストで構成されます。</dd>
+          <dt pn="section-9.2-1.11">セキュリティーに関する考慮事項：</dt>
+          <dd pn="section-9.2-1.12"><xref target="section-8" format="default" sectionFormat="of" derivedContent="Section 8"/>とRFC 2440のセクション13を参照してください。</dd>
+          <dt pn="section-9.2-1.13">相互運用性に関する考慮事項：</dt>
+          <dd pn="section-9.2-1.14">なし</dd>
+          <dt pn="section-9.2-1.15">公開された仕様：</dt>
+          <dd pn="section-9.2-1.16">RFC 2440とこの文書。</dd>
+          <dt pn="section-9.2-1.17">追加情報：</dt>
+          <dd pn="section-9.2-1.18">
+            <dl newline="true" spacing="normal" indent="3" pn="section-9.2-1.18.1">
+              <dt pn="section-9.2-1.18.1.1">マジックナンバー：</dt>
+              <dd pn="section-9.2-1.18.1.2">なし</dd>
+              <dt pn="section-9.2-1.18.1.3">ファイル拡張子：</dt>
+              <dd pn="section-9.2-1.18.1.4">asc, sig</dd>
+              <dt pn="section-9.2-1.18.1.5">Macintoshファイルタイプコード：</dt>
+              <dd pn="section-9.2-1.18.1.6">pgDS</dd>
+            </dl>
+          </dd>
+          <dt pn="section-9.2-1.19">詳細情報の連絡先となる人物とメールアドレス：</dt>
+          <dd pn="section-9.2-1.20">
+            <t indent="0" pn="section-9.2-1.20.1">Michael Elkins</t>
+            <t indent="0" pn="section-9.2-1.20.2">Email: me@cs.hmc.edu</t>
+          </dd>
+          <dt pn="section-9.2-1.21">意図された用途：</dt>
+          <dd pn="section-9.2-1.22">一般（common）</dd>
+          <dt pn="section-9.2-1.23">著者/変更管理者：</dt>
+          <dd pn="section-9.2-1.24">
+            <t indent="0" pn="section-9.2-1.24.1">Michael Elkins</t>
+            <t indent="0" pn="section-9.2-1.24.2">Email: me@cs.hmc.edu</t>
+          </dd>
+        </dl>
+      </section>
+      <section anchor="registration-of-the-application-pgp-keys-media-type" numbered="true" removeInRFC="false" toc="include" pn="section-9.3">
+        <name slugifiedName="name-registration-of-the-application-pgp-keys-media-type">application/pgp-keysメディアタイプの登録</name>
+        <dl newline="true" spacing="normal" indent="3" pn="section-9.3-1">
+          <dt pn="section-9.3-1.1">MIMEメディアタイプ名：</dt>
+          <dd pn="section-9.3-1.2">application</dd>
+          <dt pn="section-9.3-1.3">MIMEサブタイプ名：</dt>
+          <dd pn="section-9.3-1.4">pgp-keys</dd>
+          <dt pn="section-9.3-1.5">必須パラメーター：</dt>
+          <dd pn="section-9.3-1.6">なし</dd>
+          <dt pn="section-9.3-1.7">任意パラメーター：</dt>
+          <dd pn="section-9.3-1.8">なし</dd>
+          <dt pn="section-9.3-1.9">エンコーディングに関する考慮事項：</dt>
+          <dd pn="section-9.3-1.10">このメディアタイプの内容は、常に7ビットのテキストで構成されます。</dd>
+          <dt pn="section-9.3-1.11">セキュリティーに関する考慮事項：</dt>
+          <dd pn="section-9.3-1.12"><xref target="section-8" format="default" sectionFormat="of" derivedContent="Section 8"/>とRFC 2440のセクション13を参照してください。</dd>
+          <dt pn="section-9.3-1.13">相互運用性に関する考慮事項：</dt>
+          <dd pn="section-9.3-1.14">なし</dd>
+          <dt pn="section-9.3-1.15">公開された仕様：</dt>
+          <dd pn="section-9.3-1.16">RFC 2440とこの文書。</dd>
+          <dt pn="section-9.3-1.17">追加情報：</dt>
+          <dd pn="section-9.3-1.18">
+            <dl newline="true" spacing="normal" indent="3" pn="section-9.3-1.18.1">
+              <dt pn="section-9.3-1.18.1.1">マジックナンバー：</dt>
+              <dd pn="section-9.3-1.18.1.2">なし</dd>
+              <dt pn="section-9.3-1.18.1.3">ファイル拡張子：</dt>
+              <dd pn="section-9.3-1.18.1.4">asc</dd>
+              <dt pn="section-9.3-1.18.1.5">Macintoshファイルタイプコード：</dt>
+              <dd pn="section-9.3-1.18.1.6">なし</dd>
+            </dl>
+          </dd>
+          <dt pn="section-9.3-1.19">詳細情報の連絡先となる人物とメールアドレス：</dt>
+          <dd pn="section-9.3-1.20">
+            <t indent="0" pn="section-9.3-1.20.1">Michael Elkins</t>
+            <t indent="0" pn="section-9.3-1.20.2">Email: me@cs.hmc.edu</t>
+          </dd>
+          <dt pn="section-9.3-1.21">意図された用途：</dt>
+          <dd pn="section-9.3-1.22">一般（common）</dd>
+          <dt pn="section-9.3-1.23">著者/変更管理者：</dt>
+          <dd pn="section-9.3-1.24">
+            <t indent="0" pn="section-9.3-1.24.1">Michael Elkins</t>
+            <t indent="0" pn="section-9.3-1.24.2">Email: me@cs.hmc.edu</t>
+          </dd>
+        </dl>
+      </section>
+    </section>
+    <section anchor="notes" numbered="true" removeInRFC="false" toc="include" pn="section-10">
+      <name slugifiedName="name-notes">注記</name>
+      <t indent="0" pn="section-10-1">「PGP」と「Pretty Good Privacy」は、Network Associates, Inc.の登録商標です。</t>
+    </section>
+    <section anchor="acknowledgements" numbered="true" removeInRFC="false" toc="include" pn="section-11">
+      <name slugifiedName="name-acknowledgements">謝辞</name>
+      <t indent="0" pn="section-11-1">この文書は、IETFのOpenPGPワーキンググループによる、OpenPGPのメッセージ形式の定義に関する成果に基づいています。OpenPGPのメッセージ形式は、現在RFC 2440 <xref target="ref-1" format="default" sectionFormat="of" derivedContent="1"/>で説明されています。</t>
+      <t indent="0" pn="section-11-2">次の方々に特に感謝します。PGPに関する最初の、そして継続的な取り組みについてPhilip Zimmermann氏に、OpenPGPワーキンググループの設立を最初に提案したことについてCharles Breed氏、Jon Callas氏、Dave Del Torto氏に、草案の過程での有益なフィードバックについてSteve Schoenfeld氏に感謝します。著者はまた、技術的なコメントについて、Colin Plumb氏、Hal Finney氏、Jon Callas氏、Mark Elrod氏、Mark Weaver氏、Lloyd Chambers氏を含む、Pretty Good Privacy, Inc（現在のNetwork Associates, Inc）の技術者の方々にも感謝します。</t>
+      <t indent="0" pn="section-11-3">さらに、次の方々にも感謝します。MITにおける強力な暗号技術とPGPフリーウェアへの継続的な支援についてJeff Schiller氏とDerek Atkins氏に、Sable TechnologyのRodney Thayer氏に、QUALCOMM, IncのEudoraチームのJohn Noerenberg氏、Steve Dorner氏、Laurence Lundblade氏に、末尾の空白に関して採用された方法を提案したことについてBodo Moeller氏に、時宜を得た批判的なコメントについて（Rivertownの）John Gilmore氏、Hugh Daniel氏、Fred Ringel氏と（Turnpikeの）Ian Bell氏に、そしてWilliam Geiger氏、Lutz Donnerhacke氏、Kazu Yamamoto氏を含む、IETFのOpenPGPメーリングリストの世界各国のメンバーに感謝します。multipart/mixedをmultipart/signedとともに使用するというアイデアは、James Galvin氏によるものとされています。最後に、プライバシーへの道を開いたままにしておくのを助けてくれたことについて、「Cypherpunks」、「Coderpunks」、および「pgp-users」&lt;<eref target="http://cryptorights.org/pgp-users" brackets="none"/>&gt;の各メーリングリストの多くのメンバーと、世界中の多くのPGPユーザーに感謝します。</t>
+    </section>
+    <section anchor="addresses-of-the-authors-and-openpgp-working-group-chair" numbered="true" removeInRFC="false" toc="include" pn="section-12">
+      <name slugifiedName="name-addresses-of-the-authors-and-openpgp-working-group-chair">著者とOpenPGPワーキンググループの議長の連絡先</name>
+      <t indent="0" pn="section-12-1">OpenPGPワーキンググループには、現在の議長を通じて連絡できます。</t>
+      <author fullname="John W. Noerenberg II" initials="J." surname="Noerenberg II">
+        <organization showOnFrontPage="true">Qualcomm, Inc.</organization>
+        <address>
+          <postal>
+            <street>5775 Morehouse Dr.</street>
+            <city>San Diego</city>
+            <region>CA</region>
+            <code>92121</code>
+            <country>USA</country>
+          </postal>
+          <phone>+1 619 658 3510</phone>
+                    <email>jwn2@qualcomm.com</email>
+        </address>
+      </author>
+      <t indent="0" pn="section-12-2">この文書の主な著者は次のとおりです。</t>
+      <author fullname="Dave Del Torto" initials="D." surname="Del Torto">
+        <organization showOnFrontPage="true">CryptoRights Foundation</organization>
+        <address>
+          <postal>
+            <street>80 Alviso Street, Mailstop: CRF</street>
+            <city>San Francisco</city>
+            <region>CA</region>
+            <code>94127</code>
+            <country>USA</country>
+          </postal>
+          <phone>+1.415.334.5533, vm: #2</phone>
+          <email>ddt@cryptorights.org</email>
+          <email>ddt@openpgp.net</email>
+        </address>
+      </author>
+      <author fullname="Michael Elkins" initials="M." surname="Elkins">
+        <organization showOnFrontPage="true">Network Associates, Inc.</organization>
+        <address>
+          <postal>
+            <street>3415 S. Sepulveda Blvd Suite 700</street>
+            <city>Los Angeles</city>
+            <region>CA</region>
+            <code>90034</code>
+            <country>USA</country>
+          </postal>
+          <phone>+1.310.737.1663</phone>
+          <facsimile>+1.310.737.1755</facsimile>
+          <email>me@cs.hmc.edu</email>
+          <email>Michael_Elkins@NAI.com</email>
+        </address>
+      </author>
+      <author fullname="Raph Levien" initials="R." surname="Levien">
+        <organization showOnFrontPage="true">University of California at Berkeley</organization>
+        <address>
+          <postal>
+            <street>579 Soda Hall</street>
+            <city>Berkeley</city>
+            <region>CA</region>
+            <code>94720</code>
+            <country>USA</country>
+          </postal>
+          <phone>+1.510.642.6509</phone>
+                    <email>raph@acm.org</email>
+        </address>
+      </author>
+      <author fullname="Thomas Roessler" initials="T." surname="Roessler">
+        <organization showOnFrontPage="true"></organization>
+        <address>
+          <postal>
+            <street>Nordstrasse 99</street>
+            <city>Bonn</city>
+            <code>D-53111</code>
+            <country>Germany</country>
+          </postal>
+          <phone>+49-228-638007</phone>
+                    <email>roessler@does-not-exist.org</email>
+        </address>
+      </author>
+    </section>
+  </middle>
+  <back>
+    <references anchor="references" pn="section-unnumbered-1">
+      <name slugifiedName="name-references">参考文献</name>
+      <reference anchor="ref-1" quoteTitle="true" derivedAnchor="1">
+        <front>
+          <title>OpenPGP Message Format</title>
+          <author fullname="J. Callas" initials="J." surname="Callas"/>
+          <author fullname="L. Donnerhacke" initials="L." surname="Donnerhacke"/>
+          <author fullname="H. Finney" initials="H." surname="Finney"/>
+          <author fullname="R. Thayer" initials="R." surname="Thayer"/>
+          <date year="1998" month="November"/>
+        </front>
+        <seriesInfo name="RFC" value="2440"/>
+      </reference>
+      <reference anchor="ref-2" quoteTitle="true" derivedAnchor="2">
+        <front>
+          <title>Security Multiparts for MIME: Multipart/Signed and Multipart/Encrypted</title>
+          <author fullname="J. Galvin" initials="J." surname="Galvin"/>
+          <author fullname="G. Murphy" initials="G." surname="Murphy"/>
+          <author fullname="S. Crocker" initials="S." surname="Crocker"/>
+          <author fullname="N. Freed" initials="N." surname="Freed"/>
+          <date year="1995" month="October"/>
+        </front>
+        <seriesInfo name="RFC" value="1847"/>
+      </reference>
+      <reference anchor="ref-3" quoteTitle="true" derivedAnchor="3">
+        <front>
+          <title>Multipurpose Internet Mail Extensions (MIME) Part Two: Media Types</title>
+          <author fullname="N. Freed" initials="N." surname="Freed"/>
+          <author fullname="N. Borenstein" initials="N." surname="Borenstein"/>
+          <date year="1996" month="November"/>
+        </front>
+        <seriesInfo name="RFC" value="2046"/>
+      </reference>
+      <reference anchor="ref-4" quoteTitle="true" derivedAnchor="4">
+        <front>
+          <title>MIME Object Security Services</title>
+          <author fullname="J. Galvin" initials="J." surname="Galvin"/>
+          <author fullname="G. Murphy" initials="G." surname="Murphy"/>
+          <author fullname="S. Crocker" initials="S." surname="Crocker"/>
+          <author fullname="N. Freed" initials="N." surname="Freed"/>
+          <date year="1995" month="October"/>
+        </front>
+        <seriesInfo name="RFC" value="1848"/>
+      </reference>
+      <reference anchor="ref-5" quoteTitle="true" derivedAnchor="5">
+        <front>
+          <title>PGP Message Exchange Formats</title>
+          <author fullname="D. Atkins" initials="D." surname="Atkins"/>
+          <author fullname="W. Stallings" initials="W." surname="Stallings"/>
+          <author fullname="P. Zimmermann" initials="P." surname="Zimmermann"/>
+          <date year="1996" month="August"/>
+        </front>
+        <seriesInfo name="RFC" value="1991"/>
+      </reference>
+      <reference anchor="ref-6" quoteTitle="true" derivedAnchor="6">
+        <front>
+          <title>MIME Security with Pretty Good Privacy (PGP)</title>
+          <author fullname="M. Elkins" initials="M." surname="Elkins"/>
+          <date year="1996" month="October"/>
+        </front>
+        <seriesInfo name="RFC" value="2015"/>
+      </reference>
+      <reference anchor="ref-7" quoteTitle="true" derivedAnchor="7">
+        <front>
+          <title>Gateways and MIME Security Multiparts</title>
+          <author fullname="N. Freed" initials="N." surname="Freed"/>
+          <date year="1999" month="January"/>
+        </front>
+        <seriesInfo name="RFC" value="2480"/>
+      </reference>
+    </references>
+    <section anchor="full-copyright-statement" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-2">
+      <name slugifiedName="name-full-copyright-statement">著作権表示全文</name>
+      <t indent="0" pn="section-unnumbered-2-1">Copyright (C) The Internet Society (2001).  All Rights Reserved.</t>
+      <t indent="0" pn="section-unnumbered-2-2">この文書およびその翻訳は、複製して他者に提供できます。また、この文書を論評もしくは説明する派生物、またはその実装を支援する派生物は、上記の著作権表示とこの段落をそのようなすべての複製物および派生物に含めることを条件として、いかなる制限もなく、その全部または一部を作成、複製、公開、配布できます。ただし、この文書自体は、著作権表示やインターネットソサエティー（Internet Society）その他のインターネット関連組織への言及を削除するなど、いかなる方法でも変更できません。例外は、インターネット標準を策定する目的で必要な場合（この場合は、インターネット標準化プロセスで定められた著作権の手続きに従う必要があります）と、英語以外の言語に翻訳するために必要な場合です。</t>
+      <t indent="0" pn="section-unnumbered-2-3">上記で付与された限定的な許諾は永続的なものであり、インターネットソサエティーまたはその承継人もしくは譲受人によって取り消されることはありません。</t>
+      <t indent="0" pn="section-unnumbered-2-4">この文書およびここに含まれる情報は「現状のまま（AS IS）」で提供されます。インターネットソサエティーおよびインターネット技術タスクフォース（IETF）は、ここに含まれる情報の使用がいかなる権利も侵害しないことの保証、および商品性または特定目的への適合性に関する黙示の保証を含め、ただしこれらに限らず、明示または黙示を問わず一切の保証を否認します。</t>
+    </section>
+    <section anchor="acknowledgement" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-3">
+      <name slugifiedName="name-acknowledgement">謝辞</name>
+      <t indent="0" pn="section-unnumbered-3-1">RFCエディター機能の資金は、現在インターネットソサエティー（Internet Society）が提供しています。</t>
+    </section>
+  </back>
+</rfc>

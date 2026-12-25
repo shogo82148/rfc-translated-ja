@@ -1,0 +1,399 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" number="3517" symRefs="true" tocDepth="3" tocInclude="false" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc3517" rel="alternate"/>
+  <front>
+    <title>A Conservative Selective Acknowledgment (SACK)-based Loss Recovery Algorithm for TCP</title>
+    <seriesInfo name="RFC" value="3517" stream="IETF"/>
+    <author fullname="E. Blanton" initials="E." surname="Blanton">
+      <organization showOnFrontPage="true">Purdue University</organization>
+      <address/>
+    </author>
+    <author fullname="M. Allman" initials="M." surname="Allman">
+      <organization showOnFrontPage="true">BBN/NASA GRC</organization>
+      <address/>
+    </author>
+    <author fullname="K. Fall" initials="K." surname="Fall">
+      <organization showOnFrontPage="true">Intel Research</organization>
+      <address/>
+    </author>
+    <author fullname="L. Wang" initials="L." surname="Wang">
+      <organization showOnFrontPage="true">University of Kentucky</organization>
+      <address/>
+    </author>
+    <date year="2003" month="April"/>
+    <abstract pn="section-abstract">
+      <t indent="0" pn="section-abstract-1">This document presents a conservative loss recovery algorithm for TCP that is based on the use of the selective acknowledgment (SACK) TCP option. The algorithm presented in this document conforms to the spirit of the current congestion control specification (RFC 2581), but allows TCP senders to recover more effectively when multiple segments are lost from a single flight of data.</t>
+    </abstract>
+    <boilerplate>
+      <section anchor="status-of-memo" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.1">
+        <name slugifiedName="name-status-of-this-memo">Status of this Memo</name>
+        <t indent="0" pn="section-boilerplate.1-1">This document specifies an Internet standards track protocol for the Internet community, and requests discussion and suggestions for improvements. Please refer to the current edition of the "Internet Official Protocol Standards" (STD 1) for the standardization state and status of this protocol. Distribution of this memo is unlimited.</t>
+      </section>
+      <section anchor="copyright-notice-bp" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.2">
+        <name slugifiedName="name-copyright-notice-bp">Copyright Notice</name>
+        <t indent="0" pn="section-boilerplate.2-1">Copyright (C) The Internet Society (2003). All Rights Reserved.</t>
+      </section>
+    </boilerplate>
+  </front>
+  <middle>
+    <section anchor="terminology" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-1">
+      <name slugifiedName="name-terminology">Terminology</name>
+      <t indent="0" pn="section-unnumbered-1-1">The key words "<bcp14>MUST</bcp14>", "<bcp14>MUST NOT</bcp14>", "<bcp14>REQUIRED</bcp14>", "<bcp14>SHALL</bcp14>", "<bcp14>SHALL NOT</bcp14>", "<bcp14>SHOULD</bcp14>", "<bcp14>SHOULD NOT</bcp14>", "<bcp14>RECOMMENDED</bcp14>", "<bcp14>MAY</bcp14>", and "<bcp14>OPTIONAL</bcp14>" in this document are to be interpreted as described in BCP 14, RFC 2119 <xref target="ref-rfc2119" format="default" sectionFormat="of" derivedContent="RFC2119"/>.</t>
+    </section>
+    <section anchor="introduction" numbered="true" removeInRFC="false" toc="include" pn="section-1">
+      <name slugifiedName="name-introduction">Introduction</name>
+      <t indent="0" pn="section-1-1">This document presents a conservative loss recovery algorithm for TCP that is based on the use of the selective acknowledgment (SACK) TCP option. While the TCP SACK <xref target="ref-rfc2018" format="default" sectionFormat="of" derivedContent="RFC2018"/> is being steadily deployed in the Internet <xref target="ref-all00" format="default" sectionFormat="of" derivedContent="All00"/>, there is evidence that hosts are not using the SACK information when making retransmission and congestion control decisions <xref target="ref-pf01" format="default" sectionFormat="of" derivedContent="PF01"/>. The goal of this document is to outline one straightforward method for TCP implementations to use SACK information to increase performance.</t>
+      <t indent="0" pn="section-1-2"><xref target="ref-rfc2581" format="default" sectionFormat="of" derivedContent="RFC2581"/> allows advanced loss recovery algorithms to be used by TCP <xref target="ref-rfc793" format="default" sectionFormat="of" derivedContent="RFC793"/> provided that they follow the spirit of TCP's congestion control algorithms <xref target="ref-rfc2581" format="default" sectionFormat="of" derivedContent="RFC2581"/>, <xref target="ref-rfc2914" format="default" sectionFormat="of" derivedContent="RFC2914"/>. <xref target="ref-rfc2582" format="default" sectionFormat="of" derivedContent="RFC2582"/> outlines one such advanced recovery algorithm called NewReno. This document outlines a loss recovery algorithm that uses the SACK <xref target="ref-rfc2018" format="default" sectionFormat="of" derivedContent="RFC2018"/> TCP option to enhance TCP's loss recovery. The algorithm outlined in this document, heavily based on the algorithm detailed in <xref target="ref-ff96" format="default" sectionFormat="of" derivedContent="FF96"/>, is a conservative replacement of the fast recovery algorithm <xref target="ref-jac90" format="default" sectionFormat="of" derivedContent="Jac90"/>, <xref target="ref-rfc2581" format="default" sectionFormat="of" derivedContent="RFC2581"/>. The algorithm specified in this document is a straightforward SACK-based loss recovery strategy that follows the guidelines set in <xref target="ref-rfc2581" format="default" sectionFormat="of" derivedContent="RFC2581"/> and can safely be used in TCP implementations. Alternate SACK-based loss recovery methods can be used in TCP as implementers see fit (as long as the alternate algorithms follow the guidelines provided in <xref target="ref-rfc2581" format="default" sectionFormat="of" derivedContent="RFC2581"/>). Please note, however, that the SACK-based decisions in this document (such as what segments are to be sent at what time) are largely decoupled from the congestion control algorithms, and as such can be treated as separate issues if so desired.</t>
+    </section>
+    <section anchor="definitions" numbered="true" removeInRFC="false" toc="include" pn="section-2">
+      <name slugifiedName="name-definitions">Definitions</name>
+      <t indent="0" pn="section-2-1">The reader is expected to be familiar with the definitions given in <xref target="ref-rfc2581" format="default" sectionFormat="of" derivedContent="RFC2581"/>.</t>
+      <t indent="0" pn="section-2-2">The reader is assumed to be familiar with selective acknowledgments as specified in <xref target="ref-rfc2018" format="default" sectionFormat="of" derivedContent="RFC2018"/>.</t>
+      <t indent="0" pn="section-2-3">For the purposes of explaining the SACK-based loss recovery algorithm we define four variables that a TCP sender stores:</t>
+      <t indent="3" pn="section-2-4">"HighACK" is the sequence number of the highest byte of data that has been cumulatively ACKed at a given point.</t>
+      <t indent="3" pn="section-2-5">"HighData" is the highest sequence number transmitted at a given point.</t>
+      <t indent="3" pn="section-2-6">"HighRxt" is the highest sequence number which has been retransmitted during the current loss recovery phase.</t>
+      <t indent="3" pn="section-2-7">"Pipe" is a sender's estimate of the number of bytes outstanding in the network. This is used during recovery for limiting the sender's sending rate. The pipe variable allows TCP to use a fundamentally different congestion control than specified in <xref target="ref-rfc2581" format="default" sectionFormat="of" derivedContent="RFC2581"/>. The algorithm is often referred to as the "pipe algorithm".</t>
+      <t indent="0" pn="section-2-8">For the purposes of this specification we define a "duplicate acknowledgment" as a segment that arrives with no data and an acknowledgment (ACK) number that is equal to the current value of HighACK, as described in <xref target="ref-rfc2581" format="default" sectionFormat="of" derivedContent="RFC2581"/>.</t>
+      <t indent="0" pn="section-2-9">We define a variable "DupThresh" that holds the number of duplicate acknowledgments required to trigger a retransmission. Per <xref target="ref-rfc2581" format="default" sectionFormat="of" derivedContent="RFC2581"/> this threshold is defined to be 3 duplicate acknowledgments. However, implementers should consult any updates to <xref target="ref-rfc2581" format="default" sectionFormat="of" derivedContent="RFC2581"/> to determine the current value for DupThresh (or method for determining its value).</t>
+      <t indent="0" pn="section-2-10">Finally, a range of sequence numbers [A,B] is said to "cover" sequence number S if A &lt;= S &lt;= B.</t>
+    </section>
+    <section anchor="keeping-track-of-sack-information" numbered="true" removeInRFC="false" toc="include" pn="section-3">
+      <name slugifiedName="name-keeping-track-of-sack-information">Keeping Track of SACK Information</name>
+      <t indent="0" pn="section-3-1">For a TCP sender to implement the algorithm defined in the next section it must keep a data structure to store incoming selective acknowledgment information on a per connection basis. Such a data structure is commonly called the "scoreboard". The specifics of the scoreboard data structure are out of scope for this document (as long as the implementation can perform all functions required by this specification).</t>
+      <t indent="0" pn="section-3-2">Note that this document refers to keeping account of (marking) individual octets of data transferred across a TCP connection. A real-world implementation of the scoreboard would likely prefer to manage this data as sequence number ranges. The algorithms presented here allow this, but require arbitrary sequence number ranges to be marked as having been selectively acknowledged.</t>
+    </section>
+    <section anchor="processing-and-acting-upon-sack-information" numbered="true" removeInRFC="false" toc="include" pn="section-4">
+      <name slugifiedName="name-processing-and-acting-upon-sack-information">Processing and Acting Upon SACK Information</name>
+      <t indent="0" pn="section-4-1">For the purposes of the algorithm defined in this document the scoreboard <bcp14>SHOULD</bcp14> implement the following functions:</t>
+      <dl newline="false" spacing="normal" indent="3" pn="section-4-2">
+        <dt pn="section-4-2.1">Update ():</dt>
+        <dd pn="section-4-2.2">
+          <t indent="0" pn="section-4-2.2.1">Given the information provided in an ACK, each octet that is cumulatively ACKed or SACKed should be marked accordingly in the scoreboard data structure, and the total number of octets SACKed should be recorded.</t>
+          <t indent="0" pn="section-4-2.2.2">Note: SACK information is advisory and therefore SACKed data <bcp14>MUST NOT</bcp14> be removed from TCP's retransmission buffer until the data is cumulatively acknowledged <xref target="ref-rfc2018" format="default" sectionFormat="of" derivedContent="RFC2018"/>.</t>
+        </dd>
+        <dt pn="section-4-2.3">IsLost (SeqNum):</dt>
+        <dd pn="section-4-2.4">
+          <t indent="0" pn="section-4-2.4.1">This routine returns whether the given sequence number is considered to be lost. The routine returns true when either DupThresh discontiguous SACKed sequences have arrived above 'SeqNum' or (DupThresh * SMSS) bytes with sequence numbers greater than 'SeqNum' have been SACKed. Otherwise, the routine returns false.</t>
+        </dd>
+        <dt pn="section-4-2.5">SetPipe ():</dt>
+        <dd pn="section-4-2.6">
+          <t indent="0" pn="section-4-2.6.1">This routine traverses the sequence space from HighACK to HighData and <bcp14>MUST</bcp14> set the "pipe" variable to an estimate of the number of octets that are currently in transit between the TCP sender and the TCP receiver. After initializing pipe to zero the following steps are taken for each octet 'S1' in the sequence space between HighACK and HighData that has not been SACKed:</t>
+          <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-4-2.6.2">
+            <li pn="section-4-2.6.2.1" derivedCounter="(a)">
+              <t indent="0" pn="section-4-2.6.2.1.1">If IsLost (S1) returns false:</t>
+              <t indent="0" pn="section-4-2.6.2.1.2">Pipe is incremented by 1 octet.</t>
+              <t indent="0" pn="section-4-2.6.2.1.3">The effect of this condition is that pipe is incremented for packets that have not been SACKed and have not been determined to have been lost (i.e., those segments that are still assumed to be in the network).</t>
+            </li>
+            <li pn="section-4-2.6.2.2" derivedCounter="(b)">
+              <t indent="0" pn="section-4-2.6.2.2.1">If S1 &lt;= HighRxt:</t>
+              <t indent="0" pn="section-4-2.6.2.2.2">Pipe is incremented by 1 octet.</t>
+              <t indent="0" pn="section-4-2.6.2.2.3">The effect of this condition is that pipe is incremented for the retransmission of the octet.</t>
+            </li>
+          </ol>
+          <t indent="0" pn="section-4-2.6.3">Note that octets retransmitted without being considered lost are counted twice by the above mechanism.</t>
+        </dd>
+        <dt pn="section-4-2.7">NextSeg ():</dt>
+        <dd pn="section-4-2.8">
+          <t indent="0" pn="section-4-2.8.1">This routine uses the scoreboard data structure maintained by the Update() function to determine what to transmit based on the SACK information that has arrived from the data receiver (and hence been marked in the scoreboard). NextSeg () <bcp14>MUST</bcp14> return the sequence number range of the next segment that is to be transmitted, per the following rules:</t>
+          <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-4-2.8.2">
+            <li pn="section-4-2.8.2.1" derivedCounter="(1)">
+              <t indent="0" pn="section-4-2.8.2.1.1">If there exists a smallest unSACKed sequence number 'S2' that meets the following three criteria for determining loss, the sequence range of one segment of up to SMSS octets starting with S2 <bcp14>MUST</bcp14> be returned.</t>
+              <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-4-2.8.2.1.2">
+                <li pn="section-4-2.8.2.1.2.1" derivedCounter="(1.a)">S2 is greater than HighRxt.</li>
+                <li pn="section-4-2.8.2.1.2.2" derivedCounter="(1.b)">S2 is less than the highest octet covered by any received SACK.</li>
+                <li pn="section-4-2.8.2.1.2.3" derivedCounter="(1.c)">IsLost (S2) returns true.</li>
+              </ol>
+            </li>
+            <li pn="section-4-2.8.2.2" derivedCounter="(2)">If no sequence number 'S2' per rule (1) exists but there exists available unsent data and the receiver's advertised window allows, the sequence range of one segment of up to SMSS octets of previously unsent data starting with sequence number HighData+1 <bcp14>MUST</bcp14> be returned.</li>
+            <li pn="section-4-2.8.2.3" derivedCounter="(3)">
+              <t indent="0" pn="section-4-2.8.2.3.1">If the conditions for rules (1) and (2) fail, but there exists an unSACKed sequence number 'S3' that meets the criteria for detecting loss given in steps (1.a) and (1.b) above (specifically excluding step (1.c)) then one segment of up to SMSS octets starting with S3 <bcp14>MAY</bcp14> be returned.</t>
+              <t indent="0" pn="section-4-2.8.2.3.2">Note that rule (3) is a sort of retransmission "last resort". It allows for retransmission of sequence numbers even when the sender has less certainty a segment has been lost than as with rule (1). Retransmitting segments via rule (3) will help sustain TCP's ACK clock and therefore can potentially help avoid retransmission timeouts. However, in sending these segments the sender has two copies of the same data considered to be in the network (and also in the Pipe estimate). When an ACK or SACK arrives covering this retransmitted segment, the sender cannot be sure exactly how much data left the network (one of the two transmissions of the packet or both transmissions of the packet). Therefore the sender may underestimate Pipe by considering both segments to have left the network when it is possible that only one of the two has.</t>
+              <t indent="0" pn="section-4-2.8.2.3.3">We believe that the triggering of rule (3) will be rare and that the implications are likely limited to corner cases relative to the entire recovery algorithm. Therefore we leave the decision of whether or not to use rule (3) to implementors.</t>
+            </li>
+            <li pn="section-4-2.8.2.4" derivedCounter="(4)">If the conditions for each of (1), (2), and (3) are not met, then NextSeg () <bcp14>MUST</bcp14> indicate failure, and no segment is returned.</li>
+          </ol>
+        </dd>
+      </dl>
+      <t indent="0" pn="section-4-3">Note: The SACK-based loss recovery algorithm outlined in this document requires more computational resources than previous TCP loss recovery strategies. However, we believe the scoreboard data structure can be implemented in a reasonably efficient manner (both in terms of computation complexity and memory usage) in most TCP implementations.</t>
+    </section>
+    <section anchor="algorithm-details" numbered="true" removeInRFC="false" toc="include" pn="section-5">
+      <name slugifiedName="name-algorithm-details">Algorithm Details</name>
+      <t indent="0" pn="section-5-1">Upon the receipt of any ACK containing SACK information, the scoreboard <bcp14>MUST</bcp14> be updated via the Update () routine.</t>
+      <t indent="0" pn="section-5-2">Upon the receipt of the first (DupThresh - 1) duplicate ACKs, the scoreboard is to be updated as normal. Note: The first and second duplicate ACKs can also be used to trigger the transmission of previously unsent segments using the Limited Transmit algorithm <xref target="ref-rfc3042" format="default" sectionFormat="of" derivedContent="RFC3042"/>.</t>
+      <t indent="0" pn="section-5-3">When a TCP sender receives the duplicate ACK corresponding to DupThresh ACKs, the scoreboard <bcp14>MUST</bcp14> be updated with the new SACK information (via Update ()). If no previous loss event has occurred on the connection or the cumulative acknowledgment point is beyond the last value of RecoveryPoint, a loss recovery phase <bcp14>SHOULD</bcp14> be initiated, per the fast retransmit algorithm outlined in <xref target="ref-rfc2581" format="default" sectionFormat="of" derivedContent="RFC2581"/>. The following steps <bcp14>MUST</bcp14> be taken:</t>
+      <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-5-4">
+        <li pn="section-5-4.1" derivedCounter="(1)">
+          <t indent="0" pn="section-5-4.1.1">RecoveryPoint = HighData</t>
+          <t indent="0" pn="section-5-4.1.2">When the TCP sender receives a cumulative ACK for this data octet the loss recovery phase is terminated.</t>
+        </li>
+        <li pn="section-5-4.2" derivedCounter="(2)">
+          <t indent="0" pn="section-5-4.2.1">ssthresh = cwnd = (FlightSize / 2)</t>
+          <t indent="0" pn="section-5-4.2.2">The congestion window (cwnd) and slow start threshold (ssthresh) are reduced to half of FlightSize per <xref target="ref-rfc2581" format="default" sectionFormat="of" derivedContent="RFC2581"/>.</t>
+        </li>
+        <li pn="section-5-4.3" derivedCounter="(3)">Retransmit the first data segment presumed dropped -- the segment starting with sequence number HighACK + 1. To prevent repeated retransmission of the same data, set HighRxt to the highest sequence number in the retransmitted segment.</li>
+        <li pn="section-5-4.4" derivedCounter="(4)">
+          <t indent="0" pn="section-5-4.4.1">Run SetPipe ()</t>
+          <t indent="0" pn="section-5-4.4.2">Set a "pipe" variable to the number of outstanding octets currently "in the pipe"; this is the data which has been sent by the TCP sender but for which no cumulative or selective acknowledgment has been received and the data has not been determined to have been dropped in the network. It is assumed that the data is still traversing the network path.</t>
+        </li>
+        <li pn="section-5-4.5" derivedCounter="(5)">In order to take advantage of potential additional available cwnd, proceed to step (C) below.</li>
+      </ol>
+      <t indent="0" pn="section-5-5">Once a TCP is in the loss recovery phase the following procedure <bcp14>MUST</bcp14> be used for each arriving ACK:</t>
+      <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-5-6">
+        <li pn="section-5-6.1" derivedCounter="(A)">An incoming cumulative ACK for a sequence number greater than RecoveryPoint signals the end of loss recovery and the loss recovery phase <bcp14>MUST</bcp14> be terminated. Any information contained in the scoreboard for sequence numbers greater than the new value of HighACK <bcp14>SHOULD NOT</bcp14> be cleared when leaving the loss recovery phase.</li>
+        <li pn="section-5-6.2" derivedCounter="(B)">
+          <t indent="0" pn="section-5-6.2.1">Upon receipt of an ACK that does not cover RecoveryPoint the following actions <bcp14>MUST</bcp14> be taken:</t>
+          <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-5-6.2.2">
+            <li pn="section-5-6.2.2.1" derivedCounter="(B.1)">Use Update () to record the new SACK information conveyed by the incoming ACK.</li>
+            <li pn="section-5-6.2.2.2" derivedCounter="(B.2)">Use SetPipe () to re-calculate the number of octets still in the network.</li>
+          </ol>
+        </li>
+        <li pn="section-5-6.3" derivedCounter="(C)">
+          <t indent="0" pn="section-5-6.3.1">If cwnd - pipe &gt;= 1 SMSS the sender <bcp14>SHOULD</bcp14> transmit one or more segments as follows:</t>
+          <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-5-6.3.2">
+            <li pn="section-5-6.3.2.1" derivedCounter="(C.1)">The scoreboard <bcp14>MUST</bcp14> be queried via NextSeg () for the sequence number range of the next segment to transmit (if any), and the given segment sent. If NextSeg () returns failure (no data to send) return without sending anything (i.e., terminate steps C.1 -- C.5).</li>
+            <li pn="section-5-6.3.2.2" derivedCounter="(C.2)">If any of the data octets sent in (C.1) are below HighData, HighRxt <bcp14>MUST</bcp14> be set to the highest sequence number of the retransmitted segment.</li>
+            <li pn="section-5-6.3.2.3" derivedCounter="(C.3)">If any of the data octets sent in (C.1) are above HighData, HighData must be updated to reflect the transmission of previously unsent data.</li>
+            <li pn="section-5-6.3.2.4" derivedCounter="(C.4)">The estimate of the amount of data outstanding in the network must be updated by incrementing pipe by the number of octets transmitted in (C.1).</li>
+            <li pn="section-5-6.3.2.5" derivedCounter="(C.5)">If cwnd - pipe &gt;= 1 SMSS, return to (C.1)</li>
+          </ol>
+        </li>
+      </ol>
+      <section anchor="retransmission-timeouts" numbered="true" removeInRFC="false" toc="include" pn="section-5.1">
+        <name slugifiedName="name-retransmission-timeouts">Retransmission Timeouts</name>
+        <t indent="0" pn="section-5.1-1">In order to avoid memory deadlocks, the TCP receiver is allowed to discard data that has already been selectively acknowledged. As a result, <xref target="ref-rfc2018" format="default" sectionFormat="of" derivedContent="RFC2018"/> suggests that a TCP sender <bcp14>SHOULD</bcp14> expunge the SACK information gathered from a receiver upon a retransmission timeout "since the timeout might indicate that the data receiver has reneged." Additionally, a TCP sender <bcp14>MUST</bcp14> "ignore prior SACK information in determining which data to retransmit." However, a SACK TCP sender <bcp14>SHOULD</bcp14> still use all SACK information made available during the slow start phase of loss recovery following an RTO.</t>
+        <t indent="0" pn="section-5.1-2">If an RTO occurs during loss recovery as specified in this document, RecoveryPoint <bcp14>MUST</bcp14> be set to HighData. Further, the new value of RecoveryPoint <bcp14>MUST</bcp14> be preserved and the loss recovery algorithm outlined in this document <bcp14>MUST</bcp14> be terminated. In addition, a new recovery phase (as described in <xref target="section-5" format="default" sectionFormat="of" derivedContent="Section 5"/>) <bcp14>MUST NOT</bcp14> be initiated until HighACK is greater than or equal to the new value of RecoveryPoint.</t>
+        <t indent="0" pn="section-5.1-3">As described in Sections <xref target="section-4" format="counter" sectionFormat="of" derivedContent="4"/> and <xref target="section-5" format="counter" sectionFormat="of" derivedContent="5"/>, Update () <bcp14>SHOULD</bcp14> continue to be used appropriately upon receipt of ACKs. This will allow the slow start recovery period to benefit from all available information provided by the receiver, despite the fact that SACK information was expunged due to the RTO.</t>
+        <t indent="0" pn="section-5.1-4">If there are segments missing from the receiver's buffer following processing of the retransmitted segment, the corresponding ACK will contain SACK information. In this case, a TCP sender <bcp14>SHOULD</bcp14> use this SACK information when determining what data should be sent in each segment of the slow start. The exact algorithm for this selection is not specified in this document (specifically NextSeg () is inappropriate during slow start after an RTO). A relatively straightforward approach to "filling in" the sequence space reported as missing should be a reasonable approach.</t>
+      </section>
+    </section>
+    <section anchor="managing-the-rto-timer" numbered="true" removeInRFC="false" toc="include" pn="section-6">
+      <name slugifiedName="name-managing-the-rto-timer">Managing the RTO Timer</name>
+      <t indent="0" pn="section-6-1">The standard TCP RTO estimator is defined in <xref target="ref-rfc2988" format="default" sectionFormat="of" derivedContent="RFC2988"/>. Due to the fact that the SACK algorithm in this document can have an impact on the behavior of the estimator, implementers may wish to consider how the timer is managed. <xref target="ref-rfc2988" format="default" sectionFormat="of" derivedContent="RFC2988"/> calls for the RTO timer to be re-armed each time an ACK arrives that advances the cumulative ACK point. Because the algorithm presented in this document can keep the ACK clock going through a fairly significant loss event, (comparatively longer than the algorithm described in <xref target="ref-rfc2581" format="default" sectionFormat="of" derivedContent="RFC2581"/>), on some networks the loss event could last longer than the RTO. In this case the RTO timer would expire prematurely and a segment that need not be retransmitted would be resent.</t>
+      <t indent="0" pn="section-6-2">Therefore we give implementers the latitude to use the standard <xref target="ref-rfc2988" format="default" sectionFormat="of" derivedContent="RFC2988"/> style RTO management or, optionally, a more careful variant that re-arms the RTO timer on each retransmission that is sent during recovery <bcp14>MAY</bcp14> be used. This provides a more conservative timer than specified in <xref target="ref-rfc2988" format="default" sectionFormat="of" derivedContent="RFC2988"/>, and so may not always be an attractive alternative. However, in some cases it may prevent needless retransmissions, go-back-N transmission and further reduction of the congestion window.</t>
+    </section>
+    <section anchor="research" numbered="true" removeInRFC="false" toc="include" pn="section-7">
+      <name slugifiedName="name-research">Research</name>
+      <t indent="0" pn="section-7-1">The algorithm specified in this document is analyzed in <xref target="ref-ff96" format="default" sectionFormat="of" derivedContent="FF96"/>, which shows that the above algorithm is effective in reducing transfer time over standard TCP Reno <xref target="ref-rfc2581" format="default" sectionFormat="of" derivedContent="RFC2581"/> when multiple segments are dropped from a window of data (especially as the number of drops increases). <xref target="ref-ahko97" format="default" sectionFormat="of" derivedContent="AHKO97"/> shows that the algorithm defined in this document can greatly improve throughput in connections traversing satellite channels.</t>
+    </section>
+    <section anchor="security-considerations" numbered="true" removeInRFC="false" toc="include" pn="section-8">
+      <name slugifiedName="name-security-considerations">Security Considerations</name>
+      <t indent="0" pn="section-8-1">The algorithm presented in this paper shares security considerations with <xref target="ref-rfc2581" format="default" sectionFormat="of" derivedContent="RFC2581"/>. A key difference is that an algorithm based on SACKs is more robust against attackers forging duplicate ACKs to force the TCP sender to reduce cwnd. With SACKs, TCP senders have an additional check on whether or not a particular ACK is legitimate. While not fool-proof, SACK does provide some amount of protection in this area.</t>
+    </section>
+    <section anchor="acknowledgments" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-2">
+      <name slugifiedName="name-acknowledgments">Acknowledgments</name>
+      <t indent="0" pn="section-unnumbered-2-1">The authors wish to thank Sally Floyd for encouraging this document and commenting on early drafts. The algorithm described in this document is loosely based on an algorithm outlined by Kevin Fall and Sally Floyd in <xref target="ref-ff96" format="default" sectionFormat="of" derivedContent="FF96"/>, although the authors of this document assume responsibility for any mistakes in the above text. Murali Bashyam, Ken Calvert, Tom Henderson, Reiner Ludwig, Jamshid Mahdavi, Matt Mathis, Shawn Ostermann, Vern Paxson and Venkat Venkatsubra provided valuable feedback on earlier versions of this document. We thank Matt Mathis and Jamshid Mahdavi for implementing the scoreboard in ns and hence guiding our thinking in keeping track of SACK state.</t>
+      <t indent="0" pn="section-unnumbered-2-2">The first author would like to thank Ohio University and the Ohio University Internetworking Research Group for supporting the bulk of his work on this project.</t>
+    </section>
+  </middle>
+  <back>
+    <references anchor="normative-references" pn="section-unnumbered-3">
+      <name slugifiedName="name-normative-references">Normative References</name>
+      <reference anchor="ref-rfc793" quoteTitle="true" derivedAnchor="RFC793">
+        <front>
+          <title>Transmission Control Protocol</title>
+          <author fullname="J. Postel" initials="J." surname="Postel"/>
+          <date year="1981" month="September"/>
+        </front>
+        <seriesInfo name="RFC" value="793"/>
+        <refcontent>STD 7</refcontent>
+      </reference>
+      <reference anchor="ref-rfc2018" quoteTitle="true" derivedAnchor="RFC2018">
+        <front>
+          <title>TCP Selective Acknowledgment Options</title>
+          <author fullname="M. Mathis" initials="M." surname="Mathis"/>
+          <author fullname="J. Mahdavi" initials="J." surname="Mahdavi"/>
+          <author fullname="S. Floyd" initials="S." surname="Floyd"/>
+          <author fullname="A. Romanow" initials="A." surname="Romanow"/>
+          <date year="1996" month="October"/>
+        </front>
+        <seriesInfo name="RFC" value="2018"/>
+      </reference>
+      <reference anchor="ref-rfc2026" quoteTitle="true" derivedAnchor="RFC2026">
+        <front>
+          <title>The Internet Standards Process -- Revision 3</title>
+          <author fullname="S. Bradner" initials="S." surname="Bradner"/>
+          <date year="1996" month="October"/>
+        </front>
+        <seriesInfo name="RFC" value="2026"/>
+        <refcontent>BCP 9</refcontent>
+      </reference>
+      <reference anchor="ref-rfc2119" quoteTitle="true" derivedAnchor="RFC2119">
+        <front>
+          <title>Key words for use in RFCs to Indicate Requirement Levels</title>
+          <author fullname="S. Bradner" initials="S." surname="Bradner"/>
+          <date year="1997" month="March"/>
+        </front>
+        <seriesInfo name="RFC" value="2119"/>
+        <refcontent>BCP 14</refcontent>
+      </reference>
+      <reference anchor="ref-rfc2581" quoteTitle="true" derivedAnchor="RFC2581">
+        <front>
+          <title>TCP Congestion Control</title>
+          <author fullname="M. Allman" initials="M." surname="Allman"/>
+          <author fullname="V. Paxson" initials="V." surname="Paxson"/>
+          <author fullname="R. Stevens" initials="R." surname="Stevens"/>
+          <date year="1999" month="April"/>
+        </front>
+        <seriesInfo name="RFC" value="2581"/>
+      </reference>
+    </references>
+    <references anchor="informative-references" pn="section-unnumbered-4">
+      <name slugifiedName="name-informative-references">Informative References</name>
+      <reference anchor="ref-ahko97" quoteTitle="true" derivedAnchor="AHKO97">
+        <front>
+          <title>TCP Performance Over Satellite Links</title>
+          <author initials="" surname="Mark Allman"/>
+          <author initials="" surname="Chris Hayes"/>
+          <author initials="" surname="Hans Kruse"/>
+          <author initials="" surname="Shawn Ostermann"/>
+          <date year="1997" month="March"/>
+        </front>
+        <refcontent>Proceedings of the Fifth International Conference on Telecommunications Systems, Nashville, TN</refcontent>
+      </reference>
+      <reference anchor="ref-all00" quoteTitle="true" derivedAnchor="All00">
+        <front>
+          <title>A Web Server's View of the Transport Layer</title>
+          <author initials="" surname="Mark Allman"/>
+          <date year="2000" month="October"/>
+        </front>
+        <refcontent>ACM Computer Communication Review, 30(5)</refcontent>
+      </reference>
+      <reference anchor="ref-ff96" quoteTitle="true" derivedAnchor="FF96">
+        <front>
+          <title>Simulation-based Comparisons of Tahoe, Reno and SACK TCP</title>
+          <author initials="" surname="Kevin Fall"/>
+          <author initials="" surname="Sally Floyd"/>
+          <date year="1996" month="July"/>
+        </front>
+        <refcontent>Computer Communication Review</refcontent>
+      </reference>
+      <reference anchor="ref-jac90" quoteTitle="true" derivedAnchor="Jac90">
+        <front>
+          <title>Modified TCP Congestion Avoidance Algorithm</title>
+          <author initials="" surname="Van Jacobson"/>
+          <date year="1990" month="April"/>
+        </front>
+        <refcontent>Technical Report, LBL</refcontent>
+      </reference>
+      <reference anchor="ref-pf01" quoteTitle="true" derivedAnchor="PF01">
+        <front>
+          <title>Identifying the TCP Behavior of Web Servers</title>
+          <author initials="" surname="Jitendra Padhye"/>
+          <author initials="" surname="Sally Floyd"/>
+          <date year="2001" month="August"/>
+        </front>
+        <refcontent>ACM SIGCOMM</refcontent>
+      </reference>
+      <reference anchor="ref-rfc2582" quoteTitle="true" derivedAnchor="RFC2582">
+        <front>
+          <title>The NewReno Modification to TCP's Fast Recovery Algorithm</title>
+          <author fullname="S. Floyd" initials="S." surname="Floyd"/>
+          <author fullname="T. Henderson" initials="T." surname="Henderson"/>
+          <date year="1999" month="April"/>
+        </front>
+        <seriesInfo name="RFC" value="2582"/>
+      </reference>
+      <reference anchor="ref-rfc2914" quoteTitle="true" derivedAnchor="RFC2914">
+        <front>
+          <title>Congestion Control Principles</title>
+          <author fullname="S. Floyd" initials="S." surname="Floyd"/>
+          <date year="2000" month="September"/>
+        </front>
+        <seriesInfo name="RFC" value="2914"/>
+        <refcontent>BCP 41</refcontent>
+      </reference>
+      <reference anchor="ref-rfc2988" quoteTitle="true" derivedAnchor="RFC2988">
+        <front>
+          <title>Computing TCP's Retransmission Timer</title>
+          <author fullname="V. Paxson" initials="V." surname="Paxson"/>
+          <author fullname="M. Allman" initials="M." surname="Allman"/>
+          <date year="2000" month="November"/>
+        </front>
+        <seriesInfo name="RFC" value="2988"/>
+      </reference>
+      <reference anchor="ref-rfc3042" quoteTitle="true" derivedAnchor="RFC3042">
+        <front>
+          <title>Enhancing TCP's Loss Recovery Using Limited Transmit</title>
+          <author fullname="M. Allman" initials="M." surname="Allman"/>
+          <author fullname="H. Balakrishnan" initials="H." surname="Balakrishnan"/>
+          <author fullname="S. Floyd" initials="S." surname="Floyd"/>
+          <date year="2001" month="January"/>
+        </front>
+        <seriesInfo name="RFC" value="3042"/>
+      </reference>
+    </references>
+    <section anchor="intellectual-property-rights-notice" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-5">
+      <name slugifiedName="name-intellectual-property-rights-notice">Intellectual Property Rights Notice</name>
+      <t indent="0" pn="section-unnumbered-5-1">The IETF takes no position regarding the validity or scope of any intellectual property or other rights that might be claimed to pertain to the implementation or use of the technology described in this document or the extent to which any license under such rights might or might not be available; neither does it represent that it has made any effort to identify any such rights. Information on the IETF's procedures with respect to rights in standards-track and standards-related documentation can be found in BCP-11. Copies of claims of rights made available for publication and any assurances of licenses to be made available, or the result of an attempt made to obtain a general license or permission for the use of such proprietary rights by implementors or users of this specification can be obtained from the IETF Secretariat.</t>
+      <t indent="0" pn="section-unnumbered-5-2">The IETF invites any interested party to bring to its attention any copyrights, patents or patent applications, or other proprietary rights which may cover technology that may be required to practice this standard. Please address the information to the IETF Executive Director.</t>
+    </section>
+    <section anchor="authors-addresses" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-6">
+      <name slugifiedName="name-authors-addresses">Authors' Addresses</name>
+      <author fullname="Ethan Blanton" initials="E." surname="Blanton">
+        <organization showOnFrontPage="true">Purdue University Computer Sciences</organization>
+        <address>
+          <postal>
+            <street>1398 Computer Science Building</street>
+            <city>West Lafayette</city>
+            <region>IN</region>
+            <code>47907</code>
+          </postal>
+                    <email>eblanton@cs.purdue.edu</email>
+        </address>
+      </author>
+      <author fullname="Mark Allman" initials="M." surname="Allman">
+        <organization showOnFrontPage="true">BBN Technologies/NASA Glenn Research Center</organization>
+        <address>
+          <postal>
+            <street>Lewis Field</street>
+            <street>21000 Brookpark Rd.  MS 54-5</street>
+            <city>Cleveland</city>
+            <region>OH</region>
+            <code>44135</code>
+          </postal>
+          <phone>216-433-6586</phone>
+          <facsimile>216-433-8705</facsimile>
+                    <email>mallman@bbn.com</email>
+          <uri>http://roland.grc.nasa.gov/~mallman</uri>
+        </address>
+      </author>
+      <author fullname="Kevin Fall" initials="K." surname="Fall">
+        <organization showOnFrontPage="true">Intel Research</organization>
+        <address>
+          <postal>
+            <street>2150 Shattuck Ave., PH Suite</street>
+            <city>Berkeley</city>
+            <region>CA</region>
+            <code>94704</code>
+          </postal>
+                    <email>kfall@intel-research.net</email>
+        </address>
+      </author>
+      <author fullname="Lili Wang" initials="L." surname="Wang">
+        <organization showOnFrontPage="true">Laboratory for Advanced Networking</organization>
+        <address>
+          <postal>
+            <street>210 Hardymon Building</street>
+            <street>University of Kentucky</street>
+            <city>Lexington</city>
+            <region>KY</region>
+            <code>40506-0495</code>
+          </postal>
+                    <email>lwang0@uky.edu</email>
+        </address>
+      </author>
+    </section>
+    <section anchor="full-copyright-statement" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-7">
+      <name slugifiedName="name-full-copyright-statement">Full Copyright Statement</name>
+      <t indent="0" pn="section-unnumbered-7-1">Copyright (C) The Internet Society (2003). All Rights Reserved.</t>
+      <t indent="0" pn="section-unnumbered-7-2">This document and translations of it may be copied and furnished to others, and derivative works that comment on or otherwise explain it or assist in its implementation may be prepared, copied, published and distributed, in whole or in part, without restriction of any kind, provided that the above copyright notice and this paragraph are included on all such copies and derivative works. However, this document itself may not be modified in any way, such as by removing the copyright notice or references to the Internet Society or other Internet organizations, except as needed for the purpose of developing Internet standards in which case the procedures for copyrights defined in the Internet Standards process must be followed, or as required to translate it into languages other than English.</t>
+      <t indent="0" pn="section-unnumbered-7-3">The limited permissions granted above are perpetual and will not be revoked by the Internet Society or its successors or assigns.</t>
+      <t indent="0" pn="section-unnumbered-7-4">This document and the information contained herein is provided on an "AS IS" basis and THE INTERNET SOCIETY AND THE INTERNET ENGINEERING TASK FORCE DISCLAIMS ALL WARRANTIES, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTY THAT THE USE OF THE INFORMATION HEREIN WILL NOT INFRINGE ANY RIGHTS OR ANY IMPLIED WARRANTIES OF MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE.</t>
+    </section>
+    <section anchor="acknowledgement" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-8">
+      <name slugifiedName="name-acknowledgement">Acknowledgement</name>
+      <t indent="0" pn="section-unnumbered-8-1">Funding for the RFC Editor function is currently provided by the Internet Society.</t>
+    </section>
+  </back>
+</rfc>

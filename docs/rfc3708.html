@@ -1,0 +1,520 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="initial-scale=1.0">
+<title>RFC 3708: TCPの重複選択的確認応答（DSACK）とストリーム制御伝送プロトコル（SCTP）の重複送信シーケンス番号（TSN）を使用した偽の再送の検出（日本語訳）</title>
+<link rel="stylesheet" href="xml2rfc-ja.css">
+</head>
+<body>
+<nav id="site-nav"><a href="index.html">RFC日本語訳の一覧</a></nav><div id="external-metadata"><dl id="external-updates">
+<dt>ステータス:</dt>
+<dd>EXPERIMENTAL</dd>
+<dt>発行日:</dt>
+<dd><time datetime="2004-02">2004年2月</time></dd>
+<dt>原文:</dt>
+<dd><a href="https://www.rfc-editor.org/rfc/rfc3708.html">RFC 3708</a></dd>
+<dt>その他の情報:</dt>
+<dd>
+<a href="https://datatracker.ietf.org/doc/rfc3708">Datatracker</a>|<a href="https://www.rfc-editor.org/info/rfc3708">Info page</a>
+</dd>
+</dl></div>
+<div class="row">
+<div lang="en" class="col">
+<span></span><h1 id="rfcnum-en">RFC 3708</h1>
+<h1 id="title-en">Using TCP Duplicate Selective Acknowledgement (DSACKs) and Stream Control Transmission Protocol (SCTP) Duplicate Transmission Sequence Numbers (TSNs) to Detect Spurious Retransmissions</h1>
+</div>
+<div lang="ja" class="col">
+<span></span><h1 id="rfcnum-ja">RFC 3708</h1>
+<h1 id="title-ja">TCPの重複選択的確認応答（DSACK）とストリーム制御伝送プロトコル（SCTP）の重複送信シーケンス番号（TSN）を使用した偽の再送の検出</h1>
+</div>
+</div>
+<div class="row">
+<div lang="en" class="col"><h2>Abstract</h2></div>
+<div lang="ja" class="col"><h2>概要</h2></div>
+</div>
+<section><div class="row">
+<div lang="en" class="col"><p id="section-abstract-1-en">TCP and Stream Control Transmission Protocol (SCTP) provide notification of duplicate segment receipt through Duplicate Selective Acknowledgement (DSACKs) and Duplicate Transmission Sequence Number (TSN) notification, respectively. This document presents conservative methods of using this information to identify unnecessary retransmissions for various applications.</p></div>
+<div lang="ja" class="col"><p id="section-abstract-1-ja">TCPとストリーム制御伝送プロトコル（SCTP）は、それぞれ重複選択的確認応答（Duplicate Selective Acknowledgement、DSACK）と重複送信シーケンス番号（Duplicate Transmission Sequence Number、TSN）の通知によって、重複したセグメントの受信を通知します。この文書では、さまざまなアプリケーションのために、この情報を使用して不要な再送を識別する保守的な方法を示します。</p></div>
+</div></section><section><span id="section-boilerplate.1"></span><span id="status-of-memo-en"></span><span id="status-of-memo-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-status-of-this-memo-en" lang="en">
+<span id="section-boilerplate.1-en"></span><a href="#name-status-of-this-memo-en" class="section-name selfRef">Status of this Memo</a>
+        </h2></div>
+<div lang="ja" class="col"><h2 id="name-status-of-this-memo-ja" lang="ja">
+<span id="section-boilerplate.1-ja"></span><a href="#name-status-of-this-memo-ja" class="section-name selfRef">このメモのステータス</a>
+        </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-boilerplate.1-1-en">This memo defines an Experimental Protocol for the Internet community. It does not specify an Internet standard of any kind. Discussion and suggestions for improvement are requested. Distribution of this memo is unlimited.</p></div>
+<div lang="ja" class="col"><p id="section-boilerplate.1-1-ja">このメモは、インターネットコミュニティーのための実験的なプロトコルを定義します。いかなる種類のインターネット標準も規定するものではありません。改善のための議論と提案を求めます。このメモの配布は無制限です。</p></div>
+</div></section><section><span id="section-boilerplate.2"></span><span id="copyright-notice-bp-en"></span><span id="copyright-notice-bp-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-copyright-notice-bp-en" lang="en">
+<span id="section-boilerplate.2-en"></span><a href="#name-copyright-notice-bp-en" class="section-name selfRef">Copyright Notice</a>
+        </h2></div>
+<div lang="ja" class="col"><h2 id="name-copyright-notice-bp-ja" lang="ja">
+<span id="section-boilerplate.2-ja"></span><a href="#name-copyright-notice-bp-ja" class="section-name selfRef">著作権表示</a>
+        </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-boilerplate.2-1-en">Copyright (C) The Internet Society (2004). All Rights Reserved.</p></div>
+<div lang="ja" class="col"><p id="section-boilerplate.2-1-ja">Copyright (C) The Internet Society (2004).  All Rights Reserved.</p></div>
+</div></section><section><span id="section-1"></span><span id="introduction-en"></span><span id="introduction-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-introduction-en" lang="en">
+<a id="section-1-en" href="#section-1-en" class="section-number selfRef">1.</a> <a href="#name-introduction-en" class="section-name selfRef">Introduction</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-introduction-ja" lang="ja">
+<a id="section-1-ja" href="#section-1-ja" class="section-number selfRef">1.</a> <a href="#name-introduction-ja" class="section-name selfRef">はじめに</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-1-1-en">TCP <span>[<a href="#ref-rfc793-en">RFC793</a>]</span> and SCTP <span>[<a href="#ref-rfc2960-en">RFC2960</a>]</span> provide notification of duplicate segment receipt through duplicate selective acknowledgment (DSACK) <span>[<a href="#ref-rfc2883-en">RFC2883</a>]</span> and Duplicate TSN notifications, respectively. Using this information, a TCP or SCTP sender can generally determine when a retransmission was sent in error. This document presents two methods for using duplicate notifications. The first method is simple and can be used for accounting applications. The second method is a conservative algorithm to disambiguate unnecessary retransmissions from loss events for the purpose of undoing unnecessary congestion control changes.</p></div>
+<div lang="ja" class="col"><p id="section-1-1-ja">TCP<span>[<a href="#ref-rfc793-ja">RFC793</a>]</span>とSCTP<span>[<a href="#ref-rfc2960-ja">RFC2960</a>]</span>は、それぞれ重複選択的確認応答（DSACK）<span>[<a href="#ref-rfc2883-ja">RFC2883</a>]</span>と重複TSNの通知によって、重複したセグメントの受信を通知します。この情報を使用することで、TCPまたはSCTPの送信者は、一般に、再送が誤って送信されたことを判断できます。この文書では、重複通知を使用する2つの方法を示します。1つ目の方法は単純であり、アカウンティングアプリケーションに使用できます。2つ目の方法は、不要な輻輳制御の変更を元に戻す目的で、不要な再送を損失イベントと区別する保守的なアルゴリズムです。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-1-2-en">This document is intended to outline reasonable and safe algorithms for detecting spurious retransmissions and discuss some of the considerations involved. It is not intended to describe the only possible method for achieving the goal, although the guidelines in this document should be taken into consideration when designing alternate algorithms. Additionally, this document does not outline what a TCP or SCTP sender may do after a spurious retransmission is detected. A number of proposals have been developed (e.g., <span>[<a href="#ref-rfc3522-en">RFC3522</a>]</span>, <span>[<a href="#ref-sk03-en">SK03</a>]</span>, <span>[<a href="#ref-bda03-en">BDA03</a>]</span>), but it is not yet clear which of these proposals are appropriate. In addition, they all rely on detecting spurious retransmits and so can share the algorithm specified in this document.</p></div>
+<div lang="ja" class="col"><p id="section-1-2-ja">この文書は、偽の再送を検出するための合理的で安全なアルゴリズムの概要を示し、関連する考慮事項のいくつかを論じることを意図しています。目標を達成するための唯一の可能な方法を説明することは意図していませんが、代替のアルゴリズムを設計する際には、この文書のガイドラインを考慮すべきです。さらに、この文書では、偽の再送が検出された後にTCPまたはSCTPの送信者が何をしてよいかの概要は示しません。多くの提案が開発されていますが（たとえば、<span>[<a href="#ref-rfc3522-ja">RFC3522</a>]</span>、<span>[<a href="#ref-sk03-ja">SK03</a>]</span>、<span>[<a href="#ref-bda03-ja">BDA03</a>]</span>）、これらの提案のうちどれが適切であるかはまだ明らかではありません。さらに、それらはすべて偽の再送の検出に依存しているため、この文書で規定するアルゴリズムを共有できます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-1-3-en">Finally, we note that to simplify the text much of the following discussion is in terms of TCP DSACKs, while applying to both TCP and SCTP.</p></div>
+<div lang="ja" class="col"><p id="section-1-3-ja">最後に、文章を簡単にするため、以下の議論の多くはTCP DSACKの用語で記述していますが、TCPとSCTPの両方に当てはまることに注意してください。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-1-4-en">Terminology</p></div>
+<div lang="ja" class="col"><p id="section-1-4-ja">用語</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-1-5-en">The key words "<span class="bcp14">MUST</span>", "<span class="bcp14">MUST NOT</span>", "<span class="bcp14">REQUIRED</span>", "<span class="bcp14">SHALL</span>", "<span class="bcp14">SHALL NOT</span>", "<span class="bcp14">SHOULD</span>", "<span class="bcp14">SHOULD NOT</span>", "<span class="bcp14">RECOMMENDED</span>", "<span class="bcp14">MAY</span>", and "<span class="bcp14">OPTIONAL</span>" in this document are to be interpreted as described in RFC 2119 <span>[<a href="#ref-rfc2119-en">RFC2119</a>]</span>.</p></div>
+<div lang="ja" class="col"><p id="section-1-5-ja">この文書における「<span class="bcp14">しなければなりません（MUST）</span>」、「<span class="bcp14">してはなりません（MUST NOT）</span>」、「<span class="bcp14">要求されています（REQUIRED）</span>」、「<span class="bcp14">することになります（SHALL）</span>」、「<span class="bcp14">することはありません（SHALL NOT）</span>」、「<span class="bcp14">すべきです（SHOULD）</span>」、「<span class="bcp14">すべきではありません（SHOULD NOT）</span>」、「<span class="bcp14">推奨されます（RECOMMENDED）</span>」、「<span class="bcp14">してもよいです（MAY）</span>」、「<span class="bcp14">選択できます（OPTIONAL）</span>」というキーワードは、RFC 2119 <span>[<a href="#ref-rfc2119-ja">RFC2119</a>]</span>に記載されているとおりに解釈されるものとします。</p></div>
+</div></section><section><span id="section-2"></span><span id="counting-duplicate-notifications-en"></span><span id="counting-duplicate-notifications-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-counting-duplicate-notifications-en" lang="en">
+<a id="section-2-en" href="#section-2-en" class="section-number selfRef">2.</a> <a href="#name-counting-duplicate-notifications-en" class="section-name selfRef">Counting Duplicate Notifications</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-counting-duplicate-notifications-ja" lang="ja">
+<a id="section-2-ja" href="#section-2-ja" class="section-number selfRef">2.</a> <a href="#name-counting-duplicate-notifications-ja" class="section-name selfRef">重複通知の計数</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-2-1-en">For certain applications a straight count of duplicate notifications will suffice. For instance, if a stack simply wants to know (for some reason) the number of spuriously retransmitted segments, counting all duplicate notifications for retransmitted segments should work well. Another application of this strategy is to monitor and adapt transport algorithms so that the transport is not sending large amounts of spurious data into the network. For instance, monitoring duplicate notifications could be used by the Early Retransmit <span>[<a href="#ref-aaab03-en">AAAB03</a>]</span> algorithm to determine whether fast retransmitting [RFC2581] segments with a lower than normal duplicate ACK threshold is working, or if segment reordering is causing spurious retransmits.</p></div>
+<div lang="ja" class="col"><p id="section-2-1-ja">特定のアプリケーションでは、重複通知を単純に数えるだけで十分です。たとえば、スタックが（何らかの理由で）誤って再送されたセグメントの数を知りたいだけであれば、再送されたセグメントに対するすべての重複通知を数えることでうまくいくはずです。この戦略のもう1つの用途は、トランスポートがネットワークに大量の偽のデータを送信しないように、トランスポートのアルゴリズムを監視して適応させることです。たとえば、Early Retransmit<span>[<a href="#ref-aaab03-ja">AAAB03</a>]</span>アルゴリズムは、重複通知を監視することで、通常より低い重複ACKしきい値でのセグメントの高速再送[RFC2581]が機能しているか、それともセグメントの順序の入れ替わりが偽の再送を引き起こしているかを判断できます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-2-2-en">More speculatively, duplicate notification has been proposed as an integral part of estimating TCP's total loss rate <span>[<a href="#ref-aeo03-en">AEO03</a>]</span> for the purposes of mitigating the impact of corruption-based losses on transport protocol performance. <span>[<a href="#ref-eoa03-en">EOA03</a>]</span> proposes altering the transport's congestion response to the fraction of losses that are actually due to congestion by requiring the network to provide the corruption-based loss rate and making the transport sender estimate the total loss rate. Duplicate notifications are a key part of estimating the total loss rate accurately <span>[<a href="#ref-aeo03-en">AEO03</a>]</span>.</p></div>
+<div lang="ja" class="col"><p id="section-2-2-ja">より推測的なものとして、破損に基づく損失がトランスポートプロトコルの性能に与える影響を軽減する目的で、TCPの総損失率を推定する<span>[<a href="#ref-aeo03-ja">AEO03</a>]</span>ための不可欠な部分として、重複通知が提案されています。<span>[<a href="#ref-eoa03-ja">EOA03</a>]</span>は、破損に基づく損失率を提供することをネットワークに要求し、トランスポートの送信者に総損失率を推定させることで、トランスポートの輻輳への応答を、実際に輻輳に起因する損失の割合に合わせて変更することを提案しています。重複通知は、総損失率を正確に推定するための重要な部分です<span>[<a href="#ref-aeo03-ja">AEO03</a>]</span>。</p></div>
+</div></section><section><span id="section-3"></span><span id="congestion-duplicate-disambiguation-algorithm-en"></span><span id="congestion-duplicate-disambiguation-algorithm-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-congestion-duplicate-disambiguation-algorithm-en" lang="en">
+<a id="section-3-en" href="#section-3-en" class="section-number selfRef">3.</a> <a href="#name-congestion-duplicate-disambiguation-algorithm-en" class="section-name selfRef">Congestion/Duplicate Disambiguation Algorithm</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-congestion-duplicate-disambiguation-algorithm-ja" lang="ja">
+<a id="section-3-ja" href="#section-3-ja" class="section-number selfRef">3.</a> <a href="#name-congestion-duplicate-disambiguation-algorithm-ja" class="section-name selfRef">輻輳と重複の区別アルゴリズム</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3-1-en">When the purpose of detecting spurious retransmissions is to "undo" unnecessary changes made to the congestion control state, as suggested in <span>[<a href="#ref-rfc2883-en">RFC2883</a>]</span>, the data sender ideally needs to determine:</p></div>
+<div lang="ja" class="col"><p id="section-3-1-ja">偽の再送を検出する目的が、<span>[<a href="#ref-rfc2883-ja">RFC2883</a>]</span>で示唆されているように、輻輳制御の状態に加えられた不要な変更を「元に戻す（undo）」ことである場合、データ送信者は、理想的には次のことを判断する必要があります。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><ol style="padding-left: 2.5em" id="section-3-2-en">
+<li style='list-style-type: "(a) "' id="section-3-2.1-en">
+          <p id="section-3-2.1.1-en">That spurious retransmissions in a particular window of data do not mask real segment loss (congestion).</p>
+<p id="section-3-2.1.2-en">For example, assume segments N and N+1 are retransmitted even though only segment N was dropped by the network (thus, segment N+1 was needlessly retransmitted). When the sender receives the notification that segment N+1 arrived more than once it can conclude that segment N+1 was needlessly resent. However, it cannot conclude that it is appropriate to revert the congestion control state because the window of data contained at least one valid congestion indication (i.e., segment N was lost).</p>
+</li>
+        <li style='list-style-type: "(b) "' id="section-3-2.2-en">
+          <p id="section-3-2.2.1-en">That network duplication is not the cause of the duplicate notification.</p>
+<p id="section-3-2.2.2-en">Determining whether a duplicate notification is caused by network duplication of a packet or a spurious retransmit is a nearly impossible task in theory. Since <span>[<a href="#ref-pax97-en">Pax97</a>]</span> shows that packet duplication by the network is rare, the algorithm in this section simply ceases to function when network duplication is detected (by receiving a duplication notification for a segment that was not retransmitted by the sender).</p>
+</li>
+      </ol></div>
+<div lang="ja" class="col"><ol style="padding-left: 2.5em" id="section-3-2-ja">
+<li style='list-style-type: "(a) "' id="section-3-2.1-ja">
+          <p id="section-3-2.1.1-ja">特定のウィンドウのデータにおける偽の再送が、実際のセグメント損失（輻輳）を覆い隠していないこと。</p>
+<p id="section-3-2.1.2-ja">たとえば、ネットワークで廃棄されたのはセグメントNだけであるにもかかわらず、セグメントNとN+1が再送されたと仮定します（したがって、セグメントN+1は不必要に再送されました）。送信者は、セグメントN+1が2回以上到着したという通知を受信すると、セグメントN+1が不必要に再送されたと結論づけることができます。しかし、そのウィンドウのデータには少なくとも1つの有効な輻輳の兆候が含まれていた（つまり、セグメントNが失われた）ため、輻輳制御の状態を元に戻すことが適切であると結論づけることはできません。</p>
+</li>
+        <li style='list-style-type: "(b) "' id="section-3-2.2-ja">
+          <p id="section-3-2.2.1-ja">ネットワークでの複製が重複通知の原因ではないこと。</p>
+<p id="section-3-2.2.2-ja">重複通知の原因が、ネットワークによるパケットの複製であるか偽の再送であるかを判断することは、理論的にはほぼ不可能な作業です。<span>[<a href="#ref-pax97-ja">Pax97</a>]</span>は、ネットワークによるパケットの複製がまれであることを示しているため、このセクションのアルゴリズムは、（送信者が再送していないセグメントに対する重複通知を受信することによって）ネットワークでの複製が検出されると、単に機能を停止します。</p>
+</li>
+      </ol></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3-3-en">The algorithm specified below gives reasonable, but not complete, protection against both of these cases.</p></div>
+<div lang="ja" class="col"><p id="section-3-3-ja">以下で規定するアルゴリズムは、これらの両方のケースに対して、合理的ではあるものの完全ではない保護を提供します。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3-4-en">We assume the TCP sender has a data structure to hold selective acknowledgment information (e.g., as outlined in <span>[<a href="#ref-rfc3517-en">RFC3517</a>]</span>). The following steps require an extension of such a 'scoreboard' to incorporate a slightly longer history of retransmissions than called for in <span>[<a href="#ref-rfc3517-en">RFC3517</a>]</span>. The following steps <span class="bcp14">MUST</span> be taken upon the receipt of each DSACK or duplicate TSN notification:</p></div>
+<div lang="ja" class="col"><p id="section-3-4-ja">TCP送信者は、（たとえば<span>[<a href="#ref-rfc3517-ja">RFC3517</a>]</span>で概説されているような）選択的確認応答の情報を保持するデータ構造を持っていると想定します。以下のステップでは、<span>[<a href="#ref-rfc3517-ja">RFC3517</a>]</span>で求められているよりもわずかに長い再送の履歴を組み込むために、そのような「スコアボード」を拡張する必要があります。DSACKまたは重複TSNの通知を受信するたびに、次のステップを実行<span class="bcp14">しなければなりません（MUST）</span>。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><ol style="padding-left: 2.5em" id="section-3-5-en">
+<li style='list-style-type: "(A) "' id="section-3-5.1-en">
+          <p id="section-3-5.1.1-en">Check the corresponding sequence range or TSN to determine whether the segment has been retransmitted.</p>
+<ol style="padding-left: 3.5em" id="section-3-5.1.2-en">
+<li style='list-style-type: "(A.1) "' id="section-3-5.1.2.1-en">If the SACK scoreboard is empty (i.e., the TCP sender has received no SACK information from the receiver) and the left edge of the incoming DSACK is equal to SND.UNA, processing of this DSACK <span class="bcp14">MUST</span> be terminated and the congestion control state <span class="bcp14">MUST NOT</span> be reverted during the current window of data. This clause intends to cover the case when an entire window of acknowledgments have been dropped by the network. In such a case, the reverse path seems to be in a congested state and so reducing TCP's sending rate is the conservative approach.</li>
+            <li style='list-style-type: "(A.2) "' id="section-3-5.1.2.2-en">If the segment was retransmitted exactly one time, mark it as a duplicate.</li>
+            <li style='list-style-type: "(A.3) "' id="section-3-5.1.2.3-en">If the segment was retransmitted more than once processing of this DSACK <span class="bcp14">MUST</span> be terminated and the congestion control state <span class="bcp14">MUST NOT</span> be reverted to its previous state during the current window of data.</li>
+            <li style='list-style-type: "(A.4) "' id="section-3-5.1.2.4-en">If the segment was not retransmitted the incoming DSACK indicates that the network duplicated the segment in question. Processing of this DSACK <span class="bcp14">MUST</span> be terminated. In addition, the algorithm specified in this document <span class="bcp14">MUST NOT</span> be used for the remainder of the connection, as future DSACK reports may be indicating network duplication rather than unnecessary retransmission. Note that some techniques to further disambiguate network duplication from unnecessary retransmission (e.g., the TCP timestamp option <span>[<a href="#ref-rfc1323-en">RFC1323</a>]</span>) may be used to refine the algorithm in this document further. Using such a technique in conjunction with an algorithm similar to the one presented herein may allow for the continued use of the algorithm in the face of duplicated segments. We do not delve into such an algorithm in this document due the current rarity of network duplication. However, future work should include tackling this problem.</li>
+          </ol>
+</li>
+        <li style='list-style-type: "(B) "' id="section-3-5.2-en">
+          <p id="section-3-5.2.1-en">Assuming processing is allowed to continue (per the (A) rules), check all retransmitted segments in the previous window of data.</p>
+<ol style="padding-left: 3.5em" id="section-3-5.2.2-en">
+<li style='list-style-type: "(B.1) "' id="section-3-5.2.2.1-en">If all segments or chunks marked as retransmitted have also been marked as acknowledged and duplicated, we conclude that all retransmissions in the previous window of data were spurious and no loss occurred.</li>
+            <li style='list-style-type: "(B.2) "' id="section-3-5.2.2.2-en">If any segment or chunk is still marked as retransmitted but not marked as duplicate, there are outstanding retransmissions that could indicate loss within this window of data. We can make no conclusions based on this particular DSACK/duplicate TSN notification.</li>
+          </ol>
+</li>
+      </ol></div>
+<div lang="ja" class="col"><ol style="padding-left: 2.5em" id="section-3-5-ja">
+<li style='list-style-type: "(A) "' id="section-3-5.1-ja">
+          <p id="section-3-5.1.1-ja">対応するシーケンス範囲またはTSNを調べ、そのセグメントが再送されたかどうかを判断します。</p>
+<ol style="padding-left: 3.5em" id="section-3-5.1.2-ja">
+<li style='list-style-type: "(A.1) "' id="section-3-5.1.2.1-ja">SACKスコアボードが空であり（つまり、TCP送信者が受信者からSACK情報を受信しておらず）、受信したDSACKの左端がSND.UNAと等しい場合、このDSACKの処理は終了<span class="bcp14">しなければなりません（MUST）</span>。また、現在のウィンドウのデータの間、輻輳制御の状態を元に戻しては<span class="bcp14">なりません（MUST NOT）</span>。この条項は、1ウィンドウ分の確認応答全体がネットワークによって廃棄された場合に対応することを意図しています。このような場合、逆方向のパスは輻輳した状態にあると思われるため、TCPの送信レートを下げることが保守的なアプローチです。</li>
+            <li style='list-style-type: "(A.2) "' id="section-3-5.1.2.2-ja">セグメントがちょうど1回再送された場合、それを重複としてマークします。</li>
+            <li style='list-style-type: "(A.3) "' id="section-3-5.1.2.3-ja">セグメントが2回以上再送された場合、このDSACKの処理は終了<span class="bcp14">しなければなりません（MUST）</span>。また、現在のウィンドウのデータの間、輻輳制御の状態を以前の状態に戻しては<span class="bcp14">なりません（MUST NOT）</span>。</li>
+            <li style='list-style-type: "(A.4) "' id="section-3-5.1.2.4-ja">セグメントが再送されていない場合、受信したDSACKは、ネットワークが当該セグメントを複製したことを示しています。このDSACKの処理は終了<span class="bcp14">しなければなりません（MUST）</span>。さらに、今後のDSACKの報告は、不要な再送ではなくネットワークでの複製を示している可能性があるため、コネクションの残りの期間、この文書で規定するアルゴリズムを使用しては<span class="bcp14">なりません（MUST NOT）</span>。ネットワークでの複製と不要な再送をさらに区別するいくつかの技法（たとえば、TCPタイムスタンプオプション<span>[<a href="#ref-rfc1323-ja">RFC1323</a>]</span>）を使用して、この文書のアルゴリズムをさらに改良してもよいことに注意してください。このような技法を、ここに示すものと同様のアルゴリズムと組み合わせて使用することで、複製されたセグメントがある場合でも、アルゴリズムを継続して使用できる可能性があります。現在はネットワークでの複製がまれであるため、この文書ではそのようなアルゴリズムを掘り下げません。しかし、今後の作業には、この問題への取り組みを含めるべきです。</li>
+          </ol>
+</li>
+        <li style='list-style-type: "(B) "' id="section-3-5.2-ja">
+          <p id="section-3-5.2.1-ja">（(A)の規則に従って）処理の継続が許可されていると仮定し、前のウィンドウのデータに含まれる再送されたすべてのセグメントを調べます。</p>
+<ol style="padding-left: 3.5em" id="section-3-5.2.2-ja">
+<li style='list-style-type: "(B.1) "' id="section-3-5.2.2.1-ja">再送済みとしてマークされたすべてのセグメントまたはチャンクが、確認応答済みかつ重複としてもマークされている場合、前のウィンドウのデータにおけるすべての再送は偽であり、損失は発生しなかったと結論づけます。</li>
+            <li style='list-style-type: "(B.2) "' id="section-3-5.2.2.2-ja">再送済みとしてマークされているが重複としてマークされていないセグメントまたはチャンクがまだある場合、このウィンドウのデータ内の損失を示す可能性のある、未確認の再送があります。この特定のDSACKまたは重複TSNの通知に基づいて結論を出すことはできません。</li>
+          </ol>
+</li>
+      </ol></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3-6-en">In addition to keeping the state mentioned in <span>[<a href="#ref-rfc3517-en">RFC3517</a>]</span> (for TCP) and <span>[<a href="#ref-rfc2960-en">RFC2960</a>]</span> (for SCTP), an implementation of this algorithm must track all sequence numbers or TSNs that have been acknowledged as duplicates.</p></div>
+<div lang="ja" class="col"><p id="section-3-6-ja">このアルゴリズムの実装は、<span>[<a href="#ref-rfc3517-ja">RFC3517</a>]</span>（TCPの場合）と<span>[<a href="#ref-rfc2960-ja">RFC2960</a>]</span>（SCTPの場合）に記載されている状態を保持することに加えて、重複として確認応答されたすべてのシーケンス番号またはTSNを追跡しなければなりません。</p></div>
+</div></section><section><span id="section-4"></span><span id="related-work-en"></span><span id="related-work-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-related-work-en" lang="en">
+<a id="section-4-en" href="#section-4-en" class="section-number selfRef">4.</a> <a href="#name-related-work-en" class="section-name selfRef">Related Work</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-related-work-ja" lang="ja">
+<a id="section-4-ja" href="#section-4-ja" class="section-number selfRef">4.</a> <a href="#name-related-work-ja" class="section-name selfRef">関連研究</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4-1-en">In addition to the mechanism for detecting spurious retransmits outlined in this document, several other proposals for finding needless retransmits have been developed.</p></div>
+<div lang="ja" class="col"><p id="section-4-1-ja">この文書で概要を示した偽の再送を検出するメカニズムに加えて、不必要な再送を見つけるための他の提案がいくつか開発されています。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4-2-en"><span>[<a href="#ref-ba02-en">BA02</a>]</span> uses the algorithm outlined in this document as the basis for investigating several methods to make TCP more robust to reordered packets.</p></div>
+<div lang="ja" class="col"><p id="section-4-2-ja"><span>[<a href="#ref-ba02-ja">BA02</a>]</span>は、順序が入れ替わったパケットに対してTCPをより堅牢にするいくつかの方法を調査するための基礎として、この文書で概要を示したアルゴリズムを使用しています。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4-3-en">The Eifel detection algorithm <span>[<a href="#ref-rfc3522-en">RFC3522</a>]</span> uses the TCP timestamp option <span>[<a href="#ref-rfc1323-en">RFC1323</a>]</span> to determine whether the ACK for a given retransmit is for the original transmission or a retransmission. More generally, <span>[<a href="#ref-lk00-en">LK00</a>]</span> outlines the benefits of detecting spurious retransmits and reverting from needless congestion control changes using the timestamp-based scheme or a mechanism that uses a "retransmit bit" to flag retransmits (and ACKs of retransmits). The Eifel detection algorithm can detect spurious retransmits more rapidly than a DSACK-based scheme. However, the tradeoff is that the overhead of the 12-byte timestamp option must be incurred in every packet transmitted for Eifel to function.</p></div>
+<div lang="ja" class="col"><p id="section-4-3-ja">Eifel検出アルゴリズム<span>[<a href="#ref-rfc3522-ja">RFC3522</a>]</span>は、TCPタイムスタンプオプション<span>[<a href="#ref-rfc1323-ja">RFC1323</a>]</span>を使用して、特定の再送に対するACKが、元の送信に対するものか再送に対するものかを判断します。より一般的には、<span>[<a href="#ref-lk00-ja">LK00</a>]</span>は、タイムスタンプベースの方式、または「再送ビット」を使用して再送（および再送のACK）にフラグを付けるメカニズムを使用して、偽の再送を検出し、不必要な輻輳制御の変更を元に戻すことの利点を概説しています。Eifel検出アルゴリズムは、DSACKベースの方式よりも迅速に偽の再送を検出できます。ただし、そのトレードオフとして、Eifelが機能するためには、送信するすべてのパケットで12バイトのタイムスタンプオプションのオーバーヘッドが発生します。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4-4-en">The F-RTO scheme <span>[<a href="#ref-sk03-en">SK03</a>]</span> slightly alters TCP's sending pattern immediately following a retransmission timeout and then observes the pattern of the returning ACKs. This pattern can indicate whether the retransmitted segment was needed. The advantage of F-RTO is that the algorithm only needs to be implemented on the sender side of the TCP connection and that nothing extra needs to cross the network (e.g., DSACKs, timestamps, special flags, etc.). The downside is that the algorithm is a heuristic that can be confused by network pathologies (e.g., duplication or reordering of key packets). Finally, note that F-RTO only works for spurious retransmits triggered by the transport's retransmission timer.</p></div>
+<div lang="ja" class="col"><p id="section-4-4-ja">F-RTO方式<span>[<a href="#ref-sk03-ja">SK03</a>]</span>は、再送タイムアウトの直後のTCPの送信パターンをわずかに変更し、その後、返ってくるACKのパターンを観察します。このパターンは、再送されたセグメントが必要であったかどうかを示すことができます。F-RTOの利点は、アルゴリズムをTCPコネクションの送信者側にのみ実装すればよく、余分なもの（たとえば、DSACK、タイムスタンプ、特別なフラグなど）がネットワークを通過する必要がないことです。欠点は、このアルゴリズムが、ネットワークの異常（たとえば、重要なパケットの複製や順序の入れ替わり）によって混乱する可能性のあるヒューリスティックであることです。最後に、F-RTOは、トランスポートの再送タイマーによって引き起こされた偽の再送に対してのみ機能することに注意してください。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4-5-en">Finally, <span>[<a href="#ref-ap99-en">AP99</a>]</span> briefly investigates using the time between retransmitting a segment via the retransmission timeout and the arrival of the next ACK as an indicator of whether the retransmit was needed. The scheme compares this time delta with a fraction (f) of the minimum RTT observed thus far on the connection. If the time delta is less than f*minRTT then the retransmit is labeled spurious. When f=1/2 the algorithm identifies roughly 59% of the needless retransmission timeouts and identifies needed retransmits only 2.5% of the time. As with F-RTO, this scheme only detects spurious retransmits sent by the transport's retransmission timer.</p></div>
+<div lang="ja" class="col"><p id="section-4-5-ja">最後に、<span>[<a href="#ref-ap99-ja">AP99</a>]</span>は、再送タイムアウトによってセグメントを再送してから次のACKが到着するまでの時間を、再送が必要であったかどうかの指標として使用することを簡単に調査しています。この方式は、この時間差を、コネクションでそれまでに観測された最小RTTの一定の割合（f）と比較します。時間差がf*minRTT未満の場合、その再送は偽と分類されます。f=1/2の場合、このアルゴリズムは不必要な再送タイムアウトのおよそ59%を識別し、必要な再送を識別してしまうのは2.5%の割合にすぎません。F-RTOと同様に、この方式は、トランスポートの再送タイマーによって送信された偽の再送のみを検出します。</p></div>
+</div></section><section><span id="section-5"></span><span id="security-considerations-en"></span><span id="security-considerations-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-security-considerations-en" lang="en">
+<a id="section-5-en" href="#section-5-en" class="section-number selfRef">5.</a> <a href="#name-security-considerations-en" class="section-name selfRef">Security Considerations</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-security-considerations-ja" lang="ja">
+<a id="section-5-ja" href="#section-5-ja" class="section-number selfRef">5.</a> <a href="#name-security-considerations-ja" class="section-name selfRef">セキュリティーに関する考慮事項</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5-1-en">It is possible for the receiver to falsely indicate spurious retransmissions in the case of actual loss, potentially causing a TCP or SCTP sender to inaccurately conclude that no loss took place (and possibly cause inappropriate changes to the senders congestion control state).</p></div>
+<div lang="ja" class="col"><p id="section-5-1-ja">受信者は、実際の損失の場合に、偽の再送を不正に示すことが可能です。これにより、TCPまたはSCTPの送信者が、損失が発生しなかったと誤って結論づける可能性があります（また、送信者の輻輳制御の状態に不適切な変更を引き起こす可能性があります）。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5-2-en">Consider the following scenario: A receiver watches every segment or chunk that arrives and acknowledges any segment that arrives out of order by more than some threshold amount as a duplicate, assuming that it is a retransmission. A sender using the above algorithm will assume that the retransmission was spurious.</p></div>
+<div lang="ja" class="col"><p id="section-5-2-ja">次のシナリオを考えてみましょう。受信者は、到着するすべてのセグメントまたはチャンクを監視し、あるしきい値の量を超えて順序外で到着したセグメントを、再送であると想定して、重複として確認応答します。上記のアルゴリズムを使用する送信者は、その再送が偽であったと想定します。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5-3-en">The ECN nonce sum proposal <span>[<a href="#ref-rfc3540-en">RFC3540</a>]</span> could possibly help mitigate the ability of the receiver to hide real losses from the sender with modest extension. In the common case of receiving an original transmission and a spurious retransmit a receiver will have received the nonce from the original transmission and therefore can "prove" to the sender that the duplication notification is valid. In the case when the receiver did not receive the original and is trying to improperly induce the sender into transmitting at an inappropriately high rate, the receiver will not know the ECN nonce from the original segment and therefore will probabilistically not be able to fool the sender for long. <span>[<a href="#ref-rfc3540-en">RFC3540</a>]</span> calls for disabling nonce sums on duplicate ACKs, which means that the nonce sum is not directly suitable for use as a mitigation to the problem of receivers lying about DSACK information. However, future efforts may be able to use <span>[<a href="#ref-rfc3540-en">RFC3540</a>]</span> as a starting point for building protection should it be needed.</p></div>
+<div lang="ja" class="col"><p id="section-5-3-ja">ECNノンスサムの提案<span>[<a href="#ref-rfc3540-ja">RFC3540</a>]</span>は、わずかな拡張によって、受信者が実際の損失を送信者から隠す能力を軽減するのに役立つかもしれません。元の送信と偽の再送を受信する一般的なケースでは、受信者は元の送信からノンスを受信しているため、重複通知が有効であることを送信者に「証明」できます。受信者が元の送信を受信しておらず、送信者が不適切に高いレートで送信するよう不正に誘導しようとしている場合、受信者は元のセグメントのECNノンスを知らないため、確率的に、送信者を長くだまし続けることはできません。<span>[<a href="#ref-rfc3540-ja">RFC3540</a>]</span>は、重複ACKではノンスサムを無効にすることを求めています。これは、受信者がDSACK情報について嘘をつくという問題の軽減策として、ノンスサムをそのまま使用するのには適していないことを意味します。ただし、保護が必要になった場合、今後の取り組みでは、保護を構築するための出発点として<span>[<a href="#ref-rfc3540-ja">RFC3540</a>]</span>を使用できる可能性があります。</p></div>
+</div></section><section><span id="section-6"></span><span id="acknowledgments-en"></span><span id="acknowledgments-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-acknowledgments-en" lang="en">
+<a id="section-6-en" href="#section-6-en" class="section-number selfRef">6.</a> <a href="#name-acknowledgments-en" class="section-name selfRef">Acknowledgments</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-acknowledgments-ja" lang="ja">
+<a id="section-6-ja" href="#section-6-ja" class="section-number selfRef">6.</a> <a href="#name-acknowledgments-ja" class="section-name selfRef">謝辞</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-6-1-en">Sourabh Ladha and Reiner Ludwig made several useful comments on an earlier version of this document. The second author thanks BBN Technologies and NASA's Glenn Research Center for supporting this work.</p></div>
+<div lang="ja" class="col"><p id="section-6-1-ja">Sourabh LadhaとReiner Ludwigは、この文書の以前のバージョンに対していくつかの有益なコメントをくれました。2人目の著者は、この作業を支援してくれたBBN TechnologiesとNASAのGlenn Research Centerに感謝します。</p></div>
+</div></section><section><span id="section-7"></span><span id="references-en"></span><span id="references-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-references-en" lang="en">
+<a id="section-7-en" href="#section-7-en" class="section-number selfRef">7.</a> <a href="#name-references-en" class="section-name selfRef">References</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-references-ja" lang="ja">
+<a id="section-7-ja" href="#section-7-ja" class="section-number selfRef">7.</a> <a href="#name-references-ja" class="section-name selfRef">参考文献</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><section id="normative-references-en"><h3 id="name-normative-references-en" lang="en">
+<span id="section-7.1-en"></span><a href="#name-normative-references-en" class="section-name selfRef">Normative References</a>
+      </h3>
+<dl class="references">
+<dt id="ref-rfc793-en">[RFC793]</dt>
+<dd class="break">
+<span class="refAuthor">Postel, J.</span>, <span></span><span class="refTitle">"Transmission Control Protocol"</span>, <span class="refContent">STD 7</span>, <span class="seriesInfo">RFC 793</span>, <time datetime="1981-09" class="refDate">September 1981</time>
+</dd>
+<dt id="ref-rfc2119-en">[RFC2119]</dt>
+<dd class="break">
+<span class="refAuthor">Bradner, S.</span>, <span></span><span class="refTitle">"Key words for use in RFCs to Indicate Requirement Levels"</span>, <span class="refContent">BCP 14</span>, <span class="seriesInfo">RFC 2119</span>, <time datetime="1997-03" class="refDate">March 1997</time>
+</dd>
+<dt id="ref-rfc2883-en">[RFC2883]</dt>
+<dd class="break">
+<span class="refAuthor">Floyd, S.</span>, <span class="refAuthor">Mahdavi, J.</span>, <span class="refAuthor">Mathis, M.</span>, and <span class="refAuthor">M. Podolsky</span>, <span></span><span class="refTitle">"An Extension to the Selective Acknowledgement (SACK) Option for TCP"</span>, <span class="seriesInfo">RFC 2883</span>, <time datetime="2000-07" class="refDate">July 2000</time>
+</dd>
+<dt id="ref-rfc2960-en">[RFC2960]</dt>
+<dd class="break">
+<span class="refAuthor">Stewart, R.</span>, <span class="refAuthor">Xie, Q.</span>, <span class="refAuthor">Morneault, K.</span>, <span class="refAuthor">Sharp, C.</span>, <span class="refAuthor">Schwarzbauer, H.</span>, <span class="refAuthor">Taylor, T.</span>, <span class="refAuthor">Rytina, I.</span>, <span class="refAuthor">Kalla, M.</span>, <span class="refAuthor">Zhang, L.</span>, and <span class="refAuthor">V. Paxson</span>, <span></span><span class="refTitle">"Stream Control Transmission Protocol"</span>, <span class="seriesInfo">RFC 2960</span>, <time datetime="2000-10" class="refDate">October 2000</time>
+</dd>
+</dl></section></div>
+<div lang="ja" class="col"><section id="normative-references-ja"><h3 id="name-normative-references-ja" lang="ja">
+<span id="section-7.1-ja"></span><a href="#name-normative-references-ja" class="section-name selfRef">引用規格</a>
+      </h3>
+<dl class="references">
+<dt id="ref-rfc793-ja">[RFC793]</dt>
+<dd class="break">
+<span class="refAuthor">Postel, J.</span>, <span></span><span class="refTitle">"Transmission Control Protocol"</span>, <span class="refContent">STD 7</span>, <span class="seriesInfo">RFC 793</span>, <time datetime="1981-09" class="refDate">September 1981</time>
+</dd>
+<dt id="ref-rfc2119-ja">[RFC2119]</dt>
+<dd class="break">
+<span class="refAuthor">Bradner, S.</span>, <span></span><span class="refTitle">"Key words for use in RFCs to Indicate Requirement Levels"</span>, <span class="refContent">BCP 14</span>, <span class="seriesInfo">RFC 2119</span>, <time datetime="1997-03" class="refDate">March 1997</time>
+</dd>
+<dt id="ref-rfc2883-ja">[RFC2883]</dt>
+<dd class="break">
+<span class="refAuthor">Floyd, S.</span>, <span class="refAuthor">Mahdavi, J.</span>, <span class="refAuthor">Mathis, M.</span>, and <span class="refAuthor">M. Podolsky</span>, <span></span><span class="refTitle">"An Extension to the Selective Acknowledgement (SACK) Option for TCP"</span>, <span class="seriesInfo">RFC 2883</span>, <time datetime="2000-07" class="refDate">July 2000</time>
+</dd>
+<dt id="ref-rfc2960-ja">[RFC2960]</dt>
+<dd class="break">
+<span class="refAuthor">Stewart, R.</span>, <span class="refAuthor">Xie, Q.</span>, <span class="refAuthor">Morneault, K.</span>, <span class="refAuthor">Sharp, C.</span>, <span class="refAuthor">Schwarzbauer, H.</span>, <span class="refAuthor">Taylor, T.</span>, <span class="refAuthor">Rytina, I.</span>, <span class="refAuthor">Kalla, M.</span>, <span class="refAuthor">Zhang, L.</span>, and <span class="refAuthor">V. Paxson</span>, <span></span><span class="refTitle">"Stream Control Transmission Protocol"</span>, <span class="seriesInfo">RFC 2960</span>, <time datetime="2000-10" class="refDate">October 2000</time>
+</dd>
+</dl></section></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><section id="informative-references-en"><h3 id="name-informative-references-en" lang="en">
+<span id="section-7.2-en"></span><a href="#name-informative-references-en" class="section-name selfRef">Informative References</a>
+      </h3>
+<dl class="references">
+<dt id="ref-aaab03-en">[AAAB03]</dt>
+<dd class="break">
+<span class="refAuthor">Allman, M.</span>, <span class="refAuthor">Avrachenkov, K.</span>, <span class="refAuthor">Ayesta, U.</span>, and <span class="refAuthor">J. Blanton</span>, <span></span><span class="refTitle">"Early Retransmit for TCP"</span>, <span class="refContent">Work in Progress</span>, <time datetime="2003-06" class="refDate">June 2003</time>
+</dd>
+<dt id="ref-aeo03-en">[AEO03]</dt>
+<dd class="break">
+<span class="refAuthor">Allman, M.</span>, <span class="refAuthor">Eddy, E.</span>, and <span class="refAuthor">S. Ostermann</span>, <span></span><span class="refTitle">"Estimating Loss Rates With TCP"</span>, <span class="refContent">Work in Progress</span>, <time datetime="2003-08" class="refDate">August 2003</time>
+</dd>
+<dt id="ref-ap99-en">[AP99]</dt>
+<dd class="break">
+<span class="refAuthor">Allman, M.</span> and <span class="refAuthor">V. Paxson</span>, <span></span><span class="refTitle">"On Estimating End-to-End Network Path Properties"</span>, <span class="refContent">SIGCOMM 99</span>, <time datetime="1999" class="refDate">1999</time>
+</dd>
+<dt id="ref-ba02-en">[BA02]</dt>
+<dd class="break">
+<span class="refAuthor">Blanton, E.</span> and <span class="refAuthor">M. Allman</span>, <span></span><span class="refTitle">"On Making TCP More Robust to Packet Reordering"</span>, <span class="refContent">ACM Computer Communication Review, 32(1)</span>, <time datetime="2002-01" class="refDate">January 2002</time>
+</dd>
+<dt id="ref-bda03-en">[BDA03]</dt>
+<dd class="break">
+<span class="refAuthor">Blanton, E.</span>, <span class="refAuthor">Dimond, R.</span>, and <span class="refAuthor">M. Allman</span>, <span></span><span class="refTitle">"Practices for TCP Senders in the Face of Segment Reordering"</span>, <span class="refContent">Work in Progress</span>, <time datetime="2003-02" class="refDate">February 2003</time>
+</dd>
+<dt id="ref-eoa03-en">[EOA03]</dt>
+<dd class="break">
+<span class="refAuthor">Eddy, W.</span>, <span class="refAuthor">Ostermann, S.</span>, and <span class="refAuthor">M. Allman</span>, <span></span><span class="refTitle">"New Techniques for Making Transport Protocols Robust to Corruption-Based Loss"</span>, <span class="refContent">Work in Progress</span>, <time datetime="2003-07" class="refDate">July 2003</time>
+</dd>
+<dt id="ref-lk00-en">[LK00]</dt>
+<dd class="break">
+<span class="refAuthor">Ludwig, R.</span> and <span class="refAuthor">R. H. Katz</span>, <span></span><span class="refTitle">"The Eifel Algorithm: Making TCP Robust Against Spurious Retransmissions"</span>, <span class="refContent">ACM Computer Communication Review, 30(1)</span>, <time datetime="2000-01" class="refDate">January 2000</time>
+</dd>
+<dt id="ref-pax97-en">[Pax97]</dt>
+<dd class="break">
+<span class="refAuthor">Paxson, V.</span>, <span></span><span class="refTitle">"End-to-End Internet Packet Dynamics"</span>, <span class="refContent">In ACM SIGCOMM</span>, <time datetime="1997-09" class="refDate">September 1997</time>
+</dd>
+<dt id="ref-rfc1323-en">[RFC1323]</dt>
+<dd class="break">
+<span class="refAuthor">Jacobson, V.</span>, <span class="refAuthor">Braden, R.</span>, and <span class="refAuthor">D. Borman</span>, <span></span><span class="refTitle">"TCP Extensions for High Performance"</span>, <span class="seriesInfo">RFC 1323</span>, <time datetime="1992-05" class="refDate">May 1992</time>
+</dd>
+<dt id="ref-rfc3517-en">[RFC3517]</dt>
+<dd class="break">
+<span class="refAuthor">Blanton, E.</span>, <span class="refAuthor">Allman, M.</span>, <span class="refAuthor">Fall, K.</span>, and <span class="refAuthor">L. Wang</span>, <span></span><span class="refTitle">"A Conservative Selective Acknowledgment (SACK)-based Loss Recovery Algorithm for TCP"</span>, <span class="seriesInfo">RFC 3517</span>, <time datetime="2003-04" class="refDate">April 2003</time>
+</dd>
+<dt id="ref-rfc3522-en">[RFC3522]</dt>
+<dd class="break">
+<span class="refAuthor">Ludwig, R.</span> and <span class="refAuthor">M. Meyer</span>, <span></span><span class="refTitle">"The Eifel Detection Algorithm for TCP"</span>, <span class="seriesInfo">RFC 3522</span>, <time datetime="2003-04" class="refDate">April 2003</time>
+</dd>
+<dt id="ref-rfc3540-en">[RFC3540]</dt>
+<dd class="break">
+<span class="refAuthor">Spring, N.</span>, <span class="refAuthor">Wetherall, D.</span>, and <span class="refAuthor">D. Ely</span>, <span></span><span class="refTitle">"Robust Explicit Congestion Notification (ECN) Signaling with Nonces"</span>, <span class="seriesInfo">RFC 3540</span>, <time datetime="2003-06" class="refDate">June 2003</time>
+</dd>
+<dt id="ref-sk03-en">[SK03]</dt>
+<dd class="break">
+<span class="refAuthor">Sarolahti, P.</span> and <span class="refAuthor">M. Kojo</span>, <span></span><span class="refTitle">"F-RTO: An Algorithm for Detecting Spurious Retransmission Timeouts with TCP and SCTP"</span>, <span class="refContent">Work in Progress</span>, <time datetime="2003-06" class="refDate">June 2003</time>
+</dd>
+</dl></section></div>
+<div lang="ja" class="col"><section id="informative-references-ja"><h3 id="name-informative-references-ja" lang="ja">
+<span id="section-7.2-ja"></span><a href="#name-informative-references-ja" class="section-name selfRef">参考文献</a>
+      </h3>
+<dl class="references">
+<dt id="ref-aaab03-ja">[AAAB03]</dt>
+<dd class="break">
+<span class="refAuthor">Allman, M.</span>, <span class="refAuthor">Avrachenkov, K.</span>, <span class="refAuthor">Ayesta, U.</span>, and <span class="refAuthor">J. Blanton</span>, <span></span><span class="refTitle">"Early Retransmit for TCP"</span>, <span class="refContent">Work in Progress</span>, <time datetime="2003-06" class="refDate">June 2003</time>
+</dd>
+<dt id="ref-aeo03-ja">[AEO03]</dt>
+<dd class="break">
+<span class="refAuthor">Allman, M.</span>, <span class="refAuthor">Eddy, E.</span>, and <span class="refAuthor">S. Ostermann</span>, <span></span><span class="refTitle">"Estimating Loss Rates With TCP"</span>, <span class="refContent">Work in Progress</span>, <time datetime="2003-08" class="refDate">August 2003</time>
+</dd>
+<dt id="ref-ap99-ja">[AP99]</dt>
+<dd class="break">
+<span class="refAuthor">Allman, M.</span> and <span class="refAuthor">V. Paxson</span>, <span></span><span class="refTitle">"On Estimating End-to-End Network Path Properties"</span>, <span class="refContent">SIGCOMM 99</span>, <time datetime="1999" class="refDate">1999</time>
+</dd>
+<dt id="ref-ba02-ja">[BA02]</dt>
+<dd class="break">
+<span class="refAuthor">Blanton, E.</span> and <span class="refAuthor">M. Allman</span>, <span></span><span class="refTitle">"On Making TCP More Robust to Packet Reordering"</span>, <span class="refContent">ACM Computer Communication Review, 32(1)</span>, <time datetime="2002-01" class="refDate">January 2002</time>
+</dd>
+<dt id="ref-bda03-ja">[BDA03]</dt>
+<dd class="break">
+<span class="refAuthor">Blanton, E.</span>, <span class="refAuthor">Dimond, R.</span>, and <span class="refAuthor">M. Allman</span>, <span></span><span class="refTitle">"Practices for TCP Senders in the Face of Segment Reordering"</span>, <span class="refContent">Work in Progress</span>, <time datetime="2003-02" class="refDate">February 2003</time>
+</dd>
+<dt id="ref-eoa03-ja">[EOA03]</dt>
+<dd class="break">
+<span class="refAuthor">Eddy, W.</span>, <span class="refAuthor">Ostermann, S.</span>, and <span class="refAuthor">M. Allman</span>, <span></span><span class="refTitle">"New Techniques for Making Transport Protocols Robust to Corruption-Based Loss"</span>, <span class="refContent">Work in Progress</span>, <time datetime="2003-07" class="refDate">July 2003</time>
+</dd>
+<dt id="ref-lk00-ja">[LK00]</dt>
+<dd class="break">
+<span class="refAuthor">Ludwig, R.</span> and <span class="refAuthor">R. H. Katz</span>, <span></span><span class="refTitle">"The Eifel Algorithm: Making TCP Robust Against Spurious Retransmissions"</span>, <span class="refContent">ACM Computer Communication Review, 30(1)</span>, <time datetime="2000-01" class="refDate">January 2000</time>
+</dd>
+<dt id="ref-pax97-ja">[Pax97]</dt>
+<dd class="break">
+<span class="refAuthor">Paxson, V.</span>, <span></span><span class="refTitle">"End-to-End Internet Packet Dynamics"</span>, <span class="refContent">In ACM SIGCOMM</span>, <time datetime="1997-09" class="refDate">September 1997</time>
+</dd>
+<dt id="ref-rfc1323-ja">[RFC1323]</dt>
+<dd class="break">
+<span class="refAuthor">Jacobson, V.</span>, <span class="refAuthor">Braden, R.</span>, and <span class="refAuthor">D. Borman</span>, <span></span><span class="refTitle">"TCP Extensions for High Performance"</span>, <span class="seriesInfo">RFC 1323</span>, <time datetime="1992-05" class="refDate">May 1992</time>
+</dd>
+<dt id="ref-rfc3517-ja">[RFC3517]</dt>
+<dd class="break">
+<span class="refAuthor">Blanton, E.</span>, <span class="refAuthor">Allman, M.</span>, <span class="refAuthor">Fall, K.</span>, and <span class="refAuthor">L. Wang</span>, <span></span><span class="refTitle">"A Conservative Selective Acknowledgment (SACK)-based Loss Recovery Algorithm for TCP"</span>, <span class="seriesInfo">RFC 3517</span>, <time datetime="2003-04" class="refDate">April 2003</time>
+</dd>
+<dt id="ref-rfc3522-ja">[RFC3522]</dt>
+<dd class="break">
+<span class="refAuthor">Ludwig, R.</span> and <span class="refAuthor">M. Meyer</span>, <span></span><span class="refTitle">"The Eifel Detection Algorithm for TCP"</span>, <span class="seriesInfo">RFC 3522</span>, <time datetime="2003-04" class="refDate">April 2003</time>
+</dd>
+<dt id="ref-rfc3540-ja">[RFC3540]</dt>
+<dd class="break">
+<span class="refAuthor">Spring, N.</span>, <span class="refAuthor">Wetherall, D.</span>, and <span class="refAuthor">D. Ely</span>, <span></span><span class="refTitle">"Robust Explicit Congestion Notification (ECN) Signaling with Nonces"</span>, <span class="seriesInfo">RFC 3540</span>, <time datetime="2003-06" class="refDate">June 2003</time>
+</dd>
+<dt id="ref-sk03-ja">[SK03]</dt>
+<dd class="break">
+<span class="refAuthor">Sarolahti, P.</span> and <span class="refAuthor">M. Kojo</span>, <span></span><span class="refTitle">"F-RTO: An Algorithm for Detecting Spurious Retransmission Timeouts with TCP and SCTP"</span>, <span class="refContent">Work in Progress</span>, <time datetime="2003-06" class="refDate">June 2003</time>
+</dd>
+</dl></section></div>
+</div></section><section><span id="section-8"></span><span id="authors-addresses-en"></span><span id="authors-addresses-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-authors-addresses-en" lang="en">
+<a id="section-8-en" href="#section-8-en" class="section-number selfRef">8.</a> <a href="#name-authors-addresses-en" class="section-name selfRef">Authors' Addresses</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-authors-addresses-ja" lang="ja">
+<a id="section-8-ja" href="#section-8-ja" class="section-number selfRef">8.</a> <a href="#name-authors-addresses-ja" class="section-name selfRef">著者の連絡先</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col">
+<address>
+<div class="author-name">Ethan Blanton</div>
+<div class="author-org">Purdue University Computer Sciences</div>
+<div class="author-postal"><span class="street-address">1398 Computer Science Building</span></div>
+<div class="author-postal">
+<span class="locality">West Lafayette</span>, <span class="region">IN</span> <span class="postal-code">47907</span>
+</div>
+<div class="author-email"><a href="mailto:eblanton@cs.purdue.edu">eblanton@cs.purdue.edu</a></div>
+</address>
+      </div>
+<div lang="ja" class="col">
+<address>
+<div class="author-name">Ethan Blanton</div>
+<div class="author-org">Purdue University Computer Sciences</div>
+<div class="author-postal"><span class="street-address">1398 Computer Science Building</span></div>
+<div class="author-postal">
+<span class="locality">West Lafayette</span>, <span class="region">IN</span> <span class="postal-code">47907</span>
+</div>
+<div class="author-email"><a href="mailto:eblanton@cs.purdue.edu">eblanton@cs.purdue.edu</a></div>
+</address>
+      </div>
+</div>
+<div class="row">
+<div lang="en" class="col">
+<address>
+<div class="author-name">Mark Allman</div>
+<div class="author-org">ICSI Center for Internet Research</div>
+<div class="author-postal"><span class="street-address">1947 Center Street, Suite 600</span></div>
+<div class="author-postal">
+<span class="locality">Berkeley</span>, <span class="region">CA</span> <span class="postal-code">94704-1198</span>
+</div>
+<div class="author-phone">
+<span>Phone:</span> <a href="tel:2162437361">216-243-7361</a>
+</div>
+<div class="author-email"><a href="mailto:mallman@icir.org">mallman@icir.org</a></div>
+<div class="author-uri"><a href="http://www.icir.org/mallman/">http://www.icir.org/mallman/</a></div>
+</address>
+    </div>
+<div lang="ja" class="col">
+<address>
+<div class="author-name">Mark Allman</div>
+<div class="author-org">ICSI Center for Internet Research</div>
+<div class="author-postal"><span class="street-address">1947 Center Street, Suite 600</span></div>
+<div class="author-postal">
+<span class="locality">Berkeley</span>, <span class="region">CA</span> <span class="postal-code">94704-1198</span>
+</div>
+<div class="author-phone">
+<span>Phone:</span> <a href="tel:2162437361">216-243-7361</a>
+</div>
+<div class="author-email"><a href="mailto:mallman@icir.org">mallman@icir.org</a></div>
+<div class="author-uri"><a href="http://www.icir.org/mallman/">http://www.icir.org/mallman/</a></div>
+</address>
+    </div>
+</div></section><section><span id="section-9"></span><span id="full-copyright-statement-en"></span><span id="full-copyright-statement-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-full-copyright-statement-en" lang="en">
+<a id="section-9-en" href="#section-9-en" class="section-number selfRef">9.</a> <a href="#name-full-copyright-statement-en" class="section-name selfRef">Full Copyright Statement</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-full-copyright-statement-ja" lang="ja">
+<a id="section-9-ja" href="#section-9-ja" class="section-number selfRef">9.</a> <a href="#name-full-copyright-statement-ja" class="section-name selfRef">著作権表示全文</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-9-1-en">Copyright (C) The Internet Society (2004). This document is subject to the rights, licenses and restrictions contained in BCP 78 and except as set forth therein, the authors retain all their rights.</p></div>
+<div lang="ja" class="col"><p id="section-9-1-ja">Copyright (C) The Internet Society (2004). この文書は、BCP 78に含まれる権利、ライセンス、制限の対象であり、そこに定められている場合を除き、著者はすべての権利を保持します。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-9-2-en">This document and the information contained herein are provided on an "AS IS" basis and THE CONTRIBUTOR, THE ORGANIZATION HE/SHE REPRESENTS OR IS SPONSORED BY (IF ANY), THE INTERNET SOCIETY AND THE INTERNET ENGINEERING TASK FORCE DISCLAIM ALL WARRANTIES, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTY THAT THE USE OF THE INFORMATION HEREIN WILL NOT INFRINGE ANY RIGHTS OR ANY IMPLIED WARRANTIES OF MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE.</p></div>
+<div lang="ja" class="col"><p id="section-9-2-ja">この文書およびここに含まれる情報は「現状のまま（AS IS）」で提供されます。寄稿者、寄稿者が代表する組織または寄稿者を後援する組織（もしあれば）、インターネットソサエティー、およびインターネット技術タスクフォースは、ここに含まれる情報の使用がいかなる権利も侵害しないことの保証、および商品性または特定目的への適合性に関する黙示の保証を含め、ただしこれらに限らず、明示または黙示を問わず一切の保証を否認します。</p></div>
+</div></section><section><span id="section-unnumbered-1"></span><span id="intellectual-property-en"></span><span id="intellectual-property-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-intellectual-property-en" lang="en">
+<span id="section-unnumbered-1-en"></span><a href="#name-intellectual-property-en" class="section-name selfRef">Intellectual Property</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-intellectual-property-ja" lang="ja">
+<span id="section-unnumbered-1-ja"></span><a href="#name-intellectual-property-ja" class="section-name selfRef">知的財産</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-unnumbered-1-1-en">The IETF takes no position regarding the validity or scope of any Intellectual Property Rights or other rights that might be claimed to pertain to the implementation or use of the technology described in this document or the extent to which any license under such rights might or might not be available; nor does it represent that it has made any independent effort to identify any such rights. Information on the procedures with respect to rights in RFC documents can be found in BCP 78 and BCP 79.</p></div>
+<div lang="ja" class="col"><p id="section-unnumbered-1-1-ja">IETFは、この文書に記載されている技術の実装または使用に関連すると主張される可能性のある知的財産権またはその他の権利の有効性や範囲、あるいはそのような権利に基づくライセンスが利用できるかどうかについて、いかなる立場も取りません。また、そのような権利を特定するための独自の取り組みを行ったことを表明するものでもありません。RFC文書における権利に関する手続きの情報は、BCP 78およびBCP 79に記載されています。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-unnumbered-1-2-en">Copies of IPR disclosures made to the IETF Secretariat and any assurances of licenses to be made available, or the result of an attempt made to obtain a general license or permission for the use of such proprietary rights by implementers or users of this specification can be obtained from the IETF on-line IPR repository at <span><a href="http://www.ietf.org/ipr" class="eref">http://www.ietf.org/ipr</a>.</span></p></div>
+<div lang="ja" class="col"><p id="section-unnumbered-1-2-ja">IETF事務局に対して行われたIPR開示のコピー、および利用可能となるライセンスの保証、または実装者やこの仕様のユーザーがそのような専有権を使用するための一般的なライセンスや許可を得ようとした試みの結果は、IETFのオンラインIPRリポジトリー<span><a href="http://www.ietf.org/ipr" class="eref">http://www.ietf.org/ipr</a>から入手できます。</span></p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-unnumbered-1-3-en">The IETF invites any interested party to bring to its attention any copyrights, patents or patent applications, or other proprietary rights that may cover technology that may be required to implement this standard. Please address the information to the IETF at ietf-ipr@ietf.org.</p></div>
+<div lang="ja" class="col"><p id="section-unnumbered-1-3-ja">IETFは、この標準を実装するために必要となる可能性のある技術を対象とする著作権、特許、特許出願、またはその他の専有権について、関係者が注意を喚起することを歓迎します。情報はIETF（ietf-ipr@ietf.org）宛てにお送りください。</p></div>
+</div></section><section><span id="section-unnumbered-2"></span><span id="acknowledgement-en"></span><span id="acknowledgement-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-acknowledgement-en" lang="en">
+<span id="section-unnumbered-2-en"></span><a href="#name-acknowledgement-en" class="section-name selfRef">Acknowledgement</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-acknowledgement-ja" lang="ja">
+<span id="section-unnumbered-2-ja"></span><a href="#name-acknowledgement-ja" class="section-name selfRef">謝辞</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-unnumbered-2-1-en">Funding for the RFC Editor function is currently provided by the Internet Society.</p></div>
+<div lang="ja" class="col"><p id="section-unnumbered-2-1-ja">RFCエディター機能の資金は、現在インターネットソサエティー（Internet Society）が提供しています。</p></div>
+</div></section>
+</body>
+</html>

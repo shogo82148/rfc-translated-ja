@@ -1,0 +1,171 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" updates="1793" number="3883" symRefs="true" tocDepth="3" tocInclude="false" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc3883" rel="alternate"/>
+  <front>
+    <title>OSPFデマンド回線（DC）上の非アクティブなネイバーの検出</title>
+    <seriesInfo name="RFC" value="3883" stream="IETF"/>
+    <author fullname="S. Rao" initials="S." surname="Rao">
+      <organization showOnFrontPage="true">UTA</organization>
+      <address/>
+    </author>
+    <author fullname="A. Zinin" initials="A." surname="Zinin">
+      <organization showOnFrontPage="true">Alcatel</organization>
+      <address/>
+    </author>
+    <author fullname="A. Roy" initials="A." surname="Roy">
+      <organization showOnFrontPage="true">Cisco Systems</organization>
+      <address/>
+    </author>
+    <date year="2004" month="October"/>
+    <abstract pn="section-abstract">
+      <t indent="0" pn="section-abstract-1">OSPFは、IPネットワークで使用される、リンクステート型のドメイン内ルーティングプロトコルです。デマンド回線（DC）上でのOSPFの振る舞いは、オーバーヘッドトラフィックの量を最小限に抑えるために、RFC 1793で最適化されています。OSPFのデマンド回線の拡張の一部に、Helloの抑止のメカニズムがあります。この手法により、対象となるトラフィックがリンクを通っていないときに、デマンド回線をダウンさせることができます。しかし、これは、そのようなリンク上の、OSPFが非アクティブなネイバーを検出できなくなるという問題ももたらします。このメモは、上記の問題に対処するために、「ネイバープロービング」と呼ばれる新しいメカニズムを導入します。</t>
+    </abstract>
+    <boilerplate>
+      <section anchor="status-of-memo" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.1">
+        <name slugifiedName="name-status-of-this-memo">このメモのステータス</name>
+        <t indent="0" pn="section-boilerplate.1-1">この文書は、インターネットコミュニティーのためのインターネット標準化過程（Internet Standards Track）のプロトコルを規定し、改善のための議論と提案を求めるものです。このプロトコルの標準化の状態とステータスについては、「Internet Official Protocol Standards」（STD 1）の最新版を参照してください。このメモの配布は無制限です。</t>
+      </section>
+      <section anchor="copyright-notice-bp" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.2">
+        <name slugifiedName="name-copyright-notice-bp">著作権表示</name>
+        <t indent="0" pn="section-boilerplate.2-1">Copyright (C) The Internet Society (2004).</t>
+      </section>
+    </boilerplate>
+  </front>
+  <middle>
+    <section anchor="motivation" numbered="true" removeInRFC="false" toc="include" pn="section-1">
+      <name slugifiedName="name-motivation">動機</name>
+      <t indent="0" pn="section-1-1">状況によっては、デマンド回線上で動作しているときに、リモートのネイバーがOSPF<xref target="ref-rfc2328" format="default" sectionFormat="of" derivedContent="RFC2328"/>を実行できず、その結果としてアプリケーショントラフィックをルーティングできない可能性があります。考えられるシナリオには、次のものがあります。</t>
+      <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-1-2">
+        <li pn="section-1-2.1">リモートのネイバーで、OSPFプロセスが停止してしまった可能性があります。</li>
+        <li pn="section-1-2.2">オーバーサブスクリプション（<xref target="ref-rfc1793" format="default" sectionFormat="of" derivedContent="RFC1793"/>のセクション7）により、リンクレベルでアプリケーションデータの継続的な破棄が引き起こされる場合があります。</li>
+      </ul>
+      <t indent="0" pn="section-1-3">ここでの問題は、デマンド回線ではHelloの交換が抑止されるため、ローカルルーターがこのような問題を識別できないことです。他のルーターがリモートのネイバーに関する知識をフラッディングによって伝えることができないようなネットワークのトポロジーである場合、ローカルルーターとその背後にあるすべてのルーターは、この問題を知ることが決してないため、アプリケーショントラフィックは、OSPFに対応できないルーターに転送され続ける場合があります。</t>
+      <t indent="0" pn="section-1-4">このメモは、OSPFルーターが従う標準のフラッディング手順の詳細に基づいた、後方互換性のあるネイバープロービングのメカニズムについて説明します。</t>
+    </section>
+    <section anchor="proposed-solution" numbered="true" removeInRFC="false" toc="include" pn="section-2">
+      <name slugifiedName="name-proposed-solution">提案する解決策</name>
+      <t indent="0" pn="section-2-1">この文書が提案する解決策は、リンクステート更新パケットを使用して、リモートのネイバーでOSPFプロセスが稼働しているかどうかを検出します。このプロセスを「ネイバープロービング」と呼びます。この手法の背後にある考え方は、デマンド回線を介して接続された2つのネイバーのどちらもが、任意の時点でリモートのネイバーをテストできるようにすることです（<xref target="section-2.1" format="default" sectionFormat="of" derivedContent="Section 2.1"/>を参照）。</t>
+      <t indent="0" pn="section-2-2">デマンド回線をまたぐルーターは、ポイントツーポイントリンク、仮想リンク、またはポイントツーマルチポイントインターフェイスのいずれかで接続できます。ブロードキャストネットワークまたは非ブロードキャストマルチアクセス（NBMA）リンクで接続されたルーターのケースは考慮しません。これらのケースではHelloの抑止が使用されないためです（<xref target="ref-rfc1793" format="default" sectionFormat="of" derivedContent="RFC1793"/>のセクション3.2）。</t>
+      <t indent="0" pn="section-2-3">ネイバープロービングのメカニズムは、次のように使用されます。ルーターがデマンド回線を介してネイバーとリンクステートデータベース（LSDB）を同期した後、アプリケーショントラフィックがもうない場合、デマンド回線は切断される場合があります。アプリケーショントラフィックがリンク上を流れ始めると、リンクはアップします。ospfIfDemandNbrProbeが有効になっている場合、ルーターは互いにプローブすべきです。リンクがアップしている間、ルーターはospfIfDemandNbrProbeIntervalごとに互いに定期的にプローブしてもかまいません。ネイバープロービングは、対象となるトラフィックと見なすべきではなく、デマンド回線がアップしたままになる原因となるべきではありません（関連する実装の詳細は、この文書の範囲外です）。</t>
+      <t indent="0" pn="section-2-4">ルーターのリンクの1つ以上がオーバーサブスクライブされているケース（<xref target="ref-rfc1793" format="default" sectionFormat="of" derivedContent="RFC1793"/>のセクション7を参照）は、実装が考慮すべきです。このような状況では、リンクの状態がアップであり、リンク上でアプリケーションデータが送信されている場合でも、実際に到達可能なネイバーの数は限られています。一時的に到達不能なネイバーが誤ってダウンと宣言されないようにするために、ネイバープロービングは、実際に到達可能な（つまり、プロービング手順を開始する必要がある時点で、ネイバーとの間に回線が確立されている）ネイバーに限定すべきです。この確認自体も、実装の詳細と見なされます。</t>
+      <section anchor="neighbor-probing" numbered="true" removeInRFC="false" toc="include" pn="section-2.1">
+        <name slugifiedName="name-neighbor-probing">ネイバープロービング</name>
+        <t indent="0" pn="section-2.1-1">このセクションで説明するネイバープロービングの方法は、OSPFの実装がLSDBの同期を保つために従わなければならない標準の振る舞いに基づいているため、標準のOSPFの実装と完全に互換性があります。</t>
+        <t indent="0" pn="section-2.1-2">ルーターは、デマンド回線を通して到達可能なネイバーのOSPFの能力を検証する必要がある場合、最初のLSDBの同期プロセスの間に通常ネイバーに送信される、自身のLSDB内の任意のLSAをネイバーにフラッディングすべきです（ほとんどの場合、このようなLSAは、プロービング手順が開始される時点までに、すでにネイバーにフラッディングされているはずです）。たとえば、ルーターは、（新しいバージョンを生成せずに）自身のrouter-LSAをフラッディングすることも、ネイバー自身のrouter-LSAをフラッディングすることもできます。ネイバーが依然として動作しており、OSPFに対応できる場合、ネイバーはリンクステート確認応答またはリンクステート更新（暗黙的な確認応答）で応答し、LSAはネイバーの再送リストから除去されます。実装は、ネイバープロービングに使用する場合、LSAを再送できる回数をospfIfDemandNbrProbeRetxLimitに制限すべきです。あらかじめ定義された期間内に（明示的または暗黙的な）確認応答が受信されない場合、プロービングを行うルーターは、これをネイバーが到達不能であることの証拠として扱い（<xref target="ref-rfc1793" format="default" sectionFormat="of" derivedContent="RFC1793"/>で使用されている到達可能性の仮定が誤りであることを証明します）、隣接関係をダウンさせるべきです。</t>
+        <t indent="0" pn="section-2.1-3">プローブされているネイバーがこのようなリンクステート更新パケットを受信した場合、受信したLSAはネイバーのLSDB内のLSAと同じ内容を持つため、通常は追加のフラッディングを引き起こすことはないはずであることに注意してください。しかし、LSAのリフレッシュはデマンド回線を介してフラッディングされないため、受信したLSAのほうが大きいシーケンス番号を持つ場合があります。その結果、最初のプローブLSAは、ネイバーによってさらにフラッディングされます。プローブLSAの現在のバージョンがすでにネイバーにフラッディングされている場合、それがネイバーによってそれ以上伝播されることはないことに注意してください。また、いずれの場合も、以降の（最初ではない）プローブLSAは、LSAのシーケンス番号が増やされるまで、さらなるフラッディングを引き起こさないことにも注意してください。</t>
+        <t indent="0" pn="section-2.1-4">繰り返しになりますが、実装は、ネイバープロービングの目的でデマンド回線を介して送信されるOSPFのリンクステート更新パケットが、その回線の切断を妨げないことを（内部メカニズムを通じて）保証すべきです。</t>
+      </section>
+    </section>
+    <section anchor="support-of-virtual-links-and-point-to-multipoint-interfaces" numbered="true" removeInRFC="false" toc="include" pn="section-3">
+      <name slugifiedName="name-support-of-virtual-links-and-point-to-multipoint-interfaces">仮想リンクとポイントツーマルチポイントインターフェイスのサポート</name>
+      <t indent="0" pn="section-3-1">仮想リンクは、ポイントツーポイントリンクと同様に扱うことができるため、このメモで説明する手法は仮想リンクにも適用できます。デマンド回線として動作するポイントツーマルチポイントインターフェイスのケース（<xref target="ref-rfc1793" format="default" sectionFormat="of" derivedContent="RFC1793"/>のセクション3.5）は、個々のポイントツーポイントリンクとして扱うことができ、その解決策は<xref target="section-2" format="default" sectionFormat="of" derivedContent="Section 2"/>で説明しています。</t>
+    </section>
+    <section anchor="compatibility-issues" numbered="true" removeInRFC="false" toc="include" pn="section-4">
+      <name slugifiedName="name-compatibility-issues">互換性の問題</name>
+      <t indent="0" pn="section-4-1">この文書で説明するすべてのメカニズムは、標準のOSPFの実装と後方互換性があります。</t>
+    </section>
+    <section anchor="deployment-considerations" numbered="true" removeInRFC="false" toc="include" pn="section-5">
+      <name slugifiedName="name-deployment-considerations">展開に関する考慮事項</name>
+      <t indent="0" pn="section-5-1"><xref target="ref-rfc1793" format="default" sectionFormat="of" derivedContent="RFC1793"/>のセクション6で述べられている失われた機能に加えて、リンクがアップしているときはいつでも、ネイバープロービングのために送信されるデータ（リンクステート更新と確認応答）の量という点で追加のオーバーヘッドがあり、それによって全体的なコストが増加します。</t>
+    </section>
+    <section anchor="acknowledgements" numbered="true" removeInRFC="false" toc="include" pn="section-6">
+      <name slugifiedName="name-acknowledgements">謝辞</name>
+      <t indent="0" pn="section-6-1">デマンド回線上でのLSAの再送回数を制限するという元のアイデア（この文書で説明する解決策の一部として使用されています）とその実装は、Padma Pillay-EsnaultとDerek Yeungによるものです。</t>
+      <t indent="0" pn="section-6-2">著者は、この作業にコメントをいただいたJohn Moy、Vijayapal Reddy Patil、SVR Anand、Peter Psenakに感謝します。</t>
+      <t indent="0" pn="section-6-3">Siraの作業のかなりの部分は、インドのバンガロールにあるHFCL-IISc Research Project（HIRP）の一環として行われました。同氏は、洞察に満ちた議論についてチームに感謝します。</t>
+    </section>
+    <section anchor="security-considerations" numbered="true" removeInRFC="false" toc="include" pn="section-7">
+      <name slugifiedName="name-security-considerations">セキュリティーに関する考慮事項</name>
+      <t indent="0" pn="section-7-1">この文書で説明するメカニズムは、OSPFルーティングプロトコルのセキュリティーの側面を変更しません。</t>
+    </section>
+  </middle>
+  <back>
+    <references anchor="normative-references" pn="section-8">
+      <name slugifiedName="name-normative-references">引用規格</name>
+      <reference anchor="ref-rfc2328" quoteTitle="true" derivedAnchor="RFC2328">
+        <front>
+          <title>OSPF Version 2</title>
+          <author fullname="J. Moy" initials="J." surname="Moy"/>
+          <date year="1998" month="April"/>
+        </front>
+        <seriesInfo name="RFC" value="2328"/>
+        <refcontent>STD 54</refcontent>
+      </reference>
+      <reference anchor="ref-rfc1793" quoteTitle="true" derivedAnchor="RFC1793">
+        <front>
+          <title>Extending OSPF to Support Demand Circuits</title>
+          <author fullname="J. Moy" initials="J." surname="Moy"/>
+          <date year="1995" month="April"/>
+        </front>
+        <seriesInfo name="RFC" value="1793"/>
+      </reference>
+    </references>
+    <section anchor="configurable-parameters" numbered="true" removeInRFC="false" toc="include" pn="section-appendix.a">
+      <name slugifiedName="name-configurable-parameters">設定可能なパラメーター</name>
+      <t indent="0" pn="section-appendix.a-1">このメモは、OSPFインターフェイスについて、次の追加の設定パラメーターを定義します。</t>
+      <dl newline="true" spacing="normal" indent="3" pn="section-appendix.a-2">
+        <dt pn="section-appendix.a-2.1">ospfIfDemandNbrProbe</dt>
+        <dd pn="section-appendix.a-2.2">ネイバーが非アクティブであるかどうかを判断するために、ネイバープロービングが有効になっているかどうかを示します。ネイバープロービングは、デフォルトでは無効です。</dd>
+        <dt pn="section-appendix.a-2.3">ospfIfDemandNbrProbeRetxLimit</dt>
+        <dd pn="section-appendix.a-2.4">ネイバーが非アクティブと見なされ、ネイバーとの隣接関係がダウンするまでの、LSAの連続した再送の回数。値の例は、LSAの連続10回の再送です。</dd>
+        <dt pn="section-appendix.a-2.5">ospfIfDemandNbrProbeInterval</dt>
+        <dd pn="section-appendix.a-2.6">ネイバーをプローブする頻度を定義します。値の例は2分です。</dd>
+      </dl>
+    </section>
+    <section anchor="authors-addresses" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-1">
+      <name slugifiedName="name-authors-addresses">著者の連絡先</name>
+      <author fullname="Sira Panduranga Rao" initials="S." surname="Rao">
+        <organization showOnFrontPage="true">The University of Texas at Arlington</organization>
+        <address>
+          <postal>
+            <street>416 Yates Street, 300 Nedderman Hall</street>
+            <city>Arlington</city>
+            <region>TX</region>
+            <code>76019</code>
+          </postal>
+                    <email>siraprao@hotmail.com</email>
+        </address>
+      </author>
+      <author fullname="Alex Zinin" initials="A." surname="Zinin">
+        <organization showOnFrontPage="true">Alcatel</organization>
+        <address>
+          <postal>
+            <street>701 E Middlefield Rd</street>
+            <city>Mountain View</city>
+            <region>CA</region>
+            <code>94043</code>
+          </postal>
+                    <email>zinin@psg.com</email>
+        </address>
+      </author>
+      <author fullname="Abhay Roy" initials="A." surname="Roy">
+        <organization showOnFrontPage="true">Cisco Systems</organization>
+        <address>
+          <postal>
+            <street>170 W. Tasman Dr.</street>
+            <city>San Jose</city>
+            <region>CA</region>
+            <code>95134</code>
+          </postal>
+                    <email>akr@cisco.com</email>
+        </address>
+      </author>
+    </section>
+    <section anchor="full-copyright-statement" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-2">
+      <name slugifiedName="name-full-copyright-statement">著作権表示全文</name>
+      <t indent="0" pn="section-unnumbered-2-1">Copyright (C) The Internet Society (2004).</t>
+      <t indent="0" pn="section-unnumbered-2-2">この文書は、BCP 78に含まれる権利、ライセンス、および制限にしたがうものとし、そこに定める場合を除き、著者はすべての権利を保持します。</t>
+      <t indent="0" pn="section-unnumbered-2-3">この文書およびここに含まれる情報は「現状のまま（AS IS）」で提供され、寄稿者、寄稿者が代表する組織または寄稿者を後援する組織（もしあれば）、インターネットソサエティー、およびインターネット技術タスクフォースは、ここに含まれる情報の使用がいかなる権利も侵害しないという保証、または商品性もしくは特定目的への適合性に関する黙示の保証を含め、ただしこれらに限らず、明示的か黙示的かを問わず、一切の保証を否認します。</t>
+    </section>
+    <section anchor="intellectual-property" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-3">
+      <name slugifiedName="name-intellectual-property">知的財産</name>
+      <t indent="0" pn="section-unnumbered-3-1">IETFは、この文書に記載されている技術の実装または使用に関連すると主張される可能性のある知的財産権またはその他の権利の有効性や範囲、あるいはそのような権利に基づくライセンスが利用できるかどうかについて、いかなる立場も取りません。また、そのような権利を特定するための独自の取り組みを行ったことを表明するものでもありません。IETF文書における権利に関するIETFの手続きの情報は、BCP 78およびBCP 79に記載されています。</t>
+      <t indent="0" pn="section-unnumbered-3-2">IETF事務局に対して行われたIPR開示のコピー、および利用可能となるライセンスの保証、または実装者やこの仕様のユーザーがそのような専有権を使用するための一般的なライセンスや許可を得ようとした試みの結果は、IETFのオンラインIPRリポジトリー<eref target="http://www.ietf.org/ipr" brackets="none"/>から入手できます。</t>
+      <t indent="0" pn="section-unnumbered-3-3">IETFは、この標準を実装するために必要となる可能性のある技術を対象とする著作権、特許、特許出願、またはその他の専有権について、関係者が注意を喚起することを歓迎します。情報はIETF（ietf-ipr@ietf.org）宛てにお送りください。</t>
+    </section>
+    <section anchor="acknowledgement" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-4">
+      <name slugifiedName="name-acknowledgement">謝辞</name>
+      <t indent="0" pn="section-unnumbered-4-1">RFCエディター機能の資金は、現在インターネットソサエティー（Internet Society）が提供しています。</t>
+    </section>
+  </back>
+</rfc>

@@ -1,0 +1,473 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" number="3124" symRefs="true" tocDepth="3" tocInclude="false" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc3124" rel="alternate"/>
+  <front>
+    <title>The Congestion Manager</title>
+    <seriesInfo name="RFC" value="3124" stream="IETF"/>
+    <author fullname="H. Balakrishnan" initials="H." surname="Balakrishnan">
+      <organization showOnFrontPage="true">MIT LCS</organization>
+      <address/>
+    </author>
+    <author fullname="S. Seshan" initials="S." surname="Seshan">
+      <organization showOnFrontPage="true">CMU</organization>
+      <address/>
+    </author>
+    <date year="2001" month="June"/>
+    <abstract pn="section-abstract">
+      <t indent="0" pn="section-abstract-1">This document describes the Congestion Manager (CM), an end-system module that:</t>
+      <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-abstract-2">
+        <li pn="section-abstract-2.1" derivedCounter="(i)">Enables an ensemble of multiple concurrent streams from a sender destined to the same receiver and sharing the same congestion properties to perform proper congestion avoidance and control, and</li>
+        <li pn="section-abstract-2.2" derivedCounter="(ii)">Allows applications to easily adapt to network congestion.</li>
+      </ol>
+    </abstract>
+    <boilerplate>
+      <section anchor="status-of-memo" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.1">
+        <name slugifiedName="name-status-of-this-memo">Status of this Memo</name>
+        <t indent="0" pn="section-boilerplate.1-1">This document specifies an Internet standards track protocol for the Internet community, and requests discussion and suggestions for improvements. Please refer to the current edition of the "Internet Official Protocol Standards" (STD 1) for the standardization state and status of this protocol. Distribution of this memo is unlimited.</t>
+      </section>
+      <section anchor="copyright-notice-bp" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.2">
+        <name slugifiedName="name-copyright-notice-bp">Copyright Notice</name>
+        <t indent="0" pn="section-boilerplate.2-1">Copyright (C) The Internet Society (2001). All Rights Reserved.</t>
+      </section>
+    </boilerplate>
+  </front>
+  <middle>
+    <section anchor="conventions-used-in-this-document" numbered="true" removeInRFC="false" toc="include" pn="section-1">
+      <name slugifiedName="name-conventions-used-in-this-document">Conventions used in this document:</name>
+      <t indent="0" pn="section-1-1">The key words "<bcp14>MUST</bcp14>", "<bcp14>MUST NOT</bcp14>", "<bcp14>REQUIRED</bcp14>", "<bcp14>SHALL</bcp14>", "<bcp14>SHALL NOT</bcp14>", "<bcp14>SHOULD</bcp14>", "<bcp14>SHOULD NOT</bcp14>", "<bcp14>RECOMMENDED</bcp14>", "<bcp14>MAY</bcp14>", and "<bcp14>OPTIONAL</bcp14>" in this document are to be interpreted as described in RFC-2119 <xref target="ref-bradner97" format="default" sectionFormat="of" derivedContent="Bradner97"/>.</t>
+      <dl newline="true" spacing="normal" indent="3" pn="section-1-2">
+        <dt pn="section-1-2.1">STREAM</dt>
+        <dd pn="section-1-2.2">A group of packets that all share the same source and destination IP address, IP type-of-service, transport protocol, and source and destination transport-layer port numbers.</dd>
+        <dt pn="section-1-2.3">MACROFLOW</dt>
+        <dd pn="section-1-2.4">A group of CM-enabled streams that all use the same congestion management and scheduling algorithms, and share congestion state information. Currently, streams destined to different receivers belong to different macroflows. Streams destined to the same receiver <bcp14>MAY</bcp14> belong to different macroflows. When the Congestion Manager is in use, streams that experience identical congestion behavior and use the same congestion control algorithm <bcp14>SHOULD</bcp14> belong to the same macroflow.</dd>
+        <dt pn="section-1-2.5">APPLICATION</dt>
+        <dd pn="section-1-2.6">Any software module that uses the CM. This includes user-level applications such as Web servers or audio/video servers, as well as in-kernel protocols such as TCP <xref target="ref-postel81" format="default" sectionFormat="of" derivedContent="Postel81"/> that use the CM for congestion control.</dd>
+        <dt pn="section-1-2.7">WELL-BEHAVED APPLICATION</dt>
+        <dd pn="section-1-2.8">An application that only transmits when allowed by the CM and accurately accounts for all data that it has sent to the receiver by informing the CM using the CM API.</dd>
+        <dt pn="section-1-2.9">PATH MAXIMUM TRANSMISSION UNIT (PMTU)</dt>
+        <dd pn="section-1-2.10">The size of the largest packet that the sender can transmit without it being fragmented en route to the receiver. It includes the sizes of all headers and data except the IP header.</dd>
+        <dt pn="section-1-2.11">CONGESTION WINDOW (cwnd)</dt>
+        <dd pn="section-1-2.12">A CM state variable that modulates the amount of outstanding data between sender and receiver.</dd>
+        <dt pn="section-1-2.13">OUTSTANDING WINDOW (ownd)</dt>
+        <dd pn="section-1-2.14">The number of bytes that has been transmitted by the source, but not known to have been either received by the destination or lost in the network.</dd>
+        <dt pn="section-1-2.15">INITIAL WINDOW (IW)</dt>
+        <dd pn="section-1-2.16">The size of the sender's congestion window at the beginning of a macroflow.</dd>
+        <dt pn="section-1-2.17">DATA TYPE SYNTAX</dt>
+        <dd pn="section-1-2.18">
+          <t indent="0" pn="section-1-2.18.1">We use "u64" for unsigned 64-bit, "u32" for unsigned 32-bit, "u16" for unsigned 16-bit, "u8" for unsigned 8-bit, "i32" for signed 32-bit, "i16" for signed 16-bit quantities, "float" for IEEE floating point values. The type "void" is used to indicate that no return value is expected from a call. Pointers are referred to using "*" syntax, following C language convention.</t>
+          <t indent="0" pn="section-1-2.18.2">We emphasize that all the API functions described in this document are "abstract" calls and that conformant CM implementations may differ in specific implementation details.</t>
+        </dd>
+      </dl>
+    </section>
+    <section anchor="introduction" numbered="true" removeInRFC="false" toc="include" pn="section-2">
+      <name slugifiedName="name-introduction">Introduction</name>
+      <t indent="0" pn="section-2-1">The framework described in this document integrates congestion management across all applications and transport protocols. The CM maintains congestion parameters (available aggregate and per-stream bandwidth, per-receiver round-trip times, etc.) and exports an API that enables applications to learn about network characteristics, pass information to the CM, share congestion information with each other, and schedule data transmissions. This document focuses on applications and transport protocols with their own independent per-byte or per-packet sequence number information, and does not require modifications to the receiver protocol stack. However, the receiving application must provide feedback to the sending application about received packets and losses, and the latter is expected to use the CM API to update CM state. This document does not address networks with reservations or service differentiation.</t>
+      <t indent="0" pn="section-2-2">The CM is an end-system module that enables an ensemble of multiple concurrent streams to perform stable congestion avoidance and control, and allows applications to easily adapt their transmissions to prevailing network conditions. It integrates congestion management across all applications and transport protocols. It maintains congestion parameters (available aggregate and per-stream bandwidth, per-receiver round-trip times, etc.) and exports an API that enables applications to learn about network characteristics, pass information to the CM, share congestion information with each other, and schedule data transmissions. When the CM is used, all data transmissions subject to the CM must be done with the explicit consent of the CM via this API to ensure proper congestion behavior.</t>
+      <t indent="0" pn="section-2-3">Systems <bcp14>MAY</bcp14> choose to use CM, and if so they <bcp14>MUST</bcp14> follow this specification.</t>
+      <t indent="0" pn="section-2-4">This document focuses on applications and networks where the following conditions hold:</t>
+      <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-2-5">
+        <li pn="section-2-5.1" derivedCounter="1.">Applications are well-behaved with their own independent per-byte or per-packet sequence number information, and use the CM API to update internal state in the CM.</li>
+        <li pn="section-2-5.2" derivedCounter="2.">Networks are best-effort without service discrimination or reservations. In particular, it does not address situations where different streams between the same pair of hosts traverse paths with differing characteristics.</li>
+      </ol>
+      <t indent="0" pn="section-2-6">The Congestion Manager framework can be extended to support applications that do not provide their own feedback and to differentially-served networks. These extensions will be addressed in later documents.</t>
+      <t indent="0" pn="section-2-7">The CM is motivated by two main goals:</t>
+      <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-2-8">
+        <li pn="section-2-8.1" derivedCounter="(i)">Enable efficient multiplexing. Increasingly, the trend on the Internet is for unicast data senders (e.g., Web servers) to transmit heterogeneous types of data to receivers, ranging from unreliable real-time streaming content to reliable Web pages and applets. As a result, many logically different streams share the same path between sender and receiver. For the Internet to remain stable, each of these streams must incorporate control protocols that safely probe for spare bandwidth and react to congestion. Unfortunately, these concurrent streams typically compete with each other for network resources, rather than share them effectively. Furthermore, they do not learn from each other about the state of the network. Even if they each independently implement congestion control (e.g., a group of TCP connections each implementing the algorithms in <xref target="ref-jacobson88" format="default" sectionFormat="of" derivedContent="Jacobson88"/>, <xref target="ref-allman99" format="default" sectionFormat="of" derivedContent="Allman99"/>), the ensemble of streams tends to be more aggressive in the face of congestion than a single TCP connection implementing standard TCP congestion control and avoidance <xref target="ref-balakrishnan98" format="default" sectionFormat="of" derivedContent="Balakrishnan98"/>.</li>
+        <li pn="section-2-8.2" derivedCounter="(ii)">Enable application adaptation to congestion. Increasingly, popular real-time streaming applications run over UDP using their own user-level transport protocols for good application performance, but in most cases today do not adapt or react properly to network congestion. By implementing a stable control algorithm and exposing an adaptation API, the CM enables easy application adaptation to congestion. Applications adapt the data they transmit to the current network conditions.</li>
+      </ol>
+      <t indent="0" pn="section-2-9">The CM framework builds on recent work on TCP control block sharing <xref target="ref-touch97" format="default" sectionFormat="of" derivedContent="Touch97"/>, integrated TCP congestion control (TCP-Int) <xref target="ref-balakrishnan98" format="default" sectionFormat="of" derivedContent="Balakrishnan98"/> and TCP sessions <xref target="ref-padmanabhan98" format="default" sectionFormat="of" derivedContent="Padmanabhan98"/>. <xref target="ref-touch97" format="default" sectionFormat="of" derivedContent="Touch97"/> advocates the sharing of some of the state in the TCP control block to improve transient transport performance and describes sharing across an ensemble of TCP connections. <xref target="ref-balakrishnan98" format="default" sectionFormat="of" derivedContent="Balakrishnan98"/>, <xref target="ref-padmanabhan98" format="default" sectionFormat="of" derivedContent="Padmanabhan98"/>, and <xref target="ref-eggert00" format="default" sectionFormat="of" derivedContent="Eggert00"/> describe several experiments that quantify the benefits of sharing congestion state, including improved stability in the face of congestion and better loss recovery. Integrating loss recovery across concurrent connections significantly improves performance because losses on one connection can be detected by noticing that later data sent on another connection has been received and acknowledged. The CM framework extends these ideas in two significant ways: (i) it extends congestion management to non-TCP streams, which are becoming increasingly common and often do not implement proper congestion management, and (ii) it provides an API for applications to adapt their transmissions to current network conditions. For an extended discussion of the motivation for the CM, its architecture, API, and algorithms, see <xref target="ref-balakrishnan99" format="default" sectionFormat="of" derivedContent="Balakrishnan99"/>; for a description of an implementation and performance results, see <xref target="ref-andersen00" format="default" sectionFormat="of" derivedContent="Andersen00"/>.</t>
+      <t indent="0" pn="section-2-10">The resulting end-host protocol architecture at the sender is shown in Figure 1. The CM helps achieve network stability by implementing stable congestion avoidance and control algorithms that are "TCP-friendly" <xref target="ref-mahdavi98" format="default" sectionFormat="of" derivedContent="Mahdavi98"/> based on algorithms described in <xref target="ref-allman99" format="default" sectionFormat="of" derivedContent="Allman99"/>. However, it does not attempt to enforce proper congestion behavior for all applications (but it does not preclude a policer on the host that performs this task). Note that while the policer at the end-host can use CM, the network has to be protected against compromises to the CM and the policer at the end hosts, a task that requires router machinery <xref target="ref-floyd99a" format="default" sectionFormat="of" derivedContent="Floyd99a"/>. We do not address this issue further in this document.</t>
+      <artwork name="" type="" align="left" alt="" pn="section-2-11"><![CDATA[
+   |--------| |--------| |--------| |--------|       |--------------|
+   |  HTTP  | |  FTP   | |  RTP 1 | |  RTP 2 |       |              |
+   |--------| |--------| |--------| |--------|       |              |
+       |          |         |  ^       |  ^          |              |
+       |          |         |  |       |  |          |   Scheduler  |
+       |          |         |  |       |  |  |---|   |              |
+       |          |         |  |-------|--+->|   |   |              |
+       |          |         |          |     |   |<--|              |
+       v          v         v          v     |   |   |--------------|
+   |--------| |--------|  |-------------|    |   |           ^
+   |  TCP 1 | |  TCP 2 |  |    UDP 1    |    | A |           |
+   |--------| |--------|  |-------------|    |   |           |
+      ^   |      ^   |              |        |   |   |--------------|
+      |   |      |   |              |        | P |-->|              |
+      |   |      |   |              |        |   |   |              |
+      |---|------+---|--------------|------->|   |   |  Congestion  |
+          |          |              |        | I |   |              |
+          v          v              v        |   |   |  Controller  |
+     |-----------------------------------|   |   |   |              |
+     |               IP                  |-->|   |   |              |
+     |-----------------------------------|   |   |   |--------------|
+                                             |---|
+
+                                      Figure 1
+]]></artwork>
+      <t indent="0" pn="section-2-12">The key components of the CM framework are (i) the API, (ii) the congestion controller, and (iii) the scheduler. The API is (in part) motivated by the requirements of application-level framing (ALF) <xref target="ref-clark90" format="default" sectionFormat="of" derivedContent="Clark90"/>, and is described in <xref target="section-4" format="default" sectionFormat="of" derivedContent="Section 4"/>. The CM internals (<xref target="section-5" format="default" sectionFormat="of" derivedContent="Section 5"/>) include a congestion controller (<xref target="section-5.1" format="default" sectionFormat="of" derivedContent="Section 5.1"/>) and a scheduler to orchestrate data transmissions between concurrent streams in a macroflow (<xref target="section-5.2" format="default" sectionFormat="of" derivedContent="Section 5.2"/>). The congestion controller adjusts the aggregate transmission rate between sender and receiver based on its estimate of congestion in the network. It obtains feedback about its past transmissions from applications themselves via the API. The scheduler apportions available bandwidth amongst the different streams within each macroflow and notifies applications when they are permitted to send data. This document focuses on well-behaved applications; a future one will describe the sender-receiver protocol and header formats that will handle applications that do not incorporate their own feedback to the CM.</t>
+    </section>
+    <section anchor="cm-api" numbered="true" removeInRFC="false" toc="include" pn="section-3">
+      <name slugifiedName="name-cm-api">CM API</name>
+      <t indent="0" pn="section-3-1">By convention, the IETF does not treat Application Programming Interfaces as standards track. However, it is considered important to have the CM API and CM algorithm requirements in one coherent document. The following section on the CM API uses the terms <bcp14>MUST</bcp14>, <bcp14>SHOULD</bcp14>, etc., but the terms are meant to apply within the context of an implementation of the CM API. The section does not apply to congestion control implementations in general, only to those implementations offering the CM API.</t>
+      <t indent="0" pn="section-3-2">Using the CM API, streams can determine their share of the available bandwidth, request and have their data transmissions scheduled, inform the CM about successful transmissions, and be informed when the CM's estimate of path bandwidth changes. Thus, the CM frees applications from having to maintain information about the state of congestion and available bandwidth along any path.</t>
+      <t indent="0" pn="section-3-3">The function prototypes below follow standard C language convention. We emphasize that these API functions are abstract calls and conformant CM implementations may differ in specific details, as long as equivalent functionality is provided.</t>
+      <t indent="0" pn="section-3-4">When a new stream is created by an application, it passes some information to the CM via the cm_open(stream_info) API call. Currently, stream_info consists of the following information: (i) the source IP address, (ii) the source port, (iii) the destination IP address, (iv) the destination port, and (v) the IP protocol number.</t>
+      <section anchor="state-maintenance" numbered="true" removeInRFC="false" toc="include" pn="section-3.1">
+        <name slugifiedName="name-state-maintenance">State maintenance</name>
+        <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-3.1-1">
+          <li pn="section-3.1-1.1" derivedCounter="1.">
+            <t indent="0" pn="section-3.1-1.1.1">Open: All applications <bcp14>MUST</bcp14> call cm_open(stream_info) before using the CM API. This returns a handle, cm_streamid, for the application to use for all further CM API invocations for that stream. If the returned cm_streamid is -1, then the cm_open() failed and that stream cannot use the CM.</t>
+            <t indent="0" pn="section-3.1-1.1.2">All other calls to the CM for a stream use the cm_streamid returned from the cm_open() call.</t>
+          </li>
+          <li pn="section-3.1-1.2" derivedCounter="2.">Close: When a stream terminates, the application <bcp14>SHOULD</bcp14> invoke cm_close(cm_streamid) to inform the CM about the termination of the stream.</li>
+          <li pn="section-3.1-1.3" derivedCounter="3.">Packet size: cm_mtu(cm_streamid) returns the estimated PMTU of the path between sender and receiver. Internally, this information <bcp14>SHOULD</bcp14> be obtained via path MTU discovery <xref target="ref-mogul90" format="default" sectionFormat="of" derivedContent="Mogul90"/>. It <bcp14>MAY</bcp14> be statically configured in the absence of such a mechanism.</li>
+        </ol>
+      </section>
+      <section anchor="data-transmission" numbered="true" removeInRFC="false" toc="include" pn="section-3.2">
+        <name slugifiedName="name-data-transmission">Data transmission</name>
+        <t indent="0" pn="section-3.2-1">The CM accommodates two types of adaptive senders, enabling applications to dynamically adapt their content based on prevailing network conditions, and supporting ALF-based applications.</t>
+        <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-3.2-2">
+          <li pn="section-3.2-2.1" derivedCounter="1.">Callback-based transmission. The callback-based transmission API puts the stream in firm control of deciding what to transmit at each point in time. To achieve this, the CM does not buffer any data; instead, it allows streams the opportunity to adapt to unexpected network changes at the last possible instant. Thus, this enables streams to "pull out" and repacketize data upon learning about any rate change, which is hard to do once the data has been buffered. The CM must implement a cm_request(i32 cm_streamid) call for streams wishing to send data in this style. After some time, depending on the rate, the CM <bcp14>MUST</bcp14> invoke a callback using cmapp_send(), which is a grant for the stream to send up to PMTU bytes. The callback-style API is the recommended choice for ALF-based streams. Note that cm_request() does not take the number of bytes or MTU-sized units as an argument; each call to cm_request() is an implicit request for sending up to PMTU bytes. The CM <bcp14>MAY</bcp14> provide an alternate interface, cm_request(int k). The cmapp_send callback for this request is granted the right to send up to k PMTU sized segments. Section 4.3 discusses the time duration for which the transmission grant is valid, while <xref target="section-5.2" format="default" sectionFormat="of" derivedContent="Section 5.2"/> describes how these requests are scheduled and callbacks made.</li>
+          <li pn="section-3.2-2.2" derivedCounter="2.">Synchronous-style. The above callback-based API accommodates a class of ALF streams that are "asynchronous." Asynchronous transmitters do not transmit based on a periodic clock, but do so triggered by asynchronous events like file reads or captured frames. On the other hand, there are many streams that are "synchronous" transmitters, which transmit periodically based on their own internal timers (e.g., an audio senders that sends at a constant sampling rate). While CM callbacks could be configured to periodically interrupt such transmitters, the transmit loop of such applications is less affected if they retain their original timer-based loop. In addition, it complicates the CM API to have a stream express the periodicity and granularity of its callbacks. Thus, the CM <bcp14>MUST</bcp14> export an API that allows such streams to be informed of changes in rates using the cmapp_update(u64 newrate, u32 srtt, u32 rttdev) callback function, where newrate is the new rate in bits per second for this stream, srtt is the current smoothed round trip time estimate in microseconds, and rttdev is the smoothed linear deviation in the round-trip time estimate calculated using the same algorithm as in TCP <xref target="ref-paxson00" format="default" sectionFormat="of" derivedContent="Paxson00"/>. The newrate value reports an instantaneous rate calculated, for example, by taking the ratio of cwnd and srtt, and dividing by the fraction of that ratio allocated to the stream.</li>
+        </ol>
+        <t indent="0" pn="section-3.2-3">In response, the stream <bcp14>MUST</bcp14> adapt its packet size or change its timer interval to conform to (i.e., not exceed) the allowed rate. Of course, it may choose not to use all of this rate. Note that the CM is not on the data path of the actual transmission.</t>
+        <t indent="0" pn="section-3.2-4">To avoid unnecessary cmapp_update() callbacks that the application will only ignore, the CM <bcp14>MUST</bcp14> provide a cm_thresh(float rate_downthresh, float rate_upthresh, float rtt_downthresh, float rtt_upthresh) function that a stream can use at any stage in its execution. In response, the CM <bcp14>SHOULD</bcp14> invoke the callback only when the rate decreases to less than (rate_downthresh * lastrate) or increases to more than (rate_upthresh * lastrate), where lastrate is the rate last notified to the stream, or when the round-trip time changes correspondingly by the requisite thresholds. This information is used as a hint by the CM, in the sense the cmapp_update() can be called even if these conditions are not met.</t>
+        <t indent="0" pn="section-3.2-5">The CM <bcp14>MUST</bcp14> implement a cm_query(i32 cm_streamid, u64* rate, u32* srtt, u32* rttdev) to allow an application to query the current CM state. This sets the rate variable to the current rate estimate in bits per second, the srtt variable to the current smoothed round-trip time estimate in microseconds, and rttdev to the mean linear deviation. If the CM does not have valid estimates for the macroflow, it fills in negative values for the rate, srtt, and rttdev.</t>
+        <t indent="0" pn="section-3.2-6">Note that a stream can use more than one of the above transmission APIs at the same time. In particular, the knowledge of sustainable rate is useful for asynchronous streams as well as synchronous ones; e.g., an asynchronous Web server disseminating images using TCP may use cmapp_send() to schedule its transmissions and cmapp_update() to decide whether to send a low-resolution or high-resolution image. A TCP implementation using the CM is described in Section 6.1.1, where the benefit of the cm_request() callback API for TCP will become apparent.</t>
+        <t indent="0" pn="section-3.2-7">The reader will notice that the basic CM API does not provide an interface for buffered congestion-controlled transmissions. This is intentional, since this transmission mode can be implemented using the callback-based primitive. Section 6.1.2 describes how congestion-controlled UDP sockets may be implemented using the CM API.</t>
+      </section>
+      <section anchor="application-notification" numbered="true" removeInRFC="false" toc="include" pn="section-3.3">
+        <name slugifiedName="name-application-notification">Application notification</name>
+        <t indent="0" pn="section-3.3-1">When a stream receives feedback from receivers, it <bcp14>MUST</bcp14> use cm_update(i32 cm_streamid, u32 nrecd, u32 nlost, u8 lossmode, i32 rtt) to inform the CM about events such as congestion losses, successful receptions, type of loss (timeout event, Explicit Congestion Notification <xref target="ref-ramakrishnan99" format="default" sectionFormat="of" derivedContent="Ramakrishnan99"/>, etc.) and round-trip time samples. The nrecd parameter indicates how many bytes were successfully received by the receiver since the last cm_update call, while the nrecd parameter identifies how many bytes were received were lost during the same time period. The rtt value indicates the round-trip time measured during the transmission of these bytes. The rtt value must be set to -1 if no valid round-trip sample was obtained by the application. The lossmode parameter provides an indicator of how a loss was detected. A value of CM_NO_FEEDBACK indicates that the application has received no feedback for all its outstanding data, and is reporting this to the CM. For example, a TCP that has experienced a timeout would use this parameter to inform the CM of this. A value of CM_LOSS_FEEDBACK indicates that the application has experienced some loss, which it believes to be due to congestion, but not all outstanding data has been lost. For example, a TCP segment loss detected using duplicate (selective) acknowledgments or other data-driven techniques fits this category. A value of CM_EXPLICIT_CONGESTION indicates that the receiver echoed an explicit congestion notification message. Finally, a value of CM_NO_CONGESTION indicates that no congestion-related loss has occurred. The lossmode parameter <bcp14>MUST</bcp14> be reported as a bit-vector where the bits correspond to CM_NO_FEEDBACK, CM_LOSS_FEEDBACK, CM_EXPLICIT_CONGESTION, and CM_NO_CONGESTION. Note that over links (paths) that experience losses for reasons other than congestion, an application <bcp14>SHOULD</bcp14> inform the CM of losses, with the CM_NO_CONGESTION field set.</t>
+        <t indent="0" pn="section-3.3-2">cm_notify(i32 cm_streamid, u32 nsent) <bcp14>MUST</bcp14> be called when data is transmitted from the host (e.g., in the IP output routine) to inform the CM that nsent bytes were just transmitted on a given stream. This allows the CM to update its estimate of the number of outstanding bytes for the macroflow and for the stream.</t>
+        <t indent="0" pn="section-3.3-3">A cmapp_send() grant from the CM to an application is valid only for an expiration time, equal to the larger of the round-trip time and an implementation-dependent threshold communicated as an argument to the cmapp_send() callback function. The application <bcp14>MUST NOT</bcp14> send data based on this callback after this time has expired. Furthermore, if the application decides not to send data after receiving this callback, it <bcp14>SHOULD</bcp14> call cm_notify(stream_info, 0) to allow the CM to permit other streams in the macroflow to transmit data. The CM congestion controller <bcp14>MUST</bcp14> be robust to applications forgetting to invoke cm_notify(stream_info, 0) correctly, or applications that crash or disappear after having made a cm_request() call.</t>
+      </section>
+      <section anchor="querying" numbered="true" removeInRFC="false" toc="include" pn="section-3.4">
+        <name slugifiedName="name-querying">Querying</name>
+        <t indent="0" pn="section-3.4-1">If applications wish to learn about per-stream available bandwidth and round-trip time, they can use the CM's cm_query(i32 cm_streamid, i64* rate, i32* srtt, i32* rttdev) call, which fills in the desired quantities. If the CM does not have valid estimates for the macroflow, it fills in negative values for the rate, srtt, and rttdev.</t>
+      </section>
+      <section anchor="sharing-granularity" numbered="true" removeInRFC="false" toc="include" pn="section-3.5">
+        <name slugifiedName="name-sharing-granularity">Sharing granularity</name>
+        <t indent="0" pn="section-3.5-1">One of the decisions the CM needs to make is the granularity at which a macroflow is constructed, by deciding which streams belong to the same macroflow and share congestion information. The API provides two functions that allow applications to decide which of their streams ought to belong to the same macroflow.</t>
+        <t indent="0" pn="section-3.5-2">cm_getmacroflow(i32 cm_streamid) returns a unique i32 macroflow identifier. cm_setmacroflow(i32 cm_macroflowid, i32 cm_streamid) sets the macroflow of the stream cm_streamid to cm_macroflowid. If the cm_macroflowid that is passed to cm_setmacroflow() is -1, then a new macroflow is constructed and this is returned to the caller. Each call to cm_setmacroflow() overrides the previous macroflow association for the stream, should one exist.</t>
+        <t indent="0" pn="section-3.5-3">The default suggested aggregation method is to aggregate by destination IP address; i.e., all streams to the same destination address are aggregated to a single macroflow by default. The cm_getmacroflow() and cm_setmacroflow() calls can then be used to change this as needed. We do note that there are some cases where this may not be optimal, even over best-effort networks. For example, when a group of receivers are behind a NAT device, the sender will see them all as one address. If the hosts behind the NAT are in fact connected over different bottleneck links, some of those hosts could see worse performance than before. It is possible to detect such hosts when using delay and loss estimates, although the specific mechanisms for doing so are beyond the scope of this document.</t>
+        <t indent="0" pn="section-3.5-4">The objective of this interface is to set up sharing of groups not sharing policy of relative weights of streams in a macroflow. The latter requires the scheduler to provide an interface to set sharing policy. However, because we want to support many different schedulers (each of which may need different information to set policy), we do not specify a complete API to the scheduler (but see <xref target="section-5.2" format="default" sectionFormat="of" derivedContent="Section 5.2"/>). A later guideline document is expected to describe a few simple schedulers (e.g., weighted round-robin, hierarchical scheduling) and the API they export to provide relative prioritization.</t>
+      </section>
+    </section>
+    <section anchor="cm-internals" numbered="true" removeInRFC="false" toc="include" pn="section-4">
+      <name slugifiedName="name-cm-internals">CM internals</name>
+      <t indent="0" pn="section-4-1">This section describes the internal components of the CM. It includes a Congestion Controller and a Scheduler, with well-defined, abstract interfaces exported by them.</t>
+      <section anchor="congestion-controller" numbered="true" removeInRFC="false" toc="include" pn="section-4.1">
+        <name slugifiedName="name-congestion-controller">Congestion controller</name>
+        <t indent="0" pn="section-4.1-1">Associated with each macroflow is a congestion control algorithm; the collection of all these algorithms comprises the congestion controller of the CM. The control algorithm decides when and how much data can be transmitted by a macroflow. It uses application notifications (Section 4.3) from concurrent streams on the same macroflow to build up information about the congestion state of the network path used by the macroflow.</t>
+        <t indent="0" pn="section-4.1-2">The congestion controller <bcp14>MUST</bcp14> implement a "TCP-friendly" <xref target="ref-mahdavi98" format="default" sectionFormat="of" derivedContent="Mahdavi98"/> congestion control algorithm. Several macroflows <bcp14>MAY</bcp14> (and indeed, often will) use the same congestion control algorithm but each macroflow maintains state about the network used by its streams.</t>
+        <t indent="0" pn="section-4.1-3">The congestion control module <bcp14>MUST</bcp14> implement the following abstract interfaces. We emphasize that these are not directly visible to applications; they are within the context of a macroflow, and are different from the CM API functions of <xref target="section-4" format="default" sectionFormat="of" derivedContent="Section 4"/>.</t>
+        <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-4.1-4">
+          <li pn="section-4.1-4.1">void query(u64 *rate, u32 *srtt, u32 *rttdev): This function returns the estimated rate (in bits per second) and smoothed round trip time (in microseconds) for the macroflow.</li>
+          <li pn="section-4.1-4.2">void notify(u32 nsent): This function <bcp14>MUST</bcp14> be used to notify the congestion control module whenever data is sent by an application. The nsent parameter indicates the number of bytes just sent by the application.</li>
+          <li pn="section-4.1-4.3">void update(u32 nsent, u32 nrecd, u32 rtt, u32 lossmode): This function is called whenever any of the CM streams associated with a macroflow identifies that data has reached the receiver or has been lost en route. The nrecd parameter indicates the number of bytes that have just arrived at the receiver. The nsent parameter is the sum of the number of bytes just received and the number of bytes identified as lost en route. The rtt parameter is the estimated round trip time in microseconds during the transfer. The lossmode parameter provides an indicator of how a loss was detected (section 4.3).</li>
+        </ul>
+        <t indent="0" pn="section-4.1-5">Although these interfaces are not visible to applications, the congestion controller <bcp14>MUST</bcp14> implement these abstract interfaces to provide for modular inter-operability with different separately-developed schedulers.</t>
+        <t indent="0" pn="section-4.1-6">The congestion control module <bcp14>MUST</bcp14> also call the associated scheduler's schedule function (<xref target="section-5.2" format="default" sectionFormat="of" derivedContent="Section 5.2"/>) when it believes that the current congestion state allows an MTU-sized packet to be sent.</t>
+      </section>
+      <section anchor="scheduler" numbered="true" removeInRFC="false" toc="include" pn="section-4.2">
+        <name slugifiedName="name-scheduler">Scheduler</name>
+        <t indent="0" pn="section-4.2-1">While it is the responsibility of the congestion control module to determine when and how much data can be transmitted, it is the responsibility of a macroflow's scheduler module to determine which of the streams should get the opportunity to transmit data.</t>
+        <t indent="0" pn="section-4.2-2">The Scheduler <bcp14>MUST</bcp14> implement the following interfaces:</t>
+        <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-4.2-3">
+          <li pn="section-4.2-3.1">void schedule(u32 num_bytes): When the congestion control module determines that data can be sent, the schedule() routine <bcp14>MUST</bcp14> be called with no more than the number of bytes that can be sent. In turn, the scheduler <bcp14>MAY</bcp14> call the cmapp_send() function that CM applications must provide.</li>
+          <li pn="section-4.2-3.2">float query_share(i32 cm_streamid): This call returns the described stream's share of the total bandwidth available to the macroflow. This call combined with the query call of the congestion controller provides the information to satisfy an application's cm_query() request.</li>
+          <li pn="section-4.2-3.3">
+            <t indent="0" pn="section-4.2-3.3.1">void notify(i32 cm_streamid, u32 nsent): This interface is used to notify the scheduler module whenever data is sent by a CM application. The nsent parameter indicates the number of bytes just sent by the application.</t>
+            <t indent="0" pn="section-4.2-3.3.2">The Scheduler <bcp14>MAY</bcp14> implement many additional interfaces. As experience with CM schedulers increases, future documents may make additions and/or changes to some parts of the scheduler API.</t>
+          </li>
+        </ul>
+      </section>
+    </section>
+    <section anchor="examples" numbered="true" removeInRFC="false" toc="include" pn="section-5">
+      <name slugifiedName="name-examples">Examples</name>
+      <section anchor="example-applications" numbered="true" removeInRFC="false" toc="include" pn="section-5.1">
+        <name slugifiedName="name-example-applications">Example applications</name>
+        <t indent="0" pn="section-5.1-1">This section describes three possible uses of the CM API by applications. We describe two asynchronous applications---an implementation of a TCP sender and an implementation of congestion-controlled UDP sockets, and a synchronous application---a streaming audio server. More details of these applications and CM implementation optimizations for efficient operation are described in <xref target="ref-andersen00" format="default" sectionFormat="of" derivedContent="Andersen00"/>.</t>
+        <t indent="0" pn="section-5.1-2">All applications that use the CM <bcp14>MUST</bcp14> incorporate feedback from the receiver. For example, it must periodically (typically once or twice per round trip time) determine how many of its packets arrived at the receiver. When the source gets this feedback, it <bcp14>MUST</bcp14> use cm_update() to inform the CM of this new information. This results in the CM updating ownd and may result in the CM changing its estimates and calling cmapp_update() of the streams of the macroflow.</t>
+        <t indent="0" pn="section-5.1-3">The protocols in this section are examples and suggestions for implementation, rather than requirements for any conformant implementation.</t>
+        <section anchor="tcp" numbered="true" removeInRFC="false" toc="include" pn="section-5.1.1">
+          <name slugifiedName="name-tcp">TCP</name>
+          <t indent="0" pn="section-5.1.1-1">A TCP implementation that uses CM should use the cmapp_send() callback API. TCP only identifies which data it should send upon the arrival of an acknowledgement or expiration of a timer. As a result, it requires tight control over when and if new data or retransmissions are sent.</t>
+          <t indent="0" pn="section-5.1.1-2">When TCP either connects to or accepts a connection from another host, it performs a cm_open() call to associate the TCP connection with a cm_streamid.</t>
+          <t indent="0" pn="section-5.1.1-3">Once a connection is established, the CM is used to control the transmission of outgoing data. The CM eliminates the need for tracking and reacting to congestion in TCP, because the CM and its transmission API ensure proper congestion behavior. Loss recovery is still performed by TCP based on fast retransmissions and recovery as well as timeouts. In addition, TCP is also modified to have its own outstanding window (tcp_ownd) estimate. Whenever data segments are sent from its cmapp_send() callback, TCP updates its tcp_ownd value. The ownd variable is also updated after each cm_update() call. TCP also maintains a count of the number of outstanding segments (pkt_cnt). At any time, TCP can calculate the average packet size (avg_pkt_size) as tcp_ownd/pkt_cnt. The avg_pkt_size is used by TCP to help estimate the amount of outstanding data. Note that this is not needed if the SACK option is used on the connection, since this information is explicitly available.</t>
+          <t indent="0" pn="section-5.1.1-4">The TCP output routines are modified as follows:</t>
+          <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-5.1.1-5">
+            <li pn="section-5.1.1-5.1" derivedCounter="1.">All congestion window (cwnd) checks are removed.</li>
+            <li pn="section-5.1.1-5.2" derivedCounter="2.">When application data is available. The TCP output routines perform all non-congestion checks (Nagle algorithm, receiver-advertised window check, etc). If these checks pass, the output routine queues the data and calls cm_request() for the stream.</li>
+            <li pn="section-5.1.1-5.3" derivedCounter="3.">If incoming data or timers result in a loss being detected, the retransmission is also placed in a queue and cm_request() is called for the stream.</li>
+            <li pn="section-5.1.1-5.4" derivedCounter="4.">The cmapp_send() callback for TCP is set to an output routine. If any retransmission is enqueued, the routine outputs the retransmission. Otherwise, the routine outputs as much new data as the TCP connection state allows. However, the cmapp_send() never sends more than a single segment per call. This routine arranges for the other output computations to be done, such as header and options computations.</li>
+          </ol>
+          <t indent="0" pn="section-5.1.1-6">The IP output routine on the host calls cm_notify() when the packets are actually sent out. Because it does not know which cm_streamid is responsible for the packet, cm_notify() takes the stream_info as argument (see <xref target="section-4" format="default" sectionFormat="of" derivedContent="Section 4"/> for what the stream_info should contain). Because cm_notify() reports the IP payload size, TCP keeps track of the total header size and incorporates these updates.</t>
+          <t indent="0" pn="section-5.1.1-7">The TCP input routines are modified as follows:</t>
+          <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-5.1.1-8">
+            <li pn="section-5.1.1-8.1" derivedCounter="1.">RTT estimation is done as normal using either timestamps or Karn's algorithm. Any rtt estimate that is generated is passed to CM via the cm_update call.</li>
+            <li pn="section-5.1.1-8.2" derivedCounter="2.">All cwnd and slow start threshold (ssthresh) updates are removed.</li>
+            <li pn="section-5.1.1-8.3" derivedCounter="3.">Upon the arrival of an ack for new data, TCP computes the value of in_flight (the amount of data in flight) as snd_max-ack-1 (i.e., MAX Sequence Sent - Current Ack - 1). TCP then calls cm_update(streamid, tcp_ownd - in_flight, 0, CM_NO_CONGESTION, rtt).</li>
+            <li pn="section-5.1.1-8.4" derivedCounter="4.">Upon the arrival of a duplicate acknowledgement, TCP must check its dupack count (dup_acks) to determine its action. If dup_acks &lt; 3, the TCP does nothing. If dup_acks == 3, TCP assumes that a packet was lost and that at least 3 packets arrived to generate these duplicate acks. Therefore, it calls cm_update(streamid, 4 * avg_pkt_size, 3 * avg_pkt_size, CM_LOSS_FEEDBACK, rtt). The average packet size is used since the acknowledgments do not indicate exactly how much data has reached the other end. Most TCP implementations interpret a duplicate ACK as an indication that a full MSS has reached its destination. Once a new ACK is received, these TCP sender implementations may resynchronize with TCP receiver. The CM API does not provide a mechanism for TCP to pass information from this resynchronization. Therefore, TCP can only infer the arrival of an avg_pkt_size amount of data from each duplicate ack. TCP also enqueues a retransmission of the lost segment and calls cm_request(). If dup_acks &gt; 3, TCP assumes that a packet has reached the other end and caused this ack to be sent. As a result, it calls cm_update(streamid, avg_pkt_size, avg_pkt_size, CM_NO_CONGESTION, rtt).</li>
+            <li pn="section-5.1.1-8.5" derivedCounter="5.">Upon the arrival of a partial acknowledgment (one that does not exceed the highest segment transmitted at the time the loss occurred, as defined in <xref target="ref-floyd99b" format="default" sectionFormat="of" derivedContent="Floyd99b"/>), TCP assumes that a packet was lost and that the retransmitted packet has reached the recipient. Therefore, it calls cm_update(streamid, 2 * avg_pkt_size, avg_pkt_size, CM_NO_CONGESTION, rtt). CM_NO_CONGESTION is used since the loss period has already been reported. TCP also enqueues a retransmission of the lost segment and calls cm_request().</li>
+          </ol>
+          <t indent="0" pn="section-5.1.1-9">When the TCP retransmission timer expires, the sender identifies that a segment has been lost and calls cm_update(streamid, avg_pkt_size, 0, CM_NO_FEEDBACK, 0) to signify that no feedback has been received from the receiver and that one segment is sure to have "left the pipe." TCP also enqueues a retransmission of the lost segment and calls cm_request().</t>
+        </section>
+        <section anchor="congestion-controlled-udp" numbered="true" removeInRFC="false" toc="include" pn="section-5.1.2">
+          <name slugifiedName="name-congestion-controlled-udp">Congestion-controlled UDP</name>
+          <t indent="0" pn="section-5.1.2-1">Congestion-controlled UDP is a useful CM application, which we describe in the context of Berkeley sockets <xref target="ref-stevens94" format="default" sectionFormat="of" derivedContent="Stevens94"/>. They provide the same functionality as standard Berkeley UDP sockets, but instead of immediately sending the data from the kernel packet queue to lower layers for transmission, the buffered socket implementation makes calls to the API exported by the CM inside the kernel and gets callbacks from the CM. When a CM UDP socket is created, it is bound to a particular stream. Later, when data is added to the packet queue, cm_request() is called on the stream associated with the socket. When the CM schedules this stream for transmission, it calls udp_ccappsend() in the UDP module. This function transmits one MTU from the packet queue, and schedules the transmission of any remaining packets. The in-kernel implementation of the CM UDP API should not require any additional data copies and should support all standard UDP options. Modifying existing applications to use congestion-controlled UDP requires the implementation of a new socket option on the socket. To work correctly, the sender must obtain feedback about congestion. This can be done in at least two ways: (i) the UDP receiver application can provide feedback to the sender application, which will inform the CM of network conditions using cm_update(); (ii) the UDP receiver implementation can provide feedback to the sending UDP. Note that this latter alternative requires changes to the receiver's network stack and the sender UDP cannot assume that all receivers support this option without explicit negotiation.</t>
+        </section>
+        <section anchor="audio-server" numbered="true" removeInRFC="false" toc="include" pn="section-5.1.3">
+          <name slugifiedName="name-audio-server">Audio server</name>
+          <t indent="0" pn="section-5.1.3-1">A typical audio application often has access to the sample in a multitude of data rates and qualities. The objective of the application is then to deliver the highest possible quality of audio (typically the highest data rate) its clients. The selection of which version of audio to transmit should be based on the current congestion state of the network. In addition, the source will want audio delivered to its users at a consistent sampling rate. As a result, it must send data a regular rate, minimizing delaying transmissions and reducing buffering before playback. To meet these requirements, this application can use the synchronous sender API (<xref target="section-4.2" format="default" sectionFormat="of" derivedContent="Section 4.2"/>).</t>
+          <t indent="0" pn="section-5.1.3-2">When the source first starts, it uses the cm_query() call to get an initial estimate of network bandwidth and delay. If some other streams on that macroflow have already been active, then it gets an initial estimate that is valid; otherwise, it gets negative values, which it ignores. It then chooses an encoding that does not exceed these estimates (or, in the case of an invalid estimate, uses application-specific initial values) and begins transmitting data. The application also implements the cmapp_update() callback. When the CM determines that network characteristics have changed, it calls the application's cmapp_update() function and passes it a new rate and round-trip time estimate. The application must change its choice of audio encoding to ensure that it does not exceed these new estimates.</t>
+        </section>
+      </section>
+      <section anchor="example-congestion-control-module" numbered="true" removeInRFC="false" toc="include" pn="section-5.2">
+        <name slugifiedName="name-example-congestion-control-module">Example congestion control module</name>
+        <t indent="0" pn="section-5.2-1">To illustrate the responsibilities of a congestion control module, the following describes some of the actions of a simple TCP-like congestion control module that implements Additive Increase Multiplicative Decrease congestion control (AIMD_CC):</t>
+        <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-5.2-2">
+          <li pn="section-5.2-2.1">query(): AIMD_CC returns the current congestion window (cwnd) divided by the smoothed rtt (srtt) as its bandwidth estimate. It returns the smoothed rtt estimate as srtt.</li>
+          <li pn="section-5.2-2.2">notify(): AIMD_CC adds the number of bytes sent to its outstanding data window (ownd).</li>
+          <li pn="section-5.2-2.3">update(): AIMD_CC subtracts nsent from ownd. If the value of rtt is non-zero, AIMD_CC updates srtt using the TCP srtt calculation. If the update indicates that data has been lost, AIMD_CC sets cwnd to 1 MTU if the loss_mode is CM_NO_FEEDBACK and to cwnd/2 (with a minimum of 1 MTU) if the loss_mode is CM_LOSS_FEEDBACK or CM_EXPLICIT_CONGESTION. AIMD_CC also sets its internal ssthresh variable to cwnd/2. If no loss had occurred, AIMD_CC mimics TCP slow start and linear growth modes. It increments cwnd by nsent when cwnd &lt; ssthresh (bounded by a maximum of ssthresh-cwnd) and by nsent * MTU/cwnd when cwnd &gt; ssthresh.</li>
+          <li pn="section-5.2-2.4">When cwnd or ownd are updated and indicate that at least one MTU may be transmitted, AIMD_CC calls the CM to schedule a transmission.</li>
+        </ul>
+      </section>
+      <section anchor="example-scheduler-module" numbered="true" removeInRFC="false" toc="include" pn="section-5.3">
+        <name slugifiedName="name-example-scheduler-module">Example Scheduler Module</name>
+        <t indent="0" pn="section-5.3-1">To clarify the responsibilities of a scheduler module, the following describes some of the actions of a simple round robin scheduler module (RR_sched):</t>
+        <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-5.3-2">
+          <li pn="section-5.3-2.1">schedule(): RR_sched schedules as many streams as possible in round robin fashion.</li>
+          <li pn="section-5.3-2.2">query_share(): RR_sched returns 1/(number of streams in macroflow).</li>
+          <li pn="section-5.3-2.3">notify(): RR_sched does nothing. Round robin scheduling is not affected by the amount of data sent.</li>
+        </ul>
+      </section>
+    </section>
+    <section anchor="security-considerations" numbered="true" removeInRFC="false" toc="include" pn="section-6">
+      <name slugifiedName="name-security-considerations">Security Considerations</name>
+      <t indent="0" pn="section-6-1">The CM provides many of the same services that the congestion control in TCP provides. As such, it is vulnerable to many of the same security problems. For example, incorrect reports of losses and transmissions will give the CM an inaccurate picture of the network's congestion state. By giving CM a high estimate of congestion, an attacker can degrade the performance observed by applications. For example, a stream on a host can arbitrarily slow down any other stream on the same macroflow, a form of denial of service.</t>
+      <t indent="0" pn="section-6-2">The more dangerous form of attack occurs when an application gives the CM a low estimate of congestion. This would cause CM to be overly aggressive and allow data to be sent much more quickly than sound congestion control policies would allow.</t>
+      <t indent="0" pn="section-6-3"><xref target="ref-touch97" format="default" sectionFormat="of" derivedContent="Touch97"/> describes a number of the security problems that arise with congestion information sharing. An additional vulnerability (not covered by <xref target="ref-touch97" format="default" sectionFormat="of" derivedContent="Touch97"/>)) occurs because applications have access through the CM API to control shared state that will affect other applications on the same computer. For instance, a poorly designed, possibly a compromised, or intentionally malicious UDP application could misuse cm_update() to cause starvation and/or too-aggressive behavior of others in the macroflow.</t>
+    </section>
+  </middle>
+  <back>
+    <references anchor="references" pn="section-7">
+      <name slugifiedName="name-references">References</name>
+      <reference anchor="ref-allman99" quoteTitle="true" derivedAnchor="Allman99">
+        <front>
+          <title>TCP Congestion Control</title>
+          <author fullname="M. Allman" initials="M." surname="Allman"/>
+          <author fullname="V. Paxson" initials="V." surname="Paxson"/>
+          <date year="1999" month="April"/>
+        </front>
+        <seriesInfo name="RFC" value="2581"/>
+      </reference>
+      <reference anchor="ref-andersen00" target="http://nms.lcs.mit.edu/papers/cm-osdi2000.html" quoteTitle="true" derivedAnchor="Andersen00">
+        <front>
+          <title>System Support for Bandwidth Management and Content Adaptation in Internet Applications</title>
+          <author fullname="H. Balakrishnan" initials="H." surname="Balakrishnan"/>
+          <date year="2000" month="October"/>
+        </front>
+        <refcontent>Proc. 4th Symp. on Operating Systems Design and Implementation, San Diego, CA</refcontent>
+      </reference>
+      <reference anchor="ref-balakrishnan98" quoteTitle="true" derivedAnchor="Balakrishnan98">
+        <front>
+          <title>TCP Behavior of a Busy Web Server:  Analysis and Improvements</title>
+          <author fullname="H. Balakrishnan" initials="H." surname="Balakrishnan"/>
+          <author fullname="V. Padmanabhan" initials="V." surname="Padmanabhan"/>
+          <author fullname="S. Seshan" initials="S." surname="Seshan"/>
+          <author fullname="M. Stemm" initials="M." surname="Stemm"/>
+          <author fullname="R. Katz" initials="R." surname="Katz"/>
+          <date year="1998" month="March"/>
+        </front>
+        <refcontent>Proc. IEEE INFOCOM, San Francisco, CA</refcontent>
+      </reference>
+      <reference anchor="ref-balakrishnan99" quoteTitle="true" derivedAnchor="Balakrishnan99">
+        <front>
+          <title>An Integrated Congestion Management Architecture for Internet Hosts</title>
+          <author fullname="H. Balakrishnan" initials="H." surname="Balakrishnan"/>
+          <author fullname="H. Rahul" initials="H." surname="Rahul"/>
+          <author fullname="S. Seshan" initials="S." surname="Seshan"/>
+          <date year="1999" month="September"/>
+        </front>
+        <refcontent>Proc. ACM SIGCOMM, Cambridge, MA</refcontent>
+      </reference>
+      <reference anchor="ref-bradner96" quoteTitle="true" derivedAnchor="Bradner96">
+        <front>
+          <title>The Internet Standards Process --- Revision 3</title>
+          <author fullname="S. Bradner" initials="S." surname="Bradner"/>
+          <date year="1996" month="October"/>
+        </front>
+        <seriesInfo name="RFC" value="2026"/>
+        <refcontent>BCP 9</refcontent>
+      </reference>
+      <reference anchor="ref-bradner97" quoteTitle="true" derivedAnchor="Bradner97">
+        <front>
+          <title>Key words for use in RFCs to Indicate Requirement Levels</title>
+          <author fullname="S. Bradner" initials="S." surname="Bradner"/>
+          <date year="1997" month="March"/>
+        </front>
+        <seriesInfo name="RFC" value="2119"/>
+        <refcontent>BCP 14</refcontent>
+      </reference>
+      <reference anchor="ref-clark90" quoteTitle="true" derivedAnchor="Clark90">
+        <front>
+          <title>Architectural Consideration for a New Generation of Protocols</title>
+          <author fullname="D. Clark" initials="D." surname="Clark"/>
+          <author fullname="D. Tennenhouse" initials="D." surname="Tennenhouse"/>
+          <date year="1990" month="September"/>
+        </front>
+        <refcontent>Proc. ACM SIGCOMM, Philadelphia, PA</refcontent>
+      </reference>
+      <reference anchor="ref-eggert00" quoteTitle="true" derivedAnchor="Eggert00">
+        <front>
+          <title>Effects of Ensemble TCP</title>
+          <author fullname="L. Eggert" initials="L." surname="Eggert"/>
+          <author fullname="J. Heidemann" initials="J." surname="Heidemann"/>
+          <author fullname="J. Touch" initials="J." surname="Touch"/>
+          <date year="2000" month="January"/>
+        </front>
+        <refcontent>ACM Computer Comm. Review</refcontent>
+      </reference>
+      <reference anchor="ref-floyd99a" quoteTitle="true" derivedAnchor="Floyd99a">
+        <front>
+          <title>Promoting the Use of End-to-End Congestion Control in the Internet</title>
+          <author fullname="S. Floyd" initials="S." surname="Floyd"/>
+          <author fullname="K. Fall" initials="K." surname="Fall"/>
+          <date year="1999" month="August"/>
+        </front>
+        <refcontent>IEEE/ACM Trans. on Networking, 7(4), pp. 458-472</refcontent>
+      </reference>
+      <reference anchor="ref-floyd99b" quoteTitle="true" derivedAnchor="Floyd99b">
+        <front>
+          <title>The New Reno Modification to TCP's Fast Recovery Algorithm</title>
+          <author fullname="S. Floyd" initials="S." surname="Floyd"/>
+          <author fullname="T. Henderson" initials="T." surname="Henderson"/>
+          <date year="1999" month="April"/>
+        </front>
+        <seriesInfo name="RFC" value="2582"/>
+      </reference>
+      <reference anchor="ref-jacobson88" quoteTitle="true" derivedAnchor="Jacobson88">
+        <front>
+          <title>Congestion Avoidance and Control</title>
+          <author fullname="V. Jacobson" initials="V." surname="Jacobson"/>
+          <date year="1988" month="August"/>
+        </front>
+        <refcontent>Proc. ACM SIGCOMM, Stanford, CA</refcontent>
+      </reference>
+      <reference anchor="ref-mahdavi98" target="http://www.psc.edu/networking/tcp_friendly.html" quoteTitle="true" derivedAnchor="Mahdavi98">
+        <front>
+          <title>The TCP Friendly Website</title>
+          <author fullname="J. Mahdavi" initials="J." surname="Mahdavi"/>
+          <author fullname="S. Floyd" initials="S." surname="Floyd"/>
+        </front>
+      </reference>
+      <reference anchor="ref-mogul90" quoteTitle="true" derivedAnchor="Mogul90">
+        <front>
+          <title>Path MTU Discovery</title>
+          <author fullname="J. Mogul" initials="J." surname="Mogul"/>
+          <author fullname="S. Deering" initials="S." surname="Deering"/>
+          <date year="1990" month="November"/>
+        </front>
+        <seriesInfo name="RFC" value="1191"/>
+      </reference>
+      <reference anchor="ref-padmanabhan98" quoteTitle="true" derivedAnchor="Padmanabhan98">
+        <front>
+          <title>Addressing the Challenges of Web Data Transport</title>
+          <author fullname="V. Padmanabhan" initials="V." surname="Padmanabhan"/>
+          <date year="1998" month="December"/>
+        </front>
+        <refcontent>PhD thesis, Univ. of California, Berkeley</refcontent>
+      </reference>
+      <reference anchor="ref-paxson00" quoteTitle="true" derivedAnchor="Paxson00">
+        <front>
+          <title>Computing TCP's Retransmission Timer</title>
+          <author fullname="V. Paxson" initials="V." surname="Paxson"/>
+          <author fullname="M. Allman" initials="M." surname="Allman"/>
+          <date year="2000" month="November"/>
+        </front>
+        <seriesInfo name="RFC" value="2988"/>
+      </reference>
+      <reference anchor="ref-postel81" quoteTitle="true" derivedAnchor="Postel81">
+        <front>
+          <title>Transmission Control Protocol</title>
+          <author fullname="J. Postel" initials="J." surname="Postel"/>
+          <date year="1981" month="September"/>
+        </front>
+        <seriesInfo name="RFC" value="793"/>
+        <refcontent>STD 7</refcontent>
+      </reference>
+      <reference anchor="ref-ramakrishnan99" quoteTitle="true" derivedAnchor="Ramakrishnan99">
+        <front>
+          <title>A Proposal to Add Explicit Congestion Notification (ECN) to IP</title>
+          <author fullname="K. Ramakrishnan" initials="K." surname="Ramakrishnan"/>
+          <author fullname="S. Floyd" initials="S." surname="Floyd"/>
+          <date year="1999" month="January"/>
+        </front>
+        <seriesInfo name="RFC" value="2481"/>
+      </reference>
+      <reference anchor="ref-stevens94" quoteTitle="true" derivedAnchor="Stevens94">
+        <front>
+          <title>TCP/IP Illustrated, Volume 1</title>
+          <author fullname="W. Stevens" initials="W." surname="Stevens"/>
+          <date year="1994"/>
+        </front>
+        <refcontent>Addison-Wesley, Reading, MA</refcontent>
+      </reference>
+      <reference anchor="ref-touch97" quoteTitle="true" derivedAnchor="Touch97">
+        <front>
+          <title>TCP Control Block Interdependence</title>
+          <author fullname="J. Touch" initials="J." surname="Touch"/>
+          <date year="1997" month="April"/>
+        </front>
+        <seriesInfo name="RFC" value="2140"/>
+      </reference>
+    </references>
+    <section anchor="acknowledgments" numbered="true" removeInRFC="false" toc="include" pn="section-8">
+      <name slugifiedName="name-acknowledgments">Acknowledgments</name>
+      <t indent="0" pn="section-8-1">We thank David Andersen, Deepak Bansal, and Dorothy Curtis for their work on the CM design and implementation. We thank Vern Paxson for his detailed comments, feedback, and patience, and Sally Floyd, Mark Handley, and Steven McCanne for useful feedback on the CM architecture. Allison Mankin and Joe Touch provided several useful comments on previous drafts of this document.</t>
+    </section>
+    <section anchor="authors-addresses" numbered="true" removeInRFC="false" toc="include" pn="section-9">
+      <name slugifiedName="name-authors-addresses">Authors' Addresses</name>
+      <author fullname="Hari Balakrishnan" initials="H." surname="Balakrishnan">
+        <organization showOnFrontPage="true">Laboratory for Computer Science</organization>
+        <address>
+          <postal>
+            <street>200 Technology Square</street>
+            <street>Massachusetts Institute of Technology</street>
+            <city>Cambridge</city>
+            <region>MA</region>
+            <code>02139</code>
+          </postal>
+                    <email>hari@lcs.mit.edu</email>
+          <uri>http://nms.lcs.mit.edu/~hari/</uri>
+        </address>
+      </author>
+      <author fullname="Srinivasan Seshan" initials="S." surname="Seshan">
+        <organization showOnFrontPage="true">School of Computer Science</organization>
+        <address>
+          <postal>
+            <street>Carnegie Mellon University</street>
+            <street>5000 Forbes Ave.</street>
+            <city>Pittsburgh</city>
+            <region>PA</region>
+            <code>15213</code>
+          </postal>
+                    <email>srini@cmu.edu</email>
+          <uri>http://www.cs.cmu.edu/~srini/</uri>
+        </address>
+      </author>
+    </section>
+    <section anchor="full-copyright-statement" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-1">
+      <name slugifiedName="name-full-copyright-statement">Full Copyright Statement</name>
+      <t indent="0" pn="section-unnumbered-1-1">Copyright (C) The Internet Society (2001). All Rights Reserved.</t>
+      <t indent="0" pn="section-unnumbered-1-2">This document and translations of it may be copied and furnished to others, and derivative works that comment on or otherwise explain it or assist in its implementation may be prepared, copied, published and distributed, in whole or in part, without restriction of any kind, provided that the above copyright notice and this paragraph are included on all such copies and derivative works. However, this document itself may not be modified in any way, such as by removing the copyright notice or references to the Internet Society or other Internet organizations, except as needed for the purpose of developing Internet standards in which case the procedures for copyrights defined in the Internet Standards process must be followed, or as required to translate it into languages other than English.</t>
+      <t indent="0" pn="section-unnumbered-1-3">The limited permissions granted above are perpetual and will not be revoked by the Internet Society or its successors or assigns.</t>
+      <t indent="0" pn="section-unnumbered-1-4">This document and the information contained herein is provided on an "AS IS" basis and THE INTERNET SOCIETY AND THE INTERNET ENGINEERING TASK FORCE DISCLAIMS ALL WARRANTIES, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTY THAT THE USE OF THE INFORMATION HEREIN WILL NOT INFRINGE ANY RIGHTS OR ANY IMPLIED WARRANTIES OF MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE.</t>
+    </section>
+    <section anchor="acknowledgement" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-2">
+      <name slugifiedName="name-acknowledgement">Acknowledgement</name>
+      <t indent="0" pn="section-unnumbered-2-1">Funding for the RFC Editor function is currently provided by the Internet Society.</t>
+    </section>
+  </back>
+</rfc>

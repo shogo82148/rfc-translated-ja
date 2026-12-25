@@ -1,0 +1,399 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" number="3517" symRefs="true" tocDepth="3" tocInclude="false" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc3517" rel="alternate"/>
+  <front>
+    <title>TCPのための選択的確認応答（SACK）ベースの保守的な損失回復アルゴリズム</title>
+    <seriesInfo name="RFC" value="3517" stream="IETF"/>
+    <author fullname="E. Blanton" initials="E." surname="Blanton">
+      <organization showOnFrontPage="true">Purdue University</organization>
+      <address/>
+    </author>
+    <author fullname="M. Allman" initials="M." surname="Allman">
+      <organization showOnFrontPage="true">BBN/NASA GRC</organization>
+      <address/>
+    </author>
+    <author fullname="K. Fall" initials="K." surname="Fall">
+      <organization showOnFrontPage="true">Intel Research</organization>
+      <address/>
+    </author>
+    <author fullname="L. Wang" initials="L." surname="Wang">
+      <organization showOnFrontPage="true">University of Kentucky</organization>
+      <address/>
+    </author>
+    <date year="2003" month="April"/>
+    <abstract pn="section-abstract">
+      <t indent="0" pn="section-abstract-1">この文書は、選択的確認応答（SACK）TCPオプションの使用に基づく、TCPのための保守的な損失回復アルゴリズムを示します。この文書で示すアルゴリズムは、現在の輻輳制御仕様（RFC 2581）の精神に準拠していますが、一度に送出されたデータから複数のセグメントが失われた場合に、TCP送信者がより効果的に回復できるようにします。</t>
+    </abstract>
+    <boilerplate>
+      <section anchor="status-of-memo" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.1">
+        <name slugifiedName="name-status-of-this-memo">このメモのステータス</name>
+        <t indent="0" pn="section-boilerplate.1-1">この文書は、インターネットコミュニティーのためのインターネット標準化過程（Internet Standards Track）のプロトコルを規定し、改善のための議論と提案を求めるものです。このプロトコルの標準化の状態とステータスについては、「Internet Official Protocol Standards」（STD 1）の最新版を参照してください。このメモの配布は無制限です。</t>
+      </section>
+      <section anchor="copyright-notice-bp" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.2">
+        <name slugifiedName="name-copyright-notice-bp">著作権表示</name>
+        <t indent="0" pn="section-boilerplate.2-1">Copyright (C) The Internet Society (2003).  All Rights Reserved.</t>
+      </section>
+    </boilerplate>
+  </front>
+  <middle>
+    <section anchor="terminology" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-1">
+      <name slugifiedName="name-terminology">用語</name>
+      <t indent="0" pn="section-unnumbered-1-1">この文書における「<bcp14>しなければなりません（MUST）</bcp14>」、「<bcp14>してはなりません（MUST NOT）</bcp14>」、「<bcp14>要求されています（REQUIRED）</bcp14>」、「<bcp14>することになります（SHALL）</bcp14>」、「<bcp14>することはありません（SHALL NOT）</bcp14>」、「<bcp14>すべきです（SHOULD）</bcp14>」、「<bcp14>すべきではありません（SHOULD NOT）</bcp14>」、「<bcp14>推奨されます（RECOMMENDED）</bcp14>」、「<bcp14>してもよいです（MAY）</bcp14>」、「<bcp14>選択できます（OPTIONAL）</bcp14>」というキーワードは、BCP 14、RFC 2119 <xref target="ref-rfc2119" format="default" sectionFormat="of" derivedContent="RFC2119"/>に記載されているとおりに解釈されるものとします。</t>
+    </section>
+    <section anchor="introduction" numbered="true" removeInRFC="false" toc="include" pn="section-1">
+      <name slugifiedName="name-introduction">はじめに</name>
+      <t indent="0" pn="section-1-1">この文書は、選択的確認応答（SACK）TCPオプションの使用に基づく、TCPのための保守的な損失回復アルゴリズムを示します。TCP SACK<xref target="ref-rfc2018" format="default" sectionFormat="of" derivedContent="RFC2018"/>はインターネットで着実に展開されつつあります<xref target="ref-all00" format="default" sectionFormat="of" derivedContent="All00"/>が、ホストが再送と輻輳制御の決定を行う際にSACK情報を使用していないことを示す証拠があります<xref target="ref-pf01" format="default" sectionFormat="of" derivedContent="PF01"/>。この文書の目的は、TCP実装がSACK情報を使用して性能を向上させるための、1つのわかりやすい方法の概要を示すことです。</t>
+      <t indent="0" pn="section-1-2"><xref target="ref-rfc2581" format="default" sectionFormat="of" derivedContent="RFC2581"/>は、TCPの輻輳制御アルゴリズム<xref target="ref-rfc2581" format="default" sectionFormat="of" derivedContent="RFC2581"/>, <xref target="ref-rfc2914" format="default" sectionFormat="of" derivedContent="RFC2914"/>の精神に従うことを条件に、TCP<xref target="ref-rfc793" format="default" sectionFormat="of" derivedContent="RFC793"/>が高度な損失回復アルゴリズムを使用することを認めています。<xref target="ref-rfc2582" format="default" sectionFormat="of" derivedContent="RFC2582"/>は、NewRenoと呼ばれる、そのような高度な回復アルゴリズムの1つの概要を示しています。この文書は、TCPの損失回復を強化するためにSACK<xref target="ref-rfc2018" format="default" sectionFormat="of" derivedContent="RFC2018"/> TCPオプションを使用する損失回復アルゴリズムの概要を示します。この文書で概要を示すアルゴリズムは、<xref target="ref-ff96" format="default" sectionFormat="of" derivedContent="FF96"/>で詳述されているアルゴリズムに大きく基づいており、高速回復アルゴリズム<xref target="ref-jac90" format="default" sectionFormat="of" derivedContent="Jac90"/>, <xref target="ref-rfc2581" format="default" sectionFormat="of" derivedContent="RFC2581"/>の保守的な置き換えです。この文書で規定するアルゴリズムは、<xref target="ref-rfc2581" format="default" sectionFormat="of" derivedContent="RFC2581"/>で定められたガイドラインに従う、わかりやすいSACKベースの損失回復戦略であり、TCP実装で安全に使用できます。実装者が適切と考える場合は、（代替アルゴリズムが<xref target="ref-rfc2581" format="default" sectionFormat="of" derivedContent="RFC2581"/>で提供されるガイドラインに従う限り）SACKベースの別の損失回復方法をTCPで使用できます。ただし、この文書のSACKベースの決定（どのセグメントをどの時点で送信するかなど）は、輻輳制御アルゴリズムから大部分が切り離されているため、必要であれば別個の問題として扱えることに注意してください。</t>
+    </section>
+    <section anchor="definitions" numbered="true" removeInRFC="false" toc="include" pn="section-2">
+      <name slugifiedName="name-definitions">定義</name>
+      <t indent="0" pn="section-2-1">読者は、<xref target="ref-rfc2581" format="default" sectionFormat="of" derivedContent="RFC2581"/>で示されている定義に精通していることが期待されます。</t>
+      <t indent="0" pn="section-2-2">読者は、<xref target="ref-rfc2018" format="default" sectionFormat="of" derivedContent="RFC2018"/>で規定されている選択的確認応答に精通していることを前提とします。</t>
+      <t indent="0" pn="section-2-3">SACKベースの損失回復アルゴリズムを説明するために、TCP送信者が保存する4つの変数を定義します。</t>
+      <t indent="3" pn="section-2-4">「HighACK」は、ある時点で累積的にACKされているデータの最上位バイトのシーケンス番号です。</t>
+      <t indent="3" pn="section-2-5">「HighData」は、ある時点で送信済みの最大のシーケンス番号です。</t>
+      <t indent="3" pn="section-2-6">「HighRxt」は、現在の損失回復フェーズの間に再送された最大のシーケンス番号です。</t>
+      <t indent="3" pn="section-2-7">「Pipe」は、ネットワーク内で未処理のバイト数についての送信者の推定値です。これは、回復中に送信者の送信レートを制限するために使用されます。pipe変数により、TCPは、<xref target="ref-rfc2581" format="default" sectionFormat="of" derivedContent="RFC2581"/>で規定されたものとは根本的に異なる輻輳制御を使用できます。このアルゴリズムは、しばしば「パイプアルゴリズム（pipe algorithm）」と呼ばれます。</t>
+      <t indent="0" pn="section-2-8">この仕様では、<xref target="ref-rfc2581" format="default" sectionFormat="of" derivedContent="RFC2581"/>で説明されているように、「重複確認応答（duplicate acknowledgment）」を、データを含まずに到着し、確認応答（ACK）番号がHighACKの現在の値と等しいセグメントと定義します。</t>
+      <t indent="0" pn="section-2-9">再送をトリガーするために必要な重複確認応答の数を保持する変数「DupThresh」を定義します。<xref target="ref-rfc2581" format="default" sectionFormat="of" derivedContent="RFC2581"/>に従い、このしきい値は3つの重複確認応答と定義されます。ただし、実装者は、DupThreshの現在の値（またはその値を決定する方法）を判断するために、<xref target="ref-rfc2581" format="default" sectionFormat="of" derivedContent="RFC2581"/>の更新がないかを確認すべきです。</t>
+      <t indent="0" pn="section-2-10">最後に、A &lt;= S &lt;= Bである場合、シーケンス番号の範囲[A,B]は、シーケンス番号Sを「カバーする（cover）」といいます。</t>
+    </section>
+    <section anchor="keeping-track-of-sack-information" numbered="true" removeInRFC="false" toc="include" pn="section-3">
+      <name slugifiedName="name-keeping-track-of-sack-information">SACK情報の追跡</name>
+      <t indent="0" pn="section-3-1">次のセクションで定義するアルゴリズムを実装するには、TCP送信者は、受信した選択的確認応答の情報をコネクションごとに保存するデータ構造を保持しなければなりません。このようなデータ構造は、一般に「スコアボード（scoreboard）」と呼ばれます。スコアボードのデータ構造の詳細は、（実装がこの仕様で要求されるすべての機能を実行できる限り）この文書の範囲外です。</t>
+      <t indent="0" pn="section-3-2">この文書では、TCPコネクションを通じて転送されるデータの個々のオクテットを記録（マーク）することに言及していることに注意してください。スコアボードの現実の実装では、このデータをシーケンス番号の範囲として管理することが好まれるでしょう。ここで示すアルゴリズムはこれを許容しますが、任意のシーケンス番号の範囲が、選択的に確認応答されたものとしてマークされることを必要とします。</t>
+    </section>
+    <section anchor="processing-and-acting-upon-sack-information" numbered="true" removeInRFC="false" toc="include" pn="section-4">
+      <name slugifiedName="name-processing-and-acting-upon-sack-information">SACK情報の処理と、それに基づく動作</name>
+      <t indent="0" pn="section-4-1">この文書で定義するアルゴリズムのために、スコアボードは次の関数を実装<bcp14>すべきです（SHOULD）</bcp14>。</t>
+      <dl newline="false" spacing="normal" indent="3" pn="section-4-2">
+        <dt pn="section-4-2.1">Update ()：</dt>
+        <dd pn="section-4-2.2">
+          <t indent="0" pn="section-4-2.2.1">ACKで提供された情報に基づき、累積的にACKされた、またはSACKされた各オクテットを、スコアボードのデータ構造で適切にマークし、SACKされたオクテットの総数を記録すべきです。</t>
+          <t indent="0" pn="section-4-2.2.2">注：SACK情報は助言的なものです。したがって、SACKされたデータは、累積的に確認応答されるまで、TCPの再送バッファーから削除しては<bcp14>なりません（MUST NOT）</bcp14><xref target="ref-rfc2018" format="default" sectionFormat="of" derivedContent="RFC2018"/>。</t>
+        </dd>
+        <dt pn="section-4-2.3">IsLost (SeqNum)：</dt>
+        <dd pn="section-4-2.4">
+          <t indent="0" pn="section-4-2.4.1">このルーチンは、与えられたシーケンス番号が失われたとみなされるかどうかを返します。「SeqNum」より上で、DupThresh個の不連続なSACK済みシーケンスが到着している場合、または「SeqNum」より大きいシーケンス番号を持つ(DupThresh * SMSS)バイトがSACKされている場合に、このルーチンはtrueを返します。それ以外の場合、このルーチンはfalseを返します。</t>
+        </dd>
+        <dt pn="section-4-2.5">SetPipe ()：</dt>
+        <dd pn="section-4-2.6">
+          <t indent="0" pn="section-4-2.6.1">このルーチンは、HighACKからHighDataまでのシーケンス空間を走査し、TCP送信者とTCP受信者の間で現在転送中のオクテット数の推定値を「pipe」変数に設定<bcp14>しなければなりません（MUST）</bcp14>。pipeをゼロに初期化した後、HighACKとHighDataの間のシーケンス空間にある、SACKされていない各オクテット「S1」について、次のステップを実行します。</t>
+          <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-4-2.6.2">
+            <li pn="section-4-2.6.2.1" derivedCounter="(a)">
+              <t indent="0" pn="section-4-2.6.2.1.1">IsLost (S1)がfalseを返す場合：</t>
+              <t indent="0" pn="section-4-2.6.2.1.2">pipeを1オクテット増やします。</t>
+              <t indent="0" pn="section-4-2.6.2.1.3">この条件の効果は、SACKされておらず、失われたとも判断されていないパケット（つまり、まだネットワーク内にあると想定されるセグメント）について、pipeが増やされることです。</t>
+            </li>
+            <li pn="section-4-2.6.2.2" derivedCounter="(b)">
+              <t indent="0" pn="section-4-2.6.2.2.1">S1 &lt;= HighRxtの場合：</t>
+              <t indent="0" pn="section-4-2.6.2.2.2">pipeを1オクテット増やします。</t>
+              <t indent="0" pn="section-4-2.6.2.2.3">この条件の効果は、オクテットの再送について、pipeが増やされることです。</t>
+            </li>
+          </ol>
+          <t indent="0" pn="section-4-2.6.3">失われたとみなされずに再送されたオクテットは、上記のメカニズムによって2回数えられることに注意してください。</t>
+        </dd>
+        <dt pn="section-4-2.7">NextSeg ()：</dt>
+        <dd pn="section-4-2.8">
+          <t indent="0" pn="section-4-2.8.1">このルーチンは、データ受信者から到着した（したがってスコアボードにマークされている）SACK情報に基づいて何を送信するかを決定するために、Update()関数が維持するスコアボードのデータ構造を使用します。NextSeg ()は、次の規則に従って、次に送信するセグメントのシーケンス番号の範囲を返さ<bcp14>なければなりません（MUST）</bcp14>。</t>
+          <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-4-2.8.2">
+            <li pn="section-4-2.8.2.1" derivedCounter="(1)">
+              <t indent="0" pn="section-4-2.8.2.1.1">損失を判断するための次の3つの基準を満たす、SACKされていない最小のシーケンス番号「S2」が存在する場合、S2から始まる最大SMSSオクテットの1つのセグメントのシーケンス範囲を返さ<bcp14>なければなりません（MUST）</bcp14>。</t>
+              <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-4-2.8.2.1.2">
+                <li pn="section-4-2.8.2.1.2.1" derivedCounter="(1.a)">S2がHighRxtより大きいこと。</li>
+                <li pn="section-4-2.8.2.1.2.2" derivedCounter="(1.b)">S2が、受信したいずれかのSACKでカバーされた最上位のオクテットより小さいこと。</li>
+                <li pn="section-4-2.8.2.1.2.3" derivedCounter="(1.c)">IsLost (S2)がtrueを返すこと。</li>
+              </ol>
+            </li>
+            <li pn="section-4-2.8.2.2" derivedCounter="(2)">規則(1)に該当するシーケンス番号「S2」が存在しないものの、利用可能な未送信データが存在し、受信者の広告ウィンドウが許す場合、シーケンス番号HighData+1から始まる、それまで未送信だったデータの最大SMSSオクテットの1つのセグメントのシーケンス範囲を返さ<bcp14>なければなりません（MUST）</bcp14>。</li>
+            <li pn="section-4-2.8.2.3" derivedCounter="(3)">
+              <t indent="0" pn="section-4-2.8.2.3.1">規則(1)と(2)の条件が満たされないものの、上記のステップ(1.a)と(1.b)で示した損失検出の基準を満たす（具体的にはステップ(1.c)を除外した）、SACKされていないシーケンス番号「S3」が存在する場合、S3から始まる最大SMSSオクテットの1つのセグメントを返しても<bcp14>よいです（MAY）</bcp14>。</t>
+              <t indent="0" pn="section-4-2.8.2.3.2">規則(3)は、再送の一種の「最後の手段」であることに注意してください。この規則は、規則(1)の場合よりも、セグメントが失われたという確実性が低いときでも、送信者がシーケンス番号を再送できるようにします。規則(3)によるセグメントの再送は、TCPのACKクロックの維持に役立つため、再送タイムアウトの回避に役立つ可能性があります。しかし、これらのセグメントを送信すると、送信者から見て、同じデータの2つのコピーがネットワーク内にある（また、Pipeの推定値にも含まれる）とみなされます。この再送されたセグメントをカバーするACKまたはSACKが到着したとき、送信者は、正確にどれだけのデータがネットワークから離れたのか（パケットの2回の送信のうちの1つなのか、両方なのか）を確信できません。したがって、2つのうち1つだけがネットワークを離れた可能性があるときに、両方のセグメントがネットワークを離れたとみなすことで、送信者がPipeを過小評価する可能性があります。</t>
+              <t indent="0" pn="section-4-2.8.2.3.3">私たちは、規則(3)が起動されることはまれであり、その影響は、回復アルゴリズム全体から見れば、おそらく特殊なケースに限られると考えています。したがって、規則(3)を使用するかどうかの決定は、実装者に委ねます。</t>
+            </li>
+            <li pn="section-4-2.8.2.4" derivedCounter="(4)">(1)、(2)、および(3)のいずれの条件も満たされない場合、NextSeg ()は失敗を示さ<bcp14>なければなりません（MUST）</bcp14>。セグメントは返されません。</li>
+          </ol>
+        </dd>
+      </dl>
+      <t indent="0" pn="section-4-3">注：この文書で概要を示すSACKベースの損失回復アルゴリズムは、以前のTCP損失回復戦略よりも多くの計算リソースを必要とします。しかし、ほとんどのTCP実装では、スコアボードのデータ構造を（計算の複雑さとメモリー使用量の両方の点で）適度に効率的な方法で実装できると考えています。</t>
+    </section>
+    <section anchor="algorithm-details" numbered="true" removeInRFC="false" toc="include" pn="section-5">
+      <name slugifiedName="name-algorithm-details">アルゴリズムの詳細</name>
+      <t indent="0" pn="section-5-1">SACK情報を含むACKを受信したら、Update ()ルーチンによってスコアボードを更新<bcp14>しなければなりません（MUST）</bcp14>。</t>
+      <t indent="0" pn="section-5-2">最初の(DupThresh - 1)個の重複ACKを受信したら、スコアボードを通常どおり更新します。注：最初と2番目の重複ACKは、Limited Transmitアルゴリズム<xref target="ref-rfc3042" format="default" sectionFormat="of" derivedContent="RFC3042"/>を使用して、それまで未送信だったセグメントの送信をトリガーするためにも使用できます。</t>
+      <t indent="0" pn="section-5-3">TCP送信者は、DupThresh個目のACKに対応する重複ACKを受信したら、（Update ()によって）スコアボードを新しいSACK情報で更新<bcp14>しなければなりません（MUST）</bcp14>。コネクション上で以前に損失イベントが発生していない場合、または累積確認応答の位置がRecoveryPointの最後の値を超えている場合、<xref target="ref-rfc2581" format="default" sectionFormat="of" derivedContent="RFC2581"/>で概要が示されている高速再送アルゴリズムに従って、損失回復フェーズを開始<bcp14>すべきです（SHOULD）</bcp14>。次のステップを実行<bcp14>しなければなりません（MUST）</bcp14>。</t>
+      <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-5-4">
+        <li pn="section-5-4.1" derivedCounter="(1)">
+          <t indent="0" pn="section-5-4.1.1">RecoveryPoint = HighData</t>
+          <t indent="0" pn="section-5-4.1.2">TCP送信者がこのデータオクテットに対する累積ACKを受信すると、損失回復フェーズは終了します。</t>
+        </li>
+        <li pn="section-5-4.2" derivedCounter="(2)">
+          <t indent="0" pn="section-5-4.2.1">ssthresh = cwnd = (FlightSize / 2)</t>
+          <t indent="0" pn="section-5-4.2.2"><xref target="ref-rfc2581" format="default" sectionFormat="of" derivedContent="RFC2581"/>に従い、輻輳ウィンドウ（cwnd）とスロースタートしきい値（ssthresh）をFlightSizeの半分に減らします。</t>
+        </li>
+        <li pn="section-5-4.3" derivedCounter="(3)">破棄されたと推定される最初のデータセグメント、すなわちシーケンス番号HighACK + 1から始まるセグメントを再送します。同じデータの再送の繰り返しを防ぐために、HighRxtを、再送したセグメント内の最大のシーケンス番号に設定します。</li>
+        <li pn="section-5-4.4" derivedCounter="(4)">
+          <t indent="0" pn="section-5-4.4.1">SetPipe ()を実行します</t>
+          <t indent="0" pn="section-5-4.4.2">「pipe」変数を、現在「パイプ内にある（in the pipe）」未処理のオクテット数に設定します。これは、TCP送信者によって送信されたデータのうち、累積確認応答も選択的確認応答も受信しておらず、ネットワーク内で破棄されたとも判断されていないデータです。このデータは、まだネットワークパスを通過中であると想定されます。</t>
+        </li>
+        <li pn="section-5-4.5" derivedCounter="(5)">利用可能な追加のcwndがある可能性を活用するために、後述のステップ(C)に進みます。</li>
+      </ol>
+      <t indent="0" pn="section-5-5">TCPが損失回復フェーズに入ったら、到着する各ACKに対して次の手順を使用<bcp14>しなければなりません（MUST）</bcp14>。</t>
+      <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-5-6">
+        <li pn="section-5-6.1" derivedCounter="(A)">RecoveryPointより大きいシーケンス番号に対する累積ACKの受信は、損失回復の終わりを示し、損失回復フェーズを終了<bcp14>しなければなりません（MUST）</bcp14>。損失回復フェーズを離れるとき、HighACKの新しい値より大きいシーケンス番号についてスコアボードに含まれる情報は、消去<bcp14>すべきではありません（SHOULD NOT）</bcp14>。</li>
+        <li pn="section-5-6.2" derivedCounter="(B)">
+          <t indent="0" pn="section-5-6.2.1">RecoveryPointをカバーしないACKを受信したら、次の動作を実行<bcp14>しなければなりません（MUST）</bcp14>。</t>
+          <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-5-6.2.2">
+            <li pn="section-5-6.2.2.1" derivedCounter="(B.1)">Update ()を使用して、受信したACKによって伝えられた新しいSACK情報を記録します。</li>
+            <li pn="section-5-6.2.2.2" derivedCounter="(B.2)">SetPipe ()を使用して、まだネットワーク内にあるオクテット数を再計算します。</li>
+          </ol>
+        </li>
+        <li pn="section-5-6.3" derivedCounter="(C)">
+          <t indent="0" pn="section-5-6.3.1">cwnd - pipe &gt;= 1 SMSSの場合、送信者は、次のように1つ以上のセグメントを送信<bcp14>すべきです（SHOULD）</bcp14>。</t>
+          <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-5-6.3.2">
+            <li pn="section-5-6.3.2.1" derivedCounter="(C.1)">NextSeg ()によって、次に送信するセグメント（存在する場合）のシーケンス番号の範囲をスコアボードに問い合わせ、与えられたセグメントを送信<bcp14>しなければなりません（MUST）</bcp14>。NextSeg ()が失敗を返す場合（送信するデータがない場合）は、何も送信せずに戻ります（つまり、ステップC.1～C.5を終了します）。</li>
+            <li pn="section-5-6.3.2.2" derivedCounter="(C.2)">(C.1)で送信したデータオクテットのいずれかがHighDataより下にある場合、HighRxtを、再送したセグメントの最大のシーケンス番号に設定<bcp14>しなければなりません（MUST）</bcp14>。</li>
+            <li pn="section-5-6.3.2.3" derivedCounter="(C.3)">(C.1)で送信したデータオクテットのいずれかがHighDataより上にある場合、それまで未送信だったデータの送信を反映するように、HighDataを更新しなければなりません。</li>
+            <li pn="section-5-6.3.2.4" derivedCounter="(C.4)">(C.1)で送信したオクテット数だけpipeを増やすことで、ネットワーク内で未処理のデータ量の推定値を更新しなければなりません。</li>
+            <li pn="section-5-6.3.2.5" derivedCounter="(C.5)">cwnd - pipe &gt;= 1 SMSSの場合、(C.1)に戻ります</li>
+          </ol>
+        </li>
+      </ol>
+      <section anchor="retransmission-timeouts" numbered="true" removeInRFC="false" toc="include" pn="section-5.1">
+        <name slugifiedName="name-retransmission-timeouts">再送タイムアウト</name>
+        <t indent="0" pn="section-5.1-1">メモリーのデッドロックを避けるために、TCP受信者は、すでに選択的に確認応答したデータを破棄することが許されています。その結果、<xref target="ref-rfc2018" format="default" sectionFormat="of" derivedContent="RFC2018"/>は、再送タイムアウトが発生したときに、「そのタイムアウトは、データ受信者が確認応答を取り消した（renege）ことを示している可能性があるため」、TCP送信者は受信者から収集したSACK情報を消去<bcp14>すべきです（SHOULD）</bcp14>と提案しています。さらに、TCP送信者は、「どのデータを再送するかを決定する際に、以前のSACK情報を無視」<bcp14>しなければなりません（MUST）</bcp14>。しかし、SACK TCP送信者は、RTOに続く損失回復のスロースタートフェーズの間に利用可能になったすべてのSACK情報を、引き続き使用<bcp14>すべきです（SHOULD）</bcp14>。</t>
+        <t indent="0" pn="section-5.1-2">この文書で規定する損失回復中にRTOが発生した場合、RecoveryPointをHighDataに設定<bcp14>しなければなりません（MUST）</bcp14>。さらに、RecoveryPointの新しい値を保持<bcp14>しなければなりません（MUST）</bcp14>。また、この文書で概要を示す損失回復アルゴリズムを終了<bcp14>しなければなりません（MUST）</bcp14>。加えて、HighACKがRecoveryPointの新しい値以上になるまで、（<xref target="section-5" format="default" sectionFormat="of" derivedContent="Section 5"/>で説明した）新しい回復フェーズを開始しては<bcp14>なりません（MUST NOT）</bcp14>。</t>
+        <t indent="0" pn="section-5.1-3">セクション<xref target="section-4" format="counter" sectionFormat="of" derivedContent="4"/>および<xref target="section-5" format="counter" sectionFormat="of" derivedContent="5"/>で説明したように、ACKを受信したときは、引き続きUpdate ()を適切に使用<bcp14>すべきです（SHOULD）</bcp14>。これにより、RTOのためにSACK情報が消去されたにもかかわらず、スロースタートの回復期間に、受信者から提供される利用可能なすべての情報を活用できます。</t>
+        <t indent="0" pn="section-5.1-4">再送されたセグメントの処理後に、受信者のバッファーに欠落しているセグメントがある場合、対応するACKにはSACK情報が含まれます。この場合、TCP送信者は、スロースタートの各セグメントでどのデータを送信すべきかを決定する際に、このSACK情報を使用<bcp14>すべきです（SHOULD）</bcp14>。この選択のための正確なアルゴリズムは、この文書では規定しません（具体的には、NextSeg ()はRTO後のスロースタート中には不適切です）。欠落していると報告されたシーケンス空間を「埋める」比較的単純な方法が、妥当な方法でしょう。</t>
+      </section>
+    </section>
+    <section anchor="managing-the-rto-timer" numbered="true" removeInRFC="false" toc="include" pn="section-6">
+      <name slugifiedName="name-managing-the-rto-timer">RTOタイマーの管理</name>
+      <t indent="0" pn="section-6-1">標準のTCP RTO推定器は、<xref target="ref-rfc2988" format="default" sectionFormat="of" derivedContent="RFC2988"/>で定義されています。この文書のSACKアルゴリズムは推定器の振る舞いに影響を与える可能性があるため、実装者は、タイマーをどのように管理するかを検討するとよいでしょう。<xref target="ref-rfc2988" format="default" sectionFormat="of" derivedContent="RFC2988"/>は、累積ACKの位置を進めるACKが到着するたびに、RTOタイマーを再設定するよう求めています。この文書で示すアルゴリズムは、かなり大きな損失イベントの間も（<xref target="ref-rfc2581" format="default" sectionFormat="of" derivedContent="RFC2581"/>で説明されているアルゴリズムよりも比較的長く）ACKクロックを維持できるため、一部のネットワークでは、損失イベントがRTOより長く続く可能性があります。この場合、RTOタイマーが早まって満了し、再送する必要のないセグメントが再送されることになります。</t>
+      <t indent="0" pn="section-6-2">したがって、標準の<xref target="ref-rfc2988" format="default" sectionFormat="of" derivedContent="RFC2988"/>方式のRTO管理を使用する自由を実装者に与えます。または任意で、回復中に送信される再送のたびにRTOタイマーを再設定する、より慎重な変形を使用<bcp14>してもよいです（MAY）</bcp14>。これは、<xref target="ref-rfc2988" format="default" sectionFormat="of" derivedContent="RFC2988"/>で規定されているものよりも保守的なタイマーを提供するため、常に魅力的な代替手段であるとは限りません。しかし、場合によっては、不必要な再送、go-back-N送信、および輻輳ウィンドウのさらなる縮小を防ぐことができます。</t>
+    </section>
+    <section anchor="research" numbered="true" removeInRFC="false" toc="include" pn="section-7">
+      <name slugifiedName="name-research">研究</name>
+      <t indent="0" pn="section-7-1">この文書で規定するアルゴリズムは、<xref target="ref-ff96" format="default" sectionFormat="of" derivedContent="FF96"/>で分析されています。この分析では、データのウィンドウから複数のセグメントが破棄された場合に（特に破棄の数が増えるほど）、上記のアルゴリズムが、標準のTCP Reno<xref target="ref-rfc2581" format="default" sectionFormat="of" derivedContent="RFC2581"/>に比べて転送時間の短縮に効果的であることが示されています。<xref target="ref-ahko97" format="default" sectionFormat="of" derivedContent="AHKO97"/>は、この文書で定義するアルゴリズムが、衛星チャネルを経由するコネクションのスループットを大幅に向上させうることを示しています。</t>
+    </section>
+    <section anchor="security-considerations" numbered="true" removeInRFC="false" toc="include" pn="section-8">
+      <name slugifiedName="name-security-considerations">セキュリティーに関する考慮事項</name>
+      <t indent="0" pn="section-8-1">この論文で示すアルゴリズムのセキュリティーに関する考慮事項は、<xref target="ref-rfc2581" format="default" sectionFormat="of" derivedContent="RFC2581"/>と共通です。重要な違いは、SACKに基づくアルゴリズムのほうが、TCP送信者にcwndを減らさせるために重複ACKを偽造する攻撃者に対して、より堅牢であることです。SACKを使用すると、TCP送信者は、特定のACKが正当なものかどうかについて追加の確認を行えます。完全ではないものの、SACKはこの領域である程度の保護を提供します。</t>
+    </section>
+    <section anchor="acknowledgments" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-2">
+      <name slugifiedName="name-acknowledgments">謝辞</name>
+      <t indent="0" pn="section-unnumbered-2-1">著者らは、この文書を奨励し、初期の草案にコメントしてくれたSally Floydに感謝します。この文書で説明するアルゴリズムは、Kevin FallとSally Floydが<xref target="ref-ff96" format="default" sectionFormat="of" derivedContent="FF96"/>で概要を示したアルゴリズムに緩やかに基づいていますが、上記の文章に含まれる誤りの責任は、この文書の著者らが負います。Murali Bashyam、Ken Calvert、Tom Henderson、Reiner Ludwig、Jamshid Mahdavi、Matt Mathis、Shawn Ostermann、Vern Paxson、Venkat Venkatsubraは、この文書の以前のバージョンに貴重なフィードバックを提供してくれました。スコアボードをnsに実装し、それによってSACKの状態の追跡に関する私たちの考えを導いてくれたMatt MathisとJamshid Mahdaviに感謝します。</t>
+      <t indent="0" pn="section-unnumbered-2-2">筆頭著者は、このプロジェクトに関する作業の大部分を支援してくれたオハイオ大学とOhio University Internetworking Research Groupに感謝します。</t>
+    </section>
+  </middle>
+  <back>
+    <references anchor="normative-references" pn="section-unnumbered-3">
+      <name slugifiedName="name-normative-references">引用規格</name>
+      <reference anchor="ref-rfc793" quoteTitle="true" derivedAnchor="RFC793">
+        <front>
+          <title>Transmission Control Protocol</title>
+          <author fullname="J. Postel" initials="J." surname="Postel"/>
+          <date year="1981" month="September"/>
+        </front>
+        <seriesInfo name="RFC" value="793"/>
+        <refcontent>STD 7</refcontent>
+      </reference>
+      <reference anchor="ref-rfc2018" quoteTitle="true" derivedAnchor="RFC2018">
+        <front>
+          <title>TCP Selective Acknowledgment Options</title>
+          <author fullname="M. Mathis" initials="M." surname="Mathis"/>
+          <author fullname="J. Mahdavi" initials="J." surname="Mahdavi"/>
+          <author fullname="S. Floyd" initials="S." surname="Floyd"/>
+          <author fullname="A. Romanow" initials="A." surname="Romanow"/>
+          <date year="1996" month="October"/>
+        </front>
+        <seriesInfo name="RFC" value="2018"/>
+      </reference>
+      <reference anchor="ref-rfc2026" quoteTitle="true" derivedAnchor="RFC2026">
+        <front>
+          <title>The Internet Standards Process -- Revision 3</title>
+          <author fullname="S. Bradner" initials="S." surname="Bradner"/>
+          <date year="1996" month="October"/>
+        </front>
+        <seriesInfo name="RFC" value="2026"/>
+        <refcontent>BCP 9</refcontent>
+      </reference>
+      <reference anchor="ref-rfc2119" quoteTitle="true" derivedAnchor="RFC2119">
+        <front>
+          <title>Key words for use in RFCs to Indicate Requirement Levels</title>
+          <author fullname="S. Bradner" initials="S." surname="Bradner"/>
+          <date year="1997" month="March"/>
+        </front>
+        <seriesInfo name="RFC" value="2119"/>
+        <refcontent>BCP 14</refcontent>
+      </reference>
+      <reference anchor="ref-rfc2581" quoteTitle="true" derivedAnchor="RFC2581">
+        <front>
+          <title>TCP Congestion Control</title>
+          <author fullname="M. Allman" initials="M." surname="Allman"/>
+          <author fullname="V. Paxson" initials="V." surname="Paxson"/>
+          <author fullname="R. Stevens" initials="R." surname="Stevens"/>
+          <date year="1999" month="April"/>
+        </front>
+        <seriesInfo name="RFC" value="2581"/>
+      </reference>
+    </references>
+    <references anchor="informative-references" pn="section-unnumbered-4">
+      <name slugifiedName="name-informative-references">参考文献</name>
+      <reference anchor="ref-ahko97" quoteTitle="true" derivedAnchor="AHKO97">
+        <front>
+          <title>TCP Performance Over Satellite Links</title>
+          <author initials="" surname="Mark Allman"/>
+          <author initials="" surname="Chris Hayes"/>
+          <author initials="" surname="Hans Kruse"/>
+          <author initials="" surname="Shawn Ostermann"/>
+          <date year="1997" month="March"/>
+        </front>
+        <refcontent>Proceedings of the Fifth International Conference on Telecommunications Systems, Nashville, TN</refcontent>
+      </reference>
+      <reference anchor="ref-all00" quoteTitle="true" derivedAnchor="All00">
+        <front>
+          <title>A Web Server's View of the Transport Layer</title>
+          <author initials="" surname="Mark Allman"/>
+          <date year="2000" month="October"/>
+        </front>
+        <refcontent>ACM Computer Communication Review, 30(5)</refcontent>
+      </reference>
+      <reference anchor="ref-ff96" quoteTitle="true" derivedAnchor="FF96">
+        <front>
+          <title>Simulation-based Comparisons of Tahoe, Reno and SACK TCP</title>
+          <author initials="" surname="Kevin Fall"/>
+          <author initials="" surname="Sally Floyd"/>
+          <date year="1996" month="July"/>
+        </front>
+        <refcontent>Computer Communication Review</refcontent>
+      </reference>
+      <reference anchor="ref-jac90" quoteTitle="true" derivedAnchor="Jac90">
+        <front>
+          <title>Modified TCP Congestion Avoidance Algorithm</title>
+          <author initials="" surname="Van Jacobson"/>
+          <date year="1990" month="April"/>
+        </front>
+        <refcontent>Technical Report, LBL</refcontent>
+      </reference>
+      <reference anchor="ref-pf01" quoteTitle="true" derivedAnchor="PF01">
+        <front>
+          <title>Identifying the TCP Behavior of Web Servers</title>
+          <author initials="" surname="Jitendra Padhye"/>
+          <author initials="" surname="Sally Floyd"/>
+          <date year="2001" month="August"/>
+        </front>
+        <refcontent>ACM SIGCOMM</refcontent>
+      </reference>
+      <reference anchor="ref-rfc2582" quoteTitle="true" derivedAnchor="RFC2582">
+        <front>
+          <title>The NewReno Modification to TCP's Fast Recovery Algorithm</title>
+          <author fullname="S. Floyd" initials="S." surname="Floyd"/>
+          <author fullname="T. Henderson" initials="T." surname="Henderson"/>
+          <date year="1999" month="April"/>
+        </front>
+        <seriesInfo name="RFC" value="2582"/>
+      </reference>
+      <reference anchor="ref-rfc2914" quoteTitle="true" derivedAnchor="RFC2914">
+        <front>
+          <title>Congestion Control Principles</title>
+          <author fullname="S. Floyd" initials="S." surname="Floyd"/>
+          <date year="2000" month="September"/>
+        </front>
+        <seriesInfo name="RFC" value="2914"/>
+        <refcontent>BCP 41</refcontent>
+      </reference>
+      <reference anchor="ref-rfc2988" quoteTitle="true" derivedAnchor="RFC2988">
+        <front>
+          <title>Computing TCP's Retransmission Timer</title>
+          <author fullname="V. Paxson" initials="V." surname="Paxson"/>
+          <author fullname="M. Allman" initials="M." surname="Allman"/>
+          <date year="2000" month="November"/>
+        </front>
+        <seriesInfo name="RFC" value="2988"/>
+      </reference>
+      <reference anchor="ref-rfc3042" quoteTitle="true" derivedAnchor="RFC3042">
+        <front>
+          <title>Enhancing TCP's Loss Recovery Using Limited Transmit</title>
+          <author fullname="M. Allman" initials="M." surname="Allman"/>
+          <author fullname="H. Balakrishnan" initials="H." surname="Balakrishnan"/>
+          <author fullname="S. Floyd" initials="S." surname="Floyd"/>
+          <date year="2001" month="January"/>
+        </front>
+        <seriesInfo name="RFC" value="3042"/>
+      </reference>
+    </references>
+    <section anchor="intellectual-property-rights-notice" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-5">
+      <name slugifiedName="name-intellectual-property-rights-notice">知的財産権に関する通知</name>
+      <t indent="0" pn="section-unnumbered-5-1">IETFは、この文書に記載されている技術の実装または使用に関連すると主張される可能性のある知的財産権またはその他の権利の有効性や範囲、あるいはそのような権利に基づくライセンスが利用できるかどうかについて、いかなる立場も取りません。また、そのような権利を特定するための取り組みを行ったことを表明するものでもありません。標準化過程および標準関連の文書における権利に関するIETFの手続きの情報は、BCP-11に記載されています。公開用に提供された権利の主張の写し、利用可能になるライセンスの保証、またはこの仕様の実装者や利用者がそのような専有権を使用するための一般的なライセンスや許可を得ようとした試みの結果は、IETF事務局から入手できます。</t>
+      <t indent="0" pn="section-unnumbered-5-2">IETFは、この標準を実施するために必要となる可能性のある技術を対象とする著作権、特許、特許出願、またはその他の専有権について、関係者が注意を喚起することを歓迎します。情報はIETF事務局長宛てにお送りください。</t>
+    </section>
+    <section anchor="authors-addresses" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-6">
+      <name slugifiedName="name-authors-addresses">著者の連絡先</name>
+      <author fullname="Ethan Blanton" initials="E." surname="Blanton">
+        <organization showOnFrontPage="true">Purdue University Computer Sciences</organization>
+        <address>
+          <postal>
+            <street>1398 Computer Science Building</street>
+            <city>West Lafayette</city>
+            <region>IN</region>
+            <code>47907</code>
+          </postal>
+                    <email>eblanton@cs.purdue.edu</email>
+        </address>
+      </author>
+      <author fullname="Mark Allman" initials="M." surname="Allman">
+        <organization showOnFrontPage="true">BBN Technologies/NASA Glenn Research Center</organization>
+        <address>
+          <postal>
+            <street>Lewis Field</street>
+            <street>21000 Brookpark Rd.  MS 54-5</street>
+            <city>Cleveland</city>
+            <region>OH</region>
+            <code>44135</code>
+          </postal>
+          <phone>216-433-6586</phone>
+          <facsimile>216-433-8705</facsimile>
+                    <email>mallman@bbn.com</email>
+          <uri>http://roland.grc.nasa.gov/~mallman</uri>
+        </address>
+      </author>
+      <author fullname="Kevin Fall" initials="K." surname="Fall">
+        <organization showOnFrontPage="true">Intel Research</organization>
+        <address>
+          <postal>
+            <street>2150 Shattuck Ave., PH Suite</street>
+            <city>Berkeley</city>
+            <region>CA</region>
+            <code>94704</code>
+          </postal>
+                    <email>kfall@intel-research.net</email>
+        </address>
+      </author>
+      <author fullname="Lili Wang" initials="L." surname="Wang">
+        <organization showOnFrontPage="true">Laboratory for Advanced Networking</organization>
+        <address>
+          <postal>
+            <street>210 Hardymon Building</street>
+            <street>University of Kentucky</street>
+            <city>Lexington</city>
+            <region>KY</region>
+            <code>40506-0495</code>
+          </postal>
+                    <email>lwang0@uky.edu</email>
+        </address>
+      </author>
+    </section>
+    <section anchor="full-copyright-statement" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-7">
+      <name slugifiedName="name-full-copyright-statement">著作権表示全文</name>
+      <t indent="0" pn="section-unnumbered-7-1">Copyright (C) The Internet Society (2003).  All Rights Reserved.</t>
+      <t indent="0" pn="section-unnumbered-7-2">この文書およびその翻訳は、複製して他者に提供できます。また、この文書を論評もしくは説明する派生物、またはその実装を支援する派生物は、上記の著作権表示とこの段落をそのようなすべての複製物および派生物に含めることを条件として、いかなる制限もなく、その全部または一部を作成、複製、公開、配布できます。ただし、この文書自体は、著作権表示やインターネットソサエティー（Internet Society）その他のインターネット関連組織への言及を削除するなど、いかなる方法でも変更できません。例外は、インターネット標準を策定する目的で必要な場合（この場合は、インターネット標準化プロセスで定められた著作権の手続きに従う必要があります）と、英語以外の言語に翻訳するために必要な場合です。</t>
+      <t indent="0" pn="section-unnumbered-7-3">上記で付与された限定的な許諾は永続的なものであり、インターネットソサエティーまたはその承継人もしくは譲受人によって取り消されることはありません。</t>
+      <t indent="0" pn="section-unnumbered-7-4">この文書およびここに含まれる情報は「現状のまま（AS IS）」で提供されます。インターネットソサエティーおよびインターネット技術タスクフォース（IETF）は、ここに含まれる情報の使用がいかなる権利も侵害しないことの保証、および商品性または特定目的への適合性に関する黙示の保証を含め、ただしこれらに限らず、明示または黙示を問わず一切の保証を否認します。</t>
+    </section>
+    <section anchor="acknowledgement" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-8">
+      <name slugifiedName="name-acknowledgement">謝辞</name>
+      <t indent="0" pn="section-unnumbered-8-1">RFCエディター機能の資金は、現在インターネットソサエティー（Internet Society）が提供しています。</t>
+    </section>
+  </back>
+</rfc>

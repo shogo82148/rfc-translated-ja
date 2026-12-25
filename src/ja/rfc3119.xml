@@ -1,0 +1,658 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" number="3119" symRefs="true" tocDepth="3" tocInclude="false" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc3119" rel="alternate"/>
+  <front>
+    <title>MP3オーディオ用のより損失に強いRTPペイロード形式</title>
+    <seriesInfo name="RFC" value="3119" stream="IETF"/>
+    <author fullname="R. Finlayson" initials="R." surname="Finlayson">
+      <organization showOnFrontPage="true">LIVE.COM</organization>
+      <address/>
+    </author>
+    <date year="2001" month="June"/>
+    <abstract pn="section-abstract">
+      <t indent="0" pn="section-abstract-1">この文書は、MPEG（Moving Picture Experts Group）1または2のレイヤーIIIオーディオ（一般に「MP3」として知られています）を転送するためのRTP（Real-Time Protocol）ペイロード形式について説明します。この形式は、RFC 2250で説明されている形式の代替となるものであり、パケット損失がある場合の性能がより優れています。</t>
+    </abstract>
+    <boilerplate>
+      <section anchor="status-of-memo" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.1">
+        <name slugifiedName="name-status-of-this-memo">このメモのステータス</name>
+        <t indent="0" pn="section-boilerplate.1-1">この文書は、インターネットコミュニティーのためのインターネット標準化過程（Internet Standards Track）のプロトコルを規定し、改善のための議論と提案を求めるものです。このプロトコルの標準化の状態とステータスについては、「Internet Official Protocol Standards」（STD 1）の最新版を参照してください。このメモの配布は無制限です。</t>
+      </section>
+      <section anchor="copyright-notice-bp" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.2">
+        <name slugifiedName="name-copyright-notice-bp">著作権表示</name>
+        <t indent="0" pn="section-boilerplate.2-1">Copyright (C) The Internet Society (2001).  All Rights Reserved.</t>
+      </section>
+    </boilerplate>
+  </front>
+  <middle>
+    <section anchor="introduction" numbered="true" removeInRFC="false" toc="include" pn="section-1">
+      <name slugifiedName="name-introduction">はじめに</name>
+      <t indent="0" pn="section-1-1">RFC 2250 <xref target="ref-2" format="default" sectionFormat="of" derivedContent="2"/>で定義されているRTPペイロード形式は、すべての形式のMPEGオーディオまたはビデオに一般的に適用できますが、MPEG 1または2のレイヤーIIIオーディオ（一般に「MP3」として知られています）に対しては最適ではありません。その理由は、MP3フレームが真の「アプリケーションデータユニット（Application Data Unit）」ではないことです。MP3フレームは、それより前のフレーム内のデータへのバックポインターを含むため、それらの前のフレームから独立してデコードすることができません。RFC 2250は、パケットの境界がフレームの境界と一致することを定義しているため、MP3データを運ぶ場合のパケット損失の扱いが非効率的です。MP3フレームが1つ失われると、前（または後）のフレーム内の一部のデータは、たとえそれらのフレームが損失なく受信されたとしても、役に立たなくなります。</t>
+      <t indent="0" pn="section-1-2">この文書では、MP3オーディオ用の代替のRTPペイロード形式を定義します。この形式は、データを保持したまま元のMPEGフレームを再配置したものを使用します。これにより、パケットの境界は真のMP3「アプリケーションデータユニット」と一致するようになり、さらに（任意で）それらをインターリーブパターンで再配置することもできます。したがって、この新しい形式は、パケット損失が発生した場合に、RFC 2250よりもデータ効率が優れています。</t>
+    </section>
+    <section anchor="the-structure-of-mp3-frames" numbered="true" removeInRFC="false" toc="include" pn="section-2">
+      <name slugifiedName="name-the-structure-of-mp3-frames">MP3フレームの構造</name>
+      <t indent="0" pn="section-2-1">このセクションでは、MP3フレームの構造の概要を簡単に説明します。（より詳細な説明については、MPEG 1オーディオ<xref target="ref-3" format="default" sectionFormat="of" derivedContent="3"/>とMPEG 2オーディオ<xref target="ref-4" format="default" sectionFormat="of" derivedContent="4"/>の仕様を参照してください。）</t>
+      <t indent="0" pn="section-2-2">各MPEGオーディオフレームは、4バイトのヘッダーで始まります。このヘッダーで定義される情報には、次のものが含まれます。</t>
+      <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-2-3">
+        <li pn="section-2-3.1">オーディオがMPEG 1であるか、MPEG 2であるか。</li>
+        <li pn="section-2-3.2">オーディオがレイヤーI、II、IIIのいずれであるか。（この文書の残りの部分では、レイヤーIII、すなわち「MP3」フレームを前提とします）</li>
+        <li pn="section-2-3.3">オーディオがモノラルであるか、ステレオであるか。</li>
+        <li pn="section-2-3.4">ヘッダーの後に2バイトのCRCフィールドがあるかどうか。</li>
+        <li pn="section-2-3.5">（間接的に）フレームのサイズ。</li>
+      </ul>
+      <t indent="0" pn="section-2-4">ヘッダーの後には、次の構造が現れます。</t>
+      <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-2-5">
+        <li pn="section-2-5.1">（任意）2バイトのCRCフィールド</li>
+        <li pn="section-2-5.2">
+          <t indent="0" pn="section-2-5.2.1">「サイド情報（side info）」構造。この構造の長さは次のとおりです。</t>
+          <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-2-5.2.2">
+            <li pn="section-2-5.2.2.1">MPEG 1ステレオの場合は32バイト</li>
+            <li pn="section-2-5.2.2.2">MPEG 1モノラルまたはMPEG 2ステレオの場合は17バイト</li>
+            <li pn="section-2-5.2.2.3">MPEG 2モノラルの場合は9バイト</li>
+          </ul>
+        </li>
+        <li pn="section-2-5.3">エンコードされたオーディオデータと、任意の補助データ（フレームの残りの部分を埋めます）</li>
+      </ul>
+      <t indent="0" pn="section-2-6">この文書の目的においては、「サイド情報」構造が最も重要です。なぜなら、MP3デコーダーが処理する「アプリケーションデータユニット」（ADU）の位置とサイズを定義するからです。特に、「サイド情報」構造は次のものを定義します。</t>
+      <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-2-7">
+        <li pn="section-2-7.1">「main_data_begin」：これは、ADUの先頭への（バイト単位の）バックポインターです。このバックポインターは、フレームの先頭から数えられ、エンコードされたオーディオデータと補助データのみを数えます（すなわち、ヘッダー、CRC、「サイド情報」の各フィールドは無視します）。</li>
+      </ul>
+      <t indent="0" pn="section-2-8">MP3デコーダーは、各ADUを独立して処理します。ADUの長さは一般にさまざまですが、その平均の長さは、当然ながら、MP3フレームの平均の長さ（からヘッダー、CRC、「サイド情報」の各フィールドの長さを引いたもの）になります。（MPEGの文献では、このADUは「ビットリザーバー（bit reservoir）」と呼ばれることがあります。）</t>
+    </section>
+    <section anchor="a-new-payload-format" numbered="true" removeInRFC="false" toc="include" pn="section-3">
+      <name slugifiedName="name-a-new-payload-format">新しいペイロード形式</name>
+      <t indent="0" pn="section-3-1"><xref target="ref-5" format="default" sectionFormat="of" derivedContent="5"/>で述べられているように、ペイロード形式は、パケットの境界が「コーデックフレームの境界」、すなわちADUと一致するように設計されるべきです。RFC 2250のMPEGオーディオ用ペイロード形式<xref target="ref-2" format="default" sectionFormat="of" derivedContent="2"/>では、各RTPパケットのペイロードはMP3フレームを含みます。しかし、このMP3オーディオ用の新しいペイロード形式では、各RTPパケットのペイロードは「ADUフレーム」を含み、それぞれのADUフレームの前には「ADU記述子」が置かれます。</t>
+      <section anchor="adu-frames" numbered="true" removeInRFC="false" toc="include" pn="section-3.1">
+        <name slugifiedName="name-adu-frames">ADUフレーム</name>
+        <t indent="0" pn="section-3.1-1">「ADUフレーム」は、次のものとして定義されます。</t>
+        <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-3.1-2">
+          <li pn="section-3.1-2.1">4バイトのMPEGヘッダー（後述の<xref target="section-6" format="default" sectionFormat="of" derivedContent="Section 6"/>で説明するように、最初の11ビットが（任意で）「インターリーブシーケンス番号」に置き換えられることを除いて、元のMP3フレームと同じです）</li>
+          <li pn="section-3.1-2.2">任意の2バイトのCRCフィールド（元のMP3フレームと同じです）</li>
+          <li pn="section-3.1-2.3">「サイド情報」構造（元のMP3フレームと同じです）</li>
+          <li pn="section-3.1-2.4">このADUのエンコードされたオーディオデータ（および補助データ）の完全な並び（すなわち、このMP3フレームの「main_data_begin」バックポインターの先頭から、次のMP3フレームのバックポインターの先頭までの範囲です）</li>
+        </ul>
+      </section>
+      <section anchor="adu-descriptors" numbered="true" removeInRFC="false" toc="include" pn="section-3.2">
+        <name slugifiedName="name-adu-descriptors">ADU記述子</name>
+        <t indent="0" pn="section-3.2-1">各RTPパケットのペイロード内では、各「ADUフレーム」の前に1バイトまたは2バイトの「ADU記述子」が置かれます。これは、ADUのサイズを示し、このパケットのデータが前のパケットのデータの継続であるかどうかを示します。（これが発生するのは、1つの「ADU記述子」+「ADUフレーム」が大きすぎて1つのRTPパケット内に収まらない場合だけです。）</t>
+        <t indent="0" pn="section-3.2-2">ADU記述子は、次のフィールドで構成されます</t>
+        <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-3.2-3">
+          <li pn="section-3.2-3.1">「C」：継続フラグ（1ビット）：ADU記述子に続くデータが、大きすぎて1つのRTPパケット内に収まらなかったADUフレームの継続である場合は1、それ以外の場合は0です。</li>
+          <li pn="section-3.2-3.2">「T」：記述子タイプフラグ（1ビット）：これが1バイトのADU記述子である場合は0、2バイトのADU記述子である場合は1です。</li>
+          <li pn="section-3.2-3.3">「ADU size」（6ビットまたは14ビット）：このADU記述子に続くADUフレームの（バイト単位の）サイズです（すなわち、記述子自体のサイズは含みません）。2バイトのADU記述子（14ビットの「ADU size」フィールドを持つもの）は、64バイト以上のADUフレームサイズに使用します。それより小さいADUフレームサイズの場合、送信者は代わりに1バイトのADU記述子（6ビットの「ADU size」フィールドを持つもの）を使用してもよいです。受信者は、どちらのサイズのADU記述子も受け入れることができなければなりません。</li>
+        </ul>
+        <t indent="0" pn="section-3.2-4">したがって、1バイトのADU記述子の形式は次のようになります。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-3.2-5"><![CDATA[
+          0 1 2 3 4 5 6 7
+         +-+-+-+-+-+-+-+-+
+         |C|0|  ADU size |
+         +-+-+-+-+-+-+-+-+
+]]></artwork>
+        <t indent="0" pn="section-3.2-6">また、2バイトのADU記述子の形式は次のようになります。</t>
+        <artwork name="" type="" align="left" alt="" pn="section-3.2-7"><![CDATA[
+          0                   1
+          0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5
+         +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+         |C|1|     ADU size (14 bits)    |
+         +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+]]></artwork>
+      </section>
+      <section anchor="packing-rules" numbered="true" removeInRFC="false" toc="include" pn="section-3.3">
+        <name slugifiedName="name-packing-rules">パッキング規則</name>
+        <t indent="0" pn="section-3.3-1">各RTPパケットのペイロードは「ADU記述子」で始まり、その後に「ADUフレーム」のデータが続きます。通常、この「ADU記述子」+「ADUフレーム」は、RTPパケット内に完全に収まります。この場合、連続する2つ以上の「ADU記述子」+「ADUフレーム」を1つのRTPパケットに詰めてもよいです。ただし、それらがすべて完全に収まることを条件とします。</t>
+        <t indent="0" pn="section-3.3-2">しかし、1つの「ADU記述子」+「ADUフレーム」が大きすぎてRTPパケット内に収まらない場合、その「ADUフレーム」は、連続する2つ以上のRTPパケットに分割されます。そのような各パケットは、ADU記述子で始まります。最初のパケットの記述子は「C」（継続）フラグが0であり、後続のパケットの記述子はそれぞれ「C」フラグが1です。この場合、各記述子の「ADU size」の値は同じであり、「ADUフレーム」全体のサイズ（1つのRTPパケット内に収まる部分だけのサイズではありません）です。そのような各パケットは（最後のパケットでさえも）、「ADU記述子」を1つだけ含みます。</t>
+      </section>
+      <section anchor="rtp-header-fields" numbered="true" removeInRFC="false" toc="include" pn="section-3.4">
+        <name slugifiedName="name-rtp-header-fields">RTPヘッダーフィールド</name>
+        <dl newline="false" spacing="normal" indent="3" pn="section-3.4-1">
+          <dt pn="section-3.4-1.1">ペイロードタイプ：</dt>
+          <dd pn="section-3.4-1.2">MPEGオーディオ用に定義された（静的な）ペイロードタイプ14 <xref target="ref-6" format="default" sectionFormat="of" derivedContent="6"/>は、使用してはなりません。代わりに、別の動的なペイロードタイプ、すなわち[96,127]の範囲のものを使用しなければなりません。</dd>
+          <dt pn="section-3.4-1.3">Mビット：</dt>
+          <dd pn="section-3.4-1.4">このペイロード形式は、このビットの用途を定義しません。送信者は、送出する各パケットでこのビットを0に設定すべきです。</dd>
+          <dt pn="section-3.4-1.5">タイムスタンプ：</dt>
+          <dd pn="section-3.4-1.6">これは32ビットの90 kHzタイムスタンプであり、パケット内に詰められた最初のADUの提示時刻を表します。</dd>
+        </dl>
+      </section>
+      <section anchor="handling-received-data" numbered="true" removeInRFC="false" toc="include" pn="section-3.5">
+        <name slugifiedName="name-handling-received-data">受信データの処理</name>
+        <t indent="0" pn="section-3.5-1">MP3フレームの並びを、対応する「ADUフレーム」の並びに変換しても、情報は失われないことに注意してください。そのため、受信側のRTP実装は、ADUフレームを適切に修正されたMP3デコーダーに直接渡すことも、後述の<xref target="section-appendix.a.2" format="default" sectionFormat="of" derivedContent="Appendix A.2"/>で説明するように、ADUフレームをMP3フレームの並びに変換して戻すこともできます。</t>
+      </section>
+    </section>
+    <section anchor="handling-multiple-mpeg-audio-layers" numbered="true" removeInRFC="false" toc="include" pn="section-4">
+      <name slugifiedName="name-handling-multiple-mpeg-audio-layers">複数のMPEGオーディオレイヤーの処理</name>
+      <t indent="0" pn="section-4-1">ここで説明するRTPペイロード形式は、MPEG 1または2のレイヤーIIIオーディオ（「MP3」）のみを対象としています。対照的に、レイヤーIとレイヤーIIのフレームは自己完結しており、それより前のフレームへのバックポインターを持ちません。しかし、オーディオフレームの並びが、レイヤーIIIのフレームとレイヤーIまたはIIのフレームの混在で構成されることも（珍しいことですが）あり得ます。そのような並びを送信する場合、レイヤーIIIのフレームだけがADUに変換され、レイヤーIまたはIIのフレームは（「ADU記述子」が前に付加されることを除いて）「そのまま」送信されます。同様に、このペイロード形式を使用するフレームの並びの受信者は、レイヤーIとIIのフレームには（前に付加された「ADU記述子」を取り除いた後は）手を加えませんが、レイヤーIIIのフレームは「ADUフレーム」から通常のMP3フレームに変換します。（各フレームのレイヤーは、その4バイトのMPEGヘッダーから識別されることを思い出してください。）</t>
+      <t indent="0" pn="section-4-2">レイヤーIまたはレイヤーIIのフレーム*のみ*で構成される（すなわち、MP3データをまったく含まない）ストリームを送信している場合、インターリーブのメカニズムを使用しているの*でない限り*、このペイロード形式を使用する利点はありません。</t>
+    </section>
+    <section anchor="frame-packetizing-and-depacketizing" numbered="true" removeInRFC="false" toc="include" pn="section-5">
+      <name slugifiedName="name-frame-packetizing-and-depacketizing">フレームのパケット化とデパケット化</name>
+      <t indent="0" pn="section-5-1">MP3フレームの並びの送信は、次のステップで行われます。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-5-2"><![CDATA[
+         MP3 frames
+                 -1-> ADU frames
+                     -2-> interleaved ADU frames
+                           -3-> RTP packets
+]]></artwork>
+      <t indent="0" pn="section-5-3">ステップ1は、MP3フレームの並びから対応するADUフレームの並びへの変換であり、前述のセクション<xref target="section-2" format="counter" sectionFormat="of" derivedContent="2"/>と<xref target="section-3.1" format="counter" sectionFormat="of" derivedContent="3.1"/>で説明したように行われます。（<xref target="section-appendix.a.1" format="default" sectionFormat="of" derivedContent="Appendix A.1"/>の疑似コードも参照してください。）</t>
+      <t indent="0" pn="section-5-4">ステップ2は、後述の<xref target="section-6" format="default" sectionFormat="of" derivedContent="Section 6"/>で説明するように、パケット化の前に、ADUフレームの並びを（任意の）インターリーブパターンで並べ替えることです。（<xref target="section-appendix.b.1" format="default" sectionFormat="of" derivedContent="Appendix B.1"/>の疑似コードも参照してください。）インターリーブは、連続するADUフレームを連続しないパケットに分散させることによって、パケット損失の影響を軽減するのに役立ちます。（MP3フレームにはバックポインターがあるため、一般に、インターリーブはADUフレームにのみ適用できることに注意してください。したがって、RFC 2250ではインターリーブは不可能でした。）</t>
+      <t indent="0" pn="section-5-5">ステップ3は、前述の<xref target="section-3.3" format="default" sectionFormat="of" derivedContent="Section 3.3"/>で説明したように、（インターリーブされた）ADUフレームの並びをRTPパケットにパケット化することです。各パケットのRTPタイムスタンプは、そのパケット内に詰められた最初のADUの提示時刻です。ステップ2でインターリーブを行った場合、送出するパケットのRTPタイムスタンプは、必ずしも単調非減少にはならないことに注意してください。</t>
+      <t indent="0" pn="section-5-6">同様に、受信したRTPパケットの並びは、次のように処理されます。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-5-7"><![CDATA[
+         RTP packets
+               -4-> RTP packets ordered by RTP sequence number
+                     -5-> interleaved ADU frames
+                           -6-> ADU frames
+                                 -7-> MP3 frames
+]]></artwork>
+      <t indent="0" pn="section-5-8">ステップ4は、RTPシーケンス番号を使用した、受信したRTPパケットの通常の並べ替えです。</t>
+      <t indent="0" pn="section-5-9">ステップ5は、RTPパケットからADUフレームをデパケット化すること、すなわちステップ3の逆です。この処理の一部として、受信者はADU記述子の「C」（継続）フラグを使用して、ADUフレームが2つ以上のパケットに分割されていることを認識します（また、これらのパケットのいずれかが失われた場合は、そのADUフレームを完全に破棄します）。</t>
+      <t indent="0" pn="section-5-10">ステップ6は、後述の<xref target="section-6" format="default" sectionFormat="of" derivedContent="Section 6"/>で説明するように、（パケット損失のために欠落しているADUフレームを除いて）ADUフレームの並びを元の順序に再配置して戻すことです。（<xref target="section-appendix.b.2" format="default" sectionFormat="of" derivedContent="Appendix B.2"/>の疑似コードも参照してください。）</t>
+      <t indent="0" pn="section-5-11">ステップ7は、ADUフレームの並びを、対応するMP3フレームの並びに変換すること、すなわちステップ1の逆です。（<xref target="section-appendix.a.2" format="default" sectionFormat="of" derivedContent="Appendix A.2"/>の疑似コードも参照してください。）適切に修正されたMP3デコーダーがあれば、実装はこのステップを省略してもよく、代わりに、ADUフレームを（修正された）MP3デコーダーに直接渡すことができます。</t>
+    </section>
+    <section anchor="adu-frame-interleaving" numbered="true" removeInRFC="false" toc="include" pn="section-6">
+      <name slugifiedName="name-adu-frame-interleaving">ADUフレームのインターリーブ</name>
+      <t indent="0" pn="section-6-1">MPEGオーディオフレーム（MPEG 1または2。すべてのレイヤー）では、4バイトのMPEGヘッダーの上位11ビット（「同期ワード（syncword）」）は、常にすべて1（すなわち0xFFE）です。送信のためにADUフレームの並びを並べ替えるとき、この11ビットを「インターリーブシーケンス番号（Interleaving Sequence Number）」（ISN）として再利用します。（受信時に、これらは再び0xFFEに置き換えられます。）</t>
+      <t indent="0" pn="section-6-2">ISNの構造は(a,b)であり、ここで、</t>
+      <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-6-3">
+        <li pn="section-6-3.1">a == ビット0～7：8ビットのインターリーブインデックス（サイクル内）</li>
+        <li pn="section-6-3.2">b == ビット8～10：3ビットのインターリーブサイクルカウント</li>
+      </ul>
+      <t indent="0" pn="section-6-4">すなわち、4バイトのMPEGヘッダーは、次のように再利用されます。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-6-5"><![CDATA[
+       0                   1                   2                   3
+       0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1
+      +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+      |Interleave Idx |CycCt|   The rest of the original MPEG header  |
+      +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+
+]]></artwork>
+      <t indent="0" pn="section-6-6">例：次の（サイズ8の）インターリーブサイクルを考えます：1,3,5,7,0,2,4,6（この特定のパターンには、インターリーブされたストリーム内で連続する最大4つのADUが失われても、デインターリーブされたストリームに1より大きいギャップが生じないという性質があります<xref target="ref-7" format="default" sectionFormat="of" derivedContent="7"/>。）これにより、次のISNの並びが生成されます。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-6-7"><![CDATA[
+   (1,0) (3,0) (5,0) (7,0) (0,0) (2,0) (4,0) (6,0) (1,1) (3,1)
+   (5,1) etc.
+]]></artwork>
+      <t indent="0" pn="section-6-8">したがって、この例では、次のADUフレームの並びは、</t>
+      <artwork name="" type="" align="left" alt="" pn="section-6-9"><![CDATA[
+   f0 f1 f2 f3 f4 f5 f6 f7 f8 f9 (etc.)
+]]></artwork>
+      <t indent="0" pn="section-6-10">ステップ2で、次のように並べ替えられます。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-6-11"><![CDATA[
+   (1,0)f1 (3,0)f3 (5,0)f5 (7,0)f7 (0,0)f0 (2,0)f2 (4,0)f4 (6,0)f6
+   (1,1)f9 (3,1)f11 (5,1)f13 (etc.)
+]]></artwork>
+      <t indent="0" pn="section-6-12">そして、受信時に、（0xFFEへの置き換えとともに）逆の並べ替えが行われます。</t>
+      <t indent="0" pn="section-6-13">ISNを（単に1つの11ビットのカウンターとして扱うのではなく）「インターリーブサイクルカウント」と「インターリーブインデックス」に分ける理由は、さらにインターリーブされたADUフレームが到着するのを待つのではなく、いつADUフレームをADU-&gt;MP3変換処理（前述のステップ7）に「解放」すべきかを知る方法を受信者に与えるためです。たとえば、上記の例では、受信者がISN (&lt;something&gt;,1)を持つフレームを見たとき、たとえほかの(&lt;something&gt;,0)フレームの一部がパケット損失のために欠落したままであっても、それまでに見たISN (&lt;something&gt;,0)を持つフレームをすべて解放できることがわかります。8ビットのインターリーブインデックスにより、最大256のサイズのインターリーブサイクルが可能になります。</t>
+      <t indent="0" pn="section-6-14">インターリーブの順序の選択は、RTPのパケット化とは独立して行うことができます。したがって、単純な実装では、最初にインターリーブの順序を選択し、それに従ってADUフレームを並べ替え（ステップ2）、その後、単純にそれらをRTPパケットに順番に詰める（ステップ3）ことができます。しかし、ADUフレームのサイズは、したがって各RTPパケットに収まるADUフレームの数も、通常はさまざまです。そのため、より最適な実装では、各RTPパケット内に詰められるADUフレームの数をよりよく反映するインターリーブの順序を選択することによって、ステップ2と3を組み合わせるでしょう。</t>
+      <t indent="0" pn="section-6-15">このペイロード形式の各受信側実装は、ISNを認識し、受信したADUフレームのデインターリーブ（ステップ6）を実行できなければなりません。しかし、このペイロード形式の送信側実装は、ステップ2を省略することによって、インターリーブを実行しないことを選択してもよいです。この場合、4バイトの各MPEGヘッダーの上位11ビットは、0xFFEのままになります。したがって、受信側実装は、同一のISN（すべて0xFFE）の並びを見ることになります。受信側実装は、これを、ADUフレームごとにインターリーブサイクルカウントが変化した場合と同じ方法で処理します。すなわち、受信したADUフレームの並びを、並べ替えることなく、単純に順番にADU-&gt;MP3変換処理（ステップ7）に解放します。（<xref target="section-appendix.b.2" format="default" sectionFormat="of" derivedContent="Appendix B.2"/>の疑似コードも参照してください。）</t>
+    </section>
+    <section anchor="mime-registration" numbered="true" removeInRFC="false" toc="include" pn="section-7">
+      <name slugifiedName="name-mime-registration">MIMEの登録</name>
+      <dl newline="true" spacing="normal" indent="3" pn="section-7-1">
+        <dt pn="section-7-1.1">MIMEメディアタイプ名：</dt>
+        <dd pn="section-7-1.2">audio</dd>
+        <dt pn="section-7-1.3">MIMEサブタイプ：</dt>
+        <dd pn="section-7-1.4">mpa-robust</dd>
+        <dt pn="section-7-1.5">必須パラメーター：</dt>
+        <dd pn="section-7-1.6">なし</dd>
+        <dt pn="section-7-1.7">任意パラメーター：</dt>
+        <dd pn="section-7-1.8">なし</dd>
+        <dt pn="section-7-1.9">エンコーディングに関する考慮事項：</dt>
+        <dd pn="section-7-1.10">このタイプは、「RFC 3119」で規定されているとおり、RTPを介した転送用にのみ定義されています。</dd>
+        <dt pn="section-7-1.11">セキュリティーに関する考慮事項：</dt>
+        <dd pn="section-7-1.12">「RFC 3119」の「セキュリティーに関する考慮事項」セクションを参照してください。</dd>
+        <dt pn="section-7-1.13">相互運用性に関する考慮事項：</dt>
+        <dd pn="section-7-1.14">このエンコーディングは、「audio/mpa」と「audio/mpeg」のどちらのMIMEタイプとも互換性がありません。</dd>
+        <dt pn="section-7-1.15">公開された仕様：</dt>
+        <dd pn="section-7-1.16">ISO/IECのMPEG-1 <xref target="ref-3" format="default" sectionFormat="of" derivedContent="3"/>とMPEG-2 <xref target="ref-4" format="default" sectionFormat="of" derivedContent="4"/>のオーディオ仕様、および「RFC 3119」。</dd>
+        <dt pn="section-7-1.17">このメディアタイプを使用するアプリケーション：</dt>
+        <dd pn="section-7-1.18">オーディオストリーミングツール（送信および受信）</dd>
+        <dt pn="section-7-1.19">追加情報：</dt>
+        <dd pn="section-7-1.20">なし</dd>
+        <dt pn="section-7-1.21">詳細情報の連絡先となる人物とメールアドレス：</dt>
+        <dd pn="section-7-1.22">
+          <artwork name="" type="" align="left" alt="" pn="section-7-1.22.1"><![CDATA[
+         Ross Finlayson
+         finlayson@live.com
+]]></artwork>
+        </dd>
+        <dt pn="section-7-1.23">意図された用途：</dt>
+        <dd pn="section-7-1.24">COMMON</dd>
+        <dt pn="section-7-1.25">著者/変更管理者：</dt>
+        <dd pn="section-7-1.26">
+          <t indent="0" pn="section-7-1.26.1">著者：Ross Finlayson</t>
+          <t indent="0" pn="section-7-1.26.2">変更管理者：IETF AVTワーキンググループ</t>
+        </dd>
+      </dl>
+    </section>
+    <section anchor="sdp-usage" numbered="true" removeInRFC="false" toc="include" pn="section-8">
+      <name slugifiedName="name-sdp-usage">SDPの使用法</name>
+      <t indent="0" pn="section-8-1">SDP <xref target="ref-8" format="default" sectionFormat="of" derivedContent="8"/>によって情報を伝える場合、エンコーディング名は「mp3」（MIMEサブタイプと同じ）とします。SDPでのメディア表現の例は、次のとおりです。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-8-2"><![CDATA[
+         m=audio 49000 RTP/AVP 121
+         a=rtpmap:121 mpa-robust/90000
+]]></artwork>
+    </section>
+    <section anchor="security-considerations" numbered="true" removeInRFC="false" toc="include" pn="section-9">
+      <name slugifiedName="name-security-considerations">セキュリティーに関する考慮事項</name>
+      <t indent="0" pn="section-9-1">このペイロード形式を使用するセッションが暗号化されており、かつインターリーブが使用されている場合、送信者は、暗号化鍵の変更が必ず新しいインターリーブサイクルの開始と一致するようにすべきです。これを除けば、このペイロード形式のセキュリティーに関する考慮事項は、RFC 2250 <xref target="ref-2" format="default" sectionFormat="of" derivedContent="2"/>について記されているものと同一です。</t>
+    </section>
+    <section anchor="acknowledgements" numbered="true" removeInRFC="false" toc="include" pn="section-10">
+      <name slugifiedName="name-acknowledgements">謝辞</name>
+      <t indent="0" pn="section-10-1">（MPEGの「同期ワード」の最初のビット群を使用してインターリーブインデックスとする）インターリーブの選択肢を追加するという提案は、Dave SingerとStefan Gewinnerによるものです。これらのビットは、そうしなければすべて1になります。さらに、Dave Singerは、このペイロード形式の説明を明確にし、改善するのに役立つ貴重なフィードバックを提供してくれました。Chris Sloanからのフィードバックにより、RTPパケット内の各ADUフレームの前に置かれる「ADU記述子」が追加されました。</t>
+    </section>
+  </middle>
+  <back>
+    <references anchor="references" pn="section-11">
+      <name slugifiedName="name-references">参考文献</name>
+      <reference anchor="ref-1" quoteTitle="true" derivedAnchor="1">
+        <front>
+          <title>Key words for use in RFCs to Indicate Requirement Levels</title>
+          <author fullname="S. Bradner" initials="S." surname="Bradner"/>
+          <date year="1997" month="March"/>
+        </front>
+        <seriesInfo name="RFC" value="2119"/>
+        <refcontent>BCP 14</refcontent>
+      </reference>
+      <reference anchor="ref-2" quoteTitle="true" derivedAnchor="2">
+        <front>
+          <title>RTP Payload Format for MPEG1/MPEG2 Video</title>
+          <author fullname="D. Hoffman" initials="D." surname="Hoffman"/>
+          <author fullname="G. Fernando" initials="G." surname="Fernando"/>
+          <author fullname="V. Goyal" initials="V." surname="Goyal"/>
+          <author fullname="M. Civanlar" initials="M." surname="Civanlar"/>
+          <date year="1998" month="January"/>
+        </front>
+        <seriesInfo name="RFC" value="2250"/>
+      </reference>
+      <reference anchor="ref-3" quoteTitle="true" derivedAnchor="3">
+        <front>
+          <title>Coding of moving pictures and associated audio for digital storage media up to about 1,5 Mbits/s - Part 3: Audio</title>
+          <author/>
+          <date year="1993"/>
+        </front>
+        <refcontent>ISO/IEC International Standard 11172-3</refcontent>
+      </reference>
+      <reference anchor="ref-4" quoteTitle="true" derivedAnchor="4">
+        <front>
+          <title>Generic coding of moving pictures and associated audio information - Part 3: Audio</title>
+          <author/>
+          <date year="1998"/>
+        </front>
+        <refcontent>ISO/IEC International Standard 13818-3</refcontent>
+      </reference>
+      <reference anchor="ref-5" quoteTitle="true" derivedAnchor="5">
+        <front>
+          <title>Guidelines for Writers of RTP Payload Format Specifications</title>
+          <author fullname="M. Handley" initials="M." surname="Handley"/>
+          <date year="1999" month="December"/>
+        </front>
+        <seriesInfo name="RFC" value="2736"/>
+        <refcontent>BCP 36</refcontent>
+      </reference>
+      <reference anchor="ref-6" quoteTitle="true" derivedAnchor="6">
+        <front>
+          <title>RTP Profile for Audio and Video Conferences with Minimal Control</title>
+          <author fullname="H. Schulzrinne" initials="H." surname="Schulzrinne"/>
+          <date year="1996" month="January"/>
+        </front>
+        <seriesInfo name="RFC" value="1890"/>
+      </reference>
+      <reference anchor="ref-7" quoteTitle="true" derivedAnchor="7">
+        <front>
+          <title>Marshall Eubanks, personal communication</title>
+          <author/>
+          <date year="2000" month="December"/>
+        </front>
+      </reference>
+      <reference anchor="ref-8" quoteTitle="true" derivedAnchor="8">
+        <front>
+          <title>SDP: Session Description Protocol</title>
+          <author fullname="M. Handley" initials="M." surname="Handley"/>
+          <author fullname="V. Jacobson" initials="V." surname="Jacobson"/>
+          <date year="1998" month="April"/>
+        </front>
+        <seriesInfo name="RFC" value="2327"/>
+      </reference>
+    </references>
+    <section anchor="authors-address" numbered="false" removeInRFC="false" toc="include" pn="section-11-2">
+      <name slugifiedName="name-authors-address">11.  著者の連絡先</name>
+      <author fullname="Ross Finlayson" initials="R." surname="Finlayson">
+        <organization showOnFrontPage="true">Live Networks, Inc. (LIVE.COM)</organization>
+        <address>
+                    <email>finlayson@live.com</email>
+          <uri>http://www.live.com/</uri>
+        </address>
+      </author>
+    </section>
+    <section anchor="translating-between-mp3-frames-and-adu-frames" numbered="true" removeInRFC="false" toc="include" pn="section-appendix.a">
+      <name slugifiedName="name-translating-between-mp3-frames-and-adu-frames">「MP3フレーム」と「ADUフレーム」の間の変換</name>
+      <t indent="0" pn="section-appendix.a-1">次の「疑似コード」は、このペイロード形式を使用する送信者が、通常の「MP3フレーム」の並びを「ADUフレーム」に変換する方法と、受信者がその逆の変換、すなわち「ADUフレーム」から「MP3フレーム」への変換を実行する方法を説明します。</t>
+      <t indent="0" pn="section-appendix.a-2">最初に、次の抽象データ構造を定義します。</t>
+      <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-appendix.a-3">
+        <li pn="section-appendix.a-3.1">
+          <t indent="0" pn="section-appendix.a-3.1.1">「Segment」：「MP3フレーム」または「ADUフレーム」のいずれかを表すレコード。次のフィールドで構成されます。</t>
+          <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-appendix.a-3.1.2">
+            <li pn="section-appendix.a-3.1.2.1">「header」：4バイトのMPEGヘッダー</li>
+            <li pn="section-appendix.a-3.1.2.2">「headerSize」：定数（== 4）</li>
+            <li pn="section-appendix.a-3.1.2.3">「sideInfo」：「サイド情報」構造。任意の2バイトのCRCフィールドが存在する場合は、それも*含みます*</li>
+            <li pn="section-appendix.a-3.1.2.4">「sideInfoSize」：上記の構造の（バイト単位の）サイズ</li>
+            <li pn="section-appendix.a-3.1.2.5">「frameData」：このフレームの残りのデータ</li>
+            <li pn="section-appendix.a-3.1.2.6">「frameDataSize」：上記のデータの（バイト単位の）サイズ</li>
+            <li pn="section-appendix.a-3.1.2.7">「backpointer」：このフレームのバックポインターの（バイト単位の）サイズ</li>
+            <li pn="section-appendix.a-3.1.2.8">「aduDataSize」：このフレームに関連付けられたADUの（バイト単位の）サイズ。（フレームがすでに「ADUフレーム」である場合は、aduDataSize == frameDataSizeです）</li>
+            <li pn="section-appendix.a-3.1.2.9">「mp3FrameSize」：このフレームが通常の「MP3フレーム」であった場合の（バイト単位の）合計サイズ。（フレームがすでに「MP3フレーム」である場合は、mp3FrameSize == headerSize + sideInfoSize + frameDataSizeです）このサイズは、「header」だけから完全に導出できることに注意してください。</li>
+          </ul>
+        </li>
+        <li pn="section-appendix.a-3.2">
+          <t indent="0" pn="section-appendix.a-3.2.1">「SegmentQueue」：「Segment」のFIFOキュー。次の操作を持ちます</t>
+          <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-appendix.a-3.2.2">
+            <li pn="section-appendix.a-3.2.2.1">void enqueue(Segment)</li>
+            <li pn="section-appendix.a-3.2.2.2">Segment dequeue()</li>
+            <li pn="section-appendix.a-3.2.2.3">Boolean isEmpty()</li>
+            <li pn="section-appendix.a-3.2.2.4">Segment head()</li>
+            <li pn="section-appendix.a-3.2.2.5">Segment tail()</li>
+            <li pn="section-appendix.a-3.2.2.6">Segment previous(Segment)：指定されたセグメントの前のセグメントを返します</li>
+            <li pn="section-appendix.a-3.2.2.7">Segment next(Segment)：指定されたセグメントの後のセグメントを返します</li>
+            <li pn="section-appendix.a-3.2.2.8">unsigned totalDataSize()：キュー内の各エントリーの「frameDataSize」フィールドの合計を返します</li>
+          </ul>
+        </li>
+      </ul>
+      <section anchor="converting-a-sequence-of-mp3-frames-to-a-sequence-of-adu-fra" numbered="true" removeInRFC="false" toc="include" pn="section-appendix.a.1">
+        <name slugifiedName="name-converting-a-sequence-of-mp3-frames-to-a-sequence-of-adu-fra">「MP3フレーム」の並びから「ADUフレーム」の並びへの変換：</name>
+        <sourcecode type="c" markers="false" pn="section-appendix.a.1-1"><![CDATA[
+SegmentQueue pendingMP3Frames; // 初期状態では空
+while (1) {
+        // あるフレームのADUを生成するのに十分なデータが得られるまで、
+        // 新しいMP3フレームをキューに入れます：
+        do {
+                int totalDataSizeBefore
+                        = pendingMP3Frames.totalDataSize();
+
+                Segment newFrame = 'the next MP3 Frame';
+                pendingMP3Frames.enqueue(newFrame);
+
+                int totalDataSizeAfter
+                        = pendingMP3Frames.totalDataSize();
+        } while (totalDataSizeBefore < newFrame.backpointer ||
+                  totalDataSizeAfter < newFrame.aduDataSize);
+
+        // これで、最も新しくキューに入れたフレーム（すなわち、キューの
+        // 末尾）のADUを生成するのに十分なデータが得られました。
+        // （キュー内のそれより前のフレームは、もしあれば、破棄しなければ
+        // なりません。それらのADUを生成するのに十分なデータがないため
+        // です。）
+        Segment tailFrame = pendingMP3Frames.tail();
+
+        // ヘッダーとサイド情報を出力します：
+        output(tailFrame.header);
+        output(tailFrame.sideInfo);
+
+        // このADUデータの先頭を含むフレームまで戻ります：
+        int offset = 0;
+        Segment curFrame = tailFrame;
+        int prevBytes = tailFrame.backpointer;
+        while (prevBytes > 0) {
+                curFrame = pendingMP3Frames.previous(curFrame);
+                int dataHere = curFrame.frameDataSize;
+                if (dataHere < prevBytes) {
+                        prevBytes -= dataHere;
+                } else {
+                        offset = dataHere - prevBytes;
+                        break;
+                }
+        }
+
+        // もう必要のないフレームをキューから取り出します：
+        while (pendingMP3Frames.head() != curFrame) {
+                pendingMP3Frames.dequeue();
+        }
+
+        // 残りのフレームから、必要なADUデータを出力します：
+        int bytesToUse = tailFrame.aduDataSize;
+        while (bytesToUse > 0) {
+                int dataHere = curFrame.frameDataSize - offset;
+                int bytesUsedHere
+                        = dataHere < bytesToUse ? dataHere : bytesToUse;
+
+                output("bytesUsedHere" bytes from curFrame.frameData,
+                        starting from "offset");
+
+                bytesToUse -= bytesUsedHere;
+                offset = 0;
+                curFrame = pendingMP3Frames.next(curFrame);
+        }
+}
+]]></sourcecode>
+      </section>
+      <section anchor="converting-a-sequence-of-adu-frames-to-a-sequence-of-mp3-fra" numbered="true" removeInRFC="false" toc="include" pn="section-appendix.a.2">
+        <name slugifiedName="name-converting-a-sequence-of-adu-frames-to-a-sequence-of-mp3-fra">「ADUフレーム」の並びから「MP3フレーム」の並びへの変換：</name>
+        <sourcecode type="c" markers="false" pn="section-appendix.a.2-1"><![CDATA[
+SegmentQueue pendingADUFrames; // 初期状態では空
+while (1) {
+        while (needToGetAnADU()) {
+                Segment newADU = 'the next ADU Frame';
+                pendingADUFrames.enqueue(newADU);
+
+                insertDummyADUsIfNecessary();
+        }
+
+        generateFrameFromHeadADU();
+}
+
+Boolean needToGetAnADU() {
+        // 先頭のADUのフレームを生成するのに十分なデータを得るまでに、
+        // 1つ以上の新しいADUをキューに入れる必要があるかどうかを調べます。
+        Boolean needToEnqueue = True;
+
+        if (!pendingADUFrames.isEmpty()) {
+                Segment curADU = pendingADUFrames.head();
+                int endOfHeadFrame = curADU.mp3FrameSize
+                        - curADU.headerSize - curADU.sideInfoSize;
+                int frameOffset = 0;
+
+                while (1) {
+                        int endOfData = frameOffset
+                                - curADU.backpointer +
+                                  curADU.aduDataSize;
+                        if (endOfData >= endOfHeadFrame) {
+                                // フレームを生成するのに十分なデータが
+                                // あります。
+                                needToEnqueue = False;
+                                break;
+                        }
+
+                        frameOffset += curADU.mp3FrameSize
+                                - curADU.headerSize
+                                - curADU.sideInfoSize;
+                        if (curADU == pendingADUFrames.tail()) break;
+                        curADU = pendingADUFrames.next(curADU);
+                }
+        }
+
+    return needToEnqueue;
+}
+
+void generateFrameFromHeadADU() {
+        Segment curADU = pendingADUFrames.head();
+
+        // ヘッダーとサイド情報を出力します：
+        output(curADU.header);
+        output(curADU.sideInfo);
+
+        // ADUデータがフレームの残りの部分を完全には埋めない場合に備えて、
+        // まずその部分をゼロで埋めます：
+        int endOfHeadFrame = curADU.mp3FrameSize
+                - curADU.headerSize - curADU.sideInfoSize;
+        output("endOfHeadFrame" zero bytes);
+
+        // このADUと後続のADUから得た適切なADUデータで、
+        // フレームを埋めます：
+        int frameOffset = 0;
+        int toOffset = 0;
+
+        while (toOffset < endOfHeadFrame) {
+                int startOfData = frameOffset - curADU.backpointer;
+                if (startOfData > endOfHeadFrame) {
+                        break; // これ以上ADUは必要ありません
+                }
+                int endOfData = startOfData + curADU.aduDataSize;
+                if (endOfData > endOfHeadFrame) {
+                        endOfData = endOfHeadFrame;
+                }
+
+                int fromOffset;
+                if (startOfData <= toOffset) {
+                        fromOffset = toOffset - startOfData;
+                        startOfData = toOffset;
+                        if (endOfData < startOfData) {
+                                endOfData = startOfData;
+                        }
+                } else {
+                        fromOffset = 0;
+
+                        // 前にいくつかのゼロバイトを残します：
+                        toOffset = startOfData;
+                }
+
+                int bytesUsedHere = endOfData - startOfData;
+                output(starting at offset "toOffset, "bytesUsedHere"
+                        bytes from "&curADU.frameData[fromOffset]");
+                toOffset += bytesUsedHere;
+
+                frameOffset += curADU.mp3FrameSize
+                        - curADU.headerSize - curADU.sideInfoSize;
+                curADU = pendingADUFrames.next(curADU);
+        }
+
+        pendingADUFrames.dequeue();
+}
+
+void insertDummyADUsIfNecessary() {
+        // 末尾のセグメント（ADU）は、最近キューに入れられたものと
+        // 想定します。そのバックポインターが前のADUのデータと重なる
+        // ことになる場合は、その前に1つ以上の空の「ダミー」ADUを挿入
+        // する必要があります。（この状況は、たとえばパケット損失の
+        // ために、中間のADUが欠落していた場合にのみ発生する
+        // はずです。）
+        while (1) {
+                Segment tailADU = pendingADUFrames.tail();
+                int prevADUend; // 末尾のADUの先頭からの相対位置
+
+                if (pendingADUFrames.head() != tailADU) {
+                        // 前のADUがあります
+                        Segment prevADU
+                                = pendingADUFrames.previous(tailADU);
+                        prevADUend
+                                = prevADU.mp3FrameSize +
+                                  prevADU.backpointer
+                                  - prevADU.headerSize
+                                  - curADU.sideInfoSize;
+                        if (prevADU.aduDataSize > prevADUend) {
+                                // 前のADUが整形式であれば、
+                                // これは起こらないはずです
+                                prevADUend = 0;
+                        } else {
+                                prevADUend -= prevADU.aduDataSize;
+                        }
+                } else {
+                        prevADUend = 0;
+                }
+
+                if (tailADU.backpointer > prevADUend) {
+                        // 末尾の前に「ダミー」ADUを挿入します。
+                        // このADUは、末尾のADUと同じ「header」（した
+                        // がって「mp3FrameSize」も）を持つことができ
+                        // ますが、「aduDataSize」は0にすべきです。これを
+                        // 行う最も単純な方法は、末尾のADUから
+                        // 「sideInfo」をコピーし、「main_data_begin」と
+                        // すべての「part2_3_length」フィールドをゼロに
+                        // することです。
+                } else {
+                        break; // これ以上ダミーADUを挿入する必要はありません
+                }
+        }
+}
+]]></sourcecode>
+      </section>
+    </section>
+    <section anchor="interleaving-and-deinterleaving" numbered="true" removeInRFC="false" toc="include" pn="section-appendix.b">
+      <name slugifiedName="name-interleaving-and-deinterleaving">インターリーブとデインターリーブ</name>
+      <t indent="0" pn="section-appendix.b-1">次の「疑似コード」は、送信者が「ADUフレーム」の並びをインターリーブパターンに従って並べ替える方法（ステップ2）と、受信者がその逆の並べ替えを実行する方法（ステップ6）を説明します。</t>
+      <section anchor="interleaving-a-sequence-of-adu-frames" numbered="true" removeInRFC="false" toc="include" pn="section-appendix.b.1">
+        <name slugifiedName="name-interleaving-a-sequence-of-adu-frames">「ADUフレーム」の並びのインターリーブ：</name>
+        <t indent="0" pn="section-appendix.b.1-1">最初に、次の抽象データ構造を定義します。</t>
+        <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-appendix.b.1-2">
+          <li pn="section-appendix.b.1-2.1">「interleaveCycleSize」：[1,256]の範囲の整数 - 「interleaveCycle」：サイズが「interleaveCycleSize」の配列。集合[0 .. interleaveCycleSize-1]の整数の何らかの順列を格納します。たとえば、「interleaveCycleSize」 == 8の場合、「interleaveCycle」には1,3,5,7,0,2,4,6が格納されることがあります</li>
+          <li pn="section-appendix.b.1-2.2">「inverseInterleaveCycle」：「interleaveCycle」内の順列の逆順列を格納する配列。すなわち、interleaveCycle[inverseInterleaveCycle[i]] == iとなるものです</li>
+          <li pn="section-appendix.b.1-2.3">「ii」：現在のインターリーブインデックス（初期値は0）</li>
+          <li pn="section-appendix.b.1-2.4">「icc」：現在のインターリーブサイクルカウント（初期値は0）</li>
+          <li pn="section-appendix.b.1-2.5">「aduFrameBuffer」：パケット化を待っているADUフレームの、サイズが「interleaveCycleSize」の配列</li>
+        </ul>
+        <sourcecode type="c" markers="false" pn="section-appendix.b.1-3"><![CDATA[
+while (1) {
+        int positionOfNextFrame = inverseInterleaveCycle[ii];
+        aduFrameBuffer[positionOfNextFrame] = the next ADU frame;
+        replace the high-order 11 bits of this frame's MPEG header
+            with (ii,icc);
+                // 注：残りの21ビットは必ずそのままにしてください
+        if (++ii == interleaveCycleSize) {
+                // このサイクルを終えたので、保留中のすべての
+                // フレームをパケット化ステップに渡します
+                for (int i = 0; i < interleaveCycleSize; ++i) {
+                        pass aduFrameBuffer[i] to the packetizing step;
+                }
+
+                ii = 0;
+                icc = (icc+1)%8;
+        }
+}
+]]></sourcecode>
+      </section>
+      <section anchor="deinterleaving-a-sequence-of-interleaved-adu-frames" numbered="true" removeInRFC="false" toc="include" pn="section-appendix.b.2">
+        <name slugifiedName="name-deinterleaving-a-sequence-of-interleaved-adu-frames">（インターリーブされた）「ADUフレーム」の並びのデインターリーブ：</name>
+        <t indent="0" pn="section-appendix.b.2-1">最初に、次の抽象データ構造を定義します。</t>
+        <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-appendix.b.2-2">
+          <li pn="section-appendix.b.2-2.1">「ii」：現在の受信ADUフレームから得たインターリーブインデックス</li>
+          <li pn="section-appendix.b.2-2.2">「icc」：現在の受信ADUフレームから得たインターリーブサイクルカウント</li>
+          <li pn="section-appendix.b.2-2.3">「iiLastSeen」：最も新しく見たインターリーブインデックス（初期値は、[0,255]の範囲に*ない*何らかの整数）</li>
+          <li pn="section-appendix.b.2-2.4">「iccLastSeen」：最も新しく見たインターリーブサイクルカウント（初期値は、[0,7]の範囲に*ない*何らかの整数）</li>
+          <li pn="section-appendix.b.2-2.5">「aduFrameBuffer」：デパケット化されたばかりのADUフレーム（へのポインター）の、サイズが32の配列（初期状態では、すべてのエントリーがNULL）</li>
+        </ul>
+        <sourcecode type="c" markers="false" pn="section-appendix.b.2-3"><![CDATA[
+while (1) {
+        aduFrame = the next ADU frame from the depacketizing step;
+        (ii,icc) = "the high-order 11 bits of aduFrame's MPEG header";
+        "the high-order 11 bits of aduFrame's MPEG header" = 0xFFE;
+                // 注：残りの21ビットは必ずそのままにしてください
+
+        if (icc != iccLastSeen || ii == iiLastSeen) {
+                // 新しいインターリーブサイクルを開始しました
+                // （またはインターリーブが使用されていませんでした）。保留中の
+                // すべてのADUフレームをADU->MP3変換ステップに解放します：
+                for (int i = 0; i < 32; ++i) {
+                        if (aduFrameBuffer[i] != NULL) {
+                                release aduFrameBuffer[i];
+                                aduFrameBuffer[i] = NULL;
+                        }
+                }
+        }
+
+        iiLastSeen = ii;
+        iccLastSeen = icc;
+        aduFrameBuffer[ii] = aduFrame;
+}
+]]></sourcecode>
+      </section>
+    </section>
+    <section anchor="full-copyright-statement" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-1">
+      <name slugifiedName="name-full-copyright-statement">著作権表示全文</name>
+      <t indent="0" pn="section-unnumbered-1-1">Copyright (C) The Internet Society (2001).  All Rights Reserved.</t>
+      <t indent="0" pn="section-unnumbered-1-2">この文書およびその翻訳は、複製して他者に提供できます。また、この文書を論評もしくは説明する派生物、またはその実装を支援する派生物は、上記の著作権表示とこの段落をそのようなすべての複製物および派生物に含めることを条件として、いかなる制限もなく、その全部または一部を作成、複製、公開、配布できます。ただし、この文書自体は、著作権表示やインターネットソサエティー（Internet Society）その他のインターネット関連組織への言及を削除するなど、いかなる方法でも変更できません。例外は、インターネット標準を策定する目的で必要な場合（この場合は、インターネット標準化プロセスで定められた著作権の手続きに従う必要があります）と、英語以外の言語に翻訳するために必要な場合です。</t>
+      <t indent="0" pn="section-unnumbered-1-3">上記で付与された限定的な許諾は永続的なものであり、インターネットソサエティーまたはその承継人もしくは譲受人によって取り消されることはありません。</t>
+      <t indent="0" pn="section-unnumbered-1-4">この文書およびここに含まれる情報は「現状のまま（AS IS）」で提供されます。インターネットソサエティーおよびインターネット技術タスクフォース（IETF）は、ここに含まれる情報の使用がいかなる権利も侵害しないことの保証、および商品性または特定目的への適合性に関する黙示の保証を含め、ただしこれらに限らず、明示または黙示を問わず一切の保証を否認します。</t>
+    </section>
+    <section anchor="acknowledgement" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-2">
+      <name slugifiedName="name-acknowledgement">謝辞</name>
+      <t indent="0" pn="section-unnumbered-2-1">RFCエディター機能の資金は、現在インターネットソサエティー（Internet Society）が提供しています。</t>
+    </section>
+  </back>
+</rfc>

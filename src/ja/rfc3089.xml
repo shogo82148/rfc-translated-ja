@@ -1,0 +1,264 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" number="3089" symRefs="true" tocDepth="3" tocInclude="false" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc3089" rel="alternate"/>
+  <front>
+    <title>SOCKSベースのIPv6/IPv4ゲートウェイメカニズム</title>
+    <seriesInfo name="RFC" value="3089" stream="IETF"/>
+    <author fullname="H. Kitamura" initials="H." surname="Kitamura">
+      <organization showOnFrontPage="true">NEC Corporation</organization>
+      <address/>
+    </author>
+    <date year="2001" month="April"/>
+    <abstract pn="section-abstract">
+      <t indent="0" pn="section-abstract-1">この文書は、IPv6ノードとIPv4ノードの間の円滑な異種通信を可能にする、SOCKSベースのIPv6/IPv4ゲートウェイメカニズムについて説明します。</t>
+      <t indent="0" pn="section-abstract-2">このメカニズムは、SOCKSプロトコル<xref target="ref-socksv5" format="default" sectionFormat="of" derivedContent="SOCKSv5"/>に基づいています。SOCKSメカニズムを異種通信に適用し、「終端された」2つのIPv4コネクションとIPv6コネクションを「アプリケーション層」（SOCKSサーバー）で中継することによって、SOCKSベースのIPv6/IPv4ゲートウェイメカニズムが実現されます。</t>
+      <t indent="0" pn="section-abstract-3">このメカニズムは新しいプロトコルを導入せずに実現されるため、SOCKSメカニズムが提供するものと同じ通信環境を提供します。異種通信に対しても同じ外観が提供されます。現在の通信の利便性や機能が犠牲になることはありません。</t>
+    </abstract>
+    <boilerplate>
+      <section anchor="status-of-memo" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.1">
+        <name slugifiedName="name-status-of-this-memo">このメモのステータス</name>
+        <t indent="0" pn="section-boilerplate.1-1">このメモは、インターネットコミュニティーに情報を提供するものです。いかなる種類のインターネット標準も規定するものではありません。このメモの配布は無制限です。</t>
+      </section>
+      <section anchor="copyright-notice-bp" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.2">
+        <name slugifiedName="name-copyright-notice-bp">著作権表示</name>
+        <t indent="0" pn="section-boilerplate.2-1">Copyright (C) The Internet Society (2001).  All Rights Reserved.</t>
+      </section>
+    </boilerplate>
+  </front>
+  <middle>
+    <section anchor="introduction" numbered="true" removeInRFC="false" toc="include" pn="section-1">
+      <name slugifiedName="name-introduction">はじめに</name>
+      <t indent="0" pn="section-1-1">SOCKSベースのIPv6/IPv4ゲートウェイメカニズムは、「終端された」2つのIPv4コネクションとIPv6コネクションを「アプリケーション層」（SOCKSサーバー）で中継するメカニズムに基づいています。その特性は、アプリケーション層でのコネクション中継メカニズムの特性と、ネイティブのSOCKSメカニズムの特性から継承されます。</t>
+    </section>
+    <section anchor="basic-socks-based-gateway-mechanism" numbered="true" removeInRFC="false" toc="include" pn="section-2">
+      <name slugifiedName="name-basic-socks-based-gateway-mechanism">基本的なSOCKSベースのゲートウェイメカニズム</name>
+      <t indent="0" pn="section-2-1">図1は、基本的なSOCKSベースのゲートウェイメカニズムを示しています。</t>
+      <figure anchor="figure-1" align="left" suppress-title="false" pn="figure-1">
+        <name slugifiedName="name-figure-1">基本的なSOCKSベースのゲートウェイメカニズム</name>
+        <artwork name="" type="" align="left" alt="" pn="figure-1.1"><![CDATA[
+                  Client C       Gateway G     Destination D
+               +-----------+     (Server)
+               |Application|
+           +-->+===========+  +-------------+  +-----------+
+      same-+   |*SOCKS Lib*|  |  *Gateway*  |  |Application|
+       API +-->+===========+  +=====---=====+  +-----------+
+               | Socket DNS|  | Socket  DNS |  | Socket DNS|
+               +-----------+  +-------------+  +-----------+
+               | [ IPv X ] |  |[IPvX]|(IPvY)|  | ( IPv Y ) |
+               +-----------+  +-------------+  +-----------+
+               |Network I/F|  | Network I/F |  |Network I/F|
+               +-----+-----+  +---+-----+---+  +-----+-----+
+                     |            |     |            |
+                     +============+     +------------+
+                       socksified           normal
+                       connection         connection
+                      (ctrl)+data          data only
+]]></artwork>
+      </figure>
+      <t indent="0" pn="section-2-3">この図では、クライアントCが宛先Dへの通信を開始します。2つの新しい機能ブロックが導入され、それらがこのメカニズムを構成します。</t>
+      <t indent="0" pn="section-2-4">1つは*Socks Lib*で、クライアント側（クライアントC）に導入されます（この手順は「SOCKS化（socksifying）」と呼ばれます）。*Socks Lib*は、アプリケーション層とソケット層の間に位置し、アプリケーションのソケットAPIとDNS名前解決API（たとえば、gethostbyname()、getaddrinfo()など）を置き換えることができます。その中には、（後述する）「DNS名前解決の委任（DNS name resolving delegation）」機能のためのマッピングテーブルがあります。SOCKS化された各アプリケーションは、それぞれ独自の*Socks Lib*を持ちます。</t>
+      <t indent="0" pn="section-2-5">もう1つは*Gateway*で、IPv6とIPv4のデュアルスタックノード（ゲートウェイG）にインストールされます。これは、クライアントC（IPvX）と宛先D（IPvY）の間で、あらゆる種類のプロトコルの組み合わせの中継を可能にする、拡張されたSOCKSサーバーです。*Socks Lib*が中継を呼び出すと、その中継コネクションを担当するために、対応する1つの*Gateway*プロセス（スレッド）が親の*Gateway*から生成されます。</t>
+      <t indent="0" pn="section-2-6">このメカニズムでは、IPvXとIPvYの組み合わせとして、次の4種類が可能です。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-2-7"><![CDATA[
+    type C ------ G ------ D
+           [IPvX]   (IPvY)
+     A      IPv4     IPv4       homogeneous (normal SOCKS)
+     B      IPv4     IPv6     * heterogeneous *
+     C      IPv6     IPv4     * heterogeneous *
+     D      IPv6     IPv6       homogeneous
+]]></artwork>
+      <t indent="0" pn="section-2-8">タイプAは、通常のSOCKSメカニズムによってサポートされます。タイプBとCは、SOCKSベースのIPv6/IPv4ゲートウェイメカニズムの主な対象です。これらは異種通信を提供します。タイプDは同種通信であるため、SOCKSメカニズムの自然な拡張によってサポートできます。</t>
+      <t indent="0" pn="section-2-9">*Socks Lib*は、SOCKSプロトコル<xref target="ref-socksv5" format="default" sectionFormat="of" derivedContent="SOCKSv5"/>を使用して*Gateway*と通信するため、両者（クライアントCとゲートウェイG）の間のコネクションは特別なコネクションであり、「SOCKS化されたコネクション（socksified connection）」と呼ばれます。このコネクションは、データだけでなく、制御情報（たとえば、宛先Dの位置情報）も転送できます。</t>
+      <t indent="0" pn="section-2-10">ゲートウェイGと宛先Dの間のコネクションは、通常のコネクションです。それは変更されていません（SOCKS化されていません）。宛先D上で動作するサーバーアプリケーションは、クライアントCの存在に気づきません。サーバーアプリケーションは、コネクションのピアノードが（クライアントCではなく）ゲートウェイGであると認識します。</t>
+      <t indent="0" pn="section-2-11">このメカニズムを実現するために、SOCKSプロトコル<xref target="ref-socksv5" format="default" sectionFormat="of" derivedContent="SOCKSv5"/>に新しいプロトコルは導入されません。</t>
+      <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-2-12">
+        <li pn="section-2-12.1">
+          <t indent="0" pn="section-2-12.1.1">パケットサイズの調整</t>
+          <t indent="0" pn="section-2-12.1.2">IPv6ヘッダーの長さはIPv4ヘッダーの長さと異なるため、異種通信ではパケットサイズの調整を考慮する必要があります。これを考慮しないと、パケットサイズがネットワークのMTUを超える可能性があります。</t>
+          <t indent="0" pn="section-2-12.1.3">SOCKSベースのIPv6/IPv4ゲートウェイメカニズムでは、MTUを超えることは決してありません。このメカニズムは、「終端された」2つのコネクションを「アプリケーション層」で中継することに基づいているためです。中継されるデータは、アプリケーションにとって単純なデータストリームであり、パケットサイズは、中継される各コネクションの側で自然に調整されます。</t>
+        </li>
+        <li pn="section-2-12.2">
+          <t indent="0" pn="section-2-12.2.1">認証付き中継</t>
+          <t indent="0" pn="section-2-12.2.2">SOCKSはもともとファイアウォールシステム向けに設計されており、さまざまな認証メソッドを備えているため、中継されるコネクションは、ネイティブのSOCKS認証メソッドによって認証できます。</t>
+        </li>
+      </ul>
+    </section>
+    <section anchor="dns-name-resolving-procedure" numbered="true" removeInRFC="false" toc="include" pn="section-3">
+      <name slugifiedName="name-dns-name-resolving-procedure">DNS名前解決の手順</name>
+      <t indent="0" pn="section-3-1">すべての通信アプリケーションでは、通信を開始するために、宛先のIPアドレス情報を取得する必要があります。しかし、既存のIPv4アプリケーションはIPv6アドレスを扱えないため、異種通信で正しい情報を取得することは理論的に不可能です。IPv4アプリケーションは、IPアドレス情報を格納するために4バイトのアドレス空間しか用意しておらず、そこにIPv6アドレス情報を格納することはできません。これは、アドレス長の違いによって引き起こされる重大な問題です。</t>
+      <t indent="0" pn="section-3-2">この問題を解決するために、SOCKSベースのIPv6/IPv4ゲートウェイメカニズムでは、「DNS名前解決の委任」と呼ばれる機能を使用します。この機能では、送信元ノード（クライアントC）でのDNS名前解決の動作を中継サーバー（ゲートウェイG）に委任します。中継サーバーはIPv4とIPv6のデュアルスタックノードであるため、任意のアドレスファミリータイプの宛先に対するDNS名前解決のクエリーを、何の問題も引き起こさずに行うことができます。したがって、既存のDNSメカニズムを変更する必要はまったくありません。</t>
+      <t indent="0" pn="section-3-3">この機能は、宛先の論理ホスト名（FQDN）情報が与えられる場合だけでなく、宛先のリテラル（数値）IPアドレスが与えられる場合もサポートします。後者の場合は、前者の場合とほぼ同じ方法でサポートされます。リテラルIPv6アドレス表現にはコロン（":"）が含まれるため、IPv4アプリケーションにとっては、（リテラルIPv4アドレスではなく）FQDNとして識別されます。</t>
+      <t indent="0" pn="section-3-4">SOCKSプロトコル仕様<xref target="ref-socksv5" format="default" sectionFormat="of" derivedContent="SOCKSv5"/>は、SOCKSプロトコル形式のATYP（アドレスタイプ）フィールドで、IPv4アドレス、IPv6アドレス、およびDOMAINNAME（FQDN）の情報を使用できることを定義しています。「DNS名前解決の委任」機能では、ATYP（アドレスタイプ）フィールドでDOMAINNAME（FQDN）の情報を使用します。FQDN情報は、宛先Dを示すために、クライアントCからゲートウェイGに転送されます。</t>
+      <t indent="0" pn="section-3-5">先に説明した重大な問題を解決するために、この機能では適切な「偽IP（fake IP）」アドレスが導入され、SOCKS化されたアプリケーションのための仮想的な宛先IPアドレスとして使用されます。また、「偽IP」と「FQDN」の間のマッピングを管理するために、（クライアントCの）*Socks Lib*にマッピングテーブルが導入されます。「偽IP」アドレスは、対応する「FQDN」情報を検索するためのキーとして使用されます。マッピングテーブルはローカルなものであり、他のアプリケーションやその*Socks Lib*からは独立しています。</t>
+      <t indent="0" pn="section-3-6">この機能では、アプリケーションに対する透過性が維持されます。アプリケーションをSOCKS化することを除き、この機能を実行するために特別なことは何も必要ありません。DNS名前解決APIは*Socks Lib*によって置き換えられているため、「DNS名前解決の委任」は、単に通常の方法でDNS名前解決APIを呼び出すだけで、内部的に実行されます。</t>
+      <t indent="0" pn="section-3-7">「DNS名前解決の委任」は、SOCKSコマンドのATYP（アドレスタイプ）フィールドでFQDN情報が使用される場合にのみ実現されます。したがって、異種通信ではそうすることが必須です。ATYPフィールドでFQDN情報を使用する方法は、SOCKSプロトコルの設定と実装に依存します。議論を簡単にするために、ここでは、ATYPフィールドでFQDN情報が使用される場合についてのみ議論します。</t>
+      <t indent="0" pn="section-3-8">「DNS名前解決の委任」の詳細な内部手順と、アドレスマッピングの管理に関連する問題を、以下に説明します。</t>
+      <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-3-9">
+        <li pn="section-3-9.1" derivedCounter="1.">送信元ノード（クライアントC）上のアプリケーションは、DNS名前解決関数（たとえば、gethostbyname()）を呼び出すことによって、宛先ノード（宛先D）のIPアドレス情報を取得しようとします。このとき、宛先Dの論理ホスト名（「FQDN」）情報が、呼び出されるAPIの引数として、アプリケーションの*Socks Lib*に渡されます。</li>
+        <li pn="section-3-9.2" derivedCounter="2.">*Socks Lib*がこのようなDNS名前解決APIを置き換えているため、ここでは実際のDNS名前解決APIは呼び出されません。引数として渡された「FQDN」情報は、単に*Socks Lib*内のマッピングテーブルに登録され、アプリケーションに返される情報として、実際の通信では決して使用されない予約済みの特別なIPアドレス空間（たとえば、0.0.0.x）から「偽IP」アドレスが選択されます。「偽IP」アドレスのアドレスファミリータイプは、アプリケーションが呼び出すリクエストに適したものでなければなりません。すなわち、宛先DのアドレスファミリーがクライアントCのものと異なる場合でも、「偽IP」アドレスは、クライアントCと同じアドレスファミリーに属していなければなりません。選択された「偽IP」アドレスは、「FQDN」との対としてマッピングテーブルに登録された後、アプリケーションに返されます。</li>
+        <li pn="section-3-9.3" derivedCounter="3.">アプリケーションは、「偽IP」アドレスを受け取り、「ソケット」を準備します。「偽IP」アドレス情報は、「ソケット」の要素として使用されます。アプリケーションは、通信を開始するためにソケットAPI（たとえば、connect()）を呼び出します。「ソケット」は、そのAPIの引数として使用されます。</li>
+        <li pn="section-3-9.4" derivedCounter="4.">*Socks Lib*がこのようなソケットAPIを置き換えているため、実際のソケット関数は呼び出されません。引数として渡されたソケットのIPアドレス情報が検査されます。そのアドレスが偽アドレス用の特別なアドレス空間に属している場合、その「偽IP」アドレスに一致する登録済みの「FQDN」情報が、マッピングテーブルから取得されます。</li>
+        <li pn="section-3-9.5" derivedCounter="5.">「FQDN」情報は、呼び出されたソケットAPIに対応するSOCKSコマンドを使用して、中継サーバー（ゲートウェイG）上の*Gateway*に転送されます。（たとえば、connect()の場合は、CONNECTコマンドが使用されます。）</li>
+        <li pn="section-3-9.6" derivedCounter="6.">最後に、*Gateway*で、実際のDNS名前解決API（たとえば、getaddrinfo()）が呼び出されます。このとき、SOCKSプロトコルを介して受信した「FQDN」情報が、呼び出されるAPIの引数として使用されます。</li>
+        <li pn="section-3-9.7" derivedCounter="7.">*Gateway*は、DNSサーバーから「実IP（real IP）」アドレスを取得し、「ソケット」を作成します。「実IP」アドレス情報は、「ソケット」の要素として使用されます。</li>
+        <li pn="section-3-9.8" derivedCounter="8.">*Gateway*は、宛先Dと通信するために、ソケットAPI（たとえば、connect()）を呼び出します。「ソケット」は、そのAPIの引数として使用されます。</li>
+      </ol>
+      <t indent="0" pn="section-3-10">この機能の問題は、DNS名前解決プロセスの失敗が、送信元ノード（クライアントC）で正しく検出されないことです。それらは、コネクション確立の失敗として検出されます。</t>
+      <t indent="0" pn="section-3-11">（「偽IP」アドレスの適用性に関する制限などについては、<xref target="section-5" format="default" sectionFormat="of" derivedContent="Section 5"/>で説明します。）</t>
+      <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-3-12">
+        <li pn="section-3-12.1">アドレス管理のための操作（予約、マッピングなど）</li>
+      </ul>
+      <t indent="0" pn="section-3-13">SOCKSベースのゲートウェイメカニズムは、アドレスマッピングのために広いグローバルアドレス空間を予約することを必要とせず、複雑なアドレス割り当てメカニズムやガベージコレクションメカニズムも必要ありません。</t>
+      <t indent="0" pn="section-3-14">このようなアドレス管理操作は、DNS名前解決の委任のための偽IPアドレスとマッピングテーブルを使用して、*Socks Lib*で行われます。マッピングテーブルは各アプリケーションに用意されるため、ローカルに閉じており、他のアプリケーションから独立しています。したがって、テーブルの管理は容易であり、広いグローバルアドレス空間を予約する必要はありません。</t>
+    </section>
+    <section anchor="multiple-chained-relay-mechanism-advanced-usage" numbered="true" removeInRFC="false" toc="include" pn="section-4">
+      <name slugifiedName="name-multiple-chained-relay-mechanism-advanced-usage">多重連鎖中継メカニズム（高度な使用法）</name>
+      <t indent="0" pn="section-4-1">SOCKSベースのゲートウェイメカニズムは、多重連鎖中継トポロジーをサポートする柔軟性を備えています。このメカニズムを使用すると、IPv4とIPv6が混在するさまざまな通信トポロジーが実現されます。</t>
+      <t indent="0" pn="section-4-2">図2は、多重連鎖中継メカニズムの構造を示しています。</t>
+      <figure anchor="figure-2" align="left" suppress-title="false" pn="figure-2">
+        <name slugifiedName="name-figure-2">多重連鎖中継メカニズム</name>
+        <artwork name="" type="" align="left" alt="" pn="figure-2.1"><![CDATA[
+        Client C       Gateway G1       Gateway G2    Destination D
+     +-----------+     (Server 1)       (Server 2)
+     |Application|
+     +===========+  +-------------+  +-------------+  +-----------+
+     |*SOCKS Lib*|  |  *Gateway1* |  |  *Gateway2* |  |Application|
+     +===========+  +=====---=====+  +=====---=====+  +-----------+
+     | Socket DNS|  | Socket  DNS |  | Socket  DNS |  | Socket DNS|
+     +-----------+  +-------------+  +-------------+  +-----------+
+     | [ IPv X ] |  |[IPvX]|(IPvY)|  |(IPvY)|{IPvZ}|  | { IPv Z } |
+     +-----------+  +-------------+  +-------------+  +-----------+
+     |Network I/F|  | Network I/F |  | Network I/F |  |Network I/F|
+     +-----+-----+  +---+-----+---+  +---+-----+---+  +-----+-----+
+           |            |     |          |     |            |
+           +============+     +==========+     +------------+
+             socksified        socksified          normal
+             connection        connection        connection
+            (ctrl)+data       (ctrl)+data         data only
+]]></artwork>
+      </figure>
+      <t indent="0" pn="section-4-4">この図では、送信元ノード（クライアントC）が宛先（宛先D）との通信を開始します。その下では、コネクションは3つのコネクションに置き換えられ、それらは2つの中継サーバー（ゲートウェイG1とG2）で中継されます。*Gateway*は、*Socks Lib*の機能と同じ種類の機能を含んでいます。最初の中継サーバー（ゲートウェイG1）上の*Gateway1*で*Socks Lib*の機能を有効にすることによって、多重連鎖中継トポロジーが実現されます。</t>
+      <t indent="0" pn="section-4-5">送信元ノードと最終的な宛先ノードの間の中継操作の回数に制限はありません。3つ以上の中間の中継サーバーを持つことも可能です。説明を簡単にするために、ここでは2回中継されるトポロジーを示しています。</t>
+      <t indent="0" pn="section-4-6">多重連鎖中継は1回の中継よりも複雑であり、複雑さを引き起こすため、多重連鎖中継通信は、何らかの理由（たとえば、使用可能なプロトコルやトポロジーがルーターなどによって制限されている場合）で必要なときにのみ使用することが推奨されます。</t>
+    </section>
+    <section anchor="applicability-statement" numbered="true" removeInRFC="false" toc="include" pn="section-5">
+      <name slugifiedName="name-applicability-statement">適用性声明</name>
+      <t indent="0" pn="section-5-1">SOCKSベースのゲートウェイメカニズムは、異種通信を実現するために、アプリケーションのSOCKS化（*Socks Lib*のインストール）を求めます。典型的なSOCKS化は、ダイナミックリンクライブラリーのリンク順序を変更すること（具体的には、通常のソケットAPIおよびDNS名前解決API用のダイナミックリンクライブラリーよりも前に、SOCKSダイナミックリンクライブラリーをリンクすること）によって行われるため、アプリケーションを変更する（ソースコードを変更して再コンパイルするなど）必要はありません。</t>
+      <t indent="0" pn="section-5-2">クライアントCでのDNS名前解決手順は、デュアルスタックノードであるゲートウェイGに委任されるため、このメカニズムはDNSシステムの変更を求めません。</t>
+      <t indent="0" pn="section-5-3">SOCKS化のほかに、SOCKSベースのゲートウェイメカニズムには、次の3種類の制約があります。</t>
+      <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-5-4">
+        <li pn="section-5-4.1" derivedCounter="1.">
+          <t indent="0" pn="section-5-4.1.1">本質的な制約：</t>
+          <t indent="0" pn="section-5-4.1.2">この制約は、IPv4とIPv6のアドレス長の違いによって引き起こされます。</t>
+          <t indent="0" pn="section-5-4.1.3">戻り値の1つとしてIPアドレスを要求する関数（たとえば、getpeername()やgetsockname()など）は、戻り値として正しいIPアドレスを提供できません。ただし、IPv4とIPv6は同じサイズのポート空間を使用し、適切なポート情報がSOCKSプロトコルによって転送されるため、適切なポート値を提供できます。</t>
+        </li>
+        <li pn="section-5-4.2" derivedCounter="2.">
+          <t indent="0" pn="section-5-4.2.1">SOCKSメカニズムの制約：</t>
+          <t indent="0" pn="section-5-4.2.2">現在のSOCKSシステムは、コネクションの作成に特殊な方法が使用されている扱いにくいアプリケーションのすべてをSOCKS化できるわけではないため、SOCKSベースのゲートウェイメカニズムをそれらに適用することはできません。</t>
+        </li>
+        <li pn="section-5-4.3" derivedCounter="3.">
+          <t indent="0" pn="section-5-4.3.1">偽アドレスの扱いに関する制約：</t>
+          <t indent="0" pn="section-5-4.3.2">偽アドレスは、アプリケーションで一時的な値として扱わなければなりません。これは、「DNS名前解決の委任」機能のためのマッピングテーブルのキー値として使用されます。アプリケーションが終了し、マッピングテーブルが消滅するときには、偽アドレス情報も解放しなければなりません。</t>
+          <t indent="0" pn="section-5-4.3.3">偽アドレスが永続的に記録された（たとえば、ブックマークとして記録された）としても、深刻な問題は発生しません。記録された偽アドレス情報は、単に役に立たなくなるだけです。偽アドレス情報は、実際の通信では決して使用されない予約済みの特別なIPアドレス空間（たとえば、0.0.0.x）から取られており、そのような情報は通常の通信アプリケーションにとって役に立たないためです。さらに、ほとんどのアプリケーションは通常、（偽IPアドレス情報ではなく）FQDN情報をブックマークなどに記録するため、このようなケースはまれです。</t>
+        </li>
+      </ol>
+      <section anchor="native-socks-mechanism-considerations" numbered="true" removeInRFC="false" toc="include" pn="section-5.1">
+        <name slugifiedName="name-native-socks-mechanism-considerations">ネイティブのSOCKSメカニズムに関する考慮事項</name>
+        <t indent="0" pn="section-5.1-1">SOCKSベースのIPv6/IPv4ゲートウェイメカニズムの特性は、ネイティブのSOCKSメカニズムの特性から継承されます。したがって、このセクションでは、ネイティブのSOCKSメカニズムの考慮すべき問題について議論します。</t>
+        <t indent="0" pn="section-5.1-2">SOCKSv5プロトコルは、3つのコマンド（CONNECT、BIND、およびUDP ASSOCIATE）で構成されています。3つのコマンドはすべて、SOCKSベースのIPv6/IPv4ゲートウェイメカニズムに適用できます。</t>
+        <t indent="0" pn="section-5.1-3">CONNECTコマンドは、SOCKSメカニズムにおいて主要で最も頻繁に使用されるコマンドであるため、この文書は、主にCONNECTコマンドの使用を前提として記述されています。CONNECTコマンドには明らかな弱点がないため、特に考慮することなく自由に使用できます。</t>
+        <t indent="0" pn="section-5.1-4">その他の（BINDおよびUDP ASSOCIATE）コマンドには、次の弱点があります。そのため、このメカニズムでBINDコマンドまたはUDP ASSOCIATEコマンドを使用するときには、これらの点を考慮しなければなりません。</t>
+        <t indent="0" pn="section-5.1-5">BINDコマンドは、基本的に、FTPタイプのアプリケーションの逆方向チャネルのランデブーをサポートするように設計されています。そのため、BINDコマンドの一般的な使用は、問題を引き起こす可能性があります。</t>
+        <t indent="0" pn="section-5.1-6">UDP ASSOCIATEコマンドは、基本的に、単純なUDPアプリケーション（たとえば、archie）向けに設計されています。TCPとUDPの両方を使用する広範なクラスのアプリケーションをサポートできるほど汎用的ではありません。</t>
+      </section>
+    </section>
+    <section anchor="security-considerations" numbered="true" removeInRFC="false" toc="include" pn="section-6">
+      <name slugifiedName="name-security-considerations">セキュリティーに関する考慮事項</name>
+      <t indent="0" pn="section-6-1">SOCKSベースのIPv6/IPv4ゲートウェイメカニズムはSOCKSv5プロトコルに基づいているため、このメカニズムのセキュリティー機能は、SOCKSv5のものと一致します。それは、SOCKS Protocol Version 5 <xref target="ref-socksv5" format="default" sectionFormat="of" derivedContent="SOCKSv5"/>の「セキュリティーに関する考慮事項」セクションで説明されています。</t>
+      <t indent="0" pn="section-6-2">このメカニズムは、「終端された」2つのコネクションを「アプリケーション層」で中継することに基づいています。エンドツーエンドのセキュリティーは、中継される各コネクション（すなわち、クライアントCとゲートウェイGの間、およびゲートウェイGと宛先Dの間）で維持されます。このメカニズムは、元の送信元（クライアントC）と最終的な宛先（宛先D）の間の、全体としてのエンドツーエンドのセキュリティー中継を提供しません。</t>
+    </section>
+    <section anchor="implementations" numbered="true" removeInRFC="false" toc="include" pn="section-appendix.a">
+      <name slugifiedName="name-implementations">実装</name>
+      <t indent="0" pn="section-appendix.a-1">現在、SOCKSベースのIPv6/IPv4ゲートウェイメカニズムの独立した実装が2つ存在します。どちらも一般に公開されています。</t>
+      <t indent="0" pn="section-appendix.a-2">1つはNECの実装です。そのソースコードは、次のURLで入手できます。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-appendix.a-3"><![CDATA[
+            http://www.socks.nec.com/
+]]></artwork>
+      <t indent="0" pn="section-appendix.a-4">もう1つは富士通研究所の実装で、「SOCKS64」と呼ばれています。そのソースコードは、次のURLで入手できます。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-appendix.a-5"><![CDATA[
+            ftp://ftp.kame.net/pub/kame/misc/socks64-...
+]]></artwork>
+    </section>
+  </middle>
+  <back>
+    <references anchor="references" pn="section-unnumbered-1">
+      <name slugifiedName="name-references">参考文献</name>
+      <reference anchor="ref-socksv5" quoteTitle="true" derivedAnchor="SOCKSv5">
+        <front>
+          <title>SOCKS Protocol V5</title>
+          <author fullname="M. Leech" initials="M." surname="Leech"/>
+          <author fullname="M. Ganis" initials="M." surname="Ganis"/>
+          <author fullname="Y. Lee" initials="Y." surname="Lee"/>
+          <author fullname="R. Kuris" initials="R." surname="Kuris"/>
+          <author fullname="D. Koblas" initials="D." surname="Koblas"/>
+          <author fullname="L. Jones" initials="L." surname="Jones"/>
+          <date year="1996" month="April"/>
+        </front>
+        <seriesInfo name="RFC" value="1928"/>
+      </reference>
+      <reference anchor="ref-transmech" quoteTitle="true" derivedAnchor="TRANSMECH">
+        <front>
+          <title>Transition Mechanisms for IPv6 Hosts and Routers</title>
+          <author fullname="R. Gilligan" initials="R." surname="Gilligan"/>
+          <author fullname="E. Nordmark" initials="E." surname="Nordmark"/>
+          <date year="2000" month="August"/>
+        </front>
+        <seriesInfo name="RFC" value="2893"/>
+      </reference>
+      <reference anchor="ref-ipv6" quoteTitle="true" derivedAnchor="IPv6">
+        <front>
+          <title>Internet Protocol, Version 6 (IPv6) Specification</title>
+          <author fullname="S. Deering" initials="S." surname="Deering"/>
+          <author fullname="R. Hinden" initials="R." surname="Hinden"/>
+          <date year="1998" month="December"/>
+        </front>
+        <seriesInfo name="RFC" value="2460"/>
+      </reference>
+      <reference anchor="ref-inet99" quoteTitle="true" derivedAnchor="INET99">
+        <front>
+          <title>Entering the IPv6 communication world by the SOCKS-based IPv6/IPv4 Translator</title>
+          <author fullname="H. Kitamura" initials="H." surname="Kitamura"/>
+          <date year="1999" month="July"/>
+        </front>
+        <refcontent>in Proceedings of INET99</refcontent>
+      </reference>
+    </references>
+    <section anchor="authors-address" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-2">
+      <name slugifiedName="name-authors-address">著者の連絡先</name>
+      <author fullname="Hiroshi Kitamura" initials="H." surname="Kitamura">
+        <organization showOnFrontPage="true">NEC Corporation</organization>
+        <address>
+          <postal>
+            <street>Development Laboratories</street>
+            <street>(Igarashi Building 4F) 11-5, Shibaura 2-Chome,</street>
+            <street>Minato-Ku, Tokyo 108-8557, JAPAN</street>
+          </postal>
+          <phone>+81 (3) 5476-1071</phone>
+          <facsimile>+81 (3) 5476-1005</facsimile>
+                    <email>kitamura@da.jp.nec.com</email>
+        </address>
+      </author>
+    </section>
+    <section anchor="full-copyright-statement" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-3">
+      <name slugifiedName="name-full-copyright-statement">著作権表示全文</name>
+      <t indent="0" pn="section-unnumbered-3-1">Copyright (C) The Internet Society (2001).  All Rights Reserved.</t>
+      <t indent="0" pn="section-unnumbered-3-2">この文書およびその翻訳は、複製して他者に提供できます。また、この文書を論評もしくは説明する派生物、またはその実装を支援する派生物は、上記の著作権表示とこの段落をそのようなすべての複製物および派生物に含めることを条件として、いかなる制限もなく、その全部または一部を作成、複製、公開、配布できます。ただし、この文書自体は、著作権表示やインターネットソサエティー（Internet Society）その他のインターネット関連組織への言及を削除するなど、いかなる方法でも変更できません。例外は、インターネット標準を策定する目的で必要な場合（この場合は、インターネット標準化プロセスで定められた著作権の手続きに従う必要があります）と、英語以外の言語に翻訳するために必要な場合です。</t>
+      <t indent="0" pn="section-unnumbered-3-3">上記で付与された限定的な許諾は永続的なものであり、インターネットソサエティーまたはその承継人もしくは譲受人によって取り消されることはありません。</t>
+      <t indent="0" pn="section-unnumbered-3-4">この文書およびここに含まれる情報は「現状のまま（AS IS）」で提供されます。インターネットソサエティーおよびインターネット技術タスクフォース（IETF）は、ここに含まれる情報の使用がいかなる権利も侵害しないことの保証、および商品性または特定目的への適合性に関する黙示の保証を含め、ただしこれらに限らず、明示または黙示を問わず一切の保証を否認します。</t>
+    </section>
+    <section anchor="acknowledgement" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-4">
+      <name slugifiedName="name-acknowledgement">謝辞</name>
+      <t indent="0" pn="section-unnumbered-4-1">RFCエディター機能の資金は、現在インターネットソサエティー（Internet Society）が提供しています。</t>
+    </section>
+  </back>
+</rfc>

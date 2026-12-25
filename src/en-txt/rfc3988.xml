@@ -1,0 +1,322 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" number="3988" symRefs="true" tocDepth="3" tocInclude="false" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc3988" rel="alternate"/>
+  <front>
+    <title>Maximum Transmission Unit Signalling Extensions for the Label Distribution Protocol</title>
+    <seriesInfo name="RFC" value="3988" stream="IETF"/>
+    <author fullname="B. Black" initials="B." surname="Black">
+      <organization showOnFrontPage="true">Layer8 Networks</organization>
+      <address/>
+    </author>
+    <author fullname="K. Kompella" initials="K." surname="Kompella">
+      <organization showOnFrontPage="true">Juniper Networks</organization>
+      <address/>
+    </author>
+    <date year="2005" month="January"/>
+    <abstract pn="section-abstract">
+      <t indent="0" pn="section-abstract-1">Proper functioning of RFC 1191 path Maximum Transmission Unit (MTU) discovery requires that IP routers have knowledge of the MTU for each link to which they are connected. As currently specified, the Label Distribution Protocol (LDP) does not have the ability to signal the MTU for a Label Switched Path (LSP) to the ingress Label Switching Router (LSR). In the absence of this functionality, the MTU for each LSP must be statically configured by network operators or by equivalent off-line mechanisms.</t>
+      <t indent="0" pn="section-abstract-2">This document specifies experimental extensions to LDP in support of LSP MTU discovery.</t>
+    </abstract>
+    <boilerplate>
+      <section anchor="status-of-memo" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.1">
+        <name slugifiedName="name-status-of-this-memo">Status of This Memo</name>
+        <t indent="0" pn="section-boilerplate.1-1">This memo defines an Experimental Protocol for the Internet community. It does not specify an Internet standard of any kind. Discussion and suggestions for improvement are requested. Distribution of this memo is unlimited.</t>
+      </section>
+      <section anchor="copyright-notice-bp" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.2">
+        <name slugifiedName="name-copyright-notice-bp">Copyright Notice</name>
+        <t indent="0" pn="section-boilerplate.2-1">Copyright (C) The Internet Society (2005).</t>
+      </section>
+    </boilerplate>
+  </front>
+  <middle>
+    <section anchor="introduction" numbered="true" removeInRFC="false" toc="include" pn="section-1">
+      <name slugifiedName="name-introduction">Introduction</name>
+      <t indent="0" pn="section-1-1">As currently specified in <xref target="ref-2" format="default" sectionFormat="of" derivedContent="2"/>, the LDP protocol for MPLS does not support signalling of the MTU for LSPs to ingress LSRs. This functionality is essential to the proper functioning of RFC 1191 path MTU detection <xref target="ref-3" format="default" sectionFormat="of" derivedContent="3"/>. Without knowledge of the MTU for an LSP, edge LSRs may transmit packets along that LSP which are, according to <xref target="ref-4" format="default" sectionFormat="of" derivedContent="4"/>, too big. These packets may be silently discarded by LSRs along the LSP, effectively preventing communication between certain end hosts.</t>
+      <t indent="0" pn="section-1-2">The solution proposed in this document enables automatic determination of the MTU for an LSP by adding a Type-Length-Value triplet (TLV) to carry MTU information for a Forwarding Equivalence Class (FEC) between adjacent LSRs in LDP Label Mapping messages. This information is sufficient for a set of LSRs along the path followed by an LSP to discover either the exact MTU for that LSP, or an approximation that is no worse than could be generated with local information on the ingress LSR.</t>
+      <section anchor="conventions-used-in-this-document" numbered="true" removeInRFC="false" toc="include" pn="section-1.1">
+        <name slugifiedName="name-conventions-used-in-this-document">Conventions Used in This Document</name>
+        <t indent="0" pn="section-1.1-1">The key words "<bcp14>MUST</bcp14>", "<bcp14>MUST NOT</bcp14>", "<bcp14>REQUIRED</bcp14>", "<bcp14>SHALL</bcp14>", "<bcp14>SHALL NOT</bcp14>", "<bcp14>SHOULD</bcp14>", "<bcp14>SHOULD NOT</bcp14>", "<bcp14>RECOMMENDED</bcp14>", "<bcp14>MAY</bcp14>", and "<bcp14>OPTIONAL</bcp14>" in this document are to be interpreted as described in BCP 14, RFC 2119 <xref target="ref-1" format="default" sectionFormat="of" derivedContent="1"/>.</t>
+      </section>
+    </section>
+    <section anchor="mtu-signalling" numbered="true" removeInRFC="false" toc="include" pn="section-2">
+      <name slugifiedName="name-mtu-signalling">MTU Signalling</name>
+      <t indent="0" pn="section-2-1">The signalling procedure described in this document employs the addition of a single TLV to LDP Label Mapping messages and a simple algorithm for LSP MTU calculation.</t>
+      <section anchor="definitions" numbered="true" removeInRFC="false" toc="include" pn="section-2.1">
+        <name slugifiedName="name-definitions">Definitions</name>
+        <dl newline="false" spacing="normal" indent="3" pn="section-2.1-1">
+          <dt pn="section-2.1-1.1">Link MTU:</dt>
+          <dd pn="section-2.1-1.2">The MTU of a given link. This size includes the IP header and data (or other payload) and the label stack but does not include any lower-layer headers. A link may be an interface (such as Ethernet or Packet-over-SONET), a tunnel (such as GRE or IPsec), or an LSP.</dd>
+          <dt pn="section-2.1-1.3">Peer LSRs:</dt>
+          <dd pn="section-2.1-1.4">For LSR A and FEC F, this is the set of LSRs that sent a Label Mapping for FEC F to A.</dd>
+          <dt pn="section-2.1-1.5">Downstream LSRs:</dt>
+          <dd pn="section-2.1-1.6">For LSR A and FEC F, this is the subset of A's peer LSRs for FEC F to which A will forward packets for the FEC. Typically, this subset is determined via the routing table.</dd>
+          <dt pn="section-2.1-1.7">Hop MTU:</dt>
+          <dd pn="section-2.1-1.8">The MTU of an LSP hop between an upstream LSR, A, and a downstream LSR, B. This size includes the IP header and data (or other payload) and the part of the label stack that is considered payload as far as this LSP goes. It does not include any lower-level headers. (Note: If there are multiple links between A and B, the Hop MTU is the minimum of the Hop MTU of those links used for forwarding.)</dd>
+          <dt pn="section-2.1-1.9">LSP MTU:</dt>
+          <dd pn="section-2.1-1.10">The MTU of an LSP from a given LSR to the egress(es), over each valid (forwarding) path. This size includes the IP header and data (or other payload) and any part of the label stack that was received by the ingress LSR before it placed the packet into the LSP (this part of the label stack is considered part of the payload for this LSP). The size does not include any lower-level headers.</dd>
+        </dl>
+      </section>
+      <section anchor="example" numbered="true" removeInRFC="false" toc="include" pn="section-2.2">
+        <name slugifiedName="name-example">Example</name>
+        <t indent="0" pn="section-2.2-1">Consider LSRs A - F, interconnected as follows:</t>
+        <artwork name="" type="" align="left" alt="" pn="section-2.2-2"><![CDATA[
+                     M       P
+                   _____ C =====
+                  /      |      \
+         A ~~~~~ B ===== D ----- E ----- F
+             L       N       Q       R
+]]></artwork>
+        <t indent="0" pn="section-2.2-3">Say that the link MTU for link L is 9216; for links M, Q, and R, 4470; and for N and P, is 1500.</t>
+        <t indent="0" pn="section-2.2-4">Consider an FEC X for which F is the egress, and say that all LSRs advertise X to their neighbors.</t>
+        <t indent="0" pn="section-2.2-5">Note that although LDP may be running on the C - D link, it is not used for forwarding (e.g., because it has a high metric). In particular, D is an LDP neighbor of C, but D is not one of C's downstream LSRs for FEC X.</t>
+        <t indent="0" pn="section-2.2-6">E's peers for FEC X are C, D, and F. Say that E chooses F as its downstream LSR for X. E's Hop MTU for link R is 4466. If F advertised an implicit null label to E, then E <bcp14>MAY</bcp14> set the Hop MTU for R to 4470.</t>
+        <t indent="0" pn="section-2.2-7">C's peers for FEC X are B, D, and E. Say that C chooses E as its downstream LSR for X. Similarly, A chooses B, B chooses C and D (equal cost multi-path), D chooses E, and E chooses F (respectively) as downstream LSRs.</t>
+        <t indent="0" pn="section-2.2-8">C's Hop MTU to E for FEC X is 1496. B's Hop MTU to C is 4466 and to D is 1496. A's LSP MTU for FEC X is 1496. If A has another LSP for FEC Y to F (learned via targeted LDP) that rides over the LSP for FEC X, the MTU for that LSP would be 1492.</t>
+        <t indent="0" pn="section-2.2-9">If B had a targeted LDP session to E (e.g., over an RSVP-TE tunnel T) and B received a Mapping for FEC X over the targeted LDP session, then E would also be B's peer, and E may be chosen as a downstream LSR for B. In that case, B's LSP MTU for FEC X would then be the smaller of {(T's MTU - 4), E's LSP MTU for X}.</t>
+        <t indent="0" pn="section-2.2-10">This memo describes how A determines its LSP MTU for FECs X and Y.</t>
+      </section>
+      <section anchor="signalling-procedure" numbered="true" removeInRFC="false" toc="include" pn="section-2.3">
+        <name slugifiedName="name-signalling-procedure">Signalling Procedure</name>
+        <t indent="0" pn="section-2.3-1">The procedure for signalling the MTU is performed hop-by-hop by each LSR L along an LSP for a given FEC, F. The steps are as follows:</t>
+        <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-2.3-2">
+          <li pn="section-2.3-2.1" derivedCounter="1.">
+            <t indent="0" pn="section-2.3-2.1.1">First, L computes its LSP MTU for FEC F:</t>
+            <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-2.3-2.1.2">
+              <li pn="section-2.3-2.1.2.1" derivedCounter="A.">If L is the egress for F, L sets the LSP MTU for F to 65535.</li>
+              <li pn="section-2.3-2.1.2.2" derivedCounter="B.">[<bcp14>OPTIONAL</bcp14>] If L's only downstream LSR is the egress for F (i.e., L is a penultimate hop for F) and L receives an implicit null label as its Mapping for F, then L can set the Hop MTU for its downstream link to the link MTU instead of (link MTU - 4 octets). L's LSP MTU for F is the Hop MTU.</li>
+              <li pn="section-2.3-2.1.2.3" derivedCounter="C.">
+                <t indent="0" pn="section-2.3-2.1.2.3.1">Otherwise (L is not the egress LSR), L computes the LSP MTU for F as follows:</t>
+                <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-2.3-2.1.2.3.2">
+                  <li pn="section-2.3-2.1.2.3.2.1" derivedCounter="a)">L determines its downstream LSRs for FEC F.</li>
+                  <li pn="section-2.3-2.1.2.3.2.2" derivedCounter="b)">For each downstream LSR Z, L computes the minimum of the Hop MTU to Z and the LSP MTU in the MTU TLV that Z advertised to L. If Z did not include the MTU TLV in its Label Mapping, then Z's LSP MTU is set to 65535.</li>
+                  <li pn="section-2.3-2.1.2.3.2.3" derivedCounter="c)">L sets its LSP MTU to the minimum of the MTUs it computed for its downstream LSRs.</li>
+                </ol>
+              </li>
+            </ol>
+          </li>
+          <li pn="section-2.3-2.2" derivedCounter="2.">For each LDP neighbor (direct or targeted) of L to which L decides to send a Mapping for FEC F, L attaches an MTU TLV with the LSP MTU that it computed for this FEC. L <bcp14>MAY</bcp14> (because of policy or for other reasons) advertise a smaller MTU than it has computed, but L <bcp14>MUST NOT</bcp14> advertise a larger MTU.</li>
+          <li pn="section-2.3-2.3" derivedCounter="3.">
+            <t indent="0" pn="section-2.3-2.3.1">When a new MTU is received for FEC F from a downstream LSR or the set of downstream LSRs for F changes, L returns to step 1. If the newly computed LSP MTU is unchanged, L <bcp14>SHOULD NOT</bcp14> advertise new information to its neighbors. Otherwise, L readvertises its Mappings for F to all its peers with an updated MTU TLV.</t>
+            <t indent="0" pn="section-2.3-2.3.2">This behavior is standard for attributes such as path vector and hop count, and the same rules apply, as specified in <xref target="ref-2" format="default" sectionFormat="of" derivedContent="2"/>.</t>
+            <t indent="0" pn="section-2.3-2.3.3">If the LSP MTU decreases, L <bcp14>SHOULD</bcp14> readvertise the new MTU immediately; if the LSP MTU increases, L <bcp14>MAY</bcp14> hold down the readvertisement.</t>
+          </li>
+        </ol>
+      </section>
+      <section anchor="mtu-tlv" numbered="true" removeInRFC="false" toc="include" pn="section-2.4">
+        <name slugifiedName="name-mtu-tlv">MTU TLV</name>
+        <t indent="0" pn="section-2.4-1">The MTU TLV encodes information on the maximum transmission unit for an LSP, from the advertising LSR to the egress(es) over all valid paths.</t>
+        <t indent="0" pn="section-2.4-2">The encoding for the MTU TLV is as follows:</t>
+        <artwork name="" type="" align="left" alt="" pn="section-2.4-3"><![CDATA[
+       0                   1                   2                   3
+       0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1 2 3 4 5 6 7 8 9 0 1
+      +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+      |1|1|      MTU TLV (0x0601)     |            Length             |
+      +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+      |              MTU              |
+      +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
+]]></artwork>
+        <dl newline="false" spacing="normal" indent="3" pn="section-2.4-4">
+          <dt pn="section-2.4-4.1">MTU</dt>
+          <dd pn="section-2.4-4.2">This is a 16-bit unsigned integer that represents the MTU in octets for an LSP or a segment of an LSP.</dd>
+        </dl>
+        <t indent="0" pn="section-2.4-5">Note that the U and F bits are set. An LSR that doesn't recognize the MTU TLV <bcp14>MUST</bcp14> ignore it when it processes the Label Mapping message and forward the TLV to its peers. This may result in the incorrect computation of the LSP MTU; however, silently forwarding the MTU TLV preserves the maximal amount of information about the LSP MTU.</t>
+      </section>
+    </section>
+    <section anchor="example-of-operation" numbered="true" removeInRFC="false" toc="include" pn="section-3">
+      <name slugifiedName="name-example-of-operation">Example of Operation</name>
+      <t indent="0" pn="section-3-1">Consider the network example in <xref target="section-2.2" format="default" sectionFormat="of" derivedContent="Section 2.2"/>. For each LSR, Table 1 describes the links to its downstream LSRs, the Hop MTU for the peer, the LSP MTU received from the peer, and the LSR's computed LSP MTU.</t>
+      <t indent="0" pn="section-3-2">Now consider the same network with the following changes: There is an LSP T from B to E, and a targeted LDP session from B to E. B's peer LSRs are A, C, D, and E; B's downstream LSRs are D and E; to reach E, B chooses to go over T. The LSP MTU for LSP T is 1496. This information is depicted in Table 2.</t>
+      <artwork name="" type="" align="left" alt="" pn="section-3-3"><![CDATA[
+         LSR  |  Link  |  Hop MTU  |  Recvd MTU  |  LSP MTU
+         --------------------------------------------------
+          F   |    -   |    65535  |      -      |    65535
+         --------------------------------------------------
+          E   |    R   |     4466  |  F:  65535  |     4466
+         --------------------------------------------------
+          D   |    Q   |     4466  |  E:   4466  |     4466
+         --------------------------------------------------
+          C   |    P   |     1496  |  E:   4466  |     1496
+         --------------------------------------------------
+          B   |    M   |     4466  |  C:   1496  |
+              |    N   |     1496  |  D:   4466  |     1496
+         --------------------------------------------------
+          A   |    L   |     9212  |  B:   1496  |     1496
+         --------------------------------------------------
+                              Table 1
+]]></artwork>
+      <artwork name="" type="" align="left" alt="" pn="section-3-4"><![CDATA[
+         LSR  |  Link  |  Hop MTU  |  Recvd MTU  |  LSP MTU
+         --------------------------------------------------
+          F   |    -   |    65535  |      -      |    65535
+         --------------------------------------------------
+          E   |    R   |     4466  |  F:  65535  |     4466
+         --------------------------------------------------
+          D   |    Q   |     4466  |  E:   4466  |     4466
+         --------------------------------------------------
+          C   |    P   |     1496  |  E:   4466  |     1496
+         --------------------------------------------------
+          B   |    T   |     1492  |  E:   4466  |
+              |    N   |     1496  |  D:   4466  |     1492
+         --------------------------------------------------
+          A   |    L   |     9212  |  B:   1492  |     1492
+         --------------------------------------------------
+                              Table 2
+]]></artwork>
+    </section>
+    <section anchor="using-the-lsp-mtu" numbered="true" removeInRFC="false" toc="include" pn="section-4">
+      <name slugifiedName="name-using-the-lsp-mtu">Using the LSP MTU</name>
+      <t indent="0" pn="section-4-1">An ingress LSR that forwards an IP packet into an LSP whose MTU it knows <bcp14>MUST</bcp14> either fragment the IP packet to the LSP's MTU (if the Don't Fragment bit is clear) or drop the packet and respond with an ICMP Destination Unreachable message to the source of the packet, with the Code indicating "fragmentation needed and DF set", and the Next-Hop MTU set to the LSP MTU. In other words, the LSR behaves as RFC 1191 says, except that it treats the LSP as the next hop "network".</t>
+      <t indent="0" pn="section-4-2">If the payload for the LSP is not an IP packet, the LSR <bcp14>MUST</bcp14> forward the packet if it fits (size &lt;= LSP MTU) and <bcp14>SHOULD</bcp14> drop it if it doesn't.</t>
+    </section>
+    <section anchor="protocol-interaction" numbered="true" removeInRFC="false" toc="include" pn="section-5">
+      <name slugifiedName="name-protocol-interaction">Protocol Interaction</name>
+      <section anchor="interaction-with-lsrs-that-do-not-support-mtu-signalling" numbered="true" removeInRFC="false" toc="include" pn="section-5.1">
+        <name slugifiedName="name-interaction-with-lsrs-that-do-not-support-mtu-signalling">Interaction with LSRs that Do Not Support MTU Signalling</name>
+        <t indent="0" pn="section-5.1-1">Changes in MTU for sections of an LSP may cause intermediate LSRs to generate unsolicited label Mapping messages to advertise the new MTU. LSRs that do not support MTU signalling will, due to message and TLV processing mechanisms specified in RFC3036 <xref target="ref-2" format="default" sectionFormat="of" derivedContent="2"/>, accept the messages carrying the MTU TLV but will ignore the TLV and forward the TLV to the upstream nodes (see <xref target="section-2.4" format="default" sectionFormat="of" derivedContent="Section 2.4"/>).</t>
+      </section>
+      <section anchor="interaction-with-cr-ldp-and-rsvp-te" numbered="true" removeInRFC="false" toc="include" pn="section-5.2">
+        <name slugifiedName="name-interaction-with-cr-ldp-and-rsvp-te">Interaction with CR-LDP and RSVP-TE</name>
+        <t indent="0" pn="section-5.2-1">The MTU TLV can be used to discover the Path MTU of both LDP LSPs and CR-LDP LSPs. This proposal is not impacted in the presence of LSPs created with CR-LDP, as specified in <xref target="ref-5" format="default" sectionFormat="of" derivedContent="5"/>.</t>
+        <t indent="0" pn="section-5.2-2">Note that LDP/CR-LDP LSPs may tunnel through other LSPs signalled using LDP, CR-LDP, or RSVP-TE <xref target="ref-6" format="default" sectionFormat="of" derivedContent="6"/>; the mechanism suggested here applies in all of these cases, essentially by treating the tunnel LSPs as links.</t>
+      </section>
+    </section>
+    <section anchor="references" numbered="true" removeInRFC="false" toc="include" pn="section-6">
+      <name slugifiedName="name-references">References</name>
+      <references anchor="normative-references" pn="section-6.1">
+        <name slugifiedName="name-normative-references">Normative References</name>
+      <reference anchor="ref-1" quoteTitle="true" derivedAnchor="1">
+        <front>
+          <title>Key words for use in RFCs to Indicate Requirement Levels</title>
+          <author fullname="S. Bradner" initials="S." surname="Bradner"/>
+          <date year="1997" month="March"/>
+        </front>
+        <seriesInfo name="RFC" value="2119"/>
+        <refcontent>BCP 14</refcontent>
+      </reference>
+      <reference anchor="ref-2" quoteTitle="true" derivedAnchor="2">
+        <front>
+          <title>LDP Specification</title>
+          <author fullname="L. Andersson" initials="L." surname="Andersson"/>
+          <author fullname="P. Doolan" initials="P." surname="Doolan"/>
+          <author fullname="N. Feldman" initials="N." surname="Feldman"/>
+          <author fullname="A. Fredette" initials="A." surname="Fredette"/>
+          <author fullname="B. Thomas" initials="B." surname="Thomas"/>
+          <date year="2001" month="January"/>
+        </front>
+        <seriesInfo name="RFC" value="3036"/>
+      </reference>
+      <reference anchor="ref-3" quoteTitle="true" derivedAnchor="3">
+        <front>
+          <title>Path MTU discovery</title>
+          <author fullname="J. Mogul" initials="J." surname="Mogul"/>
+          <author fullname="S. Deering" initials="S." surname="Deering"/>
+          <date year="1990" month="November"/>
+        </front>
+        <seriesInfo name="RFC" value="1191"/>
+      </reference>
+      <reference anchor="ref-4" quoteTitle="true" derivedAnchor="4">
+        <front>
+          <title>MPLS Label Stack Encoding</title>
+          <author fullname="E. Rosen" initials="E." surname="Rosen"/>
+          <author fullname="D. Tappan" initials="D." surname="Tappan"/>
+          <author fullname="G. Fedorkow" initials="G." surname="Fedorkow"/>
+          <author fullname="Y. Rekhter" initials="Y." surname="Rekhter"/>
+          <author fullname="D. Farinacci" initials="D." surname="Farinacci"/>
+          <author fullname="T. Li" initials="T." surname="Li"/>
+          <author fullname="A. Conta" initials="A." surname="Conta"/>
+          <date year="2001" month="January"/>
+        </front>
+        <seriesInfo name="RFC" value="3032"/>
+      </reference>
+      <reference anchor="ref-6" quoteTitle="true" derivedAnchor="6">
+        <front>
+          <title>RSVP-TE: Extensions to RSVP for LSP Tunnels</title>
+          <author fullname="D. Awduche" initials="D." surname="Awduche"/>
+          <author fullname="L. Berger" initials="L." surname="Berger"/>
+          <author fullname="D. Gan" initials="D." surname="Gan"/>
+          <author fullname="T. Li" initials="T." surname="Li"/>
+          <author fullname="V. Srinivasan" initials="V." surname="Srinivasan"/>
+          <author fullname="G. Swallow" initials="G." surname="Swallow"/>
+          <date year="2001" month="December"/>
+        </front>
+        <seriesInfo name="RFC" value="3209"/>
+      </reference>
+      </references>
+      <references anchor="informative-references" pn="section-6.2">
+        <name slugifiedName="name-informative-references">Informative References</name>
+      <reference anchor="ref-5" quoteTitle="true" derivedAnchor="5">
+        <front>
+          <title>Constraint-Based LSP Setup using LDP</title>
+          <author fullname="B. Jamoussi" initials="B." surname="Jamoussi"/>
+          <author fullname="L. Andersson" initials="L." surname="Andersson"/>
+          <author fullname="R. Callon" initials="R." surname="Callon"/>
+          <author fullname="R. Dantu" initials="R." surname="Dantu"/>
+          <author fullname="L. Wu" initials="L." surname="Wu"/>
+          <author fullname="P. Doolan" initials="P." surname="Doolan"/>
+          <author fullname="T. Worster" initials="T." surname="Worster"/>
+          <author fullname="N. Feldman" initials="N." surname="Feldman"/>
+          <author fullname="A. Fredette" initials="A." surname="Fredette"/>
+          <author fullname="M. Girish" initials="M." surname="Girish"/>
+          <author fullname="E. Gray" initials="E." surname="Gray"/>
+          <author fullname="J. Heinanen" initials="J." surname="Heinanen"/>
+          <author fullname="T. Kilty" initials="T." surname="Kilty"/>
+          <author fullname="A. Malis" initials="A." surname="Malis"/>
+          <date year="2002" month="January"/>
+        </front>
+        <seriesInfo name="RFC" value="3212"/>
+      </reference>
+      </references>
+    </section>
+    <section anchor="security-considerations" numbered="true" removeInRFC="false" toc="include" pn="section-7">
+      <name slugifiedName="name-security-considerations">Security Considerations</name>
+      <t indent="0" pn="section-7-1">This mechanism does not introduce any new weaknesses in LDP. It is possible to spoof TCP packets belonging to an LDP session to manipulate the LSP MTU, but LDP has mechanisms to thwart these types of attacks. See Section 5 of <xref target="ref-2" format="default" sectionFormat="of" derivedContent="2"/> for more information on security aspects of LDP.</t>
+    </section>
+    <section anchor="iana-considerations" numbered="true" removeInRFC="false" toc="include" pn="section-8">
+      <name slugifiedName="name-iana-considerations">IANA Considerations</name>
+      <t indent="0" pn="section-8-1">IANA has allocated 0x0601 as a new LDP TLV Type, defined in <xref target="section-2.4" format="default" sectionFormat="of" derivedContent="Section 2.4"/>. See: <eref target="http://www.iana.org/assignments/ldp-namespaces" brackets="none"/></t>
+    </section>
+    <section anchor="acknowledgements" numbered="true" removeInRFC="false" toc="include" pn="section-9">
+      <name slugifiedName="name-acknowledgements">Acknowledgements</name>
+      <t indent="0" pn="section-9-1">We would like to thank Andre Fredette for a number of detailed comments on earlier versions of the signalling mechanism. Eric Gray, Giles Heron, and Mark Duffy have contributed numerous useful suggestions.</t>
+    </section>
+    <section anchor="authors-addresses" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-1">
+      <name slugifiedName="name-authors-addresses">Authors' Addresses</name>
+      <author fullname="Benjamin Black" initials="B." surname="Black">
+        <organization showOnFrontPage="true">Layer8 Networks</organization>
+        <address>
+                    <email>ben@layer8.net</email>
+        </address>
+      </author>
+      <author fullname="Kireeti Kompella" initials="K." surname="Kompella">
+        <organization showOnFrontPage="true">Juniper Networks</organization>
+        <address>
+          <postal>
+            <street>1194 N. Mathilda Ave</street>
+            <city>Sunnyvale</city>
+            <region>CA</region>
+            <code>94089</code>
+            <country>US</country>
+          </postal>
+                    <email>kireeti@juniper.net</email>
+        </address>
+      </author>
+    </section>
+    <section anchor="full-copyright-statement" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-2">
+      <name slugifiedName="name-full-copyright-statement">Full Copyright Statement</name>
+      <t indent="0" pn="section-unnumbered-2-1">Copyright (C) The Internet Society (2005).</t>
+      <t indent="0" pn="section-unnumbered-2-2">This document is subject to the rights, licenses and restrictions contained in BCP 78, and except as set forth therein, the authors retain all their rights.</t>
+      <t indent="0" pn="section-unnumbered-2-3">This document and the information contained herein are provided on an "AS IS" basis and THE CONTRIBUTOR, THE ORGANIZATION HE/SHE REPRESENTS OR IS SPONSORED BY (IF ANY), THE INTERNET SOCIETY AND THE INTERNET ENGINEERING TASK FORCE DISCLAIM ALL WARRANTIES, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTY THAT THE USE OF THE INFORMATION HEREIN WILL NOT INFRINGE ANY RIGHTS OR ANY IMPLIED WARRANTIES OF MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE.</t>
+    </section>
+    <section anchor="intellectual-property" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-3">
+      <name slugifiedName="name-intellectual-property">Intellectual Property</name>
+      <t indent="0" pn="section-unnumbered-3-1">The IETF takes no position regarding the validity or scope of any Intellectual Property Rights or other rights that might be claimed to pertain to the implementation or use of the technology described in this document or the extent to which any license under such rights might or might not be available; nor does it represent that it has made any independent effort to identify any such rights. Information on the IETF's procedures with respect to rights in IETF Documents can be found in BCP 78 and BCP 79.</t>
+      <t indent="0" pn="section-unnumbered-3-2">Copies of IPR disclosures made to the IETF Secretariat and any assurances of licenses to be made available, or the result of an attempt made to obtain a general license or permission for the use of such proprietary rights by implementers or users of this specification can be obtained from the IETF on-line IPR repository at <eref target="http://www.ietf.org/ipr" brackets="none"/>.</t>
+      <t indent="0" pn="section-unnumbered-3-3">The IETF invites any interested party to bring to its attention any copyrights, patents or patent applications, or other proprietary rights that may cover technology that may be required to implement this standard. Please address the information to the IETF at ietf-ipr@ietf.org.</t>
+    </section>
+    <section anchor="acknowledgement" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-4">
+      <name slugifiedName="name-acknowledgement">Acknowledgement</name>
+      <t indent="0" pn="section-unnumbered-4-1">Funding for the RFC Editor function is currently provided by the Internet Society.</t>
+    </section>
+  </middle>
+  <back/>
+</rfc>

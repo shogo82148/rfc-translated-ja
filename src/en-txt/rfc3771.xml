@@ -1,0 +1,216 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" updates="2251" number="3771" symRefs="true" tocDepth="3" tocInclude="false" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc3771" rel="alternate"/>
+  <front>
+    <title>The Lightweight Directory Access Protocol (LDAP) Intermediate Response Message</title>
+    <seriesInfo name="RFC" value="3771" stream="IETF"/>
+    <author fullname="R. Harrison" initials="R." surname="Harrison">
+      <organization showOnFrontPage="true">Novell, Inc.</organization>
+      <address/>
+    </author>
+    <author fullname="K. Zeilenga" initials="K." surname="Zeilenga">
+      <organization showOnFrontPage="true">OpenLDAP Foundation</organization>
+      <address/>
+    </author>
+    <date year="2004" month="April"/>
+    <abstract pn="section-abstract">
+      <t indent="0" pn="section-abstract-1">This document defines and describes the IntermediateResponse message, a general mechanism for defining single-request/multiple-response operations in Lightweight Directory Access Protocol (LDAP). The IntermediateResponse message is defined in such a way that the protocol behavior of existing LDAP operations is maintained. This message is intended to be used in conjunction with the LDAP ExtendedRequest and ExtendedResponse to define new single-request/multiple-response operations or in conjunction with a control when extending existing LDAP operations in a way that requires them to return intermediate response information.</t>
+    </abstract>
+    <boilerplate>
+      <section anchor="status-of-memo" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.1">
+        <name slugifiedName="name-status-of-this-memo">Status of this Memo</name>
+        <t indent="0" pn="section-boilerplate.1-1">This document specifies an Internet standards track protocol for the Internet community, and requests discussion and suggestions for improvements. Please refer to the current edition of the "Internet Official Protocol Standards" (STD 1) for the standardization state and status of this protocol. Distribution of this memo is unlimited.</t>
+      </section>
+      <section anchor="copyright-notice-bp" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.2">
+        <name slugifiedName="name-copyright-notice-bp">Copyright Notice</name>
+        <t indent="0" pn="section-boilerplate.2-1">Copyright (C) The Internet Society (2004). All Rights Reserved.</t>
+      </section>
+    </boilerplate>
+  </front>
+  <middle>
+    <section anchor="introduction" numbered="true" removeInRFC="false" toc="include" pn="section-1">
+      <name slugifiedName="name-introduction">Introduction</name>
+      <t indent="0" pn="section-1-1">The Lightweight Directory Access Protocol (LDAP), version 3 <xref target="ref-rfc3377" format="default" sectionFormat="of" derivedContent="RFC3377"/> is an extensible protocol. Extended operations (<xref target="ref-rfc2251" format="default" sectionFormat="of" derivedContent="RFC2251"/> Section 4.12) are defined to allow for the addition of operations to LDAP, without requiring revisions of the protocol. Similarly, controls (<xref target="ref-rfc2251" format="default" sectionFormat="of" derivedContent="RFC2251"/> Section 4.1.12) are defined to extend or modify the behavior of existing LDAP operations.</t>
+      <t indent="0" pn="section-1-2">LDAP is a client-request/server-response based protocol. With the exception of the search operation, the entire response to an operation request is returned in a single protocol data unit (i.e., LDAP message). While this single-request/single-response paradigm is sufficient for many operations (including all but one of those currently defined by <xref target="ref-rfc3377" format="default" sectionFormat="of" derivedContent="RFC3377"/>), both intuition and practical experience validate the notion that it is insufficient for others.</t>
+      <t indent="0" pn="section-1-3">For example, the LDAP delete operation could be extended via a subtree control to mean that an entire subtree is to be deleted. A subtree delete operation needs to return continuation references based upon subordinate knowledge information contained in the server so that the client can complete the operation. Returning references as they are found, instead of with the final result, allows the client to perform the operation more efficiently because it does not have to wait for the final result to get this continuation reference information.</t>
+      <t indent="0" pn="section-1-4">Similarly, an engineer might choose to design the subtree delete operation as an extended operation of its own rather than using a subtree control in conjunction with the delete operation. Once again, the same continuation reference information is needed by the client to complete the operation, and sending the continuation references as they are found would allow the client to perform the operation more efficiently.</t>
+      <t indent="0" pn="section-1-5">Operations that are completed in stages or that progress through various states as they are completed might want to send intermediate responses to the client, thereby informing it of the status of the operation. For example, an LDAP implementation might define an extended operation to create a new replica of an administrative area on a server, and the operation is completed in three stages: (1) begin creation of replica, (2) send replica data to server, (3) replica creation complete. Intermediate messages might be sent from the server to the client at the beginning of each stage with the final response for the extended operation being sent after stage (3) is complete.</t>
+      <t indent="0" pn="section-1-6">As LDAP <xref target="ref-rfc3377" format="default" sectionFormat="of" derivedContent="RFC3377"/> is currently defined, there is no general LDAP message type that can be used to return intermediate results. A single, reusable LDAP message for carrying intermediate response information is desired to avoid repeated modification of the protocol. Although the ExtendedResponse message is defined in LDAP, it is defined to be the one and only response message to an ExtendedRequest message (<xref target="ref-rfc2251" format="default" sectionFormat="of" derivedContent="RFC2251"/> Section 4.12), for unsolicited notifications (<xref target="ref-rfc2251" format="default" sectionFormat="of" derivedContent="RFC2251"/> Section 4.4), and to return intermediate responses for the search operation (<xref target="ref-rfc3377" format="default" sectionFormat="of" derivedContent="RFC3377"/> Section 4.5.2, also see <xref target="section-5" format="default" sectionFormat="of" derivedContent="Section 5"/> below). The adaptation of ExtendedResponse as a general intermediate response mechanism would be problematic. In particular, existing APIs would likely have to be redesigned. It is believed (based upon operational experience) that the addition of a new message to carry intermediate result information is easier to implement and is less likely to cause interoperability problems with existing deployed implementations.</t>
+      <t indent="0" pn="section-1-7">This document defines and describes the LDAP IntermediateResponse message. This message is intended to be used in conjunction with ExtendedRequest and ExtendedResponse to define new single-request/multiple-response operations or in conjunction with a control when extending existing LDAP operations in a way that requires them to return intermediate response information.</t>
+      <t indent="0" pn="section-1-8">It is intended that the definitions and descriptions of extended operations and controls using the IntermediateResponse message will define the circumstances in which an IntermediateResponse message can be sent by a server and the associated meaning of the IntermediateResponse message sent in a particular circumstance. Similarly, it is intended that clients will explicitly solicit IntermediateResponse messages by issuing operations that specifically call for their return.</t>
+      <t indent="0" pn="section-1-9">The LDAP Content Sync Operation <xref target="ref-zeilenga" format="default" sectionFormat="of" derivedContent="ZEILENGA"/> demonstrates one use of LDAP Intermediate Response messages.</t>
+    </section>
+    <section anchor="conventions-used-in-this-document" numbered="true" removeInRFC="false" toc="include" pn="section-2">
+      <name slugifiedName="name-conventions-used-in-this-document">Conventions used in this document</name>
+      <t indent="0" pn="section-2-1">The key words "<bcp14>MUST</bcp14>", "<bcp14>MUST NOT</bcp14>", "<bcp14>REQUIRED</bcp14>", "<bcp14>SHALL</bcp14>", "<bcp14>SHALL NOT</bcp14>", "<bcp14>SHOULD</bcp14>", "<bcp14>SHOULD NOT</bcp14>", "<bcp14>RECOMMENDED</bcp14>", "<bcp14>MAY</bcp14>", and "<bcp14>OPTIONAL</bcp14>" in this document are to be interpreted as described in <xref target="ref-rfc2119" format="default" sectionFormat="of" derivedContent="RFC2119"/>.</t>
+      <t indent="0" pn="section-2-2">The term "request control" is used to describe a control that is included in an LDAP request message sent from an LDAP client to an LDAP server.</t>
+    </section>
+    <section anchor="the-intermediateresponse-message" numbered="true" removeInRFC="false" toc="include" pn="section-3">
+      <name slugifiedName="name-the-intermediateresponse-message">The IntermediateResponse Message</name>
+      <t indent="0" pn="section-3-1">This document extends the protocolOp CHOICE of LDAPMessage (<xref target="ref-rfc2251" format="default" sectionFormat="of" derivedContent="RFC2251"/> Section 4.1.1) to include the field:</t>
+      <artwork name="" type="" align="left" alt="" pn="section-3-2"><![CDATA[
+           intermediateResponse  IntermediateResponse
+]]></artwork>
+      <t indent="0" pn="section-3-3">where IntermediateResponse is defined as:</t>
+      <sourcecode type="asn.1" markers="false" pn="section-3-4"><![CDATA[
+           IntermediateResponse ::= [APPLICATION 25] SEQUENCE {
+                   responseName     [0] LDAPOID OPTIONAL,
+                   responseValue    [1] OCTET STRING OPTIONAL }
+]]></sourcecode>
+      <t indent="0" pn="section-3-5">IntermediateResponse messages <bcp14>SHALL NOT</bcp14> be returned to the client unless the client issues a request that specifically solicits their return. This document defines two forms of solicitation: extended operation and request control.</t>
+      <t indent="0" pn="section-3-6">Although the responseName and responseValue are optional in some circumstances, IntermediateResponse messages usually have a predefined responseName and a responseValue. The value of the responseName (if present), the syntax of the responseValue (if present) and the semantics associated with a particular IntermediateResponse message <bcp14>MUST</bcp14> be specified in documents describing the extended operation or request control that uses them. Sections <xref target="section-3.1" format="counter" sectionFormat="of" derivedContent="3.1"/> and <xref target="section-3.2" format="counter" sectionFormat="of" derivedContent="3.2"/> describe additional requirements for the inclusion of responseName and responseValue in IntermediateResponse messages.</t>
+      <section anchor="usage-with-ldap-extendedrequest-and-extendedresponse" numbered="true" removeInRFC="false" toc="include" pn="section-3.1">
+        <name slugifiedName="name-usage-with-ldap-extendedrequest-and-extendedresponse">Usage with LDAP ExtendedRequest and ExtendedResponse</name>
+        <t indent="0" pn="section-3.1-1">A single-request/multiple-response operation may be defined using a single ExtendedRequest message to solicit zero or more IntermediateResponse messages, of one or more kinds, followed by an ExtendedResponse message.</t>
+        <t indent="0" pn="section-3.1-2">An extended operation that defines the return of multiple kinds of IntermediateResponse messages <bcp14>MUST</bcp14> provide and document a mechanism for the client to distinguish the kind of IntermediateResponse message being sent. This <bcp14>SHALL</bcp14> be accomplished by using different responseName values for each type of IntermediateResponse message associated with the extended operation or by including identifying information in the responseValue of each type of IntermediateResponse message associated with the extended operation.</t>
+      </section>
+      <section anchor="usage-with-ldap-request-controls" numbered="true" removeInRFC="false" toc="include" pn="section-3.2">
+        <name slugifiedName="name-usage-with-ldap-request-controls">Usage with LDAP Request Controls</name>
+        <t indent="0" pn="section-3.2-1">Any LDAP operation may be extended by the addition of one or more controls (<xref target="ref-rfc2251" format="default" sectionFormat="of" derivedContent="RFC2251"/> Section 4.1.12). A control's semantics may include the return of zero or more IntermediateResponse messages prior to returning the final result code for the operation. One or more kinds of IntermediateResponse messages may be sent in response to a request control.</t>
+        <t indent="0" pn="section-3.2-2">All IntermediateResponse messages associated with request controls <bcp14>SHALL</bcp14> include a responseName. This requirement ensures that the client can correctly identify the source of IntermediateResponse messages when:</t>
+        <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-3.2-3">
+          <li pn="section-3.2-3.1" derivedCounter="a)">two or more controls using IntermediateResponse messages are included in a request for any LDAP operation or</li>
+          <li pn="section-3.2-3.2" derivedCounter="b)">one or more controls using IntermediateResponse messages are included in a request with an LDAP extended operation that uses IntermediateResponse messages.</li>
+        </ol>
+        <t indent="0" pn="section-3.2-4">A request control that defines the return of multiple kinds of IntermediateResponse messages <bcp14>MUST</bcp14> provide and document a mechanism for the client to distinguish the kind of IntermediateResponse message being sent. This <bcp14>SHALL</bcp14> be accomplished by using different responseName values for each type of IntermediateResponse message associated with the request control or by including identifying information in the responseValue of each type of IntermediateResponse message associated with the request control.</t>
+      </section>
+    </section>
+    <section anchor="advertising-support-for-intermediateresponse-messages" numbered="true" removeInRFC="false" toc="include" pn="section-4">
+      <name slugifiedName="name-advertising-support-for-intermediateresponse-messages">Advertising Support for IntermediateResponse Messages</name>
+      <t indent="0" pn="section-4-1">Because IntermediateResponse messages are associated with extended operations or controls and LDAP provides a means for advertising the extended operations and controls supported by a server (using the supportedExtension (<xref target="ref-rfc2252" format="default" sectionFormat="of" derivedContent="RFC2252"/> Section 5.2.3) and supportedControl (<xref target="ref-rfc2252" format="default" sectionFormat="of" derivedContent="RFC2252"/> Section 5.2.4) attributes of the root DSE), there is no need for a separate means of advertising support for intermediate response messages.</t>
+    </section>
+    <section anchor="use-of-intermediateresponse-and-extendedresponse-with-search" numbered="true" removeInRFC="false" toc="include" pn="section-5">
+      <name slugifiedName="name-use-of-intermediateresponse-and-extendedresponse-with-search">Use of IntermediateResponse and ExtendedResponse with Search</name>
+      <t indent="0" pn="section-5-1">It is noted that ExtendedResponse messages may be sent in response to LDAP search operations with controls (<xref target="ref-rfc2251" format="default" sectionFormat="of" derivedContent="RFC2251"/> Section 4.5.2). This use of ExtendedResponse messages <bcp14>SHOULD</bcp14> be viewed as deprecated, in favor of use of the IntermediateResponse messages.</t>
+    </section>
+    <section anchor="security-considerations" numbered="true" removeInRFC="false" toc="include" pn="section-6">
+      <name slugifiedName="name-security-considerations">Security Considerations</name>
+      <t indent="0" pn="section-6-1">This document describes an enhancement to LDAP. All security considerations of <xref target="ref-rfc3377" format="default" sectionFormat="of" derivedContent="RFC3377"/> apply to this document; however, it does not introduce any new security considerations to LDAP.</t>
+      <t indent="0" pn="section-6-2">Security considerations specific to each extension using this protocol mechanism shall be discussed in the technical specification detailing the extension.</t>
+    </section>
+    <section anchor="iana-considerations" numbered="true" removeInRFC="false" toc="include" pn="section-7">
+      <name slugifiedName="name-iana-considerations">IANA Considerations</name>
+      <t indent="0" pn="section-7-1">Registration of the following value has been completed <xref target="ref-rfc3383" format="default" sectionFormat="of" derivedContent="RFC3383"/>.</t>
+      <section anchor="ldap-message-type" numbered="true" removeInRFC="false" toc="include" pn="section-7.1">
+        <name slugifiedName="name-ldap-message-type">LDAP Message Type</name>
+        <t indent="0" pn="section-7.1-1">The IANA has registered an LDAP Message Type (25) to identify the LDAP IntermediateResponse message as defined in <xref target="section-3" format="default" sectionFormat="of" derivedContent="Section 3"/> of this document.</t>
+        <t indent="0" pn="section-7.1-2">The following registration template is suggested:</t>
+        <artwork name="" type="" align="left" alt="" pn="section-7.1-3"><![CDATA[
+   Subject: Request for LDAP Message Type Registration
+   Person & email address to contact for further information:
+      Roger Harrison <roger_harrison@novell.com>
+      Specification: RFC3771
+      Author/Change Controller: IESG
+      Comments: Identifies the LDAP IntermediateResponse Message
+]]></artwork>
+      </section>
+    </section>
+    <section anchor="acknowledgments" numbered="true" removeInRFC="false" toc="include" pn="section-8">
+      <name slugifiedName="name-acknowledgments">Acknowledgments</name>
+      <t indent="0" pn="section-8-1">The authors would like to acknowledge the members of the IETF LDAP Extensions (ldapext) working group mail list who responded to the suggestion that a multiple-response paradigm might be useful for LDAP extended requests. Special thanks to two individuals: David Wilbur who first introduced the idea on the working group list, and Thomas Salter, who succinctly summarized the group's discussion.</t>
+    </section>
+    <section anchor="references" numbered="true" removeInRFC="false" toc="include" pn="section-9">
+      <name slugifiedName="name-references">References</name>
+      <references anchor="normative-references" pn="section-9.1">
+        <name slugifiedName="name-normative-references">Normative References</name>
+      <reference anchor="ref-rfc2119" quoteTitle="true" derivedAnchor="RFC2119">
+        <front>
+          <title>Key Words for use in RFCs to Indicate Requirement Levels</title>
+          <author fullname="S. Bradner" initials="S." surname="Bradner"/>
+          <date year="1997" month="March"/>
+        </front>
+        <seriesInfo name="RFC" value="2119"/>
+        <refcontent>BCP 14</refcontent>
+      </reference>
+      <reference anchor="ref-rfc2251" quoteTitle="true" derivedAnchor="RFC2251">
+        <front>
+          <title>Lightweight Directory Access Protocol (v3)</title>
+          <author fullname="M. Wahl" initials="M." surname="Wahl"/>
+          <author fullname="T. Howes" initials="T." surname="Howes"/>
+          <author fullname="S. Kille" initials="S." surname="Kille"/>
+          <date year="1997" month="December"/>
+        </front>
+        <seriesInfo name="RFC" value="2251"/>
+      </reference>
+      <reference anchor="ref-rfc2252" quoteTitle="true" derivedAnchor="RFC2252">
+        <front>
+          <title>Lightweight Directory Access Protocol (v3): Attribute Syntax Definitions</title>
+          <author fullname="M. Wahl" initials="M." surname="Wahl"/>
+          <author fullname="A. Coulbeck" initials="A." surname="Coulbeck"/>
+          <author fullname="T. Howes" initials="T." surname="Howes"/>
+          <author fullname="S. Kille" initials="S." surname="Kille"/>
+          <date year="1997" month="December"/>
+        </front>
+        <seriesInfo name="RFC" value="2252"/>
+      </reference>
+      <reference anchor="ref-rfc3377" quoteTitle="true" derivedAnchor="RFC3377">
+        <front>
+          <title>Lightweight Directory Access Protocol (v3): Technical Specification</title>
+          <author fullname="J. Hodges" initials="J." surname="Hodges"/>
+          <author fullname="R. Morgan" initials="R." surname="Morgan"/>
+          <date year="2002" month="September"/>
+        </front>
+        <seriesInfo name="RFC" value="3377"/>
+      </reference>
+      <reference anchor="ref-rfc3383" quoteTitle="true" derivedAnchor="RFC3383">
+        <front>
+          <title>Internet Assigned Numbers Authority (IANA) Considerations for the Lightweight Directory Access Protocol (LDAP)</title>
+          <author fullname="K. Zeilenga" initials="K." surname="Zeilenga"/>
+          <date year="2002" month="September"/>
+        </front>
+        <seriesInfo name="RFC" value="3383"/>
+        <refcontent>BCP 64</refcontent>
+      </reference>
+      </references>
+      <references anchor="informative-references" pn="section-9.2">
+        <name slugifiedName="name-informative-references">Informative References</name>
+      <reference anchor="ref-zeilenga" quoteTitle="true" derivedAnchor="ZEILENGA">
+        <front>
+          <title>LDAP Content Synchronization Operation</title>
+          <author fullname="K. Zeilenga" initials="K." surname="Zeilenga"/>
+          <date year="2004" month="February"/>
+        </front>
+        <refcontent>Work in Progress</refcontent>
+      </reference>
+      </references>
+    </section>
+    <section anchor="authors-addresses" numbered="true" removeInRFC="false" toc="include" pn="section-10">
+      <name slugifiedName="name-authors-addresses">Authors' Addresses</name>
+      <author fullname="Roger Harrison" initials="R." surname="Harrison">
+        <organization showOnFrontPage="true">Novell, Inc.</organization>
+        <address>
+          <postal>
+            <street>1800 S. Novell Place</street>
+            <city>Provo</city>
+            <region>UT</region>
+            <code>84606</code>
+          </postal>
+          <phone>+1 801 861 2642</phone>
+                    <email>roger_harrison@novell.com</email>
+        </address>
+      </author>
+      <author fullname="Kurt D. Zeilenga" initials="K." surname="Zeilenga">
+        <organization showOnFrontPage="true">OpenLDAP Foundation</organization>
+        <address>
+                    <email>Kurt@OpenLDAP.org</email>
+        </address>
+      </author>
+    </section>
+    <section anchor="full-copyright-statement" numbered="true" removeInRFC="false" toc="include" pn="section-11">
+      <name slugifiedName="name-full-copyright-statement">Full Copyright Statement</name>
+      <t indent="0" pn="section-11-1">Copyright (C) The Internet Society (2004). This document is subject to the rights, licenses and restrictions contained in BCP 78, and except as set forth therein, the authors retain all their rights.</t>
+      <t indent="0" pn="section-11-2">This document and the information contained herein are provided on an "AS IS" basis and THE CONTRIBUTOR, THE ORGANIZATION HE/SHE REPRESENTS OR IS SPONSORED BY (IF ANY), THE INTERNET SOCIETY AND THE INTERNET ENGINEERING TASK FORCE DISCLAIM ALL WARRANTIES, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTY THAT THE USE OF THE INFORMATION HEREIN WILL NOT INFRINGE ANY RIGHTS OR ANY IMPLIED WARRANTIES OF MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE.</t>
+    </section>
+    <section anchor="intellectual-property" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-1">
+      <name slugifiedName="name-intellectual-property">Intellectual Property</name>
+      <t indent="0" pn="section-unnumbered-1-1">The IETF takes no position regarding the validity or scope of any Intellectual Property Rights or other rights that might be claimed to pertain to the implementation or use of the technology described in this document or the extent to which any license under such rights might or might not be available; nor does it represent that it has made any independent effort to identify any such rights. Information on the procedures with respect to rights in RFC documents can be found in BCP 78 and BCP 79.</t>
+      <t indent="0" pn="section-unnumbered-1-2">Copies of IPR disclosures made to the IETF Secretariat and any assurances of licenses to be made available, or the result of an attempt made to obtain a general license or permission for the use of such proprietary rights by implementers or users of this specification can be obtained from the IETF on-line IPR repository at <eref target="http://www.ietf.org/ipr" brackets="none"/>.</t>
+      <t indent="0" pn="section-unnumbered-1-3">The IETF invites any interested party to bring to its attention any copyrights, patents or patent applications, or other proprietary rights that may cover technology that may be required to implement this standard. Please address the information to the IETF at ietf-ipr@ietf.org.</t>
+    </section>
+    <section anchor="acknowledgement" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-2">
+      <name slugifiedName="name-acknowledgement">Acknowledgement</name>
+      <t indent="0" pn="section-unnumbered-2-1">Funding for the RFC Editor function is currently provided by the Internet Society.</t>
+    </section>
+  </middle>
+  <back/>
+</rfc>

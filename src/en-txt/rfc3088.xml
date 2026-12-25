@@ -1,0 +1,401 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" number="3088" symRefs="true" tocDepth="3" tocInclude="false" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc3088" rel="alternate"/>
+  <front>
+    <title>OpenLDAP Root Service: An experimental LDAP referral service</title>
+    <seriesInfo name="RFC" value="3088" stream="IETF"/>
+    <author fullname="K. Zeilenga" initials="K." surname="Zeilenga">
+      <organization showOnFrontPage="true">OpenLDAP Foundation</organization>
+      <address/>
+    </author>
+    <date year="2001" month="April"/>
+    <abstract pn="section-abstract">
+      <t indent="0" pn="section-abstract-1">The OpenLDAP Project is operating an experimental LDAP (Lightweight Directory Access Protocol) referral service known as the "OpenLDAP Root Service". The automated system generates referrals based upon service location information published in DNS SRV RRs (Domain Name System location of services resource records). This document describes this service.</t>
+    </abstract>
+    <boilerplate>
+      <section anchor="status-of-memo" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.1">
+        <name slugifiedName="name-status-of-this-memo">Status of this Memo</name>
+        <t indent="0" pn="section-boilerplate.1-1">This memo defines an Experimental Protocol for the Internet community. It does not specify an Internet standard of any kind. Discussion and suggestions for improvement are requested. Distribution of this memo is unlimited.</t>
+      </section>
+      <section anchor="copyright-notice-bp" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.2">
+        <name slugifiedName="name-copyright-notice-bp">Copyright Notice</name>
+        <t indent="0" pn="section-boilerplate.2-1">Copyright (C) The Internet Society (2001). All Rights Reserved.</t>
+      </section>
+    </boilerplate>
+  </front>
+  <middle>
+    <section anchor="background" numbered="true" removeInRFC="false" toc="include" pn="section-1">
+      <name slugifiedName="name-background">Background</name>
+      <t indent="0" pn="section-1-1">LDAP <xref target="ref-rfc2251" format="default" sectionFormat="of" derivedContent="RFC2251"/> directories use a hierarchical naming scheme inherited from X.500 <xref target="ref-x500" format="default" sectionFormat="of" derivedContent="X500"/>. Traditionally, X.500 deployments have used a geo-political naming scheme (e.g., CN=Jane Doe,OU=Engineering,O=Example,ST=CA,C=US). However, registration infrastructure and location services in many portions of the naming hierarchical are inadequate or nonexistent.</t>
+      <t indent="0" pn="section-1-2">The construction of a global directory requires a robust registration infrastructure and location service. Use of Internet domain-based naming <xref target="ref-rfc2247" format="default" sectionFormat="of" derivedContent="RFC2247"/> (e.g., UID=jdoe,DC=eng,DC=example,DC=net) allows LDAP directory services to leverage the existing DNS <xref target="ref-rfc1034" format="default" sectionFormat="of" derivedContent="RFC1034"/> registration infrastructure and DNS SRV <xref target="ref-rfc2782" format="default" sectionFormat="of" derivedContent="RFC2782"/> resource records can be used to locate services <xref target="ref-locate" format="default" sectionFormat="of" derivedContent="LOCATE"/>.</t>
+      <section anchor="the-glue" numbered="true" removeInRFC="false" toc="include" pn="section-1.1">
+        <name slugifiedName="name-the-glue">The Glue</name>
+        <t indent="0" pn="section-1.1-1">Most existing LDAP implementations do not support location of directory services using DNS SRV resource records. However, most servers support generation of referrals to "superior" server(s). This service provides a "root" LDAP service which servers may use as their superior referral service.</t>
+        <t indent="0" pn="section-1.1-2">Client may also use the service directly to locate services associated with an arbitrary Distinguished Name <xref target="ref-rfc2253" format="default" sectionFormat="of" derivedContent="RFC2253"/> within the domain based hierarchy.</t>
+        <dl newline="false" spacing="normal" indent="3" pn="section-1.1-3">
+          <dt pn="section-1.1-3.1">Notice:</dt>
+          <dd pn="section-1.1-3.2">The mechanisms used by service are experimental. The descriptions provided by this document are not definitive. Definitive mechanisms shall be published in a Standard Track document(s).</dd>
+        </dl>
+      </section>
+    </section>
+    <section anchor="generating-referrals-based-upon-dns-srv-rrs" numbered="true" removeInRFC="false" toc="include" pn="section-2">
+      <name slugifiedName="name-generating-referrals-based-upon-dns-srv-rrs">Generating Referrals based upon DNS SRV RRs</name>
+      <t indent="0" pn="section-2-1">This service returns referrals generated from DNS SRV resource records <xref target="ref-rfc2782" format="default" sectionFormat="of" derivedContent="RFC2782"/>.</t>
+      <section anchor="dn-to-domain-name-mapping" numbered="true" removeInRFC="false" toc="include" pn="section-2.1">
+        <name slugifiedName="name-dn-to-domain-name-mapping">DN to Domain Name Mapping</name>
+        <t indent="0" pn="section-2.1-1">The service maps a DN <xref target="ref-rfc2253" format="default" sectionFormat="of" derivedContent="RFC2253"/> to a fully qualified domain name using the following algorithm:</t>
+        <sourcecode type="c" markers="false" pn="section-2.1-2"><![CDATA[
+       domain = null;
+       foreach RDN left-to-right        // [1]
+       {
+           if not multi-valued RDN and
+               RDN.type == domainComponent
+           {
+               if ( domain == null || domain == "." )
+               {   // start
+                   domain = "";
+               }
+               else
+               {   // append separator
+                   domain .= ".";
+               }
+
+               if ( RDN.value == "."  )
+               {   // root
+                   domain = ".";
+               }
+               else
+               {   // append domainComponent
+                   domain .= RDN.value;
+               }
+               continue;
+           }
+           domain = null;
+       }
+]]></sourcecode>
+        <t indent="0" pn="section-2.1-3">Examples:</t>
+        <artwork name="" type="" align="left" alt="" pn="section-2.1-4"><![CDATA[
+       Distinguished Name              Domain
+       -----------------------------   ------------
+       DC=example,DC=net               example.net
+       UID=jdoe,DC=example,DC=net      example.net
+       DC=.                            .            [2]
+       DC=example,DC=net,DC=.          .            [3]
+       DC=example,DC=.,DC=net          net          [4]
+       DC=example.net                  example.net  [5]
+       CN=Jane Doe,O=example,C=US      null
+       UID=jdoe,DC=example,C=US        null
+       DC=example,O=example,DC=net     net
+       DC=example+O=example,DC=net     net
+       DC=example,C=US+DC=net          null
+]]></artwork>
+        <t indent="0" pn="section-2.1-5">Notes:</t>
+        <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-2.1-6">
+          <li pn="section-2.1-6.1" derivedCounter="0)">A later incarnation will use a Standard Track mechanism.</li>
+          <li pn="section-2.1-6.2" derivedCounter="1)">A later incarnation of this service may use a right-to-left algorithm.</li>
+          <li pn="section-2.1-6.3" derivedCounter="2)">RFC 2247 does not state how one can map the domain representing the root of the domain tree to a DN. We suggest the root of the domain tree be mapped to "DC=." and that this be reversable.</li>
+          <li pn="section-2.1-6.4" derivedCounter="3)">RFC 2247 states that domain "example.net" should be mapped to the DN "DC=example,DC=net", not to "DC=example,DC=net,DC=.". As it is not our intent to introduce or support an alternative domain to DN mapping, the algorithm ignores domainComponents to the left of "DC=.".</li>
+          <li pn="section-2.1-6.5" derivedCounter="4)">RFC 2247 states that domain "example.net" should be mapped to the DN "DC=example,DC=net", not to "DC=example,DC=.,DC=net". As it is not our intent to introduce or support an alternative domain to DN mapping, the algorithm ignores domainComponents to the left of "DC=." and "DC=." itself if further domainComponents are found to the right.</li>
+          <li pn="section-2.1-6.6" derivedCounter="5)">RFC 2247 states that value of an DC attribute type is a domain component. It should not contain multiple domain components. A later incarnation of this service may map this domain to null or be coded to return invalid DN error.</li>
+        </ol>
+        <t indent="0" pn="section-2.1-7">If the domain is null or ".", the service aborts further processing and returns noSuchObject. Later incarnation of this service may abort processing if the resulting domain is a top-level domain.</t>
+      </section>
+      <section anchor="locating-ldap-services" numbered="true" removeInRFC="false" toc="include" pn="section-2.2">
+        <name slugifiedName="name-locating-ldap-services">Locating LDAP services</name>
+        <t indent="0" pn="section-2.2-1">The root service locates services associated with a given fully qualified domain name by querying the Domain Name System for LDAP SRV resource records. For the domain example.net, the service would do a issue a SRV query for the domain "_ldap._tcp.example.net". A successful query will return one or more resource records of the form:</t>
+        <t indent="2" pn="section-2.2-2">_ldap._tcp.example.net. IN SRV 0 0 389 ldap.example.net.</t>
+        <t indent="0" pn="section-2.2-3">If no LDAP SRV resource records are returned or any DNS error occurs, the service aborts further processing and returns noSuchObject. Later incarnations of this service will better handle transient errors.</t>
+      </section>
+      <section anchor="constructing-an-ldap-referrals" numbered="true" removeInRFC="false" toc="include" pn="section-2.3">
+        <name slugifiedName="name-constructing-an-ldap-referrals">Constructing an LDAP Referrals</name>
+        <t indent="0" pn="section-2.3-1">For each DNS SRV resource record returned for the domain, a LDAP URL <xref target="ref-rfc2255" format="default" sectionFormat="of" derivedContent="RFC2255"/> is constructed. For the above resource record, the URL would be:</t>
+        <t indent="2" pn="section-2.3-2">ldap://ldap.example.net:389/</t>
+        <t indent="0" pn="section-2.3-3">These URLs are then returned in the referral. The URLs are currently returned in resolver order. That is, the server itself does not make use of priority or weight information in the SRV resource records. A later incarnation of this service may.</t>
+      </section>
+    </section>
+    <section anchor="protocol-operations" numbered="true" removeInRFC="false" toc="include" pn="section-3">
+      <name slugifiedName="name-protocol-operations">Protocol Operations</name>
+      <t indent="0" pn="section-3-1">This section describes how the service performs basic LDAP operations. The service supports operations extended through certain controls as described in a later section.</t>
+      <section anchor="basic-operations" numbered="true" removeInRFC="false" toc="include" pn="section-3.1">
+        <name slugifiedName="name-basic-operations">Basic Operations</name>
+        <t indent="0" pn="section-3.1-1">Basic (add, compare, delete, modify, rename, search) operations return a referral result if the target (or base) DN can be mapped to a set of LDAP URLs as described above. Otherwise a noSuchObject response or other appropriate response is returned.</t>
+      </section>
+      <section anchor="bind-operation" numbered="true" removeInRFC="false" toc="include" pn="section-3.2">
+        <name slugifiedName="name-bind-operation">Bind Operation</name>
+        <t indent="0" pn="section-3.2-1">The service accepts "anonymous" bind specifying version 2 or version 3 of the protocol. All other bind requests will return a non-successful resultCode. In particular, clients which submit clear text credentials will be sent an unwillingToPerform resultCode with a cautionary text regarding providing passwords to strangers.</t>
+        <t indent="0" pn="section-3.2-2">As this service is read-only, LDAPv3 authentication <xref target="ref-rfc2829" format="default" sectionFormat="of" derivedContent="RFC2829"/> is not supported.</t>
+      </section>
+      <section anchor="unbind-operations" numbered="true" removeInRFC="false" toc="include" pn="section-3.3">
+        <name slugifiedName="name-unbind-operations">Unbind Operations</name>
+        <t indent="0" pn="section-3.3-1">Upon receipt of an unbind request, the server abandons all outstanding requests made by client and disconnects.</t>
+      </section>
+      <section anchor="extended-operations" numbered="true" removeInRFC="false" toc="include" pn="section-3.4">
+        <name slugifiedName="name-extended-operations">Extended Operations</name>
+        <t indent="0" pn="section-3.4-1">The service currently does recognize any extended operation. Later incarnations of the service may support Start TLS <xref target="ref-rfc2830" format="default" sectionFormat="of" derivedContent="RFC2830"/> and other operations.</t>
+      </section>
+      <section anchor="update-operations" numbered="true" removeInRFC="false" toc="include" pn="section-3.5">
+        <name slugifiedName="name-update-operations">Update Operations</name>
+        <t indent="0" pn="section-3.5-1">A later incarnation of this service may return unwillingToPerform for all update operations as this is an unauthenticated service.</t>
+      </section>
+    </section>
+    <section anchor="controls" numbered="true" removeInRFC="false" toc="include" pn="section-4">
+      <name slugifiedName="name-controls">Controls</name>
+      <t indent="0" pn="section-4-1">The service supports the ManageDSAit control. Unsupported controls are serviced per RFC 2251.</t>
+      <section anchor="managedsait-control" numbered="true" removeInRFC="false" toc="include" pn="section-4.1">
+        <name slugifiedName="name-managedsait-control">ManageDSAit Control</name>
+        <t indent="0" pn="section-4.1-1">The server recognizes and honors the ManageDSAit control <xref target="ref-namedref" format="default" sectionFormat="of" derivedContent="NAMEDREF"/> provided with operations.</t>
+        <t indent="0" pn="section-4.1-2">If DNS location information is available for the base DN itself, the service will return unwillingToPerform for non-search operations. For search operations, an entry will be returned if within scope and matches the provided filter. For example:</t>
+        <artwork name="" type="" align="left" alt="" pn="section-4.1-3"><![CDATA[
+       c: searchRequest {
+           base="DC=example,DC=net"
+           scope=base
+           filter=(objectClass=*)
+           ManageDSAit
+       }
+
+       s: searchEntry {
+           dn: DC=example,DC=net
+           objectClass: referral
+           objectClass: extensibleObject
+           dc: example
+           ref: ldap://ldap.example.net:389/
+           associatedDomain: example.net
+       }
+       s: searchResult {
+           success
+       }
+]]></artwork>
+        <t indent="0" pn="section-4.1-4">If DNS location information is available for the DC portion of a subordinate entry, the service will return noSuchObject with the matchedDN set to the DC portion of the base for search and update operations.</t>
+        <artwork name="" type="" align="left" alt="" pn="section-4.1-5"><![CDATA[
+       c: searchRequest {
+           base="CN=subordinate,DC=example,DC=net"
+           scope=base
+           filter=(objectClass=*)
+           ManageDSAit
+       }
+
+       s: searchResult {
+           noSuchObject
+           matchedDN="DC=example,DC=net"
+       }
+]]></artwork>
+      </section>
+    </section>
+    <section anchor="using-the-service" numbered="true" removeInRFC="false" toc="include" pn="section-5">
+      <name slugifiedName="name-using-the-service">Using the Service</name>
+      <t indent="0" pn="section-5-1">Servers may be configured to refer superior requests to &lt;ldap://root.openldap.org:389&gt;.</t>
+      <t indent="0" pn="section-5-2">Though clients may use the service directly, this is not encouraged. Clients should use a local service and only use this service when referred to it.</t>
+      <t indent="0" pn="section-5-3">The service supports LDAPv3 and LDAPv2+ <xref target="ref-ldapv2" format="default" sectionFormat="of" derivedContent="LDAPv2+"/> clients over TCP/IPv4. Future incarnations of this service may support TCP/IPv6 or other transport/internet protocols.</t>
+    </section>
+    <section anchor="lessons-learned" numbered="true" removeInRFC="false" toc="include" pn="section-6">
+      <name slugifiedName="name-lessons-learned">Lessons Learned</name>
+      <section anchor="scaling-reliability" numbered="true" removeInRFC="false" toc="include" pn="section-6.1">
+        <name slugifiedName="name-scaling-reliability">Scaling / Reliability</name>
+        <t indent="0" pn="section-6.1-1">This service currently runs on a single host. This host and associated network resources are not yet exhausted. If they do become exhausted, we believe we can easily scale to meet the demand through common distributed load balancing technics. The service can also easily be duplicated locally.</t>
+      </section>
+      <section anchor="protocol-interoperability" numbered="true" removeInRFC="false" toc="include" pn="section-6.2">
+        <name slugifiedName="name-protocol-interoperability">Protocol interoperability</name>
+        <t indent="0" pn="section-6.2-1">This service has able avoided known interoperability issues in supporting variants of LDAP.</t>
+        <section anchor="ldapv3" numbered="true" removeInRFC="false" toc="include" pn="section-6.2.1">
+          <name slugifiedName="name-ldapv3">LDAPv3</name>
+          <t indent="0" pn="section-6.2.1-1">The server implements all features of LDAPv3 <xref target="ref-rfc2251" format="default" sectionFormat="of" derivedContent="RFC2251"/> necessary to provide the service.</t>
+        </section>
+        <section anchor="ldapv2" numbered="true" removeInRFC="false" toc="include" pn="section-6.2.2">
+          <name slugifiedName="name-ldapv2">LDAPv2</name>
+          <t indent="0" pn="section-6.2.2-1">LDAPv2 <xref target="ref-rfc1777" format="default" sectionFormat="of" derivedContent="RFC1777"/> does not support the return of referrals and hence may not be referred to this service. Though a LDAPv2 client could connect and issue requests to this service, the client would treat any referral returned to it as an unknown error.</t>
+        </section>
+        <section anchor="ldapv2-2" numbered="true" removeInRFC="false" toc="include" pn="section-6.2.3">
+          <name slugifiedName="name-ldapv2-2">LDAPv2+</name>
+          <t indent="0" pn="section-6.2.3-1">LDAPv2+ <xref target="ref-ldapv2" format="default" sectionFormat="of" derivedContent="LDAPv2+"/> provides a number of extensions to LDAPv2, including referrals. LDAPv2+, like LDAPv3, does not require a bind operation before issuing of other operations. As the referral representation differ between LDAPv2+ and LDAPv3, the service returns LDAPv3 referrals in this case. However, as commonly deployed LDAPv2+ clients issue bind requests (for compatibility with LDAPv2 servers), this has not generated any interoperability issues (yet).</t>
+          <t indent="0" pn="section-6.2.3-2">A future incarnation of this service may drop support for LDAPv2+ (and LDAPv2).</t>
+        </section>
+        <section anchor="cldap" numbered="true" removeInRFC="false" toc="include" pn="section-6.2.4">
+          <name slugifiedName="name-cldap">CLDAP</name>
+          <t indent="0" pn="section-6.2.4-1">CLDAP <xref target="ref-rfc1798" format="default" sectionFormat="of" derivedContent="RFC1798"/> does not support the return of referrals and hence is not supported.</t>
+        </section>
+      </section>
+    </section>
+    <section anchor="security-considerations" numbered="true" removeInRFC="false" toc="include" pn="section-7">
+      <name slugifiedName="name-security-considerations">Security Considerations</name>
+      <t indent="0" pn="section-7-1">This service provides information to "anonymous" clients. This information is derived from the public directories, namely the Domain Name System.</t>
+      <t indent="0" pn="section-7-2">The use of authentication would require clients to disclose information to the service. This would be an unnecessary invasion of privacy.</t>
+      <t indent="0" pn="section-7-3">The lack of encryption allows eavesdropping upon client requests and responses. A later incarnation of this service may support encryption (such as via Start TLS <xref target="ref-rfc2830" format="default" sectionFormat="of" derivedContent="RFC2830"/>).</t>
+      <t indent="0" pn="section-7-4">Information integrity protection is not provided by the service. The service is subject to varies forms of DNS spoofing and attacks. LDAP session or operation integrity would provide false sense of security concerning the integrity of DNS information. A later incarnation of this service may support DNSSEC and provide integrity protection (via SASL, TLS, or IPSEC).</t>
+      <t indent="0" pn="section-7-5">The service is subject to a variety of denial of service attacks. The service is capable of blocking access by a number of factors. This capability have yet to be used and likely would be ineffective in preventing sophisticated attacks. Later incarnations of this service will likely need better protection from such attacks.</t>
+    </section>
+    <section anchor="conclusions" numbered="true" removeInRFC="false" toc="include" pn="section-8">
+      <name slugifiedName="name-conclusions">Conclusions</name>
+      <t indent="0" pn="section-8-1">DNS is good glue. By leveraging of the Domain Name System, global LDAP directories may be built without requiring a protocol specific registration infrastructures.</t>
+      <t indent="0" pn="section-8-2">In addition, use of DNS service location allows global directories to be built "ad hoc". That is, anyone with a domain name can participate. There is no requirement that the superior domain participate.</t>
+    </section>
+    <section anchor="additional-information" numbered="true" removeInRFC="false" toc="include" pn="section-9">
+      <name slugifiedName="name-additional-information">Additional Information</name>
+      <t indent="0" pn="section-9-1">Additional information about the OpenLDAP Project and the OpenLDAP Root Service can be found at &lt;<eref target="http://www.openldap.org/" brackets="none"/>&gt;.</t>
+    </section>
+    <section anchor="authors-address" numbered="true" removeInRFC="false" toc="include" pn="section-10">
+      <name slugifiedName="name-authors-address">Author's Address</name>
+      <author fullname="Kurt Zeilenga" initials="K." surname="Zeilenga">
+        <organization showOnFrontPage="true">OpenLDAP Foundation</organization>
+        <address>
+                    <email>kurt@openldap.org</email>
+        </address>
+      </author>
+    </section>
+    <section anchor="acknowledgments" numbered="true" removeInRFC="false" toc="include" pn="section-11">
+      <name slugifiedName="name-acknowledgments">Acknowledgments</name>
+      <t indent="0" pn="section-11-1">Internet hosting for this experiment is provided by the Internet Software Consortium &lt;<eref target="http://www.isc.org/" brackets="none"/>&gt;. Computing resources were provided by Net Boolean Incorporated &lt;<eref target="http://www.boolean.net/" brackets="none"/>&gt;. This experiment would not have been possible without the contributions of numerous volunteers of the open source community. Mechanisms described in this document are based upon those introduced in <xref target="ref-rfc2247" format="default" sectionFormat="of" derivedContent="RFC2247"/> and <xref target="ref-locate" format="default" sectionFormat="of" derivedContent="LOCATE"/>.</t>
+    </section>
+  </middle>
+  <back>
+    <references anchor="references" pn="section-unnumbered-1">
+      <name slugifiedName="name-references">References</name>
+      <reference anchor="ref-rfc1034" quoteTitle="true" derivedAnchor="RFC1034">
+        <front>
+          <title>Domain Names - Concepts and Facilities</title>
+          <author fullname="P. Mockapetris" initials="P." surname="Mockapetris"/>
+          <date year="1987" month="November"/>
+        </front>
+        <seriesInfo name="RFC" value="1034"/>
+        <refcontent>STD 13</refcontent>
+      </reference>
+      <reference anchor="ref-rfc1777" quoteTitle="true" derivedAnchor="RFC1777">
+        <front>
+          <title>Lightweight Directory Access Protocol</title>
+          <author fullname="W. Yeong" initials="W." surname="Yeong"/>
+          <author fullname="T. Howes" initials="T." surname="Howes"/>
+          <author fullname="S. Kille" initials="S." surname="Kille"/>
+          <date year="1995" month="March"/>
+        </front>
+        <seriesInfo name="RFC" value="1777"/>
+      </reference>
+      <reference anchor="ref-rfc1798" quoteTitle="true" derivedAnchor="RFC1798">
+        <front>
+          <title>Connection-less Lightweight Directory Access Protocol</title>
+          <author fullname="A. Young" initials="A." surname="Young"/>
+          <date year="1995" month="June"/>
+        </front>
+        <seriesInfo name="RFC" value="1798"/>
+      </reference>
+      <reference anchor="ref-rfc2119" quoteTitle="true" derivedAnchor="RFC2119">
+        <front>
+          <title>Key Words for use in RFCs to Indicate Requirement Levels</title>
+          <author fullname="S. Bradner" initials="S." surname="Bradner"/>
+          <date year="1997" month="March"/>
+        </front>
+        <seriesInfo name="RFC" value="2119"/>
+        <refcontent>BCP 14</refcontent>
+      </reference>
+      <reference anchor="ref-rfc2247" quoteTitle="true" derivedAnchor="RFC2247">
+        <front>
+          <title>Using Domains in LDAP/X.500 Distinguished Names</title>
+          <author fullname="S. Kille" initials="S." surname="Kille"/>
+          <author fullname="M. Wahl" initials="M." surname="Wahl"/>
+          <author fullname="A. Grimstad" initials="A." surname="Grimstad"/>
+          <author fullname="R. Huber" initials="R." surname="Huber"/>
+          <author fullname="S. Sataluri" initials="S." surname="Sataluri"/>
+          <date year="1998" month="January"/>
+        </front>
+        <seriesInfo name="RFC" value="2247"/>
+      </reference>
+      <reference anchor="ref-rfc2251" quoteTitle="true" derivedAnchor="RFC2251">
+        <front>
+          <title>Lightweight Directory Access Protocol (v3)</title>
+          <author fullname="M. Wahl" initials="M." surname="Wahl"/>
+          <author fullname="T. Howes" initials="T." surname="Howes"/>
+          <author fullname="S. Kille" initials="S." surname="Kille"/>
+          <date year="1997" month="December"/>
+        </front>
+        <seriesInfo name="RFC" value="2251"/>
+      </reference>
+      <reference anchor="ref-rfc2253" quoteTitle="true" derivedAnchor="RFC2253">
+        <front>
+          <title>Lightweight Directory Access Protocol (v3): UTF-8 String Representation of Distinguished Names</title>
+          <author fullname="M. Wahl" initials="M." surname="Wahl"/>
+          <author fullname="S. Kille" initials="S." surname="Kille"/>
+          <author fullname="T. Howes" initials="T." surname="Howes"/>
+          <date year="1997" month="December"/>
+        </front>
+        <seriesInfo name="RFC" value="2253"/>
+      </reference>
+      <reference anchor="ref-rfc2255" quoteTitle="true" derivedAnchor="RFC2255">
+        <front>
+          <title>The LDAP URL Format</title>
+          <author fullname="T. Howes" initials="T." surname="Howes"/>
+          <author fullname="M. Smith" initials="M." surname="Smith"/>
+          <date year="1997" month="December"/>
+        </front>
+        <seriesInfo name="RFC" value="2255"/>
+      </reference>
+      <reference anchor="ref-rfc2782" quoteTitle="true" derivedAnchor="RFC2782">
+        <front>
+          <title>A DNS RR for specifying the location of services (DNS SRV)</title>
+          <author fullname="A. Gulbrandsen" initials="A." surname="Gulbrandsen"/>
+          <author fullname="P. Vixie" initials="P." surname="Vixie"/>
+          <author fullname="L. Esibov" initials="L." surname="Esibov"/>
+          <date year="2000" month="February"/>
+        </front>
+        <seriesInfo name="RFC" value="2782"/>
+      </reference>
+      <reference anchor="ref-rfc2829" quoteTitle="true" derivedAnchor="RFC2829">
+        <front>
+          <title>Authentication Methods for LDAP</title>
+          <author fullname="M. Wahl" initials="M." surname="Wahl"/>
+          <author fullname="H. Alvestrand" initials="H." surname="Alvestrand"/>
+          <author fullname="J. Hodges" initials="J." surname="Hodges"/>
+          <author fullname="R. Morgan" initials="R." surname="Morgan"/>
+          <date year="2000" month="May"/>
+        </front>
+        <seriesInfo name="RFC" value="2829"/>
+      </reference>
+      <reference anchor="ref-rfc2830" quoteTitle="true" derivedAnchor="RFC2830">
+        <front>
+          <title>Lightweight Directory Access Protocol (v3): Extension for Transport Layer Security</title>
+          <author fullname="J. Hodges" initials="J." surname="Hodges"/>
+          <author fullname="R. Morgan" initials="R." surname="Morgan"/>
+          <author fullname="M. Wahl" initials="M." surname="Wahl"/>
+          <date year="2000" month="May"/>
+        </front>
+        <seriesInfo name="RFC" value="2830"/>
+      </reference>
+      <reference anchor="ref-locate" quoteTitle="true" derivedAnchor="LOCATE">
+        <front>
+          <title>Discovering LDAP Services with DNS</title>
+          <author initials="" surname="IETF LDAPext WG"/>
+        </front>
+        <refcontent>Work in Progress</refcontent>
+      </reference>
+      <reference anchor="ref-ldapv2" quoteTitle="true" derivedAnchor="LDAPv2+">
+        <front>
+          <title>Referrals within the LDAPv2 Protocol</title>
+          <author initials="" surname="University of Michigan LDAP Team"/>
+          <date year="1996" month="August"/>
+        </front>
+      </reference>
+      <reference anchor="ref-namedref" quoteTitle="true" derivedAnchor="NAMEDREF">
+        <front>
+          <title>Named Subordinate References in LDAP Directories</title>
+          <author initials="" surname="Zeilenga, K. (editor)"/>
+        </front>
+        <refcontent>Work in Progress</refcontent>
+      </reference>
+      <reference anchor="ref-x500" quoteTitle="true" derivedAnchor="X500">
+        <front>
+          <title>The Directory: Overview of Concepts, Models and Service</title>
+          <author initials="" surname="ITU-T Rec. X.500"/>
+          <date year="1993"/>
+        </front>
+      </reference>
+    </references>
+    <section anchor="full-copyright-statement" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-2">
+      <name slugifiedName="name-full-copyright-statement">Full Copyright Statement</name>
+      <t indent="0" pn="section-unnumbered-2-1">Copyright (C) The Internet Society (2001). All Rights Reserved.</t>
+      <t indent="0" pn="section-unnumbered-2-2">This document and translations of it may be copied and furnished to others, and derivative works that comment on or otherwise explain it or assist in its implementation may be prepared, copied, published and distributed, in whole or in part, without restriction of any kind, provided that the above copyright notice and this paragraph are included on all such copies and derivative works. However, this document itself may not be modified in any way, such as by removing the copyright notice or references to the Internet Society or other Internet organizations, except as needed for the purpose of developing Internet standards in which case the procedures for copyrights defined in the Internet Standards process must be followed, or as required to translate it into languages other than English.</t>
+      <t indent="0" pn="section-unnumbered-2-3">The limited permissions granted above are perpetual and will not be revoked by the Internet Society or its successors or assigns.</t>
+      <t indent="0" pn="section-unnumbered-2-4">This document and the information contained herein is provided on an "AS IS" basis and THE INTERNET SOCIETY AND THE INTERNET ENGINEERING TASK FORCE DISCLAIMS ALL WARRANTIES, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTY THAT THE USE OF THE INFORMATION HEREIN WILL NOT INFRINGE ANY RIGHTS OR ANY IMPLIED WARRANTIES OF MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE.</t>
+    </section>
+    <section anchor="acknowledgement" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-3">
+      <name slugifiedName="name-acknowledgement">Acknowledgement</name>
+      <t indent="0" pn="section-unnumbered-3-1">Funding for the RFC Editor function is currently provided by the Internet Society.</t>
+    </section>
+  </back>
+</rfc>

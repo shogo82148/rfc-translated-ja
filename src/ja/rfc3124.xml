@@ -1,0 +1,473 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" number="3124" symRefs="true" tocDepth="3" tocInclude="false" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc3124" rel="alternate"/>
+  <front>
+    <title>輻輳マネージャー</title>
+    <seriesInfo name="RFC" value="3124" stream="IETF"/>
+    <author fullname="H. Balakrishnan" initials="H." surname="Balakrishnan">
+      <organization showOnFrontPage="true">MIT LCS</organization>
+      <address/>
+    </author>
+    <author fullname="S. Seshan" initials="S." surname="Seshan">
+      <organization showOnFrontPage="true">CMU</organization>
+      <address/>
+    </author>
+    <date year="2001" month="June"/>
+    <abstract pn="section-abstract">
+      <t indent="0" pn="section-abstract-1">この文書は、次のことを行うエンドシステムのモジュールである輻輳マネージャー（Congestion Manager、CM）について説明します。</t>
+      <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-abstract-2">
+        <li pn="section-abstract-2.1" derivedCounter="(i)">ある送信者から同じ受信者に向かい、同じ輻輳特性を共有する複数の同時ストリームの集合が、適切な輻輳回避と輻輳制御を行えるようにすること、および</li>
+        <li pn="section-abstract-2.2" derivedCounter="(ii)">アプリケーションがネットワークの輻輳に容易に適応できるようにすること。</li>
+      </ol>
+    </abstract>
+    <boilerplate>
+      <section anchor="status-of-memo" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.1">
+        <name slugifiedName="name-status-of-this-memo">このメモのステータス</name>
+        <t indent="0" pn="section-boilerplate.1-1">この文書は、インターネットコミュニティーのためのインターネット標準化過程（Internet Standards Track）のプロトコルを規定し、改善のための議論と提案を求めるものです。このプロトコルの標準化の状態とステータスについては、「Internet Official Protocol Standards」（STD 1）の最新版を参照してください。このメモの配布は無制限です。</t>
+      </section>
+      <section anchor="copyright-notice-bp" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.2">
+        <name slugifiedName="name-copyright-notice-bp">著作権表示</name>
+        <t indent="0" pn="section-boilerplate.2-1">Copyright (C) The Internet Society (2001).  All Rights Reserved.</t>
+      </section>
+    </boilerplate>
+  </front>
+  <middle>
+    <section anchor="conventions-used-in-this-document" numbered="true" removeInRFC="false" toc="include" pn="section-1">
+      <name slugifiedName="name-conventions-used-in-this-document">この文書で使用する表記規則：</name>
+      <t indent="0" pn="section-1-1">この文書におけるキーワード「<bcp14>しなければなりません（MUST）</bcp14>」、「<bcp14>してはなりません（MUST NOT）</bcp14>」、「<bcp14>要求されています（REQUIRED）</bcp14>」、「<bcp14>することになります（SHALL）</bcp14>」、「<bcp14>することはありません（SHALL NOT）</bcp14>」、「<bcp14>すべきです（SHOULD）</bcp14>」、「<bcp14>すべきではありません（SHOULD NOT）</bcp14>」、「<bcp14>推奨されます（RECOMMENDED）</bcp14>」、「<bcp14>してもよいです（MAY）</bcp14>」、「<bcp14>選択できます（OPTIONAL）</bcp14>」は、RFC-2119 <xref target="ref-bradner97" format="default" sectionFormat="of" derivedContent="Bradner97"/>に記載されているとおりに解釈されるものとします。</t>
+      <dl newline="true" spacing="normal" indent="3" pn="section-1-2">
+        <dt pn="section-1-2.1">ストリーム</dt>
+        <dd pn="section-1-2.2">送信元と宛先のIPアドレス、IPのサービスタイプ、トランスポートプロトコル、および送信元と宛先のトランスポート層ポート番号がすべて同じであるパケットのグループです。</dd>
+        <dt pn="section-1-2.3">マクロフロー</dt>
+        <dd pn="section-1-2.4">すべてが同じ輻輳管理アルゴリズムとスケジューリングアルゴリズムを使用し、輻輳状態の情報を共有する、CM対応のストリームのグループです。現在、異なる受信者に向かうストリームは、異なるマクロフローに属します。同じ受信者に向かうストリームは、異なるマクロフローに属<bcp14>してもよいです（MAY）</bcp14>。輻輳マネージャーが使用されているとき、同一の輻輳の振る舞いを経験し、同じ輻輳制御アルゴリズムを使用するストリームは、同じマクロフローに属<bcp14>すべきです（SHOULD）</bcp14>。</dd>
+        <dt pn="section-1-2.5">アプリケーション</dt>
+        <dd pn="section-1-2.6">CMを使用する任意のソフトウェアモジュールです。これには、Webサーバーやオーディオ／ビデオサーバーなどのユーザーレベルのアプリケーションと、輻輳制御にCMを使用するTCP<xref target="ref-postel81" format="default" sectionFormat="of" derivedContent="Postel81"/>などのカーネル内のプロトコルが含まれます。</dd>
+        <dt pn="section-1-2.7">行儀のよいアプリケーション</dt>
+        <dd pn="section-1-2.8">CMによって許可されたときにのみ送信し、CM APIを使用してCMに通知することによって、受信者に送信したすべてのデータを正確に計上するアプリケーションです。</dd>
+        <dt pn="section-1-2.9">パス最大転送単位（PMTU）</dt>
+        <dd pn="section-1-2.10">受信者に向かう途中で断片化されることなく送信者が送信できる、最大のパケットのサイズです。これには、IPヘッダーを除くすべてのヘッダーとデータのサイズが含まれます。</dd>
+        <dt pn="section-1-2.11">輻輳ウィンドウ（cwnd）</dt>
+        <dd pn="section-1-2.12">送信者と受信者の間の未確認のデータの量を調節するCMの状態変数です。</dd>
+        <dt pn="section-1-2.13">未確認ウィンドウ（ownd）</dt>
+        <dd pn="section-1-2.14">送信元によって送信されたものの、宛先で受信されたことも、ネットワークで失われたことも判明していないバイト数です。</dd>
+        <dt pn="section-1-2.15">初期ウィンドウ（IW）</dt>
+        <dd pn="section-1-2.16">マクロフローの開始時における送信者の輻輳ウィンドウのサイズです。</dd>
+        <dt pn="section-1-2.17">データ型の構文</dt>
+        <dd pn="section-1-2.18">
+          <t indent="0" pn="section-1-2.18.1">符号なし64ビットには「u64」、符号なし32ビットには「u32」、符号なし16ビットには「u16」、符号なし8ビットには「u8」、符号付き32ビットには「i32」、符号付き16ビットの量には「i16」、IEEE浮動小数点値には「float」を使用します。型「void」は、呼び出しから戻り値が期待されないことを示すために使用します。ポインターは、C言語の慣習に従って、「*」構文を使用して表します。</t>
+          <t indent="0" pn="section-1-2.18.2">この文書で説明するすべてのAPI関数は「抽象的な」呼び出しであり、準拠するCMの実装は、特定の実装の詳細において異なる場合があることを強調しておきます。</t>
+        </dd>
+      </dl>
+    </section>
+    <section anchor="introduction" numbered="true" removeInRFC="false" toc="include" pn="section-2">
+      <name slugifiedName="name-introduction">はじめに</name>
+      <t indent="0" pn="section-2-1">この文書で説明するフレームワークは、すべてのアプリケーションとトランスポートプロトコルにわたって輻輳管理を統合します。CMは、輻輳パラメーター（利用可能な集約帯域幅とストリームごとの帯域幅、受信者ごとの往復時間など）を保持し、アプリケーションがネットワークの特性について知り、CMに情報を渡し、輻輳情報を互いに共有し、データ送信をスケジュールできるようにするAPIをエクスポートします。この文書は、独立した独自のバイト単位またはパケット単位のシーケンス番号情報を持つアプリケーションとトランスポートプロトコルに焦点を当て、受信者のプロトコルスタックの変更を必要としません。ただし、受信アプリケーションは、受信したパケットと損失に関するフィードバックを送信アプリケーションに提供しなければならず、後者は、CM APIを使用してCMの状態を更新することが期待されます。この文書は、予約またはサービスの差別化を備えたネットワークを扱いません。</t>
+      <t indent="0" pn="section-2-2">CMは、複数の同時ストリームの集合が安定した輻輳回避と輻輳制御を行えるようにし、アプリケーションがその時々のネットワークの状態に送信を容易に適応させられるようにするエンドシステムのモジュールです。CMは、すべてのアプリケーションとトランスポートプロトコルにわたって輻輳管理を統合します。CMは、輻輳パラメーター（利用可能な集約帯域幅とストリームごとの帯域幅、受信者ごとの往復時間など）を保持し、アプリケーションがネットワークの特性について知り、CMに情報を渡し、輻輳情報を互いに共有し、データ送信をスケジュールできるようにするAPIをエクスポートします。CMを使用するときは、適切な輻輳の振る舞いを確保するために、CMの対象となるすべてのデータ送信は、このAPIを介したCMの明示的な同意を得て行わなければなりません。</t>
+      <t indent="0" pn="section-2-3">システムは、CMの使用を選択<bcp14>してもよいです（MAY）</bcp14>。選択した場合、システムはこの仕様に従わ<bcp14>なければなりません（MUST）</bcp14>。</t>
+      <t indent="0" pn="section-2-4">この文書は、次の条件が成り立つアプリケーションとネットワークに焦点を当てます。</t>
+      <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-2-5">
+        <li pn="section-2-5.1" derivedCounter="1.">アプリケーションは行儀がよく、独立した独自のバイト単位またはパケット単位のシーケンス番号情報を持ち、CM APIを使用してCMの内部状態を更新します。</li>
+        <li pn="section-2-5.2" derivedCounter="2.">ネットワークは、サービスの区別や予約のないベストエフォートです。特に、同じ組のホスト間の異なるストリームが、特性の異なるパスを通過する状況は扱いません。</li>
+      </ol>
+      <t indent="0" pn="section-2-6">輻輳マネージャーのフレームワークは、独自のフィードバックを提供しないアプリケーションをサポートするように、また、差別化されたサービスを提供するネットワークに対応するように拡張できます。これらの拡張は、後の文書で扱います。</t>
+      <t indent="0" pn="section-2-7">CMの動機は、次の2つの主な目標です。</t>
+      <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-2-8">
+        <li pn="section-2-8.1" derivedCounter="(i)">効率的な多重化を可能にすること。インターネットでは、ユニキャストのデータ送信者（Webサーバーなど）が、信頼性のないリアルタイムストリーミングコンテンツから信頼性のあるWebページやアプレットに至るまで、異種のデータを受信者に送信する傾向が強まっています。その結果、論理的に異なる多くのストリームが、送信者と受信者の間の同じパスを共有します。インターネットが安定を保つためには、これらのストリームのそれぞれが、余剰帯域幅を安全に探り、輻輳に反応する制御プロトコルを組み込まなければなりません。残念ながら、これらの同時ストリームは通常、ネットワークリソースを効果的に共有するのではなく、互いに競合します。さらに、これらのストリームは、ネットワークの状態について互いから学びません。それぞれが独立して輻輳制御を実装していても（たとえば、それぞれが<xref target="ref-jacobson88" format="default" sectionFormat="of" derivedContent="Jacobson88"/>, <xref target="ref-allman99" format="default" sectionFormat="of" derivedContent="Allman99"/>のアルゴリズムを実装するTCPコネクションのグループ）、ストリームの集合は、輻輳に直面したとき、標準のTCPの輻輳制御と輻輳回避を実装する単一のTCPコネクションよりも積極的になる傾向があります<xref target="ref-balakrishnan98" format="default" sectionFormat="of" derivedContent="Balakrishnan98"/>。</li>
+        <li pn="section-2-8.2" derivedCounter="(ii)">アプリケーションの輻輳への適応を可能にすること。人気のあるリアルタイムストリーミングアプリケーションは、アプリケーションの良好な性能のために、独自のユーザーレベルのトランスポートプロトコルを使用してUDP上で動作することが増えていますが、今日ではほとんどの場合、ネットワークの輻輳に適切に適応も反応もしません。CMは、安定した制御アルゴリズムを実装し、適応のためのAPIを公開することによって、アプリケーションが輻輳に容易に適応できるようにします。アプリケーションは、送信するデータを現在のネットワークの状態に適応させます。</li>
+      </ol>
+      <t indent="0" pn="section-2-9">CMフレームワークは、TCP制御ブロックの共有<xref target="ref-touch97" format="default" sectionFormat="of" derivedContent="Touch97"/>、統合されたTCP輻輳制御（TCP-Int）<xref target="ref-balakrishnan98" format="default" sectionFormat="of" derivedContent="Balakrishnan98"/>、およびTCPセッション<xref target="ref-padmanabhan98" format="default" sectionFormat="of" derivedContent="Padmanabhan98"/>に関する最近の研究に基づいています。<xref target="ref-touch97" format="default" sectionFormat="of" derivedContent="Touch97"/>は、過渡的なトランスポート性能を向上させるために、TCP制御ブロック内の状態の一部を共有することを提唱し、TCPコネクションの集合にわたる共有について説明しています。<xref target="ref-balakrishnan98" format="default" sectionFormat="of" derivedContent="Balakrishnan98"/>、<xref target="ref-padmanabhan98" format="default" sectionFormat="of" derivedContent="Padmanabhan98"/>、および<xref target="ref-eggert00" format="default" sectionFormat="of" derivedContent="Eggert00"/>は、輻輳に直面したときの安定性の向上や、より優れた損失回復など、輻輳状態を共有することの利点を定量化するいくつかの実験について説明しています。同時コネクションにわたって損失回復を統合すると、性能が大幅に向上します。これは、別のコネクションで後から送信されたデータが受信され、確認応答されたことに気づくことによって、あるコネクションでの損失を検出できるためです。CMフレームワークは、これらのアイデアを2つの重要な点で拡張します。(i) ますます一般的になりつつあり、多くの場合適切な輻輳管理を実装していない非TCPストリームに輻輳管理を拡張し、(ii) アプリケーションが送信を現在のネットワークの状態に適応させるためのAPIを提供します。CMの動機、アーキテクチャー、API、およびアルゴリズムに関する詳細な議論については<xref target="ref-balakrishnan99" format="default" sectionFormat="of" derivedContent="Balakrishnan99"/>を、実装の説明と性能の結果については<xref target="ref-andersen00" format="default" sectionFormat="of" derivedContent="Andersen00"/>を参照してください。</t>
+      <t indent="0" pn="section-2-10">結果として得られる送信者側のエンドホストのプロトコルアーキテクチャーを図1に示します。CMは、<xref target="ref-allman99" format="default" sectionFormat="of" derivedContent="Allman99"/>で説明されているアルゴリズムに基づく「TCPフレンドリーな」<xref target="ref-mahdavi98" format="default" sectionFormat="of" derivedContent="Mahdavi98"/>、安定した輻輳回避および輻輳制御のアルゴリズムを実装することによって、ネットワークの安定性の実現を支援します。ただし、CMは、すべてのアプリケーションに適切な輻輳の振る舞いを強制しようとはしません（しかし、このタスクを実行するポリサーをホスト上に置くことを妨げるものではありません）。エンドホストのポリサーはCMを使用できますが、エンドホストのCMとポリサーの侵害からネットワークを保護しなければならず、これはルーターの仕組みを必要とするタスクであること<xref target="ref-floyd99a" format="default" sectionFormat="of" derivedContent="Floyd99a"/>に注意してください。この文書では、この問題をこれ以上扱いません。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-2-11"><![CDATA[
+   |--------| |--------| |--------| |--------|       |--------------|
+   |  HTTP  | |  FTP   | |  RTP 1 | |  RTP 2 |       |              |
+   |--------| |--------| |--------| |--------|       |              |
+       |          |         |  ^       |  ^          |              |
+       |          |         |  |       |  |          |   Scheduler  |
+       |          |         |  |       |  |  |---|   |              |
+       |          |         |  |-------|--+->|   |   |              |
+       |          |         |          |     |   |<--|              |
+       v          v         v          v     |   |   |--------------|
+   |--------| |--------|  |-------------|    |   |           ^
+   |  TCP 1 | |  TCP 2 |  |    UDP 1    |    | A |           |
+   |--------| |--------|  |-------------|    |   |           |
+      ^   |      ^   |              |        |   |   |--------------|
+      |   |      |   |              |        | P |-->|              |
+      |   |      |   |              |        |   |   |              |
+      |---|------+---|--------------|------->|   |   |  Congestion  |
+          |          |              |        | I |   |              |
+          v          v              v        |   |   |  Controller  |
+     |-----------------------------------|   |   |   |              |
+     |               IP                  |-->|   |   |              |
+     |-----------------------------------|   |   |   |--------------|
+                                             |---|
+
+                                      Figure 1
+]]></artwork>
+      <t indent="0" pn="section-2-12">CMフレームワークの主要なコンポーネントは、(i) API、(ii) 輻輳コントローラー、および (iii) スケジューラーです。APIは、（部分的に）アプリケーションレベルフレーミング（application-level framing、ALF）<xref target="ref-clark90" format="default" sectionFormat="of" derivedContent="Clark90"/>の要件を動機としており、<xref target="section-4" format="default" sectionFormat="of" derivedContent="Section 4"/>で説明します。CMの内部（<xref target="section-5" format="default" sectionFormat="of" derivedContent="Section 5"/>）には、輻輳コントローラー（<xref target="section-5.1" format="default" sectionFormat="of" derivedContent="Section 5.1"/>）と、マクロフロー内の同時ストリーム間のデータ送信を調整するスケジューラー（<xref target="section-5.2" format="default" sectionFormat="of" derivedContent="Section 5.2"/>）が含まれます。輻輳コントローラーは、ネットワークの輻輳の推定に基づいて、送信者と受信者の間の集約送信レートを調整します。輻輳コントローラーは、過去の送信に関するフィードバックを、APIを介してアプリケーション自身から取得します。スケジューラーは、各マクロフロー内の異なるストリームの間で利用可能な帯域幅を配分し、アプリケーションがデータの送信を許可されたときに通知します。この文書は、行儀のよいアプリケーションに焦点を当てます。将来の文書では、CMへの独自のフィードバックを組み込まないアプリケーションを扱う、送信者と受信者の間のプロトコルとヘッダー形式について説明します。</t>
+    </section>
+    <section anchor="cm-api" numbered="true" removeInRFC="false" toc="include" pn="section-3">
+      <name slugifiedName="name-cm-api">CM API</name>
+      <t indent="0" pn="section-3-1">慣例として、IETFはアプリケーションプログラミングインターフェイスを標準化過程として扱いません。しかし、CM APIとCMアルゴリズムの要件を、1つの一貫した文書にまとめることは重要であると考えられます。CM APIに関する次のセクションでは、<bcp14>しなければなりません（MUST）</bcp14>、<bcp14>すべきです（SHOULD）</bcp14>などの用語を使用しますが、これらの用語は、CM APIの実装の文脈の中で適用されることを意図しています。このセクションは、輻輳制御の実装全般には適用されず、CM APIを提供する実装にのみ適用されます。</t>
+      <t indent="0" pn="section-3-2">ストリームは、CM APIを使用して、利用可能な帯域幅のうちの自身の割り当てを判断し、データ送信を要求してスケジュールしてもらい、成功した送信についてCMに通知し、CMによるパス帯域幅の推定値が変化したときに通知を受けることができます。このように、CMは、任意のパスに沿った輻輳の状態と利用可能な帯域幅に関する情報を保持しなければならないという負担から、アプリケーションを解放します。</t>
+      <t indent="0" pn="section-3-3">以下の関数プロトタイプは、標準的なC言語の慣習に従います。これらのAPI関数は抽象的な呼び出しであり、準拠するCMの実装は、同等の機能が提供される限り、特定の詳細において異なる場合があることを強調しておきます。</t>
+      <t indent="0" pn="section-3-4">アプリケーションが新しいストリームを作成すると、アプリケーションは、API呼び出しcm_open(stream_info)を介してCMにいくつかの情報を渡します。現在、stream_infoは、(i) 送信元IPアドレス、(ii) 送信元ポート、(iii) 宛先IPアドレス、(iv) 宛先ポート、および (v) IPプロトコル番号という情報で構成されます。</t>
+      <section anchor="state-maintenance" numbered="true" removeInRFC="false" toc="include" pn="section-3.1">
+        <name slugifiedName="name-state-maintenance">状態の保持</name>
+        <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-3.1-1">
+          <li pn="section-3.1-1.1" derivedCounter="1.">
+            <t indent="0" pn="section-3.1-1.1.1">オープン：すべてのアプリケーションは、CM APIを使用する前にcm_open(stream_info)を呼び出さ<bcp14>なければなりません（MUST）</bcp14>。これは、アプリケーションがそのストリームに対するそれ以降のすべてのCM API呼び出しで使用するハンドルcm_streamidを返します。返されたcm_streamidが-1の場合、cm_open()は失敗しており、そのストリームはCMを使用できません。</t>
+            <t indent="0" pn="section-3.1-1.1.2">ストリームに対するCMへの他のすべての呼び出しでは、cm_open()呼び出しから返されたcm_streamidを使用します。</t>
+          </li>
+          <li pn="section-3.1-1.2" derivedCounter="2.">クローズ：ストリームが終了するとき、アプリケーションは、cm_close(cm_streamid)を呼び出して、ストリームの終了をCMに通知<bcp14>すべきです（SHOULD）</bcp14>。</li>
+          <li pn="section-3.1-1.3" derivedCounter="3.">パケットサイズ：cm_mtu(cm_streamid)は、送信者と受信者の間のパスの推定PMTUを返します。内部的には、この情報は、パスMTU探索<xref target="ref-mogul90" format="default" sectionFormat="of" derivedContent="Mogul90"/>を介して取得<bcp14>すべきです（SHOULD）</bcp14>。そのようなメカニズムがない場合は、静的に設定<bcp14>してもよいです（MAY）</bcp14>。</li>
+        </ol>
+      </section>
+      <section anchor="data-transmission" numbered="true" removeInRFC="false" toc="include" pn="section-3.2">
+        <name slugifiedName="name-data-transmission">データ送信</name>
+        <t indent="0" pn="section-3.2-1">CMは、2種類の適応型送信者に対応し、アプリケーションがその時々のネットワークの状態に基づいてコンテンツを動的に適応させられるようにするとともに、ALFに基づくアプリケーションをサポートします。</t>
+        <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-3.2-2">
+          <li pn="section-3.2-2.1" derivedCounter="1.">コールバックに基づく送信。コールバックに基づく送信APIは、各時点で何を送信するかの決定を、ストリームがしっかりと制御できるようにします。これを実現するために、CMはデータをバッファリングしません。代わりに、CMは、予期しないネットワークの変化に可能な限り最後の瞬間に適応する機会をストリームに与えます。したがって、これによりストリームは、レートの変化を知ったときにデータを「引き出し」て再パケット化できます。これは、いったんデータがバッファリングされると困難です。CMは、この方式でデータを送信することを望むストリームのために、cm_request(i32 cm_streamid)呼び出しを実装しなければなりません。レートに応じた一定の時間が経過した後、CMは、cmapp_send()を使用してコールバックを呼び出さ<bcp14>なければなりません（MUST）</bcp14>。これは、ストリームが最大PMTUバイトまで送信することの許可です。コールバック方式のAPIは、ALFに基づくストリームに推奨される選択です。cm_request()は、バイト数やMTUサイズの単位数を引数として取らないことに注意してください。cm_request()の各呼び出しは、最大PMTUバイトを送信することの暗黙的な要求です。CMは、代替のインターフェイスcm_request(int k)を提供<bcp14>してもよいです（MAY）</bcp14>。この要求に対するcmapp_sendコールバックには、PMTUサイズのセグメントを最大k個送信する権利が付与されます。送信の許可が有効な期間についてはセクション4.3で議論し、これらの要求がどのようにスケジュールされ、コールバックが行われるかについては<xref target="section-5.2" format="default" sectionFormat="of" derivedContent="Section 5.2"/>で説明します。</li>
+          <li pn="section-3.2-2.2" derivedCounter="2.">同期方式。上記のコールバックに基づくAPIは、「非同期」であるALFストリームのクラスに対応します。非同期の送信者は、周期的なクロックに基づいて送信するのではなく、ファイルの読み取りやキャプチャーされたフレームなどの非同期イベントをきっかけとして送信します。一方、「同期」送信者であるストリームも多くあり、それらは独自の内部タイマーに基づいて周期的に送信します（たとえば、一定のサンプリングレートで送信するオーディオ送信者）。CMのコールバックを、そのような送信者に周期的に割り込むように設定することもできますが、元のタイマーに基づくループを維持するほうが、そのようなアプリケーションの送信ループへの影響は少なくなります。さらに、ストリームがコールバックの周期性と粒度を表現するようにすると、CM APIが複雑になります。したがって、CMは、そのようなストリームが、cmapp_update(u64 newrate, u32 srtt, u32 rttdev)コールバック関数を使用してレートの変化の通知を受けられるようにするAPIをエクスポート<bcp14>しなければなりません（MUST）</bcp14>。ここで、newrateは、このストリームのビット毎秒単位の新しいレート、srttは、マイクロ秒単位の現在の平滑化往復時間の推定値、rttdevは、TCPと同じアルゴリズム<xref target="ref-paxson00" format="default" sectionFormat="of" derivedContent="Paxson00"/>を使用して計算された、往復時間の推定値の平滑化線形偏差です。newrateの値は、たとえば、cwndとsrttの比を取り、その比のうちストリームに割り当てられた割合で除算することによって計算された、瞬間的なレートを報告します。</li>
+        </ol>
+        <t indent="0" pn="section-3.2-3">これに応じて、ストリームは、許容されるレートに従う（すなわち、超えない）ように、パケットサイズを調整するか、タイマー間隔を変更<bcp14>しなければなりません（MUST）</bcp14>。もちろん、ストリームは、このレートのすべてを使用しないことを選択してもかまいません。CMは、実際の送信のデータパス上にはないことに注意してください。</t>
+        <t indent="0" pn="section-3.2-4">アプリケーションが無視するだけの不要なcmapp_update()コールバックを避けるために、CMは、ストリームが実行のどの段階でも使用できるcm_thresh(float rate_downthresh, float rate_upthresh, float rtt_downthresh, float rtt_upthresh)関数を提供<bcp14>しなければなりません（MUST）</bcp14>。これに応じて、CMは、レートが (rate_downthresh * lastrate) 未満に減少したとき、もしくは (rate_upthresh * lastrate) を超えて増加したとき（lastrateは、ストリームに最後に通知されたレートです）、または往復時間が必要なしきい値だけ同様に変化したときに限り、コールバックを呼び出す<bcp14>べきです（SHOULD）</bcp14>。この情報は、これらの条件が満たされていない場合でもcmapp_update()が呼び出される可能性があるという意味で、CMによってヒントとして使用されます。</t>
+        <t indent="0" pn="section-3.2-5">CMは、アプリケーションがCMの現在の状態を問い合わせられるように、cm_query(i32 cm_streamid, u64* rate, u32* srtt, u32* rttdev)を実装<bcp14>しなければなりません（MUST）</bcp14>。これは、rate変数をビット毎秒単位の現在のレート推定値に、srtt変数をマイクロ秒単位の現在の平滑化往復時間の推定値に、rttdevを平均線形偏差に設定します。CMは、マクロフローの有効な推定値を持っていない場合、rate、srtt、およびrttdevに負の値を設定します。</t>
+        <t indent="0" pn="section-3.2-6">ストリームは、上記の送信APIのうち2つ以上を同時に使用できることに注意してください。特に、持続可能なレートを知ることは、同期ストリームだけでなく非同期ストリームにとっても有用です。たとえば、TCPを使用して画像を配布する非同期のWebサーバーは、送信をスケジュールするためにcmapp_send()を使用し、低解像度の画像と高解像度の画像のどちらを送信するかを決定するためにcmapp_update()を使用できます。CMを使用するTCP実装についてはセクション6.1.1で説明します。そこでは、TCPにとってのcm_request()コールバックAPIの利点が明らかになります。</t>
+        <t indent="0" pn="section-3.2-7">読者は、基本的なCM APIが、バッファリングされた輻輳制御付きの送信のためのインターフェイスを提供していないことに気づくでしょう。この送信モードは、コールバックに基づくプリミティブを使用して実装できるため、これは意図的なものです。セクション6.1.2では、CM APIを使用して輻輳制御付きUDPソケットを実装する方法について説明します。</t>
+      </section>
+      <section anchor="application-notification" numbered="true" removeInRFC="false" toc="include" pn="section-3.3">
+        <name slugifiedName="name-application-notification">アプリケーションの通知</name>
+        <t indent="0" pn="section-3.3-1">ストリームは、受信者からフィードバックを受信したとき、cm_update(i32 cm_streamid, u32 nrecd, u32 nlost, u8 lossmode, i32 rtt)を使用して、輻輳による損失、成功した受信、損失の種類（タイムアウトイベント、明示的輻輳通知（Explicit Congestion Notification）<xref target="ref-ramakrishnan99" format="default" sectionFormat="of" derivedContent="Ramakrishnan99"/>など）、および往復時間の標本などのイベントについてCMに通知<bcp14>しなければなりません（MUST）</bcp14>。nrecdパラメーターは、最後のcm_update呼び出し以降に受信者が正常に受信したバイト数を示し、nrecdパラメーターは、同じ期間に受信されたバイトのうち失われたバイト数を識別します。rttの値は、これらのバイトの送信中に測定された往復時間を示します。アプリケーションが有効な往復時間の標本を取得しなかった場合、rttの値は-1に設定しなければなりません。lossmodeパラメーターは、損失がどのように検出されたかを示す指標を提供します。CM_NO_FEEDBACKの値は、アプリケーションが、未確認のすべてのデータについてフィードバックをまったく受信しておらず、それをCMに報告していることを示します。たとえば、タイムアウトを経験したTCPは、このパラメーターを使用してそのことをCMに通知します。CM_LOSS_FEEDBACKの値は、アプリケーションが、輻輳によるものと考えられる何らかの損失を経験したものの、未確認のデータのすべてが失われたわけではないことを示します。たとえば、重複した（選択的）確認応答またはその他のデータ駆動型の手法を使用して検出されたTCPセグメントの損失は、このカテゴリーに該当します。CM_EXPLICIT_CONGESTIONの値は、受信者が明示的輻輳通知メッセージをエコーしたことを示します。最後に、CM_NO_CONGESTIONの値は、輻輳に関連する損失が発生していないことを示します。lossmodeパラメーターは、ビットがCM_NO_FEEDBACK、CM_LOSS_FEEDBACK、CM_EXPLICIT_CONGESTION、およびCM_NO_CONGESTIONに対応するビットベクトルとして報告<bcp14>しなければなりません（MUST）</bcp14>。輻輳以外の理由による損失を経験するリンク（パス）では、アプリケーションは、CM_NO_CONGESTIONフィールドを設定して、損失をCMに通知<bcp14>すべきです（SHOULD）</bcp14>。この点に注意してください。</t>
+        <t indent="0" pn="section-3.3-2">データがホストから送信されるとき（たとえば、IP出力ルーチン内で）、特定のストリームでnsentバイトが送信されたばかりであることをCMに通知するために、cm_notify(i32 cm_streamid, u32 nsent)を呼び出さ<bcp14>なければなりません（MUST）</bcp14>。これにより、CMは、マクロフローおよびストリームの未確認のバイト数の推定値を更新できます。</t>
+        <t indent="0" pn="section-3.3-3">CMからアプリケーションへのcmapp_send()による許可は、往復時間と、cmapp_send()コールバック関数の引数として伝えられる実装依存のしきい値のうち大きいほうに等しい有効期間の間だけ有効です。アプリケーションは、この時間が経過した後に、このコールバックに基づいてデータを送信<bcp14>してはなりません（MUST NOT）</bcp14>。さらに、アプリケーションは、このコールバックを受け取った後にデータを送信しないと決定した場合、CMがマクロフロー内の他のストリームにデータの送信を許可できるように、cm_notify(stream_info, 0)を呼び出す<bcp14>べきです（SHOULD）</bcp14>。CMの輻輳コントローラーは、cm_notify(stream_info, 0)を正しく呼び出すことを忘れるアプリケーションや、cm_request()呼び出しを行った後にクラッシュまたは消滅するアプリケーションに対して堅牢で<bcp14>なければなりません（MUST）</bcp14>。</t>
+      </section>
+      <section anchor="querying" numbered="true" removeInRFC="false" toc="include" pn="section-3.4">
+        <name slugifiedName="name-querying">問い合わせ</name>
+        <t indent="0" pn="section-3.4-1">アプリケーションは、ストリームごとの利用可能な帯域幅と往復時間について知りたい場合、CMのcm_query(i32 cm_streamid, i64* rate, i32* srtt, i32* rttdev)呼び出しを使用できます。この呼び出しは、目的の量を設定します。CMは、マクロフローの有効な推定値を持っていない場合、rate、srtt、およびrttdevに負の値を設定します。</t>
+      </section>
+      <section anchor="sharing-granularity" numbered="true" removeInRFC="false" toc="include" pn="section-3.5">
+        <name slugifiedName="name-sharing-granularity">共有の粒度</name>
+        <t indent="0" pn="section-3.5-1">CMが行う必要がある決定の1つは、どのストリームが同じマクロフローに属し、輻輳情報を共有するかを決定することによって定まる、マクロフローを構成する粒度です。APIは、アプリケーションが、自身のどのストリームを同じマクロフローに属させるべきかを決定できるようにする2つの関数を提供します。</t>
+        <t indent="0" pn="section-3.5-2">cm_getmacroflow(i32 cm_streamid)は、一意のi32のマクロフロー識別子を返します。cm_setmacroflow(i32 cm_macroflowid, i32 cm_streamid)は、ストリームcm_streamidのマクロフローをcm_macroflowidに設定します。cm_setmacroflow()に渡されたcm_macroflowidが-1の場合、新しいマクロフローが構成され、これが呼び出し元に返されます。cm_setmacroflow()の各呼び出しは、そのストリームに以前のマクロフローの関連付けが存在する場合、それを上書きします。</t>
+        <t indent="0" pn="section-3.5-3">デフォルトとして提案される集約方法は、宛先IPアドレスによって集約することです。すなわち、同じ宛先アドレスへのすべてのストリームは、デフォルトで単一のマクロフローに集約されます。その後、必要に応じて、cm_getmacroflow()およびcm_setmacroflow()呼び出しを使用してこれを変更できます。ベストエフォートネットワーク上であっても、これが最適ではない場合があることに注意してください。たとえば、受信者のグループがNATデバイスの背後にある場合、送信者にはそれらすべてが1つのアドレスとして見えます。NATの背後にあるホストが、実際には異なるボトルネックリンクを介して接続されている場合、それらのホストの一部では、以前よりも性能が低下する可能性があります。遅延と損失の推定値を使用すれば、そのようなホストを検出することは可能ですが、そのための具体的なメカニズムはこの文書の範囲外です。</t>
+        <t indent="0" pn="section-3.5-4">このインターフェイスの目的は、グループの共有を設定することであり、マクロフロー内のストリームの相対的な重みという共有ポリシーを設定することではありません。後者は、共有ポリシーを設定するためのインターフェイスをスケジューラーが提供することを必要とします。しかし、多くの異なるスケジューラー（それぞれがポリシーの設定に異なる情報を必要とする可能性があります）をサポートしたいため、スケジューラーに対する完全なAPIは規定しません（ただし、<xref target="section-5.2" format="default" sectionFormat="of" derivedContent="Section 5.2"/>を参照してください）。後のガイドライン文書で、いくつかの単純なスケジューラー（重み付きラウンドロビン、階層型スケジューリングなど）と、相対的な優先度付けを提供するためにそれらがエクスポートするAPIについて説明することが期待されています。</t>
+      </section>
+    </section>
+    <section anchor="cm-internals" numbered="true" removeInRFC="false" toc="include" pn="section-4">
+      <name slugifiedName="name-cm-internals">CMの内部</name>
+      <t indent="0" pn="section-4-1">このセクションでは、CMの内部コンポーネントについて説明します。これには、輻輳コントローラーとスケジューラーが含まれ、それらは明確に定義された抽象インターフェイスをエクスポートします。</t>
+      <section anchor="congestion-controller" numbered="true" removeInRFC="false" toc="include" pn="section-4.1">
+        <name slugifiedName="name-congestion-controller">輻輳コントローラー</name>
+        <t indent="0" pn="section-4.1-1">各マクロフローには、輻輳制御アルゴリズムが関連付けられています。これらすべてのアルゴリズムの集まりが、CMの輻輳コントローラーを構成します。制御アルゴリズムは、マクロフローがいつ、どれだけのデータを送信できるかを決定します。制御アルゴリズムは、同じマクロフロー上の同時ストリームからのアプリケーションの通知（セクション4.3）を使用して、マクロフローが使用するネットワークパスの輻輳状態に関する情報を蓄積します。</t>
+        <t indent="0" pn="section-4.1-2">輻輳コントローラーは、「TCPフレンドリーな」<xref target="ref-mahdavi98" format="default" sectionFormat="of" derivedContent="Mahdavi98"/>輻輳制御アルゴリズムを実装<bcp14>しなければなりません（MUST）</bcp14>。複数のマクロフローが同じ輻輳制御アルゴリズムを使用<bcp14>してもよいです（MAY）</bcp14>。実際、多くの場合そうします。ただし、各マクロフローは、そのストリームが使用するネットワークに関する状態を保持します。</t>
+        <t indent="0" pn="section-4.1-3">輻輳制御モジュールは、次の抽象インターフェイスを実装<bcp14>しなければなりません（MUST）</bcp14>。これらはアプリケーションから直接見えるものではなく、マクロフローの文脈の中にあるものであり、<xref target="section-4" format="default" sectionFormat="of" derivedContent="Section 4"/>のCM API関数とは異なることを強調しておきます。</t>
+        <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-4.1-4">
+          <li pn="section-4.1-4.1">void query(u64 *rate, u32 *srtt, u32 *rttdev)：この関数は、マクロフローの推定レート（ビット毎秒単位）と平滑化往復時間（マイクロ秒単位）を返します。</li>
+          <li pn="section-4.1-4.2">void notify(u32 nsent)：アプリケーションがデータを送信するたびに、この関数を使用して輻輳制御モジュールに通知<bcp14>しなければなりません（MUST）</bcp14>。nsentパラメーターは、アプリケーションが送信したばかりのバイト数を示します。</li>
+          <li pn="section-4.1-4.3">void update(u32 nsent, u32 nrecd, u32 rtt, u32 lossmode)：この関数は、マクロフローに関連付けられたCMストリームのいずれかが、データが受信者に到達したこと、または途中で失われたことを識別するたびに呼び出されます。nrecdパラメーターは、受信者に到着したばかりのバイト数を示します。nsentパラメーターは、受信されたばかりのバイト数と、途中で失われたと識別されたバイト数の合計です。rttパラメーターは、転送中のマイクロ秒単位の推定往復時間です。lossmodeパラメーターは、損失がどのように検出されたかを示す指標を提供します（セクション4.3）。</li>
+        </ul>
+        <t indent="0" pn="section-4.1-5">これらのインターフェイスはアプリケーションからは見えませんが、輻輳コントローラーは、別々に開発された異なるスケジューラーとのモジュール式の相互運用性を提供するために、これらの抽象インターフェイスを実装<bcp14>しなければなりません（MUST）</bcp14>。</t>
+        <t indent="0" pn="section-4.1-6">輻輳制御モジュールは、現在の輻輳状態がMTUサイズのパケットの送信を許容すると判断したとき、関連付けられたスケジューラーのschedule関数（<xref target="section-5.2" format="default" sectionFormat="of" derivedContent="Section 5.2"/>）も呼び出さ<bcp14>なければなりません（MUST）</bcp14>。</t>
+      </section>
+      <section anchor="scheduler" numbered="true" removeInRFC="false" toc="include" pn="section-4.2">
+        <name slugifiedName="name-scheduler">スケジューラー</name>
+        <t indent="0" pn="section-4.2-1">いつ、どれだけのデータを送信できるかを決定するのは輻輳制御モジュールの責任ですが、どのストリームがデータを送信する機会を得るべきかを決定するのは、マクロフローのスケジューラーモジュールの責任です。</t>
+        <t indent="0" pn="section-4.2-2">スケジューラーは、次のインターフェイスを実装<bcp14>しなければなりません（MUST）</bcp14>。</t>
+        <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-4.2-3">
+          <li pn="section-4.2-3.1">void schedule(u32 num_bytes)：輻輳制御モジュールは、データを送信できると判断したとき、送信できるバイト数を超えない値でschedule()ルーチンを呼び出さ<bcp14>なければなりません（MUST）</bcp14>。それを受けて、スケジューラーは、CMアプリケーションが提供しなければならないcmapp_send()関数を呼び出<bcp14>してもよいです（MAY）</bcp14>。</li>
+          <li pn="section-4.2-3.2">float query_share(i32 cm_streamid)：この呼び出しは、マクロフローが利用可能な総帯域幅のうち、指定されたストリームの割り当てを返します。この呼び出しは、輻輳コントローラーのquery呼び出しと組み合わせて、アプリケーションのcm_query()リクエストを満たすための情報を提供します。</li>
+          <li pn="section-4.2-3.3">
+            <t indent="0" pn="section-4.2-3.3.1">void notify(i32 cm_streamid, u32 nsent)：このインターフェイスは、CMアプリケーションがデータを送信するたびに、スケジューラーモジュールに通知するために使用されます。nsentパラメーターは、アプリケーションが送信したばかりのバイト数を示します。</t>
+            <t indent="0" pn="section-4.2-3.3.2">スケジューラーは、多くの追加のインターフェイスを実装<bcp14>してもよいです（MAY）</bcp14>。CMスケジューラーの経験が増えるにつれて、将来の文書で、スケジューラーAPIの一部に追加や変更が行われる可能性があります。</t>
+          </li>
+        </ul>
+      </section>
+    </section>
+    <section anchor="examples" numbered="true" removeInRFC="false" toc="include" pn="section-5">
+      <name slugifiedName="name-examples">例</name>
+      <section anchor="example-applications" numbered="true" removeInRFC="false" toc="include" pn="section-5.1">
+        <name slugifiedName="name-example-applications">アプリケーションの例</name>
+        <t indent="0" pn="section-5.1-1">このセクションでは、アプリケーションによるCM APIの3つの可能な使用法について説明します。2つの非同期アプリケーション（TCP送信者の実装と輻輳制御付きUDPソケットの実装）と、1つの同期アプリケーション（ストリーミングオーディオサーバー）について説明します。これらのアプリケーション、および効率的な動作のためのCM実装の最適化の詳細は、<xref target="ref-andersen00" format="default" sectionFormat="of" derivedContent="Andersen00"/>で説明されています。</t>
+        <t indent="0" pn="section-5.1-2">CMを使用するすべてのアプリケーションは、受信者からのフィードバックを組み込ま<bcp14>なければなりません（MUST）</bcp14>。たとえば、アプリケーションは、自身のパケットのうちいくつが受信者に到着したかを、周期的に（通常は往復時間ごとに1回または2回）判断しなければなりません。送信元は、このフィードバックを得たとき、cm_update()を使用して、この新しい情報をCMに通知<bcp14>しなければなりません（MUST）</bcp14>。その結果、CMはowndを更新し、推定値を変更してマクロフローのストリームのcmapp_update()を呼び出す場合があります。</t>
+        <t indent="0" pn="section-5.1-3">このセクションのプロトコルは、実装のための例と提案であり、準拠する実装に対する要件ではありません。</t>
+        <section anchor="tcp" numbered="true" removeInRFC="false" toc="include" pn="section-5.1.1">
+          <name slugifiedName="name-tcp">TCP</name>
+          <t indent="0" pn="section-5.1.1-1">CMを使用するTCP実装は、cmapp_send()コールバックAPIを使用すべきです。TCPは、確認応答の到着時またはタイマーの期限切れ時にのみ、どのデータを送信すべきかを識別します。その結果、TCPは、新しいデータや再送を送信するかどうか、またいつ送信するかを厳密に制御する必要があります。</t>
+          <t indent="0" pn="section-5.1.1-2">TCPは、別のホストに接続するとき、または別のホストからの接続を受け入れるとき、cm_open()呼び出しを行って、TCPコネクションをcm_streamidに関連付けます。</t>
+          <t indent="0" pn="section-5.1.1-3">コネクションが確立されると、CMは、送出されるデータの送信を制御するために使用されます。CMとその送信APIが適切な輻輳の振る舞いを確保するため、CMによって、TCPで輻輳を追跡して反応する必要がなくなります。損失回復は、引き続き、タイムアウトと、高速再送および高速回復に基づいてTCPが実行します。さらに、TCPは、独自の未確認ウィンドウ（tcp_ownd）の推定値を持つようにも変更されます。TCPは、自身のcmapp_send()コールバックからデータセグメントを送信するたびに、tcp_owndの値を更新します。ownd変数は、各cm_update()呼び出しの後にも更新されます。TCPは、未確認のセグメント数のカウント（pkt_cnt）も保持します。TCPは、いつでも、平均パケットサイズ（avg_pkt_size）をtcp_ownd/pkt_cntとして計算できます。avg_pkt_sizeは、TCPが未確認のデータの量を推定するのに役立てるために使用されます。コネクションでSACKオプションが使用されている場合は、この情報が明示的に利用できるため、これは不要であることに注意してください。</t>
+          <t indent="0" pn="section-5.1.1-4">TCPの出力ルーチンは、次のように変更されます。</t>
+          <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-5.1.1-5">
+            <li pn="section-5.1.1-5.1" derivedCounter="1.">輻輳ウィンドウ（cwnd）のチェックがすべて削除されます。</li>
+            <li pn="section-5.1.1-5.2" derivedCounter="2.">アプリケーションデータが利用可能なとき。TCPの出力ルーチンは、輻輳に関するもの以外のすべてのチェック（Nagleアルゴリズム、受信者の広告ウィンドウのチェックなど）を実行します。これらのチェックに合格した場合、出力ルーチンはデータをキューに入れ、ストリームに対してcm_request()を呼び出します。</li>
+            <li pn="section-5.1.1-5.3" derivedCounter="3.">到着するデータまたはタイマーによって損失が検出された場合、再送もキューに入れられ、ストリームに対してcm_request()が呼び出されます。</li>
+            <li pn="section-5.1.1-5.4" derivedCounter="4.">TCPのcmapp_send()コールバックは、出力ルーチンに設定されます。再送がキューに入れられている場合、ルーチンはその再送を出力します。そうでない場合、ルーチンは、TCPコネクションの状態が許す限り多くの新しいデータを出力します。ただし、cmapp_send()は、呼び出しごとに2つ以上のセグメントを送信することは決してありません。このルーチンは、ヘッダーやオプションの計算など、その他の出力の計算が行われるように手配します。</li>
+          </ol>
+          <t indent="0" pn="section-5.1.1-6">ホストのIP出力ルーチンは、パケットが実際に送出されるときにcm_notify()を呼び出します。IP出力ルーチンは、どのcm_streamidがそのパケットに対応するかを知らないため、cm_notify()はstream_infoを引数として取ります（stream_infoに何を含めるべきかについては、<xref target="section-4" format="default" sectionFormat="of" derivedContent="Section 4"/>を参照してください）。cm_notify()はIPペイロードのサイズを報告するため、TCPは、ヘッダーの合計サイズを追跡し、これらの更新を組み込みます。</t>
+          <t indent="0" pn="section-5.1.1-7">TCPの入力ルーチンは、次のように変更されます。</t>
+          <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-5.1.1-8">
+            <li pn="section-5.1.1-8.1" derivedCounter="1.">RTTの推定は、タイムスタンプまたはKarnのアルゴリズムを使用して、通常どおり行われます。生成されたrttの推定値は、cm_update呼び出しを介してCMに渡されます。</li>
+            <li pn="section-5.1.1-8.2" derivedCounter="2.">cwndとスロースタートしきい値（ssthresh）の更新がすべて削除されます。</li>
+            <li pn="section-5.1.1-8.3" derivedCounter="3.">新しいデータに対するACKが到着すると、TCPは、in_flight（転送中のデータの量）の値をsnd_max-ack-1（すなわち、送信済みの最大シーケンス番号 - 現在のACK - 1）として計算します。その後、TCPはcm_update(streamid, tcp_ownd - in_flight, 0, CM_NO_CONGESTION, rtt)を呼び出します。</li>
+            <li pn="section-5.1.1-8.4" derivedCounter="4.">重複確認応答が到着すると、TCPは、dupackのカウント（dup_acks）をチェックして動作を決定しなければなりません。dup_acks &lt; 3の場合、TCPは何もしません。dup_acks == 3の場合、TCPは、1つのパケットが失われ、これらの重複ACKを生成するために少なくとも3つのパケットが到着したと仮定します。したがって、TCPは、cm_update(streamid, 4 * avg_pkt_size, 3 * avg_pkt_size, CM_LOSS_FEEDBACK, rtt)を呼び出します。確認応答は、どれだけのデータが相手側に到達したかを正確には示さないため、平均パケットサイズが使用されます。ほとんどのTCP実装は、重複ACKを、1つの完全なMSSが宛先に到達したことの表示として解釈します。新しいACKを受信すると、これらのTCP送信者の実装は、TCP受信者と再同期する場合があります。CM APIは、TCPがこの再同期から得た情報を渡すためのメカニズムを提供しません。したがって、TCPは、各重複ACKから、avg_pkt_size分の量のデータの到着を推測することしかできません。TCPは、失われたセグメントの再送もキューに入れ、cm_request()を呼び出します。dup_acks &gt; 3の場合、TCPは、パケットが相手側に到達し、それによってこのACKが送信されたと仮定します。その結果、TCPは、cm_update(streamid, avg_pkt_size, avg_pkt_size, CM_NO_CONGESTION, rtt)を呼び出します。</li>
+            <li pn="section-5.1.1-8.5" derivedCounter="5.">部分確認応答（<xref target="ref-floyd99b" format="default" sectionFormat="of" derivedContent="Floyd99b"/>で定義されているように、損失が発生した時点で送信されていた最大のセグメントを超えないもの）が到着すると、TCPは、1つのパケットが失われ、再送されたパケットが受信者に到達したと仮定します。したがって、TCPは、cm_update(streamid, 2 * avg_pkt_size, avg_pkt_size, CM_NO_CONGESTION, rtt)を呼び出します。損失期間はすでに報告されているため、CM_NO_CONGESTIONが使用されます。TCPは、失われたセグメントの再送もキューに入れ、cm_request()を呼び出します。</li>
+          </ol>
+          <t indent="0" pn="section-5.1.1-9">TCPの再送タイマーが期限切れになると、送信者は、セグメントが失われたことを識別し、cm_update(streamid, avg_pkt_size, 0, CM_NO_FEEDBACK, 0)を呼び出して、受信者からフィードバックを受信しておらず、1つのセグメントが確実に「パイプを離れた」ことを示します。TCPは、失われたセグメントの再送もキューに入れ、cm_request()を呼び出します。</t>
+        </section>
+        <section anchor="congestion-controlled-udp" numbered="true" removeInRFC="false" toc="include" pn="section-5.1.2">
+          <name slugifiedName="name-congestion-controlled-udp">輻輳制御付きUDP</name>
+          <t indent="0" pn="section-5.1.2-1">輻輳制御付きUDPは有用なCMアプリケーションであり、ここではBerkeleyソケット<xref target="ref-stevens94" format="default" sectionFormat="of" derivedContent="Stevens94"/>の文脈で説明します。輻輳制御付きUDPソケットは、標準のBerkeley UDPソケットと同じ機能を提供しますが、カーネルのパケットキューから下位層へ送信のためにデータを直ちに送る代わりに、バッファリングされたソケットの実装が、カーネル内でCMがエクスポートするAPIを呼び出し、CMからコールバックを受け取ります。CM UDPソケットが作成されると、それは特定のストリームにバインドされます。その後、パケットキューにデータが追加されると、そのソケットに関連付けられたストリームでcm_request()が呼び出されます。CMは、このストリームの送信をスケジュールすると、UDPモジュール内のudp_ccappsend()を呼び出します。この関数は、パケットキューから1つのMTUを送信し、残りのパケットの送信をスケジュールします。CM UDP APIのカーネル内実装は、追加のデータコピーを必要とすべきではなく、すべての標準UDPオプションをサポートすべきです。輻輳制御付きUDPを使用するように既存のアプリケーションを変更するには、ソケットに新しいソケットオプションを実装する必要があります。正しく動作するためには、送信者は、輻輳に関するフィードバックを取得しなければなりません。これは、少なくとも2つの方法で行えます。(i) UDP受信者アプリケーションが、送信者アプリケーションにフィードバックを提供でき、送信者アプリケーションがcm_update()を使用してネットワークの状態をCMに通知します。(ii) UDP受信者の実装が、送信側のUDPにフィードバックを提供できます。後者の選択肢では、受信者のネットワークスタックの変更が必要であり、送信側のUDPは、明示的なネゴシエーションなしに、すべての受信者がこのオプションをサポートしていると仮定できないことに注意してください。</t>
+        </section>
+        <section anchor="audio-server" numbered="true" removeInRFC="false" toc="include" pn="section-5.1.3">
+          <name slugifiedName="name-audio-server">オーディオサーバー</name>
+          <t indent="0" pn="section-5.1.3-1">典型的なオーディオアプリケーションは、多くの場合、さまざまなデータレートと品質のサンプルを利用できます。その場合、アプリケーションの目的は、クライアントに可能な限り高い品質（通常は最も高いデータレート）のオーディオを配送することです。オーディオのどの版を送信するかの選択は、ネットワークの現在の輻輳状態に基づくべきです。さらに、送信元は、一貫したサンプリングレートでオーディオがユーザーに配送されることを望みます。その結果、送信元は、送信の遅延を最小限に抑え、再生前のバッファリングを減らしながら、一定のレートでデータを送信しなければなりません。これらの要件を満たすために、このアプリケーションは、同期送信者API（<xref target="section-4.2" format="default" sectionFormat="of" derivedContent="Section 4.2"/>）を使用できます。</t>
+          <t indent="0" pn="section-5.1.3-2">送信元は、最初に開始するとき、cm_query()呼び出しを使用して、ネットワークの帯域幅と遅延の初期推定値を取得します。そのマクロフロー上で他のストリームがすでにアクティブになっていた場合、送信元は有効な初期推定値を取得します。そうでない場合、送信元は負の値を取得し、それを無視します。次に、送信元は、これらの推定値を超えないエンコーディングを選択し（または、推定値が無効な場合は、アプリケーション固有の初期値を使用し）、データの送信を開始します。アプリケーションは、cmapp_update()コールバックも実装します。CMは、ネットワークの特性が変化したと判断すると、アプリケーションのcmapp_update()関数を呼び出し、新しいレートと往復時間の推定値を渡します。アプリケーションは、これらの新しい推定値を超えないように、オーディオのエンコーディングの選択を変更しなければなりません。</t>
+        </section>
+      </section>
+      <section anchor="example-congestion-control-module" numbered="true" removeInRFC="false" toc="include" pn="section-5.2">
+        <name slugifiedName="name-example-congestion-control-module">輻輳制御モジュールの例</name>
+        <t indent="0" pn="section-5.2-1">輻輳制御モジュールの責任を示すために、加算的増加・乗算的減少（Additive Increase Multiplicative Decrease）の輻輳制御（AIMD_CC）を実装する、単純なTCP風の輻輳制御モジュールの動作の一部を以下に説明します。</t>
+        <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-5.2-2">
+          <li pn="section-5.2-2.1">query()：AIMD_CCは、現在の輻輳ウィンドウ（cwnd）を平滑化rtt（srtt）で除算した値を帯域幅の推定値として返します。また、平滑化rttの推定値をsrttとして返します。</li>
+          <li pn="section-5.2-2.2">notify()：AIMD_CCは、送信されたバイト数を未確認データウィンドウ（ownd）に加算します。</li>
+          <li pn="section-5.2-2.3">update()：AIMD_CCは、owndからnsentを減算します。rttの値がゼロでない場合、AIMD_CCは、TCPのsrttの計算を使用してsrttを更新します。更新がデータの損失を示している場合、AIMD_CCは、loss_modeがCM_NO_FEEDBACKであればcwndを1 MTUに設定し、loss_modeがCM_LOSS_FEEDBACKまたはCM_EXPLICIT_CONGESTIONであればcwndをcwnd/2（最小値は1 MTU）に設定します。AIMD_CCは、内部のssthresh変数もcwnd/2に設定します。損失が発生していなかった場合、AIMD_CCは、TCPのスロースタートモードと線形増加モードを模倣します。cwnd &lt; ssthreshのときはcwndをnsentだけ増加させ（最大値ssthresh-cwndで制限されます）、cwnd &gt; ssthreshのときはnsent * MTU/cwndだけ増加させます。</li>
+          <li pn="section-5.2-2.4">cwndまたはowndが更新され、少なくとも1つのMTUを送信できることを示している場合、AIMD_CCは、CMを呼び出して送信をスケジュールします。</li>
+        </ul>
+      </section>
+      <section anchor="example-scheduler-module" numbered="true" removeInRFC="false" toc="include" pn="section-5.3">
+        <name slugifiedName="name-example-scheduler-module">スケジューラーモジュールの例</name>
+        <t indent="0" pn="section-5.3-1">スケジューラーモジュールの責任を明確にするために、単純なラウンドロビンスケジューラーモジュール（RR_sched）の動作の一部を以下に説明します。</t>
+        <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-5.3-2">
+          <li pn="section-5.3-2.1">schedule()：RR_schedは、できるだけ多くのストリームをラウンドロビン方式でスケジュールします。</li>
+          <li pn="section-5.3-2.2">query_share()：RR_schedは、1/（マクロフロー内のストリームの数）を返します。</li>
+          <li pn="section-5.3-2.3">notify()：RR_schedは何もしません。ラウンドロビンスケジューリングは、送信されたデータの量の影響を受けません。</li>
+        </ul>
+      </section>
+    </section>
+    <section anchor="security-considerations" numbered="true" removeInRFC="false" toc="include" pn="section-6">
+      <name slugifiedName="name-security-considerations">セキュリティーに関する考慮事項</name>
+      <t indent="0" pn="section-6-1">CMは、TCPの輻輳制御が提供するものと同じサービスの多くを提供します。そのため、CMは、同じセキュリティー上の問題の多くに対して脆弱です。たとえば、損失と送信に関する誤った報告は、ネットワークの輻輳状態に関する不正確な全体像をCMに与えます。攻撃者は、CMに輻輳の高い推定値を与えることによって、アプリケーションが観測する性能を低下させることができます。たとえば、ホスト上のあるストリームは、同じマクロフロー上の他の任意のストリームを恣意的に遅くすることができます。これはサービス妨害の一形態です。</t>
+      <t indent="0" pn="section-6-2">より危険な形態の攻撃は、アプリケーションがCMに輻輳の低い推定値を与えるときに発生します。これにより、CMは過度に積極的になり、健全な輻輳制御ポリシーが許容するよりもはるかに速くデータを送信することを許してしまいます。</t>
+      <t indent="0" pn="section-6-3"><xref target="ref-touch97" format="default" sectionFormat="of" derivedContent="Touch97"/>は、輻輳情報の共有に伴って生じるセキュリティー上の問題をいくつか説明しています。追加の脆弱性（<xref target="ref-touch97" format="default" sectionFormat="of" derivedContent="Touch97"/>では扱われていません））は、アプリケーションが、CM APIを通じて、同じコンピューター上の他のアプリケーションに影響を与える共有状態を制御できるために発生します。たとえば、設計が不十分な、場合によっては侵害された、または意図的に悪意のあるUDPアプリケーションは、cm_update()を悪用して、マクロフロー内の他のアプリケーションに飢餓や過度に積極的な振る舞いを引き起こす可能性があります。</t>
+    </section>
+  </middle>
+  <back>
+    <references anchor="references" pn="section-7">
+      <name slugifiedName="name-references">参考文献</name>
+      <reference anchor="ref-allman99" quoteTitle="true" derivedAnchor="Allman99">
+        <front>
+          <title>TCP Congestion Control</title>
+          <author fullname="M. Allman" initials="M." surname="Allman"/>
+          <author fullname="V. Paxson" initials="V." surname="Paxson"/>
+          <date year="1999" month="April"/>
+        </front>
+        <seriesInfo name="RFC" value="2581"/>
+      </reference>
+      <reference anchor="ref-andersen00" target="http://nms.lcs.mit.edu/papers/cm-osdi2000.html" quoteTitle="true" derivedAnchor="Andersen00">
+        <front>
+          <title>System Support for Bandwidth Management and Content Adaptation in Internet Applications</title>
+          <author fullname="H. Balakrishnan" initials="H." surname="Balakrishnan"/>
+          <date year="2000" month="October"/>
+        </front>
+        <refcontent>Proc. 4th Symp. on Operating Systems Design and Implementation, San Diego, CA</refcontent>
+      </reference>
+      <reference anchor="ref-balakrishnan98" quoteTitle="true" derivedAnchor="Balakrishnan98">
+        <front>
+          <title>TCP Behavior of a Busy Web Server:  Analysis and Improvements</title>
+          <author fullname="H. Balakrishnan" initials="H." surname="Balakrishnan"/>
+          <author fullname="V. Padmanabhan" initials="V." surname="Padmanabhan"/>
+          <author fullname="S. Seshan" initials="S." surname="Seshan"/>
+          <author fullname="M. Stemm" initials="M." surname="Stemm"/>
+          <author fullname="R. Katz" initials="R." surname="Katz"/>
+          <date year="1998" month="March"/>
+        </front>
+        <refcontent>Proc. IEEE INFOCOM, San Francisco, CA</refcontent>
+      </reference>
+      <reference anchor="ref-balakrishnan99" quoteTitle="true" derivedAnchor="Balakrishnan99">
+        <front>
+          <title>An Integrated Congestion Management Architecture for Internet Hosts</title>
+          <author fullname="H. Balakrishnan" initials="H." surname="Balakrishnan"/>
+          <author fullname="H. Rahul" initials="H." surname="Rahul"/>
+          <author fullname="S. Seshan" initials="S." surname="Seshan"/>
+          <date year="1999" month="September"/>
+        </front>
+        <refcontent>Proc. ACM SIGCOMM, Cambridge, MA</refcontent>
+      </reference>
+      <reference anchor="ref-bradner96" quoteTitle="true" derivedAnchor="Bradner96">
+        <front>
+          <title>The Internet Standards Process --- Revision 3</title>
+          <author fullname="S. Bradner" initials="S." surname="Bradner"/>
+          <date year="1996" month="October"/>
+        </front>
+        <seriesInfo name="RFC" value="2026"/>
+        <refcontent>BCP 9</refcontent>
+      </reference>
+      <reference anchor="ref-bradner97" quoteTitle="true" derivedAnchor="Bradner97">
+        <front>
+          <title>Key words for use in RFCs to Indicate Requirement Levels</title>
+          <author fullname="S. Bradner" initials="S." surname="Bradner"/>
+          <date year="1997" month="March"/>
+        </front>
+        <seriesInfo name="RFC" value="2119"/>
+        <refcontent>BCP 14</refcontent>
+      </reference>
+      <reference anchor="ref-clark90" quoteTitle="true" derivedAnchor="Clark90">
+        <front>
+          <title>Architectural Consideration for a New Generation of Protocols</title>
+          <author fullname="D. Clark" initials="D." surname="Clark"/>
+          <author fullname="D. Tennenhouse" initials="D." surname="Tennenhouse"/>
+          <date year="1990" month="September"/>
+        </front>
+        <refcontent>Proc. ACM SIGCOMM, Philadelphia, PA</refcontent>
+      </reference>
+      <reference anchor="ref-eggert00" quoteTitle="true" derivedAnchor="Eggert00">
+        <front>
+          <title>Effects of Ensemble TCP</title>
+          <author fullname="L. Eggert" initials="L." surname="Eggert"/>
+          <author fullname="J. Heidemann" initials="J." surname="Heidemann"/>
+          <author fullname="J. Touch" initials="J." surname="Touch"/>
+          <date year="2000" month="January"/>
+        </front>
+        <refcontent>ACM Computer Comm. Review</refcontent>
+      </reference>
+      <reference anchor="ref-floyd99a" quoteTitle="true" derivedAnchor="Floyd99a">
+        <front>
+          <title>Promoting the Use of End-to-End Congestion Control in the Internet</title>
+          <author fullname="S. Floyd" initials="S." surname="Floyd"/>
+          <author fullname="K. Fall" initials="K." surname="Fall"/>
+          <date year="1999" month="August"/>
+        </front>
+        <refcontent>IEEE/ACM Trans. on Networking, 7(4), pp. 458-472</refcontent>
+      </reference>
+      <reference anchor="ref-floyd99b" quoteTitle="true" derivedAnchor="Floyd99b">
+        <front>
+          <title>The New Reno Modification to TCP's Fast Recovery Algorithm</title>
+          <author fullname="S. Floyd" initials="S." surname="Floyd"/>
+          <author fullname="T. Henderson" initials="T." surname="Henderson"/>
+          <date year="1999" month="April"/>
+        </front>
+        <seriesInfo name="RFC" value="2582"/>
+      </reference>
+      <reference anchor="ref-jacobson88" quoteTitle="true" derivedAnchor="Jacobson88">
+        <front>
+          <title>Congestion Avoidance and Control</title>
+          <author fullname="V. Jacobson" initials="V." surname="Jacobson"/>
+          <date year="1988" month="August"/>
+        </front>
+        <refcontent>Proc. ACM SIGCOMM, Stanford, CA</refcontent>
+      </reference>
+      <reference anchor="ref-mahdavi98" target="http://www.psc.edu/networking/tcp_friendly.html" quoteTitle="true" derivedAnchor="Mahdavi98">
+        <front>
+          <title>The TCP Friendly Website</title>
+          <author fullname="J. Mahdavi" initials="J." surname="Mahdavi"/>
+          <author fullname="S. Floyd" initials="S." surname="Floyd"/>
+        </front>
+      </reference>
+      <reference anchor="ref-mogul90" quoteTitle="true" derivedAnchor="Mogul90">
+        <front>
+          <title>Path MTU Discovery</title>
+          <author fullname="J. Mogul" initials="J." surname="Mogul"/>
+          <author fullname="S. Deering" initials="S." surname="Deering"/>
+          <date year="1990" month="November"/>
+        </front>
+        <seriesInfo name="RFC" value="1191"/>
+      </reference>
+      <reference anchor="ref-padmanabhan98" quoteTitle="true" derivedAnchor="Padmanabhan98">
+        <front>
+          <title>Addressing the Challenges of Web Data Transport</title>
+          <author fullname="V. Padmanabhan" initials="V." surname="Padmanabhan"/>
+          <date year="1998" month="December"/>
+        </front>
+        <refcontent>PhD thesis, Univ. of California, Berkeley</refcontent>
+      </reference>
+      <reference anchor="ref-paxson00" quoteTitle="true" derivedAnchor="Paxson00">
+        <front>
+          <title>Computing TCP's Retransmission Timer</title>
+          <author fullname="V. Paxson" initials="V." surname="Paxson"/>
+          <author fullname="M. Allman" initials="M." surname="Allman"/>
+          <date year="2000" month="November"/>
+        </front>
+        <seriesInfo name="RFC" value="2988"/>
+      </reference>
+      <reference anchor="ref-postel81" quoteTitle="true" derivedAnchor="Postel81">
+        <front>
+          <title>Transmission Control Protocol</title>
+          <author fullname="J. Postel" initials="J." surname="Postel"/>
+          <date year="1981" month="September"/>
+        </front>
+        <seriesInfo name="RFC" value="793"/>
+        <refcontent>STD 7</refcontent>
+      </reference>
+      <reference anchor="ref-ramakrishnan99" quoteTitle="true" derivedAnchor="Ramakrishnan99">
+        <front>
+          <title>A Proposal to Add Explicit Congestion Notification (ECN) to IP</title>
+          <author fullname="K. Ramakrishnan" initials="K." surname="Ramakrishnan"/>
+          <author fullname="S. Floyd" initials="S." surname="Floyd"/>
+          <date year="1999" month="January"/>
+        </front>
+        <seriesInfo name="RFC" value="2481"/>
+      </reference>
+      <reference anchor="ref-stevens94" quoteTitle="true" derivedAnchor="Stevens94">
+        <front>
+          <title>TCP/IP Illustrated, Volume 1</title>
+          <author fullname="W. Stevens" initials="W." surname="Stevens"/>
+          <date year="1994"/>
+        </front>
+        <refcontent>Addison-Wesley, Reading, MA</refcontent>
+      </reference>
+      <reference anchor="ref-touch97" quoteTitle="true" derivedAnchor="Touch97">
+        <front>
+          <title>TCP Control Block Interdependence</title>
+          <author fullname="J. Touch" initials="J." surname="Touch"/>
+          <date year="1997" month="April"/>
+        </front>
+        <seriesInfo name="RFC" value="2140"/>
+      </reference>
+    </references>
+    <section anchor="acknowledgments" numbered="true" removeInRFC="false" toc="include" pn="section-8">
+      <name slugifiedName="name-acknowledgments">謝辞</name>
+      <t indent="0" pn="section-8-1">CMの設計と実装に関する作業について、David Andersen、Deepak Bansal、およびDorothy Curtisに感謝します。詳細なコメント、フィードバック、そして忍耐についてVern Paxsonに、CMのアーキテクチャーに関する有用なフィードバックについてSally Floyd、Mark Handley、およびSteven McCanneに感謝します。Allison MankinとJoe Touchは、この文書の以前の草案にいくつかの有用なコメントを提供してくれました。</t>
+    </section>
+    <section anchor="authors-addresses" numbered="true" removeInRFC="false" toc="include" pn="section-9">
+      <name slugifiedName="name-authors-addresses">著者の連絡先</name>
+      <author fullname="Hari Balakrishnan" initials="H." surname="Balakrishnan">
+        <organization showOnFrontPage="true">Laboratory for Computer Science</organization>
+        <address>
+          <postal>
+            <street>200 Technology Square</street>
+            <street>Massachusetts Institute of Technology</street>
+            <city>Cambridge</city>
+            <region>MA</region>
+            <code>02139</code>
+          </postal>
+                    <email>hari@lcs.mit.edu</email>
+          <uri>http://nms.lcs.mit.edu/~hari/</uri>
+        </address>
+      </author>
+      <author fullname="Srinivasan Seshan" initials="S." surname="Seshan">
+        <organization showOnFrontPage="true">School of Computer Science</organization>
+        <address>
+          <postal>
+            <street>Carnegie Mellon University</street>
+            <street>5000 Forbes Ave.</street>
+            <city>Pittsburgh</city>
+            <region>PA</region>
+            <code>15213</code>
+          </postal>
+                    <email>srini@cmu.edu</email>
+          <uri>http://www.cs.cmu.edu/~srini/</uri>
+        </address>
+      </author>
+    </section>
+    <section anchor="full-copyright-statement" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-1">
+      <name slugifiedName="name-full-copyright-statement">著作権表示全文</name>
+      <t indent="0" pn="section-unnumbered-1-1">Copyright (C) The Internet Society (2001).  All Rights Reserved.</t>
+      <t indent="0" pn="section-unnumbered-1-2">この文書およびその翻訳は、複製して他者に提供できます。また、この文書を論評もしくは説明する派生物、またはその実装を支援する派生物は、上記の著作権表示とこの段落をそのようなすべての複製物および派生物に含めることを条件として、いかなる制限もなく、その全部または一部を作成、複製、公開、配布できます。ただし、この文書自体は、著作権表示やインターネットソサエティー（Internet Society）その他のインターネット関連組織への言及を削除するなど、いかなる方法でも変更できません。例外は、インターネット標準を策定する目的で必要な場合（この場合は、インターネット標準化プロセスで定められた著作権の手続きに従う必要があります）と、英語以外の言語に翻訳するために必要な場合です。</t>
+      <t indent="0" pn="section-unnumbered-1-3">上記で付与された限定的な許諾は永続的なものであり、インターネットソサエティーまたはその承継人もしくは譲受人によって取り消されることはありません。</t>
+      <t indent="0" pn="section-unnumbered-1-4">この文書およびここに含まれる情報は「現状のまま（AS IS）」で提供されます。インターネットソサエティーおよびインターネット技術タスクフォース（IETF）は、ここに含まれる情報の使用がいかなる権利も侵害しないことの保証、および商品性または特定目的への適合性に関する黙示の保証を含め、ただしこれらに限らず、明示または黙示を問わず一切の保証を否認します。</t>
+    </section>
+    <section anchor="acknowledgement" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-2">
+      <name slugifiedName="name-acknowledgement">謝辞</name>
+      <t indent="0" pn="section-unnumbered-2-1">RFCエディター機能の資金は、現在インターネットソサエティー（Internet Society）が提供しています。</t>
+    </section>
+  </back>
+</rfc>

@@ -1,0 +1,380 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" number="3522" symRefs="true" tocDepth="3" tocInclude="false" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc3522" rel="alternate"/>
+  <front>
+    <title>TCPのためのEifel検出アルゴリズム</title>
+    <seriesInfo name="RFC" value="3522" stream="IETF"/>
+    <author fullname="R. Ludwig" initials="R." surname="Ludwig">
+      <organization showOnFrontPage="true">Ericsson Research</organization>
+      <address/>
+    </author>
+    <author fullname="M. Meyer" initials="M." surname="Meyer">
+      <organization showOnFrontPage="true">Ericsson Research</organization>
+      <address/>
+    </author>
+    <date year="2003" month="April"/>
+    <abstract pn="section-abstract">
+      <t indent="0" pn="section-abstract-1">Eifel検出アルゴリズムにより、TCP送信者は、不必要に損失回復に入ったかどうかを事後的に検出できます。このアルゴリズムは、RFC 1323で定義されているTCPタイムスタンプオプションがコネクションで有効になっていることを必要とします。Eifel検出アルゴリズムは、TCPタイムスタンプオプションがTCPにおける再送の曖昧さを取り除くという事実を利用します。損失回復中に到着した最初の受け入れ可能なACKのタイムスタンプに基づいて、損失回復に不必要に入ったかどうかを判断します。Eifel検出アルゴリズムは、将来のTCPの機能強化のための基盤を提供します。これには、TCP送信者の輻輳制御の状態を復元することによって損失回復から抜け出す応答アルゴリズムが含まれます。</t>
+    </abstract>
+    <boilerplate>
+      <section anchor="status-of-memo" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.1">
+        <name slugifiedName="name-status-of-this-memo">このメモのステータス</name>
+        <t indent="0" pn="section-boilerplate.1-1">このメモは、インターネットコミュニティーのための実験的なプロトコルを定義します。いかなる種類のインターネット標準も規定するものではありません。改善のための議論と提案を求めます。このメモの配布は無制限です。</t>
+      </section>
+      <section anchor="copyright-notice-bp" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.2">
+        <name slugifiedName="name-copyright-notice-bp">著作権表示</name>
+        <t indent="0" pn="section-boilerplate.2-1">Copyright (C) The Internet Society (2003).  All Rights Reserved.</t>
+      </section>
+    </boilerplate>
+  </front>
+  <middle>
+    <section anchor="terminology" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-1">
+      <name slugifiedName="name-terminology">用語</name>
+      <t indent="0" pn="section-unnumbered-1-1">この文書に現れるキーワード「<bcp14>しなければなりません（MUST）</bcp14>」、「<bcp14>してはなりません（MUST NOT）</bcp14>」、「<bcp14>要求されています（REQUIRED）</bcp14>」、「<bcp14>することになります（SHALL）</bcp14>」、「<bcp14>することはありません（SHALL NOT）</bcp14>」、「<bcp14>すべきです（SHOULD）</bcp14>」、「<bcp14>すべきではありません（SHOULD NOT）</bcp14>」、「<bcp14>推奨されます（RECOMMENDED）</bcp14>」、「<bcp14>してもよいです（MAY）</bcp14>」、「<bcp14>選択できます（OPTIONAL）</bcp14>」は、<xref target="ref-rfc2119" format="default" sectionFormat="of" derivedContent="RFC2119"/>で説明されているとおりに解釈されます。</t>
+      <t indent="0" pn="section-unnumbered-1-2">オクテットの初回の送信を「元の送信（original transmit）」と呼びます。同じオクテットのその後の送信を「再送（retransmit）」と呼びます。ほとんどの場合、この用語は、オクテットではなくデータセグメントにも同様に適用できます。しかし、再パケット化が行われると、セグメントには、オクテットの初回の送信と再送の両方が含まれることがあります。その場合、この用語は、オクテットに適用したときにのみ一貫性があります。Eifel検出アルゴリズムは、再パケット化が発生した場合にも正しく動作するため、このアルゴリズムにとっては違いはありません。</t>
+      <t indent="0" pn="section-unnumbered-1-3">「受け入れ可能なACK（acceptable ACK）」という用語は、<xref target="ref-rfc793" format="default" sectionFormat="of" derivedContent="RFC793"/>で定義されているとおりに使用します。これは、それまで確認応答されていなかったデータに確認応答するACKです。「重複ACK（duplicate ACK）」という用語と変数「dupacks」は、<xref target="ref-ws95" format="default" sectionFormat="of" derivedContent="WS95"/>で定義されているとおりに使用します。変数「dupacks」は、高速再送が送信される前にTCP送信者がすでに受信した重複ACKのカウンターです。変数「DupThresh」は、いわゆる重複確認応答のしきい値、すなわち高速再送をトリガーするためにTCP送信者に到着する必要がある重複ACKの数を指すために使用します。現在、DupThreshは3という固定値として規定されています<xref target="ref-rfc2581" format="default" sectionFormat="of" derivedContent="RFC2581"/>。将来のTCPは、適応的なDupThreshを実装するかもしれません。</t>
+    </section>
+    <section anchor="introduction" numbered="true" removeInRFC="false" toc="include" pn="section-1">
+      <name slugifiedName="name-introduction">はじめに</name>
+      <t indent="0" pn="section-1-1">再送の曖昧さの問題<xref target="ref-zh86" format="default" sectionFormat="of" derivedContent="Zh86"/>、<xref target="ref-kp87" format="default" sectionFormat="of" derivedContent="KP87"/>とは、再送の後に到着した最初の受け入れ可能なACKが、元の送信に応答して送信されたのか、再送に応答して送信されたのかを、TCP送信者が区別できないことです。この問題は、タイムアウトに基づく再送の後と、高速再送の後に発生します。Eifel検出アルゴリズムは、<xref target="ref-rfc1323" format="default" sectionFormat="of" derivedContent="RFC1323"/>で定義されているTCPタイムスタンプオプションを使用して、再送の曖昧さを取り除きます。これにより、TCP送信者は、不必要に損失回復に入ったかどうかを事後的に検出できます。</t>
+      <t indent="0" pn="section-1-2">TCP送信者に追加されたこの能力は、TCPの損失回復アルゴリズムと輻輳制御アルゴリズムが頻繁に誤って起動される可能性がある環境で有用です。これは、パケットの並べ替え、パケットの重複、または、データパスもしくはACKパスにおける突然の遅延の増加によって偽のタイムアウトが生じることによって引き起こされることがあります。たとえば、このような突然の遅延の増加は、広域無線アクセスネットワークで、ハンドオーバー、優先度の高いトラフィック（たとえば音声）によるリソースの横取り、または移動する送信機が無線カバレッジの穴を通過すること（たとえば<xref target="ref-gu01" format="default" sectionFormat="of" derivedContent="Gu01"/>を参照）によって、頻繁に発生することがあります。このような無線ネットワークでは、偽のタイムアウトの後に通常発生する、多くの場合不要なgo-back-N再送が、深刻な問題を引き起こします。これらは、エンドツーエンドのスループットを低下させ、ネットワークに対する無駄な負荷となり、送信（バッテリー）電力を浪費します。なお、このようなネットワークでは、いずれにせよタイムスタンプの使用が推奨されています<xref target="ref-rfc3481" format="default" sectionFormat="of" derivedContent="RFC3481"/>。</t>
+      <t indent="0" pn="section-1-3">TCP送信者は、Eifel検出アルゴリズムに基づいて、専用の応答アルゴリズムを実装することを選択できます。そのような応答アルゴリズムの目標の1つは、誤って起動された損失回復の影響を軽減することでしょう。これには、TCP送信者の輻輳制御の状態を復元することや、前述の不要なgo-back-N再送を回避することが含まれるかもしれません。もう1つの目標は、重複確認応答のしきい値<xref target="ref-rfc2581" format="default" sectionFormat="of" derivedContent="RFC2581"/>やRTT推定器<xref target="ref-rfc2988" format="default" sectionFormat="of" derivedContent="RFC2988"/>などのプロトコルパラメーターを調整することでしょう。これは、コネクションが進行するにつれて、TCPの損失回復が再び誤って起動されるリスクを低減するためです。しかし、そのような応答アルゴリズムは、この文書の範囲外です。注：元の提案である「Eifelアルゴリズム（Eifel algorithm）」<xref target="ref-lk00" format="default" sectionFormat="of" derivedContent="LK00"/>は、検出アルゴリズムと応答アルゴリズムの両方で構成されています。この文書は、検出の部分のみを定義します。応答の部分は、<xref target="ref-lg03" format="default" sectionFormat="of" derivedContent="LG03"/>で定義されています。</t>
+      <t indent="0" pn="section-1-4">Eifel検出アルゴリズムの重要な特徴は、損失回復中に到着した最初の受け入れ可能なACKの時点で、高速再送またはタイムアウトが偽のものであったかどうかをすでに検出することです。これは、前述のgo-back-N再送を回避できるようにするために極めて重要です。もう1つの特徴は、Eifel検出アルゴリズムがACKの損失に対してかなり堅牢であることです。</t>
+      <t indent="0" pn="section-1-5">また、DSACKオプション<xref target="ref-rfc2883" format="default" sectionFormat="of" derivedContent="RFC2883"/>も、TCP送信者が不必要に損失回復に入ったかどうかを事後的に検出するために使用できます<xref target="ref-ba02" format="default" sectionFormat="of" derivedContent="BA02"/>。しかし、DSACKオプションを運ぶ最初のACKは、通常、損失回復がすでに終了した後にはじめてTCP送信者に到着します。したがって、DSACKオプションを使用して再送の曖昧さを取り除くことはできません。その結果、前述の不要なgo-back-N再送を回避するために使用することもできません。さらに、DSACKベースの検出アルゴリズムは、ACKの損失に対する堅牢性が低くなります。TCPタイムスタンプにもDSACKオプションにも基づかない最近の提案には、DSACKベースの方式の制限はありませんが、偽のタイムアウトの場合にのみ対処します<xref target="ref-sk03" format="default" sectionFormat="of" derivedContent="SK03"/>。</t>
+    </section>
+    <section anchor="events-that-falsely-trigger-tcp-loss-recovery" numbered="true" removeInRFC="false" toc="include" pn="section-2">
+      <name slugifiedName="name-events-that-falsely-trigger-tcp-loss-recovery">TCPの損失回復を誤って起動する事象</name>
+      <t indent="0" pn="section-2-1">次の事象は、TCP送信者の損失回復アルゴリズムと輻輳制御アルゴリズムを誤って起動することがあります。これにより、いわゆる偽の再送と、TCP送信者の輻輳ウィンドウおよびスロースタートしきい値の不要な縮小が発生します<xref target="ref-rfc2581" format="default" sectionFormat="of" derivedContent="RFC2581"/>。</t>
+      <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-2-2">
+        <li pn="section-2-2.1">偽のタイムアウト</li>
+        <li pn="section-2-2.2">パケットの並べ替え</li>
+        <li pn="section-2-2.3">パケットの重複</li>
+      </ul>
+      <t indent="0" pn="section-2-3">偽のタイムアウトとは、送信者が「もっと長く待って」いれば発生しなかったであろうタイムアウトです。これは、データパスまたはACKパス、あるいはその両方で突然発生する遅延の増加によって引き起こされることがあります。その結果、受け入れ可能なACKの到着が遅すぎる、すなわちTCP送信者の再送タイマーが満了した後にはじめて到着することがあります。<xref target="section-3" format="default" sectionFormat="of" derivedContent="Section 3"/>でアルゴリズムを規定するために、この場合をSPUR_TO（1に等しい）と定義します。</t>
+      <t indent="3" pn="section-2-4">注：送信者が「もっと長く待って」いればタイムアウトが発生しなかったであろう別の場合があります。再送タイマーが満了し、その後、最も古い未確認のセグメントの高速再送をトリガーしたはずの重複ACKをTCP送信者が受信する場合です。高速再送アルゴリズムとの競争でタイムアウトのほうが速かったため、これを「高速タイムアウト（fast timeout）」と呼びます。しかし、見たところセグメントは実際に失われており、すなわち損失回復は正当に開始されたため、高速タイムアウトは偽のものではありません。この文書では、高速タイムアウトは考慮しません。</t>
+      <t indent="0" pn="section-2-5">IP<xref target="ref-rfc791" format="default" sectionFormat="of" derivedContent="RFC791"/>はパケットの順序どおりの配信を保証しないため、ネットワーク内でパケットの並べ替えが発生することがあります。さらに、TCP受信者は、順序外で到着したセグメントごとに重複ACKを生成します。このため、3つ以上のデータセグメントがTCP受信者に順序外で到着し、その結果生じた重複ACKのうち少なくとも3つがTCP送信者に到着すると、偽の高速再送が発生します。これは、重複確認応答のしきい値が、<xref target="ref-rfc2581" format="default" sectionFormat="of" derivedContent="RFC2581"/>で定義されているように3に設定されていることを前提としています。</t>
+      <t indent="0" pn="section-2-6">受信側のIPは、ネットワーク内で重複したパケットを取り除かない（取り除けない）ため、パケットの重複が発生することがあります。TCP受信者もまた、重複したセグメントごとに重複ACKを生成します。パケットの並べ替えの場合と同様に、データセグメントまたはACKの重複の結果として3つ以上の重複ACKがTCP送信者に到着すると、偽の高速再送が発生します。この場合も、重複確認応答のしきい値が3に設定されていることを前提としています。</t>
+      <t indent="0" pn="section-2-7">パケットの並べ替えとパケットの重複によって引き起こされるTCPの性能への悪影響は、一般に同じです。すなわち、1回の偽の再送（高速再送）と、その後の高速回復フェーズの結果としてのTCP送信者の輻輳ウィンドウの不要な半減です<xref target="ref-rfc2581" format="default" sectionFormat="of" derivedContent="RFC2581"/>。</t>
+      <t indent="0" pn="section-2-8">偽のタイムアウトによって引き起こされるTCPの性能への悪影響は、より深刻です。まず、タイムアウトの事象自体が1回の偽の再送を引き起こし、TCP送信者を不必要にスロースタートに入らせます<xref target="ref-rfc2581" format="default" sectionFormat="of" derivedContent="RFC2581"/>。次に、コネクションが進行するにつれて、TCPの性能をさらに低下させる連鎖反応が引き起こされます。タイムアウトは偽のものであったため、通常、元の送信に対するACKの少なくとも一部は、再送に対するACKが到着する前にTCP送信者に到着します。（ただし、再送に対するACKがTCP送信者に到着する最初の受け入れ可能なACKとなるような形で、深刻なパケットの並べ替えが偽のタイムアウトと同時に発生した場合を除きます。）その後、元の送信に対するこれらのACKは、TCP送信者で暗黙のgo-back-N損失回復を引き起こします<xref target="ref-lk00" format="default" sectionFormat="of" derivedContent="LK00"/>。未確認のセグメントも、対応するACKも1つも失われなかったと仮定すると、すべての未確認のセグメントが不必要に再送されます。実際、このフェーズの間、TCP送信者はパケット保存の原則<xref target="ref-jac88" format="default" sectionFormat="of" derivedContent="Jac88"/>に違反します。これは、不要なgo-back-N再送がスロースタート中に送信されるためです。したがって、ネットワークから離れ、元のフライトの前半に属するパケットごとに、2つの無駄な再送がネットワークに送信されます。さらに、一部のTCPは、偽の高速再送の影響を受けます。これは、不要なgo-back-N再送がTCP受信者に重複として到着し、それが一連の重複ACKを引き起こすためです。なお、この最後の偽の高速再送は、「bugfix」の慎重な変形<xref target="ref-rfc2582" format="default" sectionFormat="of" derivedContent="RFC2582"/>を使用すれば回避できます。</t>
+      <t indent="0" pn="section-2-9">偽のタイムアウトとパケットの並べ替えの影響を視覚化したTCPトレースのプロットを含む、より詳細な説明は、元の提案<xref target="ref-lk00" format="default" sectionFormat="of" derivedContent="LK00"/>に記載されています。</t>
+    </section>
+    <section anchor="the-eifel-detection-algorithm" numbered="true" removeInRFC="false" toc="include" pn="section-3">
+      <name slugifiedName="name-the-eifel-detection-algorithm">Eifel検出アルゴリズム</name>
+      <section anchor="the-idea" numbered="true" removeInRFC="false" toc="include" pn="section-3.1">
+        <name slugifiedName="name-the-idea">考え方</name>
+        <t indent="0" pn="section-3.1-1">Eifel検出アルゴリズムの目標は、TCP送信者が、不必要に損失回復に入ったかどうかを事後的に検出できるようにすることです。さらに、TCP送信者は、タイムアウトに基づく再送または高速再送が送信された後に到着する最初の受け入れ可能なACKの時点で、この判断を下せるべきです。そのためには、その最初の受け入れ可能なACKが元の送信に応答して送信されたのか、再送に応答して送信されたのかをTCP送信者が明確に区別できるような、追加の情報がACKに必要です。このような追加の情報は、TCPタイムスタンプオプション<xref target="ref-rfc1323" format="default" sectionFormat="of" derivedContent="RFC1323"/>によって提供されます。一般的に言えば、タイムスタンプは、すべてのセグメントに付加され、対応するACKの中でエコーされる、単調に増加する「通し番号（serial number）」です。Eifel検出アルゴリズムは、これを次のように利用します。</t>
+        <t indent="0" pn="section-3.1-2">コネクションでタイムスタンプが有効になっている場合、TCP送信者は、損失回復の開始時に送信した再送のタイムスタンプ、すなわちタイムアウトに基づく再送または高速再送のタイムスタンプを常に保存します。再送が送信された後に到着した最初の受け入れ可能なACKのタイムスタンプが、保存されているその再送のタイムスタンプより小さい場合、そのACKは元の送信に応答して送信されたものに違いありません。したがって、TCP送信者は不必要に損失回復に入ったに違いありません。</t>
+        <t indent="0" pn="section-3.1-3">Eifel検出アルゴリズムが最初の受け入れ可能なACKの時点で判断するという事実は、偽のタイムアウトの後に通常発生する不要なgo-back-N再送を、将来の応答アルゴリズムが回避できるようにするために極めて重要です。また、損失回復に不必要に入った場合、保存されている再送のタイムスタンプより小さいタイムスタンプを運ぶ、1ウィンドウ分のACKが未到着の状態にあります。これらのACKのうちのいずれか1つが到着すれば、Eifel検出アルゴリズムが機能するのに十分です。したがって、この解決策は、ACKの損失に対してかなり堅牢です。再送に応答して送信されたACK、すなわち保存されているタイムスタンプを運ぶACKでさえ、アルゴリズムを損なうことなく失われてもかまいません。</t>
+      </section>
+      <section anchor="the-algorithm" numbered="true" removeInRFC="false" toc="include" pn="section-3.2">
+        <name slugifiedName="name-the-algorithm">アルゴリズム</name>
+        <t indent="0" pn="section-3.2-1">コネクションでTCPタイムスタンプオプション<xref target="ref-rfc1323" format="default" sectionFormat="of" derivedContent="RFC1323"/>が有効になっている場合、TCP送信者は、このサブセクションで定義するEifel検出アルゴリズムを使用<bcp14>してもよいです（MAY）</bcp14>。</t>
+        <t indent="0" pn="section-3.2-2">Eifel検出アルゴリズムを使用する場合、TCP送信者は次のステップを実行<bcp14>しなければなりません（MUST）</bcp14>。ただし、これは損失回復の開始時、すなわちタイムアウトに基づく再送または高速再送のいずれかを送信するときに限ります。損失回復がすでに開始された後に、Eifel検出アルゴリズムを再び開始しては<bcp14>なりません（MUST NOT）</bcp14>。特に、同じセグメントに対するその後のタイムアウトの時点で再び開始してはならず、また、たとえば選択的な損失回復中に、最も古い未確認のセグメント以外のセグメントを再送する時点で再び開始してもなりません。</t>
+        <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-3.2-3">
+          <li pn="section-3.2-3.1" derivedCounter="(1)">「SpuriousRecovery」変数をFALSE（0に等しい）に設定します。</li>
+          <li pn="section-3.2-3.2" derivedCounter="(2)">「RetransmitTS」変数を、損失回復の開始時に送信される再送に含まれるタイムスタンプオプションのTimestamp Valueフィールドの値に設定します。TCP送信者は、損失回復が進行する中で、たとえば2回目のタイムアウトとそれに続く同じオクテットの2回目の再送の場合に、RetransmitTSが上書きされないようにしなければなりません。</li>
+          <li pn="section-3.2-3.3" derivedCounter="(3)">受け入れ可能なACKの到着を待ちます。受け入れ可能なACKが到着したら、ステップ(4)に進みます。</li>
+          <li pn="section-3.2-3.4" derivedCounter="(4)">
+            <t indent="0" pn="section-3.2-3.4.1">受け入れ可能なACKのタイムスタンプオプションのTimestamp Echo Replyフィールドの値がRetransmitTSの値より小さい場合は、ステップ(5)に進みます。</t>
+            <t indent="0" pn="section-3.2-3.4.2">そうでない場合は、ステップ(DONE)に進みます。</t>
+          </li>
+          <li pn="section-3.2-3.5" derivedCounter="(5)">
+            <t indent="0" pn="section-3.2-3.5.1">受け入れ可能なACKがDSACKオプション<xref target="ref-rfc2883" format="default" sectionFormat="of" derivedContent="RFC2883"/>を運んでいる場合は、ステップ(DONE)に進みます。</t>
+            <t indent="0" pn="section-3.2-3.5.2">そうでなく、TCPコネクションの存続期間中に、TCP送信者がDSACKオプション付きのACKを以前に受信したことがある場合、または受け入れ可能なACKが未確認のデータのすべてには確認応答していない場合は、ステップ(6)に進みます。</t>
+            <t indent="0" pn="section-3.2-3.5.3">そうでない場合は、ステップ(DONE)に進みます。</t>
+          </li>
+          <li pn="section-3.2-3.6" derivedCounter="(6)">
+            <t indent="0" pn="section-3.2-3.6.1">損失回復がタイムアウトに基づく再送によって開始された場合は、次のように設定します。</t>
+            <artwork name="" type="" align="left" alt="" pn="section-3.2-3.6.2"><![CDATA[
+                  SpuriousRecovery <- SPUR_TO (equal 1),
+]]></artwork>
+            <t indent="0" pn="section-3.2-3.6.3">そうでない場合は、次のように設定します。</t>
+            <artwork name="" type="" align="left" alt="" pn="section-3.2-3.6.4"><![CDATA[
+                  SpuriousRecovery <- dupacks+1
+]]></artwork>
+          </li>
+          <li pn="section-3.2-3.7" derivedCounter="(RESP)">何もしません（応答アルゴリズムのためのプレースホルダー）。</li>
+          <li pn="section-3.2-3.8" derivedCounter="(DONE)">それ以上の処理は行いません。</li>
+        </ol>
+        <t indent="0" pn="section-3.2-4">ステップ(4)の「より小さい」という比較は保守的です。理論上、タイムスタンプクロックが遅い場合、またはネットワークが高速な場合、RetransmitTSは、最大でも、元の送信に応答して送信されたACKによってエコーされたタイムスタンプと等しくなる可能性があります。その場合、損失回復は誤って起動されたのではないとみなされます。</t>
+        <t indent="0" pn="section-3.2-5">ステップ(5)の「TCPコネクションの存続期間中に、TCP送信者がDSACKオプション付きのACKを以前に受信したことがある場合」という条件は、TCP受信者がDSACK対応であることをSYNで通知するとすれば、真になることに注意してください。しかし、残念ながら、<xref target="ref-rfc2883" format="default" sectionFormat="of" derivedContent="RFC2883"/>ではこれは要求されていません。</t>
+      </section>
+      <section anchor="a-corner-case-timeout-due-to-loss-of-all-acks-step-5" numbered="true" removeInRFC="false" toc="include" pn="section-3.3">
+        <name slugifiedName="name-a-corner-case-timeout-due-to-loss-of-all-acks-step-5">特殊なケース：「すべてのACKの損失によるタイムアウト」（ステップ5）</name>
+        <t indent="0" pn="section-3.3-1">最も古い未確認のセグメントがTCP受信者に到着していても、すべてのACKが失われると、TCP送信者はタイムアウトに追い込まれます。その結果生じる再送は不要ですが、そのようなタイムアウトは避けられません。したがって、これを偽のものとみなすべきではありません。さらに、その後の輻輳ウィンドウの縮小は、ACKパスで深刻な輻輳が発生している可能性に対する適切な応答です。元の提案<xref target="ref-lk00" format="default" sectionFormat="of" derivedContent="LK00"/>は、この場合をうまく処理しません。元の提案は、ACKパスに対するこの暗黙の形式の輻輳制御を事実上無効にしますが、これ以外にACKパスの輻輳制御はTCPには存在しません。この問題は、このセクションの残りの部分で説明するように、Eifel検出アルゴリズムのステップ(5)によって修正されます。</t>
+        <t indent="0" pn="section-3.3-2">最も古い未確認のセグメントがTCP受信者に到着した一方で、すべてのACKが失われた場合、再送は重複として到着します。重複に応答して、RFC 1323は、順序どおりに到着した最後のセグメントのタイムスタンプをエコーすべきであると義務付けています。そのタイムスタンプは、損失回復に入った後にTCP送信者に到着する最初の受け入れ可能なACKによって運ばれ、一般に、再送が運ぶタイムスタンプより小さくなります。その結果、TCP受信者がDSACK対応<xref target="ref-rfc2883" format="default" sectionFormat="of" derivedContent="RFC2883"/>でない限り、Eifel検出アルゴリズムは、そのようなタイムアウトを偽のものと誤って解釈します。TCP受信者がDSACK対応である場合、受け入れ可能なACKはDSACKオプションを運び、Eifelアルゴリズムはステップ(5)の最初の部分によって終了します。</t>
+        <t indent="3" pn="section-3.3-3">注：すべてのTCP実装がRFC 1323に厳密に従っているわけではありません。重複したデータセグメントに応答して、一部のTCP受信者は、その重複のタイムスタンプをエコーします。そのようなTCP受信者では、このセクションで論じている特殊なケースは当てはまりません。再送が運ぶタイムスタンプは、最初の受け入れ可能なACKでエコーされ、Eifel検出アルゴリズムはステップ(4)によって終了します。したがって、すべてのACKが失われた場合でも、また、コネクションでDSACKオプションが有効になっていたかどうかに関係なく、Eifel検出アルゴリズムは何の効果も持ちません。</t>
+        <t indent="0" pn="section-3.3-4">DSACK対応でないTCP受信者の場合、ACKのフライト全体に加えてデータセグメントが失われている限り、ACKパスに対する前述の暗黙の輻輳制御を無効にすることは問題になりません。Eifel検出アルゴリズムは、そのようなタイムアウトを偽のものと誤って解釈し、Eifel応答アルゴリズムは輻輳制御の状態を元に戻します。それでも、TCP送信者は、未確認のフライトにおける最初の損失を知った時点で、（データパスの）輻輳に応答します。つまり、TCP送信者は、そのパケットのフライトに対して、依然として輻輳ウィンドウを半減させます。ACKのフライト全体が失われた一方でデータセグメントが1つも失われていない場合、損失回復に入った後にTCP送信者に到着する最初の受け入れ可能なACKは、未確認のデータのすべてに確認応答します。その場合、Eifelアルゴリズムは、ステップ(5)の2番目の部分によって終了します。</t>
+        <t indent="0" pn="section-3.3-5">ACKのフライト全体の損失によって引き起こされた避けられないタイムアウトの後にスロースタートに入る場合、すなわちEifel検出アルゴリズムがステップ(5)によって終了した場合、パケット保存の原則に違反する懸念はほとんどないことに注意してください。これは、その場合、受け入れ可能なACKが再送に対応するものであり、パイプが完全に空になったこと、すなわちネットワーク内に元の送信がもう存在しないことを強く示しているためです。これは、<xref target="section-2" format="default" sectionFormat="of" derivedContent="Section 2"/>で論じた偽のタイムアウトの場合とは異なります。</t>
+      </section>
+      <section anchor="protecting-against-misbehaving-tcp-receivers-the-safe-varian" numbered="true" removeInRFC="false" toc="include" pn="section-3.4">
+        <name slugifiedName="name-protecting-against-misbehaving-tcp-receivers-the-safe-varian">不正な動作をするTCP受信者に対する保護（安全な変形）</name>
+        <t indent="0" pn="section-3.4-1">TCP受信者は、エコーするタイムスタンプを偽造することで、本物の再送を、TCP送信者には偽の再送のように容易に見せかけることができます。これは、セキュリティー上の懸念をもたらす可能性があります。</t>
+        <t indent="0" pn="section-3.4-2">幸いなことに、嘘をつくTCP受信者に対して堅牢になるようにEifel検出アルゴリズムを変更する方法があります。その考え方は、タイムスタンプを、TCP受信者がセグメントを受信した場合にのみ知ることができる、セグメントの「秘密」として使用することです。逆に、TCP受信者は、失われたセグメントのタイムスタンプを知ることはありません。したがって、TCP送信者が再送したセグメントの元の送信を受信したことを「証明」するには、TCP受信者は、その元の送信のタイムスタンプを返す必要があります。そこで、最初の受け入れ可能なACKが元の送信のタイムスタンプをエコーした場合にのみ、損失回復に不必要に入ったと判断するように、Eifel検出アルゴリズムを変更できます。</t>
+        <t indent="0" pn="section-3.4-3">したがって、実装者は、次の変更を加えてアルゴリズムを実装することを選択できます。</t>
+        <t indent="0" pn="section-3.4-4">ステップ(2)は、ステップ(2')に置き換えられます。</t>
+        <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-3.4-5">
+          <li pn="section-3.4-5.1" derivedCounter="(2')">「RetransmitTS」変数を、再送に対応する元の送信に含まれていたタイムスタンプオプションのTimestamp Valueフィールドの値に設定します。注：このステップでは、TCP送信者が、未確認の元の送信すべてのタイムスタンプを保存する必要があります。</li>
+        </ol>
+        <t indent="0" pn="section-3.4-6">ステップ(4)は、ステップ(4')に置き換えられます。</t>
+        <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-3.4-7">
+          <li pn="section-3.4-7.1" derivedCounter="(4')">
+            <t indent="0" pn="section-3.4-7.1.1">受け入れ可能なACKのタイムスタンプオプションのTimestamp Echo Replyフィールドの値が、変数RetransmitTSの値と等しい場合は、ステップ(5)に進みます。</t>
+            <t indent="0" pn="section-3.4-7.1.2">そうでない場合は、ステップ(DONE)に進みます。</t>
+          </li>
+        </ol>
+        <t indent="0" pn="section-3.4-8">これらの変更には代償が伴います。変更されたアルゴリズムは、元の送信に対応する受け入れ可能なACKの到着に依存するため、ACKの損失に対してかなり敏感です。</t>
+        <t indent="3" pn="section-3.4-9">注：損失回復に不必要に入った後に到着する最初の受け入れ可能なACKは、元の送信のタイムスタンプをエコーするはずです。これは、元の送信に対応するACKが失われなかったこと、そのACKがネットワーク内で並べ替えられなかったこと、および、TCP受信者がタイムスタンプを偽造せず、RFC 1323に準拠していることを前提としています。偽の高速再送の場合、これは、シーケンス空間の欠落の全部または一部を埋めるデータセグメントに対するACKの生成の規則（<xref target="ref-rfc2581" format="default" sectionFormat="of" derivedContent="RFC2581"/>のセクション4.2を参照）と、その場合のタイムスタンプのエコーの規則（<xref target="ref-rfc1323" format="default" sectionFormat="of" derivedContent="RFC1323"/>のセクション3.4の規則(C)を参照）から導かれます。偽のタイムアウトの場合、偽のタイムアウトを引き起こした遅延によって、元の送信が到着する前にTCP受信者の遅延ACKタイマー<xref target="ref-rfc1122" format="default" sectionFormat="of" derivedContent="RFC1122"/>も満了した可能性が高くなります。また、この場合、ACKの生成の規則とタイムスタンプのエコーの規則（<xref target="ref-rfc1323" format="default" sectionFormat="of" derivedContent="RFC1323"/>のセクション3.4の規則(A)を参照）により、元の送信のタイムスタンプがエコーされることが保証されます。</t>
+        <t indent="0" pn="section-3.4-10">残っている問題は、TCP受信者が、最近受信したセグメントのタイムスタンプを観察することで、失われたセグメントのタイムスタンプを推測するかもしれないことです。たとえば、セグメントNが失われ、セグメントN-1とN+1が到着している場合、TCP受信者は、セグメントN-1とN+1のタイムスタンプの中間にあるタイムスタンプを推測し、セグメントNの再送に応答して送信するACKでそれをエコーできます。特に、TCP送信者が粗い粒度でタイムスタンプを実装している場合、不正な動作をするTCP受信者がこのようなアプローチで成功する可能性は高くなります。実際、<xref target="ref-ws95" format="default" sectionFormat="of" derivedContent="WS95"/>で提案されている500 msの粒度では、セグメントN-1、N、N+1のタイムスタンプが同一になる可能性がかなり高くさえなります。</t>
+        <t indent="0" pn="section-3.4-11">このリスクを低減する方法の1つは、細かい粒度のタイムスタンプを実装することです。タイムスタンプの粒度は、再送タイマーの粒度とは独立していることに注意してください。たとえば、一部のTCP実装は、1ミリ秒ごとに時を刻むタイムスタンプクロックを動作させています。これにより、TCP受信者が失われたセグメントのタイムスタンプを推測することはより困難になるはずです。あるいは、明示的輻輳通知（ECN）<xref target="ref-rfc3168" format="default" sectionFormat="of" derivedContent="RFC3168"/>で行われているように、タイムスタンプをノンスと組み合わせることが可能かもしれません。ただし、連続するセグメントのタイムスタンプが単調に増加し続け、<xref target="ref-rfc1323" format="default" sectionFormat="of" derivedContent="RFC1323"/>で定義されているRTTの計測を妨げないように注意する必要があります。</t>
+      </section>
+    </section>
+    <section anchor="ipr-considerations" numbered="true" removeInRFC="false" toc="include" pn="section-4">
+      <name slugifiedName="name-ipr-considerations">知的財産権に関する考慮事項</name>
+      <t indent="0" pn="section-4-1">IETFは、この文書に含まれる仕様の一部または全部に関して主張されている知的財産権について通知を受けています。詳細については、<eref target="http://www.ietf.org/ipr" brackets="none"/>にある、主張されている権利のオンラインリストを参照してください。</t>
+      <t indent="0" pn="section-4-2">IETFは、この文書に記載されている技術の実装または使用に関連すると主張される可能性のある知的財産権またはその他の権利の有効性や範囲、あるいはそのような権利に基づくライセンスが利用できるかどうかについて、いかなる立場も取りません。また、そのような権利を特定するための取り組みを行ったことを表明するものでもありません。標準化過程および標準関連の文書における権利に関するIETFの手続きの情報は、BCP-11に記載されています。公開用に提供された権利の主張の写し、利用可能になるライセンスの保証、またはこの仕様の実装者や利用者がそのような専有権を使用するための一般的なライセンスや許可を得ようとした試みの結果は、IETF事務局から入手できます。</t>
+    </section>
+    <section anchor="security-considerations" numbered="true" removeInRFC="false" toc="include" pn="section-5">
+      <name slugifiedName="name-security-considerations">セキュリティーに関する考慮事項</name>
+      <t indent="0" pn="section-5-1">Eifel検出アルゴリズムに関連するセキュリティーに関する考慮事項はないと思われます。これは、Eifel検出アルゴリズムが、TCP送信者の既存のプロトコル状態を変更しないためです。Eifel検出アルゴリズムは、TCP送信者の実装の変更のみを必要とすることに注意してください。</t>
+      <t indent="0" pn="section-5-2">さらに、嘘をつくTCP受信者に対して堅牢になるようにするEifel検出アルゴリズムの変形が、<xref target="section-3.4" format="default" sectionFormat="of" derivedContent="Section 3.4"/>で提案されています。これは、Eifel検出アルゴリズムを、Eifel応答アルゴリズム<xref target="ref-lg03" format="default" sectionFormat="of" derivedContent="LG03"/>などの応答アルゴリズムと組み合わせる場合に重要になる可能性があります。</t>
+    </section>
+    <section anchor="acknowledgments" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-2">
+      <name slugifiedName="name-acknowledgments">謝辞</name>
+      <t indent="0" pn="section-unnumbered-2-1">この作業に貢献した有益な議論について、Keith Sklower、Randy Katz、Stephan Baucke、Sally Floyd、Vern Paxson、Mark Allman、Ethan Blanton、Andrei Gurtov、Pasi Sarolahti、Alexey Kuznetsovに深く感謝します。</t>
+    </section>
+  </middle>
+  <back>
+    <references anchor="normative-references" pn="section-unnumbered-3">
+      <name slugifiedName="name-normative-references">引用規格</name>
+      <reference anchor="ref-rfc2581" quoteTitle="true" derivedAnchor="RFC2581">
+        <front>
+          <title>TCP Congestion Control</title>
+          <author fullname="M. Allman" initials="M." surname="Allman"/>
+          <author fullname="V. Paxson" initials="V." surname="Paxson"/>
+          <author fullname="W. Stevens" initials="W." surname="Stevens"/>
+          <date year="1999" month="April"/>
+        </front>
+        <seriesInfo name="RFC" value="2581"/>
+      </reference>
+      <reference anchor="ref-rfc2119" quoteTitle="true" derivedAnchor="RFC2119">
+        <front>
+          <title>Key words for use in RFCs to Indicate Requirement Levels</title>
+          <author fullname="S. Bradner" initials="S." surname="Bradner"/>
+          <date year="1997" month="March"/>
+        </front>
+        <seriesInfo name="RFC" value="2119"/>
+        <refcontent>BCP 14</refcontent>
+      </reference>
+      <reference anchor="ref-rfc2883" quoteTitle="true" derivedAnchor="RFC2883">
+        <front>
+          <title>An Extension to the Selective Acknowledgement (SACK) Option for TCP</title>
+          <author fullname="S. Floyd" initials="S." surname="Floyd"/>
+          <author fullname="J. Mahdavi" initials="J." surname="Mahdavi"/>
+          <author fullname="M. Mathis" initials="M." surname="Mathis"/>
+          <author fullname="M. Podolsky" initials="M." surname="Podolsky"/>
+          <author fullname="A. Romanow" initials="A." surname="Romanow"/>
+          <date year="2000" month="July"/>
+        </front>
+        <seriesInfo name="RFC" value="2883"/>
+      </reference>
+      <reference anchor="ref-rfc1323" quoteTitle="true" derivedAnchor="RFC1323">
+        <front>
+          <title>TCP Extensions for High Performance</title>
+          <author fullname="V. Jacobson" initials="V." surname="Jacobson"/>
+          <author fullname="R. Braden" initials="R." surname="Braden"/>
+          <author fullname="D. Borman" initials="D." surname="Borman"/>
+          <date year="1992" month="May"/>
+        </front>
+        <seriesInfo name="RFC" value="1323"/>
+      </reference>
+      <reference anchor="ref-rfc2018" quoteTitle="true" derivedAnchor="RFC2018">
+        <front>
+          <title>TCP Selective Acknowledgement Options</title>
+          <author fullname="M. Mathis" initials="M." surname="Mathis"/>
+          <author fullname="J. Mahdavi" initials="J." surname="Mahdavi"/>
+          <author fullname="S. Floyd" initials="S." surname="Floyd"/>
+          <author fullname="A. Romanow" initials="A." surname="Romanow"/>
+          <date year="1996" month="October"/>
+        </front>
+        <seriesInfo name="RFC" value="2018"/>
+      </reference>
+      <reference anchor="ref-rfc793" quoteTitle="true" derivedAnchor="RFC793">
+        <front>
+          <title>Transmission Control Protocol</title>
+          <author fullname="J. Postel" initials="J." surname="Postel"/>
+          <date year="1981" month="September"/>
+        </front>
+        <seriesInfo name="RFC" value="793"/>
+        <refcontent>STD 7</refcontent>
+      </reference>
+    </references>
+    <references anchor="informative-references" pn="section-unnumbered-4">
+      <name slugifiedName="name-informative-references">参考文献</name>
+      <reference anchor="ref-ba02" quoteTitle="true" derivedAnchor="BA02">
+        <front>
+          <title>Using TCP DSACKs and SCTP Duplicate TSNs to Detect Spurious Retransmissions</title>
+          <author fullname="E. Blanton" initials="E." surname="Blanton"/>
+          <author fullname="M. Allman" initials="M." surname="Allman"/>
+        </front>
+        <refcontent>Work in Progress</refcontent>
+      </reference>
+      <reference anchor="ref-rfc1122" quoteTitle="true" derivedAnchor="RFC1122">
+        <front>
+          <title>Requirements for Internet Hosts - Communication Layers</title>
+          <author fullname="R. Braden" initials="R." surname="Braden"/>
+          <date year="1989" month="October"/>
+        </front>
+        <seriesInfo name="RFC" value="1122"/>
+        <refcontent>STD 3</refcontent>
+      </reference>
+      <reference anchor="ref-rfc2582" quoteTitle="true" derivedAnchor="RFC2582">
+        <front>
+          <title>The NewReno Modification to TCP's Fast Recovery Algorithm</title>
+          <author fullname="S. Floyd" initials="S." surname="Floyd"/>
+          <author fullname="T. Henderson" initials="T." surname="Henderson"/>
+          <date year="1999" month="April"/>
+        </front>
+        <seriesInfo name="RFC" value="2582"/>
+      </reference>
+      <reference anchor="ref-gu01" quoteTitle="true" derivedAnchor="Gu01">
+        <front>
+          <title>Effect of Delays on TCP Performance</title>
+          <author fullname="A. Gurtov" initials="A." surname="Gurtov"/>
+          <date year="2001" month="August"/>
+        </front>
+        <refcontent>In Proceedings of IFIP Personal Wireless Communications</refcontent>
+      </reference>
+      <reference anchor="ref-rfc3481" quoteTitle="true" derivedAnchor="RFC3481">
+        <front>
+          <title>TCP over Second (2.5G) and Third (3G) Generation Wireless Networks</title>
+          <author fullname="H. Inamura" initials="H." surname="Inamura"/>
+          <author fullname="G. Montenegro" initials="G." surname="Montenegro"/>
+          <author fullname="R. Ludwig" initials="R." surname="Ludwig"/>
+          <author fullname="A. Gurtov" initials="A." surname="Gurtov"/>
+          <author fullname="F. Khafizov" initials="F." surname="Khafizov"/>
+          <date year="2003" month="February"/>
+        </front>
+        <seriesInfo name="RFC" value="3481"/>
+      </reference>
+      <reference anchor="ref-jac88" quoteTitle="true" derivedAnchor="Jac88">
+        <front>
+          <title>Congestion Avoidance and Control</title>
+          <author fullname="V. Jacobson" initials="V." surname="Jacobson"/>
+        </front>
+        <refcontent>In Proceedings of ACM SIGCOMM 88</refcontent>
+      </reference>
+      <reference anchor="ref-kp87" quoteTitle="true" derivedAnchor="KP87">
+        <front>
+          <title>Improving Round-Trip Time Estimates in Reliable Transport Protocols</title>
+          <author fullname="P. Karn" initials="P." surname="Karn"/>
+          <author fullname="C. Partridge" initials="C." surname="Partridge"/>
+        </front>
+        <refcontent>In Proceedings of ACM SIGCOMM 87</refcontent>
+      </reference>
+      <reference anchor="ref-lk00" quoteTitle="true" derivedAnchor="LK00">
+        <front>
+          <title>The Eifel Algorithm: Making TCP Robust Against Spurious Retransmissions</title>
+          <author fullname="R. Ludwig" initials="R." surname="Ludwig"/>
+          <author fullname="R. H. Katz" initials="R. H." surname="Katz"/>
+          <date year="2000" month="January"/>
+        </front>
+        <refcontent>ACM Computer Communication Review, Vol. 30, No. 1</refcontent>
+      </reference>
+      <reference anchor="ref-lg03" quoteTitle="true" derivedAnchor="LG03">
+        <front>
+          <title>The Eifel Response Algorithm for TCP</title>
+          <author fullname="R. Ludwig" initials="R." surname="Ludwig"/>
+          <author fullname="A. Gurtov" initials="A." surname="Gurtov"/>
+        </front>
+        <refcontent>Work in Progress</refcontent>
+      </reference>
+      <reference anchor="ref-rfc2988" quoteTitle="true" derivedAnchor="RFC2988">
+        <front>
+          <title>Computing TCP's Retransmission Timer</title>
+          <author fullname="V. Paxson" initials="V." surname="Paxson"/>
+          <author fullname="M. Allman" initials="M." surname="Allman"/>
+          <date year="2000" month="November"/>
+        </front>
+        <seriesInfo name="RFC" value="2988"/>
+      </reference>
+      <reference anchor="ref-rfc791" quoteTitle="true" derivedAnchor="RFC791">
+        <front>
+          <title>Internet Protocol</title>
+          <author fullname="J. Postel" initials="J." surname="Postel"/>
+          <date year="1981" month="September"/>
+        </front>
+        <seriesInfo name="RFC" value="791"/>
+        <refcontent>STD 5</refcontent>
+      </reference>
+      <reference anchor="ref-rfc3168" quoteTitle="true" derivedAnchor="RFC3168">
+        <front>
+          <title>The Addition of Explicit Congestion Notification (ECN) to IP</title>
+          <author fullname="K. Ramakrishnan" initials="K." surname="Ramakrishnan"/>
+          <author fullname="S. Floyd" initials="S." surname="Floyd"/>
+          <author fullname="D. Black" initials="D." surname="Black"/>
+          <date year="2001" month="September"/>
+        </front>
+        <seriesInfo name="RFC" value="3168"/>
+      </reference>
+      <reference anchor="ref-sk03" quoteTitle="true" derivedAnchor="SK03">
+        <front>
+          <title>F-RTO: A TCP RTO Recovery Algorithm for Avoiding Unnecessary Retransmissions</title>
+          <author fullname="P. Sarolahti" initials="P." surname="Sarolahti"/>
+          <author fullname="M. Kojo" initials="M." surname="Kojo"/>
+        </front>
+        <refcontent>Work in Progress</refcontent>
+      </reference>
+      <reference anchor="ref-ws95" quoteTitle="true" derivedAnchor="WS95">
+        <front>
+          <title>TCP/IP Illustrated, Volume 2 (The Implementation)</title>
+          <author fullname="G. R. Wright" initials="G. R." surname="Wright"/>
+          <author fullname="W. R. Stevens" initials="W. R." surname="Stevens"/>
+          <date year="1995" month="January"/>
+        </front>
+        <refcontent>Addison Wesley</refcontent>
+      </reference>
+      <reference anchor="ref-zh86" quoteTitle="true" derivedAnchor="Zh86">
+        <front>
+          <title>Why TCP Timers Don't Work Well</title>
+          <author fullname="L. Zhang" initials="L." surname="Zhang"/>
+        </front>
+        <refcontent>In Proceedings of ACM SIGCOMM 86</refcontent>
+      </reference>
+    </references>
+    <section anchor="authors-addresses" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-5">
+      <name slugifiedName="name-authors-addresses">著者の連絡先</name>
+      <author fullname="Reiner Ludwig" initials="R." surname="Ludwig">
+        <organization showOnFrontPage="true">Ericsson Research</organization>
+        <address>
+          <postal>
+            <street>Ericsson Allee 1</street>
+            <street>52134 Herzogenrath, Germany</street>
+          </postal>
+                    <email>Reiner.Ludwig@eed.ericsson.se</email>
+        </address>
+      </author>
+      <author fullname="Michael Meyer" initials="M." surname="Meyer">
+        <organization showOnFrontPage="true">Ericsson Research</organization>
+        <address>
+          <postal>
+            <street>Ericsson Allee 1</street>
+            <street>52134 Herzogenrath, Germany</street>
+          </postal>
+                    <email>Michael.Meyer@eed.ericsson.se</email>
+        </address>
+      </author>
+    </section>
+    <section anchor="full-copyright-statement" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-6">
+      <name slugifiedName="name-full-copyright-statement">著作権表示全文</name>
+      <t indent="0" pn="section-unnumbered-6-1">Copyright (C) The Internet Society (2003).  All Rights Reserved.</t>
+      <t indent="0" pn="section-unnumbered-6-2">この文書およびその翻訳は、複製して他者に提供できます。また、この文書を論評もしくは説明する派生物、またはその実装を支援する派生物は、上記の著作権表示とこの段落をそのようなすべての複製物および派生物に含めることを条件として、いかなる制限もなく、その全部または一部を作成、複製、公開、配布できます。ただし、この文書自体は、著作権表示やインターネットソサエティー（Internet Society）その他のインターネット関連組織への言及を削除するなど、いかなる方法でも変更できません。例外は、インターネット標準を策定する目的で必要な場合（この場合は、インターネット標準化プロセスで定められた著作権の手続きに従う必要があります）と、英語以外の言語に翻訳するために必要な場合です。</t>
+      <t indent="0" pn="section-unnumbered-6-3">上記で付与された限定的な許諾は永続的なものであり、インターネットソサエティーまたはその承継人もしくは譲受人によって取り消されることはありません。</t>
+      <t indent="0" pn="section-unnumbered-6-4">この文書およびここに含まれる情報は「現状のまま（AS IS）」で提供されます。インターネットソサエティーおよびインターネット技術タスクフォース（IETF）は、ここに含まれる情報の使用がいかなる権利も侵害しないことの保証、および商品性または特定目的への適合性に関する黙示の保証を含め、ただしこれらに限らず、明示または黙示を問わず一切の保証を否認します。</t>
+    </section>
+    <section anchor="acknowledgement" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-7">
+      <name slugifiedName="name-acknowledgement">謝辞</name>
+      <t indent="0" pn="section-unnumbered-7-1">RFCエディター機能の資金は、現在インターネットソサエティー（Internet Society）が提供しています。</t>
+    </section>
+  </back>
+</rfc>

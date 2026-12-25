@@ -1,0 +1,482 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="initial-scale=1.0">
+<title>RFC 3465: 適切なバイトカウント（ABC）を使用したTCP輻輳制御（日本語訳）</title>
+<link rel="stylesheet" href="xml2rfc-ja.css">
+</head>
+<body>
+<nav id="site-nav"><a href="index.html">RFC日本語訳の一覧</a></nav><div id="external-metadata"><dl id="external-updates">
+<dt>ステータス:</dt>
+<dd>EXPERIMENTAL</dd>
+<dt>発行日:</dt>
+<dd><time datetime="2003-02">2003年2月</time></dd>
+<dt>原文:</dt>
+<dd><a href="https://www.rfc-editor.org/rfc/rfc3465.html">RFC 3465</a></dd>
+<dt>その他の情報:</dt>
+<dd>
+<a href="https://datatracker.ietf.org/doc/rfc3465">Datatracker</a>|<a href="https://www.rfc-editor.org/info/rfc3465">Info page</a>
+</dd>
+</dl></div>
+<div class="row">
+<div lang="en" class="col">
+<span></span><h1 id="rfcnum-en">RFC 3465</h1>
+<h1 id="title-en">TCP Congestion Control with Appropriate Byte Counting (ABC)</h1>
+</div>
+<div lang="ja" class="col">
+<span></span><h1 id="rfcnum-ja">RFC 3465</h1>
+<h1 id="title-ja">適切なバイトカウント（ABC）を使用したTCP輻輳制御</h1>
+</div>
+</div>
+<div class="row">
+<div lang="en" class="col"><h2>Abstract</h2></div>
+<div lang="ja" class="col"><h2>概要</h2></div>
+</div>
+<section><div class="row">
+<div lang="en" class="col"><p id="section-abstract-1-en">This document proposes a small modification to the way TCP increases its congestion window. Rather than the traditional method of increasing the congestion window by a constant amount for each arriving acknowledgment, the document suggests basing the increase on the number of previously unacknowledged bytes each ACK covers. This change improves the performance of TCP, as well as closes a security hole TCP receivers can use to induce the sender into increasing the sending rate too rapidly.</p></div>
+<div lang="ja" class="col"><p id="section-abstract-1-ja">この文書では、TCPが輻輳ウィンドウを増加させる方法に対する小さな変更を提案します。到着する確認応答ごとに輻輳ウィンドウを一定量だけ増加させる従来の方法ではなく、各ACKが対象とする、それまで確認応答されていなかったバイト数に基づいて増加させることを提案します。この変更は、TCPの性能を改善するとともに、TCP受信者が送信者に送信レートを急速に増加させすぎるよう仕向けるために利用できる、セキュリティーホールを塞ぎます。</p></div>
+</div></section><section><span id="section-boilerplate.1"></span><span id="status-of-memo-en"></span><span id="status-of-memo-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-status-of-this-memo-en" lang="en">
+<span id="section-boilerplate.1-en"></span><a href="#name-status-of-this-memo-en" class="section-name selfRef">Status of this Memo</a>
+        </h2></div>
+<div lang="ja" class="col"><h2 id="name-status-of-this-memo-ja" lang="ja">
+<span id="section-boilerplate.1-ja"></span><a href="#name-status-of-this-memo-ja" class="section-name selfRef">このメモのステータス</a>
+        </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-boilerplate.1-1-en">This memo defines an Experimental Protocol for the Internet community. It does not specify an Internet standard of any kind. Discussion and suggestions for improvement are requested. Distribution of this memo is unlimited.</p></div>
+<div lang="ja" class="col"><p id="section-boilerplate.1-1-ja">このメモは、インターネットコミュニティーのための実験的なプロトコルを定義します。いかなる種類のインターネット標準も規定するものではありません。改善のための議論と提案を求めます。このメモの配布は無制限です。</p></div>
+</div></section><section><span id="section-boilerplate.2"></span><span id="copyright-notice-bp-en"></span><span id="copyright-notice-bp-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-copyright-notice-bp-en" lang="en">
+<span id="section-boilerplate.2-en"></span><a href="#name-copyright-notice-bp-en" class="section-name selfRef">Copyright Notice</a>
+        </h2></div>
+<div lang="ja" class="col"><h2 id="name-copyright-notice-bp-ja" lang="ja">
+<span id="section-boilerplate.2-ja"></span><a href="#name-copyright-notice-bp-ja" class="section-name selfRef">著作権表示</a>
+        </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-boilerplate.2-1-en">Copyright (C) The Internet Society (2003). All Rights Reserved.</p></div>
+<div lang="ja" class="col"><p id="section-boilerplate.2-1-ja">Copyright (C) The Internet Society (2003).  All Rights Reserved.</p></div>
+</div></section><section><span id="section-unnumbered-1"></span><span id="terminology-en"></span><span id="terminology-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-terminology-en" lang="en">
+<span id="section-unnumbered-1-en"></span><a href="#name-terminology-en" class="section-name selfRef">Terminology</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-terminology-ja" lang="ja">
+<span id="section-unnumbered-1-ja"></span><a href="#name-terminology-ja" class="section-name selfRef">用語</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-unnumbered-1-1-en">Much of the language in this document is taken from <span>[<a href="#ref-rfc2581-en">RFC2581</a>]</span>.</p></div>
+<div lang="ja" class="col"><p id="section-unnumbered-1-1-ja">この文書の文言の多くは、<span>[<a href="#ref-rfc2581-ja">RFC2581</a>]</span>から引用しています。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-unnumbered-1-2-en">The key words "<span class="bcp14">MUST</span>", "<span class="bcp14">MUST NOT</span>", "<span class="bcp14">REQUIRED</span>", "<span class="bcp14">SHALL</span>", "<span class="bcp14">SHALL NOT</span>", "<span class="bcp14">SHOULD</span>", "<span class="bcp14">SHOULD NOT</span>", "<span class="bcp14">RECOMMENDED</span>", "<span class="bcp14">MAY</span>", and "<span class="bcp14">OPTIONAL</span>" in this document are to be interpreted as described in <span>[<a href="#ref-rfc2119-en">RFC2119</a>]</span>.</p></div>
+<div lang="ja" class="col"><p id="section-unnumbered-1-2-ja">この文書における「<span class="bcp14">しなければなりません（MUST）</span>」、「<span class="bcp14">してはなりません（MUST NOT）</span>」、「<span class="bcp14">要求されています（REQUIRED）</span>」、「<span class="bcp14">することになります（SHALL）</span>」、「<span class="bcp14">することはありません（SHALL NOT）</span>」、「<span class="bcp14">すべきです（SHOULD）</span>」、「<span class="bcp14">すべきではありません（SHOULD NOT）</span>」、「<span class="bcp14">推奨されます（RECOMMENDED）</span>」、「<span class="bcp14">してもよいです（MAY）</span>」、「<span class="bcp14">選択できます（OPTIONAL）</span>」というキーワードは、<span>[<a href="#ref-rfc2119-ja">RFC2119</a>]</span>に記載されているとおりに解釈されるものとします。</p></div>
+</div></section><section><span id="section-1"></span><span id="introduction-en"></span><span id="introduction-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-introduction-en" lang="en">
+<a id="section-1-en" href="#section-1-en" class="section-number selfRef">1.</a> <a href="#name-introduction-en" class="section-name selfRef">Introduction</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-introduction-ja" lang="ja">
+<a id="section-1-ja" href="#section-1-ja" class="section-number selfRef">1.</a> <a href="#name-introduction-ja" class="section-name selfRef">はじめに</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-1-1-en">This document proposes a modification to the algorithm for increasing TCP's congestion window (cwnd) that improves both performance and security. Rather than increasing a TCP's congestion window based on the number of acknowledgments (ACKs) that arrive at the data sender (per the current specification <span>[<a href="#ref-rfc2581-en">RFC2581</a>]</span>), the congestion window is increased based on the number of bytes acknowledged by the arriving ACKs. The algorithm improves performance by mitigating the impact of delayed ACKs on the growth of cwnd. At the same time, the algorithm provides cwnd growth in direct relation to the probed capacity of a network path, therefore providing a more measured response to ACKs that cover only small amounts of data (less than a full segment size) than ACK counting. This more appropriate cwnd growth can improve both performance and can prevent inappropriate cwnd growth in response to a misbehaving receiver. On the other hand, in some cases the modified cwnd growth algorithm causes larger bursts of segments to be sent into the network. In some cases this can lead to a non-negligible increase in the drop rate and reduced performance (see <a href="#section-4-en">Section 4</a> for a larger discussion of the issues).</p></div>
+<div lang="ja" class="col"><p id="section-1-1-ja">この文書では、TCPの輻輳ウィンドウ（cwnd）を増加させるアルゴリズムに対して、性能とセキュリティーの両方を改善する変更を提案します。（現在の仕様<span>[<a href="#ref-rfc2581-ja">RFC2581</a>]</span>に従って）データ送信者に到着する確認応答（ACK）の数に基づいてTCPの輻輳ウィンドウを増加させるのではなく、到着するACKによって確認応答されたバイト数に基づいて輻輳ウィンドウを増加させます。このアルゴリズムは、cwndの増加に対する遅延ACKの影響を緩和することによって性能を改善します。同時に、このアルゴリズムは、探査されたネットワークパスの容量に直接関連したcwndの増加をもたらすため、少量のデータ（フルセグメントサイズ未満）だけを対象とするACKに対して、ACKカウントよりも抑制の効いた対応を提供します。このより適切なcwndの増加は、性能を改善できるとともに、不正な振る舞いをする受信者に応じた不適切なcwndの増加を防ぐことができます。一方で、場合によっては、変更されたcwnd増加アルゴリズムによって、より大きなセグメントのバーストがネットワークに送り込まれます。場合によっては、これが廃棄率の無視できない増加と性能の低下につながることがあります（この問題に関するより詳しい議論については、<a href="#section-4-ja">セクション4</a>を参照してください）。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-1-2-en">This document is organized as follows. <a href="#section-2-en">Section 2</a> outlines the modified algorithm for increasing TCP's congestion window. <a href="#section-3-en">Section 3</a> discusses the advantages of using the modified algorithm. <a href="#section-4-en">Section 4</a> discusses the disadvantages of the approach outlined in this document. <a href="#section-5-en">Section 5</a> outlines some of the fairness issues that must be considered for the modified algorithm. <a href="#section-6-en">Section 6</a> discusses security considerations.</p></div>
+<div lang="ja" class="col"><p id="section-1-2-ja">この文書は次のように構成されています。<a href="#section-2-ja">セクション2</a>では、TCPの輻輳ウィンドウを増加させるための変更されたアルゴリズムを概説します。<a href="#section-3-ja">セクション3</a>では、変更されたアルゴリズムを使用する利点について議論します。<a href="#section-4-ja">セクション4</a>では、この文書で概説する手法の欠点について議論します。<a href="#section-5-ja">セクション5</a>では、変更されたアルゴリズムについて考慮しなければならない公平性の問題のいくつかを概説します。<a href="#section-6-ja">セクション6</a>では、セキュリティーに関する考慮事項について議論します。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-1-3-en">Statement of Intent</p></div>
+<div lang="ja" class="col"><p id="section-1-3-ja">意図の表明</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-1-4-en">This specification contains an algorithm improving the performance of TCP which is understood to be effective and safe, but which has not been widely deployed. One goal of publication as an Experimental RFC is to be prudent, and encourage use and deployment prior to publication in the standards track. It is the intent of the Transport Area to re-submit this specification as an IETF Proposed Standard in the future, after more experience has been gained.</p></div>
+<div lang="ja" class="col"><p id="section-1-4-ja">この仕様には、効果的かつ安全であると理解されているものの、広く展開されてはいない、TCPの性能を改善するアルゴリズムが含まれています。実験的RFCとして公開する目的の1つは、慎重を期し、標準化過程での公開に先立って使用と展開を促すことです。より多くの経験が得られた後、将来、この仕様をIETFの提案標準として再提出することが、トランスポートエリアの意図です。</p></div>
+</div></section><section><span id="section-2"></span><span id="a-modified-algorithm-for-increasing-the-congestion-window-en"></span><span id="a-modified-algorithm-for-increasing-the-congestion-window-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-a-modified-algorithm-for-increasing-the-congestion-window-en" lang="en">
+<a id="section-2-en" href="#section-2-en" class="section-number selfRef">2.</a> <a href="#name-a-modified-algorithm-for-increasing-the-congestion-window-en" class="section-name selfRef">A Modified Algorithm for Increasing the Congestion Window</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-a-modified-algorithm-for-increasing-the-congestion-window-ja" lang="ja">
+<a id="section-2-ja" href="#section-2-ja" class="section-number selfRef">2.</a> <a href="#name-a-modified-algorithm-for-increasing-the-congestion-window-ja" class="section-name selfRef">輻輳ウィンドウを増加させるための変更されたアルゴリズム</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-2-1-en">As originally outlined in <span>[<a href="#ref-jac88-en">Jac88</a>]</span> and specified in <span>[<a href="#ref-rfc2581-en">RFC2581</a>]</span>, TCP uses two algorithms for increasing the congestion window. During steady-state, TCP uses the Congestion Avoidance algorithm to linearly increase the value of cwnd. At the beginning of a transfer, after a retransmission timeout or after a long idle period (in some implementations), TCP uses the Slow Start algorithm to increase cwnd exponentially. According to RFC 2581, slow start bases the cwnd increase on the number of incoming acknowledgments. During congestion avoidance RFC 2581 allows more latitude in increasing cwnd, but traditionally implementations have based the increase on the number of arriving ACKs. In the following two subsections, we detail modifications to these algorithms to increase cwnd based on the number of bytes being acknowledged by each arriving ACK, rather than by the number of ACKs that arrive. We call these changes "Appropriate Byte Counting" (ABC) <span>[<a href="#ref-all99-en">All99</a>]</span>.</p></div>
+<div lang="ja" class="col"><p id="section-2-1-ja"><span>[<a href="#ref-jac88-ja">Jac88</a>]</span>で最初に概説され、<span>[<a href="#ref-rfc2581-ja">RFC2581</a>]</span>で規定されているように、TCPは輻輳ウィンドウを増加させるために2つのアルゴリズムを使用します。定常状態では、TCPは輻輳回避アルゴリズムを使用して、cwndの値を線形に増加させます。転送の開始時、再送タイムアウトの後、または（一部の実装では）長いアイドル期間の後に、TCPはスロースタートアルゴリズムを使用して、cwndを指数的に増加させます。RFC 2581によると、スロースタートでは、cwndの増加は到着する確認応答の数に基づきます。輻輳回避中については、RFC 2581はcwndの増加により多くの自由度を認めていますが、従来、実装は到着するACKの数に基づいて増加させてきました。次の2つのサブセクションでは、到着するACKの数ではなく、到着する各ACKによって確認応答されるバイト数に基づいてcwndを増加させるための、これらのアルゴリズムに対する変更を詳しく説明します。私たちは、これらの変更を「適切なバイトカウント」（Appropriate Byte Counting、ABC）<span>[<a href="#ref-all99-ja">All99</a>]</span>と呼びます。</p></div>
+</div>
+<section><span id="section-2.1"></span><span id="congestion-avoidance-en"></span><span id="congestion-avoidance-ja"></span><div class="row">
+<div lang="en" class="col"><h3 id="name-congestion-avoidance-en" lang="en">
+<a id="section-2.1-en" href="#section-2.1-en" class="section-number selfRef">2.1.</a> <a href="#name-congestion-avoidance-en" class="section-name selfRef">Congestion Avoidance</a>
+        </h3></div>
+<div lang="ja" class="col"><h3 id="name-congestion-avoidance-ja" lang="ja">
+<a id="section-2.1-ja" href="#section-2.1-ja" class="section-number selfRef">2.1.</a> <a href="#name-congestion-avoidance-ja" class="section-name selfRef">輻輳回避</a>
+        </h3></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-2.1-1-en">RFC 2581 specifies that cwnd should be increased by 1 segment per round-trip time (RTT) during the congestion avoidance phase of a transfer. Traditionally, TCPs have approximated this increase by increasing cwnd by 1/cwnd for each arriving ACK. This algorithm opens cwnd by roughly 1 segment per RTT if the receiver ACKs each incoming segment and no ACK loss occurs. However, if the receiver implements delayed ACKs [Bra89], the receiver returns roughly half as many ACKs, which causes the sender to open cwnd more conservatively (by approximately 1 segment every second RTT). The approach that this document suggests is to store the number of bytes that have been ACKed in a "bytes_acked" variable in the TCP control block. When bytes_acked becomes greater than or equal to the value of the congestion window, bytes_acked is reduced by the value of cwnd. Next, cwnd is incremented by a full-sized segment (SMSS). The algorithm suggested above is specifically allowed by RFC 2581 during congestion avoidance because it opens the window by at most 1 segment per RTT.</p></div>
+<div lang="ja" class="col"><p id="section-2.1-1-ja">RFC 2581は、転送の輻輳回避フェーズ中に、cwndを往復時間（RTT）ごとに1セグメントだけ増加させるべきであると規定しています。従来、TCPは、到着するACKごとにcwndを1/cwndだけ増加させることによって、この増加を近似してきました。受信者が到着する各セグメントに対してACKを返し、ACKの損失が発生しない場合、このアルゴリズムは、RTTごとにおよそ1セグメントだけcwndを開きます。しかし、受信者が遅延ACK[Bra89]を実装している場合、受信者が返すACKはおよそ半分の数になり、これにより、送信者はより保守的に（2 RTTごとにおよそ1セグメントだけ）cwndを開くことになります。この文書が提案する手法は、ACKされたバイト数を、TCP制御ブロック内の「bytes_acked」変数に格納することです。bytes_ackedが輻輳ウィンドウの値以上になると、bytes_ackedはcwndの値だけ減らされます。次に、cwndがフルサイズのセグメント（SMSS）1つ分だけ増加されます。上で提案したアルゴリズムは、RTTごとに最大で1セグメントだけウィンドウを開くものであるため、輻輳回避中についてRFC 2581で明確に許可されています。</p></div>
+</div></section><section><span id="section-2.2"></span><span id="slow-start-en"></span><span id="slow-start-ja"></span><div class="row">
+<div lang="en" class="col"><h3 id="name-slow-start-en" lang="en">
+<a id="section-2.2-en" href="#section-2.2-en" class="section-number selfRef">2.2.</a> <a href="#name-slow-start-en" class="section-name selfRef">Slow Start</a>
+        </h3></div>
+<div lang="ja" class="col"><h3 id="name-slow-start-ja" lang="ja">
+<a id="section-2.2-ja" href="#section-2.2-ja" class="section-number selfRef">2.2.</a> <a href="#name-slow-start-ja" class="section-name selfRef">スロースタート</a>
+        </h3></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-2.2-1-en">RFC 2581 states that the sender increments the congestion window by at most, 1*SMSS bytes for each arriving acknowledgment during slow start. This document proposes that a TCP sender <span class="bcp14">SHOULD</span> increase cwnd by the number of previously unacknowledged bytes ACKed by each incoming acknowledgment, provided the increase is not more than L bytes. Choosing the limit on the increase, L, is discussed in the next subsection. When the number of previously unacknowledged bytes ACKed is less than or equal to 1*SMSS bytes, or L is less than or equal to 1*SMSS bytes, this proposal is no more aggressive (and possibly less aggressive) than allowed by RFC 2581. However, increasing cwnd by more than 1*SMSS bytes in response to a single ACK is more aggressive than allowed by RFC 2581. The more aggressive version of the slow start algorithm still falls within the spirit of the principles outlined in <span>[<a href="#ref-jac88-en">Jac88</a>]</span> (i.e., of no more than doubling the cwnd per RTT), and this document proposes ABC for experimentation in shared networks, provided an appropriate limit is applied (see next section).</p></div>
+<div lang="ja" class="col"><p id="section-2.2-1-ja">RFC 2581は、スロースタート中に、送信者が、到着する確認応答ごとに輻輳ウィンドウを最大で1*SMSSバイトだけ増加させると述べています。この文書では、増加がLバイトを超えないことを条件として、TCP送信者が、到着する各確認応答によってACKされた、それまで確認応答されていなかったバイト数だけcwndを増加させる<span class="bcp14">べきです（SHOULD）</span>と提案します。増加の上限Lの選択については、次のサブセクションで議論します。ACKされた、それまで確認応答されていなかったバイト数が1*SMSSバイト以下である場合、またはLが1*SMSSバイト以下である場合、この提案は、RFC 2581で許可されているよりも積極的になることはありません（そして、それよりも積極的でない可能性もあります）。しかし、1つのACKに応じてcwndを1*SMSSバイトより多く増加させることは、RFC 2581で許可されているよりも積極的です。スロースタートアルゴリズムのこのより積極的なバージョンも、依然として<span>[<a href="#ref-jac88-ja">Jac88</a>]</span>で概説されている原則の精神（つまり、RTTごとにcwndを2倍より大きくしないこと）の範囲内であり、この文書では、適切な上限を適用すること（次のセクションを参照）を条件として、共有ネットワークでの実験のためにABCを提案します。</p></div>
+</div></section><section><span id="section-2.3"></span><span id="choosing-the-limit-en"></span><span id="choosing-the-limit-ja"></span><div class="row">
+<div lang="en" class="col"><h3 id="name-choosing-the-limit-en" lang="en">
+<a id="section-2.3-en" href="#section-2.3-en" class="section-number selfRef">2.3.</a> <a href="#name-choosing-the-limit-en" class="section-name selfRef">Choosing the Limit</a>
+        </h3></div>
+<div lang="ja" class="col"><h3 id="name-choosing-the-limit-ja" lang="ja">
+<a id="section-2.3-ja" href="#section-2.3-ja" class="section-number selfRef">2.3.</a> <a href="#name-choosing-the-limit-ja" class="section-name selfRef">上限の選択</a>
+        </h3></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-2.3-1-en">The limit, L, chosen for the cwnd increase during slow start, controls the aggressiveness of the algorithm. Choosing L=1*SMSS bytes provides behavior that is no more aggressive than allowed by RFC 2581. However, ABC with L=1*SMSS bytes is more conservative in a number of key ways (as discussed in the next section) and therefore, this document suggests that even though with L=1*SMSS bytes TCP stacks will see little performance change, ABC <span class="bcp14">SHOULD</span> be used.</p></div>
+<div lang="ja" class="col"><p id="section-2.3-1-ja">スロースタート中のcwndの増加について選択する上限Lは、アルゴリズムの積極性を制御します。L=1*SMSSバイトを選択すると、RFC 2581で許可されているよりも積極的にならない振る舞いになります。しかし、L=1*SMSSバイトのABCは、（次のセクションで議論するように）いくつかの重要な点でより保守的です。したがって、この文書では、L=1*SMSSバイトではTCPスタックの性能の変化がほとんど見られないとしても、ABCを使用す<span class="bcp14">べきです（SHOULD）</span>と提案します。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-2.3-2-en">A very large L could potentially lead to large line-rate bursts of traffic in the face of a large amount of ACK loss or in the case when the receiver sends "stretch ACKs" (ACKs for more than the two full-sized segments allowed by the delayed ACK algorithm) <span>[<a href="#ref-pax97-en">Pax97</a>]</span>.</p></div>
+<div lang="ja" class="col"><p id="section-2.3-2-ja">Lが非常に大きいと、大量のACKの損失に直面した場合や、受信者が「ストレッチACK」（遅延ACKアルゴリズムで許可されている2つのフルサイズのセグメントを超えるセグメントに対するACK）を送信する場合に<span>[<a href="#ref-pax97-ja">Pax97</a>]</span>、ラインレートでのトラフィックの大きなバーストにつながる可能性があります。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-2.3-3-en">This document specifies that TCP implementations <span class="bcp14">MAY</span> use L=2*SMSS bytes and <span class="bcp14">MUST NOT</span> use L &gt; 2*SMSS bytes. This choice balances between being conservative (L=1*SMSS bytes) and being potentially very aggressive. In addition, L=2*SMSS bytes exactly balances the negative impact of the delayed ACK algorithm (as discussed in more detail in <a href="#section-3.2-en">Section 3.2</a>). Note that when L=2*SMSS bytes cwnd growth is roughly the same as the case when the standard algorithms are used in conjunction with a receiver that transmits an ACK for each incoming segment <span>[<a href="#ref-all98-en">All98</a>]</span> (assuming no or small amounts of ACK loss in both cases).</p></div>
+<div lang="ja" class="col"><p id="section-2.3-3-ja">この文書では、TCP実装がL=2*SMSSバイトを使用しても<span class="bcp14">よいです（MAY）</span>と規定し、L &gt; 2*SMSSバイトを使用しては<span class="bcp14">なりません（MUST NOT）</span>と規定します。この選択は、保守的であること（L=1*SMSSバイト）と、潜在的に非常に積極的であることとの間でバランスを取るものです。さらに、L=2*SMSSバイトは、（<a href="#section-3.2-ja">セクション3.2</a>でより詳しく議論するように）遅延ACKアルゴリズムの悪影響とちょうど釣り合います。L=2*SMSSバイトの場合、cwndの増加は、到着する各セグメントに対してACKを送信する受信者とともに標準のアルゴリズムを使用した場合<span>[<a href="#ref-all98-ja">All98</a>]</span>とほぼ同じであることに注意してください（どちらの場合も、ACKの損失がないか、少量であることを前提とします）。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-2.3-4-en">The exception to the above suggestion is during a slow start phase that follows a retransmission timeout (RTO). In this situation, a TCP <span class="bcp14">MUST</span> use L=1*SMSS as specified in RFC 2581 since ACKs for large amounts of previously unacknowledged data are common during this phase of a transfer. These ACKs do not necessarily indicate how much data has left the network in the last RTT, and therefore ABC cannot accurately determine how much to increase cwnd. As an example, say segment N is dropped by the network, and segments N+1 and N+2 arrive successfully at the receiver. The sender will receive only two duplicate ACKs and therefore must rely on the retransmission timer (RTO) to detect the loss. When the RTO expires, segment N is retransmitted. The ACK sent in response to the retransmission will be for segment N+2. However, this ACK does not indicate that three segments have left the network in the last RTT, but rather only a single segment left the network. Therefore, the appropriate cwnd increment is at most 1*SMSS bytes.</p></div>
+<div lang="ja" class="col"><p id="section-2.3-4-ja">上記の提案の例外は、再送タイムアウト（RTO）に続くスロースタートフェーズ中です。この状況では、転送のこのフェーズ中には、それまで確認応答されていなかった大量のデータに対するACKがよく見られるため、TCPは、RFC 2581で規定されているとおりL=1*SMSSを使用<span class="bcp14">しなければなりません（MUST）</span>。これらのACKは、直前のRTTでどれだけのデータがネットワークから出たかを必ずしも示さないため、ABCは、cwndをどれだけ増加させるかを正確に決定できません。例として、セグメントNがネットワークによって廃棄され、セグメントN+1とN+2が受信者に正常に到着したとします。送信者は重複ACKを2つしか受信しないため、損失を検出するには再送タイマー（RTO）に頼らなければなりません。RTOが満了すると、セグメントNが再送されます。この再送に応答して送信されるACKは、セグメントN+2に対するものになります。しかし、このACKは、直前のRTTで3つのセグメントがネットワークから出たことを示すのではなく、1つのセグメントだけがネットワークから出たことを示します。したがって、cwndの適切な増分は最大で1*SMSSバイトです。</p></div>
+</div></section><section><span id="section-2.4"></span><span id="rto-implications-en"></span><span id="rto-implications-ja"></span><div class="row">
+<div lang="en" class="col"><h3 id="name-rto-implications-en" lang="en">
+<a id="section-2.4-en" href="#section-2.4-en" class="section-number selfRef">2.4.</a> <a href="#name-rto-implications-en" class="section-name selfRef">RTO Implications</a>
+        </h3></div>
+<div lang="ja" class="col"><h3 id="name-rto-implications-ja" lang="ja">
+<a id="section-2.4-ja" href="#section-2.4-ja" class="section-number selfRef">2.4.</a> <a href="#name-rto-implications-ja" class="section-name selfRef">RTOへの影響</a>
+        </h3></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-2.4-1-en"><span>[<a href="#ref-jac88-en">Jac88</a>]</span> shows that increases in cwnd of more than a factor of two in succeeding RTTs can cause spurious retransmissions on slow links where the bandwidth dominates the RTT, assuming the RTO estimator given in <span>[<a href="#ref-jac88-en">Jac88</a>]</span> and [RFC2988]. ABC stays within this limit of no more than doubling cwnd in successive RTTs by capping the increase (no matter what L is employed) by the number of previously unacknowledged bytes covered by each incoming ACK.</p></div>
+<div lang="ja" class="col"><p id="section-2.4-1-ja"><span>[<a href="#ref-jac88-ja">Jac88</a>]</span>は、<span>[<a href="#ref-jac88-ja">Jac88</a>]</span>および[RFC2988]で示されているRTO推定器を前提とした場合、連続するRTTにおける2倍を超えるcwndの増加が、帯域幅がRTTを支配する低速リンクで偽の再送を引き起こす可能性があることを示しています。ABCは、（どのようなLを採用するかにかかわらず）到着する各ACKが対象とする、それまで確認応答されていなかったバイト数を増加の上限とすることによって、連続するRTTでcwndを2倍より大きくしないというこの制限内にとどまります。</p></div>
+</div></section></section><section><span id="section-3"></span><span id="advantages-en"></span><span id="advantages-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-advantages-en" lang="en">
+<a id="section-3-en" href="#section-3-en" class="section-number selfRef">3.</a> <a href="#name-advantages-en" class="section-name selfRef">Advantages</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-advantages-ja" lang="ja">
+<a id="section-3-ja" href="#section-3-ja" class="section-number selfRef">3.</a> <a href="#name-advantages-ja" class="section-name selfRef">利点</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3-1-en">This section outlines several advantages of using the ABC algorithm to increase cwnd, rather than the standard ACK counting algorithm given in <span>[<a href="#ref-rfc2581-en">RFC2581</a>]</span>.</p></div>
+<div lang="ja" class="col"><p id="section-3-1-ja">このセクションでは、<span>[<a href="#ref-rfc2581-ja">RFC2581</a>]</span>で示されている標準のACKカウントアルゴリズムではなく、ABCアルゴリズムを使用してcwndを増加させることのいくつかの利点を概説します。</p></div>
+</div>
+<section><span id="section-3.1"></span><span id="more-appropriate-congestion-window-increase-en"></span><span id="more-appropriate-congestion-window-increase-ja"></span><div class="row">
+<div lang="en" class="col"><h3 id="name-more-appropriate-congestion-window-increase-en" lang="en">
+<a id="section-3.1-en" href="#section-3.1-en" class="section-number selfRef">3.1.</a> <a href="#name-more-appropriate-congestion-window-increase-en" class="section-name selfRef">More Appropriate Congestion Window Increase</a>
+        </h3></div>
+<div lang="ja" class="col"><h3 id="name-more-appropriate-congestion-window-increase-ja" lang="ja">
+<a id="section-3.1-ja" href="#section-3.1-ja" class="section-number selfRef">3.1.</a> <a href="#name-more-appropriate-congestion-window-increase-ja" class="section-name selfRef">より適切な輻輳ウィンドウの増加</a>
+        </h3></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3.1-1-en">The ABC algorithm outlined in <a href="#section-2-en">Section 2</a> increases TCP's cwnd in proportion to the amount of data actually sent into the network. ACK counting, on the other hand, increments cwnd by a constant upon the arrival of each ACK. For instance, consider an interactive telnet connection (e.g., ssh or telnet) in which ACKs generally cover only a few bytes of data, but cwnd is increased by 1*SMSS bytes for each ACK received. When a large amount of data needs to be transmitted (e.g., displaying a large file) the data is sent in one large burst because the cwnd grows by 1*SMSS bytes per ACK rather than based on the actual amount of capacity used. Such a line-rate burst of data can potentially cause a large amount of segment loss.</p></div>
+<div lang="ja" class="col"><p id="section-3.1-1-ja"><a href="#section-2-ja">セクション2</a>で概説したABCアルゴリズムは、ネットワークに実際に送信されたデータの量に比例して、TCPのcwndを増加させます。一方、ACKカウントは、各ACKの到着時に、cwndを一定量だけ増加させます。たとえば、ACKが通常は数バイトのデータだけを対象とするにもかかわらず、受信したACKごとにcwndが1*SMSSバイトだけ増加する、対話型のtelnetコネクション（たとえば、sshまたはtelnet）を考えます。大量のデータを送信する必要がある場合（たとえば、大きなファイルを表示する場合）、cwndは、実際に使用された容量に基づいてではなく、ACKごとに1*SMSSバイトずつ増加しているため、データは1つの大きなバーストで送信されます。このようなラインレートでのデータのバーストは、大量のセグメント損失を引き起こす可能性があります。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3.1-2-en">Congestion Window Validation (CWV) <span>[<a href="#ref-rfc2861-en">RFC2861</a>]</span> addresses the above problem as well. CWV limits the amount of unused cwnd a TCP connection can accumulate. ABC can be used in conjunction with CWV to obtain an accurate measure of the network path.</p></div>
+<div lang="ja" class="col"><p id="section-3.1-2-ja">輻輳ウィンドウ検証（Congestion Window Validation、CWV）<span>[<a href="#ref-rfc2861-ja">RFC2861</a>]</span>も、上記の問題に対処します。CWVは、TCPコネクションが蓄積できる未使用のcwndの量を制限します。ABCをCWVと組み合わせて使用することで、ネットワークパスの正確な測定値を得ることができます。</p></div>
+</div></section><section><span id="section-3.2"></span><span id="mitigate-the-impact-of-delayed-acks-and-lost-acks-en"></span><span id="mitigate-the-impact-of-delayed-acks-and-lost-acks-ja"></span><div class="row">
+<div lang="en" class="col"><h3 id="name-mitigate-the-impact-of-delayed-acks-and-lost-acks-en" lang="en">
+<a id="section-3.2-en" href="#section-3.2-en" class="section-number selfRef">3.2.</a> <a href="#name-mitigate-the-impact-of-delayed-acks-and-lost-acks-en" class="section-name selfRef">Mitigate the Impact of Delayed ACKs and Lost ACKs</a>
+        </h3></div>
+<div lang="ja" class="col"><h3 id="name-mitigate-the-impact-of-delayed-acks-and-lost-acks-ja" lang="ja">
+<a id="section-3.2-ja" href="#section-3.2-ja" class="section-number selfRef">3.2.</a> <a href="#name-mitigate-the-impact-of-delayed-acks-and-lost-acks-ja" class="section-name selfRef">遅延ACKと失われたACKの影響を緩和する</a>
+        </h3></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3.2-1-en">Delayed ACKs <span>[<a href="#ref-rfc1122-en">RFC1122</a>]</span>, <span>[<a href="#ref-rfc2581-en">RFC2581</a>]</span> allow a TCP receiver to refrain from sending an ACK for each incoming segment. However, a receiver <span class="bcp14">SHOULD</span> send an ACK for every second full-sized segment that arrives. Furthermore, a receiver <span class="bcp14">MUST NOT</span> withhold an ACK for more than 500 ms. By reducing the number of ACKs sent to the data originator the receiver is slowing the growth of the congestion window under an ACK counting system. Using ABC with L=2*SMSS bytes can roughly negate the negative impact imposed by delayed ACKs by allowing cwnd to be increased for ACKs that are withheld by the receiver. This allows the congestion window to grow in a manner similar to the case when the receiver ACKs each incoming segment, but without adding extra traffic to the network. Simulation studies have shown increased throughput when a TCP sender uses ABC when compared to the standard ACK counting algorithm <span>[<a href="#ref-all99-en">All99</a>]</span>, especially for short transfers that never leave the initial slow start period.</p></div>
+<div lang="ja" class="col"><p id="section-3.2-1-ja">遅延ACK<span>[<a href="#ref-rfc1122-ja">RFC1122</a>]</span>, <span>[<a href="#ref-rfc2581-ja">RFC2581</a>]</span>により、TCP受信者は、到着するセグメントごとにACKを送信することを控えることができます。しかし、受信者は、到着するフルサイズのセグメント2つごとにACKを送信す<span class="bcp14">べきです（SHOULD）</span>。さらに、受信者は、500ミリ秒を超えてACKを保留しては<span class="bcp14">なりません（MUST NOT）</span>。データの発信者に送信するACKの数を減らすことによって、受信者は、ACKカウント方式における輻輳ウィンドウの増加を遅くしています。L=2*SMSSバイトのABCを使用すると、受信者が保留したACKの分だけcwndを増加させることができるため、遅延ACKがもたらす悪影響をおおむね打ち消すことができます。これにより、ネットワークに余分なトラフィックを加えることなく、受信者が到着する各セグメントに対してACKを返す場合と同じように輻輳ウィンドウを増加させることができます。シミュレーション研究では、TCP送信者がABCを使用すると、標準のACKカウントアルゴリズムと比較してスループットが向上し<span>[<a href="#ref-all99-ja">All99</a>]</span>、最初のスロースタート期間を出ることのない短い転送で特に向上することが示されています。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3.2-2-en">Note that delayed ACKs should not be an issue during slow start-based loss recovery, as RFC 2581 recommends that receivers should not delay ACKs that cover out-of-order segments. Therefore, as discussed above, ABC with L &gt; 1*SMSS bytes is inappropriate for such slow start based loss recovery and <span class="bcp14">MUST NOT</span> be used.</p></div>
+<div lang="ja" class="col"><p id="section-3.2-2-ja">RFC 2581は、順序外のセグメントを対象とするACKを受信者が遅延させるべきではないと推奨しているため、スロースタートベースの損失回復中は、遅延ACKが問題になることはないはずであることに注意してください。したがって、上で議論したように、L &gt; 1*SMSSバイトのABCは、このようなスロースタートベースの損失回復には不適切であり、使用しては<span class="bcp14">なりません（MUST NOT）</span>。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3.2-3-en">Note: In the case when an entire window of data is lost, a TCP receiver will likely generate delayed ACKs and an L &gt; 1*SMSS bytes would be safe. However, detecting this scenario is difficult. Therefore to keep ABC conservative, this document mandates that L <span class="bcp14">MUST NOT</span> be &gt; 1*SMSS bytes in any slow start-based loss recovery.</p></div>
+<div lang="ja" class="col"><p id="section-3.2-3-ja">注：データのウィンドウ全体が失われた場合、TCP受信者は遅延ACKを生成する可能性が高く、L &gt; 1*SMSSバイトでも安全であると考えられます。しかし、このシナリオを検出することは困難です。したがって、ABCを保守的に保つために、この文書では、スロースタートベースのいかなる損失回復においても、Lを1*SMSSバイトより大きくしては<span class="bcp14">なりません（MUST NOT）</span>と義務付けます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3.2-4-en">ACK loss can also retard the growth of a congestion window that increases based on the number of ACKs that arrive. When counting ACKs, dropped ACKs represent forever-missed opportunities to increase cwnd. Using ABC with L &gt; 1*SMSS bytes allows the sender to mitigate the effect of lost ACKs.</p></div>
+<div lang="ja" class="col"><p id="section-3.2-4-ja">ACKの損失は、到着するACKの数に基づいて増加する輻輳ウィンドウの増加も遅らせることがあります。ACKを数える場合、廃棄されたACKは、cwndを増加させる機会が永遠に失われたことを表します。L &gt; 1*SMSSバイトのABCを使用すると、送信者は失われたACKの影響を緩和できます。</p></div>
+</div></section><section><span id="section-3.3"></span><span id="prevents-attacks-from-misbehaving-receivers-en"></span><span id="prevents-attacks-from-misbehaving-receivers-ja"></span><div class="row">
+<div lang="en" class="col"><h3 id="name-prevents-attacks-from-misbehaving-receivers-en" lang="en">
+<a id="section-3.3-en" href="#section-3.3-en" class="section-number selfRef">3.3.</a> <a href="#name-prevents-attacks-from-misbehaving-receivers-en" class="section-name selfRef">Prevents Attacks from Misbehaving Receivers</a>
+        </h3></div>
+<div lang="ja" class="col"><h3 id="name-prevents-attacks-from-misbehaving-receivers-ja" lang="ja">
+<a id="section-3.3-ja" href="#section-3.3-ja" class="section-number selfRef">3.3.</a> <a href="#name-prevents-attacks-from-misbehaving-receivers-ja" class="section-name selfRef">不正な振る舞いをする受信者からの攻撃を防ぐ</a>
+        </h3></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3.3-1-en"><span>[<a href="#ref-scwa99-en">SCWA99</a>]</span> outlines several methods for a receiver to induce a TCP sender into violating congestion control and transmitting data at a potentially inappropriate rate. One of the outlined attacks is "ACK Division". This scheme involves the receiver sending multiple ACKs for each incoming data segment, each ACKing only a small portion of the original TCP data segment. Since TCP senders have traditionally used ACK counting to increase cwnd, ACK division causes inappropriately rapid cwnd growth and, in turn, a potentially inappropriate sending rate. A TCP sender that uses ABC can prevent this attack from being used to undermine standard congestion control because the cwnd increase is based on the number of bytes ACKed, rather than the number of ACKs received.</p></div>
+<div lang="ja" class="col"><p id="section-3.3-1-ja"><span>[<a href="#ref-scwa99-ja">SCWA99</a>]</span>は、受信者が、TCP送信者に輻輳制御を違反させ、不適切な可能性のあるレートでデータを送信させるためのいくつかの方法を概説しています。概説されている攻撃の1つは「ACK分割（ACK Division）」です。この方式では、受信者が、到着するデータセグメントごとに複数のACKを送信し、それぞれのACKは元のTCPデータセグメントのごく一部だけに確認応答します。TCP送信者は従来、ACKカウントを使用してcwndを増加させてきたため、ACK分割は、不適切に急速なcwndの増加を引き起こし、ひいては不適切な可能性のある送信レートを引き起こします。ABCを使用するTCP送信者では、cwndの増加が、受信したACKの数ではなくACKされたバイト数に基づくため、この攻撃が標準の輻輳制御を損なうために使用されることを防げます。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-3.3-2-en">To prevent misbehaving receivers from inducing inappropriate sender behavior, this document suggests TCP implementations use ABC, even if L=1*SMSS bytes (i.e., not allowing ABC to provide more aggressive cwnd growth than allowed by RFC 2581).</p></div>
+<div lang="ja" class="col"><p id="section-3.3-2-ja">不正な振る舞いをする受信者が送信者の不適切な振る舞いを引き起こすのを防ぐために、この文書では、たとえL=1*SMSSバイトであっても（つまり、RFC 2581で許可されているよりも積極的なcwndの増加をABCが提供することを許可しない場合でも）、TCP実装がABCを使用することを提案します。</p></div>
+</div></section></section><section><span id="section-4"></span><span id="disadvantages-en"></span><span id="disadvantages-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-disadvantages-en" lang="en">
+<a id="section-4-en" href="#section-4-en" class="section-number selfRef">4.</a> <a href="#name-disadvantages-en" class="section-name selfRef">Disadvantages</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-disadvantages-ja" lang="ja">
+<a id="section-4-ja" href="#section-4-ja" class="section-number selfRef">4.</a> <a href="#name-disadvantages-ja" class="section-name selfRef">欠点</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4-1-en">The main disadvantages of using ABC with L=2*SMSS bytes are an increase in the burstiness of TCP and a small increase in the overall loss rate. <span>[<a href="#ref-all98-en">All98</a>]</span> discusses the two ways that ABC increases the burstiness of the TCP sender. First, the "micro burstiness" of the connection is increased. In other words, the number of segments sent in response to each incoming ACK is increased by at most 1 segment when using ABC with L=2*SMSS bytes in conjunction with a receiver that is sending delayed ACKs. During slow start this translates into an increase from sending 2 back-to-back segments to sending 3 back-to-back packets in response to an ACK for a single packet. Or, an increase from 3 packets to 4 packets when receiving a delayed ACK for two outstanding packets. Note that ACK loss can cause larger bursts. However, ABC only increases the burst size by at most 1*SMSS bytes per ACK received when compared to the standard behavior. This slight increase in the burstiness should only cause problems for devices that have very small buffers. In addition, ABC increases the "macro burstiness" of the TCP sender in response to delayed ACKs in slow start. Rather than increasing cwnd by roughly 1.5 times per RTT, ABC roughly doubles the congestion window every RTT. However, doubling cwnd every RTT fits within the spirit of slow start, as originally outlined <span>[<a href="#ref-jac88-en">Jac88</a>]</span>.</p></div>
+<div lang="ja" class="col"><p id="section-4-1-ja">L=2*SMSSバイトのABCを使用することの主な欠点は、TCPのバースト性が増加することと、全体の損失率がわずかに増加することです。<span>[<a href="#ref-all98-ja">All98</a>]</span>は、ABCがTCP送信者のバースト性を増加させる2つの仕方について議論しています。1つ目は、コネクションの「ミクロなバースト性」が増加することです。言い換えると、遅延ACKを送信する受信者とともにL=2*SMSSバイトのABCを使用した場合、到着する各ACKに応じて送信されるセグメントの数が、最大で1セグメントだけ増加します。スロースタート中には、これは、1つのパケットに対するACKに応じて連続して送信するものが、2つのセグメントから3つのパケットに増加することを意味します。あるいは、2つの未確認のパケットに対する遅延ACKを受信したときに、3つのパケットから4つのパケットに増加することを意味します。ACKの損失は、より大きなバーストを引き起こす可能性があることに注意してください。しかし、標準の振る舞いと比較した場合、ABCは、受信したACKごとに最大で1*SMSSバイトだけしかバーストサイズを増加させません。このわずかなバースト性の増加が問題を引き起こすのは、バッファーが非常に小さい機器だけのはずです。さらに、ABCは、スロースタート中の遅延ACKに応じて、TCP送信者の「マクロなバースト性」を増加させます。ABCは、RTTごとにcwndをおよそ1.5倍に増加させるのではなく、RTTごとに輻輳ウィンドウをおよそ2倍にします。しかし、RTTごとにcwndを2倍にすることは、最初に概説されたスロースタートの精神<span>[<a href="#ref-jac88-ja">Jac88</a>]</span>に合致しています。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4-2-en">With the increased burstiness comes a modest increase in the loss rate for a TCP connection employing ABC (see the next section for a short discussion on the fairness of ABC to non-ABC flows). The additional loss can be directly attributable to the increased aggressiveness of ABC. During slow start cwnd is increased more rapidly. Therefore when loss occurs cwnd is larger and more drops are likely. Similarly, a congestion avoidance cycle takes roughly half, as long when using ABC and delayed ACKs when compared to an ACK counting implementation. In other words, a TCP sender reaches the capacity of the network path, drops a packet and reduces the congestion window by half roughly twice as often when using ABC. However, as discussed above, in spite of the additional loss an ABC TCP sender generally obtains better overall performance than a non-ABC TCP <span>[<a href="#ref-all99-en">All99</a>]</span>.</p></div>
+<div lang="ja" class="col"><p id="section-4-2-ja">バースト性の増加に伴い、ABCを採用するTCPコネクションの損失率も小幅に増加します（非ABCフローに対するABCの公平性に関する短い議論については、次のセクションを参照してください）。追加の損失は、ABCの積極性の増加に直接起因すると考えられます。スロースタート中は、cwndがより急速に増加します。したがって、損失が発生したときにはcwndがより大きくなっており、より多くの廃棄が起こる可能性が高くなります。同様に、ABCと遅延ACKを使用した場合、輻輳回避のサイクルにかかる時間は、ACKカウントの実装と比較しておよそ半分になります。言い換えると、ABCを使用した場合、TCP送信者は、およそ2倍の頻度で、ネットワークパスの容量に達し、パケットを廃棄し、輻輳ウィンドウを半分に減らします。しかし、上で議論したように、追加の損失にもかかわらず、ABCを使用するTCP送信者は、一般に、非ABCのTCPよりも優れた全体的な性能を得ます<span>[<a href="#ref-all99-ja">All99</a>]</span>。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-4-3-en">Due to the increase in the packet drop rate we suggest ABC be implemented in conjunction with selective acknowledgments <span>[<a href="#ref-rfc2018-en">RFC2018</a>]</span>.</p></div>
+<div lang="ja" class="col"><p id="section-4-3-ja">パケット廃棄率が増加するため、ABCを選択的確認応答<span>[<a href="#ref-rfc2018-ja">RFC2018</a>]</span>と組み合わせて実装することを提案します。</p></div>
+</div></section><section><span id="section-5"></span><span id="fairness-considerations-en"></span><span id="fairness-considerations-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-fairness-considerations-en" lang="en">
+<a id="section-5-en" href="#section-5-en" class="section-number selfRef">5.</a> <a href="#name-fairness-considerations-en" class="section-name selfRef">Fairness Considerations</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-fairness-considerations-ja" lang="ja">
+<a id="section-5-ja" href="#section-5-ja" class="section-number selfRef">5.</a> <a href="#name-fairness-considerations-ja" class="section-name selfRef">公平性に関する考慮事項</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-5-1-en"><span>[<a href="#ref-all99-en">All99</a>]</span> presents several simple simulations conducted to measure the impact of ABC on competing traffic (both ABC and non-ABC). The experiments show that while ABC increases the drop rate for the connection using ABC, competing traffic is not greatly effected. The experiments show that standard TCP and ABC both obtain roughly the same throughput, regardless of the variant of the competing traffic. The simulations also reaffirm that ABC outperforms non-ABC TCP in an environment with varying types of TCP connections. On the other hand, the simulations presented in <span>[<a href="#ref-all99-en">All99</a>]</span> are not necessarily realistic. Therefore we are encouraging more experimentation in the Internet.</p></div>
+<div lang="ja" class="col"><p id="section-5-1-ja"><span>[<a href="#ref-all99-ja">All99</a>]</span>は、競合するトラフィック（ABCと非ABCの両方）に対するABCの影響を測定するために実施された、いくつかの単純なシミュレーションを示しています。これらの実験は、ABCを使用するコネクションの廃棄率をABCが増加させる一方で、競合するトラフィックは大きな影響を受けないことを示しています。これらの実験は、競合するトラフィックの種類にかかわらず、標準のTCPとABCの両方がほぼ同じスループットを得ることを示しています。これらのシミュレーションは、さまざまな種類のTCPコネクションがある環境で、ABCが非ABCのTCPよりも優れた性能を発揮することも再確認しています。一方で、<span>[<a href="#ref-all99-ja">All99</a>]</span>で示されているシミュレーションは、必ずしも現実的ではありません。したがって、私たちは、インターネットでのさらなる実験を奨励しています。</p></div>
+</div></section><section><span id="section-6"></span><span id="security-considerations-en"></span><span id="security-considerations-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-security-considerations-en" lang="en">
+<a id="section-6-en" href="#section-6-en" class="section-number selfRef">6.</a> <a href="#name-security-considerations-en" class="section-name selfRef">Security Considerations</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-security-considerations-ja" lang="ja">
+<a id="section-6-ja" href="#section-6-ja" class="section-number selfRef">6.</a> <a href="#name-security-considerations-ja" class="section-name selfRef">セキュリティーに関する考慮事項</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-6-1-en">As discussed in <a href="#section-3.3-en">Section 3.3</a>, ABC protects a TCP sender from a misbehaving receiver that induces the sender into transmitting at an inappropriate rate with an "ACK division" attack. This, in turn, protects the network from an overly aggressive sender.</p></div>
+<div lang="ja" class="col"><p id="section-6-1-ja"><a href="#section-3.3-ja">セクション3.3</a>で議論したように、ABCは、「ACK分割」攻撃によって送信者に不適切なレートで送信させる、不正な振る舞いをする受信者からTCP送信者を保護します。これはひいては、過度に積極的な送信者からネットワークを保護します。</p></div>
+</div></section><section><span id="section-7"></span><span id="conclusions-en"></span><span id="conclusions-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-conclusions-en" lang="en">
+<a id="section-7-en" href="#section-7-en" class="section-number selfRef">7.</a> <a href="#name-conclusions-en" class="section-name selfRef">Conclusions</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-conclusions-ja" lang="ja">
+<a id="section-7-ja" href="#section-7-ja" class="section-number selfRef">7.</a> <a href="#name-conclusions-ja" class="section-name selfRef">結論</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-7-1-en">This document RECOMMENDS that all TCP stacks be modified to use ABC with L=1*SMSS bytes. This change does not increase the aggressiveness of TCP. Furthermore, simulations of ABC with L=2*SMSS bytes show a promising performance improvement that we encourage researchers to experiment with in the Internet.</p></div>
+<div lang="ja" class="col"><p id="section-7-1-ja">この文書では、すべてのTCPスタックを、L=1*SMSSバイトのABCを使用するように変更することを推奨します。この変更は、TCPの積極性を増加させません。さらに、L=2*SMSSバイトのABCのシミュレーションは、有望な性能の改善を示しており、私たちは、研究者がインターネットでこれを実験することを奨励します。</p></div>
+</div></section><section><span id="section-unnumbered-2"></span><span id="acknowledgments-en"></span><span id="acknowledgments-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-acknowledgments-en" lang="en">
+<span id="section-unnumbered-2-en"></span><a href="#name-acknowledgments-en" class="section-name selfRef">Acknowledgments</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-acknowledgments-ja" lang="ja">
+<span id="section-unnumbered-2-ja"></span><a href="#name-acknowledgments-ja" class="section-name selfRef">謝辞</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-unnumbered-2-1-en">This document has benefited from discussions with and encouragement from Sally Floyd. Van Jacobson and Reiner Ludwig provided valuable input on the implications of byte counting on the RTO. Reiner Ludwig and Kostas Pentikousis provided valuable feedback on a draft of this document.</p></div>
+<div lang="ja" class="col"><p id="section-unnumbered-2-1-ja">この文書は、Sally Floydとの議論および同氏からの励ましの恩恵を受けています。Van JacobsonとReiner Ludwigからは、バイトカウントがRTOに与える影響に関する貴重な意見をいただきました。Reiner LudwigとKostas Pentikousisからは、この文書の草稿に対する貴重なフィードバックをいただきました。</p></div>
+</div></section><div class="row">
+<div lang="en" class="col"><section id="normative-references-en"><h2 id="name-normative-references-en" lang="en">
+<span id="section-unnumbered-3-en"></span><a href="#name-normative-references-en" class="section-name selfRef">Normative References</a>
+      </h2>
+<dl class="references">
+<dt id="ref-rfc1122-en">[RFC1122]</dt>
+<dd class="break">
+<span class="refAuthor">Braden, R.</span>, <span></span><span class="refTitle">"Requirements for Internet Hosts -- Communication Layers"</span>, <span class="refContent">STD 3</span>, <span class="seriesInfo">RFC 1122</span>, <time datetime="1989-10" class="refDate">October 1989</time>
+</dd>
+<dt id="ref-rfc2119-en">[RFC2119]</dt>
+<dd class="break">
+<span class="refAuthor">Bradner, S.</span>, <span></span><span class="refTitle">"Key words for use in RFCs to Indicate Requirement Levels"</span>, <span class="refContent">BCP 14</span>, <span class="seriesInfo">RFC 2119</span>, <time datetime="1997-03" class="refDate">March 1997</time>
+</dd>
+<dt id="ref-rfc2581-en">[RFC2581]</dt>
+<dd class="break">
+<span class="refAuthor">Allman, M.</span>, <span class="refAuthor">Paxson, V.</span>, and <span class="refAuthor">W. Stevens</span>, <span></span><span class="refTitle">"TCP Congestion Control"</span>, <span class="seriesInfo">RFC 2581</span>, <time datetime="1999-04" class="refDate">April 1999</time>
+</dd>
+</dl></section></div>
+<div lang="ja" class="col"><section id="normative-references-ja"><h2 id="name-normative-references-ja" lang="ja">
+<span id="section-unnumbered-3-ja"></span><a href="#name-normative-references-ja" class="section-name selfRef">引用規格</a>
+      </h2>
+<dl class="references">
+<dt id="ref-rfc1122-ja">[RFC1122]</dt>
+<dd class="break">
+<span class="refAuthor">Braden, R.</span>, <span></span><span class="refTitle">"Requirements for Internet Hosts -- Communication Layers"</span>, <span class="refContent">STD 3</span>, <span class="seriesInfo">RFC 1122</span>, <time datetime="1989-10" class="refDate">October 1989</time>
+</dd>
+<dt id="ref-rfc2119-ja">[RFC2119]</dt>
+<dd class="break">
+<span class="refAuthor">Bradner, S.</span>, <span></span><span class="refTitle">"Key words for use in RFCs to Indicate Requirement Levels"</span>, <span class="refContent">BCP 14</span>, <span class="seriesInfo">RFC 2119</span>, <time datetime="1997-03" class="refDate">March 1997</time>
+</dd>
+<dt id="ref-rfc2581-ja">[RFC2581]</dt>
+<dd class="break">
+<span class="refAuthor">Allman, M.</span>, <span class="refAuthor">Paxson, V.</span>, and <span class="refAuthor">W. Stevens</span>, <span></span><span class="refTitle">"TCP Congestion Control"</span>, <span class="seriesInfo">RFC 2581</span>, <time datetime="1999-04" class="refDate">April 1999</time>
+</dd>
+</dl></section></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><section id="informative-references-en"><h2 id="name-informative-references-en" lang="en">
+<span id="section-unnumbered-4-en"></span><a href="#name-informative-references-en" class="section-name selfRef">Informative References</a>
+      </h2>
+<dl class="references">
+<dt id="ref-all98-en">[All98]</dt>
+<dd class="break">
+<span class="refAuthor">Allman, M.</span>, <span></span><span class="refTitle">"On the Generation and Use of TCP Acknowledgments"</span>, <span class="refContent">ACM Computer Communication Review, 29(3)</span>, <time datetime="1998-07" class="refDate">July 1998</time>
+</dd>
+<dt id="ref-all99-en">[All99]</dt>
+<dd class="break">
+<span class="refAuthor">Allman, M.</span>, <span></span><span class="refTitle">"TCP Byte Counting Refinements"</span>, <span class="refContent">ACM Computer Communication Review, 29(3)</span>, <time datetime="1999-07" class="refDate">July 1999</time>
+</dd>
+<dt id="ref-jac88-en">[Jac88]</dt>
+<dd class="break">
+<span class="refAuthor">Jacobson, V.</span>, <span></span><span class="refTitle">"Congestion Avoidance and Control"</span>, <span class="refContent">ACM SIGCOMM</span>, <time datetime="1988" class="refDate">1988</time>
+</dd>
+<dt id="ref-pax97-en">[Pax97]</dt>
+<dd class="break">
+<span class="refAuthor">Paxson, V.</span>, <span></span><span class="refTitle">"Automated Packet Trace Analysis of TCP Implementations"</span>, <span class="refContent">ACM SIGCOMM</span>, <time datetime="1997-09" class="refDate">September 1997</time>
+</dd>
+<dt id="ref-rfc2018-en">[RFC2018]</dt>
+<dd class="break">
+<span class="refAuthor">Mathis, M.</span>, <span class="refAuthor">Mahdavi, J.</span>, <span class="refAuthor">Floyd, S.</span>, and <span class="refAuthor">A. Romanow</span>, <span></span><span class="refTitle">"TCP Selective Acknowledgment Options"</span>, <span class="seriesInfo">RFC 2018</span>, <time datetime="1996-10" class="refDate">October 1996</time>
+</dd>
+<dt id="ref-rfc2861-en">[RFC2861]</dt>
+<dd class="break">
+<span class="refAuthor">Handley, M.</span>, <span class="refAuthor">Padhye, J.</span>, and <span class="refAuthor">S. Floyd</span>, <span></span><span class="refTitle">"TCP Congestion Window Validation"</span>, <span class="seriesInfo">RFC 2861</span>, <time datetime="2000-06" class="refDate">June 2000</time>
+</dd>
+<dt id="ref-scwa99-en">[SCWA99]</dt>
+<dd class="break">
+<span class="refAuthor">Savage, S.</span>, <span class="refAuthor">Cardwell, N.</span>, <span class="refAuthor">Wetherall, D.</span>, and <span class="refAuthor">T. Anderson</span>, <span></span><span class="refTitle">"TCP Congestion Control with a Misbehaving Receiver"</span>, <span class="refContent">ACM Computer Communication Review, 29(5)</span>, <time datetime="1999-10" class="refDate">October 1999</time>
+</dd>
+</dl></section></div>
+<div lang="ja" class="col"><section id="informative-references-ja"><h2 id="name-informative-references-ja" lang="ja">
+<span id="section-unnumbered-4-ja"></span><a href="#name-informative-references-ja" class="section-name selfRef">参考文献</a>
+      </h2>
+<dl class="references">
+<dt id="ref-all98-ja">[All98]</dt>
+<dd class="break">
+<span class="refAuthor">Allman, M.</span>, <span></span><span class="refTitle">"On the Generation and Use of TCP Acknowledgments"</span>, <span class="refContent">ACM Computer Communication Review, 29(3)</span>, <time datetime="1998-07" class="refDate">July 1998</time>
+</dd>
+<dt id="ref-all99-ja">[All99]</dt>
+<dd class="break">
+<span class="refAuthor">Allman, M.</span>, <span></span><span class="refTitle">"TCP Byte Counting Refinements"</span>, <span class="refContent">ACM Computer Communication Review, 29(3)</span>, <time datetime="1999-07" class="refDate">July 1999</time>
+</dd>
+<dt id="ref-jac88-ja">[Jac88]</dt>
+<dd class="break">
+<span class="refAuthor">Jacobson, V.</span>, <span></span><span class="refTitle">"Congestion Avoidance and Control"</span>, <span class="refContent">ACM SIGCOMM</span>, <time datetime="1988" class="refDate">1988</time>
+</dd>
+<dt id="ref-pax97-ja">[Pax97]</dt>
+<dd class="break">
+<span class="refAuthor">Paxson, V.</span>, <span></span><span class="refTitle">"Automated Packet Trace Analysis of TCP Implementations"</span>, <span class="refContent">ACM SIGCOMM</span>, <time datetime="1997-09" class="refDate">September 1997</time>
+</dd>
+<dt id="ref-rfc2018-ja">[RFC2018]</dt>
+<dd class="break">
+<span class="refAuthor">Mathis, M.</span>, <span class="refAuthor">Mahdavi, J.</span>, <span class="refAuthor">Floyd, S.</span>, and <span class="refAuthor">A. Romanow</span>, <span></span><span class="refTitle">"TCP Selective Acknowledgment Options"</span>, <span class="seriesInfo">RFC 2018</span>, <time datetime="1996-10" class="refDate">October 1996</time>
+</dd>
+<dt id="ref-rfc2861-ja">[RFC2861]</dt>
+<dd class="break">
+<span class="refAuthor">Handley, M.</span>, <span class="refAuthor">Padhye, J.</span>, and <span class="refAuthor">S. Floyd</span>, <span></span><span class="refTitle">"TCP Congestion Window Validation"</span>, <span class="seriesInfo">RFC 2861</span>, <time datetime="2000-06" class="refDate">June 2000</time>
+</dd>
+<dt id="ref-scwa99-ja">[SCWA99]</dt>
+<dd class="break">
+<span class="refAuthor">Savage, S.</span>, <span class="refAuthor">Cardwell, N.</span>, <span class="refAuthor">Wetherall, D.</span>, and <span class="refAuthor">T. Anderson</span>, <span></span><span class="refTitle">"TCP Congestion Control with a Misbehaving Receiver"</span>, <span class="refContent">ACM Computer Communication Review, 29(5)</span>, <time datetime="1999-10" class="refDate">October 1999</time>
+</dd>
+</dl></section></div>
+</div>
+<section><span id="section-unnumbered-5"></span><span id="authors-address-en"></span><span id="authors-address-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-authors-address-en" lang="en">
+<span id="section-unnumbered-5-en"></span><a href="#name-authors-address-en" class="section-name selfRef">Author's Address</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-authors-address-ja" lang="ja">
+<span id="section-unnumbered-5-ja"></span><a href="#name-authors-address-ja" class="section-name selfRef">著者の連絡先</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col">
+<address>
+<div class="author-name">Mark Allman</div>
+<div class="author-org">BBN Technologies/NASA Glenn Research Center</div>
+<div class="author-postal"><span class="street-address">Lewis Field</span></div>
+<div class="author-postal"><span class="street-address">21000 Brookpark Rd.  MS 54-5</span></div>
+<div class="author-postal">
+<span class="locality">Cleveland</span>, <span class="region">OH</span> <span class="postal-code">44135</span>
+</div>
+<div class="author-phone">
+<span>Phone:</span> <a href="tel:2164336586">216-433-6586</a>
+</div>
+<div class="author-fax">
+<span>Fax:</span> <a href="fax:2164338705">216-433-8705</a>
+</div>
+<div class="author-email"><a href="mailto:mallman@bbn.com">mallman@bbn.com</a></div>
+<div class="author-uri"><a href="http://roland.grc.nasa.gov/~mallman">http://roland.grc.nasa.gov/~mallman</a></div>
+</address>
+    </div>
+<div lang="ja" class="col">
+<address>
+<div class="author-name">Mark Allman</div>
+<div class="author-org">BBN Technologies/NASA Glenn Research Center</div>
+<div class="author-postal"><span class="street-address">Lewis Field</span></div>
+<div class="author-postal"><span class="street-address">21000 Brookpark Rd.  MS 54-5</span></div>
+<div class="author-postal">
+<span class="locality">Cleveland</span>, <span class="region">OH</span> <span class="postal-code">44135</span>
+</div>
+<div class="author-phone">
+<span>Phone:</span> <a href="tel:2164336586">216-433-6586</a>
+</div>
+<div class="author-fax">
+<span>Fax:</span> <a href="fax:2164338705">216-433-8705</a>
+</div>
+<div class="author-email"><a href="mailto:mallman@bbn.com">mallman@bbn.com</a></div>
+<div class="author-uri"><a href="http://roland.grc.nasa.gov/~mallman">http://roland.grc.nasa.gov/~mallman</a></div>
+</address>
+    </div>
+</div></section><section><span id="section-unnumbered-6"></span><span id="full-copyright-statement-en"></span><span id="full-copyright-statement-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-full-copyright-statement-en" lang="en">
+<span id="section-unnumbered-6-en"></span><a href="#name-full-copyright-statement-en" class="section-name selfRef">Full Copyright Statement</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-full-copyright-statement-ja" lang="ja">
+<span id="section-unnumbered-6-ja"></span><a href="#name-full-copyright-statement-ja" class="section-name selfRef">著作権表示全文</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-unnumbered-6-1-en">Copyright (C) The Internet Society (2003). All Rights Reserved.</p></div>
+<div lang="ja" class="col"><p id="section-unnumbered-6-1-ja">Copyright (C) The Internet Society (2003).  All Rights Reserved.</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-unnumbered-6-2-en">This document and translations of it may be copied and furnished to others, and derivative works that comment on or otherwise explain it or assist in its implementation may be prepared, copied, published and distributed, in whole or in part, without restriction of any kind, provided that the above copyright notice and this paragraph are included on all such copies and derivative works. However, this document itself may not be modified in any way, such as by removing the copyright notice or references to the Internet Society or other Internet organizations, except as needed for the purpose of developing Internet standards in which case the procedures for copyrights defined in the Internet Standards process must be followed, or as required to translate it into languages other than English.</p></div>
+<div lang="ja" class="col"><p id="section-unnumbered-6-2-ja">この文書およびその翻訳は、複製して他者に提供できます。また、この文書を論評もしくは説明する派生物、またはその実装を支援する派生物は、上記の著作権表示とこの段落をそのようなすべての複製物および派生物に含めることを条件として、いかなる制限もなく、その全部または一部を作成、複製、公開、配布できます。ただし、この文書自体は、著作権表示やインターネットソサエティー（Internet Society）その他のインターネット関連組織への言及を削除するなど、いかなる方法でも変更できません。例外は、インターネット標準を策定する目的で必要な場合（この場合は、インターネット標準化プロセスで定められた著作権の手続きに従う必要があります）と、英語以外の言語に翻訳するために必要な場合です。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-unnumbered-6-3-en">The limited permissions granted above are perpetual and will not be revoked by the Internet Society or its successors or assigns.</p></div>
+<div lang="ja" class="col"><p id="section-unnumbered-6-3-ja">上記で付与された限定的な許諾は永続的なものであり、インターネットソサエティーまたはその承継人もしくは譲受人によって取り消されることはありません。</p></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-unnumbered-6-4-en">This document and the information contained herein is provided on an "AS IS" basis and THE INTERNET SOCIETY AND THE INTERNET ENGINEERING TASK FORCE DISCLAIMS ALL WARRANTIES, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTY THAT THE USE OF THE INFORMATION HEREIN WILL NOT INFRINGE ANY RIGHTS OR ANY IMPLIED WARRANTIES OF MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE.</p></div>
+<div lang="ja" class="col"><p id="section-unnumbered-6-4-ja">この文書およびここに含まれる情報は「現状のまま（AS IS）」で提供されます。インターネットソサエティーおよびインターネット技術タスクフォース（IETF）は、ここに含まれる情報の使用がいかなる権利も侵害しないことの保証、および商品性または特定目的への適合性に関する黙示の保証を含め、ただしこれらに限らず、明示または黙示を問わず一切の保証を否認します。</p></div>
+</div></section><section><span id="section-unnumbered-7"></span><span id="acknowledgement-en"></span><span id="acknowledgement-ja"></span><div class="row">
+<div lang="en" class="col"><h2 id="name-acknowledgement-en" lang="en">
+<span id="section-unnumbered-7-en"></span><a href="#name-acknowledgement-en" class="section-name selfRef">Acknowledgement</a>
+      </h2></div>
+<div lang="ja" class="col"><h2 id="name-acknowledgement-ja" lang="ja">
+<span id="section-unnumbered-7-ja"></span><a href="#name-acknowledgement-ja" class="section-name selfRef">謝辞</a>
+      </h2></div>
+</div>
+<div class="row">
+<div lang="en" class="col"><p id="section-unnumbered-7-1-en">Funding for the RFC Editor function is currently provided by the Internet Society.</p></div>
+<div lang="ja" class="col"><p id="section-unnumbered-7-1-ja">RFCエディター機能の資金は、現在インターネットソサエティー（Internet Society）が提供しています。</p></div>
+</div></section>
+</body>
+</html>

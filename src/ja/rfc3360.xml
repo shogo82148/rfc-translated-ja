@@ -1,0 +1,396 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" number="3360" symRefs="true" tocDepth="3" tocInclude="false" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc3360" rel="alternate"/>
+  <front>
+    <title>不適切なTCPリセットは有害と考えられる</title>
+    <seriesInfo name="RFC" value="3360" stream="IETF"/>
+    <seriesInfo name="BCP" value="60"/>
+    <author fullname="S. Floyd" initials="S." surname="Floyd">
+      <organization showOnFrontPage="true">ICIR</organization>
+      <address/>
+    </author>
+    <date year="2002" month="August"/>
+    <abstract pn="section-abstract">
+      <t indent="0" pn="section-abstract-1">この文書を書いているのは、特定のTCP SYNパケット、特にTCPヘッダーのReservedフィールドにフラグが設定されたパケットを受信したときに、TCPコネクションを不適切にリセットするファイアウォールがインターネットにいくつも存在するためです。この文書では、この慣行はTCPの標準に適合しておらず、TCPリセットのセマンティクスの不適切な多重定義であると論じます。また、この行為や同様の行為が、インターネットのインフラストラクチャーの進化の障害として長期的にもたらす結果についても考察します。</t>
+    </abstract>
+    <boilerplate>
+      <section anchor="status-of-memo" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.1">
+        <name slugifiedName="name-status-of-this-memo">このメモのステータス</name>
+        <t indent="0" pn="section-boilerplate.1-1">この文書は、インターネットコミュニティーのためのインターネットのベストカレントプラクティス（Best Current Practices）を規定し、改善のための議論と提案を求めるものです。このメモの配布は無制限です。</t>
+      </section>
+      <section anchor="copyright-notice-bp" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.2">
+        <name slugifiedName="name-copyright-notice-bp">著作権表示</name>
+        <t indent="0" pn="section-boilerplate.2-1">Copyright (C) The Internet Society (2002).  All Rights Reserved.</t>
+      </section>
+    </boilerplate>
+  </front>
+  <middle>
+    <section anchor="introduction" numbered="true" removeInRFC="false" toc="include" pn="section-1">
+      <name slugifiedName="name-introduction">はじめに</name>
+      <t indent="0" pn="section-1-1">TCPは、TCPヘッダーのRST（リセット）ビットを使用してTCPコネクションをリセットします。リセットは、たとえば、存在しないコネクションに対する接続要求への応答として送信するのが適切です。リセットを受信したTCPは、TCPコネクションを中断し、アプリケーションに通知します<xref target="ref-rfc793" format="default" sectionFormat="of" derivedContent="RFC793"/>, <xref target="ref-rfc1122" format="default" sectionFormat="of" derivedContent="RFC1122"/>, <xref target="ref-ste94" format="default" sectionFormat="of" derivedContent="Ste94"/>。</t>
+      <t indent="0" pn="section-1-2">残念ながら、現在のインターネットでは、いくつものファイアウォールやロードバランサーが、TCPヘッダーのReservedフィールドのフラグを使用するTCP SYNパケットへの応答としてリセットを送信します。以下の<xref target="section-3" format="default" sectionFormat="of" derivedContent="Section 3"/>では、ECN対応ホストからのTCP SYNパケットへの応答としてリセットを送信するファイアウォールという具体的な例について議論します。</t>
+      <t indent="0" pn="section-1-3">この文書は、バグ修正<xref target="ref-fixes" format="default" sectionFormat="of" derivedContent="FIXES"/>の展開を促すために、ウェブサーバーとファイアウォールの管理者にこの問題を知らせることを目的として書かれています。この文書の2つ目の目的は、このようなミドルボックスの振る舞いが、インターネットにおけるプロトコルのより一般的な進化に長期的にもたらす結果を考察することです。</t>
+    </section>
+    <section anchor="the-history-of-tcp-resets" numbered="true" removeInRFC="false" toc="include" pn="section-2">
+      <name slugifiedName="name-the-history-of-tcp-resets">TCPリセットの歴史</name>
+      <t indent="0" pn="section-2-1">このセクションでは、TCPの標準におけるTCPリセットの使用の歴史を簡単に説明し、TCPヘッダーのReservedフィールドのビットを使用するSYNパケットへの応答としてリセットを送信することは、準拠していない振る舞いであると論じます。</t>
+      <t indent="0" pn="section-2-2">RFC 793には、1981年9月のTCPの最初の仕様が含まれていました<xref target="ref-rfc793" format="default" sectionFormat="of" derivedContent="RFC793"/>。この文書は、TCPヘッダーのRSTビットを定義し、リセットは、古い重複したコネクションの開始がTCPの3ウェイハンドシェイクに混乱を引き起こすのを防ぐために考案されたものだと説明しました。リセットは、もはや存在しないTCPコネクションのデータをホストが受信した場合にも使用されます。</t>
+      <t indent="0" pn="section-2-3">RFC 793は、セクション5で次のように述べています。</t>
+      <t indent="0" pn="section-2-4">「一般的な規則として、明らかに現在のコネクションを意図したものではないセグメントが到着した場合には、常にリセット（RST）を送信しなければなりません。そうであることが明らかでない場合には、リセットを送信してはいけません。」</t>
+      <t indent="0" pn="section-2-5">RFC 1122は、RFC 793を「修正、訂正、補足」します。RFC 1122は、TCPのReservedフィールドのフラグへの応答としてリセットを送信すること、または送信しないことについて、具体的には何も述べていません。</t>
+      <t indent="0" pn="section-2-6">したがって、RFC 793にもRFC 1122にも、SYNパケットがTCPヘッダーのReservedフラグを使用しているというだけの理由でリセットを送信することが許容されると示唆するものは何もなく、RFC 793は、この理由でリセットを送信することを明示的に禁止しています。</t>
+      <t indent="0" pn="section-2-7">RFC 793とRFC 1122はどちらも、RFC 791にもある、Jon Postelの有名な堅牢性原則を含んでいます。「受け入れるものには寛容に、送るものには保守的に」というものです。RFC 1122は、この堅牢性原則は「インターネット層では特に重要です。インターネット層では、振る舞いのおかしいホストが1つあるだけで、他の多くのホストがインターネットサービスを受けられなくなる可能性があるからです」と繰り返し述べています。RFC 1122における堅牢性原則の議論では、「変化への適応性は、インターネットホストのソフトウェアのあらゆるレベルに設計として組み込まなければなりません」とも述べられています。「受け入れるものには寛容に」という原則は、ファイアウォールの世界には明確な形では（そもそも当てはまるとしても）引き継がれませんが、それでも「変化への適応性」の問題は極めて重要です。課題は、新しいアプリケーション、プロトコル、機能をサポートするためにインターネットが進化する能力を完全に妨げることなく、正当なセキュリティー上の利益を保護することです。</t>
+      <section anchor="the-tcp-reserved-field" numbered="true" removeInRFC="false" toc="include" pn="section-2.1">
+        <name slugifiedName="name-the-tcp-reserved-field">TCPのReservedフィールド</name>
+        <t indent="0" pn="section-2.1-1">RFC 793は、TCPヘッダーのReservedフィールドは将来の使用のために予約されており、ゼロでなければならないと述べています。この文書の残りの部分とより整合する言い換えは、将来の標準化アクションで別途規定されない限り、Reservedフィールドは送信時にはゼロにし、受信時には無視すべきである、というものだったでしょう。しかし、RFC 793の表現は、上のセクションで説明したように、ReservedフィールドがゼロでないTCPパケットへの応答としてリセットを送信することを許可するものではありません。</t>
+      </section>
+      <section anchor="behavior-of-and-requirements-for-internet-firewalls" numbered="true" removeInRFC="false" toc="include" pn="section-2.2">
+        <name slugifiedName="name-behavior-of-and-requirements-for-internet-firewalls">インターネットファイアウォールの動作と要件</name>
+        <t indent="0" pn="section-2.2-1">情報提供RFCである、インターネットファイアウォールの動作と要件に関するRFC 2979 <xref target="ref-rfc2979" format="default" sectionFormat="of" derivedContent="RFC2979"/>には、次の内容が含まれています。</t>
+        <t indent="0" pn="section-2.2-2">「アプリケーションは、ファイアウォールが存在する場合でも、適切に動作し続けなければなりません。これは、次の透過性規則に言い換えられます。ファイアウォールと、それに関連するトンネリングやアクセスネゴシエーションの機能を導入することによって、ファイアウォールがなければ機能するはずの、正当で標準に準拠した利用に意図しない障害を引き起こしてはなりません。」</t>
+        <t indent="0" pn="section-2.2-3">「この要件から必然的に導かれるのは、そのような障害が実際に発生した場合、その問題に対処する責任はファイアウォールと関連するソフトウェアにあるということです。既存の標準プロトコルの実装への変更も、プロトコル自体への変更も、必要となってはなりません。」</t>
+        <t indent="0" pn="section-2.2-4">「この要件は、正当なプロトコルの使用と、いわれのない障害にのみ適用されることに注意してください。ファイアウォールは、試みられたアクセスが標準に準拠しているかどうかにかかわらず、サイトが正当でないとみなすあらゆる種類のアクセスをブロックする権利があります。」</t>
+        <t indent="0" pn="section-2.2-5">RFC 2979は情報提供RFCであることに注意してください。インターネット標準化プロセスに関するRFC 2026は、セクション4.2.2で次のように述べています。「『情報提供』の仕様は、インターネットコミュニティーへの一般的な情報提供のために発行されるものであり、インターネットコミュニティーのコンセンサスや勧告を表すものではありません。」<xref target="ref-rfc2026" format="default" sectionFormat="of" derivedContent="RFC2026"/></t>
+      </section>
+      <section anchor="sending-resets-as-a-congestion-control-mechanism" numbered="true" removeInRFC="false" toc="include" pn="section-2.3">
+        <name slugifiedName="name-sending-resets-as-a-congestion-control-mechanism">輻輳制御メカニズムとしてのリセットの送信</name>
+        <t indent="0" pn="section-2.3-1">一部のファイアウォールとホストは、たとえばリッスンキューがいっぱいになった場合に、輻輳制御メカニズムとして、SYNパケットに応答してリセットを送信します。これらのリセットは、TCPのReservedフィールドの内容に関係なく送信されます。おそらくは輻輳制御メカニズムとしてリセットが使用されることへの対応として、いくつかの広く使われているTCP実装は、リセットに応答してただちにSYNパケットを再送します。これは最大4回行われます。</t>
+        <t indent="0" pn="section-2.3-2">TCPリセットを輻輳制御メカニズムとして使用しないことを推奨します。リセットメッセージのセマンティクスを多重定義することになり、リセットに対するTCP実装のより積極的な振る舞いを必然的に招くためです。単にSYNパケットを廃棄することが、輻輳に対する最も効果的な対応であると提案します。TCP送信者は、再送タイムアウト（RTO）のデフォルト値を使用し、再送のたびに再送タイマーをバックオフしながら、SYNパケットを再送します。</t>
+      </section>
+      <section anchor="resets-in-response-to-changes-in-the-precedence-field" numbered="true" removeInRFC="false" toc="include" pn="section-2.4">
+        <name slugifiedName="name-resets-in-response-to-changes-in-the-precedence-field">優先順位フィールドの変更への応答としてのリセット</name>
+        <t indent="0" pn="section-2.4-1">RFC 793は、セクション5に次の内容を含んでいます。</t>
+        <t indent="0" pn="section-2.4-2">「到着したセグメントのセキュリティーレベル、コンパートメント、または優先順位が、そのコネクションに要求されたレベル、コンパートメント、および優先順位と正確に一致しない場合、リセットが送信され、コネクションはCLOSED状態に移ります。」</t>
+        <t indent="0" pn="section-2.4-3">「優先順位」は、IPヘッダーの（古い）ToSフィールドにある（古い）優先順位フィールドを指します。「セキュリティー」と「コンパートメント」は、廃止されたIPセキュリティーオプションを指します。これが書かれた当時は、リセットは、明らかに現在のコネクションを意図したものではないセグメントが到着した場合にのみ送信すべきであるという、RFC 793の他の箇所にあるガイドラインと整合していました。</t>
+        <t indent="0" pn="section-2.4-4">「TCP Processing of the IPv4 Precedence Field」に関するRFC 2873は、優先順位フィールドが変更された場合にリセットを送信することによって生じる具体的な問題について議論しています<xref target="ref-rfc2873" format="default" sectionFormat="of" derivedContent="RFC2873"/>。現在は提案標準であるRFC 2873は、TCPが、受信したすべてのセグメントの優先順位を無視しなければならず、優先順位フィールドの変更への応答としてリセットを送信してはならないと規定しています。ここでこれについて議論するのは、この問題が、TCPのReservedフィールドがゼロでないセグメントへの応答としてリセットを送信することを許可したことは一度もないことを明確にするためです。</t>
+      </section>
+      <section anchor="resets-in-response-to-illegal-option-lengths" numbered="true" removeInRFC="false" toc="include" pn="section-2.5">
+        <name slugifiedName="name-resets-in-response-to-illegal-option-lengths">不正なオプション長への応答としてのリセット</name>
+        <t indent="0" pn="section-2.5-1">RFC 1122は、セクション4.2.2.5で、TCPオプションについて次のように述べています<xref target="ref-rfc1122" format="default" sectionFormat="of" derivedContent="RFC1122"/>。</t>
+        <t indent="0" pn="section-2.5-2">「TCPは、任意のセグメントでTCPオプションを受信できなければなりません。TCPは、実装していないTCPオプションを、そのオプションが長さフィールドを持つと仮定して（将来定義されるすべてのTCPオプションは長さフィールドを持ちます）、エラーにせずに無視しなければなりません。TCPは、不正なオプション長（たとえばゼロ）をクラッシュせずに処理できるように備えていなければなりません。推奨される手順は、コネクションをリセットし、その理由をログに記録することです。」</t>
+        <t indent="0" pn="section-2.5-3">TCP受信者は、不正なオプション長のTCPオプションを持つセグメントの残りのデータを解釈できないため、これは理にかなっています。ここでも、これについて議論するのは、この問題が、TCPのReservedフィールドがゼロでないセグメントへの応答としてリセットを送信することを許可したことは一度もないことを明確にするためです。</t>
+      </section>
+    </section>
+    <section anchor="the-specific-example-of-ecn" numbered="true" removeInRFC="false" toc="include" pn="section-3">
+      <name slugifiedName="name-the-specific-example-of-ecn">ECNという具体的な例</name>
+      <t indent="0" pn="section-3-1">このセクションでは、ECN（明示的輻輳通知）全般と、特にECNセットアップSYNパケットについて簡単に説明します。</t>
+      <t indent="0" pn="section-3-2">インターネットはエンドツーエンドの輻輳制御に基づいており、歴史的に、インターネットは、ルーターがエンドノードに輻輳を示すための唯一の方法としてパケットの廃棄を使用してきました。ECNは、IPアーキテクチャーに最近追加されたもので、ルーターがパケットを廃棄する代わりにIPパケットヘッダーのビットを設定して、エンドノードに輻輳を知らせることができるようにします。ECNには、トランスポートのエンドノードの協力が必要です。</t>
+      <t indent="0" pn="section-3-3">ECNの仕様であるRFC 2481は、1999年1月から、改訂された文書<xref target="ref-rfc3168" format="default" sectionFormat="of" derivedContent="RFC3168"/>が提案標準として承認された2001年6月まで、実験的RFCでした。ECNに関する詳細な情報は、ECNウェブページ<xref target="ref-ecn" format="default" sectionFormat="of" derivedContent="ECN"/>から入手できます。</t>
+      <t indent="0" pn="section-3-4">TCPでECNを使用するには、両方のTCPエンドノードがECNの使用をサポートするようにアップグレードされていること、そして両方のエンドノードがその特定のTCPコネクションでECNを使用することに合意することが必要です。2つのTCPエンドノード間でのECNサポートのこのネゴシエーションには、TCPヘッダーのReservedフィールドから割り当てられた2つのフラグを使用します<xref target="ref-rfc2481" format="default" sectionFormat="of" derivedContent="RFC2481"/>。</t>
+      <figure anchor="figure-1" align="left" suppress-title="false" pn="figure-1">
+        <name slugifiedName="name-figure-1">TCPヘッダーのバイト13と14の以前の定義</name>
+        <artwork name="" type="" align="left" alt="" pn="figure-1.1"><![CDATA[
+        0   1   2   3   4   5   6   7   8   9  10  11  12  13  14  15
+      +---+---+---+---+---+---+---+---+---+---+---+---+---+---+---+---+
+      |               |                       | U | A | P | R | S | F |
+      | Header Length |        Reserved       | R | C | S | S | Y | I |
+      |               |                       | G | K | H | T | N | N |
+      +---+---+---+---+---+---+---+---+---+---+---+---+---+---+---+---+
+]]></artwork>
+      </figure>
+      <figure anchor="figure-2" align="left" suppress-title="false" pn="figure-2">
+        <name slugifiedName="name-figure-2">RFC 3168による、TCPヘッダーのバイト13と14の現在の定義</name>
+        <artwork name="" type="" align="left" alt="" pn="figure-2.1"><![CDATA[
+        0   1   2   3   4   5   6   7   8   9  10  11  12  13  14  15
+      +---+---+---+---+---+---+---+---+---+---+---+---+---+---+---+---+
+      |               |               | C | E | U | A | P | R | S | F |
+      | Header Length |    Reserved   | W | C | R | C | S | S | Y | I |
+      |               |               | R | E | G | K | H | T | N | N |
+      +---+---+---+---+---+---+---+---+---+---+---+---+---+---+---+---+
+]]></artwork>
+      </figure>
+      <t indent="0" pn="section-3-7">TCPヘッダーの2つのECNフラグは、TCPヘッダーのReservedフィールドの最後の2ビットから定義されています。TCPヘッダーのReservedフィールドのビット9はECN-Echoフラグ（ECE）として指定され、ビット8は輻輳ウィンドウ縮小（CWR）フラグとして指定されています。ECNの使用をネゴシエートするために、TCP送信者は、ECEフラグとCWRフラグが設定されたTCP SYNパケットである「ECNセットアップSYNパケット」を送信します。相手側のTCPホストがこのコネクションでECNを使用したい場合は、ECEフラグが設定され、CWRフラグが設定されていないTCP SYNパケットである「ECNセットアップSYN-ACKパケット」を送信します。そうでない場合、相手側のTCPホストは、ECEフラグもCWRフラグも設定されていないSYN-ACKパケットを返します。</t>
+      <t indent="0" pn="section-3-8">さて、TCPリセットの話に戻ります。ECNをネゴシエートするTCPホストがECNセットアップSYNパケットを送信すると、古いTCP実装は、Reservedフィールドのそれらのフラグを無視し、応答として通常のSYN-ACKパケットを送信することが期待されます。しかし、インターネットには、代わりにECNセットアップSYNパケットに対してリセットで応答する、壊れたファイアウォールやロードバランサーがいくつか存在します。ECNが有効なエンドノードが展開された後、ECN対応ホストがいくつものウェブサイトにアクセスできないという苦情が広く寄せられました<xref target="ref-kelson00" format="default" sectionFormat="of" derivedContent="Kelson00"/>。これは、Linuxコミュニティーによって、またTBITプロジェクト<xref target="ref-tbit" format="default" sectionFormat="of" derivedContent="TBIT"/>によって2000年9月から2002年3月までに取得されたデータで調査されており、Enterprise Linux Todayの記事<xref target="ref-cou01" format="default" sectionFormat="of" derivedContent="Cou01"/>でも議論されています。問題のある機器の一部は特定されており、ウェブページ<xref target="ref-fixes" format="default" sectionFormat="of" derivedContent="FIXES"/>には、準拠していない製品と、ベンダーが公開した修正の一覧が掲載されています。ECNが提案標準として承認されてから6か月後の2002年3月には、テストした12,364のウェブサイトのうち203がECNセットアップSYNパケットにリセットで応答し、420のウェブサイトでECNセットアップSYNパケットが廃棄されました。TCPのReservedフィールドのフラグを使用するパケットをブロックするソフトウェアをインストールすることは、後でそのソフトウェアをアンインストールすることよりもかなり簡単です。</t>
+      <section anchor="ecn-the-work-around" numbered="true" removeInRFC="false" toc="include" pn="section-3.1">
+        <name slugifiedName="name-ecn-the-work-around">ECN：回避策</name>
+        <t indent="0" pn="section-3.1-1">壊れた機器に直面しても接続性を維持するための回避策は、<xref target="ref-floyd00" format="default" sectionFormat="of" derivedContent="Floyd00"/>で説明され、TCP実装に含めてもよい手順としてRFC 3168で規定されています。以下で、この回避策を簡単に説明します。</t>
+        <t indent="0" pn="section-3.1-2">欠陥のある機器が存在する場合でも堅牢な接続性を提供するために、ECNセットアップSYNパケットの送信への応答としてリセットを受信したTCPホストは、CWRとECEをクリアしたSYNを再送してもかまいません。これにより、ECNを使用せずにTCPコネクションが確立されることになります。これには、ECN対応のTCPホストが最初の有効なリセットに適切に応答しないという残念な結果も伴います。CWRとECEをクリアした2番目のSYNへの応答として2番目のリセットが送信された場合、TCPホストは、コネクションを中断することで適切に応答すべきです。</t>
+        <t indent="0" pn="section-3.1-3">同様に、通常のSYN再送タイムアウトの間隔内にECNセットアップSYNに対する応答を受信しないホストは、そのSYNの再送とそれ以降のSYNの再送を、CWRとECEをクリアして行ってもかまいません。元のSYNが失われる結果となる通常のパケット損失を克服するために、発信元ホストは、あきらめてCWRビットとECEビットをクリアしたSYNを再送する前に、1つ以上のECNセットアップSYNパケットを再送してもかまいません。</t>
+        <t indent="0" pn="section-3.1-4">一部のTCP実装者は、次の理由から、これまでのところこれらの回避策を展開しないことに決めています。</t>
+        <ul bare="false" empty="false" indent="3" spacing="normal" pn="section-3.1-5">
+          <li pn="section-3.1-5.1">これらの回避策により、ECN対応ホストは、SYNパケットへの応答として受信した最初の有効なリセットに適切に応答しないことになります。</li>
+          <li pn="section-3.1-5.2">これらの回避策は、最初のSYNパケットまたはSYN-ACKパケットがネットワークで廃棄された場合にECNを無効にすることで、壊れた機器のない環境でのECNの機能を制限することになります。</li>
+          <li pn="section-3.1-5.3">ECNセットアップSYNパケットを廃棄する壊れた機器の場合、これらの回避策では多くの場合、リモートサーバーとの接続性が確立されるまでに6秒以上の遅延が生じます。この壊れた機器に対応することで、これらの回避策は、この遅延と、この遅延を引き起こすことになる壊れた機器の両方を暗黙的に受け入れるものと判断されてきました。</li>
+        </ul>
+        <t indent="0" pn="section-3.1-6">1つの可能性は、このような回避策をユーザーが設定できるようにすることでしょう。</t>
+        <t indent="0" pn="section-3.1-7">リセットへの応答として、変更したSYNパケットを再送するという回避策がもたらす避けられない結果の1つは、TCPリセットのセマンティクスをさらに損なうことです。したがって、ある装置がリセットを送信したとき、そのリセットを受信したTCPホストには、リセットが単にTCPヘッダーのECN関連のフラグのために送信されたのか、それとも何かより根本的な問題のために送信されたのかがわかりません。そのため、TCPホストは、TCPヘッダーにECN関連のフラグのないTCP SYNパケットを再送します。ミドルボックスからエンドノードへの明確な通信がこのように欠如していることの最終的な結果として、どのパケットが相手側に転送され、どのパケットが転送されないかを判断する過程で、エンドノードが犠牲にする機能をできるだけ少なくしようとするため、トランスポートプロトコルに規定される通信が長く続く悪循環に陥る可能性があります。これについては、以下の<xref target="section-6.1" format="default" sectionFormat="of" derivedContent="Section 6.1"/>でより詳しく議論します。</t>
+      </section>
+    </section>
+    <section anchor="on-combating-obstacles-to-the-proper-evolution-of-the-intern" numbered="true" removeInRFC="false" toc="include" pn="section-4">
+      <name slugifiedName="name-on-combating-obstacles-to-the-proper-evolution-of-the-intern">インターネットのインフラストラクチャーの適切な進化に対する障害との闘いについて</name>
+      <t indent="0" pn="section-4-1">この不適切なリセットの問題が（私にとって）重要である理由の1つは、インターネットにおけるECNの展開を複雑にしてきたことです（ただし、幸いなことに、展開を完全に妨げてはいません）。また、ECNの将来の有効性に対する不必要な障害も加えました。</t>
+      <t indent="0" pn="section-4-2">しかし、この問題が重要である、より一般的な2つ目の理由は、有効なTCPパケットを拒否する機器がインターネットに存在することが、ECNの問題とはまったく別に、TCPの将来の進化を制限するということです。つまり、TCPヘッダーのReservedフラグを使用するTCPパケットを拒否する機器が広く展開されると、これらのReservedフラグのいずれかを使用する新しいメカニズムの展開が事実上妨げられる可能性があります。これらの新しいメカニズムが、IETFの実験的または提案標準のステータスという保護を受けているかどうかは関係ありません。インターネットの壊れた機器は、パケットを拒否する前に、立ち止まってプロトコルの現在のステータスを調べたりはしないからです。TCPは優れており有用ですが、壊れた機器がインターネットに展開された結果、TCPの将来の進化においてReservedフラグを使用できなくなり、TCPが現在の状態で「凍結」されてしまうとしたら、残念なことです。</t>
+      <t indent="0" pn="section-4-3">ECNをネゴシエートしようとするTCP SYNパケットをブロックするミドルボックスという特定の場合には、<xref target="section-3.1" format="default" sectionFormat="of" derivedContent="Section 3.1"/>で説明した回避策は、エンドノードが引き続き接続性を確立できることを確実にするのに十分です。しかし、今後1、2年のうちに、TCPのReservedフィールドの追加の用途が標準化される可能性が高く、これらの追加の用途は、リセットを送信するミドルボックスとはそれほどうまく共存できないかもしれません。コネクションの有効期間の途中でパスが変わり、TCPのReservedフィールドのどのフラグをブロックし、どのフラグをブロックしないかについて、古いパスと新しいパスのミドルボックスが異なるポリシーを持っている場合に生じうる困難を考えてみてください。</t>
+      <t indent="0" pn="section-4-4">より広い視点で見ると、不適切なリセットを送信するウェブサーバーやファイアウォールの存在は、インターネットの将来の進化を制限する、インターネットにおける機能の一例にすぎません。これらの小さな制限すべてを合わせた影響は、インターネットアーキテクチャーの発展に対する相当な障害となります。</t>
+    </section>
+    <section anchor="issues-for-transport-protocols" numbered="true" removeInRFC="false" toc="include" pn="section-5">
+      <name slugifiedName="name-issues-for-transport-protocols">トランスポートプロトコルの課題</name>
+      <t indent="0" pn="section-5-1">トランスポートプロトコルの設計者にとっての教訓の1つは、トランスポートプロトコルは、ネットワーク内のファイアウォール、正規化装置、その他のミドルボックスによる、未知で一見恣意的な行為から自らを守らなければならなくなるということです。当面、TCPの場合、これは、ECNセットアップSYNパケットへの応答としてリセットを受信したときに、非ECNセットアップSYNを送信することを意味します。トランスポートプロトコル側の防御的な行為としては、Reservedフラグを使用するパケットをブロックするミドルボックスから保護するために、データトラフィックで使用する前に、SYNパケットでそれらのフラグを使用することが考えられます。トランスポートプロトコルは、パス上のミドルボックスからの干渉を検査するために、コネクションの有効期間中にさらに検査を追加しなければならなくなる可能性もあります。</t>
+      <t indent="0" pn="section-5-2">ECNの標準文書であるRFC 3168は、セクション18に「ネットワーク内でのECNフィールドの変更の可能性」に関する広範な議論を含んでいますが、TCPヘッダーの変更の可能性については次の内容を含んでいます。</t>
+      <t indent="0" pn="section-5-3">「この文書では、ネットワーク内でのトランスポートヘッダーの変更によってもたらされる潜在的な危険は考慮しません。IPsecを使用する場合、トランスポートヘッダーは、トンネルモードとトランスポートモードの両方で保護されることに注意してください[ESP, AH]。」</t>
+      <t indent="0" pn="section-5-4">現在、ネットワーク内のファイアウォールによってトランスポートレベルのヘッダーの変更が行われているため（以下の<xref target="section-6.2" format="default" sectionFormat="of" derivedContent="Section 6.2"/>で議論します）、将来のプロトコル設計者には、ネットワーク内でのトランスポートヘッダーの変更がもたらしうる影響を無視する余裕はもはやないかもしれません。</t>
+      <t indent="0" pn="section-5-5">ミドルボックスが、許可されていない機能をパケットが使用していることを示すために、ICMP Destination Unreachableメッセージのこの形式を使用し始めた場合、トランスポートプロトコルは、「Communication Administratively Prohibited」というICMPコードにも何らかの形で応答しなければならなくなります<xref target="ref-rfc1812" format="default" sectionFormat="of" derivedContent="RFC1812"/>。</t>
+    </section>
+    <section anchor="issues-for-middleboxes" numbered="true" removeInRFC="false" toc="include" pn="section-6">
+      <name slugifiedName="name-issues-for-middleboxes">ミドルボックスの課題</name>
+      <t indent="0" pn="section-6-1">一部のミドルボックスが、許可していない機能を使用しているという理由で一部のパケットを廃棄することを前提とすると、より大きな課題として、ミドルボックスがこの行為の理由をエンドノードに伝えるべきであるとすれば、どのように伝えるべきかという問題が残ります。別の文書でより深く検討するための1つの提案は、ファイアウォールが「Communication Administratively Prohibited」のコードを持つICMP Destination Unreachableメッセージを送信するというものです<xref target="ref-b01" format="default" sectionFormat="of" derivedContent="B01"/>。</t>
+      <t indent="0" pn="section-6-2">これがいくつかの理由で理想的な解決策ではないことは認識しています。第1に、逆方向のパス上のミドルボックスが、これらのICMPメッセージをブロックするかもしれません。第2に、一部のファイアウォール運用者は、セキュリティーポリシーに関する情報を明らかにしすぎるという理由で、明示的な通信に反対しています。そして第3に、このようなICMPメッセージに対するトランスポートプロトコルの応答は、まだ規定されていません。</t>
+      <t indent="0" pn="section-6-3">しかし、明示的な通信を使用する意思のあるファイアウォールにとって、ICMP「Administratively Prohibited」メッセージは合理的な追加となる可能性があります。これも別の文書で検討することですが、1つの可能性は、エンドホストに追加の情報を伝えるように、ICMP「Administratively Prohibited」メッセージを変更することでしょう。</t>
+      <t indent="0" pn="section-6-4">この文書は、トランスポートプロトコル全体をブロックするミドルボックスを考慮しないことに注意してください。また、この文書は、ファイアウォールで遮断されたTCPポート宛てのTCP SYNパケットへの応答としてリセットを送信するファイアウォールを扱うものでもないことに注意してください。リセットのそのような使用は、TCPリセットのセマンティクスと整合しているように見えます。この文書は、あるトランスポートプロトコルの他のパケットはミドルボックスが変更せずに転送する一方で、そのトランスポートプロトコル内の特定のパケットをブロックするミドルボックスによって生じる問題だけを考慮しています。</t>
+      <t indent="0" pn="section-6-5">複雑な点の1つは、特定の機能をブロックするメカニズムがいったんファイアウォールにインストールされると、ネットワーク管理者がそのブロックを「アンインストール」するには相当な労力を要する可能性があるということです。ファイアウォールの設定を微調整できるようにすれば、将来の出来事からの回復が、関係者すべてにとってそれほど苦痛でなくなる可能性があると提案されています。ここでも、この文書はファイアウォールに関するより一般的な問題を扱わないため、ファイアウォールの柔軟性の向上と、それに伴う可能性のあるセキュリティーリスクの問題は、別の文書で扱うべきものです。</t>
+      <section anchor="current-choices-for-firewalls" numbered="true" removeInRFC="false" toc="include" pn="section-6.1">
+        <name slugifiedName="name-current-choices-for-firewalls">ファイアウォールの現在の選択肢</name>
+        <t indent="0" pn="section-6.1-1">TCPヘッダーの予約済みビットを使用するTCPパケットを廃棄することに決めたファイアウォールを前提とすると、1つの問題は、TCP送信者で再送タイムアウトを待つTCPコネクションが不必要なリソースを消費するのを防ぐために、ファイアウォールがリセットも送信すべきかどうかです。ファイアウォールがそのTCPパケットを廃棄せざるを得ないと感じるかどうかにかかわらず、TCPリセットを送信することは適切ではないと論じます。禁止された機能への応答としてTCPリセットを送信すると、関係者すべてにとって逆効果となりかねない形で、TCPリセットのセマンティクスの現在の多重定義が続くことになります。</t>
+        <t indent="0" pn="section-6.1-2">一例として、<xref target="section-2.3" format="default" sectionFormat="of" derivedContent="Section 2.3"/>では、一部のファイアウォールが輻輳制御メカニズムとして、TCP SYNパケットに応答してリセットを送信することをすでに述べました。おそらくはこれに対応して（あるいは、もしかすると別の何かに対応して）、一部の広く使われているTCP実装は、リセットに応答してただちにSYNパケットを再送します。これは最大4回行われます。他のTCP実装は、標準に準拠して、リセットを受信した後にSYNパケットを再送しません。より積極的なTCP実装は、他者の輻輳を増大させますが、自身が最終的に通過できる可能性も高めます。TCPリセットにこのような流動的なセマンティクスを与えると、ECNに関する問題とはまったく別に、より多くのTCP実装がリセットへの応答としてSYNパケットを再送し始めることが予想されるかもしれません。当然ながら、これは、明らかに現在のコネクションを意図したものではないTCPパケットに応答するという本来の目的で使用された場合の、リセットの有効性を弱めます。</t>
+        <t indent="0" pn="section-6.1-3">これに加えて、TCPヘッダーの予約済みビットを使用するTCPパケットへの応答としてファイアウォールがTCPリセットを使用すると、事態はさらに混乱します。TCPリセットは、輻輳のため、禁止された機能のため、または以前のTCPコネクションのパケットが受信されたために送信される可能性があるため、TCP実装（より正確には、TCP実装者）には、TCPリセットへの応答としてSYNパケットを再送することに、いっそう執拗になる動機が生じます。輻輳時に最終的に通過できる確率を高めるためにTCP SYNパケットを再送するという上述の動機に加えて、TCPリセットが輻輳ではなく禁止された機能によるものだったかもしれないため、TCP実装は、どの機能が禁止されているのかを正確に判断するために、さまざまな形でSYNパケットを再送するかもしれません。TCPリセットのセマンティクスがこのように絶えず変化すると、ファイアウォールとエンドホストの間で対策と対抗策のエスカレートが続き、どちらの側にも生産的な利益がほとんどないことになると予想されます。</t>
+        <t indent="0" pn="section-6.1-4">禁止された機能の使用を理由にTCP SYNパケットを*廃棄する*ことは、リセットがリセットのセマンティクスの多重定義につながるのと同じように、パケットの廃棄のセマンティクスの多重定義につながると主張することもできます。これは事実です。多重定義されたセマンティクスを持つメッセージに対するエンドシステムの応答という観点からは、（何らかの理由で明示的な指標を使用する意思のあるファイアウォールについては）禁止された機能についての明示的な指標があるほうが望ましいでしょう。しかし、リセットを送信するか、単にパケットを廃棄するかというファイアウォールの選択を前提とすると、エンドホストに対抗策を採用する動機を与えるという点では、単にパケットを廃棄するほうが害が少ないと論じます。リセットを送信せずに単にパケットを廃棄すると、TCPコネクションが、禁止された機能を含まないSYNパケットを再送する際に遅延が生じることは事実です。しかし、リセットを送信すると、将来のTCP実装に、リセットへの応答としてSYNパケットを再送する、より複雑怪奇な組み合わせを追加する動機を与えるという、望ましくない長期的な影響があります。TCP送信者には、リセットが標準的な理由によるものか、輻輳によるものか、それともTCPヘッダーのオプションXや予約済みビットYという禁止された機能によるものかがわからないためです。</t>
+      </section>
+      <section anchor="the-complications-of-modifying-packet-headers-in-the-network" numbered="true" removeInRFC="false" toc="include" pn="section-6.2">
+        <name slugifiedName="name-the-complications-of-modifying-packet-headers-in-the-network">ネットワーク内でパケットヘッダーを変更することの複雑さ</name>
+        <t indent="0" pn="section-6.2-1">ECNセットアップSYNパケットへの応答としてリセットを送信するファイアウォールや、ECNセットアップSYNパケットを廃棄するファイアウォールに加えて、ECNに使用する2つのフラグを含む、TCPのReservedフィールドのフラグをデフォルトでゼロにするファイアウォールも存在します。場合によっては、これが意図しない望ましくない結果をもたらす可能性があることに注意してください。</t>
+        <t indent="0" pn="section-6.2-2">ファイアウォールが、最初のSYNパケットでTCPヘッダーのECN関連のフラグをゼロにした場合、TCPコネクションはECNを使用せずにセットアップされ、このコネクションの後続のすべてのパケットで、TCPヘッダーのECN関連のフラグはゼロにされた状態で送信されます。これにより、ECNをブロックするというファイアウォールの目的が達成される一方で、TCPコネクションはECNを使用せずに効率的かつ円滑に進行できます。</t>
+        <t indent="0" pn="section-6.2-3">何らかの理由で、ホストAからホストBへの最初のSYNパケットではTCPヘッダーのECN関連のフラグがゼロにされず、ホストBからホストAへの応答のSYN/ACKパケットではファイアウォールがそれらのフラグをゼロにした場合、その結果として、このコネクションのエンドツーエンドの輻輳制御が損なわれる可能性があります。ECNの仕様は、ネットワーク内でTCPヘッダーフィールドが恣意的にゼロにされる状況での堅牢な動作を確実にするようには書かれていませんでした。これがプロトコル設計における要件であることに、当時のプロトコルの著者たちは思い至らなかったためです。</t>
+        <t indent="0" pn="section-6.2-4">同様に、SYNパケットでもSYN/ACKパケットでもTCPヘッダーのECN関連のフラグがゼロにされず、そのTCPコネクションの後のパケットでファイアウォールがこれらのフラグをゼロにした場合も、このコネクションのエンドツーエンドの輻輳制御が損なわれるという意図しない結果をもたらす可能性があります。これらの起こりうる相互作用の詳細は、この文書にとって極めて重要というわけではなく、付録で説明します。しかし、TCPヘッダーのECN関連のフラグについても、TCPのReservedフィールドの他の4ビットの将来の用途についても、私たちの結論は、プロトコルに追加される新しい機能の使用をファイアウォールがブロックできる必要がある場合、初期の設計段階でファイアウォールのコミュニティーとプロトコル設計者が共同で協力して対処するのが最善である、というものです。</t>
+      </section>
+    </section>
+    <section anchor="conclusions" numbered="true" removeInRFC="false" toc="include" pn="section-7">
+      <name slugifiedName="name-conclusions">結論</name>
+      <t indent="0" pn="section-7-1">私たちの結論は、パケットがTCPのReservedフィールドのフラグを使用しているというだけの理由で、ファイアウォール、ロードバランサー、またはウェブサーバーがTCP SYNパケットに対してリセットで応答することは、現在の標準に準拠していない、というものです。より具体的には、IPヘッダーにECEフラグとCWRフラグが設定されているというだけの理由で、TCP SYNパケットに対してリセットで応答することは、準拠していません。ベンダーには、準拠していないすべてのコードに対する修正を提供するよう強く求めます。また、ISPとシステム管理者には、これらの修正を自身のウェブサーバーとファイアウォールに展開するよう強く求めることもできます。</t>
+      <t indent="0" pn="section-7-2">TCPのReservedフィールドのフラグを使用するパケットをミドルボックスが恣意的に廃棄することが、何らかの標準に違反すると主張するものではありません。しかし、これらの行為の理由をエンドノードに知らせる明確な方法がない場合、この種の振る舞いはTCPの発展に対する重大な障害となる可能性があると論じます。セキュリティーを提供することと、同時にインターネットプロトコルの慎重な進化を可能にすることという、相反する利益を調和させるために、さらなる作業が明らかに必要です。</t>
+    </section>
+    <section anchor="acknowledgements" numbered="true" removeInRFC="false" toc="include" pn="section-8">
+      <name slugifiedName="name-acknowledgements">謝辞</name>
+      <t indent="0" pn="section-8-1">この文書は、多くの人々による議論と活動の成果であるため、ここで全員に謝辞を述べようとすることは控えます。この文書に対するフィードバックについて、Ran Atkinson、Steve Bellovin、Alex Cannara、Dennis Ferguson、Ned Freed、Mark Handley、John Klensin、Allison Mankin、Jitendra Padhye、Vern Paxson、K. K. Ramakrishnan、Jamal Hadi Salim、Pekka Savola、Alex Snoeren、およびDan Wingに、またこれらの問題についての議論について、End-to-End Research Group、IAB、およびIESGに、特に感謝します。何度にもわたるフィードバックをくれたMikael Olssonに感謝します。また、この文書の以前の草稿に対して（おおむね反対の立場からの）フィードバックをくれた、Firewall Wizardsメーリングリストのメンバーにも感謝します。</t>
+      <t indent="0" pn="section-8-2">Dax Kelson、Alexey Kuznetsov、Kacheong Poon、David Reed、Jamal Hadi-Salim、およびVenkat Venkatsubraを含む何人もの人々との電子メールでの議論では、ECEフラグとCWRフラグが設定されたTCP SYNパケットに応答しない、インターネット上の準拠していない機器によって生じる問題が扱われました。TCPの初期化手順について議論してくれたMark Handley、Jitentra Padhye、その他の人々に感謝します。</t>
+    </section>
+  </middle>
+  <back>
+    <references anchor="normative-references" pn="section-9">
+      <name slugifiedName="name-normative-references">引用規格</name>
+      <reference anchor="ref-rfc793" quoteTitle="true" derivedAnchor="RFC793">
+        <front>
+          <title>Transmission Control Protocol - DARPA Internet Program Protocol Specification</title>
+          <author fullname="J. Postel" initials="J." surname="Postel"/>
+          <date year="1981" month="September"/>
+        </front>
+        <seriesInfo name="RFC" value="793"/>
+        <refcontent>STD 7</refcontent>
+      </reference>
+      <reference anchor="ref-rfc1122" quoteTitle="true" derivedAnchor="RFC1122">
+        <front>
+          <title>Requirements for Internet Hosts -- Communication Layers</title>
+          <author fullname="R. Braden" initials="R." surname="Braden"/>
+          <date year="1989" month="October"/>
+        </front>
+        <seriesInfo name="RFC" value="1122"/>
+        <refcontent>STD 3</refcontent>
+      </reference>
+      <reference anchor="ref-rfc1812" quoteTitle="true" derivedAnchor="RFC1812">
+        <front>
+          <title>Requirements for IP Version 4 Routers</title>
+          <author fullname="F. Baker" initials="F." surname="Baker"/>
+          <date year="1995" month="June"/>
+        </front>
+        <seriesInfo name="RFC" value="1812"/>
+      </reference>
+      <reference anchor="ref-rfc2026" quoteTitle="true" derivedAnchor="RFC2026">
+        <front>
+          <title>The Internet Standards Process -- Revision 3</title>
+          <author fullname="S. Bradner" initials="S." surname="Bradner"/>
+          <date year="1996" month="October"/>
+        </front>
+        <seriesInfo name="RFC" value="2026"/>
+        <refcontent>BCP 9</refcontent>
+      </reference>
+      <reference anchor="ref-rfc2481" quoteTitle="true" derivedAnchor="RFC2481">
+        <front>
+          <title>A Proposal to add Explicit Congestion Notification (ECN) to IP</title>
+          <author fullname="K. Ramakrishnan" initials="K." surname="Ramakrishnan"/>
+          <author fullname="S. Floyd" initials="S." surname="Floyd"/>
+          <date year="1999" month="January"/>
+        </front>
+        <seriesInfo name="RFC" value="2481"/>
+      </reference>
+      <reference anchor="ref-rfc2873" quoteTitle="true" derivedAnchor="RFC2873">
+        <front>
+          <title>TCP Processing of the IPv4 Precedence Field</title>
+          <author fullname="X. Xiao" initials="X." surname="Xiao"/>
+          <author fullname="A. Hannan" initials="A." surname="Hannan"/>
+          <author fullname="V. Paxson" initials="V." surname="Paxson"/>
+          <author fullname="E. Crabbe" initials="E." surname="Crabbe"/>
+          <date year="2000" month="June"/>
+        </front>
+        <seriesInfo name="RFC" value="2873"/>
+      </reference>
+      <reference anchor="ref-rfc2979" quoteTitle="true" derivedAnchor="RFC2979">
+        <front>
+          <title>Behavior of and Requirements for Internet Firewalls</title>
+          <author fullname="N. Freed" initials="N." surname="Freed"/>
+          <date year="2000" month="October"/>
+        </front>
+        <seriesInfo name="RFC" value="2979"/>
+      </reference>
+      <reference anchor="ref-rfc3168" quoteTitle="true" derivedAnchor="RFC3168">
+        <front>
+          <title>The Addition of Explicit Congestion Notification (ECN) to IP</title>
+          <author fullname="K. Ramakrishnan" initials="K." surname="Ramakrishnan"/>
+          <author fullname="S. Floyd" initials="S." surname="Floyd"/>
+          <author fullname="D. Black" initials="D." surname="Black"/>
+          <date year="2001" month="September"/>
+        </front>
+        <seriesInfo name="RFC" value="3168"/>
+      </reference>
+    </references>
+    <references anchor="informative-references" pn="section-10">
+      <name slugifiedName="name-informative-references">参考文献</name>
+      <reference anchor="ref-b01" quoteTitle="true" derivedAnchor="B01">
+        <front>
+          <title>A "Reason" Field for ICMP "Administratively Prohibited" Messages</title>
+          <author fullname="S. Bellovin" initials="S." surname="Bellovin"/>
+        </front>
+        <refcontent>Work in Progress</refcontent>
+      </reference>
+      <reference anchor="ref-cou01" target="http://eltoday.com/article.php3?ltsn=2001-04-17-001-14-PS" quoteTitle="true" derivedAnchor="Cou01">
+        <front>
+          <title>Why Can't My 2.4 Kernel See Some Web Sites?</title>
+          <author initials="" surname="Scott Courtney"/>
+          <date year="2001" month="April" day="17"/>
+        </front>
+        <refcontent>Enterprise Linux Today</refcontent>
+      </reference>
+      <reference anchor="ref-ecn" target="http://www.icir.org/floyd/ecn.html" quoteTitle="true" derivedAnchor="ECN">
+        <front>
+          <title>The ECN Web Page</title>
+          <author/>
+        </front>
+      </reference>
+      <reference anchor="ref-fixes" target="http://gtf.org/garzik/ecn/" quoteTitle="true" derivedAnchor="FIXES">
+        <front>
+          <title>ECN-under-Linux Unofficial Vendor Support Page</title>
+          <author/>
+        </front>
+      </reference>
+      <reference anchor="ref-floyd00" target="http://www.icir.org/floyd/papers/ECN.Oct2000.txt" quoteTitle="true" derivedAnchor="Floyd00">
+        <front>
+          <title>Negotiating ECN-Capability in a TCP connection</title>
+          <author initials="" surname="Sally Floyd"/>
+          <date year="2000" month="October" day="2"/>
+        </front>
+        <refcontent>email to the end2end-interest mailing list</refcontent>
+      </reference>
+      <reference anchor="ref-kelson00" quoteTitle="true" derivedAnchor="Kelson00">
+        <front>
+          <title>note sent to the Linux kernel mailing list</title>
+          <author initials="" surname="Dax Kelson"/>
+          <date year="2000" month="September" day="10"/>
+        </front>
+      </reference>
+      <reference anchor="ref-queso" target="http://www.securityfocus.com/infocus/1225" quoteTitle="true" derivedAnchor="QUESO">
+        <front>
+          <title>Intrusion Detection Level Analysis of Nmap and Queso</title>
+          <author initials="" surname="Toby Miller"/>
+          <date year="2000" month="August" day="30"/>
+        </front>
+      </reference>
+      <reference anchor="ref-ste94" quoteTitle="true" derivedAnchor="Ste94">
+        <front>
+          <title>TCP/IP Illustrated, Volume 1: The Protocols</title>
+          <author fullname="W. Stevens" initials="W." surname="Stevens"/>
+          <date year="1994"/>
+        </front>
+        <refcontent>Addison-Wesley</refcontent>
+      </reference>
+      <reference anchor="ref-sfo01" target="http://www.securityfocus.com/bid/2293" quoteTitle="true" derivedAnchor="SFO01">
+        <front>
+          <title>FreeBSD ipfw Filtering Evasion Vulnerability</title>
+          <author/>
+          <date year="2001" month="January" day="23"/>
+        </front>
+        <refcontent>Security Focus Online</refcontent>
+      </reference>
+      <reference anchor="ref-tbit" target="http://www.icir.org/tbit/" quoteTitle="true" derivedAnchor="TBIT">
+        <front>
+          <title>Identifying the TCP Behavior of Web Servers</title>
+          <author initials="" surname="Jitendra Padhye"/>
+          <author initials="" surname="Sally Floyd"/>
+          <date year="2001" month="August"/>
+        </front>
+        <refcontent>SIGCOMM</refcontent>
+      </reference>
+    </references>
+    <section anchor="security-considerations" numbered="true" removeInRFC="false" toc="include" pn="section-11">
+      <name slugifiedName="name-security-considerations">セキュリティーに関する考慮事項</name>
+      <t indent="0" pn="section-11-1">TCPでReservedフラグを使用することの一般的なリスクの1つは、対象のホストの設定に関する追加の情報を提供してしまうリスクです。しかし、TCPは現状でも十分に緩やかに規定されており、十分に多くの変種とオプションがあるため、NmapやQuesoのようなポートスキャンツールは、Reservedフラグを使用しなくても、ホストの設定をかなりうまく特定します。</t>
+      <t indent="0" pn="section-11-2">「Communication Administratively Prohibited」のコードを持つICMP Destination Unreachableメッセージを使用する可能性に関するセキュリティーに関する考慮事項とその他すべての考慮事項は、別の文書で議論します。</t>
+      <t indent="0" pn="section-11-3">ファイアウォールの従来の関心事は、システムへの不正なアクセスを防ぐこと、DoS攻撃やその他の攻撃がエンドユーザーの端末を侵害するのを防ぐこと、そしてバグのあるコードからエンドシステムを保護することです。TCPヘッダーのReservedフラグの使用に起因するセキュリティー脆弱性が1つ報告されていることを認識しています<xref target="ref-sfo01" format="default" sectionFormat="of" derivedContent="SFO01"/>。確立されたコネクションのパケットだけを通過させることを意図したパケットフィルターが、ReservedフィールドのECEフラグが設定されている場合に、確立されたコネクションに属さないパケットを通過させる可能性があります。「この脆弱性が悪用されると、本来は保護されているサービスへの不正なリモートアクセスが可能になるおそれがあります。」TCPヘッダーのReservedフラグの使用に関連するバグのあるコードを持つTCPの実装が現れる可能性もありますが、現時点でそのような実装は認識していません。</t>
+      <t indent="0" pn="section-11-4">残念ながら、セキュリティーに関する誤解に基づく懸念が、そもそもこの文書で説明した問題の理由の1つです。2000年8月の「Intrusion Detection Level Analysis of Nmap and Queso」に関する記事は、ポートスキャンツールのQuesoを、TCPヘッダーの最後の2つの予約済みビットを設定したSYNパケットを送信するものとして説明し、次のように述べています。「<xref target="ref-queso" format="default" sectionFormat="of" derivedContent="QUESO"/>は簡単に特定できます。TCPヘッダーの13番目のバイトに[これら2つの予約済みビットとSYNビット]が設定されているのを見つけたら、誰かがあなたのネットワークに対して悪意を持っていることがわかります。」TBITウェブページに記載されているように、TCPヘッダーの2つのECN関連のReservedフラグを使用するSYNをブロックするミドルボックスは、TCPヘッダーの他のReservedフラグを使用するSYNをブロックしません。</t>
+      <t indent="0" pn="section-11-5">教訓の1つは、公開されているポートスキャンツールで新しいTCPの機能を使用するだけで、誰でもその機能を事実上「攻撃」でき、その結果、あらゆる種類のミドルボックスにその機能の使用をブロックさせることができるということのようです。</t>
+    </section>
+    <section anchor="appendix-the-complications-of-modifying-packet-headers" numbered="true" removeInRFC="false" toc="include" pn="section-12">
+      <name slugifiedName="name-appendix-the-complications-of-modifying-packet-headers">付録：パケットヘッダーを変更することの複雑さ</name>
+      <t indent="0" pn="section-12-1">このセクションでは、まず、ホストAからホストBへの最初のSYNパケットではTCPヘッダーのECN関連のフラグがゼロにされず、ホストBからホストAへの応答のSYN/ACKパケットではゼロにされた場合、その結果として、このコネクションのエンドツーエンドの輻輳制御が損なわれる可能性があることを示します。</t>
+      <t indent="0" pn="section-12-2">以下の図3のように、ホストAからのECNセットアップSYNパケットはホストBで受信されるものの、ホストBからのECNセットアップSYN/ACKは、ネットワーク内のファイアウォールによって非ECNセットアップSYN/ACKに変更されると仮定します。RFC 3168は、SYN/ACKパケットで受信したTCPフラグを、ACKパケットが何らかの形でエコーすべきであるとは規定していません。これらのフラグがネットワーク内で変更されることに、設計者たちは思い至らなかったためです。</t>
+      <figure anchor="figure-3" align="left" suppress-title="false" pn="figure-3">
+        <name slugifiedName="name-figure-3">ネットワーク内でSYN/ACKパケットのECN関連のフラグがクリアされる場合</name>
+        <artwork name="" type="" align="left" alt="" pn="figure-3.1"><![CDATA[
+      Host A                    Firewall or router             Host B
+      -----------------------------------------------------------------
+      Sends ECN-setup SYN     ---------------->  Receives ECN-setup SYN
+                                             <- Sends ECN-setup SYN/ACK
+                   <- Firewall zeros flags
+      Receives non-ECN-setup SYN/ACK
+      Sends ACK and data      ---------------->   Receives ACK and data
+                                          <- Sends data packet with ECT
+                         <- Router sets CE
+      Receives data packet with ECT and CE
+]]></artwork>
+      </figure>
+      <t indent="0" pn="section-12-4">RFC 3168に従うと、ホストAは非ECNセットアップSYN/ACKパケットを受信しているため、データパケットにECTを設定してはなりません。しかし、ホストBは、ホストAが非ECNセットアップSYN/ACKパケットを受信したことを知らないため、データパケットにECTを設定してもかまいません。RFC 3168は、IPヘッダーにECTとCEのコードポイントが設定された、ホストBから受信したデータパケットに適切に応答することを、ホストAに要求していません。したがって、データ送信者であるホストBは、ネットワークで発生した輻輳について決して知らされない可能性があり、その結果、エンドツーエンドの輻輳制御に違反します。</t>
+      <t indent="0" pn="section-12-5">次に、SYNパケットでもSYN/ACKパケットでもTCPヘッダーのECN関連のフラグがゼロにされず、そのTCPコネクションの後のパケットでファイアウォールがこれらのフラグをゼロにした場合も、このコネクションのエンドツーエンドの輻輳制御が損なわれるという意図しない結果をもたらす可能性があることを示します。図4はこのシナリオを示しています。</t>
+      <figure anchor="figure-4" align="left" suppress-title="false" pn="figure-4">
+        <name slugifiedName="name-figure-4">ネットワーク内でACKパケットのECN関連のフラグがクリアされる場合</name>
+        <artwork name="" type="" align="left" alt="" pn="figure-4.1"><![CDATA[
+      Host A                    Firewall or router             Host B
+      -----------------------------------------------------------------
+      Sends ECN-setup SYN     ---------------->  Receives ECN-setup SYN
+      Receives ECN-setup SYN/ACK <------------  Sends ECN-setup SYN/ACK
+      Sends ACK and data      ---------------->   Receives ACK and data
+                                          <- Sends data packet with ECT
+                         <- Router sets CE
+      Receives data packet with ECT and CE
+      Sends ACK with ECE ->
+                            Firewall resets ECE ->
+                                                     Receives plain ACK
+]]></artwork>
+      </figure>
+      <t indent="0" pn="section-12-7">図4のシナリオのECNセットアップSYNパケットとSYN/ACKパケットでは、ネットワークはECN関連のフラグを変更せず、両方のエンドノードは、ECNを使用することも、IPヘッダーのECNフィールドにECTフラグを設定することも自由にできます。しかし、ノードAからノードBへのACKパケットで、ファイアウォールがTCPヘッダーのECEフラグをクリアした場合、ノードBは、以前のデータパケットがネットワークで遭遇した輻輳について決して知ることがなく、その結果、このコネクションのエンドツーエンドの輻輳制御が損なわれます。</t>
+      <t indent="0" pn="section-12-8">TCPにおけるECNノンスの使用がIETFで標準化された場合には、さらに複雑な問題が生じます<xref target="ref-rfc3168" format="default" sectionFormat="of" derivedContent="RFC3168"/>。TCPデータ受信者からTCPデータ送信者へのフィードバックのために、TCPのReservedフィールドから追加のフラグを規定することになる可能性があるためです。ECNノンスの主な動機は、ネットワーク要素がCEコードポイントを消去していないこと、およびデータ受信者がCEコードポイントの設定されたパケットの受信を送信者に適切に報告していることを、データ送信者が検証するためのメカニズムを可能にすることです。</t>
+    </section>
+    <section anchor="iana-considerations" numbered="true" removeInRFC="false" toc="include" pn="section-13">
+      <name slugifiedName="name-iana-considerations">IANAに関する考慮事項</name>
+      <t indent="0" pn="section-13-1">この文書にはIANAに関する考慮事項はありません。</t>
+    </section>
+    <section anchor="authors-address" numbered="true" removeInRFC="false" toc="include" pn="section-14">
+      <name slugifiedName="name-authors-address">著者の連絡先</name>
+      <author fullname="Sally Floyd" initials="S." surname="Floyd">
+        <organization showOnFrontPage="true">ICIR (ICSI Center for Internet Research)</organization>
+        <address>
+          <phone>+1 (510) 666-2989</phone>
+                    <email>floyd@icir.org</email>
+          <uri>http://www.icir.org/floyd/</uri>
+        </address>
+      </author>
+    </section>
+    <section anchor="full-copyright-statement" numbered="true" removeInRFC="false" toc="include" pn="section-15">
+      <name slugifiedName="name-full-copyright-statement">著作権表示全文</name>
+      <t indent="0" pn="section-15-1">Copyright (C) The Internet Society (2002).  All Rights Reserved.</t>
+      <t indent="0" pn="section-15-2">この文書およびその翻訳は、複製して他者に提供できます。また、この文書を論評もしくは説明する派生物、またはその実装を支援する派生物は、上記の著作権表示とこの段落をそのようなすべての複製物および派生物に含めることを条件として、いかなる制限もなく、その全部または一部を作成、複製、公開、配布できます。ただし、この文書自体は、著作権表示やインターネットソサエティー（Internet Society）その他のインターネット関連組織への言及を削除するなど、いかなる方法でも変更できません。例外は、インターネット標準を策定する目的で必要な場合（この場合は、インターネット標準化プロセスで定められた著作権の手続きに従う必要があります）と、英語以外の言語に翻訳するために必要な場合です。</t>
+      <t indent="0" pn="section-15-3">上記で付与された限定的な許諾は永続的なものであり、インターネットソサエティーまたはその承継人もしくは譲受人によって取り消されることはありません。</t>
+      <t indent="0" pn="section-15-4">この文書およびここに含まれる情報は「現状のまま（AS IS）」で提供されます。インターネットソサエティーおよびインターネット技術タスクフォース（IETF）は、ここに含まれる情報の使用がいかなる権利も侵害しないことの保証、および商品性または特定目的への適合性に関する黙示の保証を含め、ただしこれらに限らず、明示または黙示を問わず一切の保証を否認します。</t>
+    </section>
+    <section anchor="acknowledgement" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-1">
+      <name slugifiedName="name-acknowledgement">謝辞</name>
+      <t indent="0" pn="section-unnumbered-1-1">RFCエディター機能の資金は、現在インターネットソサエティー（Internet Society）が提供しています。</t>
+    </section>
+  </back>
+</rfc>

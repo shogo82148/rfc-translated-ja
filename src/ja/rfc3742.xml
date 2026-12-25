@@ -1,0 +1,249 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" number="3742" symRefs="true" tocDepth="3" tocInclude="false" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc3742" rel="alternate"/>
+  <front>
+    <title>大きな輻輳ウィンドウを持つTCPのためのLimited Slow-Start</title>
+    <seriesInfo name="RFC" value="3742" stream="IETF"/>
+    <author fullname="S. Floyd" initials="S." surname="Floyd">
+      <organization showOnFrontPage="true">ICSI</organization>
+      <address/>
+    </author>
+    <date year="2004" month="March"/>
+    <abstract pn="section-abstract">
+      <t indent="0" pn="section-abstract-1">この文書では、大きな輻輳ウィンドウを持つTCPコネクションで使用するための、TCPのスロースタートに対する任意選択の変更について説明します。MSSサイズのセグメント（MSSは送信者の最大セグメントサイズ（MAXIMUM SEGMENT SIZE））で数千（または数万）個の輻輳ウィンドウを使用できるTCPコネクションでは、現在のスロースタート手順により、1往復時間で輻輳ウィンドウが数千セグメント増加する可能性があります。このような増加により、1往復時間で数千個のパケットが廃棄されることは容易に起こりえます。これは多くの場合、TCPフロー自体にとって逆効果であり、輻輳したリンクを共有する残りのトラフィックにも負担をかけます。このノートでは、大きな輻輳ウィンドウを持つTCPコネクションの性能を改善するために、スロースタート中に1ウィンドウ分のデータに対して輻輳ウィンドウを増加させるセグメントの数を制限する任意選択のメカニズムとして、Limited Slow-Startについて説明します。</t>
+    </abstract>
+    <boilerplate>
+      <section anchor="status-of-memo" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.1">
+        <name slugifiedName="name-status-of-this-memo">このメモのステータス</name>
+        <t indent="0" pn="section-boilerplate.1-1">このメモは、インターネットコミュニティーのための実験的なプロトコルを定義します。いかなる種類のインターネット標準も規定するものではありません。改善のための議論と提案を求めます。このメモの配布は無制限です。</t>
+      </section>
+      <section anchor="copyright-notice-bp" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.2">
+        <name slugifiedName="name-copyright-notice-bp">著作権表示</name>
+        <t indent="0" pn="section-boilerplate.2-1">Copyright (C) The Internet Society (2004).  All Rights Reserved.</t>
+      </section>
+    </boilerplate>
+  </front>
+  <middle>
+    <section anchor="introduction" numbered="true" removeInRFC="false" toc="include" pn="section-1">
+      <name slugifiedName="name-introduction">はじめに</name>
+      <t indent="0" pn="section-1-1">このノートでは、大きな輻輳ウィンドウを持つTCPコネクションで使用するための、TCPのスロースタートに対する任意選択の変更について説明します。MSSサイズのセグメント（MSSは送信者の最大セグメントサイズ（MAXIMUM SEGMENT SIZE））で数千（または数万）個の輻輳ウィンドウを使用できるTCPコネクションでは、現在のスロースタート手順により、1往復時間で輻輳ウィンドウが数千セグメント増加する可能性があります。このような増加により、1往復時間で数千個のパケットが廃棄されることは容易に起こりえます。これは多くの場合、TCPフロー自体にとって逆効果であり、輻輳したリンクを共有する残りのトラフィックにも負担をかけます。このノートでは、大きな輻輳ウィンドウを持つTCPコネクションの性能を改善するために、スロースタート中に1ウィンドウ分のデータに対して輻輳ウィンドウを増加させるセグメントの数を制限するLimited Slow-Startについて説明します。</t>
+      <t indent="0" pn="section-1-2">スロースタートによって1往復時間で輻輳ウィンドウが大きく増加すると、（ルーターに注意深く調整されたアクティブキュー管理メカニズムがある場合でも）ネットワーク内で多数のパケットが廃棄される可能性があります。ネットワーク内でのこの多数のパケットの廃棄は、TCPコネクションに不要な再送タイムアウトをもたらす可能性があります。TCPコネクションは、非常に小さな輻輳ウィンドウで輻輳回避フェーズに入ることになる可能性があり、古い輻輳ウィンドウを回復するまでに多数の往復時間がかかる可能性があります。この性能の低さは<xref target="ref-f02" format="default" sectionFormat="of" derivedContent="F02"/>で示されています。</t>
+    </section>
+    <section anchor="the-proposal-for-limited-slow-start" numbered="true" removeInRFC="false" toc="include" pn="section-2">
+      <name slugifiedName="name-the-proposal-for-limited-slow-start">Limited Slow-Startの提案</name>
+      <t indent="0" pn="section-2-1">Limited Slow-Startは、パラメーター「max_ssthresh」を導入し、「cwnd」が「max_ssthresh」より大きい輻輳ウィンドウの値に対するスロースタートメカニズムを変更します。つまり、スロースタート中に、次の場合、</t>
+      <artwork name="" type="" align="left" alt="" pn="section-2-2"><![CDATA[
+      cwnd <= max_ssthresh,
+]]></artwork>
+      <t indent="0" pn="section-2-3">スロースタート中は常にそうであるように、ACK（確認応答）が到着するたびに、cwndは1 MSS（最大セグメントサイズ（MAXIMUM SEGMENT SIZE））ずつ増加します。Limited Slow-Start中に、次の場合、</t>
+      <artwork name="" type="" align="left" alt="" pn="section-2-4"><![CDATA[
+      max_ssthresh < cwnd <= ssthresh,
+]]></artwork>
+      <t indent="0" pn="section-2-5">スロースタート中の輻輳ウィンドウの増加が往復時間ごとに最大でもmax_ssthresh/2 MSSになるように、不変条件が維持されます。これは次のように行います。</t>
+      <sourcecode type="pseudocode" markers="false" pn="section-2-6"><![CDATA[
+      For each arriving ACK in slow-start:
+        If (cwnd <= max_ssthresh)
+           cwnd += MSS;
+        else
+           K = int(cwnd/(0.5 max_ssthresh));
+           cwnd += int(MSS/K);
+]]></sourcecode>
+      <t indent="0" pn="section-2-7">したがって、Limited Slow-Start中は、ACKが到着するたびに、標準のスロースタート<xref target="ref-rfc2581" format="default" sectionFormat="of" derivedContent="RFC2581"/>のように1 MSSずつではなく、1/K MSSずつウィンドウが増加します。ここで、K = int(cwnd/(0.5 max_ssthresh))です。</t>
+      <t indent="0" pn="section-2-8">次の場合、</t>
+      <artwork name="" type="" align="left" alt="" pn="section-2-9"><![CDATA[
+     ssthresh < cwnd,
+]]></artwork>
+      <t indent="0" pn="section-2-10">スロースタートは終了し、送信者は輻輳回避フェーズに入っています。</t>
+      <t indent="0" pn="section-2-11">私たちの推奨は、max_ssthreshを100 MSSに設定することです。（これは、NS<xref target="ref-ns" format="default" sectionFormat="of" derivedContent="NS"/>シミュレーターの2002年5月1日より後のスナップショットでは、サブディレクトリー「tcl/lib」のテスト「./test-all-tcpHighspeed tcp1A」と「./test-all-tcpHighspeed tcpHighspeed1」で示されています。max_ssthreshをInfinityに設定すると、NSのTCPコネクションはLimited Slow-Startを使用しなくなります。）</t>
+      <t indent="0" pn="section-2-12">Limited Slow-Startでは、輻輳ウィンドウがmax_ssthreshより大きい場合、ACKが到着するたびにウィンドウは最大でも1/2 MSSずつ増加します。輻輳ウィンドウが1.5 max_ssthreshより大きい場合、ACKが到着するたびにウィンドウは最大でも1/3 MSSずつ増加します。以下同様です。</t>
+      <t indent="0" pn="section-2-13">Limited Slow-Startでは、輻輳ウィンドウがmax_ssthreshに到達するまでに、次の数の往復時間がかかります。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-2-14"><![CDATA[
+      log(max_ssthresh)
+]]></artwork>
+      <t indent="0" pn="section-2-15">また、輻輳ウィンドウがcwndに到達するまでには、</t>
+      <artwork name="" type="" align="left" alt="" pn="section-2-16"><![CDATA[
+      log(max_ssthresh) + (cwnd - max_ssthresh)/(max_ssthresh/2)
+]]></artwork>
+      <t indent="0" pn="section-2-17">往復時間がかかります（輻輳ウィンドウがmax_ssthreshより大きい場合）。</t>
+      <t indent="0" pn="section-2-18">したがって、max_ssthreshを100 MSSに設定したLimited Slow-Startでは、（パケット廃棄がないと仮定すると）83,000パケットの輻輳ウィンドウに到達するまでに836往復時間かかります。これに対し、Limited Slow-Startなしでは16往復時間です。Limited Slow-Startでは、スロースタート中の最大の過渡的なキューは100パケットになります。Limited Slow-Startなしでは、スロースタート中の過渡的なキューは32,000パケットを超えることになります。</t>
+      <t indent="0" pn="section-2-19">Limited Slow-Startは、1往復時間における輻輳ウィンドウの最大増加量を制限することで、スロースタート中の廃棄の数を減らし、大きな輻輳ウィンドウを持つTCPコネクションの性能を改善できます。</t>
+    </section>
+    <section anchor="experimental-results" numbered="true" removeInRFC="false" toc="include" pn="section-3">
+      <name slugifiedName="name-experimental-results">実験結果</name>
+      <t indent="0" pn="section-3-1">Tom Duniganは、Limited Slow-StartをLinux 2.4.16 Web100カーネルに追加し、Limited Slow-StartがあるTCPとないTCPを比較する実験を行いました<xref target="ref-d02" format="default" sectionFormat="of" derivedContent="D02"/>。これまでの結果は、Limited Slow-Startを使用するTCPの性能が改善されることを示しています。max_ssthreshの異なる値を比較する実験もいくつかあります。</t>
+    </section>
+    <section anchor="related-proposals" numbered="true" removeInRFC="false" toc="include" pn="section-4">
+      <name slugifiedName="name-related-proposals">関連する提案</name>
+      <t indent="0" pn="section-4-1">TCP送信者が利用可能な帯域幅の限界について知り、ネットワークから輻輳の兆候を受け取る前にスロースタートを終了するためのメカニズムについては、かなりの研究が行われています<xref target="ref-vegas" format="default" sectionFormat="of" derivedContent="VEGAS"/>, <xref target="ref-h96" format="default" sectionFormat="of" derivedContent="H96"/>。他の提案では、同じ宛先への以前のTCPコネクションからの情報に基づいて、TCPのスロースタートパラメーターであるssthreshを設定します<xref target="ref-ws95" format="default" sectionFormat="of" derivedContent="WS95"/>, <xref target="ref-g00" format="default" sectionFormat="of" derivedContent="G00"/>。この文書では、そのようなメカニズムがない場合でも、場合によっては効果的でありうる、スロースタートに対する単純な制限を提案します。max_ssthreshパラメーターは、ssthreshを置き換えるものではなく、追加のパラメーターです。したがって、Limited Slow-Startは、ssthreshを設定するメカニズムに加えて使用できます。</t>
+      <t indent="0" pn="section-4-2">スロースタート中のTCPの性能を改善するために、レートベースのペーシングも提案されています<xref target="ref-vh97" format="default" sectionFormat="of" derivedContent="VH97"/>, <xref target="ref-ad98" format="default" sectionFormat="of" derivedContent="AD98"/>, <xref target="ref-kcrp99" format="default" sectionFormat="of" derivedContent="KCRP99"/>, <xref target="ref-asa00" format="default" sectionFormat="of" derivedContent="ASA00"/>。私たちは、レートベースのペーシングには大きな利点がある可能性があり、この提案のLimited Slow-Startに加えて使用できると考えています。</t>
+      <t indent="0" pn="section-4-3">適切なバイトカウント（Appropriate Byte Counting）<xref target="ref-rfc3465" format="default" sectionFormat="of" derivedContent="RFC3465"/>は、TCPが、受信したACKの数の関数としてではなく、確認応答されたバイト数の関数として輻輳ウィンドウを増加させることを提案しています。適切なバイトカウントは、Limited Slow-Startのこの提案とはおおむね直交しています。</t>
+      <t indent="0" pn="section-4-4">Limited Slow-Startは、スロースタートを終了するメカニズムを変更する他の提案とも直交しています。たとえば、FACK TCPには、スロースタート中に損失が発生したときに、輻輳ウィンドウをいくらかより積極的に減少させる過減衰（overdamping）メカニズムが含まれています<xref target="ref-mm96" format="default" sectionFormat="of" derivedContent="MM96"/>。また、MSSの値がより大きければ、所与のパイプを満たすために必要な、MSS単位で表した輻輳ウィンドウのサイズが小さくなり、したがってMSS単位で表した過渡的なキューのサイズも小さくなることも事実です。</t>
+    </section>
+    <section anchor="acknowledgements" numbered="true" removeInRFC="false" toc="include" pn="section-5">
+      <name slugifiedName="name-acknowledgements">謝辞</name>
+      <t indent="0" pn="section-5-1">この提案は、大きな輻輳ウィンドウを持つTCPコネクションのためのHighSpeed TCPに関する、より大きな提案の一部であり、Deb Agarwalとの共同研究でEvandro de Souzaが行ったシミュレーションから生まれました。Limited Slow-Startのこの提案は、一部、高帯域幅コネクションの輻輳制御に関する自身の研究で同様の変更されたスロースタートを使用しているTom Kellyとの議論に基づいています。また、Limited Slow-Startに関する実験について、Tom Duniganに感謝します。</t>
+      <t indent="0" pn="section-5-2">この文書へのフィードバックについて、Andrei Gurtov、Reiner Ludwig、End-to-End Research Groupのメンバー、およびTransport Area Working Groupのメンバーに感謝します。</t>
+    </section>
+    <section anchor="security-considerations" numbered="true" removeInRFC="false" toc="include" pn="section-6">
+      <name slugifiedName="name-security-considerations">セキュリティーに関する考慮事項</name>
+      <t indent="0" pn="section-6-1">この提案は、TCPの基礎となるセキュリティーに変更を加えません。</t>
+    </section>
+    <section anchor="references" numbered="true" removeInRFC="false" toc="include" pn="section-7">
+      <name slugifiedName="name-references">参考文献</name>
+      <references anchor="normative-references" pn="section-7.1">
+        <name slugifiedName="name-normative-references">引用規格</name>
+      <reference anchor="ref-rfc2581" quoteTitle="true" derivedAnchor="RFC2581">
+        <front>
+          <title>TCP Congestion Control</title>
+          <author fullname="M. Allman" initials="M." surname="Allman"/>
+          <author fullname="V. Paxson" initials="V." surname="Paxson"/>
+          <author fullname="W. Stevens" initials="W." surname="Stevens"/>
+          <date year="1999" month="April"/>
+        </front>
+        <seriesInfo name="RFC" value="2581"/>
+      </reference>
+      <reference anchor="ref-rfc3465" quoteTitle="true" derivedAnchor="RFC3465">
+        <front>
+          <title>TCP Congestion Control with Appropriate Byte Counting (ABC)</title>
+          <author fullname="M. Allman" initials="M." surname="Allman"/>
+          <date year="2003" month="February"/>
+        </front>
+        <seriesInfo name="RFC" value="3465"/>
+      </reference>
+      </references>
+      <references anchor="informative-references" pn="section-7.2">
+        <name slugifiedName="name-informative-references">参考文献</name>
+      <reference anchor="ref-ad98" target="http://cs-tr.cs.rice.edu/Dienst/UI/2.0/Describe/ncstrl.rice_cs/TR98-318/" quoteTitle="true" derivedAnchor="AD98">
+        <front>
+          <title>TCP: Improving Start-up Dynamics by Adaptive Timers and Congestion Control</title>
+          <author fullname="M. Aron" initials="M." surname="Aron"/>
+          <author fullname="P. Druschel" initials="P." surname="Druschel"/>
+          <date year="1998"/>
+        </front>
+        <refcontent>TR98-318, Rice University.  URL "http://cs-tr.cs.rice.edu/Dienst/UI/2.0/Describe/ncstrl.rice_cs/TR98-318/"</refcontent>
+      </reference>
+      <reference anchor="ref-asa00" target="http://www.cs.ucsd.edu/~savage/" quoteTitle="true" derivedAnchor="ASA00">
+        <front>
+          <title>Understanding the Performance of TCP Pacing</title>
+          <author fullname="A. Aggarwal" initials="A." surname="Aggarwal"/>
+          <author fullname="S. Savage" initials="S." surname="Savage"/>
+          <author fullname="T. Anderson" initials="T." surname="Anderson"/>
+          <date year="2000" month="March"/>
+        </front>
+        <refcontent>Proceedings of the 2000 IEEE Infocom Conference, Tel-Aviv, Israel.  URL "http://www.cs.ucsd.edu/~savage/"</refcontent>
+      </reference>
+      <reference anchor="ref-d02" target="http://www.csm.ornl.gov/~dunigan/net100/floyd.html" quoteTitle="true" derivedAnchor="D02">
+        <front>
+          <title>Floyd's TCP slow-start and AIMD mods</title>
+          <author fullname="T. Dunigan" initials="T." surname="Dunigan"/>
+          <date year="2002"/>
+        </front>
+        <refcontent>URL "http://www.csm.ornl.gov/~dunigan/net100/floyd.html"</refcontent>
+      </reference>
+      <reference anchor="ref-f02" target="http://www.icir.org/floyd/hstcp/slowstart/" quoteTitle="true" derivedAnchor="F02">
+        <front>
+          <title>Performance Problems with TCP's Slow-Start</title>
+          <author fullname="S. Floyd" initials="S." surname="Floyd"/>
+          <date year="2002"/>
+        </front>
+        <refcontent>URL "http://www.icir.org/floyd/hstcp/slowstart/"</refcontent>
+      </reference>
+      <reference anchor="ref-g00" target="http://www.cs.helsinki.fi/u/gurtov/papers/ms_thesis.html" quoteTitle="true" derivedAnchor="G00">
+        <front>
+          <title>TCP Performance in the Presence of Congestion and Corruption Losses</title>
+          <author fullname="A. Gurtov" initials="A." surname="Gurtov"/>
+          <date year="2000" month="December"/>
+        </front>
+        <refcontent>Master's Thesis, University of Helsinki, Department of Computer Science, Helsinki.  URL "http://www.cs.helsinki.fi/u/gurtov/papers/ms_thesis.html"</refcontent>
+      </reference>
+      <reference anchor="ref-h96" target="http://www.acm.org/sigcomm/sigcomm96/program.html" quoteTitle="true" derivedAnchor="H96">
+        <front>
+          <title>Improving the Start-up Behavior of a Congestion Control Scheme for TCP</title>
+          <author fullname="J. C. Hoe" initials="J. C." surname="Hoe"/>
+          <date year="1996"/>
+        </front>
+        <refcontent>SIGCOMM 96.  URL "http://www.acm.org/sigcomm/sigcomm96/program.html"</refcontent>
+      </reference>
+      <reference anchor="ref-kcrp99" target="http://www.ir.bbn.com/documents/techmemos/index.html" quoteTitle="true" derivedAnchor="KCRP99">
+        <front>
+          <title>A Simulation Study of Paced TCP</title>
+          <author fullname="J. Kulik" initials="J." surname="Kulik"/>
+          <author fullname="R. Coulter" initials="R." surname="Coulter"/>
+          <author fullname="D. Rockwell" initials="D." surname="Rockwell"/>
+          <author fullname="C. Partridge" initials="C." surname="Partridge"/>
+          <date year="1999"/>
+        </front>
+        <refcontent>BBN Technical Memorandum No. 1218.  URL "http://www.ir.bbn.com/documents/techmemos/index.html"</refcontent>
+      </reference>
+      <reference anchor="ref-mm96" quoteTitle="true" derivedAnchor="MM96">
+        <front>
+          <title>Forward Acknowledgment: Refining TCP Congestion Control</title>
+          <author fullname="M. Mathis" initials="M." surname="Mathis"/>
+          <author fullname="J. Mahdavi" initials="J." surname="Mahdavi"/>
+          <date year="1996" month="August"/>
+        </front>
+        <refcontent>SIGCOMM</refcontent>
+      </reference>
+      <reference anchor="ref-ns" target="http://www.isi.edu/nsnam/ns/" quoteTitle="true" derivedAnchor="NS">
+        <front>
+          <title>The Network Simulator (NS)</title>
+          <author/>
+        </front>
+        <refcontent>URL "http://www.isi.edu/nsnam/ns/"</refcontent>
+      </reference>
+      <reference anchor="ref-vegas" target="http://www.cs.arizona.edu/protocols/" quoteTitle="true" derivedAnchor="VEGAS">
+        <front>
+          <title>Vegas Web Page</title>
+          <author/>
+        </front>
+        <refcontent>University of Arizona.  URL "http://www.cs.arizona.edu/protocols/"</refcontent>
+      </reference>
+      <reference anchor="ref-vh97" target="http://www.isi.edu/lsam/publications/rate_based_pacing/" quoteTitle="true" derivedAnchor="VH97">
+        <front>
+          <title>Rate Based Pacing for TCP</title>
+          <author fullname="V. Visweswaraiah" initials="V." surname="Visweswaraiah"/>
+          <author fullname="J. Heidemann" initials="J." surname="Heidemann"/>
+          <date year="1997"/>
+        </front>
+        <refcontent>URL "http://www.isi.edu/lsam/publications/rate_based_pacing/"</refcontent>
+      </reference>
+      <reference anchor="ref-ws95" quoteTitle="true" derivedAnchor="WS95">
+        <front>
+          <title>TCP/IP Illustrated</title>
+          <author fullname="G. Wright" initials="G." surname="Wright"/>
+          <author fullname="W. Stevens" initials="W." surname="Stevens"/>
+          <date year="1995"/>
+        </front>
+        <refcontent>Volume 2, Addison-Wesley Publishing Company</refcontent>
+      </reference>
+      </references>
+    </section>
+    <section anchor="authors-address" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-1">
+      <name slugifiedName="name-authors-address">著者の連絡先</name>
+      <author fullname="Sally Floyd" initials="S." surname="Floyd">
+        <organization showOnFrontPage="true">ICIR (ICSI Center for Internet Research)</organization>
+        <address>
+          <phone>+1 (510) 666-2989</phone>
+                    <email>floyd@icir.org</email>
+          <uri>http://www.icir.org/floyd/</uri>
+        </address>
+      </author>
+    </section>
+    <section anchor="full-copyright-statement" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-2">
+      <name slugifiedName="name-full-copyright-statement">著作権表示全文</name>
+      <t indent="0" pn="section-unnumbered-2-1">Copyright (C) The Internet Society (2004). この文書は、BCP 78に含まれる権利、ライセンス、制限の対象であり、そこに定められている場合を除き、著者はすべての権利を保持します。</t>
+      <t indent="0" pn="section-unnumbered-2-2">この文書およびここに含まれる情報は「現状のまま（AS IS）」で提供されます。寄稿者、寄稿者が代表する組織または寄稿者を後援する組織（もしあれば）、インターネットソサエティー、およびインターネット技術タスクフォースは、ここに含まれる情報の使用がいかなる権利も侵害しないことの保証、および商品性または特定目的への適合性に関する黙示の保証を含め、ただしこれらに限らず、明示または黙示を問わず一切の保証を否認します。</t>
+    </section>
+    <section anchor="intellectual-property" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-3">
+      <name slugifiedName="name-intellectual-property">知的財産</name>
+      <t indent="0" pn="section-unnumbered-3-1">IETFは、この文書に記載されている技術の実装または使用に関連すると主張される可能性のある知的財産権またはその他の権利の有効性や範囲、あるいはそのような権利に基づくライセンスが利用できるかどうかについて、いかなる立場も取りません。また、そのような権利を特定するための独自の取り組みを行ったことを表明するものでもありません。RFC文書における権利に関する手続きの情報は、BCP 78およびBCP 79に記載されています。</t>
+      <t indent="0" pn="section-unnumbered-3-2">IETF事務局に対して行われたIPR開示のコピー、および利用可能となるライセンスの保証、または実装者やこの仕様のユーザーがそのような専有権を使用するための一般的なライセンスや許可を得ようとした試みの結果は、IETFのオンラインIPRリポジトリー<eref target="http://www.ietf.org/ipr" brackets="none"/>から入手できます。</t>
+      <t indent="0" pn="section-unnumbered-3-3">IETFは、この標準を実装するために必要となる可能性のある技術を対象とする著作権、特許、特許出願、またはその他の専有権について、関係者が注意を喚起することを歓迎します。情報はIETF（ietf-ipr@ietf.org）宛てにお送りください。</t>
+    </section>
+    <section anchor="acknowledgement" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-4">
+      <name slugifiedName="name-acknowledgement">謝辞</name>
+      <t indent="0" pn="section-unnumbered-4-1">RFCエディター機能の資金は、現在インターネットソサエティー（Internet Society）が提供しています。</t>
+    </section>
+  </middle>
+  <back/>
+</rfc>

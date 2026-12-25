@@ -1,0 +1,309 @@
+<?xml version='1.0' encoding='utf-8'?>
+<rfc xmlns:xi="http://www.w3.org/2001/XInclude" version="3" indexInclude="true" number="4183" symRefs="true" tocDepth="3" tocInclude="false" xml:lang="en">
+<link href="https://dx.doi.org/10.17487/rfc4183" rel="alternate"/>
+  <front>
+    <title>ネットワークとゲートウェイのDNS解決のための提案方式</title>
+    <seriesInfo name="RFC" value="4183" stream="IETF"/>
+    <author fullname="E. Warnicke" initials="E." surname="Warnicke">
+      <organization showOnFrontPage="true">Cisco Systems</organization>
+      <address/>
+    </author>
+    <date year="2005" month="September"/>
+    <abstract pn="section-abstract">
+      <t indent="0" pn="section-abstract-1">この文書は、DNSを使用して、指定されたIPアドレスを含むネットワーク、そのネットワークのネットマスク、およびそのネットワーク上のファーストホップルーターのアドレスを判断する方法を提案します。この方法は、可変長サブネットマスク、オクテット境界以外でのサブネットの委任、およびサブネットごとの複数のルーターをサポートします。</t>
+    </abstract>
+    <boilerplate>
+      <section anchor="status-of-memo" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.1">
+        <name slugifiedName="name-status-of-this-memo">このメモのステータス</name>
+        <t indent="0" pn="section-boilerplate.1-1">このメモは、インターネットコミュニティーに情報を提供するものです。いかなる種類のインターネット標準も規定するものではありません。このメモの配布は無制限です。</t>
+      </section>
+      <section anchor="copyright-notice-bp" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.2">
+        <name slugifiedName="name-copyright-notice-bp">著作権表示</name>
+        <t indent="0" pn="section-boilerplate.2-1">Copyright (C) The Internet Society (2005).</t>
+      </section>
+      <section anchor="iesg-note-bp" numbered="false" removeInRFC="false" toc="exclude" pn="section-boilerplate.3">
+        <name slugifiedName="name-iesg-note-bp">IESGの注記</name>
+        <t indent="0" pn="section-boilerplate.3-1">このRFCは、いかなるレベルのインターネット標準の候補でもありません。IETFは、いかなる目的に対するこのRFCの適合性についても一切関知しておらず、公開の決定が、IETFの作業との競合に関するIESGのレビューを除き、IETFのレビューに基づくものではないことを注記します。RFCエディターは、自らの裁量でこの文書を公開することを選択しました。詳細については、RFC 3932 <xref target="ref-6" format="default" sectionFormat="of" derivedContent="6"/>を参照してください。</t>
+      </section>
+    </boilerplate>
+  </front>
+  <middle>
+    <section anchor="introduction" numbered="true" removeInRFC="false" toc="include" pn="section-1">
+      <name slugifiedName="name-introduction">はじめに</name>
+      <t indent="0" pn="section-1-1">さまざまな新しいデバイスがネットワークに導入されるにつれて（その多くは従来のワークステーションやルーターではありません）、ファーストホップルーターがホストに何らかのネットワークサービスを提供するという要件が生じています。ネットワーク内の第三者のサーバーが、あるホストに関連する何らかのサービスを、そのホストのファーストホップルーターに要求することが必要になる場合があります。そのような第三者のデバイスが、そのホストのファーストホップルーターを見つけるための標準的なメカニズムがあれば有用でしょう。</t>
+      <t indent="0" pn="section-1-2">クラスフルネットワーク（RFC 1035 <xref target="ref-1" format="default" sectionFormat="of" derivedContent="1"/>）とサブネット（RFC 1101 <xref target="ref-2" format="default" sectionFormat="of" derivedContent="2"/>）のルーターアドレスの解決のために、DNSベースのメカニズムが定義されています。RFC 1101にはいくつかの欠陥があり、その最たるものは、インターネットで一般的に展開されている可変長サブネットマスクをサポートしていないことです。この文書は、これらの欠陥を解消するためのDNSベースのメカニズムを定義します。</t>
+      <t indent="0" pn="section-1-3">RFC 1101が書かれて以降、クラスレスネットワークを扱うためのDNSのメカニズムが定義されてきました。たとえば、RFC 2317 <xref target="ref-3" format="default" sectionFormat="of" derivedContent="3"/>です。この文書は、RFC 2317の記法に似た記法を使用して、特定のネットワークのサブネットをRFC 2317の記法で列挙する一連のPTRレコードを指定するメカニズムを説明します。このルックアップのプロセスは、PTRレコードの内容がin-addr.arpa.から派生したドメイン名でなくなるまで続きます。これらの終端のPTRレコードの値は、そのネットワーク上のルーターのホスト名として扱われます。このRFCはまた、オクテット境界以外での委任をサポートするための、RFC 2317の方法に対する拡張も規定します。</t>
+    </section>
+    <section anchor="generic-format-of-a-network-domain-name" numbered="true" removeInRFC="false" toc="include" pn="section-2">
+      <name slugifiedName="name-generic-format-of-a-network-domain-name">ネットワークドメイン名の汎用形式</name>
+      <t indent="0" pn="section-2-1">RFC 2234 <xref target="ref-4" format="default" sectionFormat="of" derivedContent="4"/>の拡張BNFを使用すると、ネットワークの汎用的なドメイン名を次のように記述できます。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-2-2"><![CDATA[
+      networkdomainname = maskedoctet "." *( decimaloctet / maskedoctet
+      ".") "in-addr.arpa."
+      maskedoctet = decimaloctet "-" mask
+      mask = 1*2DIGIT ; representing a decimal integer value in the
+                      ; range 1-32
+      decimaloctet = 1*3DIGIT ; representing a decimal integer value in
+                              ; the range 0 through 255
+]]></artwork>
+      <t indent="0" pn="section-2-3">参考までに、IPv4のCIDR記法のネットワークアドレスは次のように書かれます。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-2-4"><![CDATA[
+   IPv4CIDR = decimaloctet "." decimaloctet "." decimaloctet "."
+   decimaloctet "/" mask
+]]></artwork>
+      <t indent="0" pn="section-2-5">maskedoctetの中の区切り文字として、RFC 2317のような「/」ではなく「-」を使用しています。これは、既存のDNSサーバーとの互換性への懸念によるもので、その多くは「/」をホスト名の中の有効な文字とはみなしません。</t>
+    </section>
+    <section anchor="non-octet-boundary-delegation" numbered="true" removeInRFC="false" toc="include" pn="section-3">
+      <name slugifiedName="name-non-octet-boundary-delegation">オクテット境界以外での委任</name>
+      <t indent="0" pn="section-3-1">RFC 2317には、オクテット境界以外での委任のためのメカニズムがありません。ネットワークは、次のオクテットのドメインの一部として表現されることになります。</t>
+      <t indent="0" pn="section-3-2">例：</t>
+      <artwork name="" type="" align="left" alt="" pn="section-3-3"><![CDATA[
+      10.100.2.0/26  -> 0-26.2.100.10.in-addr.arpa.
+      10.20.128.0/23 -> 128-23.20.10.in-addr.arpa.
+      10.192.0.0/13 -> 192-13.10.in-addr.arpa.
+]]></artwork>
+      <t indent="0" pn="section-3-4">サブネット化を行うエンティティーが、オクテットの区切りでサブネット化されるネットワークを実際には所有していない場合には、それらのサブネットの指定を可能にするメカニズムが利用可能である必要があります。そのメカニズムは、maskedoctetラベルを委任のシムとして使用できるようにすることです。</t>
+      <t indent="0" pn="section-3-5">たとえば、ネットワーク10.1.0.0/16を管理するエンティティーAを考えます。エンティティーAは、ネットワーク10.1.0.0/18をエンティティーBに委任します。エンティティーBがサブネット化を更新するたびにエンティティーBのエントリーを更新しなければならないことを避けるために、エンティティーAは、0-18.1.10.in-addr.arpaドメインを（通常どおり、AのDNSテーブル内のNSレコードを使用して）エンティティーBに委任します。次に、エンティティーBは10.1.0.0/25をサブネットとして切り出します。エンティティーBは、このネットワークに対して、0-25.0.0-18.1.10.in-addr.arpaというドメイン名を（BのDNSテーブル内で）提供することになります。</t>
+      <t indent="0" pn="section-3-6">オクテット境界以外の場合についてより簡単に述べるために、いくつかの用語を定義すると便利です。</t>
+      <t indent="0" pn="section-3-7">最初の（最も左の）ラベルより後にmaskedoctetをまったく含まないネットワークドメイン名を、以降、そのネットワークの正規ドメイン名と呼びます。0-25.0.1.10.in-addr.arpa.は、ネットワーク10.1.0.0/25の正規ドメイン名です。</t>
+      <t indent="0" pn="section-3-8">最初の（最も左の）ラベルより後にmaskedoctetラベルを含むネットワークドメイン名は、最初の（最も左の）ラベルより後のすべてのmaskedoctetラベルを取り除くことによって、正規ドメイン名に縮約できます。これらは、正規ネットワークドメイン名に縮約可能であるといいます。したがって、たとえば0-25.0.0-18.1.10.in-addr.arpa.は、0-25.0.1.10.in-addr.arpa.に縮約可能です。ネットワークドメイン名は、それを縮約できる正規ドメイン名と同じネットワークを表すことに注意してください。</t>
+    </section>
+    <section anchor="lookup-procedure-for-a-network-given-an-ip-address" numbered="true" removeInRFC="false" toc="include" pn="section-4">
+      <name slugifiedName="name-lookup-procedure-for-a-network-given-an-ip-address">IPアドレスが与えられた場合のネットワークのルックアップ手順</name>
+      <section anchor="procedure" numbered="true" removeInRFC="false" toc="include" pn="section-4.1">
+        <name slugifiedName="name-procedure">手順</name>
+        <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-4.1-1">
+          <li pn="section-4.1-1.1" derivedCounter="1.">最初のIPアドレスx.y.z.wを取り、24ビットのサブネットマスクを仮定して候補ネットワークを作成します。したがって、最初の候補ネットワークはx.y.z.0/24です。</li>
+          <li pn="section-4.1-1.2" derivedCounter="2.">
+            <t indent="0" pn="section-4.1-1.2.1">x.y.z.n/mの形の候補ネットワークが与えられたら、in-addr.arpaの候補ドメイン名を作成します。</t>
+            <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-4.1-1.2.2">
+              <li pn="section-4.1-1.2.2.1" derivedCounter="1.">マスクビット数mが24以上32以下の場合、候補ドメイン名はn-m.z.y.x.in-addr.arpaです。</li>
+              <li pn="section-4.1-1.2.2.2" derivedCounter="2.">マスクビット数mが16以上24未満の場合、候補ドメイン名はz-m.y.x.in-addr.arpaです。</li>
+              <li pn="section-4.1-1.2.2.3" derivedCounter="3.">マスクビット数mが8以上16未満の場合、候補ドメイン名はy-m.x.in-addr.arpaです。</li>
+              <li pn="section-4.1-1.2.2.4" derivedCounter="4.">8未満のマスクビットという概念は、合理的ではありません。</li>
+            </ol>
+          </li>
+          <li pn="section-4.1-1.3" derivedCounter="3.">候補ドメイン名のPTRレコードについてDNSルックアップを実行します。</li>
+          <li pn="section-4.1-1.4" derivedCounter="4.">
+            <t indent="0" pn="section-4.1-1.4.1">候補ドメイン名のルックアップから返されたPTRレコードが、先に定義した（<xref target="section-2" format="default" sectionFormat="of" derivedContent="Section 2"/>）ネットワークのドメイン名の形である場合、各PTRレコードについて、返されたそのドメイン名を正規形p1-q1.z1.y1.x1.in-addr.arpaに縮約します。これは、ネットワークx1.y1.z1.p1/q1を表します。</t>
+            <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-4.1-1.4.2">
+              <li pn="section-4.1-1.4.2.1" derivedCounter="1.">x1.y1.z1.p1/q1のサブネットのうちの1つが元のIPアドレスx.y.z.wを含む場合、返されたそのPTRレコードが新しい候補ドメイン名になります。ステップ3～4を繰り返します。</li>
+              <li pn="section-4.1-1.4.2.2" derivedCounter="2.">x1.y1.z1.p1/q1のサブネットのいずれも元のIPアドレスx.y.z.wを含まない場合、このプロセスは失敗です。</li>
+            </ol>
+          </li>
+          <li pn="section-4.1-1.5" derivedCounter="5.">候補ネットワークのPTRレコードがネットワークドメイン名の形でない場合、それらは、解決中のサブネットのゲートウェイのホスト名であると推定されます。</li>
+          <li pn="section-4.1-1.6" derivedCounter="6.">
+            <t indent="0" pn="section-4.1-1.6.1">PTRルックアップが失敗した場合（PTRレコードが返されない場合）。</t>
+            <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-4.1-1.6.2">
+              <li pn="section-4.1-1.6.2.1" derivedCounter="1.">このIPアドレスに対する候補ネットワークのPTRルックアップが過去に1つも成功しておらず、かつ、最後の候補ネットワークのネットマスクの長さが24ビットまたは16ビットであった場合、候補ネットワークに対して8ビット少ないネットマスクを推定し、ステップ2～4を繰り返します。</li>
+              <li pn="section-4.1-1.6.2.2" derivedCounter="2.">このIPアドレスに対する候補ネットワークのPTRルックアップが過去に1つも成功しておらず、かつ、最後の候補ネットワークのネットマスクの長さが24ビットでも16ビットでもなかった場合、ネットマスクを1ビット増やし、ステップ2～4を繰り返します。</li>
+              <li pn="section-4.1-1.6.2.3" derivedCounter="3.">このIPアドレスに対する候補ネットワークのPTRルックアップが過去に成功したことがあるか、または最後の候補ネットワークのネットマスクが32ビットであった場合、このプロセスは失敗です。</li>
+            </ol>
+          </li>
+          <li pn="section-4.1-1.7" derivedCounter="7.">ゲートウェイのIP番号を判断するために、ゲートウェイのドメイン名についてDNSのAレコードのルックアップを実行します。</li>
+        </ol>
+      </section>
+      <section anchor="ipv6-support" numbered="true" removeInRFC="false" toc="include" pn="section-4.2">
+        <name slugifiedName="name-ipv6-support">IPv6のサポート</name>
+        <t indent="0" pn="section-4.2-1">RFC 3513 <xref target="ref-5" format="default" sectionFormat="of" derivedContent="5"/>は、2進数の000で始まらないすべてのIPv6ユニキャストアドレスが64ビットのインターフェイスIDを持つことを要求しています。IPv6ユニキャストアドレスのラストホップルーターを識別するという観点からは、これは、ほとんどすべてのホストが/64のサブネット上に存在するとみなせることを意味します。どのサブネットについても、そのサブネット上のルーターのためのエニーキャストアドレスが存在しなければならないという要件を考慮すると、この文書でIPv4について説明したプロセスは、SNMPを介してエニーキャストアドレスに問い合わせることによって、同じくらい簡単に達成できます。したがって、この文書では、IPv6のためのDNSベースのメカニズムを提供することについては述べません。</t>
+      </section>
+      <section anchor="example" numbered="true" removeInRFC="false" toc="include" pn="section-4.3">
+        <name slugifiedName="name-example">例</name>
+        <t indent="0" pn="section-4.3-1">IP番号10.15.162.3から始めるとします。</t>
+        <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-4.3-2">
+          <li pn="section-4.3-2.1" derivedCounter="1.">候補ネットワーク10.15.162.0/24を作ります。</li>
+          <li pn="section-4.3-2.2" derivedCounter="2.">ドメイン名0-24.162.15.10.in-addr.arpa.を作ります。</li>
+          <li pn="section-4.3-2.3" derivedCounter="3.">0-24.162.15.10.in-addr.arpa.のPTRレコードをルックアップします。</li>
+          <li pn="section-4.3-2.4" derivedCounter="4.">ルックアップが失敗した（PTRレコードが返されなかった）とすると、</li>
+          <li pn="section-4.3-2.5" derivedCounter="5.">新しい候補ネットワーク10.15.0.0/16を作ります。</li>
+          <li pn="section-4.3-2.6" derivedCounter="6.">ドメイン名0-16.15.10.in-addr.arpa.を作ります。</li>
+          <li pn="section-4.3-2.7" derivedCounter="7.">0-16.15.10.in-addr.arpa.のPTRレコードをルックアップします。</li>
+          <li pn="section-4.3-2.8" derivedCounter="8.">
+            <t indent="0" pn="section-4.3-2.8.1">ルックアップは次のものを返します。</t>
+            <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-4.3-2.8.2">
+              <li pn="section-4.3-2.8.2.1" derivedCounter="1.">0-17.15.10.in-addr.arpa.</li>
+              <li pn="section-4.3-2.8.2.2" derivedCounter="2.">128-18.15.10.in-addr.arpa.</li>
+              <li pn="section-4.3-2.8.2.3" derivedCounter="3.">192-18.15.10.in-addr.arpa.</li>
+            </ol>
+          </li>
+          <li pn="section-4.3-2.9" derivedCounter="9.">したがって、10.15.0.0/16は、10.15.0.0/17、10.15.128.0/18、および10.15.192.0/18にサブネット化されています。</li>
+          <li pn="section-4.3-2.10" derivedCounter="10.">10.15.162.3は10.15.128.0/18の中にあるため、新しい候補ドメイン名は128-18.15.10.in-addr.arpa.です。</li>
+          <li pn="section-4.3-2.11" derivedCounter="11.">128-18.15.10.in-addr.arpa.のPTRレコードをルックアップします。</li>
+          <li pn="section-4.3-2.12" derivedCounter="12.">
+            <t indent="0" pn="section-4.3-2.12.1">ルックアップは次のものを返します。</t>
+            <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-4.3-2.12.2">
+              <li pn="section-4.3-2.12.2.1" derivedCounter="1.">128-19.128-18.15.10.in-addr.arpa.</li>
+              <li pn="section-4.3-2.12.2.2" derivedCounter="2.">0-25.160.128-18.15.10.in-addr.arpa.</li>
+              <li pn="section-4.3-2.12.2.3" derivedCounter="3.">128-25.160.128-18.15.10.in-addr.arpa.</li>
+              <li pn="section-4.3-2.12.2.4" derivedCounter="4.">0-24.161.128-18.15.10.in-addr.arpa.</li>
+              <li pn="section-4.3-2.12.2.5" derivedCounter="5.">162-23.128-18.15.10.in-addr.arpa.</li>
+            </ol>
+          </li>
+          <li pn="section-4.3-2.13" derivedCounter="13.">
+            <t indent="0" pn="section-4.3-2.13.1">返されたこれらのレコードの正規ネットワークドメインは、次のとおりです。</t>
+            <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-4.3-2.13.2">
+              <li pn="section-4.3-2.13.2.1" derivedCounter="1.">128-19.15.10.in-addr.arpa.</li>
+              <li pn="section-4.3-2.13.2.2" derivedCounter="2.">0-25.160.15.10.in-addr.arpa.</li>
+              <li pn="section-4.3-2.13.2.3" derivedCounter="3.">128-25.160.15.10.in-addr.arpa.</li>
+              <li pn="section-4.3-2.13.2.4" derivedCounter="4.">0-24.161.15.10.in-addr.arpa.</li>
+              <li pn="section-4.3-2.13.2.5" derivedCounter="5.">162-23.15.10.in-addr.arpa.</li>
+            </ol>
+          </li>
+          <li pn="section-4.3-2.14" derivedCounter="14.">したがって、ネットワーク10.15.128.0/18は、10.15.128.0/19、10.15.160.0/25、10.15.160.128/25、10.15.161.0/25、10.15.162.0/23にサブネット化されています。</li>
+          <li pn="section-4.3-2.15" derivedCounter="15.">10.15.162.3は10.15.162.0/23の中にあるため、新しい候補ドメイン名は162-23.128-18.15.10.in-addr.arpa.です。</li>
+          <li pn="section-4.3-2.16" derivedCounter="16.">162-23.128-18.15.10.in-addr.arpa.のPTRレコードをルックアップします。</li>
+          <li pn="section-4.3-2.17" derivedCounter="17.">
+            <t indent="0" pn="section-4.3-2.17.1">ルックアップは次のものを返します。</t>
+            <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-4.3-2.17.2">
+              <li pn="section-4.3-2.17.2.1" derivedCounter="1.">gw1.example.net.</li>
+              <li pn="section-4.3-2.17.2.2" derivedCounter="2.">gw2.example.net.</li>
+            </ol>
+          </li>
+          <li pn="section-4.3-2.18" derivedCounter="18.">gw1.example.net.とgw2.example.net.のAレコードをルックアップします。</li>
+          <li pn="section-4.3-2.19" derivedCounter="19.">
+            <t indent="0" pn="section-4.3-2.19.1">ルックアップは次のものを返します。</t>
+            <ol type="%d." spacing="normal" indent="adaptive" start="1" pn="section-4.3-2.19.2">
+              <li pn="section-4.3-2.19.2.1" derivedCounter="1.">gw1.example.net: 10.15.162.1</li>
+              <li pn="section-4.3-2.19.2.2" derivedCounter="2.">gw2.example.net: 10.15.162.2</li>
+            </ol>
+          </li>
+        </ol>
+        <t indent="0" pn="section-4.3-3">したがって、10.15.162.3はネットワーク10.15.162.0/23の中にあり、このネットワークにはゲートウェイ10.15.162.1と10.15.162.2があります。</t>
+      </section>
+    </section>
+    <section anchor="needed-dns-entries" numbered="true" removeInRFC="false" toc="include" pn="section-5">
+      <name slugifiedName="name-needed-dns-entries">必要なDNSエントリー</name>
+      <t indent="0" pn="section-5-1">ルックアップ手順の例（<xref target="section-4.3" format="default" sectionFormat="of" derivedContent="Section 4.3"/>）では、次のようなDNSレコードが必要になります。</t>
+      <artwork name="" type="" align="left" alt="" pn="section-5-2"><![CDATA[
+      In entity A's DNS zone files:
+         0-16.15.10.in-addr.arpa.  IN  PTR 0-17.15.10.in-addr.arpa.
+         0-16.15.10.in-addr.arpa.  IN  PTR 128-18.15.10.in-addr.arpa.
+         0-16.15.10.in-addr.arpa.  IN  PTR 192-18.15.10.in-addr.arpa.
+         0-17.15.10.in-addr.arpa.  IN  NS ns1.example.org
+         128-18.15.10.in-addr.arpa.  IN  NS ns1.example.net
+         192-18.15.10.in-addr.arpa.  IN  NS ns1.example.com
+         ns1.example.net           IN  A  10.15.0.50
+         ns1.example.org           IN  A  10.15.128.50
+         ns1.example.com           IN  A  10.15.192.50
+
+      In entity B's DNS zone files:
+         128-18.15.10.in-addr.arpa.  IN  PTR
+         128-19.128-18.15.10.in-addr.arpa.
+         128-18.15.10.in-addr.arpa.  IN  PTR
+         0-25.160.128-18.15.10.in-addr.arpa.
+         128-18.15.10.in-addr.arpa.  IN  PTR
+         128-25.160.128-18.15.10.in-addr.arpa.
+         128-18.15.10.in-addr.arpa.  IN  PTR
+         0-24.161.128-18.15.10.in-addr.arpa.
+         128-18.15.10.in-addr.arpa.  IN  PTR
+         162-23.128-18.15.10.in-addr.arpa.
+         162-23.128-18.15.10.in-addr.arpa.  IN  PTR gw1.example.net.
+         162-23.128-18.15.10.in-addr.arpa.  IN  PTR gw2.example.net.
+         gw1.example.net.  IN  A 10.15.162.1
+         gw2.example.net.  IN  A 10.15.162.2
+]]></artwork>
+    </section>
+    <section anchor="alternate-domain-suffix" numbered="true" removeInRFC="false" toc="include" pn="section-6">
+      <name slugifiedName="name-alternate-domain-suffix">代替ドメインサフィックス</name>
+      <t indent="0" pn="section-6-1">この方法が適切に機能するためには、上流のネットワークプロバイダーの協力が必要となる場合があります。すべての上流のネットワークプロバイダーがこの方法を実装することを望むとは限りません。上流のプロバイダーがこの方法を実装することを望まない場合でも、代替ドメインサフィックスを使用してこの方法を使用することができます。</t>
+      <t indent="0" pn="section-6-2">たとえば、example.comの上流のネットワークプロバイダーが、in-addr.arpa.ドメインの自身の枝でグルーレコードを提供することを望まない場合、example.comは、その目的のための代替ドメインサフィックスとして、サフィックスin-addr.example.comを使用することを選択するかもしれません。</t>
+      <t indent="0" pn="section-6-3">この理由から、この方法を使用することを意図したクライアントの実装は、デフォルトのサフィックスとしてin-addr.arpa.を使用すべきですが、代替サフィックスの設定を可能にすべきです。</t>
+    </section>
+    <section anchor="security-considerations" numbered="true" removeInRFC="false" toc="include" pn="section-7">
+      <name slugifiedName="name-security-considerations">セキュリティーに関する考慮事項</name>
+      <t indent="0" pn="section-7-1">ネットワークの内部構造に関する情報を公衆インターネットに明かすと、それがどのようなものであっても、悪意のある者がネットワークに対して多様な攻撃を仕掛けることを容易にする可能性があります。したがって、この文書で説明するDNSリソースレコードのうち、どれを公衆インターネットに見えるようにすべきか（そもそも見えるようにすべきものがあるか）を決定する際には、注意を払うべきです。</t>
+    </section>
+  </middle>
+  <back>
+    <references anchor="informative-references" pn="section-8">
+      <name slugifiedName="name-informative-references">参考文献</name>
+      <reference anchor="ref-1" quoteTitle="true" derivedAnchor="1">
+        <front>
+          <title>Domain Names - Implementation and Specficication</title>
+          <author fullname="P. Mockapetris" initials="P." surname="Mockapetris"/>
+          <date year="1987" month="November"/>
+        </front>
+        <seriesInfo name="RFC" value="1035"/>
+        <refcontent>STD 13</refcontent>
+      </reference>
+      <reference anchor="ref-2" quoteTitle="true" derivedAnchor="2">
+        <front>
+          <title>DNS Encoding of Network Names and Other Types</title>
+          <author fullname="P. Mockapetris" initials="P." surname="Mockapetris"/>
+          <date year="1989" month="April"/>
+        </front>
+        <seriesInfo name="RFC" value="1101"/>
+      </reference>
+      <reference anchor="ref-3" quoteTitle="true" derivedAnchor="3">
+        <front>
+          <title>Classless IN-ADDR.ARPA delegation</title>
+          <author fullname="H. Eidnes" initials="H." surname="Eidnes"/>
+          <author fullname="G. de Groot" initials="G." surname="de Groot"/>
+          <author fullname="P. Vixie" initials="P." surname="Vixie"/>
+          <date year="1998" month="March"/>
+        </front>
+        <seriesInfo name="RFC" value="2317"/>
+      </reference>
+      <reference anchor="ref-4" quoteTitle="true" derivedAnchor="4">
+        <front>
+          <title>Augmented BNF for Syntax Specifications: ABNF</title>
+          <author fullname="D. Crocker" initials="D." surname="Crocker"/>
+          <author fullname="P. Overell" initials="P." surname="Overell"/>
+          <date year="1997" month="November"/>
+        </front>
+        <seriesInfo name="RFC" value="2234"/>
+      </reference>
+      <reference anchor="ref-5" quoteTitle="true" derivedAnchor="5">
+        <front>
+          <title>Internet Protocol Version 6 (IPv6) Addressing Architecture</title>
+          <author fullname="R. Hinden" initials="R." surname="Hinden"/>
+          <author fullname="S. Deering" initials="S." surname="Deering"/>
+          <date year="2003" month="April"/>
+        </front>
+        <seriesInfo name="RFC" value="3513"/>
+      </reference>
+      <reference anchor="ref-6" quoteTitle="true" derivedAnchor="6">
+        <front>
+          <title>The IESG and RFC Editor Documents: Procedures</title>
+          <author fullname="H. Alvestrand" initials="H." surname="Alvestrand"/>
+          <date year="2004" month="October"/>
+        </front>
+        <seriesInfo name="RFC" value="3932"/>
+        <refcontent>BCP 92</refcontent>
+      </reference>
+    </references>
+    <section anchor="authors-address" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-1">
+      <name slugifiedName="name-authors-address">著者の連絡先</name>
+      <author fullname="Edward A. Warnicke" initials="E." surname="Warnicke">
+        <organization showOnFrontPage="true">Cisco Systems Inc.</organization>
+        <address>
+          <postal>
+            <street>12515 Research Blvd., Building 4</street>
+            <city>Austin</city>
+            <region>TX</region>
+            <code>78759</code>
+            <country>USA</country>
+          </postal>
+          <phone>(919) 392-8489</phone>
+          <email>eaw@cisco.com</email>
+        </address>
+      </author>
+    </section>
+    <section anchor="full-copyright-statement" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-2">
+      <name slugifiedName="name-full-copyright-statement">著作権表示全文</name>
+      <t indent="0" pn="section-unnumbered-2-1">Copyright (C) The Internet Society (2005).</t>
+      <t indent="0" pn="section-unnumbered-2-2">この文書は、BCP 78に含まれる権利、ライセンス、および制限にしたがうものとし、そこに定める場合を除き、著者はすべての権利を保持します。</t>
+      <t indent="0" pn="section-unnumbered-2-3">この文書およびここに含まれる情報は「現状のまま（AS IS）」で提供され、寄稿者、寄稿者が代表する組織または寄稿者を後援する組織（もしあれば）、インターネットソサエティー、およびインターネット技術タスクフォースは、ここに含まれる情報の使用がいかなる権利も侵害しないという保証、または商品性もしくは特定目的への適合性に関する黙示の保証を含め、ただしこれらに限らず、明示的か黙示的かを問わず、一切の保証を否認します。</t>
+    </section>
+    <section anchor="intellectual-property" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-3">
+      <name slugifiedName="name-intellectual-property">知的財産</name>
+      <t indent="0" pn="section-unnumbered-3-1">IETFは、この文書に記載されている技術の実装または使用に関連すると主張される可能性のある知的財産権またはその他の権利の有効性や範囲、あるいはそのような権利に基づくライセンスが利用できるかどうかについて、いかなる立場も取りません。また、そのような権利を特定するための独自の取り組みを行ったことを表明するものでもありません。RFC文書における権利に関する手続きの情報は、BCP 78およびBCP 79に記載されています。</t>
+      <t indent="0" pn="section-unnumbered-3-2">IETF事務局に対して行われたIPR開示のコピー、および利用可能となるライセンスの保証、またはこの仕様の実装者やユーザーがそのような専有権を使用するための一般的なライセンスや許可を得ようとした試みの結果は、IETFのオンラインIPRリポジトリー<eref target="http://www.ietf.org/ipr" brackets="none"/>から入手できます。</t>
+      <t indent="0" pn="section-unnumbered-3-3">IETFは、この標準を実装するために必要となる可能性のある技術を対象とする著作権、特許、特許出願、またはその他の専有権について、関係者が注意を喚起することを歓迎します。情報はIETF（ietf-ipr@ietf.org）宛てにお送りください。</t>
+    </section>
+    <section anchor="acknowledgement" numbered="false" removeInRFC="false" toc="include" pn="section-unnumbered-4">
+      <name slugifiedName="name-acknowledgement">謝辞</name>
+      <t indent="0" pn="section-unnumbered-4-1">RFCエディター機能の資金は、現在インターネットソサエティー（Internet Society）が提供しています。</t>
+    </section>
+  </back>
+</rfc>

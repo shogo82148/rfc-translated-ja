@@ -5,7 +5,8 @@ When both rfcN.xml and rfcN.txt exist, the XML is used as the source
 (the same rule as the translate-rfc skill), and its size is used for
 --order size and --max-bytes.  TXT files that only say the RFC is
 available in PostScript/PDF (e.g. RFC 1124) are skipped because there is
-nothing to translate.
+nothing to translate.  RFCs in NOT_PERMITTED are also skipped because their
+copyright notices do not permit publishing translations.
 
 Usage:
     scripts/list-untranslated.py [--order size|asc|desc] [--max-bytes N]
@@ -31,6 +32,14 @@ PLACEHOLDER_RE = re.compile(
     r'|not\s+available\s+in\s+ASCII',
     re.IGNORECASE)
 
+# RFCs whose copyright notices do not permit publishing translations.
+# Do not translate them even if they are missing from src/ja/.
+NOT_PERMITTED = {
+    1143,  # (c) Daniel J. Bernstein: distribution in original form only
+    1498,  # (c) IFIP: non-commercial copying only, republishing needs permission
+    1935,  # (c) TIC: redistribution in its entirety only
+}
+
 
 def is_placeholder(path, size):
     if size > PLACEHOLDER_MAX_BYTES:
@@ -51,6 +60,8 @@ def untranslated(formats):
         sources[number] = (ext, os.path.join(RFCS_DIR, name))
 
     for number, (ext, path) in sources.items():
+        if number in NOT_PERMITTED:
+            continue
         if ext not in formats:
             continue
         if os.path.exists(os.path.join(JA_DIR, f'rfc{number}.xml')):

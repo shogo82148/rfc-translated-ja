@@ -7576,7 +7576,6 @@ all: \
 	docs/rfc1938.html \
 	docs/rfc1937.html \
 	docs/rfc1936.html \
-	docs/rfc1935.html \
 	docs/rfc1934.html \
 	docs/rfc1933.html \
 	docs/rfc1932.html \
@@ -8011,7 +8010,6 @@ all: \
 	docs/rfc1501.html \
 	docs/rfc1500.html \
 	docs/rfc1499.html \
-	docs/rfc1498.html \
 	docs/rfc1497.html \
 	docs/rfc1496.html \
 	docs/rfc1495.html \
@@ -39733,10 +39731,6 @@ docs/rfc1936.html: src/en/rfc1936.xml src/rfcs/rfc1936.json src/ja/rfc1936.xml s
 	scripts/xml2html.py 1936
 src/en/rfc1936.xml: src/en-txt/rfc1936.xml
 	cp $< $@
-docs/rfc1935.html: src/en/rfc1935.xml src/rfcs/rfc1935.json src/ja/rfc1935.xml scripts/xml2html.py data/xml2rfc-ja.js
-	scripts/xml2html.py 1935
-src/en/rfc1935.xml: src/en-txt/rfc1935.xml
-	cp $< $@
 docs/rfc1934.html: src/en/rfc1934.xml src/rfcs/rfc1934.json src/ja/rfc1934.xml scripts/xml2html.py data/xml2rfc-ja.js
 	scripts/xml2html.py 1934
 src/en/rfc1934.xml: src/en-txt/rfc1934.xml
@@ -41472,10 +41466,6 @@ src/en/rfc1500.xml: src/en-txt/rfc1500.xml
 docs/rfc1499.html: src/en/rfc1499.xml src/rfcs/rfc1499.json src/ja/rfc1499.xml scripts/xml2html.py data/xml2rfc-ja.js
 	scripts/xml2html.py 1499
 src/en/rfc1499.xml: src/en-txt/rfc1499.xml
-	cp $< $@
-docs/rfc1498.html: src/en/rfc1498.xml src/rfcs/rfc1498.json src/ja/rfc1498.xml scripts/xml2html.py data/xml2rfc-ja.js
-	scripts/xml2html.py 1498
-src/en/rfc1498.xml: src/en-txt/rfc1498.xml
 	cp $< $@
 docs/rfc1497.html: src/en/rfc1497.xml src/rfcs/rfc1497.json src/ja/rfc1497.xml scripts/xml2html.py data/xml2rfc-ja.js
 	scripts/xml2html.py 1497

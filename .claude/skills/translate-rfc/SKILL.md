@@ -13,6 +13,8 @@ argument-hint: <rfc-number>
 ## 1. 準備
 
 - `src/ja/rfcN.xml` がすでに存在する場合は、何もせずに終了してください。
+- `N` が `scripts/list-untranslated.py` の `NOT_PERMITTED` にある場合は、著作権表示が翻訳の公開を許諾していないため、翻訳せずに終了してください。
+- 原文に独自の著作権表示があり、翻訳や改変を許諾していない場合（例: 原文のままの配布だけを許可している、再出版に個別の許可が必要）も、翻訳せずにその旨を報告して終了してください。IETF Trust や Internet Society の標準の著作権表示は翻訳を許諾しているので問題ありません。
 - `src/rfcs/rfcN.xml` が存在する場合は、`cp src/rfcs/rfcN.xml src/ja/rfcN.xml` で英語原文をコピーし、このファイルをその場で翻訳します。
 - `src/rfcs/rfcN.xml` がなく `src/rfcs/rfcN.txt` だけがある場合は、次の「TXT 形式の RFC の場合」の手順で英語 XML を作ってから翻訳します。
 - どちらも存在しない場合はエラーとして終了してください。
